@@ -80,7 +80,7 @@ reader.
 | [h1-physics.md](physics.md) | Halo 1 vehicle and biped physics as a native step (`h1-sim`) |
 | [h1-shaders.md](../../engine/native-render/h1-shaders.md) | Halo 1's nine shader families drawn natively |
 
-Dated evidence is in [notes/](../../tools/h1/notes/). The Halo 2 formats these convert into
+Dated evidence is in [notes/](notes/). The Halo 2 formats these convert into
 are in [../../formats/](../../formats/), starting with
 [map-format.md](../../formats/map/map-format.md). The editor opens and
 converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide.md)).
@@ -97,17 +97,16 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Import, PC | retail Halo PC (cache version 7) maps | refused by name; none at hand | [map-format.md](assets/map-format.md#halo-pc-maps) |
 | Import | build time on a miss, stored `snd!`/`unic`/`sky ` read-back, package set over a built level | unmeasured or not applied | [asset-store.md](asset-store.md) |
 | Cards | every level card rendered and reviewed | not rendered on the real store | [level-cards.md](level-cards.md) |
-| Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0), masked star layers | open | [sky.md](assets/sky.md) |
+| Assets | a10 grey slab (sky over walls when the cryo bay forces sky 0) | open | [sky.md](assets/sky.md) |
 | Assets | campaign loops in a running game; gestalt 16-bit index limit on a whole level | read back only | [sounds.md](assets/sounds.md) |
 | Assets | header flags, type 3 bitmaps | meaning unverified | [bitmaps.md](assets/bitmaps.md), [map-format.md](assets/map-format.md) |
 | Objects | Scorpion and Ghost draw partly depending on view angle (Blood Gulch play test) | being fixed | [rebuild-vehicles.md](objects/rebuild-vehicles.md) |
 | Objects | weapons lie detached in the world while their unit is seated | open | [objects.md](objects/objects.md) |
 | Objects | assault rifle display counting the rounds in a game: the stored model names the digits | needs a re-import and a game run | [objects-build-weapons.md](objects/objects-build-weapons.md) |
-| Objects | other object-stage model rules (texture-override permutations) the store's asset-stage `mode` does not apply | unchecked | [objects-build-weapons.md](objects/objects-build-weapons.md) |
 | Objects | rebuilt tags built and read back, not run in the game | needs a game run | [rebuild.md](objects/rebuild.md) |
 | AI | firing position flag bits, extra area-mask clusters, six unused group masks; vehicle actor variants become plain characters | meanings unknown / not converted | [ai.md](ai/ai.md) |
 | Campaign | no level verified by play; a30 ran headless with no input; b40 fits tag memory exactly | unproven | [campaign.md](campaign/campaign.md) |
-| Scripts | string literal fix-up, salts, `unit_exit_vehicle` default untested in the engine; 521 unnamed Halo 2 builtins unaligned | unverified | [scripts.md](campaign/scripts.md) |
+| Scripts | string literal fix-up and salts untested in the engine, 521 unnamed Halo 2 builtins unaligned | unverified | [scripts.md](campaign/scripts.md) |
 | Multiplayer | root blocks the engine read does not settle; precision variants; a grown shared map and a Halo 1 view of a retail Halo 2 map in play | unverified | [multiplayer.md](multiplayer/multiplayer.md) |
 | Physics | the step is not built past the oracle rig (slice 1 of 19); the game-thread tick, per-vehicle `phys` path and ramming damage unverified | design | [h1-physics.md](physics.md) |
 | Physics | island solve "LIFO block does not fit" | open, in sim-havok | [h1-physics.md](physics.md) |

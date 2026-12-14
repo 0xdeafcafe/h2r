@@ -140,6 +140,8 @@ has other contents gets a variant file, and its manifest names it.
 `TagRepo::for_map(dir, map)` reads that map's variants, so a retail map
 rebuilds from exactly its own tags; `TagRepo::open` reads main files only,
 which is what a new map (a converted Halo 1 level) builds from.
+`TagRepo::decode_file` checks the requested key when decoding bytes from
+`TagRepo::file`, so a slot check hashes and decodes one snapshot.
 `conflicts.txt` lists every key with variants and the maps that have them;
 `TagRepo::settle` rewrites it from the manifests after every extraction.
 Identical tags are stored once whatever map they came from.

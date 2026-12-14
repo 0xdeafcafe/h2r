@@ -185,16 +185,11 @@ fn team_name(team: Option<u8>) -> String {
     }
 }
 
-/// The tag's base name of the first tag field, `Rocket Launcher`.
+/// Keep the near mark short. The target readout has room for the
+/// collection's "spawner" suffix and any folder qualifier.
 fn tag_name(thing: &Entry) -> Option<String> {
     thing.fields.iter().find_map(|(_, value)| match value {
-        Field::Tag(Some(tag)) => Some(
-            tag.path
-                .rsplit('\\')
-                .next()
-                .unwrap_or(&tag.path)
-                .replace('_', " "),
-        ),
+        Field::Tag(Some(tag)) => Some(forge::palette::leaf(&tag.path)),
         _ => None,
     })
 }
@@ -382,6 +377,38 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The strip shows the useful facts from the current scene once. Leave
+/// the row out for an unmodified object with no additional information.
+fn detail(scene: &Scene) -> Option<String> {
+    let target = &scene.target.as_ref().filter(|_| scene.monitor)?.target;
+    if let Some(held) = &scene.hold {
+        return Some(format!(
+            "{}  {}",
+            fr::position_text(held.position),
+            fr::yaw_text(target.yaw)
+        ));
+    }
+    let facts = fr::facts_text(&View {
+        target: Some(target.clone()),
+        ..View::default()
+    })?;
+    let kind = target.thing.kind();
+    if facts == kind {
+        return (target.source != Source::FromMap).then(|| target.source.text().to_owned());
+    }
+    Some(
+        facts
+            .strip_prefix(kind)
+            .unwrap_or(&facts)
+            .trim_start()
+            .to_owned(),
+    )
+}
+
+pub(crate) fn monitor_detail() -> Option<String> {
+    lock(&SCENE).as_ref().and_then(detail)
+}
+
 /// What the readout shows from the next tick on.
 pub fn publish(scene: Scene) {
     *lock(&SCENE) = Some(scene);
@@ -394,6 +421,33 @@ pub fn clear() {
 
 fn marks() -> impl Iterator<Item = &'static str> {
     fr::MARKS.into_iter().chain(NEARS).chain(ZONES)
+}
+
+/// The editing seat's strip owns the title and facts. Hide ordinary
+/// guide text, but keep refusals, blocked placements, low limits and
+/// out-of-mode warnings visible even while a panel covers the strip.
+/// World marks and their labels always read the shared values.
+fn editing_rows(scene: &Scene, values: &Values) -> Option<Values> {
+    if !scene.monitor {
+        return None;
+    }
+    let mut own = values.clone();
+    let warning = scene.refusal.is_some()
+        || scene
+            .hold
+            .as_ref()
+            .is_some_and(|h| h.blocked.is_some() || scene.budget.is_some())
+        || (scene.hold.is_none()
+            && scene
+                .target
+                .as_ref()
+                .is_some_and(|a| a.target.not_in.is_some()));
+    for id in [fr::NAME_ROW, fr::FACTS, fr::GUIDE] {
+        if id != fr::GUIDE || !warning {
+            own.set(id, hud_kit_core::model::Value::hidden());
+        }
+    }
+    Some(own)
 }
 
 struct Live {
@@ -410,6 +464,8 @@ impl Live {
         }
         let (values, poses) = &now;
         self.handle.publish(values.clone());
+        self.handle
+            .publish_for(crate::forge_view::USER, editing_rows(&scene, values));
         for id in marks() {
             let pose = poses.iter().find(|(i, _)| *i == id).map(|(_, p)| *p);
             self.handle.world_mark(id, pose);

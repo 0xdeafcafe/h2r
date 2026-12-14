@@ -140,6 +140,69 @@ fn ce_rocket_warthog_is_in_the_store() {
     assert_eq!(again.reused, again.tags.len());
 }
 
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and exported Halo 2 tags ($H2_TAGS)"]
+fn a50_grunt_model_selects_both_torso_images_and_their_own_masks() {
+    use tags::repo::{Body, TagKey, TagRepo, TagSource, Value};
+
+    let h1 = disc_map("a50");
+    let mut repo = TagRepo::gameplay(
+        std::env::var_os("H2_TAGS").unwrap(),
+        map::CacheType::Campaign,
+    )
+    .unwrap();
+    let base = Base::from_repo(&mut repo).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut src = source(SourceKind::Disc, "a50");
+    src.level = LevelKind::Campaign;
+    let name = r"characters\grunt\grunt";
+    to_store(
+        &h1,
+        &base,
+        &mut h1_objects::to_store::RepoTemplates(&mut repo),
+        &mut store,
+        &src,
+        &[(*b"bipd", name.to_owned())],
+    )
+    .unwrap();
+
+    let mut references = |key: &TagKey| {
+        let tag = store.repo().read(key).unwrap().unwrap();
+        let Body::Tree(tree) = tag.body else {
+            panic!("expected tree for {key}")
+        };
+        tree.nodes
+            .into_iter()
+            .flat_map(|node| node.fields)
+            .filter_map(|(_, field)| {
+                if let Value::Ref(key) = field {
+                    Some(key)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let model = h1_store::key::key(map::FourCC(*b"mode"), name).unwrap();
+    let materials = references(&model);
+    for image in 0..2 {
+        let material = format!(r"characters\grunt\shaders\grunt torso_permutation_{image}");
+        let shader = h1_store::key::key(map::FourCC(*b"shad"), &material).unwrap();
+        assert!(
+            materials.contains(&shader),
+            "{model} does not name {shader}"
+        );
+        let maps = references(&shader);
+        for role in ["base", "changecolour"] {
+            let bitmap =
+                h1_store::key::key(map::FourCC(*b"bitm"), &format!("{material}_{role}")).unwrap();
+            assert!(maps.contains(&bitmap), "{shader} does not name {bitmap}");
+            references(&bitmap);
+        }
+    }
+}
+
 /// The bytes of the data field at `at` of a stored tag's root.
 fn data_of(tree: &tags::repo::Tree, at: u32) -> Option<Vec<u8>> {
     tree.nodes[0].fields.iter().find_map(|(o, v)| match v {

@@ -37,6 +37,26 @@ fn pool(g: &mut FakeGuest, at: u32, bits: u32, data: u32, size: u32, live: u32) 
     }
 }
 
+#[test]
+fn store_hook_results_reach_the_vm_before_the_next_expression() {
+    let mut guest = FakeGuest::new();
+    guest.map(VARS, 0x1000);
+    let first_value = VARS + 12;
+    let mut scenario = [Cell(0xffff_0000), Cell::ZERO, Cell::NONE];
+    let mut memory = StoreMemory { guest: &mut guest, first_value, scenario: &mut scenario };
+    // Command status, actor handle and a one-byte flag. A write to an
+    // external, a datum header or the adjacent pool must stay guest-only.
+    memory.set_u16(first_value, 3).unwrap();
+    memory.set_u32(first_value + 8, 0xe45c_01e9).unwrap();
+    memory.set_u8(first_value + 16, 0).unwrap();
+    memory.set_u32(first_value - 8, 5).unwrap();
+    memory.set_u32(first_value + 4, 9).unwrap();
+    memory.set_u32(first_value + 24, 11).unwrap();
+    assert_eq!(memory.u16(first_value).unwrap(), 3);
+    assert_eq!(memory.u32(first_value + 24).unwrap(), 11);
+    assert_eq!(scenario, [Cell(0xffff_0003), Cell(0xe45c_01e9), Cell(0xffff_ff00)]);
+}
+
 fn guest() -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(0x004f_5000, 0x1000)
@@ -176,6 +196,48 @@ fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
         thread: 0,
     };
     builtins::run(g, &call).expect("a Rust body").done().expect("no fault")
+}
+
+#[test]
+fn custom_animation_list_checks_each_unit_before_starting() {
+    use guest_layout::entry::Regs;
+    use std::task::{Context, Poll, Waker};
+
+    let mut g = guest();
+    let eval = 0x002a_36e0;
+    let empty = engine(&mut g).object_list_new(&[]);
+    assert_eq!(builtin(&mut g, eval, &[Cell(empty), Cell::NONE, Cell(7), Cell(1)]), Cell(1));
+    // Slot zero is scenery. A stale handle and that scenery both skip
+    // the graph check. A live vehicle or biped must reject a missing graph.
+    g.put_u8(O_DATA + 3, 6).put_u8(O_DATA + 12 + 3, 1);
+    let list = engine(&mut g).object_list_new(&[0x8000_0000, 0x9001_0001]);
+    let call = EngineCall {
+        index: 205,
+        name: None,
+        evaluate: eval,
+        return_type: HsType::BOOLEAN,
+        parameters: &[],
+        arguments: &[Cell(list), Cell::NONE, Cell(7), Cell(1)],
+        thread: 0,
+    };
+    let Some(Outcome::Animate(request)) = builtins::run(&mut g, &call) else {
+        panic!("the whole list must reach the animation driver");
+    };
+    assert_eq!(
+        request,
+        Animation::StartList { objects: vec![0x9001_0001, 0x8000_0000], graph: u32::MAX, name: 7, boolean: 1 }
+    );
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let finish = |request| {
+        let mut fut = std::pin::pin!(animation::run(&cx, 0, request));
+        fut.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+    };
+    assert_eq!(finish(request), Poll::Ready(1));
+    cx.write(|m| m.set_u8(O_DATA + 3, 0)).unwrap();
+    for unit in [0x8001_0001, 0x8000_0000] {
+        let start = Animation::StartList { objects: vec![unit], graph: u32::MAX, name: 7, boolean: 1 };
+        assert_eq!(finish(start), Poll::Ready(0));
+    }
 }
 
 #[test]

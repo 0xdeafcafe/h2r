@@ -98,6 +98,8 @@ pub(super) fn first_start(
     dialogs: bool,
     actions: &mut Vec<Action>,
     can_resume: bool,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
     let width = ui.content_region_avail()[0];
     let devices = app.frame.home && app.frame.devices;
@@ -151,7 +153,16 @@ pub(super) fn first_start(
         }
         ui.spacing();
         exit = match st.page {
-            Page::Home => destinations(ui, app, st, fonts, can_resume),
+            Page::Home => {
+                let target = destinations(ui, app, st, fonts, can_resume);
+                if target.is_none() && matches!(st.page, Page::Home)
+                    && super::tags_side::recent_levels(ui, app, gpu, actions, pictures, fonts)
+                {
+                    Some(HomeExit::Editor)
+                } else {
+                    target
+                }
+            }
             Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
         };
@@ -189,8 +200,8 @@ fn destinations(
     if destination(
         ui,
         fonts,
-        "Game Types###home-game-types",
-        "Make game variants, rules scripts and playlists for any map.",
+        "Rules###home-game-types",
+        "Browse rule scripts and set up their maps.",
     ) {
         return Some(HomeExit::GameTypes);
     }
@@ -462,7 +473,7 @@ mod tests {
     use crate::script::{Button, Step};
 
     #[test]
-    fn device_build_tab_preserves_the_unsaved_editor_and_the_active_document() {
+    fn global_devices_preserves_the_unsaved_editor_and_the_active_document() {
         use crate::app::{Doc, shell_tests};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -478,7 +489,8 @@ mod tests {
         assert!(app.doc_dirty(kit));
         let before = (app.scope(), app.front_doc(), app.nav_location());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        let devices = "##document-tabs>###document-devices";
+        let devices = "##studio-bar>###bar-devices";
+        assert!(h.scene.find("##document-tabs>###document-devices").is_err());
         h.step(&mut app, &click(devices)).unwrap();
         assert!(app.frame.home && app.frame.devices);
         assert_eq!(app.front_doc(), Some(kit));
@@ -500,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn device_build_tab_opens_without_a_document_and_consumes_target_requests_once() {
+    fn global_devices_opens_without_a_document_and_consumes_target_requests_once() {
         use crate::device_build::{State, Target};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -513,10 +525,11 @@ mod tests {
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 3).unwrap();
         assert!(app.tabs().is_empty());
+        assert!(h.scene.find("win:##document-tabs").is_err());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("##document-tabs>###document-devices")).unwrap();
+        h.step(&mut app, &click("##studio-bar>###bar-devices")).unwrap();
         assert!(app.frame.devices);
-        h.step(&mut app, &click("##document-tabs>###document-home")).unwrap();
+        h.step(&mut app, &click("###workspace-home-back")).unwrap();
         assert!(app.frame.home && !app.frame.devices);
         app.device_build.open_target = Some(Target::Quest);
         h.capture(&mut app, 3).unwrap();

@@ -99,6 +99,9 @@ impl Mode {
             return Ok(Some(Mode::Variant(PathBuf::from(path))));
         }
         if let Some(s) = script_param {
+            if s == "firefight" {
+                return Ok(Some(Mode::Firefight));
+            }
             if is_path(s) || script(s).is_some() {
                 return Ok(Some(Mode::Script(s.to_owned())));
             }
@@ -106,7 +109,7 @@ impl Mode {
                 return Ok(Some(Mode::GameType(s.to_owned())));
             }
             return Err(format!(
-                "unknown script {s}: a built-in script's key ({}), a game type's ({}) or the path of a .rules file",
+                "unknown script {s}: a built-in script's key (firefight, {}), a game type's ({}) or the path of a .rules file",
                 keys(Mode::scripts()),
                 keys(Mode::game_types()),
             ));
@@ -200,37 +203,38 @@ impl Mode {
         }
     }
 
-    /// What the picker offers: the default, the game types, the scripts and
-    /// Firefight. A file is typed into the dialog; the hooks are not listed.
+    /// One alphabetical list in the rules browser and both play pickers.
+    /// Record formats and engine capabilities do not define UI categories.
     pub fn catalogue() -> Vec<Entry> {
         let mut out = vec![Entry {
             mode: Mode::Default,
             label: Mode::Default.label(),
             group: "Default",
         }];
-        out.extend(Self::game_types().into_iter().map(|s| Entry {
-            mode: Mode::GameType(s.key.clone()),
-            label: s.name.clone(),
-            group: "Game types",
-        }));
-        // Superbounce is a game type of ours: its own group, so Launch
-        // finds it at once (`h2 play` registers its mode, editor games too).
-        out.extend(script(SUPERBOUNCE).map(|s| Entry {
-            mode: Mode::Script(s.key.clone()),
-            label: s.name.clone(),
-            group: "Superbounce",
-        }));
-        out.extend(Self::scripts().into_iter().filter(|s| s.key != SUPERBOUNCE).map(|s| Entry {
-            mode: Mode::Script(s.key.clone()),
-            label: s.name.clone(),
-            group: "Scripts",
-        }));
-        out.push(Entry {
-            mode: Mode::Firefight,
-            label: Mode::Firefight.label(),
-            group: "Firefight",
-        });
+        let mut add = |mode: Mode| {
+            out.push(Entry { label: mode.label(), mode, group: "Rules" });
+        };
+        for s in Self::game_types() {
+            add(Mode::GameType(s.key.clone()));
+        }
+        for s in Self::scripts() {
+            add(Mode::Script(s.key.clone()));
+        }
+        add(Mode::Firefight);
+        out[1..].sort_by_cached_key(|e| e.label.to_lowercase());
         out
+    }
+
+    /// The editor's label can differ from the script header (examples
+    /// use file keys). Match the exact baked source to open the right one.
+    pub fn starter(&self) -> Option<String> {
+        let source = match self {
+            Mode::GameType(key) => &game_type(key)?.source,
+            Mode::Script(key) => &script(key)?.source,
+            Mode::Firefight => return Some("Firefight".into()),
+            _ => return None,
+        };
+        rules_edit::starters().into_iter().find(|(_, src)| *src == source.as_str()).map(|(name, _)| name)
     }
 
     /// The `.h2variant` text the game starts with: `None` for the default.

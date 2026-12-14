@@ -162,7 +162,7 @@ pub fn build() -> Result<Block> {
     let mut root = defs::default_record(d);
     set(
         &mut root,
-        "unknown_0",
+        "platform",
         Val::Bytes(1u32.to_le_bytes().to_vec()),
     )?;
     let mut rows = Vec::new();
@@ -179,10 +179,10 @@ pub fn build() -> Result<Block> {
         children(
             &mut entry,
             row,
-            "block_4",
+            "input_streams",
             streams
                 .into_iter()
-                .map(|stream| vec![("unknown_0", Val::Bytes(stream.to_le_bytes().to_vec()))]),
+                .map(|stream| vec![("stream_index", Val::Bytes(stream.to_le_bytes().to_vec()))]),
         )?;
         set(&mut entry, "compiled_shader", Val::Data(program(format)))?;
         rows.push(entry);

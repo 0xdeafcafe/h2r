@@ -6,6 +6,8 @@
 //! the x87 stack (`fld`, `fadd`, `fstp`). Each guest call is a call
 //! transfer resumed at the retail site after it
 //! (`guest_layout::points::COLLISION_VOLUME_QUERY`).
+mod bounds;
+
 use crate::glue::{Memory, add_flags, call, logic_flags, pop, push, ret};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det::{self, X87};
@@ -49,7 +51,9 @@ const CLUSTER_TEST: u32 = 0x0016_a0a0;
 /// One object's test.
 const OBJECT_TEST: u32 = 0x0016_a280;
 
-const AFTER_SEARCH: u32 = 0x0016_a4c3;
+/// EBX holds flags & 1 across the search. With it clear, only the private
+/// result's leaf list is live in after_instances, for cluster enumeration.
+pub(crate) const AFTER_SEARCH: u32 = 0x0016_a4c3;
 const AFTER_INSTANCES: u32 = 0x0016_a4eb;
 const AFTER_CLUSTER_TEST: u32 = 0x0016_a62b;
 const AFTER_OBJECT_TEST: u32 = 0x0016_a6fc;
@@ -304,13 +308,24 @@ fn advance(c: &mut CpuAbi, g: &mut impl Memory) -> Result<(), GuestFault> {
 
 /// `0x16a6a0`: one object of the list; `ecx` its word.
 fn object(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
-    c.edx = g.u32(OBJECT_COUNTER)?;
-    c.eax = c.ecx & 0xffff;
-    let mark = OBJECT_MARKS.wrapping_add(c.eax.wrapping_mul(4));
-    if g.u32(mark)? == c.edx {
-        return objects_next(c, g);
+    // A cluster can hold hundreds of objects. Mark every first visit
+    // before culling, exactly as the original object-list loop does.
+    let query = bounds::Query::read(c, g);
+    loop {
+        c.edx = g.u32(OBJECT_COUNTER)?;
+        c.eax = c.ecx & 0xffff;
+        let mark = OBJECT_MARKS.wrapping_add(c.eax.wrapping_mul(4));
+        if g.u32(mark)? != c.edx {
+            g.set_u32(mark, c.edx)?;
+            if !query.as_ref().is_some_and(|q| q.disjoint(g, c.ecx)) {
+                break;
+            }
+        }
+        advance(c, g)?;
+        if c.ecx == u32::MAX {
+            return cluster_next(c, g);
+        }
     }
-    g.set_u32(mark, c.edx)?;
     // Nine arguments: ecx, ebx, then the frame's a1..a7 and flags.
     c.edx = g.u32(c.esp.wrapping_add(0x1048))?;
     c.eax = g.u32(c.esp.wrapping_add(0x1044))?;

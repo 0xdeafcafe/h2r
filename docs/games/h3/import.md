@@ -8,6 +8,33 @@ A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its 
 
 This page is the hub: the pipeline, the slices and what is left. Each fact has one owner page; this page links to it. Evidence and measurements sit in `notes/2026-12-05-<page>-evidence.md` beside each design page ([notes](notes/)).
 
+## Campaign characters
+
+Guardian supplies the multiplayer Elite. A run converting any level looks
+up the biped paths in `h3_convert::characters::AI_UNITS` across the disc's
+campaign tag indices. A complete source takes priority.
+
+On the retail disc
+one pass through `020_base` supplies all seven roles. Split sources contribute
+only missing roles. Each set supplies its bitmaps, sounds, material indices
+and model shaders. Only explicitly requested levels get a scenario, BSP or
+menu entry.
+
+The crewman's damage record names
+`soft_tough_armor_hum_kevlar`, absent from its source material list.
+`h3_convert::materials::index` uses the Halo 2 human armour entry when
+there is no exact match.
+
+`cmd_h1::h3_store_level::ai_characters` writes each converted unit over
+the corresponding Halo 2 biped template. Its model and animation graph
+must agree on the skeleton. The [AI Characters setting](../h1/asset-store.md#settings)
+selects these bodies without replacing the mission’s squads.
+
+Campaign texture packs include the render methods of the scenario’s
+creature tags. A squad can spawn a creature through its character tag
+without an object placement or flock. Multiplayer packs include only the
+creatures used by placements and flocks.
+
 ## Pipeline
 
 ```mermaid
@@ -72,7 +99,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Item | Slice | Owner page | Size | Blocker |
 |---|---|---|---|---|
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
-| `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
+| Other `rmsh` specular masks and environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
 | Glass and halogram against retail: glass's specular and cube map, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | Decals: palettized, tinted and animated `rmd ` options, random rotation and mirror, collision-surface projection, a capture to compare | 8, 11 | [decals.md](decals.md) | M | A matched capture |
 | Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; a blend between the camera cluster's settings, if retail has one | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
@@ -81,7 +108,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |
 | Studio render against a Halo 3 capture | 5, 11 | [lighting.md](lighting.md) | S | A capture to compare |
 | Per-material cull mode, texture filter, `curve` of an `unknown` image | 11 | [materials.md](materials.md) | S | Not read |
-| Cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
+| Non-interleaved cube mips, 2D mip tail from level four | 10 | [bitmaps.md](bitmaps.md) | S | Not read |
 | Volume textures; `water_ripples` for the ripple pass | 3 | [bitmaps.md](bitmaps.md), "Arrays" | M | No Halo 2 format holds them; the native water draws no ripple pass |
 | Bitmap channel conventions: `abgrfp16` order, normal maps as A8R8G8B8, luminance as Y8 | 3 | [bitmaps.md](bitmaps.md) | S | Check against Halo 2 shaders |
 | Man cannons and lifts: push converted ([objects.md](objects.md), "Man cannons and lifts"); not yet seen in game | 8 | [objects.md](objects.md) | S | A boot on Guardian: step into a man cannon; compare a retail Halo 2 lift's terms and `type6_shapes` words |
@@ -131,7 +158,9 @@ Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `te
 
 ## In Studio
 
-Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). A level the store holds opens the way the game builds it: `app::store_levels` asks `boot::store_status::level_map_bytes` for the Halo 2 map image of `halo3_<stem>` under the level's own game (`vfs::level_map::NATIVE`, the same `workspace::level_sandbox` build `h2 play` runs on load), on the open's worker, and reads it as any Halo 2 map. The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
+Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). The open worker in `app::store_levels` calls `boot::store_status::level_store_file` for `halo3_<stem>`. It gets the game's seekable Halo 2 image (`vfs::level_map::NATIVE`, built by `workspace::level_sandbox`). Studio shares the skeleton and extent table across readers and opens each raw file when a reader requests its range.
+
+The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
 
 | Card | When | Click |
 |---|---|---|
@@ -192,7 +221,7 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 Each ID must match one type-0 map and its `.mapinfo`. The menu entry names the picture file.
 
 For example, Sierra 117 uses `c_010` and both Halo and Epilogue use `c_120`. The type-4 `campaign.map` supplies shared resources.
-The reader itself leaves the store untouched. The explicit Sierra 117 import uses this inventory for names, descriptions and the preview.
+The reader itself leaves the store untouched. Explicit campaign imports use this inventory for names, descriptions and the preview.
 
 ### Sierra 117 opening export
 
@@ -200,7 +229,47 @@ The reader itself leaves the store untouched. The explicit Sierra 117 import use
 h2 import halo3 --map 010_jungle
 ```
 
-`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. Other campaign missions are unsupported. The default import remains multiplayer only.
+`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. The default import selects multiplayer only. An explicit `--map` accepts any of the nine gameplay missions for conversion, excluding Arrival and Epilogue.
+
+`campaign::mission_opening` binds the first insertion to its script-selected zone, profile and four player poses. A vehicle insertion supplies the pre-boarding poses. It does not place a player in a seat.
+
+A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Lakebed B uses structures 2, 3 and 4 in the fourth slot.
+
+Factory Arm B keeps structures 3 and 4 and brings back structure 7. Lakebed A retains 4 and 7 and loads structure 5. All seven Lakebed A commit volumes switch from Factory Arm B.
+
+Each distinct zone gets its own texture, lighting and water packs.
+
+`h3_map::campaign::transition::opening_switches` binds named, overlapping
+zones to the scenario's commit volumes. Each destination consists of its
+own joined geometry, collision, lighting and material dependencies.
+The importer reads each shared structure once and reuses its conversion
+before remapping indices for each destination.
+
+| Mission | Active zone | Next active zone | Commit volume |
+|---|---|---|---|
+| Sierra 117 | `set_chief_crater` | `set_jungle_walk` | 2 |
+| Sierra 117 | `set_jungle_walk` | `set_transition_a` | 4 |
+| Sierra 117 | `set_transition_a` | `set_grunt_camp` | 7 |
+| Sierra 117 | `set_grunt_camp` | `set_path_a` | 11 |
+| Sierra 117 | `set_path_a` | `set_substation` | 13 |
+| Sierra 117 | `set_substation` | `set_path_b` | 17 |
+| Sierra 117 | `set_path_b` | `set_path_c` | 19 or 162 |
+| Sierra 117 | `set_path_c` | `set_dam` | 21 or 22 |
+| Crow’s Nest | `020_06_00_cinematic` | `020_00_01_encounter` | 153 |
+| Crow’s Nest | `020_00_01_encounter` | `020_01_03_encounter` | 155 or 207 |
+| The Storm | `intro` | `intro_faa` | 38 |
+| The Storm | `intro_faa` | `faa_lakea` | 121, armed by `faa_entry_door_closer` |
+| The Ark | `070_000` | `070_000_005` | 1 |
+| Halo | `120_00_01_02` | `120_01_02_03` | 205 |
+| Halo | `120_01_02_03` | `120_03_05` | 216 |
+| Cortana | `set_intro_halls` | `set_pelican_hill` | 1, 2 or 3 |
+| Floodgate | `set_workertown` | `set_warehouse` | 3 or 4 |
+| Floodgate | `set_warehouse` | `set_trans_a` | 5 or 6 |
+| Floodgate | `set_trans_a` | `set_lakebed_b` | 7 or 8 |
+| Floodgate | `set_lakebed_b` | `set_factory_arm_b` | 9 or 10 |
+| Floodgate | `set_factory_arm_b` | `set_lakebed_a` | 11 through 17 |
+
+A zone with multiple members requires a successful [geometry join](geometry.md#active-campaign-zones) and matching lighting before the importer can publish the level. Each source keeps its baked lighting. If live suns differ, the player’s starting BSP determines the shared sun and the importer reports the differences.
 
 `h3_store_level` exports the mission's tag library, including the source BSP and lighting pairs in scenario order. The opening combines both crater members into `halo3\levels\solo\010_jungle\010_jungle\zone_1.sbsp` and its `ltmp`. The scenario names this combined structure. The original pairs retain their own keys.
 
@@ -212,10 +281,14 @@ The campaign player export reads both the Chief’s and the Arbiter’s first-pe
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](campaign.md#opening-display-transition). When the opening squad dependencies resolve, the mission runs the crater encounter and the initial Jungle Walk objectives. Subsequent zone switches remain outside the opening export. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
+
+`Program::mission_route` in `crates/games/h3-map/src/campaign/scripts/progression.rs` groups consecutive startup waits with the actions they guard. It checks volume indices against their source names, keeps conditional wake targets with their branches and records the zone preparation, switch and enable operations alongside the scenario’s automatic triggers.
+
+The route includes the script location of each `game_won` call. These are possible paths through the source program. Only the statements linked into the exported scenario run in the game.
 
 Each zone mask selects scenario BSP indices. Each BSP must have exactly one `sLdT.lightmap_bsp_s` row with its `bsp_reference_index`.
 Epilogue stores these references in order 1, 3, 0, 2. The reader records surplus rows separately on Floodgate, The Ark and Halo.
@@ -230,6 +303,8 @@ For any selected zone, `Mission::zone_members` returns each source BSP index, it
 
 The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
 
+`h3_map::campaign::squads::read_jungle_walk` resolves the four placement calls after `tv_jw_03`. It verifies the difficulty guard and keeps the original starting locations, command script indices, vehicle references and loadouts.
+
 `h3_map::campaign::squads::read` follows the three `ai_place` calls before the first crater gate. It checks the enclosing conditions and returns the source rows in script order.
 
 | Squad | Placement condition | Fireteams | Starting locations |
@@ -240,7 +315,7 @@ The reader checks all four starts against their teleport flags and the active BS
 
 All nine locations belong to BSP 0. The reader retains five ancestor groups and separates each fireteam’s defaults from its starts’ overrides. It resolves palette indices to source tag paths and salted datums, preserving the count and difficulty mask separately.
 
-The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. Scheduling the calls and spawning actors belong to the runtime.
+The opt-in `disc_sierra_opening_allies` test checks the source calls, groups, loadouts and poses. The [scenario linker](campaign.md#opening-ally-squads) schedules the calls. The runtime places the actors.
 
 `h3_map::campaign::scripts::Program::read` walks script bodies and global initializers. It checks salted links, function heads, direct call arity, wake targets and variable bindings. It keeps call arguments nested under their parents and ignores unused expression slots.
 
@@ -264,9 +339,13 @@ H3 type 50 stores the enum in the high half of the word. The converter checks it
 
 `Lowered::checkpoint_body` selects the contiguous statements from the encounter's first wait through its next wait. Each `volume_test_players` lowers to `volume_test_objects` with a fresh `(players)` list. The destination trigger index comes from `Lowered::resolve`. The debug conditional, assignment, save request and both polling periods come from the source tree.
 
-The importer leaves the partial encounter body and the static definition unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
+The importer links this sequence into the direct-start encounter after the three ally placement statements and the fade wake. The static difficulty helper remains unscheduled. Using invented H2 descriptors and empty destination tables, the compiler tests check the enum bindings, reordered trigger indices and distinct polling intervals.
 
-The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes. A live game check must verify the encounter and the checkpoint slots together.
+The disc test `disc_sierra_startup_and_save_are_separate_threads` compiles the complete static helper without scheduling it. In a separate test scenario it runs the two waits against the Xbox executable's script catalogue, with simulated volume occupancy. After the save request it restores the serialized VM state and checks that only the second wait resumes.
+
+`OpeningScripts::jungle_route` follows the remaining crater gates and the parallel Jungle Walk entry through the third Jungle Walk objective. The reader checks the source volume names, insertion predicates, polling periods, assignment targets and save sites. The [scenario linker](campaign.md#opening-ally-squads) resolves each volume by name in the destination.
+
+The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_save` runs the converted scenario’s four threads together with delayed player availability and simulated trigger occupancy. It checks three distinct save requests, one set of placements and one camera release across VM restore. Live checkpoint acceptance and slot selection require a game check.
 
 ## Import CLI
 
@@ -279,9 +358,10 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | `[iso]` | default `disc/halo3.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a multiplayer map or `010_jungle` for the [Sierra 117 opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
 | needs | Halo 2 tags exported with `h2 tags extract`, the sandbox rows and, for multiplayer, level content in `content/halo3/levels/<map>.toml`. Multiplayer scenarios name collections by tag key. The build reads the required gameplay variants from the store |
-| errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
+| errors | `<store>/halo3/errors.txt` records each conversion error by level, tag key and converter version. This includes omitted placements and fields. An unreadable map leaves the other maps free to import. The command exits with a nonzero status if the disc listing fails or any requested map fails to import. |
+| error lifetime | A converter change or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. Errors under the active converter stay until the level converts again or the key succeeds. |
 | left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
 | output | "Console and log"; after the maps, the loss summary ("Losses") and the phase timings |
@@ -304,11 +384,16 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 | Step | How |
 |---|---|
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
+| structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 
 A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
+
+Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
 
 ### Losses
 

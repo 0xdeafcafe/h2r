@@ -358,7 +358,7 @@ fn rewrite(path: &Path, lines: &[&str], keep: &[usize]) -> std::io::Result<()> {
         .map_or_else(|| FILE_NAME.into(), |n| n.to_string_lossy().into_owned());
     let tmp = path.with_file_name(format!(
         ".{name}.{}-{}.tmp",
-        std::process::id(),
+        timeline::process_id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
     let result = std::fs::File::create(&tmp)

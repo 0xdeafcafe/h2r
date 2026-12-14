@@ -12,43 +12,43 @@ use crate::viewport::GizmoOp;
 
 impl Studio {
     pub(super) fn item_enabled(&self, item: WindowItem, app: &App) -> bool {
+        self.item_off(item, app).is_none()
+    }
+
+    /// The same preconditions drive drawing, socket requests and the
+    /// second check when a queued command reaches the window thread.
+    fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
-            OpenSource | OpenFolder => self.dialogs,
-            ExportMap => self.dialogs && app.session.is_open(),
-            OpenPackage => app.session.is_open(),
-            ExportHud => {
-                self.dialogs
-                    && app.surface() == Surface::Hud
-                    && app
-                        .hud
-                        .session
-                        .as_ref()
-                        .is_some_and(|s| !s.edited().is_empty())
-            }
-            ImportPng | ExportPng => {
-                self.dialogs && app.surface() == Surface::Textures && app.textures.layer().is_some()
-            }
-            OpenPlaylist => self.dialogs && app.surface() == Surface::Playlists,
-            ExportPlaylist => {
-                self.dialogs && app.surface() == Surface::Playlists && app.hoppers.is_open()
-            }
-            Play => self.play.play.displayed_link(app).can_play,
-            Stop => self.play.play.displayed_link(app).can_stop,
-            AimSelect => crate::play::Play::can_aim_select(app),
+            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
+                if !self.dialogs => Some("Open a Studio window to choose files"),
+            OpenSource | OpenFolder => None,
+            ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
+            ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
+                .then_some("Edit a HUD widget before exporting"),
+            ImportPng | ExportPng if app.surface() != Surface::Textures => Some("Switch to Textures"),
+            ImportPng | ExportPng => app.textures.layer().is_none().then_some("Select a bitmap layer"),
+            OpenPlaylist | ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
+            OpenPlaylist => None,
+            ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
+            AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
+            Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
+            Stop => Request::Stop.refusal(&self.play.play.displayed_link(app)),
+            Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
             Pause | Resume => {
                 let view = self.play.play.displayed_link(app);
-                (item == Resume) == view.paused && view.controls.can_toggle_pause(view.paused)
+                match (item == Pause, view.paused) {
+                    (true, true) => Some("The game is already paused"),
+                    (false, false) => Some("The game is not paused"),
+                    (true, false) => Request::Pause.refusal(&view),
+                    (false, true) => Request::Resume.refusal(&view),
+                }
             }
-            Step => {
-                let view = self.play.play.displayed_link(app);
-                view.paused && view.controls.step.is_none()
-            }
-            Edit => self.play.play.displayed_link(app).state.can_edit(),
-            // The level's Environment tool: time of day, sun, sky, atmosphere,
-            // clouds, bake (docs/apps/studio/light-lens.md).
-            LightLens => app.surface().is_map(),
+            // The held editor game can step without a session pause.
+            Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
+            LightLens => (!app.surface().is_map()).then_some("Switch to World"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio => true,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio => None,
         }
     }
 
@@ -91,13 +91,18 @@ impl Studio {
             _ => None,
         };
         let label = icon.map_or_else(|| label.to_owned(), |icon| format!("{icon} {label}"));
+        let off = self.item_off(item, app);
         if ui.menu_item_enabled_selected_with_shortcut(
             label,
             item.shortcut(app),
             self.item_checked(item, app),
-            self.item_enabled(item, app),
+            off.is_none(),
         ) {
             self.run_window_item(item, app, actions);
+        } else if let Some(why) = off
+            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+        {
+            ui.tooltip_text(why);
         }
     }
 
@@ -153,20 +158,24 @@ impl Studio {
 
     pub(super) fn service_window_menu(&mut self, app: &mut App, actions: &mut Vec<Action>) {
         for item in std::mem::take(&mut app.window_menus.queued) {
-            if self.item_enabled(item, app) {
-                self.run_window_item(item, app, actions);
+            if let Some(why) = self.item_off(item, app) {
+                app.error(format!("{} — {why}", item.info().2));
             } else {
-                app.error(format!("{} is unavailable", item.info().2));
+                self.run_window_item(item, app, actions);
             }
         }
         let mut enabled = std::mem::take(&mut app.window_menus.enabled);
+        let mut disabled = std::mem::take(&mut app.window_menus.disabled);
         enabled.clear();
-        enabled.extend(
-            WindowItem::ALL
-                .iter()
-                .copied()
-                .filter(|item| self.item_enabled(*item, app)),
-        );
+        disabled.clear();
+        for &item in WindowItem::ALL {
+            if let Some(why) = self.item_off(item, app) {
+                disabled.push((item, why));
+            } else {
+                enabled.push(item);
+            }
+        }
+        app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
     }
 

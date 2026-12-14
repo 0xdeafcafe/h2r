@@ -5,7 +5,7 @@
 //! its own to read the store with, so this is registered with it.
 use std::path::Path;
 
-use bots::autonav::{Region, Source};
+use bots::autonav::Source;
 use cmd_drive::bots_nav::{StoreApi, StoreLevel};
 
 /// Registers the store's levels with `h2 bots nav` and `h2 sim`.
@@ -22,13 +22,10 @@ fn store_levels(data: &Path) -> Vec<StoreLevel> {
         .collect()
 }
 
-/// One store level, built as the game builds it and written to
-/// `scratch/<name>.map`. A level that will not build is the error, named by
-/// the caller, who counts it a failure.
-fn build_level(data: &Path, scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>, String> {
-    let (packages, _) = boot::packages::baked();
-    let bytes = boot::store_status::level_map_bytes(data, &packages, &level.map).map_err(|e| e.to_string())?;
-    let path = scratch.join(format!("{}.map", level.map));
-    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Box::new(Region::file(path)))
+/// Use the game's seekable store image for every movement profile. The
+/// store supplies collision without staging a duplicate map on disk.
+fn build_level(data: &Path, _scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>, String> {
+    crate::bots_nav_store::source(None, data, &level.map)
+        .map_err(|error| format!("{error:#}"))?
+        .ok_or_else(|| format!("{} is missing from the store", level.map))
 }

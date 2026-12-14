@@ -40,7 +40,7 @@ ones are Halo 2.
 | `ai_grenades` | Native 280. Halo 2 `0x002a4da1` writes AI globals `+0x340`, read at `0x001ae48b` and `0x001e2d69`. Halo 1 `0x000f086d`. |
 | `ai` | Halo 2's unnamed 278 (`0x002a4d00`, `(boolean) -> void`, unused by retail scripts). Halo 1 283 (`0x000f08c0`) stores the boolean at `[0x002fa248]+0` (`0x000f08ed`); 278 stores it at `[0x004f55d0]+0` (`0x002a4d31`) and 279 (`0x002a4d40`) reads it back. Both `ai_update` loops (Halo 1 `0x0014a162`, Halo 2 `0x001c83c0`) check `+1`, then run actors only while `+0` is set; the first tick after it clears runs a teardown once (`0x0014bfc0`, `0x001e3240`) and clears `+2`. a30 and b30 call it. Test: `ai_binds_halo2_s_global_ai_switch`. |
 | `ai_spawn_actor` | Two-argument `ai_place` (291, `0x002a5010`) with count 1; a literal platoon's first member is chosen as Halo 1 `0x001422c0` does. Plain `ai_place` is 290. |
-| `ai_go_to_vehicle`, `_override` | Halo 2 pathing and seat assignment `0x00274a50`. Normal entry skips actors already queued to board (Halo 1 `0x00141819`). Override uses 343, which writes the transport command into slot 1 via `0x001a80e0` and invalidates the commands it replaces. The seat mapping keeps labels such as `p_riderlm`. |
+| `ai_go_to_vehicle`, `_override` | Halo 2 pathing and seat assignment `0x00274a50`. Normal entry skips actors already queued to board (Halo 1 `0x00141819`). Override uses 343, which writes the transport command into slot 1 via `0x001a80e0` and invalidates the commands it replaces. The [seat mapping](../h1/objects/models.md#animation-names) keeps the requested passenger row and side. |
 | `ai_vehicle_encounter`, `ai_vehicle_enterable_*`, `ai_going_to_vehicle` | Salted vehicle handles and persistent script globals hold the registry (96 vehicle records on maps using the setters). Halo 1 `0x00140e70` assigns the vehicle and moves occupants; `0x0013f2d0` defaults boarding distance to 8 m, and the setters add team, actor-type or squad criteria. Seats come from `0x00274a50`, riders move with `0x001e3400`. The count reads queued type `0x4c` commands and their vehicle dwords (`0x00274d47`, copied to the actor queue at `0x001a81de`). |
 | `ai_link_activation` | A continuous call reads each squad's active bit (`0x00203ca4`), follows links from active encounters and calls the activator `0x00203bf0` for linked squads. Halo 1 setter `0x0013a680` allows three links per source. |
 | `ai_try_to_fight`, `_player`, `_nothing` | A salted actor handle owns the preference (Halo 1 `0x0013f710`-`0x0013f7c9`). It adds the stock 10-point preferred-target bonus in the scorer `0x00265d30`; clearing it restores ordinary selection. |
@@ -61,10 +61,14 @@ the converter writes them at those offsets.
 
 ## Builtin slot claims
 
-`h1_tags::ai_slots::CLAIMS` lists every slot this lane hooks; all other
-builtins use their retail evaluator. The hook keeps pending arguments and
-results on the retail interpreter's frame, and the other opcodes sharing
-`0x002ab6c0` run their retail evaluator.
+`h1_tags::ai_slots::CLAIMS` lists the slots the campaign hooks.
+The [script VM](../../formats/hs/hs_vm.md) reads the `h1_ai_control` token
+and marker before evaluating the arguments.
+
+On a10, `mission_bridge`
+attaches an actor to Keyes with a unit and a character tag index.
+Both values reach the hook in the parked guest frame. Other calls
+sharing the evaluator keep their own signatures.
 
 The evaluators of slots 300 (`0x002ab6c0`) and 241 (`0x002a4310`) stay on the guest (`engine::hs_runtime::builtins::HOOKED`): a `sim_script::natives` body there would answer before the hook and let the lift prune the entry, and the feature is then off at install (test `no_hooked_evaluator_has_a_rust_body`).
 
@@ -177,7 +181,9 @@ recording with the driver seat empty.
 The `h1-passengers` feature (`crates/games/h1-runtime/src/h1_passengers.rs`,
 point `AI_PASSENGER_DISMOUNT`) answers `0x1bbf40` on a converted Halo 1
 level as its first early-out does (`0x1bbf70` to `0x1bc28f`): AX the word
-at `0x46fbe4`, `ret 8`, nothing else written, for an actor with no exit order (`actor+0x268`). An ordered actor runs the behaviour: `vehicle_unload` (`0x11b2b0`) requests each rider's exit through `0xe6900`, and `0x1bbfc8` and `0x1bc173` count down to the exit only for an ordered actor. Seen in a windowed b30 run: the two unloads answer 5 and 4 and all nine riders leave. The behaviour's other
+at `0x46fbe4`, `ret 8`, nothing else written, for an actor with no exit order (`actor+0x268`). An ordered actor runs the behaviour: `vehicle_unload` (`0x11b2b0`) requests each rider's exit through `0xe6900`, and `0x1bbfc8` and `0x1bc173` count down to the exit only for an ordered actor.
+
+Seen in a windowed b30 run: the two unloads answer 5 and 4 and all nine riders leave. The behaviour's other
 callers and Halo 2 levels are unchanged. Measured on b30 with
 `guest.watch` on `0xe68c0` (the return address names the caller).
 

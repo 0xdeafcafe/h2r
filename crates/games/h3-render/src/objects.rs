@@ -35,7 +35,9 @@ use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
 
+mod first_person;
 mod textures;
+pub(crate) mod reflections;
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);
@@ -365,6 +367,7 @@ pub struct Level {
     pub(crate) maps: Mutex<MapCache>,
     /// Local lights for each view of this BSP, shared by world and object draws.
     pub(crate) lights: super::lights::Offers,
+    reflections: Vec<reflections::Probe>,
 }
 
 impl Level {
@@ -392,7 +395,8 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// ours when baked, and its fog).
 pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default() }));
+    let reflections = reflections::install(bundle.as_deref(), pack.as_deref());
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default(), lights: Default::default(), reflections }));
 }
 
 /// Removes the installed level.
@@ -435,7 +439,7 @@ struct Resident {
 /// made with when its material reads them ([`world::reads_change_colours`]),
 /// and its self-illumination map's frame when the draw picks it
 /// ([`map_frame`]).
-type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>, Option<u8>, [Option<u8>; 3]);
+type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>, Option<u8>, [Option<u8>; 3], Option<[u64; 2]>);
 
 /// The most material groups kept before they are made again: each
 /// object's change colours make their own group of a material that reads
@@ -657,7 +661,8 @@ impl H3Objects {
     /// bitmap ([`h3_tags::shader::frame_key`]), or image 0 when the pack
     /// lacks it. A colour function of an object function reads the draw's
     /// value of it (`inputs`, [`colour_inputs`]): one group each value.
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>), inputs: [Option<u8>; 3]) -> wgpu::BindGroup {
+    #[allow(clippy::too_many_arguments)]
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>), inputs: [Option<u8>; 3], pair: Option<reflections::Pair>) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
         // The groups are made again with the level or past the cap; the
         // maps are the level's and stay ([`Level::maps`]).
@@ -669,7 +674,8 @@ impl H3Objects {
             self.groups.clear();
             self.lives.clear();
         }
-        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1, inputs);
+        let keys = pair.map(|p| p.keys);
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1, inputs, keys);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
@@ -692,8 +698,15 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
-        let (group, live, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
-            object_uniform(&shader, curves, bumps, colours)
+        let (group, live, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
+            let mut u = object_uniform(&shader, curves, bumps, colours);
+            if let (Some(pair), Some(row)) = (pair, shader.cook.and_then(|c| c.dynamic)) {
+                // Standard objects share the terrain's unused environment rows.
+                u[world::ENV + 4..world::ENV + 8].copy_from_slice(&row);
+                u[world::ENV + 8..world::ENV + 10].copy_from_slice(&pair.curves.map(|c| c as u8 as f32));
+                u[world::ENV + 10] = 1.0;
+            }
+            u
         });
         self.lives.extend(live.map(|l| l.with_inputs(inputs, METER_STEPS)));
         self.groups.insert(key, group.clone());
@@ -795,9 +808,18 @@ impl H3Objects {
                 n
             };
             let picked = map_frame(&look.shader, &d.functions, heading, frames_of);
-            let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions));
+            let pair = if !sky && look.shader.cook.is_some_and(|c| c.dynamic.is_some()) {
+                level.and_then(|l| reflections::select(&l.reflections, &d.palette))
+            } else {
+                None
+            };
+            let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions), pair);
             let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
-            let packed = super::draw_slots::pack(&d.palette, &d.probe, &atmosphere, align, &mut self.blob);
+            let mut probe = d.probe;
+            // The first three .w values hold dominant RGB. The fourth
+            // travels with each draw and never contributes to SH.
+            probe[3][3] = pair.map_or(0.0, |p| p.weight);
+            let packed = super::draw_slots::pack(&d.palette, &probe, &atmosphere, align, &mut self.blob);
             if packed.truncated {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?}: a palette of {} rows is cut to {}", d.key, d.palette.len(), super::draw_slots::CLASS_ROWS[packed.class]);
             }
@@ -866,6 +888,9 @@ pub fn object_uniform(
 ) -> [f32; world::BATCH_FLOATS] {
     let mut u = world::batch_uniform(shader, true, curves, bumps);
     u[5] = 3.0;
+    if let Some(cook) = shader.cook {
+        u[world::COOK..].copy_from_slice(cook.rows().as_flattened());
+    }
     world::put_change_colours(&mut u, colours);
     u
 }
@@ -977,6 +1002,7 @@ pub struct ObjectStage {
     draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
     pass: native_render::passes::Pass,
+    aim: Option<first_person::Aim>,
     aux_depth: Option<frame_scene::AuxDepth>,
     aux_shown: Option<frame_scene::AuxDepth>,
 }
@@ -985,13 +1011,25 @@ impl ObjectStage {
     /// A stage shares one frame block. Parts with the auxiliary depth
     /// toggle need a separate block from parts that draw at world depth.
     pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
-        Self { objects, draws, pass, aux_depth, aux_shown: None }
+        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None }
+    }
+
+    /// Aim in the active HUD's guest window, captured with this player's
+    /// scene. Only the first-person auxiliary group uses the held lens.
+    pub fn with_aim(mut self, y: f32, window: [i16; 4]) -> Self {
+        self.aim = Some(first_person::Aim { y, window });
+        self
     }
 
     fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
         let mut out = *view;
         if let Some(aux) = self.aux_shown.as_ref().or(self.aux_depth.as_ref()) {
-            let drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            let mut drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            if self.pass == native_render::passes::Pass::FirstPerson && !drawn.at_hand {
+                if let Some(aim) = self.aim {
+                    aim.project(view, &mut drawn.rows);
+                }
+            }
             out.constants[..4].copy_from_slice(&drawn.rows);
             out.w_clip = Some((drawn.clip, view.w_clip.is_some_and(|(_, clamp)| clamp)));
         }
@@ -1137,6 +1175,7 @@ mod tests {
         // across an unlit host map and a second install of the same BSP.
         let installed = |generation| Level {
             generation,
+            reflections: Vec::new(),
             pack: None,
             bundle: None,
             own_probes: crate::probe::lit_floor(1.0),
@@ -1297,6 +1336,7 @@ mod tests {
         use crate::object_light::of_probe;
         let level = |ours: Option<Probes>| Level {
             generation: 0,
+            reflections: Vec::new(),
             pack: None,
             bundle: None,
             own_probes: crate::probe::lit_floor(1.0),

@@ -74,6 +74,8 @@ pub struct Field {
     /// Whether `name` says what the field is (from a definition), not only
     /// where it is.
     pub named: bool,
+    /// Named storage belonging to the cache format, preserved on edits.
+    pub reserved: bool,
     pub kind: Kind,
     /// The definition's note: what it means and the evidence.
     pub meaning: String,
@@ -91,6 +93,13 @@ pub struct Field {
     pub axes: Vec<String>,
     /// The definition's `view=`: how a rich editor shows the field.
     pub view: Option<FieldView>,
+}
+
+impl Field {
+    /// Why an editor must leave this storage untouched.
+    pub fn storage_refusal(&self) -> Option<&'static str> {
+        self.reserved.then_some("Reserved cache data. The editor preserves these bytes.")
+    }
 }
 
 /// A field's type, as an editor shows it.
@@ -320,6 +329,9 @@ impl Layout {
                 _ if f.named => c.named += w,
                 _ => c.typed += w,
             }
+            if matches!(f.kind, Kind::Pad { .. }) {
+                continue;
+            }
             if f.named {
                 c.named_fields += 1;
             } else {
@@ -486,6 +498,7 @@ fn compatible(kind: &DefKind, s: &schema::Field) -> bool {
             | (DefKind::Raw, S::Raw)
             | (DefKind::RawSize { .. }, S::RawSize(_))
             | (DefKind::Word, S::Word)
+            | (DefKind::NodeData, S::NodeData)
             | (DefKind::Bsp, S::Bsp)
     )
 }
@@ -562,11 +575,15 @@ fn merge(
                 }
                 continue;
             }
-            // A schema field inside these bytes must be this field.
-            let clash = sfields
-                .range(lo..hi)
-                .next()
-                .filter(|(o, s)| **o != lo || !compatible(&f.kind, s));
+            // Inline words mark non-pointer bytes. They can sit inside a
+            // numeric array (jmad, spas) or span two integers (stem).
+            // Check every relocation even when a word comes before it.
+            let clash = sfields.range(lo..hi).find(|(o, s)| {
+                if matches!(s, schema::Field::Word) && matches!(f.kind, DefKind::Int { .. }) {
+                    return false;
+                }
+                **o != lo || !compatible(&f.kind, s)
+            });
             // ... and this field, if layout-dependent, must be the schema's
             // (or a field the schema never saw set: definition-only).
             if let Some((o, s)) = clash {
@@ -646,6 +663,7 @@ fn merge(
                 applies: leaf.applies,
                 label: f.label.clone(),
                 unit: f.unit,
+                reserved: f.reserved,
                 axes: f.axes.clone(),
                 view: f.view,
             });
@@ -690,6 +708,7 @@ fn merge(
                 applies: None,
                 label: None,
                 unit: None,
+                reserved: false,
                 axes: Vec::new(),
                 view: None,
             },
@@ -768,6 +787,7 @@ fn fill(out: &mut Vec<Field>, mut lo: u32, hi: u32) {
             applies: None,
             label: None,
             unit: None,
+            reserved: false,
             axes: Vec::new(),
             view: None,
         });

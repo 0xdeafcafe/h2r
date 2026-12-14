@@ -306,6 +306,25 @@ impl Scenario {
         Ok(seen)
     }
 
+    /// Only a registered name on a claimed slot changes the signature.
+    /// A bad marker on such a call is an error even without full validation.
+    pub(crate) fn marked_operation(
+        &self,
+        index: usize,
+        slot: u16,
+        head: &Node,
+    ) -> Result<Option<crate::marked::MarkedOperation>> {
+        let Some(marked) = crate::marked::find(self.string(head.string_offset)?)
+            .filter(|marked| marked.claims_slot(slot))
+        else {
+            return Ok(None);
+        };
+        marked.operation(head.data)
+            .filter(|op| op.slot == slot)
+            .map(Some)
+            .ok_or_else(|| invalid(format!("node {index}: unknown marked operation")))
+    }
+
     pub fn builtin_names(&self) -> Result<BTreeMap<u16, String>> {
         let mut names = BTreeMap::new();
         for n in self
@@ -396,17 +415,8 @@ impl Scenario {
                     if function.flags & 2 == 0 {
                         let head = self.node(Datum(n.data))?;
                         let mut argument = head.next;
-                        let marked = crate::marked::find(&self.string(head.string_offset)?)
-                            .filter(|marked| marked.claims_slot(n.opcode));
-                        let parameters = if let Some(marked) = marked {
-                            let operation = marked
-                                .operation(head.data)
-                                .filter(|op| op.slot == n.opcode)
-                                .ok_or_else(|| invalid(format!("node {i}: unknown marked operation")))?;
-                            operation.parameters
-                        } else {
-                            function.parameters()
-                        };
+                        let parameters = self.marked_operation(i, n.opcode, head)?
+                            .map_or(function.parameters(), |op| op.parameters);
                         for &expected in parameters {
                             let actual = self.node(argument)?;
                             if actual.value_type != expected {

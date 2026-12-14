@@ -119,6 +119,10 @@ pub mod base {
     pub const NAME: &str = "base";
     pub const SCORE: &str = "base.score";
     pub const TIME: &str = "base.time";
+    pub const CHAIN: &str = "base.chain";
+    pub const LAUNCH: &str = "base.launch";
+    pub const CLIMB: &str = "base.climb";
+    pub const BOUNCE_TIME: &str = "base.bounce-time";
 
     /// A player's score and the round's clock.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,14 +140,42 @@ pub mod base {
         crate::data::builtin(NAME)
     }
 
-    pub fn values(s: &State) -> Values {
+    pub fn hidden() -> Values {
         let mut v = Values::default();
+        for id in [SCORE, TIME, CHAIN, LAUNCH, CLIMB, BOUNCE_TIME] {
+            v.set(id, Value::hidden());
+        }
+        v
+    }
+
+    fn timer(time_left: Option<u32>) -> Value {
+        row(time_left.map(|t| format!("Time left {}", clock(t))))
+    }
+
+    pub fn values(s: &State) -> Values {
+        let mut v = hidden();
         let score = match s.limit {
             Some(l) => format!("{} {} of {l}", s.points, s.score),
             None => format!("{} {}", s.points, s.score),
         };
         v.set(SCORE, Value::text(score));
-        v.set(TIME, row(s.time_left.map(|t| format!("Time left {}", clock(t)))));
+        v.set(TIME, timer(s.time_left));
+        v
+    }
+
+    /// Personal records for one Superbounce player, in metres and m/s.
+    pub fn bests(chain: u32, launch: f32, climb: f32, time_left: Option<u32>) -> Values {
+        let mut v = hidden();
+        if chain == 0 {
+            v.set(CHAIN, Value::text("Longest chain -"));
+            v.set(LAUNCH, Value::text("Fastest launch -"));
+            v.set(CLIMB, Value::text("Highest climb -"));
+        } else {
+            v.set(CHAIN, Value::text(format!("Longest chain x{chain}")));
+            v.set(LAUNCH, Value::text(format!("Fastest launch {launch:.1} m/s")));
+            v.set(CLIMB, Value::text(format!("Highest climb {climb:.1} m")));
+        }
+        v.set(BOUNCE_TIME, timer(time_left));
         v
     }
 
@@ -763,6 +795,10 @@ impl Describe for Base {
         base::views()
             .into_iter()
             .map(|(n, s)| (n, base::values(&s)))
+            .chain([
+                ("superbounce-start", base::bests(0, 0.0, 0.0, None)),
+                ("superbounce", base::bests(7, 41.2, 23.5, Some(754))),
+            ])
             .collect()
     }
 
@@ -794,10 +830,29 @@ describe!(
     /// The Territories HUD's description.
     Territories, territories
 );
-describe!(
-    /// The Siege HUD's description.
-    Siege, siege
-);
+/// The Siege HUD's description.
+pub struct Siege;
+
+impl Describe for Siege {
+    fn hud(&self) -> Hud {
+        siege::hud()
+    }
+
+    fn states(&self) -> Vec<(&'static str, Values)> {
+        siege::views().into_iter().map(|(n, s)| (n, siege::values(&s))).collect()
+    }
+
+    /// Quarter screen keeps only the side, clock and sites.
+    fn partial_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Quarter]
+    }
+
+    /// As in Firefight, the score block sits at the far right of the
+    /// five-line prompt reserve in split screen. The prompt starts left.
+    fn over_prompt_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -847,6 +902,40 @@ mod tests {
     }
 
     #[test]
+    fn objective_rows_leave_space_for_the_timed_banner() {
+        for hud in [ctf::hud(), koth::hud(), oddball::hud()] {
+            let mut rows: Vec<_> = hud.elements.iter()
+                .filter(|e| matches!(e.kind, Kind::Text { .. }))
+                .map(|e| e.at.full.1).collect();
+            rows.sort_unstable();
+            assert!(rows.windows(2).all(|pair| pair[1] - pair[0] >= 21), "{}", hud.name);
+            assert!(rows.last().unwrap() + 21 <= -40, "{}", hud.name);
+        }
+    }
+
+    #[test]
+    fn siege_keeps_two_right_aligned_rows_in_a_quarter() {
+        use crate::Mode::{Half, Quarter};
+        let h = Siege.hud();
+        assert_eq!(Siege.partial_modes(), &[Quarter]);
+        assert_eq!(Siege.over_prompt_modes(), &[Half, Quarter]);
+        for mode in [Half, Quarter] {
+            let rows: Vec<_> = h.elements.iter()
+                .filter(|e| !e.kind.is_channel() && e.at.offset(mode).is_some())
+                .map(|e| {
+                    assert_eq!(e.at.anchor, crate::model::Anchor::BottomRight);
+                    assert_eq!(e.at.offset(mode).unwrap().0, 0);
+                    e.id
+                }).collect();
+            if mode == Quarter {
+                assert_eq!(rows, [siege::CLOCK, siege::SITES]);
+            } else {
+                assert_eq!(rows, [siege::CLOCK, siege::FRONT, siege::SITES, siege::ROUND]);
+            }
+        }
+    }
+
+    #[test]
     fn the_hud_names_are_the_yaml_files_and_are_registered() {
         let names: Vec<_> = all().iter().map(|d| d.hud().name).collect();
         assert_eq!(names, ["base", "ctf", "assault", "oddball", "koth", "territories", "siege"]);
@@ -855,38 +944,37 @@ mod tests {
         }
     }
 
-    /// The base HUD's two lines sit at the frame's bottom right, above the
-    /// score plate and off Halo 2's weapon at the top right: the score
-    /// where the Firefight block's and the Siege block's lowest line is,
-    /// the clock a line's height above it, so the two never overlap. A
-    /// Party game alone shows the base (`game::rules::base_hud::shows`),
-    /// so it declares both.
     #[test]
-    fn the_base_hud_sits_above_the_score_plate_and_never_with_the_blocks_there() {
+    fn party_score_and_clock_clear_the_native_variant_name() {
         use crate::model::Anchor;
-        let place = |hud: &Hud, id: &str| {
-            let e = hud.element(id).unwrap();
-            (e.at.anchor, e.at.full)
+
+        // The variant name occupies the row at -58 above the native score bar.
+        // Reserve a full HUD text line even when the clock is hidden.
+        const NAME_TOP: i16 = -58;
+        const LINE: i16 = 21;
+        let hud = base::hud();
+        let row = |id| {
+            let at = &hud.element(id).unwrap().at;
+            assert_eq!(at.anchor, Anchor::BottomRight);
+            assert_eq!(at.full.0, 0);
+            assert_eq!((at.half, at.quarter), (None, None), "{id}");
+            at.full.1
         };
-        let (ours, ff, siege_hud) = (base::hud(), super::super::firefight::hud(), siege::hud());
-        let score = (Anchor::BottomRight, (0, -58));
-        let clock = (Anchor::BottomRight, (0, -79));
-        assert_eq!(place(&ours, base::SCORE), score);
-        assert_eq!(place(&ours, base::TIME), clock);
-        assert_eq!(place(&ff, super::super::firefight::SCORE), score);
-        assert_eq!(place(&siege_hud, siege::CLOCK), score);
-        // The HUD font's line is 20 pixels, 21 as the kit measures a text:
-        // the clock's line ends where the score's starts.
-        assert_eq!((clock.1).1 + 21, (score.1).1);
+        let score = row(base::SCORE);
+        assert_eq!(score + LINE, NAME_TOP);
+        assert_eq!(row(base::TIME) + LINE, score);
+        assert_eq!(row(base::CLIMB), score);
+        assert_eq!(row(base::LAUNCH) + LINE, row(base::CLIMB));
+        assert_eq!(row(base::CHAIN) + LINE, row(base::LAUNCH));
+        assert_eq!(row(base::BOUNCE_TIME) + LINE, row(base::CHAIN));
+    }
+
+    #[test]
+    fn party_hud_excludes_the_other_score_blocks() {
         let never = Base.never_with();
         assert_eq!(never.len(), 2);
         assert!(never.contains(&super::super::firefight::NAME));
         assert!(never.contains(&siege::NAME));
-        // Fullscreen alone, as the lines were.
-        for id in [base::SCORE, base::TIME] {
-            let e = ours.element(id).unwrap();
-            assert_eq!((e.at.half, e.at.quarter), (None, None), "{id}");
-        }
     }
 
     fn text(d: &dyn Describe, state: &str, id: &str) -> Option<String> {
@@ -904,6 +992,10 @@ mod tests {
         assert_eq!(text(&Base, "kills", base::TIME).as_deref(), Some("Time left 12:34"));
         assert_eq!(text(&Base, "captures", base::TIME), None);
         assert_eq!(text(&Base, "unlimited", base::SCORE).as_deref(), Some("Points 340"));
+        assert_eq!(text(&Base, "unlimited", base::CHAIN), None);
+        assert_eq!(text(&Base, "superbounce-start", base::SCORE), None);
+        assert_eq!(text(&Base, "superbounce-start", base::LAUNCH).as_deref(), Some("Fastest launch -"));
+        assert_eq!(text(&Base, "superbounce", base::CLIMB).as_deref(), Some("Highest climb 23.5 m"));
         assert_eq!(text(&Ctf, "you-carry", ctf::ENEMY).as_deref(), Some("Enemy flag: Carried by you"));
         assert_eq!(text(&Ctf, "ours-taken", ctf::OWN).as_deref(), Some("Your flag: Taken"));
         assert_eq!(text(&Ctf, "captured", ctf::MARK), None);

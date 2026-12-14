@@ -259,6 +259,12 @@ pub fn model_material_count(hlmt: &Block) -> u32 {
 
 /// The `hlmt`.
 pub fn model(m: &Model) -> Result<Block> {
+    model_with_variants(m, &[])
+}
+
+/// A named variant fixes the visible permutation to the physical instance
+/// selected at import. Only static, single-region scenery requests these.
+pub(crate) fn model_with_variants(m: &Model, variants: &[usize]) -> Result<Block> {
     let d = def(b"hlmt")?;
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), m.render))?;
@@ -311,6 +317,32 @@ pub fn model(m: &Model) -> Result<Block> {
         regions.push(e);
     }
     set(&mut r, "regions", Val::Block(regions))?;
+    if !variants.is_empty() {
+        let vd = d.child("variants").expect("hlmt variants");
+        let rd = d.child("variants.regions").expect("hlmt variant regions");
+        let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
+        let region = &m.regions[0];
+        let mut rows = Vec::new();
+        for &index in variants {
+            let mut permutation = defs::default_record(pd);
+            set(&mut permutation, "permutation", Val::text(&sid_name(&region.permutations[index].name)))?;
+            set(&mut permutation, "@0x4", Val::Bytes(vec![index as u8, 0, 0, 0]))?;
+            set(&mut permutation, "probability", Val::Float(1.0))?;
+            let mut variant_region = defs::default_record(rd);
+            set(&mut variant_region, "region", Val::text(&sid_name(&region.name)))?;
+            set(&mut variant_region, "model_region", Val::Int(0))?;
+            set(&mut variant_region, "@0x6", Val::Bytes(vec![0xff, 0xff]))?;
+            set(&mut variant_region, "permutations", Val::Block(vec![permutation]))?;
+            let mut variant = defs::default_record(vd);
+            set(&mut variant, "name", Val::text(&crate::coll::scenery_variant_name(index)))?;
+            let mut map = vec![Val::Int(-1); 16];
+            map[0] = Val::Int(0);
+            set(&mut variant, "region_map", Val::List(map))?;
+            set(&mut variant, "regions", Val::Block(vec![variant_region]))?;
+            rows.push(variant);
+        }
+        set(&mut r, "variants", Val::Block(rows))?;
+    }
     let mut root = built(d, &r)?;
     set_model_materials(&mut root, &m.materials);
     Ok(root)
@@ -572,14 +604,14 @@ pub fn counterpart_seat<'a>(seats: &'a [Record], kinds: &[SeatKind], i: usize) -
 /// with no counterpart) pairs with none and holds [`TURRET_SEAT_ROLE`].
 pub const PAIR_SEATS: &str = "by kind, then order";
 
-/// Unassigned shape indices in the one physics element every vehicle has
-/// (`vehi +0x2f8`, `0x2a0`): four `-1` halves; the rest of a turret's is
-/// zero.
+/// An empty phantom list in the vehicle physics element (`vehi +0x2f8`,
+/// stride `0x2a0`). Xbox sets every unused child pointer to `0xffff0000`.
+/// Active entries point at the inline multispheres starting at `+0x60`.
 pub const TURRET_PHYSICS_ROLE: &[(&str, u32)] = &[
-    ("shape_type_0", 0xffff_0000),
-    ("shape_type_1", 0xffff_0000),
-    ("shape_type_2", 0xffff_0000),
-    ("shape_type_3", 0xffff_0000),
+    ("child_shape_pointer_0", 0xffff_0000),
+    ("child_shape_pointer_1", 0xffff_0000),
+    ("child_shape_pointer_2", 0xffff_0000),
+    ("child_shape_pointer_3", 0xffff_0000),
 ];
 
 /// `vehi +0x1c8`, the seats block.
@@ -667,8 +699,8 @@ pub const H1_VEHICLE_TYPE: usize = 0x2f4;
 /// fliers add. Halo 2's high bits retain their definition defaults.
 pub const H1_VEHICLE_FLAGS: usize = 0x2f0;
 
-/// Seat flags (`vehi +0x1c8` element `+0`, the word the definition leaves
-/// unknown) the engine's boarding code reads. The enter-seat search
+/// Seat flags (`vehi +0x1c8` element `+0`) the engine's boarding code reads.
+/// The enter-seat search
 /// (`0x000c8bb0`) skips a seat with [`SEAT_NOT_PLAYER`] for a unit with a
 /// player (`+0x13c` set) and one with [`SEAT_NOT_NON_PLAYER`] for any other
 /// unit, and a seat with [`SEAT_NEEDS_DRIVER`] while the vehicle has no
@@ -1486,11 +1518,9 @@ pub(crate) fn compound_sphere_physics(
     }
     let d = def(b"phmo")?;
     let mut r = defs::default_record(d);
-    let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
-    let u16_hi = |v: u16| Val::Bytes([0, 0, v as u8, (v >> 8) as u8].to_vec());
     set(&mut r, "mass", Val::Float(mass))?;
-    set(&mut r, "unknown_8", f(1.0))?;
-    set(&mut r, "unknown_c", f(1.0))?;
+    set(&mut r, "low_frequency_deactivation_scale", Val::Float(1.0))?;
+    set(&mut r, "high_frequency_deactivation_scale", Val::Float(1.0))?;
 
     let extent = |axis: usize, sign: f32| {
         spheres
@@ -1522,10 +1552,10 @@ pub(crate) fn compound_sphere_physics(
     set(&mut rb, "bounding_sphere_offset", Val::floats(&centre))?;
     set(&mut rb, "bounding_sphere_radius", Val::Float(radius))?;
     let (motion, class) = if spheres.len() == 1 { (1, 4) } else { (2, 6) };
-    set(&mut rb, "unknown_18", u16_hi(motion))?;
-    set(&mut rb, "unknown_1c", u16_hi(class))?;
-    set(&mut rb, "unknown_20", f(1.0))?;
-    set(&mut rb, "unknown_28", f(0.05))?;
+    set(&mut rb, "motion_type", Val::Enum(motion))?;
+    set(&mut rb, "size", Val::Enum(class))?;
+    set(&mut rb, "inertia_tensor_scale", Val::Float(1.0))?;
+    set(&mut rb, "angular_damping", Val::Float(0.05))?;
     let shape = if spheres.len() == 1 { 0 } else { 0xe };
     set(&mut rb, "shape_type", Val::Int(shape))?;
     set(&mut rb, "shape_index", Val::Int(0))?;
@@ -1542,7 +1572,7 @@ pub(crate) fn compound_sphere_physics(
     let mat_def = d.child("materials").expect("phmo materials");
     let mut m = defs::default_record(mat_def);
     set(&mut m, "name", Val::text(material))?;
-    set(&mut m, "string_4", Val::text(material))?;
+    set(&mut m, "global_material_name", Val::text(material))?;
     set(&mut m, "phantom_type", Val::Int(-1))?;
     set(&mut r, "materials", Val::Block(vec![m]))?;
 
@@ -1558,13 +1588,13 @@ pub(crate) fn compound_sphere_physics(
         let volume = 4.0 / 3.0 * std::f32::consts::PI * radius * radius * radius;
         set(&mut s, "header.name", Val::text("sphere"))?;
         set(&mut s, "header.material", Val::Int(0))?;
-        set(&mut s, "header.unknown_6", Val::Bytes(vec![0x25, 0]))?;
-        set(&mut s, "header.unknown_8", f(1.0))?;
-        set(&mut s, "header.unknown_c", f(1.0))?;
-        set(&mut s, "header.unknown_10", f(0.99))?;
-        set(&mut s, "header.unknown_14", f(volume))?;
-        set(&mut s, "header.unknown_18", f(mass))?;
-        set(&mut s, "header.unknown_1c", Val::Bytes(vec![0, 0, 0xff, 0]))?;
+        set(&mut s, "header.flags", Val::Flags(0x25))?;
+        set(&mut s, "header.relative_mass_scale", Val::Float(1.0))?;
+        set(&mut s, "header.friction", Val::Float(1.0))?;
+        set(&mut s, "header.restitution", Val::Float(0.99))?;
+        set(&mut s, "header.volume", Val::Float(volume))?;
+        set(&mut s, "header.mass", Val::Float(mass))?;
+        set(&mut s, "header.phantom_type_index", Val::Int(-1))?;
         set(&mut s, "reference_count", Val::Int(0x80))?;
         set(&mut s, "radius", Val::Float(radius))?;
         set(&mut s, "rotation_x", Val::floats(&[1.0, 0.0, 0.0]))?;
@@ -1578,7 +1608,7 @@ pub(crate) fn compound_sphere_physics(
     if spheres.len() > 1 {
         let list_def = d.child("lists").expect("phmo lists");
         let mut list = defs::default_record(list_def);
-        set(&mut list, "unknown_4", Val::Bytes(vec![0, 0, 0x80, 0]))?;
+        set(&mut list, "count", Val::Int(0x80))?;
         set(&mut list, "child_count", Val::Int(spheres.len() as i64))?;
         for i in 0..4 {
             set(&mut list, &format!("inline_child_type_{i}"), Val::Int(0))?;
@@ -1615,13 +1645,13 @@ pub(crate) fn compound_sphere_physics(
     let region_def = d.child("regions").expect("phmo regions");
     let perm_def = d.child("regions.permutations").expect("phmo permutations");
     let body_def = d
-        .child("regions.permutations.block_4")
+        .child("regions.permutations.rigid_bodies")
         .expect("phmo permutation bodies");
     let mut body = defs::default_record(body_def);
     set(&mut body, "rigid_body", Val::Int(0))?;
     let mut perm = defs::default_record(perm_def);
     set(&mut perm, "name", Val::text("default"))?;
-    set(&mut perm, "block_4", Val::Block(vec![body]))?;
+    set(&mut perm, "rigid_bodies", Val::Block(vec![body]))?;
     let mut region = defs::default_record(region_def);
     set(&mut region, "name", Val::text("default"))?;
     set(&mut region, "permutations", Val::Block(vec![perm]))?;
@@ -1784,9 +1814,6 @@ pub fn physics_model_phantoms(
     debug_assert!(source.is_none() || bodies.len() == 1);
     let d = def(b"phmo")?;
     let mut r = defs::default_record(d);
-    let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
-    let u16_pair = |lo: u16, hi: u16| Val::Bytes([lo.to_le_bytes(), hi.to_le_bytes()].concat());
-    let u16_hi = |v: u16| u16_pair(0, v);
     let child = |p: &str| {
         d.child(p)
             .ok_or_else(|| Error::Invalid(format!("phmo {p}")))
@@ -1794,12 +1821,12 @@ pub fn physics_model_phantoms(
     let (mat_name, mat_index) = PIECE_MATERIAL;
     let total: f32 = bodies.iter().map(|b| b.mass).sum();
     set(&mut r, "mass", Val::Float(total))?;
-    set(&mut r, "unknown_8", f(1.0))?;
-    set(&mut r, "unknown_c", f(1.0))?;
+    set(&mut r, "low_frequency_deactivation_scale", Val::Float(1.0))?;
+    set(&mut r, "high_frequency_deactivation_scale", Val::Float(1.0))?;
 
     let mut m = defs::default_record(child("materials")?);
     set(&mut m, "name", Val::text(mat_name))?;
-    set(&mut m, "string_4", Val::text(mat_name))?;
+    set(&mut m, "global_material_name", Val::text(mat_name))?;
     // With phantom types in the model, an index of 0 would make the solid
     // pieces push: they name none.
     if !phantoms.types.is_empty() {
@@ -1860,10 +1887,11 @@ pub fn physics_model_phantoms(
         set(&mut rb, "node", Val::Int(body.node.into()))?;
         set(&mut rb, "bounding_sphere_offset", Val::floats(&centre))?;
         set(&mut rb, "bounding_sphere_radius", Val::Float(radius))?;
-        set(&mut rb, "unknown_18", u16_pair(words.flags, words.motion))?;
-        set(&mut rb, "unknown_1c", u16_hi(words.word_1e))?;
-        set(&mut rb, "unknown_20", f(1.0))?;
-        set(&mut rb, "unknown_28", f(0.05))?;
+        set(&mut rb, "flags", Val::Flags(words.flags.into()))?;
+        set(&mut rb, "motion_type", Val::Enum(words.motion.into()))?;
+        set(&mut rb, "size", Val::Enum(words.word_1e.into()))?;
+        set(&mut rb, "inertia_tensor_scale", Val::Float(1.0))?;
+        set(&mut rb, "angular_damping", Val::Float(0.05))?;
         set(&mut rb, "shape_type", Val::Int(shape_type))?;
         set(&mut rb, "shape_index", Val::Int(shape_index as i64))?;
         set(&mut rb, "mass", Val::Float(mass))?;
@@ -1884,7 +1912,7 @@ pub fn physics_model_phantoms(
             None => {
                 let mut m = defs::default_record(child("materials")?);
                 set(&mut m, "name", Val::text(&format!("phantom_{}", pb.phantom_type)))?;
-                set(&mut m, "string_4", Val::text(mat_name))?;
+                set(&mut m, "global_material_name", Val::text(mat_name))?;
                 set(&mut m, "phantom_type", Val::Int(pb.phantom_type as i64))?;
                 materials.push(m);
                 phantom_materials.push(pb.phantom_type);
@@ -1930,16 +1958,17 @@ pub fn physics_model_phantoms(
         set(&mut rb, "node", Val::Int(pb.node.into()))?;
         set(&mut rb, "bounding_sphere_offset", Val::floats(&centre))?;
         set(&mut rb, "bounding_sphere_radius", Val::Float(radius))?;
-        set(&mut rb, "unknown_18", u16_pair(fixed.flags, fixed.motion))?;
-        set(&mut rb, "unknown_1c", u16_hi(fixed.word_1e))?;
-        set(&mut rb, "unknown_20", f(1.0))?;
-        set(&mut rb, "unknown_28", f(0.05))?;
+        set(&mut rb, "flags", Val::Flags(fixed.flags.into()))?;
+        set(&mut rb, "motion_type", Val::Enum(fixed.motion.into()))?;
+        set(&mut rb, "size", Val::Enum(fixed.word_1e.into()))?;
+        set(&mut rb, "inertia_tensor_scale", Val::Float(1.0))?;
+        set(&mut rb, "angular_damping", Val::Float(0.05))?;
         set(&mut rb, "shape_type", Val::Int(6))?;
         set(&mut rb, "shape_index", Val::Int(type6.len() as i64 - 1))?;
         // The Xbox component builder tests rigid_body +0x8e bit 0 for
         // phantom work (0x1d5fa8, 0x1d6364). The wrapper alone only
         // registers contacts. The solid bodies above keep this bit clear.
-        set(&mut rb, "unknown_8c", u16_hi(1))?;
+        set(&mut rb, "runtime_flags", Val::Flags(1))?;
         set(&mut rb, "center_of_mass", Val::floats(&centre))?;
         rbs.push(rb);
     }
@@ -1950,12 +1979,13 @@ pub fn physics_model_phantoms(
         for t in &phantoms.types {
             let mut e = defs::default_record(def);
             set(&mut e, "flags", Val::Flags(t.flags))?;
-            set(&mut e, "unknown_4", Val::Bytes(vec![t.sizes[0], t.sizes[1], 0, 0]))?;
+            set(&mut e, "minimum_size", Val::Enum(t.sizes[0].into()))?;
+            set(&mut e, "maximum_size", Val::Enum(t.sizes[1].into()))?;
             if !t.marker.is_empty() {
-                set(&mut e, "string_8", Val::text(&t.marker))?;
+                set(&mut e, "marker_name", Val::text(&t.marker))?;
             }
             if !t.alignment_marker.is_empty() {
-                set(&mut e, "string_c", Val::text(&t.alignment_marker))?;
+                set(&mut e, "alignment_marker_name", Val::text(&t.alignment_marker))?;
             }
             for (name, v) in [
                 ("hookes_law_e", t.hookes_law_e),
@@ -1969,8 +1999,8 @@ pub fn physics_model_phantoms(
             ] {
                 set(&mut e, name, Val::Float(v))?;
             }
-            for (name, v) in ["unknown_54", "unknown_58", "unknown_5c"].into_iter().zip(t.alignment) {
-                set(&mut e, name, f(v))?;
+            for (name, v) in ["alignment_hookes_law_e", "alignment_acceleration", "alignment_maximum_velocity"].into_iter().zip(t.alignment) {
+                set(&mut e, name, Val::Float(v))?;
             }
             types.push(e);
         }
@@ -1985,7 +2015,7 @@ pub fn physics_model_phantoms(
     set(&mut r, "lists", Val::Block(lists))?;
     set(&mut r, "list_children", Val::Block(lcs))?;
 
-    let body_def = child("regions.permutations.block_4")?;
+    let body_def = child("regions.permutations.rigid_bodies")?;
     let members = (0..body_count)
         .map(|i| {
             let mut b = defs::default_record(body_def);
@@ -1995,7 +2025,7 @@ pub fn physics_model_phantoms(
         .collect::<Result<Vec<_>>>()?;
     let mut perm = defs::default_record(child("regions.permutations")?);
     set(&mut perm, "name", Val::text("default"))?;
-    set(&mut perm, "block_4", Val::Block(members))?;
+    set(&mut perm, "rigid_bodies", Val::Block(members))?;
     let mut region = defs::default_record(child("regions")?);
     set(&mut region, "name", Val::text("default"))?;
     set(&mut region, "permutations", Val::Block(vec![perm]))?;
@@ -2073,7 +2103,7 @@ fn polyhedron_list(
     lcs: &mut Vec<Record>,
 ) -> Result<Record> {
     let mut l = defs::default_record(list_def);
-    set(&mut l, "unknown_4", Val::Bytes(vec![0, 0, 0x80, 0]))?;
+    set(&mut l, "count", Val::Int(0x80))?;
     set(&mut l, "child_count", Val::Int(n as i64))?;
     for k in 0..4 {
         set(&mut l, &format!("inline_child_type_{k}"), Val::Int(0))?;
@@ -2111,18 +2141,16 @@ fn polyhedron_record(
     phantom: u8,
     (fvs, planes): (&mut Vec<Record>, &mut Vec<Record>),
 ) -> Result<Record> {
-    let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
-    let u32b = |v: u32| Val::Bytes(v.to_le_bytes().to_vec());
     let mut p = defs::default_record(poly_def);
     set(&mut p, "header.name", Val::text("piece"))?;
     set(&mut p, "header.material", Val::Int(material))?;
-    set(&mut p, "header.unknown_6", Val::Bytes(header_6.to_le_bytes().to_vec()))?;
-    set(&mut p, "header.unknown_8", f(1.0))?;
-    set(&mut p, "header.unknown_c", f(0.9))?;
-    set(&mut p, "header.unknown_10", f(0.6))?;
-    set(&mut p, "header.unknown_14", f(piece.volume))?;
-    set(&mut p, "header.unknown_18", f(mass))?;
-    set(&mut p, "header.unknown_1c", Val::Bytes(vec![0, 0, phantom, 0]))?;
+    set(&mut p, "header.flags", Val::Flags(header_6.into()))?;
+    set(&mut p, "header.relative_mass_scale", Val::Float(1.0))?;
+    set(&mut p, "header.friction", Val::Float(0.9))?;
+    set(&mut p, "header.restitution", Val::Float(0.6))?;
+    set(&mut p, "header.volume", Val::Float(piece.volume))?;
+    set(&mut p, "header.mass", Val::Float(mass))?;
+    set(&mut p, "header.phantom_type_index", Val::Int((phantom as i8).into()))?;
     set(&mut p, "reference_count", Val::Int(0x80))?;
     let (centre, half) = piece.aabb();
     set(&mut p, "aabb_half_extents", Val::floats(&half))?;
@@ -2152,7 +2180,7 @@ fn polyhedron_record(
     }
     set(&mut p, "vertex_count", Val::Int(piece.vertices.len() as i64))?;
     set(&mut p, "plane_count", Val::Int(piece.planes.len() as i64))?;
-    set(&mut p, "unknown_fc", u32b(0x8000_0000 | piece.planes.len() as u32))?;
+    set(&mut p, "plane_equations_capacity", Val::Int(0x8000_0000 | piece.planes.len() as i64))?;
     for pl in &piece.planes {
         let mut e = defs::default_record(plane_def);
         set(&mut e, "normal", Val::floats(&pl[..3]))?;
@@ -2184,7 +2212,7 @@ fn ragdoll(d: &StructDef, r: &mut Record, joints: &[crate::ragdoll::Constraint])
     let (rag_def, hinge_def) = (child("ragdoll_constraints")?, child("limited_hinge_constraints")?);
     let (edge_def, ref_def) = (child("node_edges")?, child("node_edges.constraints")?);
     let frame = |e: &mut Record, at: &str, f: &Frame| -> Result<()> {
-        set(e, &format!("header.{at}.unknown_0"), Val::Bytes(1.0f32.to_le_bytes().to_vec()))?;
+        set(e, &format!("header.{at}.scale"), Val::Float(1.0))?;
         set(e, &format!("header.{at}.forward"), Val::floats(&f.forward))?;
         set(e, &format!("header.{at}.left"), Val::floats(&f.left))?;
         set(e, &format!("header.{at}.up"), Val::floats(&f.up))?;
@@ -3333,14 +3361,14 @@ pub fn dialogue(
 ) -> Result<Block> {
     let d = def(b"udlg")?;
     let mut r = defs::default_record(d);
-    set(&mut r, "unknown_0", Val::Bytes(UDLG_GROUP.to_vec()))?;
-    set(&mut r, "unknown_4", Val::Bytes(vec![0xff; 4]))?;
+    set(&mut r, "global_dialogue_group", Val::Bytes(UDLG_GROUP.to_vec()))?;
+    set(&mut r, "global_dialogue_datum", Val::Bytes(vec![0xff; 4]))?;
     let el = d.child("vocalizations").expect("udlg vocalizations");
     let row = |name: &str, sound: TagId, marker: u32| -> Result<Record> {
         let mut x = defs::default_record(el);
         set(&mut x, "vocalization", Val::text(name))?;
-        set(&mut x, "unknown_0", Val::Bytes(marker.to_le_bytes().to_vec()))?;
-        set(&mut x, "unknown_8", Val::Bytes(UDLG_SOUND_GROUP.to_vec()))?;
+        set(&mut x, "vocalization_flags", Val::Int(i64::from(marker)))?;
+        set(&mut x, "sound_group", Val::Bytes(UDLG_SOUND_GROUP.to_vec()))?;
         set(&mut x, "sound", Val::Datum(defs::Target::Id(sound)))?;
         Ok(x)
     };
@@ -3421,7 +3449,7 @@ pub(crate) fn model_dialogue(r: &mut Record, voices: &[(i16, TagId)]) -> Result<
         let mut row = visual(&format!("h1_voice_{i}"))?;
         let marker = map::H1_VOICE_VARIANT | u32::from(selector as u16);
         set(&mut row, "h1_voice_selector", Val::Int(marker.into()))?;
-        set(&mut row, "udlg_ref_30", Val::tag(udlg, id))?;
+        set(&mut row, "dialogue", Val::tag(udlg, id))?;
         variants.push(row);
     }
     set(r, "variants", Val::Block(variants))
@@ -3501,10 +3529,10 @@ pub fn foot(kinds: &[FootKind]) -> Result<Block> {
         for l in &k.sounds {
             let mut y = defs::default_record(sd);
             set(&mut y, "sound", Val::tag(FourCC(*b"snd!"), l.tag))?;
-            set(&mut y, "unknown_8", Val::Bytes(vec![0xff; 8]))?;
+            set(&mut y, "secondary_tag", Val::Bytes(vec![0xff; 8]))?;
             set(&mut y, "material", Val::text(l.material))?;
             set(&mut y, "material_index", Val::Int(l.index.into()))?;
-            set(&mut y, "unknown_16", Val::Bytes(FOOT_SOUND_WORD.to_le_bytes().to_vec()))?;
+            set(&mut y, "sweetener_mode", Val::Enum(FOOT_SOUND_WORD.into()))?;
             sounds.push(y);
         }
         let mut effects = Vec::new();
@@ -3513,7 +3541,7 @@ pub fn foot(kinds: &[FootKind]) -> Result<Block> {
             set(&mut y, "effect", Val::tag(FourCC(*b"effe"), l.tag))?;
             set(&mut y, "material", Val::text(l.material))?;
             set(&mut y, "material_index", Val::Int(l.index.into()))?;
-            set(&mut y, "unknown_16", Val::Bytes(FOOT_EFFECT_WORD.to_le_bytes().to_vec()))?;
+            set(&mut y, "sweetener_mode", Val::Enum(FOOT_EFFECT_WORD.into()))?;
             effects.push(y);
         }
         set(&mut x, "sounds", Val::Block(sounds))?;

@@ -5,6 +5,24 @@
 
 use serde::{Deserialize, Serialize};
 
+/// `audio.pcm`: omit the cursor to start at the current end of the mix.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PcmParams {
+    pub from: Option<u64>,
+}
+
+/// Stereo frames in [from, next). Continue at next until it reaches end.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct PcmReply {
+    pub rate: u32,
+    pub channels: u16,
+    pub from: u64,
+    pub next: u64,
+    pub end: u64,
+    pub samples: Vec<i16>,
+}
+
 /// `audio.meter`: meter the last `window_ms` of the mixer's output, or
 /// start a named host clip and meter it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

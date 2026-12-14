@@ -162,7 +162,11 @@ fn halo1(first_key: u64) -> (Look, Vec<Texture>, [f32; 9]) {
     let [angle, velocity, scale] = preset.root;
     let shader = Shader {
         name: "halo1".to_owned(),
-        h1: Some(H1Water { root: Some([angle, velocity, scale]), ripples: preset.ripples }),
+        h1: Some(H1Water {
+            root: Some([angle, velocity, scale]),
+            ripples: preset.ripples,
+            ..H1Water::default()
+        }),
         tile: [scale, scale],
         bump: Some(bump(128, &H1_SINES, 0.8)),
         reflection: Some(Reflection::Cube {

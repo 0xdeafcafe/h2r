@@ -474,18 +474,21 @@ impl Play {
         } else {
             WarmEvent::Ready
         };
-        // A held start stays held until it is released
-        // (`App::world_release`). Resumed here, a
-        // multiplayer level ran its round to the end and the engine went
-        // to the main menu (docs/apps/studio/game-view.md, "Play and the warm game").
-        if self.paused && !app.pairing.held {
+        // Finishing the automatic boot must not start a round. A subsequent
+        // Play, including one waiting on a pending edit, must release it
+        // even when the session itself was never paused.
+        let held = app.pairing.held;
+        if held && self.own_game() && app.pairing.play_state != PlayState::Booting {
+            app.pairing.view.choose(camera::Mode::Player, None);
+            app.world_release();
+        } else if self.paused && !held {
             if let Some(why) = self.controls().resume {
                 self.waiting = Waiting::Idle;
                 app.error(why);
                 return;
             }
             self.resume();
-        } else if self.controller && !app.pairing.held {
+        } else if self.controller && !held {
             // The pause can expire while this connection still owns the claim.
             // A held start keeps it: the game resumes when its claim is
             // released.

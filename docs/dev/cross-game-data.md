@@ -8,7 +8,9 @@ Switch: none.
 Any game's bipeds, weapons, vehicles, HUDs and globals join any sandbox mix
 through one shared description, the **facet**. A converter fills each
 object's facets once. The level build finds what a mix leaves missing and
-fills it from the other games' data by role. The match's model runs each
+fills it from the other games' data by role.
+
+The match's model runs each
 game's own step through the seams of [multi-game.md](multi-game.md). The
 rule that must hold: no code, in any crate, names two games.
 
@@ -82,7 +84,7 @@ whose sandbox gives them through its own tables.
 | | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
 | | `unit.camera` | standing and crouched heights | `bipeds` | portable |
 | | `unit.body` | shapes, seats, first-person arms and graphs | `bipeds` | bound |
-| weapon | `weapon.hud` | the panel and crosshair it draws, and the pickup and swap prompts it shows (ladder) | `hud` | portable |
+| weapon | `weapon.hud` | the panel and crosshair it draws, the zoom pieces of a zooming weapon (a copy of the donor's HUD with another weapon's zoom pieces when the donor has none, `sandbox_zoom_hud`), and the pickup and swap prompts it shows (ladder) | `hud` | portable |
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
@@ -159,7 +161,7 @@ flowchart TD
 | Rung | Source | Built for |
 |---|---|---|
 | 1 | the object's own facet | `unit.hud`, `weapon.hud` |
-| 2 | the axis's sandbox, same role | `unit.hud`, `weapon.hud` |
+| 2 | the axis's sandbox, same role. A weapon prefers a direct row for its `hud_role` or a precision tag’s own row before its shared starting role | `unit.hud`, `weapon.hud` |
 | 3 | the axis's sandbox, the role's alias | `weapon.hud` (no unit role has an alias) |
 | none-row | the axis's sandbox says `none` for the role: the object's own | `weapon.hud` |
 | 4 | the axis's sandbox's kind donor (`donors: { unit: player.multiplayer }`) | `unit.hud`; later the match's movement table, `player.elite.{camera,vitality}` |
@@ -175,7 +177,7 @@ sandbox rows feed the ladder:
 
 | Row | Means | Shipped |
 |---|---|---|
-| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Halo 1: `unit.hud: [halo1, halo2]`, the pair `hud_swap` picks from at game start |
+| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Each shipped sandbox supplies its own unit HUD |
 | `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4) | all three: `unit: player.multiplayer` |
 
 Worked rows, all from the one ladder:
@@ -183,12 +185,13 @@ Worked rows, all from the one ladder:
 | Mix | Object, facet | Rung | Result |
 |---|---|---|---|
 | `hud=halo2,bipeds=halo3` | Halo 3's Spartan, `unit.hud` | 2 | Halo 2's player unit's HUD |
-| `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 1 | its own (Halo 1's `homes` hold `halo2`) |
+| `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 2 | Halo 2's Chief HUD |
+| `hud=halo3,weapons=halo2` | Halo 2’s SMG and battle rifle, `weapon.hud` | 2 | the matching SMG and battle rifle panels |
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
 | `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
-| `hud=halo2,weapons=halo3` | Halo 3's Elite, `unit.hud` | 4 | Halo 2's multiplayer Chief's (Halo 2 has no Elite row) |
+| `hud=halo2,bipeds=halo3` | Halo 3's Elite, `unit.hud` | 2 | Halo 2's multiplayer Elite HUD |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
 | the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
 | `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
@@ -198,8 +201,7 @@ Worked rows, all from the one ladder:
 A HUD part works the same way in both directions. A model declares the
 parts it needs drawn (`health_meter` for a model with lasting health). A
 sandbox's HUD lists the parts it has, and may list a part it only shows
-when a model asks. The build adds a needed part and removes one no model
-asks for. No code tests which game either side is.
+when a model asks. The build selects parts by need, independently of the games involved.
 
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads
@@ -238,15 +240,11 @@ weapon.hud
   ...
 ```
 
-The check of slice 0 is a test over every mix of the shipped sandboxes'
-`hud`, `weapons` and `bipeds` axes
-(`sandbox_the_ladder_fills_todays_mixes_as_the_patches_did`): the ladder
-fills the player units' and weapons' HUDs as the patches it replaced did,
-except that Halo 2's units under Halo 1's HUD draw Halo 1's (the patch
-left them Halo 2's, though Halo 2's units carry no Halo 1 HUD to swap
-to). The Elite follows the `hud` axis
-(`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`); the patch drew
-the `weapons` axis's Elite HUD row whatever the HUD.
+The unit and weapon HUD tests exercise every combination of the shipped
+HUD, Weapons and Bipeds choices. Multiplayer representation 3 takes its
+Elite body, camera and vitality from Bipeds and the first-person hands from
+Weapons. Its HUD follows the HUD axis
+(`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`).
 
 ## Runtime: where per-game behaviour stays
 
@@ -410,6 +408,23 @@ A Halo 2 Grunt under Halo 3 Gameplay; Halo 3's sandbox has no such role.
 | c. Refuse the mix | nothing surprising | most mixes with campaign characters fail |
 
 Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row per sandbox so the choice is data.
+
+### Zoom pieces
+
+Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` unzoomed, `0x80` level 0, `0x100` level 1. A zoom piece is a bitmap widget, text widget or screen effect (`nhdt +0x20`) shown on `0x80` or `0x100` and not shown unzoomed. A zooming weapon whose donor HUD has no zoom piece draws a copy of it, `<weapon path>_zoom_hud`, with the pieces of one weapon of the `hud` sandbox added. That weapon is the one with the fewest zoom levels apart, then the nearest magnification range, then the first in the `hud` sandbox's `zoom_donors` (Halo 2's lists the battle rifle first, so one level near 2x takes its scope).
+
+A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is. A zooming weapon with no weapon to take from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy.
+
+### Weapon icons
+
+A weapon under another game's HUD draws the donor's panel, icon included: Halo 3's and Halo 1's assault rifle under Halo 2's HUD draw the SMG's weapon icon. The zoom copy (`weapon.hud`, [asset-store.md](../games/h1/asset-store.md#mixed-sandboxes)) leaves the icon as the donor has it. Swapping in the weapon's own icon is not built. What the store carries:
+
+| Game | Own icon | Form |
+|---|---|---|
+| Halo 3 | the weapon's `<chdt>_h3_hud` (`h3_store_hud::hud`, `h3_convert::hud::plan_weapon`) has the panel's icon as a bitmap widget | a Halo 2 bitmap widget on a Halo 3 bitmap: the swap can copy that widget (bitmap, shader, sequence) over the donor panel's icon widget |
+| Halo 1 | none as a bitmap: the weapon's glyph (`<data>/h1/weapon-glyphs.h1wg`, `h1_assets::glyphs`) is a font character, and a converted `wphi` draws no weapon icon (only the ammunition type icon overlay) | a text widget would need a string row in Halo 2's `unic`; a Halo 1 weapon keeps the donor's icon |
+
+The writer needs two things the data does not name yet: which widget of a donor panel is the icon (the weapon panel's widget on the weapon's own state words and sequence, found by its role in the panel), and which widget of the Halo 3 HUD is the icon. Until a marker for each is in the tags (a widget `name`, a sequence name), the build cannot pick one without a per-weapon table. Weapons with no usable icon keep the donor's: every Halo 1 weapon, and any Halo 3 weapon whose `_h3_hud` has no icon widget.
 
 ### 4. When the gaps are filled
 

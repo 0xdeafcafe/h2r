@@ -298,6 +298,11 @@ pub fn measure(world: &World, count: usize) -> Vec<Option<f32>> {
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 8);
     let chunk = count.div_ceil(threads).max(1);
+    // One thread is the caller's: the browser has no other, and std's
+    // spawn panics there (docs/apps/web-runtime/wasm32-port.md).
+    if threads == 1 || cfg!(target_arch = "wasm32") {
+        return jobs.iter().map(one).collect();
+    }
     std::thread::scope(|s| {
         let handles: Vec<_> = jobs.chunks(chunk).map(|part| s.spawn(|| part.iter().map(one).collect::<Vec<_>>())).collect();
         handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()

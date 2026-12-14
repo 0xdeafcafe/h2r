@@ -1,14 +1,15 @@
 //! Read the actor's decisions at the same tick boundary as world.query.
 
 use agent_proto::{Kind, ObjectId, RpcError, code};
-use guest_layout::{GuestMemory, MemFault, view::Datums};
-use guest_layout::{actor::Actor, global::ACTORS};
+use guest_layout::view::{Datums, objects};
+use guest_layout::{GuestMemory, MemFault, actor::Actor, global::ACTORS};
 use serde_json::{Value, json};
 
 use crate::{Access, Agent};
 
 const ACTIVE_BSP: u32 = 0x004e0348;
 const PROP_REFS: u32 = 0x00502418;
+const COMMAND_SCRIPTS: u32 = 0x00502408;
 // The retail behavior descriptors and their parallel name table. Slots
 // 0..=130 have names. The names themselves come from the loaded image.
 const BEHAVIOR_NAMES: u32 = 0x0046f0c8;
@@ -20,6 +21,48 @@ guest_layout::record! {
     struct PropRef: 0x3c {
         object @ 0x20: u32,
     }
+}
+
+guest_layout::record! {
+    // AI scheduler record. The command verbs in sim-script's cs_commands
+    // reuse the operands, so decode only the ones owned by the current kind.
+    struct Command: 0xd4 {
+        kind @ 0x04: u16,
+        radius @ 0x08: f32,
+        direction @ 0x0c: f32,
+        point @ 0x28: u32,
+        script @ 0x34: u16,
+    }
+}
+
+fn active_command(m: &dyn GuestMemory, actor: Actor) -> Result<Value, MemFault> {
+    let id = guest_layout::handle::DatumHandle(m.u32(actor.addr + 0x858)?);
+    if id.is_none() {
+        return Ok(Value::Null);
+    }
+    let Some(commands) = Datums::<Command>::from_global(m, COMMAND_SCRIPTS)? else {
+        return Ok(Value::Null);
+    };
+    let Some(command) = commands.get(m, id)? else {
+        return Ok(Value::Null);
+    };
+    let kind = command.kind(m)?;
+    let mut result = json!({
+        "datum": format!("{:08x}", id.raw()),
+        "script": command.script(m)?,
+        "kind": kind,
+        "origin": m.vec3(actor.addr + 0x238)?,
+        "facing": m.vec3(actor.addr + 0x290)?,
+    });
+    match kind {
+        1 => {
+            result["point"] = json!(command.point(m)?);
+            result["radius"] = json!(command.radius(m)?);
+        }
+        4 => result["direction"] = json!(command.direction(m)?),
+        _ => {}
+    }
+    Ok(result)
 }
 
 /// Count live actors without reading their bodies or behavior records.
@@ -54,7 +97,20 @@ fn globals(m: &dyn GuestMemory) -> Result<Option<Value>, MemFault> {
     })))
 }
 
-fn snapshot(m: &dyn GuestMemory) -> Result<Vec<Value>, MemFault> {
+fn movement_requested(p: &Value) -> Result<bool, RpcError> {
+    if p.is_null() || p.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(false);
+    }
+    if let Some(o) = p.as_object()
+        && o.len() == 1
+        && let Some(Value::Bool(v)) = o.get("movement")
+    {
+        return Ok(*v);
+    }
+    Err(RpcError::new(code::INVALID_PARAMS, "world.ai accepts only an optional movement boolean"))
+}
+
+fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault> {
     let Some(pool) = Datums::<Actor>::from_global(m, ACTORS.base)? else {
         return Ok(Vec::new());
     };
@@ -88,7 +144,7 @@ fn snapshot(m: &dyn GuestMemory) -> Result<Vec<Value>, MemFault> {
             (Some(refs), Some(id)) => refs.get(m, id)?.map(|r| r.object(m)).transpose()?,
             _ => None,
         };
-        actors.push(json!({
+        let mut row = json!({
             "datum": format!("{:08x}", handle.raw()),
             "unit": unit.map(|unit| ObjectId { kind: Kind::Actor, key: unit.raw() }.to_string()),
             "character": character.map(|character| format!("{:08x}", character.raw())),
@@ -100,7 +156,19 @@ fn snapshot(m: &dyn GuestMemory) -> Result<Vec<Value>, MemFault> {
             "combat_status": a.combat_status(m)?,
             "location_cached": cached,
             "sector": (cached && (0..count).contains(&sector)).then_some(sector),
-        }));
+        });
+        if movement {
+            row["command"] = active_command(m, a)?;
+            row["movement"] = match unit {
+                Some(id) => match objects::get(m, id)? {
+                    Some((objects::BIPED, body)) => crate::probe::move_state(m, body.addr, id.raw())
+                        .unwrap_or_else(|e| json!({"unreadable": e.message})),
+                    _ => Value::Null,
+                },
+                None => Value::Null,
+            };
+        }
+        actors.push(row);
     }
     Ok(actors)
 }
@@ -108,15 +176,10 @@ fn snapshot(m: &dyn GuestMemory) -> Result<Vec<Value>, MemFault> {
 /// Registers the read-only actor snapshot.
 pub fn install(agent: &Agent) {
     agent.add_game_method("world.ai", Access::Read, |p, ctx| {
-        if !p.is_null() && !p.as_object().is_some_and(|o| o.is_empty()) {
-            return Err(RpcError::new(
-                code::INVALID_PARAMS,
-                "world.ai takes no parameters",
-            ));
-        }
+        let movement = movement_requested(&p)?;
         let (globals, actors) = ctx.with_guest(|m| {
             globals(m)
-                .and_then(|g| Ok((g, snapshot(m)?)))
+                .and_then(|g| Ok((g, snapshot(m, movement)?)))
                 .map_err(|e| {
                     RpcError::new(code::UNAVAILABLE, format!("reading AI at {:#x}", e.addr))
                 })
@@ -129,6 +192,69 @@ pub fn install(agent: &Agent) {
 mod tests {
     use super::*;
     use guest_layout::{testing::FakeGuest, view::fake};
+
+    #[test]
+    fn movement_reports_the_current_command_without_reusing_stale_operands() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
+        let (_, actor) = fake::push(&mut m, &pool);
+        let scripts = fake::datums::<Command>(&mut m, 0x20000, 4);
+        let (id, command) = fake::push(&mut m, &scripts);
+        m.put_u32(COMMAND_SCRIPTS, scripts.array.addr)
+            .put_u32(actor.addr + 0x858, id.raw())
+            .put_u16(command.addr + 0x34, 13)
+            .put_u16(command.addr + 4, 1)
+            .put_u32(command.addr + 0x28, 123)
+            .put_f32(command.addr + 8, 0.25);
+        let go = active_command(&m, actor).unwrap();
+        assert_eq!(go["script"], 13);
+        assert_eq!(go["point"], 123);
+        assert_eq!(go["radius"], 0.25);
+        assert!(go.get("direction").is_none());
+        m.put_u16(command.addr + 4, 4).put_f32(command.addr + 12, 90.0);
+        let turn = active_command(&m, actor).unwrap();
+        assert_eq!(turn["direction"], 90.0);
+        assert!(turn.get("point").is_none());
+        m.put_u32(actor.addr + 0x858, id.raw() ^ 0x10000);
+        assert!(active_command(&m, actor).unwrap().is_null());
+    }
+
+    #[test]
+    fn movement_is_opt_in_and_follows_only_the_live_biped() {
+        assert!(!movement_requested(&Value::Null).unwrap());
+        assert!(!movement_requested(&json!({})).unwrap());
+        assert!(!movement_requested(&json!({"movement": false})).unwrap());
+        assert!(movement_requested(&json!({"movement": true})).unwrap());
+        assert!(movement_requested(&json!({"movement": 1})).is_err());
+        assert!(movement_requested(&json!({"movement": true, "other": 1})).is_err());
+
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
+        let (_, a) = fake::push(&mut m, &pool);
+        let objects = fake::datums::<objects::Header>(&mut m, 0x20000, 4);
+        let (unit, header) = fake::push(&mut m, &objects);
+        header.set_kind(&mut m, objects::BIPED).unwrap();
+        header.set_body(&mut m, 0x30000).unwrap();
+        m.map(0x30000, 0x600);
+        m.put_u32(ACTORS.base, pool.array.addr)
+            .put_u32(guest_layout::points::OBJECTS.base, objects.array.addr)
+            .put_u32(ACTIVE_BSP, 0)
+            .put_u32(PROP_REFS, 0)
+            .put_u32(a.addr + 0x858, u32::MAX)
+            .put_u16(a.addr + 0x190, 4)
+            .put_u32(a.addr + 0x18, unit.raw())
+            .put_u16(0x30000 + sim_objects::ObjectCore::ANIMATION_MANAGER.offset, u16::MAX)
+            .put_f32(0x30000 + sim_objects::unit_part::BODY_OFFSET as u32 + sim_objects::UnitPart::THROTTLE.offset, 0.75);
+        assert!(snapshot(&m, false).unwrap()[0].get("movement").is_none());
+        let row = &snapshot(&m, true).unwrap()[0]["movement"];
+        assert_eq!(row["control"]["throttle"], json!([0.75, 0., 0.]));
+        assert!(row["animation"].is_null());
+        header.set_kind(&mut m, objects::VEHICLE).unwrap();
+        assert!(snapshot(&m, true).unwrap()[0]["movement"].is_null());
+        header.set_kind(&mut m, objects::BIPED).unwrap();
+        m.put_u32(a.addr + 0x18, unit.raw() ^ 0x10000);
+        assert!(snapshot(&m, true).unwrap()[0]["movement"].is_null());
+    }
 
     #[test]
     fn reports_the_ai_globals_bytes() {
@@ -149,7 +275,7 @@ mod tests {
     fn reports_the_active_frame_and_only_a_current_in_range_sector() {
         let mut m = FakeGuest::new();
         m.put_u32(ACTORS.base, 0);
-        assert!(snapshot(&m).unwrap().is_empty());
+        assert!(snapshot(&m, false).unwrap().is_empty());
         let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
         let (id, a) = fake::push(&mut m, &pool);
         let props = fake::datums::<PropRef>(&mut m, 0x30000, 2);
@@ -171,7 +297,7 @@ mod tests {
             .put_u16(a.addr + 0x110, 17)
             .put_u8(a.addr + 0x278, 1)
             .put_u32(a.addr + 0x28c, 7);
-        let row = &snapshot(&m).unwrap()[0];
+        let row = &snapshot(&m, false).unwrap()[0];
         assert_eq!(row["datum"], format!("{:08x}", id.raw()));
         assert_eq!(row["unit"], "actor.abcd0002");
         assert_eq!(row["behavior"], 17);
@@ -181,12 +307,12 @@ mod tests {
         assert_eq!(row["squad"], 5);
         assert_eq!(row["sector"], 7);
         m.put_u8(a.addr + 0x278, 0);
-        assert!(snapshot(&m).unwrap()[0]["sector"].is_null());
+        assert!(snapshot(&m, false).unwrap()[0]["sector"].is_null());
         m.put_u8(a.addr + 0x278, 1)
             .put_u32(a.addr + 0x28c, 8)
             .put_u16(a.addr + 0x190, 4)
             .put_u32(a.addr + 0x338, focus.raw() ^ (1 << 16));
-        let row = &snapshot(&m).unwrap()[0];
+        let row = &snapshot(&m, false).unwrap()[0];
         assert!(row["sector"].is_null());
         assert!(row["behavior"].is_null());
         assert!(row["behavior_name"].is_null());

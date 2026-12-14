@@ -7,6 +7,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
+use h1_contract::hud::{RETICLE_LEFT, RETICLE_RIGHT};
 use hooks::{BuildError, Builder, Flow};
 use hud_kit_core::walk::Sprite;
 use tags::weapon_hud as input;
@@ -17,9 +18,24 @@ use crate::touch_glue::{PC_CONE, PC_HEADER, PC_PULL, PC_STRIDE, PC_TARGET, PLAYE
 
 const USERS: u32 = 4;
 const TYPES: u32 = 19;
-// Two rows per user: their personal weapon and their vehicle's weapon.
+// Each local user's two hands and vehicle have independent flash clocks.
+const SLOTS: [Slot; 3] = [Slot::Right, Slot::Left, Slot::Vehicle];
+const USER_BYTES: u32 = SLOTS.len() as u32 * ROW;
 const ROW: u32 = 4 + TYPES * 4;
 const INACTIVE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Right,
+    Left,
+    Vehicle,
+}
+
+impl Slot {
+    fn row(self, rows: u32, user: u32) -> u32 {
+        rows + user * USER_BYTES + self as u32 * ROW
+    }
+}
 
 #[derive(Default)]
 struct Magazine {
@@ -100,8 +116,8 @@ fn clock_start(previous: u32, active: bool, keep_tail: bool, tick: u32, duration
     }
 }
 
-fn primary(mem: &dyn GuestMemory, owner: objects::Body) -> Result<u32, MemFault> {
-    let slot = mem.u8(owner.addr + 0x212)?;
+fn held(mem: &dyn GuestMemory, owner: objects::Body, hand: Slot) -> Result<u32, MemFault> {
+    let slot = mem.u8(owner.addr + if hand == Slot::Left { 0x213 } else { 0x212 })?;
     if slot < 4 {
         mem.u32(owner.addr + 0x218 + 4 * u32::from(slot))
     } else {
@@ -110,7 +126,7 @@ fn primary(mem: &dyn GuestMemory, owner: objects::Body) -> Result<u32, MemFault>
 }
 
 fn vehicle_weapon(mem: &dyn GuestMemory, vehicle: objects::Body) -> Result<u32, MemFault> {
-    let gun = primary(mem, vehicle)?;
+    let gun = held(mem, vehicle, Slot::Vehicle)?;
     if gun != INACTIVE {
         return Ok(gun);
     }
@@ -122,7 +138,7 @@ fn vehicle_weapon(mem: &dyn GuestMemory, vehicle: objects::Body) -> Result<u32, 
             && let Some(def) = Tags.entry(mem, DatumHandle(mem.u32(body.addr)?))?
             && mem.u32(def.address(mem)? + 0xbc)? & (1 << 26) != 0
         {
-            let gun = primary(mem, body)?;
+            let gun = held(mem, body, Slot::Vehicle)?;
             if gun != INACTIVE {
                 return Ok(gun);
             }
@@ -145,6 +161,7 @@ fn throw_requested(mem: &dyn GuestMemory, unit: u32, flags: u32) -> Result<bool,
 fn sample_weapon(
     mem: &mut dyn GuestMemory,
     row: u32,
+    slot: Slot,
     unit: objects::Body,
     id: u32,
     tick: u32,
@@ -153,6 +170,9 @@ fn sample_weapon(
     if id != mem.u32(row)? {
         mem.fill(row + 4, ROW - 4, 0xff)?;
         mem.set_u32(row, id)?;
+    }
+    if id == INACTIVE {
+        return Ok(());
     }
     let Some((objects::WEAPON, body)) = objects::get(mem, DatumHandle(id))? else {
         return Ok(());
@@ -180,6 +200,8 @@ fn sample_weapon(
     }
     let flags = mem.u32(unit.addr + 0x148)?;
     let n = mem.u32(def + 0x2c0)?;
+    // Unit control flags: right fire (16), left fire (17, 0x1867d3).
+    let trigger = if slot == Slot::Left { 17 } else { 16 };
     let state = Weapon {
         magazines: [
             Magazine::read(mem, body.addr, 0, n)?,
@@ -188,12 +210,13 @@ fn sample_weapon(
         heat: mem.f32(body.addr + 0x180)?,
         age: mem.f32(body.addr + 0x184)?,
         grenades: mem.u16(unit.addr + 0x23e)? != 0,
-        firing: flags & (1 << 16) != 0,
-        throwing: throw_requested(mem, unit.addr, flags)?,
+        firing: flags & (1 << trigger) != 0,
+        throwing: slot != Slot::Left && throw_requested(mem, unit.addr, flags)?,
     };
     for i in 0..count {
         let widget = widgets + 0x64 * i;
-        if mem.u8(widget + 4)? != input::WARNING {
+        // The second layout carries the same warning profile.
+        if mem.u8(widget + 4)? != input::WARNING || mem.u16(widget + 0x14)? & 1 != 0 {
             continue;
         }
         let kind = mem.u8(widget + 5)?;
@@ -228,23 +251,27 @@ fn sample(mem: &mut dyn GuestMemory, rows: u32) -> Result<(), MemFault> {
     let tick = mem.u32(time + 8)?;
     let dt = mem.f32(time + 4)?;
     for user in 0..USERS {
-        let row = rows + user * 2 * ROW;
         let id = mem.u32(controls + PC_HEADER + PC_STRIDE * user)?;
-        let unit = objects::get(mem, DatumHandle(id))?;
-        if let Some((objects::BIPED, unit)) = unit {
-            let personal = primary(mem, unit)?;
-            sample_weapon(mem, row, unit, personal, tick, dt)?;
-            if let Some(parent) = unit.parent(mem)?
-                && let Some((objects::VEHICLE, vehicle)) = objects::get(mem, parent)?
-            {
-                let gun = vehicle_weapon(mem, vehicle)?;
-                sample_weapon(mem, row + ROW, unit, gun, tick, dt)?;
-                continue;
+        let Some((objects::BIPED, unit)) = objects::get(mem, DatumHandle(id))? else {
+            for slot in SLOTS {
+                mem.set_u32(slot.row(rows, user), INACTIVE)?;
             }
+            continue;
+        };
+        let vehicle = if let Some(parent) = unit.parent(mem)?
+            && let Some((objects::VEHICLE, vehicle)) = objects::get(mem, parent)?
+        {
+            vehicle_weapon(mem, vehicle)?
         } else {
-            mem.set_u32(row, INACTIVE)?;
+            INACTIVE
+        };
+        for (slot, weapon) in [
+            (Slot::Right, held(mem, unit, Slot::Right)?),
+            (Slot::Left, held(mem, unit, Slot::Left)?),
+            (Slot::Vehicle, vehicle),
+        ] {
+            sample_weapon(mem, slot.row(rows, user), slot, unit, weapon, tick, dt)?;
         }
-        mem.set_u32(row + ROW, INACTIVE)?;
     }
     Ok(())
 }
@@ -297,9 +324,12 @@ fn warning_start(
     id: u32,
     kind: u8,
 ) -> Result<u32, MemFault> {
-    for slot in 0..2 {
-        let row = rows + (user * 2 + slot) * ROW;
-        if mem.u32(row)? == id && u32::from(kind) < TYPES {
+    if id == INACTIVE || u32::from(kind) >= TYPES {
+        return Ok(INACTIVE);
+    }
+    for slot in SLOTS {
+        let row = slot.row(rows, user);
+        if mem.u32(row)? == id {
             return mem.u32(row + 4 + 4 * u32::from(kind));
         }
     }
@@ -315,9 +345,6 @@ fn hidden(
     user: u32,
     rows: u32,
 ) -> Result<bool, MemFault> {
-    if !marked(mem, widget)? {
-        return Ok(false);
-    }
     let screen = mem.u8(widget + 0x1b)? - input::SCREEN;
     if screen != 0 {
         let split = split_screen(mem)?;
@@ -568,6 +595,8 @@ fn select_sprite(
     if !marked(mem, widget)? || user >= USERS || ws == 0 {
         return Ok(None);
     }
+    let special = mem.u16(widget + 0x60)?;
+    let half = matches!(special, RETICLE_LEFT | RETICLE_RIGHT);
     let index = if mem.u8(widget + 4)? == input::WARNING {
         let period = mem.u16(widget + 0x62)? as i16;
         if period <= 0 {
@@ -578,10 +607,10 @@ fn select_sprite(
         }
     } else if let Some(p) = aim_profile(mem, widget)? {
         let flags = mem.u8(p + 1)?;
-        if mem.u8(p)? != 0 || flags & 2 != 0 {
+        if mem.u8(p)? != 0 || (flags & 2 != 0 && !half) {
             return Ok(None);
         }
-        u32::from(flags & 1 == 0 && acquired(mem, user)?)
+        u32::from(flags & 3 == 0 && acquired(mem, user)?)
     } else {
         return Ok(None);
     };
@@ -597,16 +626,28 @@ fn select_sprite(
     let seq = u32::from(mem.u8(widget + 0x30)?);
     let seq = mem.u32(bitmap + 0x40)? + 0x3c * seq;
     let count = mem.u32(seq + 0x34)?;
-    if count == 0 {
-        return Ok(None);
+    let (image, mut bounds) = if count == 0 {
+        // Direct overlays are converted to one-image sequences with no
+        // sprites. Leave the ordinary full-image pick to the native walk.
+        if !half || mem.u16(seq + 0x22)? == 0 {
+            return Ok(None);
+        }
+        (mem.u16(seq + 0x20)?, [0.0, 1.0, 0.0, 1.0])
+    } else {
+        let sprite = mem.u32(seq + 0x38)? + 0x20 * (index % count);
+        let mut bounds = [0f32; 4];
+        for (i, b) in bounds.iter_mut().enumerate() {
+            *b = mem.f32(sprite + 8 + 4 * i as u32)?;
+        }
+        (mem.u16(sprite)?, bounds)
+    };
+    if half {
+        // Crop inside the selected atlas cell. Its inner edge is registered
+        // at the aim point, so the two halves meet without stretching.
+        let mid = (bounds[0] + bounds[1]) * 0.5;
+        bounds[usize::from(special == RETICLE_LEFT)] = mid;
     }
-    let sprite = mem.u32(seq + 0x38)? + 0x20 * (index % count);
-    let image = u32::from(mem.u16(sprite)?);
-    let data = mem.u32(bitmap + 0x48)? + 0x74 * image;
-    let mut bounds = [0f32; 4];
-    for (i, b) in bounds.iter_mut().enumerate() {
-        *b = mem.f32(sprite + 8 + 4 * i as u32)?;
-    }
+    let data = mem.u32(bitmap + 0x48)? + 0x74 * u32::from(image);
     Ok(Some(Sprite {
         image: image as i32,
         width: i32::from(mem.u16(data + 4)?),
@@ -628,8 +669,15 @@ impl render_bridge::native_hud::seam::Seam for WeaponSeam {
         mem: &dyn GuestMemory,
         at: &render_bridge::native_hud::seam::At,
     ) -> Result<Option<bool>, MemFault> {
-        let ws = at.weapon.unwrap_or(0);
-        Ok(hidden(mem, at.widget, ws, at.player, self.rows)?.then_some(false))
+        if !marked(mem, at.widget)? {
+            return Ok(None);
+        }
+        // Screen selection and magazine lookup need the frame's players
+        // and objects, just like the walk that supplies the weapon record.
+        render_bridge::sim_view::with_sim_owned(mem, |mem| {
+            let ws = at.weapon.unwrap_or(0);
+            Ok(hidden(mem, at.widget, ws, at.player, self.rows)?.then_some(false))
+        })
     }
 
     fn inputs(
@@ -640,7 +688,10 @@ impl render_bridge::native_hud::seam::Seam for WeaponSeam {
         let Some(ws) = at.weapon else {
             return Ok(None);
         };
-        supply(mem, at.widget, at.player, ws)
+        if !marked(mem, at.widget)? {
+            return Ok(None);
+        }
+        render_bridge::sim_view::with_sim_owned(mem, |mem| supply(mem, at.widget, at.player, ws))
     }
 
     fn string(
@@ -675,13 +726,13 @@ impl render_bridge::native_hud::seam::Seam for WeaponSeam {
 }
 
 pub fn register(b: &mut Builder) -> Result<u32, BuildError> {
-    let rows = b.guest_alloc(USERS * 2 * ROW, runtime::guest::Permissions::RW)?;
+    let rows = b.guest_alloc(USERS * USER_BYTES, runtime::guest::Permissions::RW)?;
     b.raw()
         .before(
             &points::GAME_ACTIVATE,
             "clear weapon warning clocks",
             move |c| {
-                GuestMemory::fill(&mut *c.ctx.memory(), rows, USERS * 2 * ROW, 0xff)
+                GuestMemory::fill(&mut *c.ctx.memory(), rows, USERS * USER_BYTES, 0xff)
                     .map_err(fault)?;
                 Ok(Flow::Continue)
             },
@@ -716,6 +767,161 @@ pub fn register(b: &mut Builder) -> Result<u32, BuildError> {
 mod tests {
     use super::*;
     use guest_layout::memory::FlatMemory;
+    use guest_layout::tags::{TAG_ENTRIES_GLOBAL, TAG_INDEX_GLOBAL, index_layout};
+
+    fn fixture(tags: &[([u8; 4], u32)]) -> FlatMemory {
+        let mut mem = FlatMemory::new(0, 0x520000);
+        let (index, groups, entries) = (0x100, 0x200, 0x300);
+        mem.set_u32(TAG_INDEX_GLOBAL, index).unwrap();
+        mem.set_u32(TAG_ENTRIES_GLOBAL, entries).unwrap();
+        mem.set_u32(index, groups).unwrap();
+        mem.set_u32(index + index_layout::GROUP_COUNT, tags.len() as u32)
+            .unwrap();
+        mem.set_u32(index + index_layout::TAG_COUNT, tags.len() as u32)
+            .unwrap();
+        for (i, &(group, addr)) in tags.iter().enumerate() {
+            let i = i as u32;
+            let tag = entries + i * 0x10;
+            mem.set_u32(groups + i * 12, u32::from_be_bytes(group))
+                .unwrap();
+            mem.set_u32(tag, u32::from_be_bytes(group)).unwrap();
+            mem.set_u32(tag + 4, 0xe000_0000 + i).unwrap();
+            mem.set_u32(tag + 8, addr).unwrap();
+        }
+        mem
+    }
+
+    #[test]
+    fn dual_hands_use_their_own_magazines_heat_battery_and_trigger_clocks() {
+        // Both hands use the same definition and HUD, but distinct objects
+        // held in nonconsecutive inventory slots by local user 1.
+        let (hud, def, widget, effect, profile) = (0x1000, 0x1100, 0x1500, 0x1600, 0x1700);
+        let mut mem = fixture(&[(*b"nhdt", hud), (*b"weap", def)]);
+        let (controls, time, array, headers, rows) = (0x2000, 0x2300, 0x2400, 0x2500, 0x2600);
+        let (unit, right, left) = (0x3000, 0x3400, 0x3800);
+        let (r, l) = (0x4088, 0x40c0);
+        let (rid, lid) = (0xe001_0001, 0xe001_0002);
+        for (at, value) in [
+            (PLAYER_CONTROL, controls),
+            (controls + PC_HEADER + PC_STRIDE, 0xe001_0000),
+            (points::GAME_TIME.base, time),
+            (time + 8, 42),
+            (points::OBJECTS.base, array),
+            (array + 0x24, 12),
+            (array + 0x38, 3),
+            (array + 0x44, headers),
+            (unit + 0x14, INACTIVE),
+            (unit + 0x218, lid),
+            (unit + 0x224, rid),
+            (right, 0xe000_0001),
+            (left, 0xe000_0001),
+            (def + 0x2b4, 0xe000_0000),
+            (def + 0x2c0, 1),
+            (hud + 8, 1),
+            (hud + 12, widget),
+            (widget + 0x5c, effect),
+            (effect + 0x3c, profile),
+            (unit + 0x148, 1 << 17),
+            (r, rid),
+            (l, lid),
+        ] {
+            mem.set_u32(at, value).unwrap();
+        }
+        for (i, body) in [unit, right, left].into_iter().enumerate() {
+            let header = headers + i as u32 * 12;
+            mem.set_u16(header, 0xe001).unwrap();
+            mem.set_u8(
+                header + 3,
+                if i == 0 {
+                    objects::BIPED
+                } else {
+                    objects::WEAPON
+                },
+            )
+            .unwrap();
+            mem.set_u32(header + 8, body).unwrap();
+        }
+        mem.write(unit + 0x212, &[3, 0]).unwrap();
+        mem.set_f32(time + 4, 1.0 / 30.0).unwrap();
+        mem.set_f32(profile + input::FLASH as u32 + 8, 1.0).unwrap();
+        mem.set_u8(widget + 0x1b, input::SCREEN).unwrap();
+        mem.write(widget + 4, &[input::WARNING, 8, 0, 0]).unwrap();
+        sample(&mut mem, rows).unwrap();
+        assert!(hidden(&mem, widget, r, 1, rows).unwrap());
+        assert!(!hidden(&mem, widget, l, 1, rows).unwrap());
+        assert_eq!(warning_start(&mem, rows, 0, lid, 8).unwrap(), INACTIVE);
+        mem.set_u32(unit + 0x148, 1 << 16).unwrap();
+        mem.set_u32(time + 8, 43).unwrap();
+        sample(&mut mem, rows).unwrap();
+        assert_eq!(warning_start(&mem, rows, 1, rid, 8).unwrap(), 43);
+        assert_eq!(warning_start(&mem, rows, 1, lid, 8).unwrap(), 42);
+        mem.set_u8(unit + 0x213, 0xff).unwrap();
+        sample(&mut mem, rows).unwrap();
+        assert_eq!(warning_start(&mem, rows, 1, lid, 8).unwrap(), INACTIVE);
+        assert_eq!(warning_start(&mem, rows, 1, rid, 8).unwrap(), 43);
+
+        mem.set_u16(right + 0x22a, 123).unwrap();
+        mem.set_u16(left + 0x22a, 45).unwrap();
+        mem.set_u16(r + 6, 9).unwrap();
+        mem.set_u16(l + 6, 3).unwrap();
+        mem.set_f32(r + 0x10, 0.25).unwrap();
+        mem.set_f32(l + 0x10, 0.75).unwrap();
+        mem.set_f32(l + 0x14, 0.5).unwrap();
+        for (inputs, expected) in [
+            ([0x33, 0, 0, 0], [123.0, 45.0]),
+            ([0x32, 0, 0, 0], [75.0, 25.0]),
+            ([input::METER + 1, 0, 1, 0], [9.0 / 255.0, 3.0 / 255.0]),
+            ([input::METER + 2, 0, 1, 0], [0.0, 127.0 / 255.0]),
+        ] {
+            mem.write(widget + 4, &inputs).unwrap();
+            let values = [r, l].map(|ws| supply(&mem, widget, 1, ws).unwrap().unwrap()[0]);
+            assert_eq!(values, expected);
+        }
+    }
+
+    #[test]
+    fn reticle_halves_crop_the_selected_sprite_or_direct_image() {
+        let (bitmap, seq, sprites, image) = (0x1000, 0x1100, 0x1200, 0x1300);
+        let (widget, effect, profile, controls) = (0x1400, 0x1500, 0x1600, 0x1700);
+        let mut mem = fixture(&[(*b"bitm", bitmap)]);
+        for (at, value) in [
+            (widget + 0x24, 0xe000_0000),
+            (widget + 0x58, 1),
+            (widget + 0x5c, effect),
+            (effect + 0x4c, 26),
+            (effect + 0x50, profile),
+            (bitmap + 0x40, seq),
+            (bitmap + 0x48, image),
+            (seq + 0x34, 2),
+            (seq + 0x38, sprites),
+            (PLAYER_CONTROL, controls),
+            (controls + PC_HEADER + PC_TARGET, 23),
+        ] {
+            mem.set_u32(at, value).unwrap();
+        }
+        mem.set_f32(controls + PC_HEADER + PC_CONE, 1.0).unwrap();
+        mem.set_u8(widget + 0x1b, input::SCREEN).unwrap();
+        mem.set_u16(image + 4, 128).unwrap();
+        mem.set_u16(image + 6, 64).unwrap();
+        for (i, b) in [0.25, 0.75, 0.5, 1.0].into_iter().enumerate() {
+            mem.set_f32(sprites + 0x20 + 8 + 4 * i as u32, b).unwrap();
+        }
+        let pick = |mem: &mut FlatMemory, special| {
+            mem.set_u16(widget + 0x60, special).unwrap();
+            select_sprite(mem, widget, 0, 0x1800, 0)
+                .unwrap()
+                .unwrap()
+                .bounds
+        };
+        assert_eq!(pick(&mut mem, 0), [0.25, 0.75, 0.5, 1.0]);
+        assert_eq!(pick(&mut mem, RETICLE_LEFT), [0.25, 0.5, 0.5, 1.0]);
+        assert_eq!(pick(&mut mem, RETICLE_RIGHT), [0.5, 0.75, 0.5, 1.0]);
+        mem.set_u8(profile + 1, 2).unwrap();
+        mem.set_u32(seq + 0x34, 0).unwrap();
+        mem.set_u16(seq + 0x22, 1).unwrap();
+        assert_eq!(pick(&mut mem, RETICLE_LEFT), [0.0, 0.5, 0.0, 1.0]);
+        assert_eq!(pick(&mut mem, RETICLE_RIGHT), [0.5, 1.0, 0.0, 1.0]);
+    }
 
     #[test]
     fn warning_conditions_use_the_owning_weapon_and_local_inputs() {
@@ -828,7 +1034,7 @@ mod tests {
         mem.set_u32(ws, 0xe001_0002).unwrap();
         let (user, actual) = owner(2, Some(ws)).unwrap();
         assert_eq!((user, actual), (2, ws));
-        let row = rows + 5 * ROW;
+        let row = Slot::Vehicle.row(rows, user);
         mem.set_u32(row, 0xe001_0002).unwrap();
         mem.set_u32(row + 4 + 7 * 4, 123).unwrap();
         assert_eq!(

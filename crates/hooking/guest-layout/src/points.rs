@@ -2059,7 +2059,7 @@ points! { ALL;
     /// (`[GAME_ENGINE] + 0xe4 + 4 * user`); a view with no local user
     /// (`0x004b9ed8` none) draws it at 1.0 (`0x0045dbc0`), opaque.
     HUD_BLACK_OVERLAY @ 0x0015_9880: [fn() ret 0]; "docs/extensions/forge/forge-design.md";
-    HUD_TEXT_SETUP @ 0x0013_edb0: [fn(font: esi, colour: edi, shadow: stack 3) ret 16], Optional; "docs/games/h1/campaign/text.md";
+    HUD_TEXT_SETUP @ 0x0013_edb0: [fn(font: esi, shadow: edi, colour: stack 3) ret 16], Optional; "docs/games/h1/campaign/text.md";
     HUD_TEXT_MEASURE @ 0x0013_ee20: [fn(text: ecx, font: stack 0) -> al ret 4], Optional; "docs/games/h1/campaign/text.md";
     HUD_TEXT_BOUNDS @ 0x0024_ce9d: [fn(text: stack 0) ret 4], Optional; "docs/games/h1/campaign/text.md";
     HUD_MESSAGE_LOOKUP @ 0x0013_925f: [fn(key: edi, output: ecx) ret 0], Optional; "docs/games/h1/campaign/text.md";
@@ -2101,6 +2101,7 @@ points! { ALL;
     /// record +0x5c, keep state)`, `ret 0x1c`. One screen quad a glyph
     /// through the layout `0x0013f0e0`.
     STRING_DRAW @ 0x0001_f070: [fn(clip: eax, rect: ecx, end: stack 0, leading: stack 1, units: stack 2, scale: stack 3, extra_a: stack 4, extra_b: stack 5, keep: stack 6) ret 28], Optional; "docs/engine/native-render/ui/native-hud-overlay.md";
+    HUD_TRAINING_DRAW @ 0x001e_6fe0: [fn(user: eax) ret 0], Optional; "docs/games/h1/campaign/text.md";
     HUD_SENSOR_DRAW @ 0x001a_2823: [fn(screen: eax, user: ecx) ret 0], Optional; "docs/games/h1-runtime/hud.md";
     /// One motion sensor blip's draw into the sensor's target, called by
     /// `0x001a2197` (return `0x001a2219`): its position (two `f32`), shade,
@@ -2395,6 +2396,9 @@ points! { ALL;
     GAME_STATE_REVERT @ 0x0012_3f60: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Restore the whole game state from a saved image (header checked).
     GAME_STATE_RESTORE @ 0x0012_4380: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// Run the state callbacks after a save, revert or full restore. On
+    /// the full restore path AL still holds the bulk read's result here.
+    GAME_STATE_FINISH_CALLBACKS @ 0x0019_9540: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Switch the structure BSP (prepare, dispose, load, publish): stdcall
     /// `(bsp, unload)`, the index an `i16` in the first word, `unload`
     /// (a byte) whether the old BSP's tag data is released. Returns at
@@ -2561,6 +2565,10 @@ points! { ALL;
     /// The last level started (map id EAX) into every signed-in profile and
     /// `0x510840`.
     LAST_LEVEL_SET @ 0x0019_040d: [fn(map: eax) ret 0]; "docs/games/h1-runtime/campaign-picker.md";
+    /// The localized level-select record, looked up by map id alone.
+    CAMPAIGN_LEVEL_UI @ 0x0019_c1f0: [fn(map: stack 0) -> eax ret 4]; "docs/games/h1-runtime/campaign-picker.md";
+    /// A level-select press, before the native checkpoint and preload paths.
+    LEVEL_SELECT_CHOSEN @ 0x002c_509c: [fn(list: ecx, chain: stack 0, row: stack 1) ret 8]; "docs/games/h1-runtime/campaign-picker.md";
     /// The level select screen's constructor (thiscall; the lobby's passes
     /// 1 in its second argument). Sets `0x54e7c0` to 1.
     LEVEL_SELECT_NEW @ 0x002c_4ea0: [fn(screen: ecx, a: stack 0, lobby: stack 1) -> eax ret 8]; "docs/games/h1-runtime/campaign-picker.md";
@@ -2751,6 +2759,8 @@ points! { ALL;
     SOUND_PROMOTION_BANK @ 0x0021_94a0: [fn(tag: eax) -> eax ret 0]; "docs/engine/sim-sound/sound-instances.md";
     /// Bind the sound instance to the speaking biped's mouth animation.
     BIPED_DIALOGUE_LIP_SYNC @ 0x0010_9220: [fn(unit: ebx, sound: stack 0, instance: stack 1) ret 8]; "docs/live/actor-net/ai-networking.md";
+    /// Checks one cache header, preserving ESI and returning success in AL.
+    CACHE_VALIDATE_HEADER @ 0x0012_2870: [fn(header: esi) -> al ret 0]; "docs/runtime/cache-slots.md";
     /// Per-type file bound called by the cache header validator (0x1228b8).
     CACHE_TYPE_LIMIT @ 0x0021_4ed0: [fn(kind: ecx) -> eax ret 0]; "docs/games/h1/assets/sounds.md";
     /// Apply the unit control packet (EAX unit datum, ECX control). The

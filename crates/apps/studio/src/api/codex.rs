@@ -1,5 +1,5 @@
 //! `codex.*`: Studio's link to the user's Codex account
-//! (docs/apps/studio/codex-link.md; the window's Account > Codex). Whether
+//! (docs/apps/studio/codex-link.md; the window's Content > New picture > Codex). Whether
 //! the CLI is installed and who is signed in, the model, sign-in and
 //! sign-out, and a test picture. Studio never reads Codex's credentials:
 //! it asks the CLI. `codex.sign_in` and `codex.sign_out` change the

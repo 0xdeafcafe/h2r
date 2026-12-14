@@ -11,12 +11,12 @@
 //! "settings list" with two rows and reports `2 + (byte [handler+0x220] !=
 //! 0)` item widgets (slot 19, `0x2b1d60`); the constructor clears that byte
 //! just before the array is made and embeds room for three. The list hook
-//! makes the array four rows (Video, then Voice) and sets the byte, so a
-//! third widget is built; the fourth is one of ours, linked after the
+//! adds Video, Voice and Forge Body and sets the byte, so a third
+//! widget is built. The fourth and fifth are ours, linked after the
 //! embedded ones by the "add items" hook ([`settings_extra_items`],
 //! `layout_glue`). Their text (`0x2b1d6e`) and press (`0x2b1da9`) are
-//! wrapped like the Controls ones; a press opens the Video or Voice screen
-//! the way the Settings screen opens Controls. The tag has a pane per
+//! wrapped like the Controls ones. A press opens a screen or the Forge
+//! Body picker the way the Settings screen opens Controls. The tag has a pane per
 //! retail row only, so the pane hook keeps the shown pane for rows 2 and
 //! up (as the Skulls row does).
 //!
@@ -103,6 +103,8 @@ pub struct Switches {
     pub video_screen: bool,
     /// The Voice screen (`crate::voice_settings`).
     pub voice_screen: bool,
+    /// A profile picker in Settings when Forge is enabled.
+    pub forge_body: bool,
 }
 
 impl Switches {
@@ -115,6 +117,7 @@ impl Switches {
         fall_assist_row: true,
         video_screen: true,
         voice_screen: true,
+        forge_body: true,
     };
 
     /// This platform's rows: [`Switches::ALL`] with the touch rows in
@@ -460,9 +463,17 @@ pub fn model_with_native_target(
     // Video, then Voice, after the Settings list's retail rows (a row whose
     // screen has no rows is dropped). Voice is the install's
     // (`Scope::Host`), so it is a row here, not on Edit Profile.
-    let settings = ui::extend(List::Settings, SETTINGS_ROWS)
+    let mut settings = ui::extend(List::Settings, SETTINGS_ROWS)
         .row(Row::open(SCREEN).help(VIDEO_NAME, VIDEO_HELP, VIDEO_ART))
         .row(Row::open(VOICE_SCREEN).help(VOICE_NAME, VOICE_HELP, VOICE_ART));
+    if on.forge_body {
+        use crate::ui_kit::forge_body::{HELP, LABEL};
+        settings = settings.row(
+            Row::setting(forge::body::KEY)
+                .label(LABEL)
+                .help(LABEL, HELP, "player-profiles"),
+        );
+    }
     let mut voice = Screen::new(VOICE_SCREEN).title(VOICE_NAME);
     if on.voice_screen {
         voice = voice
@@ -659,7 +670,7 @@ mod tests {
         .unwrap();
         assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 6);
         assert_eq!(no_fov.rows(LIST).len(), 2);
-        assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 4);
+        assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 5);
         assert_eq!(m.count(List::Controls, 6), 12);
         // No Video screen: no Video row on Settings either, and Voice moves up.
         let none = model(
@@ -674,7 +685,7 @@ mod tests {
         assert!(none.rows(GRAPHICS_LIST).is_empty());
         assert!(none.rows(LIST).is_empty());
         assert_eq!(none.count(List::Controls, 6), 12);
-        assert_eq!(none.count(List::Settings, SETTINGS_ROWS), 3);
+        assert_eq!(none.count(List::Settings, SETTINGS_ROWS), 4);
         assert_eq!(none.index_of(List::Settings, &RowKind::Open(SCREEN)), None);
         assert_eq!(
             none.index_of(List::Settings, &RowKind::Open(VOICE_SCREEN)),
@@ -691,10 +702,13 @@ mod tests {
                 fov_row: true,
                 fall_assist_row: false,
                 voice_screen: true,
+                forge_body: false,
             },
         )
         .unwrap();
         assert_eq!(bare.count(List::Controls, 6), 6);
+        assert_eq!(bare.count(List::Settings, SETTINGS_ROWS), 3);
+        assert_eq!(bare.index_of(List::Settings, &RowKind::Setting(forge::body::KEY)), None);
     }
 
     /// iOS: the touch controls' rows where Steam's would be, drawn with
@@ -766,7 +780,8 @@ mod tests {
             drawn(&m, List::Controls, 6),
             s("Controller Speaker", "0x2000181")
         );
-        for r in [0i16, 1, 4, -1] {
+        assert_eq!(drawn(&m, List::Settings, 4), s("Forge Body", ""));
+        for r in [0i16, 1, 5, -1] {
             assert_eq!(drawn(&m, List::Settings, r), None, "{r}");
         }
         assert_eq!(
@@ -874,7 +889,11 @@ mod tests {
         assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 0), None);
         assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 1), None);
         assert_eq!(settings_pane(&m, speaker_row::SCREEN_ID, 2), None);
-        assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 4), None);
+        let body = settings_pane(&m, SETTINGS_SCREEN_ID, 4).unwrap();
+        assert_eq!(text(body.title), crate::ui_kit::forge_body::LABEL);
+        assert_eq!(text(body.description), crate::ui_kit::forge_body::HELP);
+        assert_eq!(body.image, Some(0));
+        assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 5), None);
     }
 
     #[test]
@@ -894,9 +913,9 @@ mod tests {
     fn the_settings_list_gets_a_third_widget_and_no_pane_for_it() {
         let m = all();
         let n = list_count(&m, SETTINGS_LIST_NAME, SETTINGS_ROWS);
-        assert_eq!(n, 4);
+        assert_eq!(n, 5);
         assert!(settings_third_item(SETTINGS_LIST_NAME, n));
-        assert_eq!(settings_extra_items(&m), 1, "Voice is the fourth widget");
+        assert_eq!(settings_extra_items(&m), 2, "Voice and Forge Body");
         assert!(!settings_third_item(SETTINGS_LIST_NAME, 2), "not grown");
         assert!(!settings_third_item(speaker_row::LIST_NAME, 7));
         // A Settings list built with another count is not the one we know.
@@ -912,17 +931,16 @@ mod tests {
         ));
     }
 
-    /// The Settings list's extra rows are Video then Voice, in that order:
-    /// they open those screens and carry those labels.
+    /// The two screens precede the profile picker.
     #[test]
-    fn the_settings_lists_extra_rows_are_video_then_voice() {
+    fn the_settings_list_opens_video_voice_and_the_forge_body_picker() {
         let m = all();
         let rows = m.rows(List::Settings);
         assert_eq!(
             rows.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(),
-            [RowKind::Open(SCREEN), RowKind::Open(VOICE_SCREEN)]
+            [RowKind::Open(SCREEN), RowKind::Open(VOICE_SCREEN), RowKind::Setting(forge::body::KEY)]
         );
-        assert_eq!(m.count(List::Settings, SETTINGS_ROWS), SETTINGS_ROWS + 2);
+        assert_eq!(m.count(List::Settings, SETTINGS_ROWS), SETTINGS_ROWS + 3);
         for (i, (screen, label)) in [(SCREEN, "Video"), (VOICE_SCREEN, "Voice")]
             .into_iter()
             .enumerate()

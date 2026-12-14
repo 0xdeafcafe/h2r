@@ -16,6 +16,8 @@ const SKIP_PROJECTILE_SWEEP: u8 = 4;
 
 /// The cinematic state block (`[0x00510c50]`).
 pub trait CinematicHost {
+    /// Mark the unit's first live playback for the recording phase to finish.
+    fn kill_recording(&mut self, unit: u32) -> HostResult<()>;
     /// The skip byte (`+6`).
     fn set_skip(&mut self, skipping: bool) -> HostResult<()>;
     /// The letterbox in one step: the shown byte (`+4`) as given, and the
@@ -41,6 +43,7 @@ pub trait CinematicHost {
 const LETTERBOX_FULL: u32 = 0x3f80_0000;
 
 pub const SPECS: &[Spec] = &[
+    Spec::new(0x002a_2e00, "recording_kill", recording_kill),
     Spec::new(0x002a_9740, "cinematic_start", start as Body),
     Spec::new(0x002a_9760, "cinematic_stop", stop),
     Spec::new(0x002a_9780, "cinematic_skip_start_internal", skip_start as Body),
@@ -49,6 +52,13 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_c3e0, "cinematic_outro_start", outro_start),
     Spec::new(0x002a_a590, "hud_cinematic_fade", hud_fade),
 ];
+
+/// `0x2a2e00`: pass the whole unit datum to the playback lookup, return void
+/// whether or not a recording matched.
+fn recording_kill(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.kill_recording(args[0].0)?;
+    Ok(VOID)
+}
 
 /// `0x002a9780` (`cinematic_skip_start_internal`).
 fn skip_start(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {

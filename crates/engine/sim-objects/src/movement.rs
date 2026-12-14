@@ -13,7 +13,7 @@
 //! | Model | Has that game's data | Lacks it |
 //! |---|---|---|
 //! | `halo2` | Halo 2's update | Halo 2's update |
-//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else a named gap, then Halo 2's update; a vehicle: Halo 2's update, no gap |
+//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else the actor rule below; a vehicle: Halo 2's update, no gap |
 //! | any other, a kind its step does not serve | Halo 2's update | |
 //! | any other, no step registered | | a named gap, then Halo 2's update |
 //!
@@ -25,9 +25,16 @@
 //! a biped's). Shields and damage follow the same model and the victim's
 //! data.
 //!
+//! When the selected step serves bipeds but lacks both the definition
+//! data and a match table, a unit bound to an actor and no player uses the
+//! one registered biped step that claims its format. Without a unique
+//! claim, or for a player or unattended unit, this remains a named gap
+//! followed by Halo 2's update. See [`crate::biped::update`].
+//!
 //! A vehicle asks with the game [`vehicle_game`] picks: the match's model,
 //! or, when the sandbox's Gameplay is the level's own game
-//! ([`start`]'s `own_game`), the game of the definition's format. That game
+//! ([`start`]'s `own_game`) or a recording or scripted hover controls the
+//! vehicle ([`crate::vehicle::scripted_motion`]), the definition's game. It
 //! picks both the registered step and the vehicle behaviours
 //! ([`crate::vehicle_behaviour`]):
 //!

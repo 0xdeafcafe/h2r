@@ -146,6 +146,11 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     mem.read(camera::RENDER_CAMERA, &mut gather)?;
     let mut display = gather;
     mem.read(addr + record::SCRATCH, &mut display[..record::CAMERA_SIZE as usize])?;
+    // Opaque fog can shorten the gather camera's far plane (0x2b8c6).
+    // The native world writes W / camera.far. The screen fog normalises
+    // its ramp by the displayed copy's far plane (context + 0x5c), so
+    // using the original range here makes nearby surfaces fully fogged.
+    display[0x44..0x48].copy_from_slice(&camera.far.to_le_bytes());
     mem.write(camera::RENDER_CAMERA, &display[..record::CAMERA_SIZE as usize])?;
     let extents = stack.wrapping_sub(16);
     // The displayed copy's projection takes the window's lens too, as the

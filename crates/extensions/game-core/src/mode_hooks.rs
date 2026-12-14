@@ -40,10 +40,26 @@ pub struct Firefight {
     pub end_game: for<'a> fn(&'a Cx) -> EndGame<'a>,
 }
 
+pub use pogo::Style as PogoStyle;
+
+/// One tick of a confirmed launch. The floor stays fixed while the piston
+/// follows the rider. Sampling this again for another view never advances it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PogoImpact {
+    pub style: PogoStyle,
+    pub floor: [f32; 3],
+    pub piston: Option<[f32; 3]>,
+    pub strength: f32,
+    pub seed: u32,
+    /// Seconds since confirmation.
+    pub age: f32,
+}
+
 /// What core asks of the Superbounce mode and its verifier
 /// (`crate::superbounce_mode`, `crate::superbounce_verify`).
 #[derive(Clone, Copy)]
 pub struct Superbounce {
+    pub pogo_impact: fn() -> Option<PogoImpact>,
     /// Keeps every award for [`Superbounce::take_awards`], or stops.
     pub collect_awards: fn(bool),
     /// The awards made since the last take, oldest first.
@@ -161,6 +177,11 @@ fn superbounce() -> Option<&'static Superbounce> {
     SUPERBOUNCE.get().or_else(|| {
         logging::gap!(None, "no Superbounce hooks registered (the Superbounce install)")
     })
+}
+
+/// The local Pogo launch for the particle stage.
+pub fn pogo_impact() -> Option<PogoImpact> {
+    superbounce().and_then(|h| (h.pogo_impact)())
 }
 
 /// Keeps every award for [`take_awards`], or stops and drops what was kept.

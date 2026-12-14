@@ -93,7 +93,7 @@ fn plan(c: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Res
     // Read the marks only through their own table. A BSP, MOPP,
     // transform or scalar that aliases a mark declines, including a
     // source retained in the world from an earlier call.
-    let p = predict(c, &mut guarded, world, q, epoch, &[], |_, key| {
+    let p = predict(c, &mut guarded, world, q, epoch, &[], None, |_, key| {
         let offset = (MARK_BASE - MARK_STATE + key * 4) as usize;
         Ok(marks[offset..offset + 4] == epoch.to_le_bytes())
     });

@@ -1,5 +1,5 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding Workspace, Content, Engine, Account, Package, command search
+//! holding Workspace, Content, Rules, Engine, Devices, Live, Package, command search
 //! and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
@@ -9,9 +9,10 @@ use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::controls::{self, MenuItem, MenuRow};
 use super::play::{LINK_POPUP, PlayUi};
-use crate::app::commands::menu_bar::bar_item;
+use crate::app::commands::menu_bar::{bar_item, CONTENT_GROUPS, ENGINE_GROUPS, RULES_GROUPS};
 use crate::app::dock::{Panel, Preset};
 use crate::app::{Action, App};
+use crate::device_build::State;
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
@@ -22,6 +23,7 @@ pub(super) const EDGE: f32 = theme::BAR_PAD_X;
 pub(super) enum Command {
     /// The command bar: Go to anything.
     Find,
+    Devices,
 }
 
 /// One row: the global bar and the chain row share it.
@@ -32,6 +34,7 @@ pub(super) const fn height() -> f32 {
 /// What the Maps picker draws its cards with: its search and group, the
 /// levels' pictures and the GPU they load on.
 pub(super) struct LevelMenu<'a, 'g> {
+    pub open_menu: Option<&'static str>,
     pub picker: &'a mut super::chain_row::LevelPicker,
     pub pictures: &'a mut super::map_list::MapListUi,
     pub gpu: &'a mut crate::viewport::Gpu<'g>,
@@ -47,9 +50,20 @@ fn bar_widths(available: f32, search: f32, game: f32, compact_game: f32) -> (f32
     (launcher, link)
 }
 
+fn device_status(state: State) -> (Option<&'static str>, [f32; 4]) {
+    match state {
+        State::Idle => (None, theme::DIM),
+        State::Running => (Some("Running"), theme::ACCENT),
+        State::Cancelling => (Some("Stopping"), theme::WARN),
+        State::Succeeded => (Some("Done"), theme::OK),
+        State::Failed => (Some("Failed"), theme::ERROR),
+        State::Cancelled => (Some("Cancelled"), theme::DIM),
+    }
+}
+
 #[cfg(test)]
 mod layout_tests {
-    use super::bar_widths;
+    use super::{State, bar_widths, device_status, theme};
 
     #[test]
     fn the_command_launcher_yields_to_the_game_menu() {
@@ -60,6 +74,16 @@ mod layout_tests {
             let (launcher, link) = bar_widths(room as f32, 60., 250., 75.);
             assert!(launcher + link <= room as f32);
         }
+    }
+
+    #[test]
+    fn device_build_badge_distinguishes_live_and_finished_jobs() {
+        assert!(device_status(State::Idle).0.is_none());
+        assert_eq!(device_status(State::Running).0, Some("Running"));
+        assert_eq!(device_status(State::Cancelling).0, Some("Stopping"));
+        assert_eq!(device_status(State::Succeeded), (Some("Done"), theme::OK));
+        assert_eq!(device_status(State::Failed), (Some("Failed"), theme::ERROR));
+        assert_eq!(device_status(State::Cancelled).0, Some("Cancelled"));
     }
 }
 
@@ -119,6 +143,7 @@ pub(super) fn draw(
             let nav_width = spacing
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
+                + controls::menu_width(ui, "Rules") + spacing
                 + controls::menu_width(ui, "Engine")
                 + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
@@ -129,11 +154,25 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
+            let search_min = theme::search_button_width(ui);
+            let compact_game = controls::status_menu_width(ui, "Game");
+            let (badge, tint) = device_status(app.device_build.state);
+            let device_glyph = Some((icon::PACKAGE, tint));
+            let nav_room = width - 2.0 * EDGE - nav_width - update_width - spacing;
+            let full_device_width = theme::document_tab_marked_width(ui, "Devices", device_glyph, badge) + spacing;
+            let (device_word, device_badge, device_width) = if full_device_width + search_min + compact_game <= nav_room {
+                ("Devices", badge, full_device_width)
+            } else {
+                ("", None, theme::document_tab_marked_width(ui, "", device_glyph, None) + spacing)
+            };
+            let nav_width = nav_width + device_width;
             let (search_w, link_w) = bar_widths(
-                width - 2.0 * EDGE - nav_width - update_width - spacing,
-                theme::search_button_width(ui), session_width, controls::status_menu_width(ui, "Game"),
+                nav_room - device_width, search_min, session_width, compact_game,
             );
             ui.set_cursor_pos([EDGE, row]);
+            if let Some(id) = level.open_menu {
+                ui.open_popup(id);
+            }
             workspace_menu(ui, app);
             ui.same_line();
             // The Maps row opens its picker under the Content button.
@@ -147,6 +186,18 @@ pub(super) fn draw(
             ui.same_line();
             engine_menu(ui, app, actions);
             ui.same_line();
+            if controls::document_tab_marked(
+                ui, device_word, "bar-devices", app.frame.home && app.frame.devices,
+                device_glyph, device_badge, false,
+            ) {
+                command = Some(Command::Devices);
+            }
+            if let Some(status) = badge {
+                ui.set_item_tooltip(format!("Devices: {status} · {}\nOpen the device log", app.device_build.command));
+            } else {
+                ui.set_item_tooltip("Devices: build, install and debug apps for Apple devices, Quest and Xbox");
+            }
+            ui.same_line();
             live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let link_start = width - EDGE - link_w;
@@ -156,7 +207,7 @@ pub(super) fn draw(
             let max_x = link_start - update_width - spacing - search_w;
             let x = ((width - search_w) * 0.5).min(max_x).max(after_menus);
             ui.set_cursor_pos([x.round(), row]);
-            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) {
+            if controls::search(ui, "bar-studio", theme::SEARCH_SCOPE, search_w) && command.is_none() {
                 command = Some(Command::Find);
             }
             controls::bar_bottom_rule(ui);
@@ -207,73 +258,58 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
     MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
 }
 
-/// What the Content menu holds, in the groups of
-/// `menu_bar::CONTENT_GROUPS`: the scenario and what belongs to it, the
-/// game types and modes (the Game types & modes window, then Firefight and
-/// Siege, listed whatever is open, and Forge: the modes made on a map),
-/// the rules and variants that work on any map, the library of strings,
-/// fonts, films and tags, and the imports. Each row runs the command
-/// `shell.menu` runs for its id.
+/// The title on a tile stays short. Its hint carries the full command.
+fn tile(id: &'static str) -> MenuItem<&'static str> {
+    let mut item = match id {
+        "new-map" => MenuItem::new(id, "bar-new-map", icon::MAP_PLUS, "New map", "Build a map from a starter"),
+        "new-asset" => MenuItem::new(id, "bar-new-asset", icon::IMAGE, "New picture", "Create a texture, icon, decal or sprite"),
+        _ => bar_row(id),
+    };
+    item.title = match id {
+        "films" => "Captures",
+        "engine-simulations" => "Playtests",
+        "engine-benchmarking" => "Timing",
+        "game-modes" => "Browse rules",
+        "game-variants" => "Variants",
+        "imports" => "Imports",
+        _ => return item,
+    }.to_owned();
+    item
+}
+
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
-    use crate::app::game_setup::{MapMode, SetupAction};
-    use crate::app::level_tab::LevelTab;
+    use crate::app::game_setup::SetupAction;
     use crate::ui::content_rows::Row;
-    let mode_off = app.map_mode_blocker();
-    let front_tool = (!app.frame.home && !app.frame.repository).then(|| app.level_tab()).flatten();
-    let mode_row = |mode: MapMode, tab: LevelTab| {
-        let row = bar_row(mode.word()).current(front_tool == Some(tab));
-        match mode_off {
-            // Still on: it opens the window that says how to get a map.
-            Some(_) => MenuItem { explain: "Needs a multiplayer map: shows how to open one".into(), ..row }.row(),
-            None => row.row(),
+    let picked = controls::ribbon(ui, "Content", "bar-content", "Scenarios, assets and imports", CONTENT_GROUPS, |id| {
+        let item = tile(id);
+        match id {
+            "maps" => item.current(app.session.is_open() && !app.frame.home && !app.frame.repository),
+            "map-tags" | "sky" | "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
+            "water" => item.off(app.water_off().as_deref()),
+            "tags" => item.current(app.frame.repository && !app.frame.home),
+            "films" => item.current(!app.frame.home && films_shown(app)),
+            "games" => item.current(app.frame.home && !app.frame.devices),
+            _ => item,
         }
-    };
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
-        let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
-        let no_sky = (!app.session.is_open()).then_some("Open a level first: its sky belongs to it");
-        let no_water = app.water_off();
-        let no_lightmaps = (!app.session.is_open()).then_some("Open a level first: its lightmaps belong to it");
-        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
-        let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
-        let new_map = MenuItem::new("new-map", "bar-new-map", icon::PLUS, "New map...", "Name a map, pick a starter and build it");
-        vec![
-            MenuRow::group("Scenario"),
-            bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
-            new_map.row(),
-            bar_row("map-tags").off(no_level).row(),
-            bar_row("sky").off(no_sky).row(),
-            bar_row("water").off(no_water.as_deref()).row(),
-            bar_row("lightmaps").off(no_lightmaps).row(),
-            MenuRow::group("Game types & modes"),
-            bar_row("game-modes").current(app.game_setup.hub).row(),
-            mode_row(MapMode::Firefight, LevelTab::Firefight),
-            mode_row(MapMode::Siege, LevelTab::Siege),
-            bar_row("forge").off(no_forge).row(),
-            MenuRow::group("Rules & variants"),
-            bar_row("rules-script").row(),
-            bar_row("game-variants").row(),
-            bar_row("playlists").current(shown(Surface::Playlists)).row(),
-            bar_row("skulls").row(),
-            bar_row("campaigns").row(),
-            MenuRow::group("Library"),
-            bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
-            bar_row("all").row(),
-            bar_row("text").row(),
-            bar_row("fonts").row(),
-            bar_row("films").current(!app.frame.home && films_shown(app)).row(),
-            bar_row("games").current(app.frame.home && !app.frame.devices).row(),
-            MenuRow::group("Imports"),
-            bar_row("imports").row(),
-        ]
     });
+    ui.same_line();
+    let rules = controls::ribbon(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", RULES_GROUPS, |id| {
+        let item = tile(id);
+        match id {
+            "game-modes" => item.current(app.game_setup.hub),
+            "playlists" => item.current(!app.frame.home && app.surface() == Surface::Playlists),
+            _ => item,
+        }
+    });
+    let picked = picked.or(rules);
     match picked {
         Some("maps") => {
             ui.open_popup(super::chain_row::MAPS_POPUP);
         }
         Some("new-map") => app.dialogs.new_map = Some(Default::default()),
         Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("all") => actions.push(Action::Row(Row::All)),
+        Some("new-asset") => app.new_asset.form.open = true,
         Some("tags") => actions.push(Action::Row(Row::Tags)),
         Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
         Some("text") => actions.push(Action::OpenText),
@@ -286,8 +322,6 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
-        Some("firefight") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))),
-        Some("siege") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))),
         Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
             crate::app::game_setup::SetupPage::Variants,
         ))),
@@ -313,22 +347,9 @@ fn films_shown(app: &App) -> bool {
 /// What the Engine menu holds: the game's own parts and the views of the
 /// running game.
 fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI, HUD, rendering, simulations and benchmarking: the game's own parts", || {
-        let no_level = (!app.session.is_open()).then_some("Open a level first: it is tested in one");
-        vec![
-            bar_row("engine-vr").row(),
-            bar_row("engine-ui").row(),
-            bar_row("engine-hud").row(),
-            bar_row("engine-session").row(),
-            bar_row("engine-rendering").row(),
-            bar_row("engine-objects").row(),
-            bar_row("engine-physics").off(no_level).row(),
-            bar_row("map-review").off(no_level).row(),
-            bar_row("engine-simulations").off(no_level).row(),
-            bar_row("engine-benchmarking").off(no_level).row(),
-            MenuRow::Rule,
-            bar_row("engine-patches").off(no_level).row(),
-        ]
+    let picked = controls::ribbon(ui, "Engine", "bar-engine", "Interface, live game and testing tools", ENGINE_GROUPS, |id| {
+        let needs_level = matches!(id, "engine-physics" | "map-review" | "engine-simulations" | "engine-benchmarking" | "engine-patches");
+        tile(id).off((needs_level && !app.session.is_open()).then_some("Open a scenario first"))
     });
     use crate::ui::content_rows::Row;
     match picked {
@@ -349,10 +370,9 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
-/// The Live menu's label: the signed-in gamertag, else "Account" (the
-/// documents' Live tab already has "Live").
+/// The service stays visible alongside the account name.
 fn live_label(app: &App) -> String {
-    app.shown_gamertag().map_or_else(|| "Account".to_owned(), str::to_owned)
+    app.shown_gamertag().map_or_else(|| "Live".to_owned(), |name| format!("Live ({name})"))
 }
 
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live
@@ -385,6 +405,7 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.set_next_item_width(220.0);
             ui.input_text("##bar-live-code", &mut app.live_account.code_draft)
                 .hint("Sign-in code")
+                .password(true)
                 .build();
             if controls::action_off(ui, "Sign in", "bar-live-sign-in", busy) {
                 actions.push(Action::Live(crate::app::live_account::LiveAction::SignIn {
@@ -400,8 +421,6 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
     }
-    // Codex, which makes the pictures: installed, signed in, the model.
-    super::codex_menu::section(ui, app);
 }
 
 /// Leave Home, the repository and the level's link for a game type editor.
@@ -435,6 +454,7 @@ fn panel_icon(panel: Panel) -> &'static str {
         Panel::Console => icon::TERMINAL,
         Panel::Problems => icon::ALERT,
         Panel::Jobs => icon::LOG,
+        Panel::Patches => icon::LAYERS,
         Panel::Imports => icon::PACKAGE,
         _ => icon::LAYERS,
     }

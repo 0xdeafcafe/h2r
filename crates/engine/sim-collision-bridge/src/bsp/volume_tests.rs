@@ -42,12 +42,9 @@ fn guest(first: u32) -> Guest {
     g.set_u32(BSP + 0x14, LEAVES).unwrap();
     g.set_u32(BSP + 0x1c, REFS).unwrap();
     // Node 0: plane 0, children leaf 0 (24-bit words at +2 and +5).
-    let leaf0 = 0x80_0000u32.to_le_bytes();
     g.set_u16(NODES, 0).unwrap();
     for at in [2, 5] {
-        for (k, &b) in leaf0[..3].iter().enumerate() {
-            g.set_u8(NODES + at + k as u32, b).unwrap();
-        }
+        child(&mut g, NODES + at, 0x80_0000);
     }
     for (k, v) in [1.0f32, 0.0, 0.0, 0.0].into_iter().enumerate() {
         g.set_u32(PLANES + 4 * k as u32, v.to_bits()).unwrap();
@@ -69,23 +66,52 @@ fn guest(first: u32) -> Guest {
 
 /// Run the search from its entry; every call of the plane-tree walk
 /// `0x1de220` is answered here, and its 2D root recorded.
-fn search(g: &mut Guest) -> (u32, Vec<u16>) {
+fn search(g: &mut Guest, caller: u32) -> (u32, Vec<u16>) {
+    let (cpu, roots, _) = drive(g, caller, true);
+    (cpu.eax, roots)
+}
+
+fn drive(g: &mut Guest, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
     let mut c = CpuAbi { eax: BSP, ecx: 0, edx: 0, esi: RESULT, esp: STACK - 0x100, mxcsr: 0x1f80, ..CpuAbi::default() };
     c.x87.control = 0x027f;
     c.x87.tag = 0xffff;
-    g.set_u32(c.esp, EXIT).unwrap();
+    g.set_u32(c.esp, caller).unwrap();
     g.set_u32(c.esp + 4, CENTRE).unwrap();
     g.set_u32(c.esp + 8, 1.0f32.to_bits()).unwrap();
+    drive_search(g, c, caller, batch)
+}
+
+fn drive_search(g: &mut Guest, mut c: CpuAbi, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
+    let sp = c.esp;
     let mut roots = Vec::new();
+    let mut batches = Vec::new();
+    let mut entries = 0;
     let mut t = volume_search::run(&mut c, g, volume_search::ENTRY).unwrap();
-    for _ in 0..1000 {
+    for _ in 0..3000 {
         let pc = t.target_pc;
-        t = if pc == EXIT {
-            return (c.eax, roots);
+        c.eip = pc;
+        t = if pc == caller {
+            assert_eq!(c.esp, sp + 12);
+            assert!(batches.is_empty());
+            return (c, roots, entries);
         } else if pc == volume_search::ENTRY || volume_search::SITES.contains(&pc) {
             volume_search::run(&mut c, g, pc).unwrap()
         } else if pc == volume_tree::ENTRY || volume_tree::SITES.contains(&pc) {
-            volume_tree::run(&mut c, g, pc).unwrap()
+            if pc == volume_tree::ENTRY {
+                entries += 1;
+            }
+            if batch {
+                if pc == volume_tree::ENTRY {
+                    batches.push(volume_tree::Batch::default());
+                }
+                let next = batches.last_mut().unwrap().advance(&mut c, g, pc).unwrap();
+                if next.kind == runtime::abi::RETURN {
+                    batches.pop();
+                }
+                next
+            } else {
+                volume_tree::run(&mut c, g, pc).unwrap()
+            }
         } else if pc == volume_tree::WALK {
             roots.push(g.u32(c.esp + 8).unwrap() as u16);
             let back = g.u32(c.esp).unwrap();
@@ -101,7 +127,7 @@ fn search(g: &mut Guest) -> (u32, Vec<u16>) {
 #[test]
 fn the_sphere_walk_reads_a_leaf_s_first_reference_past_16_bits() {
     let mut g = guest(FIRST);
-    let (found, roots) = search(&mut g);
+    let (found, roots) = search(&mut g, EXIT);
     // The sphere straddles `x = 0`: leaf 0 is listed from both sides, and
     // its reference is walked from the side the plane was recorded unflipped.
     assert_eq!(g.u32(RESULT + 0xc0c).unwrap(), 2);
@@ -113,6 +139,312 @@ fn the_sphere_walk_reads_a_leaf_s_first_reference_past_16_bits() {
 fn the_low_16_bits_alone_walk_another_reference() {
     // The same leaf with the high bits clear: what a `u16` read sees.
     let mut g = guest(FIRST & 0xffff);
-    let (_, roots) = search(&mut g);
+    let (_, roots) = search(&mut g, EXIT);
     assert_eq!(roots, [LOW_ROOT]);
+}
+
+fn child(g: &mut Guest, at: u32, word: u32) {
+    for k in 0..3 {
+        g.set_u8(at + k, (word >> (k * 8)) as u8).unwrap();
+    }
+}
+
+#[test]
+fn object_location_finds_the_same_first_open_leaf_without_walking_surfaces() {
+    const SOLID: u32 = 0xff_ffff;
+    const LEAF: u32 = 0x80_0000;
+    // The second child (leaf 0) has a matching wide 2D reference. It
+    // should never run, even when the first child is solid.
+    for (left, right, expected) in [
+        (LEAF | 3, LEAF, Some(3)),
+        (SOLID, LEAF, Some(0)),
+        (SOLID, SOLID, None),
+    ] {
+        let mut g = guest(FIRST);
+        child(&mut g, NODES + 2, left);
+        child(&mut g, NODES + 5, right);
+        let (_, roots) = search(&mut g, EXIT);
+        let count = g.u32(RESULT + 0xc0c).unwrap();
+        assert_eq!(
+            (count != 0).then(|| g.u32(RESULT + 0xc10).unwrap()),
+            expected
+        );
+        assert_eq!(roots.len(), usize::from(right != SOLID));
+
+        for offset in [0, 0x404, 0x808, 0xc0c, 0xc10, 0xc14] {
+            g.set_u32(RESULT + offset, u32::MAX).unwrap();
+        }
+        let (_, roots) = search(&mut g, 0x000b_f563);
+        assert!(roots.is_empty());
+        for offset in [0, 0x404, 0x808] {
+            assert_eq!(g.u32(RESULT + offset).unwrap(), 0);
+        }
+        assert_eq!(
+            g.u32(RESULT + 0xc0c).unwrap(),
+            u32::from(expected.is_some())
+        );
+        assert_eq!(g.u32(RESULT + 0xc10).unwrap(), expected.unwrap_or(u32::MAX));
+        assert_eq!(g.u32(RESULT + 0xc14).unwrap(), u32::MAX);
+    }
+}
+
+fn wide_tree(g: &mut Guest) {
+    // Nine straddled planes, with a separate node on every path. The
+    // terminal children are 512 distinct leaves in traversal order.
+    for i in 0..511 {
+        for side in 0..2 {
+            let index = 2 * i + 1 + side;
+            let word = if index < 511 {
+                index
+            } else {
+                0x80_0000 | (index - 511)
+            };
+            child(g, NODES + 8 * i + 2 + 3 * side, word);
+        }
+    }
+}
+
+#[test]
+fn batched_tree_preserves_registers_stack_and_plane_walks_across_yields() {
+    for many in [false, true] {
+        let run = |batch| {
+            let mut g = guest(FIRST);
+            if many {
+                wide_tree(&mut g);
+            }
+            let (cpu, roots, entries) = drive(&mut g, EXIT, batch);
+            let stack = g.read::<4096>(STACK - 4096).unwrap();
+            let result = g.read::<0x1014>(RESULT).unwrap();
+            ((cpu, roots, stack, result), entries)
+        };
+        let (expected, calls) = run(false);
+        let (actual, batches) = run(true);
+        assert_eq!(actual, expected);
+        assert!(batches < calls);
+        assert_eq!(batches > 1, many, "only long walks yield to the runner");
+    }
+}
+
+#[test]
+fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
+    let mut g = guest(FIRST);
+    wide_tree(&mut g);
+    g.set_u32(RESULT + 0x1010, u32::MAX).unwrap();
+    search(&mut g, EXIT);
+    assert_eq!(g.u32(RESULT + 0xc0c).unwrap(), 256);
+    for i in 0..256 {
+        assert_eq!(g.u32(RESULT + 0xc10 + 4 * i).unwrap(), i);
+    }
+    assert_eq!(g.u32(RESULT + 0x1010).unwrap(), u32::MAX);
+}
+
+#[test]
+fn cluster_queries_keep_the_full_leaf_order_without_any_plane_walks() {
+    use crate::queries::volume_query;
+
+    // The same return address with an external result still requires the
+    // full search. Only the caller's private scratch can be elided.
+    let mut direct = guest(FIRST);
+    assert_eq!(search(&mut direct, volume_query::AFTER_SEARCH).1, [WIDE_ROOT]);
+
+    // Enter the actual caller, including its stack result and flags in EBX.
+    // Count calls to the plane walk independently of the recorded leaves.
+    let run = |flags, left, many| {
+        let mut g = guest(FIRST);
+        if many {
+            wide_tree(&mut g);
+        } else {
+            child(&mut g, NODES + 2, left);
+        }
+        g.set_u32(0x004e_0340, BSP).unwrap();
+        g.set_u32(STACK, EXIT).unwrap();
+        g.set_u32(STACK + 4, flags).unwrap();
+        g.set_u32(STACK + 8, CENTRE).unwrap();
+        g.set_u32(STACK + 12, 1.0f32.to_bits()).unwrap();
+        g.set_u32(STACK + 0x20, RESULT).unwrap();
+        let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+        c.x87.control = 0x027f;
+        c.x87.tag = 0xffff;
+        let t = volume_query::run(&mut c, &mut g, 0x0016_a440).unwrap();
+        assert_eq!(t.target_pc, volume_search::ENTRY);
+        let scratch = c.esi;
+        let (c, roots, entries) = drive_search(&mut g, c, t.resume_pc, true);
+        assert_eq!((c.esi, c.ebx), (scratch, flags & 1));
+        assert_eq!(entries > 1, many);
+        let n = g.u32(scratch + 0xc0c).unwrap();
+        let leaves = (0..n)
+            .map(|i| g.u32(scratch + 0xc10 + 4 * i).unwrap())
+            .collect::<Vec<_>>();
+        (leaves, roots)
+    };
+    // Duplicate, distinct and solid first children. The second child is
+    // always the open leaf with the matching wide reference.
+    for left in [0x80_0000, 0x80_0003, 0xff_ffff] {
+        let (expected, roots) = run(9, left, false);
+        assert_eq!(roots, [WIDE_ROOT]);
+        for flags in [4, 8, 12] {
+            let (leaves, roots) = run(flags, left, false);
+            assert_eq!(leaves, expected);
+            assert!(roots.is_empty());
+        }
+    }
+    let (leaves, roots) = run(8, 0, true);
+    assert_eq!(leaves, (0..256).collect::<Vec<_>>());
+    assert!(roots.is_empty());
+}
+
+#[test]
+fn wide_references_and_their_surface_tests_stay_in_one_batch() {
+    const SURFACES: u32 = BSP + 0x5000;
+    const EDGES: u32 = BSP + 0x6000;
+    const VERTICES: u32 = BSP + 0x7000;
+    let mut g = guest(FIRST);
+    g.set_u32(BSP + 0x2c, SURFACES).unwrap();
+    g.set_u32(BSP + 0x34, EDGES).unwrap();
+    g.set_u32(BSP + 0x3c, VERTICES).unwrap();
+    // Two references share one triangle, with a mismatch between them.
+    g.set_u8(LEAVES + 1, 3).unwrap();
+    for i in 0..3 {
+        g.set_u32(REFS + 4 * (FIRST + i), 0x8000_0000 | (i & 1)).unwrap();
+        let next = (i + 1) % 3;
+        g.set_u32(EDGES + 12 * i, i | (next << 16)).unwrap();
+        g.set_u32(EDGES + 12 * i + 4, next).unwrap();
+        g.set_u32(EDGES + 12 * i + 8, 0xffff_0000).unwrap();
+        let [y, z] = [[0.0f32, 0.0], [1.0, 0.0], [0.5, 1.0]][i as usize];
+        g.set_u32(VERTICES + 16 * i + 4, y.to_bits()).unwrap();
+        g.set_u32(VERTICES + 16 * i + 8, z.to_bits()).unwrap();
+    }
+    let mut c = CpuAbi { eax: BSP, esi: RESULT, esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+    c.x87.control = 0x027f;
+    c.x87.tag = 0xffff;
+    g.set_u32(STACK, EXIT).unwrap();
+    g.set_u32(STACK + 4, CENTRE).unwrap();
+    g.set_u32(STACK + 8, 1.0f32.to_bits()).unwrap();
+    let tree = volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
+    let mut batch = volume_tree::Batch::default();
+    let done = batch.advance_native(&mut c, &mut g, tree.target_pc).unwrap();
+    assert_eq!(done.target_pc, tree.resume_pc);
+    let done = volume_search::run(&mut c, &mut g, done.target_pc).unwrap();
+    assert_eq!((done.target_pc, c.esp, c.eax), (EXIT, STACK + 12, 1));
+    assert_eq!(g.u32(RESULT).unwrap(), 1);
+    assert_eq!(g.u32(RESULT + 4).unwrap(), 0);
+    for list in [RESULT + 0x404, RESULT + 0x808] {
+        assert_eq!(g.u32(list).unwrap(), 3);
+        for i in 0..3 {
+            assert_eq!(g.u32(list + 4 + 4 * i).unwrap(), i);
+        }
+    }
+}
+
+#[test]
+fn a_long_edge_ring_yields_and_resumes_at_the_segment_test() {
+    use crate::clusters::volume_walk;
+    use crate::queries::object_sphere_pretest;
+
+    const CONTEXT: u32 = BSP + 0x9000;
+    const SURFACES: u32 = BSP + 0x5000;
+    const EDGES: u32 = BSP + 0x6000;
+    const VERTICES: u32 = BSP + 0x7000;
+    let mut g = guest(FIRST);
+    g.set_u32(CONTEXT, BSP).unwrap();
+    g.set_u32(CONTEXT + 0xc, CENTRE).unwrap();
+    g.set_u32(CONTEXT + 0x10, 1.0f32.to_bits()).unwrap();
+    g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+    g.set_u32(BSP + 0x2c, SURFACES).unwrap();
+    g.set_u32(BSP + 0x34, EDGES).unwrap();
+    g.set_u32(BSP + 0x3c, VERTICES).unwrap();
+    for i in 0..129 {
+        g.set_u32(EDGES + 12 * i + 4, (i + 1) % 129).unwrap();
+        g.set_u32(EDGES + 12 * i + 8, 0xffff_0000).unwrap();
+    }
+    let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+    c.x87.control = 0x027f;
+    g.set_u32(STACK, EXIT).unwrap();
+    g.set_u32(STACK + 4, CONTEXT).unwrap();
+    g.set_u32(STACK + 8, 0x8000).unwrap();
+    let call = volume_walk::advance(&mut c, &mut g, volume_walk::ENTRY).unwrap();
+    assert_eq!((call.kind, call.target_pc), (runtime::abi::CALL, 0x0011_e5e0));
+    assert!(volume_walk::NATIVE_SITES.contains(&call.resume_pc));
+    assert_eq!(g.u32(RESULT + 0x404).unwrap(), 128);
+    let ret = object_sphere_pretest(&mut c, &mut g, &sim_collision::WORLD).unwrap().unwrap();
+    assert_eq!(ret.target_pc, call.resume_pc);
+    let done = volume_walk::advance(&mut c, &mut g, ret.target_pc).unwrap();
+    assert_eq!((done.target_pc, c.esp), (EXIT, STACK + 12));
+    assert_eq!(g.u32(RESULT).unwrap(), 1);
+    assert_eq!(g.u32(RESULT + 0x404).unwrap(), 129);
+    assert_eq!(g.u32(RESULT + 0x808).unwrap(), 1);
+}
+
+#[test]
+fn projection_reuses_disjoint_inputs_but_rereads_a_stack_alias() {
+    use crate::glue::Memory;
+    use runtime::GuestFault;
+    use std::cell::Cell;
+
+    struct Counted {
+        guest: Guest,
+        plain: bool,
+        center: u32,
+        inputs: Cell<usize>,
+    }
+
+    impl Memory for Counted {
+        fn physical_read(&self, address: u32, len: usize) -> Option<u32> {
+            if !self.plain {
+                return None;
+            }
+            self.guest.physical_read(address, len)
+        }
+
+        fn read_bytes(&self, address: u32, out: &mut [u8], alignment: u32) -> Result<(), GuestFault> {
+            if address.wrapping_sub(PLANES) < 12 || address.wrapping_sub(self.center) < 12 {
+                self.inputs.set(self.inputs.get() + 1);
+            }
+            self.guest.read_bytes(address, out, alignment)
+        }
+
+        fn write_bytes(&mut self, address: u32, bytes: &[u8], alignment: u32) -> Result<(), GuestFault> {
+            self.guest.write_bytes(address, bytes, alignment)
+        }
+    }
+
+    for alias in [false, true] {
+        let run = |plain| {
+            const CONTEXT: u32 = BSP + 0x9000;
+            let mut g = guest(FIRST);
+            let center = if alias {
+                // The first x87 spill at frame+0x10 overwrites the centre's
+                // x through another virtual mapping before its second use.
+                g.map(0x100_0000, 0x1000, STACK - 0x1000, Permissions::RW).unwrap();
+                0x100_1000 - 0x14
+            } else {
+                CENTRE
+            };
+            g.set_u32(center, 0.25f32.to_bits()).unwrap();
+            g.set_u32(center + 4, 0.5f32.to_bits()).unwrap();
+            g.set_u32(center + 8, 0.75f32.to_bits()).unwrap();
+            g.set_u32(CONTEXT, BSP).unwrap();
+            g.set_u32(CONTEXT + 0xc, center).unwrap();
+            g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+            g.set_u32(CONTEXT + 0x18, 1).unwrap();
+            g.set_u32(CONTEXT + 0x1c, 0).unwrap();
+            g.set_u32(STACK, EXIT).unwrap();
+            g.set_u32(STACK + 4, CONTEXT).unwrap();
+            g.set_u32(STACK + 8, 0xff80_0000).unwrap();
+            let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+            c.x87.control = 0x027f;
+            c.x87.tag = 0xffff;
+            let mut mem = Counted { guest: g, plain, center, inputs: Cell::new(0) };
+            let call = volume_tree::run(&mut c, &mut mem, volume_tree::ENTRY).unwrap();
+            assert_eq!(call.target_pc, volume_tree::WALK);
+            let frame = mem.guest.read::<80>(STACK - 64).unwrap();
+            let projection = mem.guest.read::<12>(CONTEXT + 0x21c).unwrap();
+            ((c, frame, projection), mem.inputs.get())
+        };
+        let (expected, scalar) = run(false);
+        let (actual, optimized) = run(true);
+        assert_eq!(actual, expected);
+        assert_eq!(scalar, 16);
+        assert_eq!(optimized, if alias { scalar } else { 7 });
+    }
 }

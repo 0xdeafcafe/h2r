@@ -175,7 +175,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         let current = tool.item.palette.unwrap_or(0);
         if let Some(_c) = theme::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0) {
             for i in 0..palette_len {
-                if ui.selectable_config(format!("{}##p{i}", palette_name(app, tool.item.block, i))).selected(i == current).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
                     tool.item.palette = Some(i);
                 }
             }

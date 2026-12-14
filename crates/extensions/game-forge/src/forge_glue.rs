@@ -387,11 +387,11 @@ impl Driver {
         }
         self.draft = take_draft().or_else(|| crate::lobby_start::forge_map().map(Draft::Saved));
         let mut editor = Editor::new(opened, &self.data, loaded.scenario, self.calls.clone());
-        editor.set_map_name(loaded.name.clone());
+        editor.set_map_name(editor.session.document().base.map.clone());
         // The body D-pad Up swaps into: the profile's choice
         // (docs/game/forge-design-slices.md, "The monitor body").
         if let Some(store) = self.store.as_deref() {
-            let (body, problem) = forge::body::load(store, &who_of(Some(m)).profile);
+            let (body, problem) = game_core::ui_kit::forge_body::load(store, &who_of(Some(m)).profile);
             editor.set_body(body);
             if let Some(problem) = problem {
                 logging::info!(target: "forge", "{problem}");
@@ -656,6 +656,10 @@ impl Feature for Hooks {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.raw().before(&hooks::points::OPTIONS_QUEUE, "load the Forge kit", |c| {
+            crate::map_variant::queue_kit(&mut *c.ctx.runtime().memory(), c.cpu.eax);
+            Ok(hooks::Flow::Continue)
+        }).after_feature(crate::map_slots::FEATURE);
         controls::camera_hooks(b)?;
         crate::forge_readout::hook(b)?;
         crate::forge_hud::hook(b)?;

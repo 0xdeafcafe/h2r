@@ -387,9 +387,20 @@ impl AiTags {
         let squad_styles = squads.iter().map(|d| d.0).collect();
         let squad_levels = squads.iter().map(|d| d.1).collect();
 
-        let head = bytes(src, bsp, 0xa4)?;
-        let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
-        let planes = block::<BspPlane>(src, &head, 0x64)?;
+        // Character lookups can run before the first BSP is attached.
+        // guest::tags includes the BSP pointer in its cache key and reads
+        // these views again when the structure becomes available.
+        let mut l2 = crate::tags_l2::Lane2Tags::default();
+        l2.read_scenario(src, scenario)?;
+        let bsp = if bsp == 0 {
+            None
+        } else {
+            let head = bytes(src, bsp, 0xa4)?;
+            let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
+            let planes = block::<BspPlane>(src, &head, 0x64)?;
+            l2.read_bsp(src, bsp)?;
+            Some(BspTags { region_planes, planes })
+        };
 
         // `2959c0`: the globals tag's block at `+0xc8` (count) and `+0xcc`, its first element's block
         // at `+0x120` and `+0x124`, whose first element is three floats.
@@ -421,9 +432,6 @@ impl AiTags {
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut datums = BTreeMap::new();
-        let mut l2 = crate::tags_l2::Lane2Tags::default();
-        l2.read_scenario(src, scenario)?;
-        l2.read_bsp(src, bsp)?;
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };
@@ -488,7 +496,7 @@ impl AiTags {
         }
         Ok(AiTags {
             flocks: Some(flocks),
-            bsp: Some(BspTags { region_planes, planes }),
+            bsp,
             vehicles,
             characters,
             ai_block: Some(ai_block),
@@ -883,5 +891,39 @@ impl AiTags {
                 b.planes.len()
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+
+    struct EmptyBlocks;
+
+    impl TagBytes for EmptyBlocks {
+        fn tag_count(&self) -> u32 {
+            0
+        }
+
+        fn locate(&self, _: u16) -> Result<Option<sim_tags::TagLoc>, Fault> {
+            Ok(None)
+        }
+
+        fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            assert!(at >= 0x1000, "a read through a null tag pointer at {at:#x}");
+            buf.fill(0);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn ai_load_before_structure_activation_preserves_scenario_without_reading_a_null_bsp() {
+        let before = AiTags::load(&EmptyBlocks, 0x1000, 0, 0x2000).unwrap();
+        assert!(before.flocks.is_some());
+        assert!(before.bsp.is_none());
+        assert!(before.l2.bsp_sound.is_none());
+        let after = AiTags::load(&EmptyBlocks, 0x1000, 0x3000, 0x2000).unwrap();
+        assert!(after.bsp.is_some());
+        assert!(after.l2.bsp_sound.is_some());
     }
 }

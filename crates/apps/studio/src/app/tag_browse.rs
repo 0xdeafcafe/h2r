@@ -22,7 +22,7 @@
 //!
 //! [`TagEntry::elsewhere`]: super::tag_doc::TagEntry::elsewhere
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek};
+use std::io::{BufReader, Read, Seek};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -341,11 +341,8 @@ impl App {
             return Ok((file_reader(&path)?, r, path.display().to_string()));
         }
         let s = self.session.source().ok_or("no scenario is open")?;
-        if let Some(bytes) = &s.bytes {
-            let r: Box<dyn ReadSeek> = Box::new(Cursor::new(bytes.clone()));
-            return Ok((r, None, "the open scenario".to_owned()));
-        }
-        Ok((file_reader(&s.path)?, s.region, s.path.display().to_string()))
+        let (reader, base, len) = s.reader_region().map_err(|e| e.to_string())?;
+        Ok((Box::new(reader), Some((base, len)), "the open scenario".to_owned()))
     }
 
     /// The files the shown map's raw pointers select: the map itself and
@@ -359,23 +356,9 @@ impl App {
                 .ok_or("open a disc, map or folder first")?;
             return Ok(source_raw_files(src, &b.map));
         }
+        let source = self.session.source().ok_or("no scenario is open")?;
         let mut files = assets::ResourceFiles::new();
-        let s = self.session.source().ok_or("no scenario is open")?;
-        match &s.bytes {
-            Some(b) => files.set_bytes(ResourceFile::Local, b.clone()),
-            None => {
-                if let Some(reg) = region(s.path.clone(), s.region) {
-                    files
-                        .set(ResourceFile::Local, reg)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        for (file, shared) in scenario_edit::geometry::shared_sources(s) {
-            if let Some(reg) = region(shared.path.clone(), shared.region) {
-                let _ = files.set(file, reg);
-            }
-        }
+        scenario_edit::scene::set_resource_files(&mut files, source).map_err(|e| e.to_string())?;
         Ok(files)
     }
 

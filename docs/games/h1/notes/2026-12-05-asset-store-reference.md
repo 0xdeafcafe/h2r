@@ -290,7 +290,7 @@ uncompressed samples are not whole blocks (a few CE dialogue sounds).
 | Tag | What happens |
 |---|---|
 | a shader Halo 1 draws as nothing | `shad::to_store` makes no `shad`; the level drops the meshes that use it (`textures::drop_no_draw_meshes`) |
-| a layout whose stem the build generates (terrain detail program, glass's clear stem) | the level's own conversion builds the `shad` and its `stem`/`spas` into its set; the import puts them with the level (`level_made`) |
+| a layout whose stem the build generates (terrain detail program, environment illumination pass, glass's clear stem) | the level's own conversion builds the `shad` and its `stem`/`spas` into its set; the import puts them with the level (`level_made`) |
 | a graph with no node block of its own (`antr` of a vehicle or scenery) | the asset stage leaves it; `h1_objects::to_store` stores it with its object's model |
 
 A graph's role (campaign player, player, sentinel, biped) is read from the

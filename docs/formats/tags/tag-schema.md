@@ -115,11 +115,14 @@ Then, on offsets still free:
    children (`0x8012000c`, `0x8011800d`: two 16-bit indices with the
    high bit as a leaf flag), and 41 others. Without this, the check took
    them for undescribed pointers. The definition and inference paths also
-   mark three aligned values as inline data (`infer::mark_inline_words`).
-   They cover the second pair of static pose quaternion components in
-   `jmad`, a pixel shader word in `spas` and the packed layer range and
+   mark five aligned words as inline data (`infer::mark_inline_words`).
+   They cover both pairs of static pose quaternion components in
+   `jmad`, two pixel shader words in `spas` and the packed layer range and
    mask in `stem`. Their typed values can fall inside a campaign map’s
-   metadata range.
+   metadata range. The inline pixel shader starts at `+0x6` in each
+   `spas` implementation, so `+0x30` spans two `PSConstant0` colours.
+   In `03b_newmombasa` the colours `0` and `0x00808080` in
+   `decal_simple_double_multiply` put `0x80800000` in that word.
 7. **Raw sizes**: after the layouts settle, each raw pointer is paired
    with the free word of its element that, in every instance with a
    non-null pointer, is nonzero and no larger than the distance to the

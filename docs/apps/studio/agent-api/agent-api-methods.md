@@ -234,6 +234,8 @@ Notes on some:
     `xrgb8`, `hdr_rgb`), `by` (`view` or `name`), the colour as
     `#aarrggbb`, its channels in 0 to 1, and an `hdr_rgb` colour's
     intensity (the hex and channels are at intensity 1);
+  - `axes` for named array components, in stored order, including
+    `min` and `max` for two-value bounds;
   - `editable`, and `read_only`, the reason as a sentence when not;
   - `edited` (the value differs from the loaded file) and `file_value`
     (the file's value when edited, else null);
@@ -399,7 +401,7 @@ Notes on some:
   for identity), null for a type with no layout. `editable` is false
   and `read_only` says why for a type the game evaluates as 0 or a
   tag that may not be written. `function.set {tag, path, type?,
-  ranged?, range?, sets?}` edits the curve as one undo step through the
+  ranged?, range?, stops?, sets?}` edits the curve as one undo step through the
   Tags tool's own command: `type` changes the type (any of `identity`,
   `constant`, `transition`, `periodic`, `linear`, `linear_key`,
   `spline`, `spline_2`, `exponent`), rebuilding the blob at the new
@@ -416,6 +418,11 @@ Notes on some:
   `function.read`. A change to a type the game evaluates as 0 (`multi_linear_key`,
   `multi_spline`, an unknown byte) is refused, and so is anything the
   Curves section refuses.
+  For a direct-output colour property, `stops` supplies one hex value
+  (`#aarrggbb` or opaque `#rrggbb`) per existing stop in
+  `function.colours` order. A wrong count or invalid hex value rejects
+  the entire edit. Direct-output modes refuse scalar `range` edits,
+  and modes without packed stops refuse `stops`.
   `function.sample {tag, path, inputs, range_input?}` returns
   `{outputs}` from `Function::evaluate` itself (the ported engine
   evaluator) at each input, `range_input` blending the two sets of a
@@ -487,13 +494,16 @@ Notes on some:
   the budget. A `path` that names no element is refused with
   `INVALID_PARAMS`.
 - **Names.** `tag.names {group?}` returns `{groups: [{group, title,
-  named, unnamed, described, with_unit, with_effect}]}`, one line per tag
+  named, unnamed, reserved, described, with_unit, with_effect}]}`, one line per tag
   group (`api/tag_names.rs`): the fields the definitions name, the typed
-  or unknown fields they do not (padding is not counted), and how many
+  or unknown fields they do not (padding is excluded), the subset of named
+  fields preserved as read-only storage (`reserved`), and how many
   fields have a description, a `unit=` and an `applies=`. A block's
   element is counted once. With `group` (a group code) the one line also
   has `unnamed_fields: [{path, type, size}]`, the largest first, with each
-  path from the root (`+0x14`, `parts[].+0x6`). A code that is not a
+  path from the root (`+0x14`, `parts[].+0x6`). The group also includes
+  `reserved_fields: [{path, offset, type, size, evidence}]` in layout
+  order. Offsets are relative to the containing element. A code that is not a
   group is refused with `INVALID_PARAMS`.
 - **List elements.** `tag.elements {tag, path, filter?, offset?, limit?}`
   returns a list's elements as the panel's rows show them (`1  scope`):
@@ -822,13 +832,15 @@ Notes on some:
   the mouth at the weight the curve gives at `tick` (or `at_ms`, default
   the playhead), or at a `weight` in place of the sound; `actor` (else the
   sound's), `overlay` (in place of `talk`), `yaw` and `pitch` (degrees,
-  0 0 the front), `zoom`, `size` (default 512 by 512, drawn at twice that
+  0 0 by default), `zoom`, `size` (default 1080 by 1080, drawn at twice that
   and filtered down), `cpu` (grey on the CPU), `out`. It answers `png`,
   `width`, `height`, `drawn`, `renderer` (`gpu` or `cpu`), `covered`,
   `actor`, `weight`, `tick`, `ticks`, `byte`, `voiced`, `drive`
   `{kind: talk|overlay|jaw|none, what, schematic}`, `base`, `framing`
-  `{by: head_vertices|head_node|top, node}` and `notes`. No actor is
-  `REFUSED`; `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
+  `{by: head_vertices|head_node|top, node}` and `notes`. The mouth moves
+  over the rest pose. A separate hat or helmet is hidden when the selected
+  head has its own geometry. A missing actor or a sound with no mouth
+  ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
   or less is `INVALID_PARAMS`.
 - **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
   it: its `tracks`, each with its flags (and `flag_names`), gain, fades,

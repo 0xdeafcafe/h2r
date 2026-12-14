@@ -326,7 +326,7 @@ impl Sim {
         Ok(())
     }
 
-    fn edit_check(
+    pub(super) fn edit_check(
         &self,
         session: SessionView,
         params: &Value,

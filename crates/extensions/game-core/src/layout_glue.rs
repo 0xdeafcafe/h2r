@@ -667,10 +667,6 @@ pub fn install(
     let with_skulls = model
         .as_ref()
         .is_some_and(|m| skulls_menu::enabled(m.store()));
-    // The Halo 1 options' texts (crate::h1_options): the Skulls page's
-    // option rows, wherever settings are. The multiplayer page and its
-    // Game Setup row serve their own (`ui_kit::screen::KitTexts`).
-    let with_h1_options = model.is_some();
     let with_aim_assist = has(List::Controls, RowKind::Setting(crate::setting_defs::AIM_ASSIST.key));
     let model = model.unwrap_or_else(|| {
         let store = Arc::new(settings::Store::defaults(&[]));
@@ -789,10 +785,7 @@ pub fn install(
         served.extend(crate::lobby_status::STRINGS);
         served.extend(crate::lobby_tabs::strings());
         if with_skulls {
-            served.extend(skulls_menu::strings());
-        }
-        if with_h1_options {
-            served.extend(crate::h1_options::strings());
+            served.extend(skulls_menu::PAGE_STRINGS.iter().copied());
         }
         served.extend(crate::campaign_menu::strings());
         let variant_page = crate::variant_page::strings();
@@ -1882,12 +1875,14 @@ pub fn install(
             .map_err(|e| anyhow::anyhow!("settings rows: {e}"))?;
     }
     theater_menu::set_rows(menu_rows);
-    // The Skulls page: our own list class, opened after the difficulty when
-    // the pressing profile has a skull (a plan hook on the difficulty
-    // press), with the level select's layout.
+    // Mission setup and confirmation share the pending difficulty press.
     if with_skulls {
         let screen = Arc::new(skulls_menu::SkullsScreen::new(Arc::clone(model.store())));
-        let flow = Arc::new(crate::skulls_screen::PageFlow::default());
+        let sandbox = Arc::new(crate::h1_options::CampaignPage(screen.store()));
+        let sandbox_on = registry
+            .add(&sandbox.class())
+            .map_err(|e| anyhow::anyhow!("campaign sandbox: {e}"))?;
+        let flow = Arc::new(crate::skulls_screen::PageFlow::with_sandbox(sandbox_on));
         let class = crate::skulls_screen::class(
             Arc::clone(&screen),
             skulls_menu::DESCRIPTION_TEXT,
@@ -1907,6 +1902,13 @@ pub fn install(
                 flow.set_on(false);
                 logging::info!(target: "skulls_menu", "{e}")
             }
+        }
+        let start = Arc::new(crate::skulls_screen::start::Start(Arc::clone(&screen)));
+        if !registry.add(&start.class(Arc::clone(&flow)))
+            .map_err(|e| anyhow::anyhow!("mission confirmation: {e}"))?
+        {
+            flow.set_on(false);
+            logging::info!(target: "skulls_menu", "mission confirmation is off; starting as retail");
         }
         registry
             .add(&crate::skulls_screen::DifficultyPage {
@@ -1933,6 +1935,12 @@ pub fn install(
         registry
             .add(&crate::skulls_mp_row::VariantRow(mp))
             .map_err(|e| anyhow::anyhow!("skulls variant row: {e}"))?;
+    }
+    if let Some(rally) = crate::campaign_menu::rally_screen::class() {
+        registry.add(&rally).map_err(|e| anyhow::anyhow!("campaign rally: {e}"))?;
+    }
+    if let Some(home) = crate::campaign_menu::home_class() {
+        registry.add(&home).map_err(|e| anyhow::anyhow!("campaign home: {e}"))?;
     }
     if let Some(class) = crate::campaign_menu::class() {
         match registry.add(&class) {

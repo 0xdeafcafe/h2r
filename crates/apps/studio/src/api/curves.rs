@@ -38,8 +38,8 @@ const READ: MethodDef = def(
 );
 const SET: MethodDef = def(
     m::FUNCTION_SET,
-    "Edit a function curve: `type` changes the type (the blob is rebuilt at the new type's length with its defaults, a transition from 0 to 1, a periodic cosine, a line of slope 1 and so on, keeping the flags, the output range and the header's other bytes; one of the editable types, not 6, 8 or an unknown one), `ranged` turns the second set on or off, `range` sets the output range, and `sets` holds one or two set objects whose keys present are written (the shape or wave byte rides in the set, as the dialog's picker rows write it). One undo step. Refused as the Curves section says: a change to a type the game evaluates as 0, a type the game evaluates as 0, a read-only tag, a data reference that is not a function blob",
-    r#"{"tag":"string|integer","path":"string (a tag.set path)","type?":"string (identity, constant, transition, periodic, linear, linear_key, spline, spline_2 or exponent)","ranged?":"boolean","range?":"[number, number]","sets?":"[set objects]"}"#,
+    "Edit a function curve: `type` changes the type (the blob is rebuilt at the new type's length with its defaults, a transition from 0 to 1, a periodic cosine, a line of slope 1 and so on, keeping the flags, the output range and the header's other bytes; one of the editable types, not 6, 8 or an unknown one), `ranged` turns the second set on or off, `range` sets the output range, `stops` replaces the existing packed colours in function.colours order, and `sets` holds one or two set objects whose keys present are written (the shape or wave byte rides in the set, as the dialog's picker rows write it). One undo step. Refused as the Curves section says: a change to a type the game evaluates as 0, a type the game evaluates as 0, a read-only tag, a data reference that is not a function blob",
+    r#"{"tag":"string|integer","path":"string (a tag.set path)","type?":"string (identity, constant, transition, periodic, linear, linear_key, spline, spline_2 or exponent)","ranged?":"boolean","range?":"[number, number]","stops?":"[hex strings, #aarrggbb or #rrggbb]","sets?":"[set objects]"}"#,
     READ_RESULT,
     r#"{"tag":"weap","path":"curve","sets":[{"from":0.2,"to":0.8,"shape":2}],"ranged":true,"range":[0,1]}"#,
 );
@@ -266,7 +266,24 @@ fn set(app: &mut App, p: &P) -> Reply {
             .ok_or_else(|| err(code::INVALID_PARAMS, "ranged: true or false"))?;
         f.flags = (f.flags & !1) | u8::from(ranged);
     }
+    if let Some(v) = p.get("stops") {
+        let count = f.colour_stops().1.len();
+        if count == 0 {
+            return Err(err(code::REFUSED, "This mode has no editable colour stops."));
+        }
+        let stops = v.as_array().filter(|a| a.len() == count).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("stops: expected {count} colours"))
+        })?;
+        for (index, value) in stops.iter().enumerate() {
+            let word = value.as_str().and_then(crate::fields::colour::parse_word)
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("stops[{index}]: expected #aarrggbb or #rrggbb")))?;
+            f.set_colour_stop(index, word).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+        }
+    }
     if let Some(v) = p.get("range") {
+        if f.is_raw_output() {
+            return Err(err(code::REFUSED, "Direct output has no scalar range. Use stops for colour properties."));
+        }
         let list = v
             .as_array()
             .filter(|a| a.len() == 2)

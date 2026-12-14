@@ -454,7 +454,7 @@ fn a_crate_with_no_collision_model_becomes_scenery() {
     assert_eq!(halo2_group(b"bloc", true), Some(b"bloc"));
     assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
     assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
-    assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
+    assert_eq!(halo2_group(b"ctrl", true), Some(b"ctrl"));
     assert_eq!(halo2_group(b"eqip", true), Some(b"scen"));
     assert_eq!(halo2_group(b"eqip", false), Some(b"scen"));
     assert_eq!(halo2_group(b"weap", true), None);
@@ -615,7 +615,7 @@ fn disc_retail_crates_are_laid_out_as_the_conversion_writes_them() {
             let p = base.record(Defs::builtin().group(FourCC(*b"phmo")).unwrap(), phmo).unwrap();
             if let Some(Val::Block(rbs)) = p.at("rigid_bodies") {
                 for rb in rbs {
-                    let (x, y) = (rb.bytes("unknown_18", 4).unwrap(), rb.bytes("unknown_1c", 4).unwrap());
+                    let (x, y) = (rb.bytes("flags", 4).unwrap(), rb.bytes("no_phantom_body_index", 4).unwrap());
                     *words.entry([u16_le(&x, 0), u16_le(&x, 2), u16_le(&y, 2)]).or_default() += 1;
                 }
             }
@@ -719,6 +719,96 @@ fn disc_the_pines_leaves_have_a_native_family() {
     }
 }
 
+#[test]
+fn shared_model_layouts_commit_prepared_objects_in_placement_order() {
+    let mut first = ModelLayouts::default();
+    let a = TagKey::new(FourCC(*b"hlmt"), r"halo3\model");
+    let b = TagKey::new(FourCC(*b"coll"), r"halo3\collision");
+    let prepare = |physics: bool| {
+        let mut local = ModelLayouts::default();
+        local.bind(&mut a.clone(), Some(&mut b.clone()), !physics, physics);
+        local
+    };
+    for physics in [false, true] {
+        let later = prepare(!physics);
+        assert!(first.accept(prepare(physics)));
+        assert!(first.accept(prepare(physics)));
+        assert!(!first.accept(later));
+        let (mut model, mut collision) = (a.clone(), b.clone());
+        first.bind(&mut model, Some(&mut collision), physics, !physics);
+        assert_ne!(model, a);
+        assert_ne!(collision, b);
+        assert!(first.accept(prepare(physics)));
+        first = ModelLayouts::default();
+    }
+}
+
+#[test]
+fn shared_model_layouts_keep_the_first_key_and_reuse_each_other_layout() {
+    let model = TagKey::new(FourCC(*b"hlmt"), r"halo3\shared");
+    let collision = TagKey::new(FourCC(*b"coll"), r"halo3\shared");
+    for first_is_scenery in [false, true] {
+        let mut layouts = ModelLayouts::default();
+        let mut bind = |scenery, physics| {
+            let (mut m, mut c) = (model.clone(), collision.clone());
+            layouts.bind(&mut m, Some(&mut c), scenery, physics);
+            (m, c)
+        };
+        let first = bind(first_is_scenery, !first_is_scenery);
+        let other = bind(!first_is_scenery, first_is_scenery);
+        assert_eq!(first, (model.clone(), collision.clone()));
+        assert_ne!(first.0, other.0);
+        assert_ne!(first.1, other.1);
+        assert_eq!(bind(!first_is_scenery, first_is_scenery), other);
+        assert_eq!(bind(first_is_scenery, !first_is_scenery), first);
+        // A device and a crate share collision without BSP slots. The
+        // device does not name the crate's physics model.
+        let device = bind(false, false);
+        let body = bind(false, true);
+        assert_eq!(device.1, body.1);
+        assert_ne!(device.0, body.0);
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_shared_area_emitters_keep_both_collision_layouts() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let halo2 = crate::tests::disc_halo2_globals();
+    for map in ["guardian", "riverworld", "zanzibar"] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let mut layouts = ModelLayouts::default();
+        let mut written = BTreeMap::new();
+        for (group, name) in [
+            ("bloc", r"objects\multi\koth\koth_hill_static"),
+            ("scen", r"objects\multi\ctf\ctf_respawn_zone"),
+            ("scen", r"objects\multi\vip\vip_respawn_zone"),
+        ] {
+            let id = set.main.find_tag(name, h3_map::FourCc::new(group).unwrap()).unwrap();
+            let o = convert_level_object(&mut set, id, "halo3\\", &halo2, None, None, &mut layouts).unwrap();
+            let tag = |code: &[u8; 4]| o.tags.iter().find(|t| &t.key.group.0 == code).unwrap();
+            let names = |parent: &Out, child: &Out| {
+                parent.root.fixups.iter().any(|f| {
+                    matches!(f.kind, FixupKind::TagRef(id) if parent.refs.key(id) == Some(&child.key))
+                })
+            };
+            let (model, collision) = (tag(b"hlmt"), tag(b"coll"));
+            assert!(names(&o.tags[0], model) && names(model, collision) && names(model, tag(b"mode")));
+            assert_eq!(tag_ref_at(&model.root, 0x20).is_some(), group == "bloc");
+            let (_, regions) = child(&collision.root, 0x1c).unwrap();
+            let (_, perms) = child(regions, 4).unwrap();
+            assert_eq!(child(perms, 0xc).is_some(), group == "scen");
+            for t in [model, collision, tag(b"mode")] {
+                let bytes = tags::repo::format::encode(&t.to_store().unwrap().tag);
+                if let Some(previous) = written.insert(t.key.clone(), bytes.clone()) {
+                    assert_eq!(bytes, previous, "{map} {name} {}", t.key);
+                }
+            }
+        }
+        assert_eq!(written.len(), 5, "two models, two collisions and one render model on {map}");
+    }
+}
+
 /// Deadlock's and Zanzibar's machines and controls (Guardian holds none)
 /// convert to Halo 2's `mach` and `ctrl` layout with the Halo 3 extension:
 /// each written byte is the typed read's value
@@ -737,7 +827,7 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
                 let name = set.main.tag_name(id).unwrap_or("?").to_owned();
                 let typed = set.main.read_typed(id).unwrap().root;
                 let o = convert_object(&mut set, id, "halo3\\", &halo2).unwrap_or_else(|e| panic!("{map} {name}: {e}"));
-                assert_eq!(&o.key.group.0, b"mach", "{name}: a control is placed as a machine");
+                assert_eq!(o.key.group.0.as_slice(), code.as_bytes(), "{name}: own device class");
                 let placed = &o.tags[0];
                 assert_eq!(placed.key, o.key);
                 placed.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -763,21 +853,17 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
                     }
                 } else {
                     controls += 1;
-                    let c = o.tags.iter().find(|t| &t.key.group.0 == b"ctrl").unwrap_or_else(|| panic!("{name}: no ctrl tag"));
-                    assert_eq!(c.key.path, o.key.path);
-                    c.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let b = &c.root.bytes;
+                    assert!(!o.tags.iter().any(|t| &t.key.group.0 == b"mach" && t.key.path == o.key.path));
+                    let b = &placed.root.bytes;
                     assert_eq!(b.len(), 0x148, "{name}");
                     assert_eq!(u16_at(b, 0), CONTROL_TYPE as u16);
                     assert_eq!(i64::from(u16_at(b, 0x11c)), typed.int("control_type").unwrap(), "{name}: control type");
                     assert_eq!(i64::from(u16_at(b, 0x11e)), typed.int("control_trigger").unwrap(), "{name}: trigger");
                     assert_eq!(u32_at(b, 0x144), flags, "{name}: Halo 3's word, whole");
                     assert!(
-                        c.root.fixups.iter().any(|f| f.offset == 0x124 && matches!(f.kind, FixupKind::StringId(_))),
+                        placed.root.fixups.iter().any(|f| f.offset == 0x124 && matches!(f.kind, FixupKind::StringId(_))),
                         "{name}: action string"
                     );
-                    assert_eq!(u16_at(&placed.root.bytes, 0x11c), PLATFORM as u16, "{name}: the placed stand-in is inert");
-                    assert!(o.losses.iter().any(|(_, why)| why.contains("inert machine")), "{name}: {:?}", o.losses);
                 }
             }
         }
@@ -861,10 +947,154 @@ fn a_moving_crate_over_64_cells_is_one_enclosed_body_named_by_design() {
 }
 
 #[test]
+fn a_moving_crate_uses_its_complete_solid_compound_before_enclosing() {
+    use crate::physics_shapes::{Piece, Shapes, box_points};
+    let mut model = render_model();
+    model.nodes[0].translation = [0.0, 0.0, 5.0];
+    let h1 = model::to_halo1(&model, false).unwrap();
+    let c = row_collision(70);
+    let wall = |x| Piece {
+        points: box_points([0.25, 1.0, 1.0], &h1_objects::physics::Transform::IDENTITY.r, [x, 0.0, 1.0]),
+        material: 0,
+        flat: false,
+    };
+    let mut shapes = Shapes {
+        bodies: vec![(0, vec![wall(-2.0), wall(2.0)])],
+        ..Default::default()
+    };
+    let build = |sh: &Shapes| {
+        crate_physics_with_shapes(&c, &h1, &Phantoms::default(), Some((2, 35.0)), Some(sh)).unwrap()
+    };
+    let (root, note) = build(&shapes);
+    assert!(note.is_none(), "{note:?}");
+    let rb = first_body(&root);
+    assert_eq!((u16_at(&rb, 0x1a), u16_at(&rb, 0x38)), (2, 14));
+    assert_eq!(f32_at(&rb, 0x3c), 35.0);
+    let (count, pieces) = child(&root, 0x70).unwrap();
+    assert_eq!(count, 2);
+    for (row, x) in pieces.bytes.chunks_exact(0x100).zip([-2.0, 2.0]) {
+        assert_eq!(f32_at(row, 0x30), 0.25);
+        assert_eq!(f32_at(row, 0x40), x);
+        assert_eq!(f32_at(row, 0x48), 6.0);
+    }
+    // The intact wall alone would open a hole. Retain the named fallback.
+    shapes.bodies[0].1[1].points.clear();
+    let (root, note) = build(&shapes);
+    assert!(note.unwrap().contains("70 solid cells"));
+    assert_eq!(u16_at(&first_body(&root), 0x38), 4);
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "030_outskirts").unwrap();
+    let scenario = r"levels\solo\030_outskirts\030_outskirts";
+    let scnr = set.main.find_tag(scenario, h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let tag = set.main.read_typed(scnr).unwrap();
+    let source = crate::scenario::read(&set.main, &tag.root, scenario).unwrap();
+    let lift = source.placements.iter().find(|p| {
+        p.object.as_ref().is_some_and(|o| o.name() == "elevator_hangar_damaged")
+    }).unwrap();
+    assert_eq!(lift.rotation, [0.0; 3]);
+    assert!(lift.scale == 0.0 || lift.scale == 1.0);
+    let path = &lift.object.as_ref().unwrap().path;
+    let id = set.main.find_tag(path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+    let object = convert_object(&mut set, id, "halo3\\", &crate::tests::disc_halo2_globals()).unwrap();
+    assert_eq!(&object.key.group.0, b"bloc");
+    let physics = object.tags.iter().find(|t| t.key.group.0 == *b"phmo").unwrap();
+    physics.to_store().unwrap();
+    let rb = first_body(&physics.root);
+    assert_eq!((u16_at(&rb, 0x1a), u16_at(&rb, 0x38)), (2, 14));
+    let (count, polys) = child(&physics.root, 0x70).unwrap();
+    assert_eq!(count, 18, "the authored list of boxes");
+    let mut boxes = Vec::new();
+    for row in polys.bytes.chunks_exact(0x100) {
+        let half = [0x30, 0x34, 0x38].map(|i| f32_at(row, i));
+        let center = [0x40, 0x44, 0x48].map(|i| f32_at(row, i));
+        boxes.push((center, half));
+    }
+    // All 18 source boxes are axis aligned in the cabin. The bottom plate
+    // and both side walls must still be solid in the transformed model.
+    for point in [[0.0, 0.0, 0.5], [0.0, -1.2, 0.9], [0.0, 1.2, 0.9]] {
+        assert!(boxes.iter().any(|(c, h)| (0..3).all(|i| (point[i] - c[i]).abs() <= h[i])), "{point:?}");
+    }
+    assert_eq!(source.starts.len(), 4);
+    for start in &source.starts {
+        // Halo 2's free-spot test (0x23bb70) lifts the standing capsule by
+        // 0.0701. Its bottom and top sphere centres are 0.175 and 0.55.
+        let [x, y, z] = std::array::from_fn(|i| start.position[i] - lift.position[i]);
+        let lo = z + 0.0701 + 0.175;
+        let hi = z + 0.0701 + 0.55;
+        for (c, h) in &boxes {
+            let dx = ((x - c[0]).abs() - h[0]).max(0.0);
+            let dy = ((y - c[1]).abs() - h[1]).max(0.0);
+            let dz = (lo - c[2] - h[2]).max(c[2] - h[2] - hi).max(0.0);
+            assert!(dx * dx + dy * dy + dz * dz > 0.175 * 0.175, "{:?} blocked by {c:?} {h:?}", start.position);
+        }
+    }
+}
+
+#[test]
 fn two_models_that_share_a_collision_but_push_differently_have_two_physics_model_tags() {
     // man_cannon_river and its short variant share one collision.
     let coll = TagKey::new(FourCC(*b"coll"), "levels\\man_cannon_river\\man_cannon_river");
     let own = TagKey::new(FourCC(*b"phmo"), "levels\\man_cannon_river_short\\man_cannon_river_short");
     assert_eq!(crate_phmo_key(&coll, None), TagKey::new(FourCC(*b"phmo"), coll.path.clone()));
     assert_eq!(crate_phmo_key(&coll, Some(&own)), own);
+}
+
+#[test]
+#[ignore = "reads Halo's shielded monitor machine from the Halo 3 disc"]
+fn disc_monitor_machine_keeps_the_shield_on_its_own_model() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "120_halo").unwrap();
+    let id = set.main.find_tag(r"objects\characters\monitor\monitor_boss", h3_map::FourCc::new("mach").unwrap()).unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    let object = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+    let model = object.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+    let (count, row) = child(&model.root, 0x60).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(f32_at(&row.bytes, 0x28), 2_000_000_000.);
+    assert_eq!(f32_at(&row.bytes, 0x8c), 20.);
+    assert_eq!(string_at(row, 0x90), Some("energy_shield_invincible_monitor"));
+    model.to_store().unwrap();
+}
+
+#[test]
+#[ignore = "reads Cortana's shielded scenery and reactor crate from the Halo 3 disc"]
+fn disc_cortana_targets_keep_collision_and_authored_shields() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "110_hc").unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    for (path, group, vitality, material) in [
+        (r"objects\levels\solo\110_hc\cortana_stasis_field\cortana_stasis_field", "scen", 200., "energy_shield_solid_melee"),
+        (r"objects\levels\solo\060_floodship\reactor_pylon_crate\reactor_pylon_crate", "bloc", 60., "hard_metal_thin_cov"),
+    ] {
+        let id = set.main.find_tag(path, h3_map::FourCc::new(group).unwrap()).unwrap();
+        let object = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+        assert!(object.tags.iter().any(|t| t.key.group.0 == *b"coll"));
+        let model = object.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+        let (count, row) = child(&model.root, 0x60).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(f32_at(&row.bytes, 0x28), 1.);
+        assert_eq!(f32_at(&row.bytes, 0x8c), vitality);
+        assert_eq!(string_at(row, 0x90), Some(material));
+        model.to_store().unwrap();
+        if group == "bloc" {
+            for (tier, capacity) in [("heroic", 120.), ("legendary", 180.)] {
+                let body = object.tags.iter().find(|t| t.key == pylons::variant(&object.key, tier)).unwrap();
+                let hlmt = object.tags.iter().find(|t| t.key == pylons::variant(&model.key, tier)).unwrap();
+                assert!(body.root.fixups.iter().any(|f| matches!(&f.kind,
+                    FixupKind::TagRef(id) if body.refs.key(*id) == Some(&hlmt.key))));
+                let (_, damage) = child(&hlmt.root, 0x60).unwrap();
+                assert_eq!(f32_at(&damage.bytes, 0x8c), capacity);
+                assert_eq!(string_at(damage, 0x90), Some(material));
+                body.to_store().unwrap();
+                hlmt.to_store().unwrap();
+            }
+        }
+    }
 }

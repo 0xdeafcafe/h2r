@@ -22,17 +22,10 @@
 //! not close, and a type index the model lacks. A flat piece (a triangle, a
 //! polygon) becomes a thin slab ([`slab_points`]), so it still pushes.
 
-use std::io::{Read, Seek};
-
 use h1_objects::physics::{self as cells, Hull, Transform};
 use h1_objects::rebuild::{PhantomBody, PhantomType, Phantoms};
-use h3_map::TagId as H3Id;
-use h3_map::resource::MapSet;
-use tags::repo::TagKey;
 
-use crate::Result;
-use crate::objects::h3_key;
-use crate::physics_shapes::{Piece, Shapes, convex_faces, read_shapes};
+use crate::physics_shapes::{Piece, Shapes, convex_faces};
 
 /// Halo 3's phantom flag bits (`defs/phmo.txt`) that Halo 2 lists at the
 /// bit: the generic ones, the object kinds that share a bit and the
@@ -249,45 +242,17 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
     (Some(out), losses)
 }
 
-/// The phantoms of the physics model `id` of an object named `what`, its
-/// rigid bodies' nodes mapped by name (else by index) to `h1`'s nodes. A
-/// model that does not read, or has no phantom, gives `None`; its losses
-/// go to `losses` under the `phmo`'s key.
-pub(crate) fn phantoms_from_physics<R: Read + Seek>(
-    set: &mut MapSet<R>,
-    id: H3Id,
-    prefix: &str,
+/// Push volumes use the same node mapping as the solid body.
+pub(crate) fn phantoms_from_physics(
+    sh: &Shapes,
     h1: &h1_assets::models::h1::Model,
-    what: &str,
-    losses: &mut Vec<(TagKey, String)>,
-) -> Result<Option<Phantoms>> {
-    let key = h3_key(&set.main, id, prefix)?;
-    let tag = set.main.read_typed(id)?;
-    let main = &set.main;
-    let name = |v: u32| if v == 0 { String::new() } else { main.string_id(v).unwrap_or("").to_owned() };
-    let sh: Shapes = match read_shapes(&tag.root, &name) {
-        Ok(sh) => sh,
-        Err(e) => {
-            losses.push((key, format!("{what}: no phantoms: its physics model's shapes do not convert: {e}")));
-            return Ok(None);
-        }
-    };
+) -> (Option<Phantoms>, Vec<String>) {
+    if sh.phantoms.is_empty() {
+        return (None, Vec::new());
+    }
     let nodes: Vec<_> = h1.nodes.iter().map(|n| (n.parent, n.rotation, n.translation)).collect();
     let worlds = h1_assets::models::mode::world_transforms(&nodes);
-    let world = |node: i16| -> Transform {
-        let by_name = usize::try_from(node)
-            .ok()
-            .and_then(|n| sh.nodes.get(n))
-            .and_then(|n| h1.nodes.iter().position(|m| m.name == n.0));
-        let by_index = usize::try_from(node).ok().filter(|n| *n < h1.nodes.len());
-        match by_name.or(by_index).and_then(|i| worlds.get(i).copied()) {
-            Some((r, t)) => Transform { r, t },
-            None => Transform::IDENTITY,
-        }
-    };
-    let (phantoms, notes) = to_phantoms(&sh, &world);
-    losses.extend(notes.into_iter().map(|n| (key.clone(), format!("{what}: {n}"))));
-    Ok(phantoms)
+    to_phantoms(sh, &|node| sh.node_transform(node, h1, &worlds).unwrap_or(Transform::IDENTITY))
 }
 
 #[cfg(test)]

@@ -7,17 +7,22 @@
 //! as a guest call to the walk itself, then the back side by iteration.
 //!
 //! The body replays retail register, flag and stack effect for effect
-//! under the guest's MXCSR; the two guest calls (the recursion and the leaf
-//! handler) are call transfers resumed at the retail site after each
-//! (the pattern of [`super::bsp_switch`]).
+//! under the guest's MXCSR. [`advance`] consumes the leaf and its segment
+//! tests locally, keeping the call boundaries of [`run`] for the runner.
+mod surface;
+
 use super::lists::fl;
 use crate::glue::{Memory, Result, call, logic_flags, pop, push, ret};
-use runtime::CpuAbi;
+use crate::preflight::CollisionMemory;
+use crate::queries::object_sphere_pretest;
+use runtime::{CpuAbi, abi};
+use sim_collision::{Entry, WORLD};
 use sim_core::det::{self, Fp};
 use std::cmp::Ordering;
 
 pub const ENTRY: u32 = 0x001d_e220;
 pub const SITES: &[u32] = &[AFTER_FRONT, AFTER_LEAF];
+pub const NATIVE_SITES: &[u32] = &[AFTER_FRONT, AFTER_LEAF, surface::AFTER_TEST];
 const AFTER_FRONT: u32 = 0x001d_e295;
 const AFTER_LEAF: u32 = 0x001d_e2ae;
 /// The leaf handler: EAX the context, one stack argument (`ret 4`).
@@ -118,4 +123,41 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         AFTER_LEAF => exit(c, g),
         _ => unimplemented!("collision: volume_walk: entered at {pc:#x}"),
     }
+}
+
+/// Run one plane walk segment and, for a terminal surface, its bounded
+/// ring of segment tests. Under a memory trap expose the original calls.
+/// A long ring yields at the next actual test with its frame intact.
+pub fn advance(c: &mut CpuAbi, g: &mut impl CollisionMemory, pc: u32) -> Result {
+    let mut t = if pc == surface::AFTER_TEST {
+        surface::after_test(c, g)?
+    } else {
+        let t = run(c, g, pc)?;
+        if t.kind != abi::CALL || t.target_pc != LEAF || g.trapped()
+            || !det::guest_env(c.mxcsr) || !det::host_fast_env()
+        {
+            return Ok(t);
+        }
+        c.eip = LEAF;
+        surface::entry(c, g)?
+    };
+    for _ in 0..128 {
+        if t.kind != abi::CALL || t.target_pc != surface::TEST || g.trapped() || !crate::glue::supported(c) {
+            break;
+        }
+        WORLD.observe_environment(Entry::ObjectSphere, c.mxcsr, c.x87.control);
+        let Some(ret) = object_sphere_pretest(c, g, &WORLD)? else {
+            return Ok(t);
+        };
+        if ret.kind != abi::RETURN || ret.target_pc != surface::AFTER_TEST {
+            return Ok(ret);
+        }
+        c.eip = surface::AFTER_TEST;
+        t = surface::after_test(c, g)?;
+    }
+    if t.kind == abi::RETURN && t.target_pc == AFTER_LEAF {
+        c.eip = AFTER_LEAF;
+        return exit(c, g);
+    }
+    Ok(t)
 }

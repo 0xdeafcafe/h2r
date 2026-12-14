@@ -54,10 +54,20 @@ record size (`+0xe`), callbacks, and a null-terminated ancestry list from `+0x84
 
 The abstract descriptors are object `0x004678e8`, unit `0x004679b0`, item
 `0x00467c08` and device `0x00468248`, with body sizes `0x12c`, `0x348`, `0x16c`
-and `0x1cc`. The body sizes are runtime object sizes, not tag sizes. The
-placement columns tell a level viewer where each type's placements sit in
-`scnr`. Placement records are not decoded here. The disc has no `lifi` tags, so
-`lifi` has no reviewed layout.
+and `0x1cc`. These sizes describe the runtime object bodies.
+
+The placement columns locate each type's placements in `scnr`. The disc has
+no `lifi` tags, so `lifi` has no reviewed layout.
+
+**Unit placements (E).** The biped and vehicle callbacks at `0x000dc4a0`
+and `0x000ee910` pass the last eight bytes of each placement to
+`0x000c42e0`. The fields in `tag-defs-data/defs/scnr.txt` belong to the
+placement and survive a sandbox swap of the unit.
+
+| Offset | Field | Effect |
+|---|---|---|
+| `+0x4c` | `body_vitality_percentage` (f32) | Positive values replace object `+0xec` verbatim. Zero leaves the default vitality intact. |
+| `+0x50` | `unit_flags` (u32) | Bit 0 starts the unit dead (`0x000c4328`), clearing body and shield vitality. Bit 1 starts a vehicle closed (`0x000ee924`). Bit 2 disallows player entry (`0x000c4311`). |
 
 The decoder's layer chain (for example `bipd` -> `unit` -> `obje`) is checked
 against each map's group table, giving 9,010 of 9,010 matches. Every tag's
@@ -144,7 +154,7 @@ because their stride is either unproven or only an upper bound.
 | `item` | none | ten string IDs `0xcc..0xf0`; foot `0xf4`; snd! `0xfc`; block `0x104` (8); jpt! `0x10c`; effe `0x11c`/`0x124` |
 | `weap` | `0x208` `cone_angle`, `0x20c` `cone_range`, `0x210` `pull_angle`, `0x214` `pull_range`, `0x218` `bend_angle` (all f32; read by `0x001a50a0`, named for those reads; [aim-assist.md](../../extensions/game/aim-assist.md)) | 28 references (effe, jpt!, snd!, nhdt, vehi, weap); blocks `0x2a8` (`0x10`), `0x2b8` (8), `0x2c0`, `0x2c8` (`0x40`), `0x2d0` (`0xec`) |
 | `eqip` | none | u16 `0x12c`/`0x12e`; snd! `0x134` |
-| `devi` | none | snd! `0xdc`/`0xe4`; effe or snd! `0xec`/`0xf4`/`0x110`; effe `0xfc`/`0x104` |
+| `devi` | [Device trigger](../../engine/sim-objects/devices.md) `0x00107980` accepts `effe` or `snd!` in all seven slots. Object preload validates both classes before resolving the render model. | Disc instances use `snd!` at `0xdc`/`0xe4`, either at `0xec`/`0xf4`/`0x110`, and `effe` at `0xfc`/`0x104`. |
 | `mach` | u16 `0x11c` (`0x001153ee`), `0x11e` (`0x001151c5`), f32 `0x120` (`0x0011596e`) | none |
 | `ctrl` | u16 `0x11c` (`0x0011baa3`), `0x11e` (`0x0011b9fd`), f32 `0x120` (`0x0011bace`) | string ID `0x124`; three references `0x128`/`0x130`/`0x138`, null on the disc |
 | `proj` | none | 14 references (effe, jpt!, snd!) `0xe8..0x15c`; block `0x19c` (`0x58`) |
@@ -254,8 +264,11 @@ tag in Halo 3's format (`sim_tags::device::Machine::h3_flags`).
 - `+0` region name.
 - `+4` u8 hlmt region index.
 - `+5` u8, unknown.
-- `+8` permutations: stride `0x20`. Each holds a name string ID, a u32, a
-  probability f32 (D) and an opaque block at `+0xc`.
+- `+8` permutations: stride `0x20`. Each holds a name string ID, a signed
+  permutation index at `+4` (E: `0x0016dbee`, candidate at `0x0016dc3f`),
+  three unknown bytes, a probability f32 (D) and an opaque block at `+0xc`.
+  A zero name with index -1 hides that region. The Studio preview skips
+  the region even when its render model has a default permutation.
 
 **hlmt region (`0x10`):**
 
@@ -370,9 +383,10 @@ name, and 28 use a name the region lacks.
   - weapon `0x2c0`
   - vehicle `0x2f8`
   - hlmt `0x58`, `0x60`, `0x68`, `0x84`
-- **Empty permutation names.** What a zero-name variant permutation means is not
-  known. The probable reading is "keep the region's default", but it is not
-  established. 28 named permutations are also missing from their hlmt region.
+- **Empty permutation names.** A zero name alone does not establish that
+  a region is hidden. The meaning of a zero name with an index other
+  than -1 remains open. 28 named permutations are also missing from their
+  hlmt region.
 - **Unknown model bytes.** The variant region `+5` byte, the four bytes at
   hlmt region `+4`, and region permutation `+4` are unknown.
 - **No engine evidence yet.** The names `widgets`, `change_colors` and

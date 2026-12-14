@@ -53,6 +53,25 @@ pub(super) fn call(
     mut lent: Option<&mut crate::play::Play>,
     p: &P,
 ) -> Reply {
+    let components = match p.opt_str("components")? {
+        None => None,
+        Some(_) if window => return Err(err(code::REFUSED, "components requires a serve capture")),
+        Some(_) if p.has("menu") || p.has("chat") => return Err(err(code::INVALID_PARAMS, "choose components, menu or chat")),
+        Some("compact") => Some(crate::theme::Density::Compact),
+        Some("comfortable") => Some(crate::theme::Density::Comfortable),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "components must be compact or comfortable")),
+    };
+    let menu = match p.opt_str("menu")? {
+        None => None,
+        Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
+        Some("content") => Some("##bar-content-list"),
+        Some("rules") => Some("##bar-rules-list"),
+        Some("engine") => Some("##bar-engine-list"),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content, rules or engine")),
+    };
+    if menu.is_some() && p.get("chat").is_some() {
+        return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));
+    }
     if window {
         return ask_window(app, p);
     }
@@ -69,7 +88,11 @@ pub(super) fn call(
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("shell").join(format!(
             "{}_{}x{}@{}x.png",
-            super::tool_name(app.tool),
+            match components {
+                Some(crate::theme::Density::Compact) => "components-compact",
+                Some(crate::theme::Density::Comfortable) => "components-comfortable",
+                None => super::tool_name(app.tool),
+            },
             size[0],
             size[1],
             scale
@@ -90,6 +113,9 @@ pub(super) fn call(
         std::mem::swap(&mut h.studio.play.play, l);
     }
     let drawn = (|| -> Result<(), RpcError> {
+        if let Some(density) = components {
+            return h.components(density, frames, &out).map_err(|e| err(code::FAILED, format!("{e:#}")));
+        }
         // The Chat runs `rush open` in a PTY: real time passes between
         // frames so its view has painted before the last one.
         let chat_wait = p.opt_u64("chat")?.map(|ms| ms.clamp(100, 20_000));
@@ -100,6 +126,14 @@ pub(super) fn call(
                 h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+        }
+        if menu.is_some() {
+            // Initial focus goes to the restored document. Opening a popup
+            // before that focus transfer closes it on the very first frame.
+            for _ in 0..3 {
+                h.frame(app, 1.0 / 60.0).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+            }
+            h.studio.want_menu = menu;
         }
         h.screenshot(app, frames, &out)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;

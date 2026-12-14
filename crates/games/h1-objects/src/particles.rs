@@ -36,13 +36,13 @@ pub const H1_CONT_POINTS: usize = 0x138;
 
 /// (Halo 2 field, Halo 1 offset, length) of a contrail root (`cont.txt`).
 pub const CONT_SPANS: &[(&str, usize, usize)] = &[
-    ("unknown_4", 0x4, 0x2c),
-    ("unknown_38", 0x40, 0x4),
-    ("unknown_60", 0xa8, 0x28),
-    ("unknown_90", 0xe0, 0x58),
+    ("point_generation_rate", 0x4, 0x2c),
+    ("first_sequence_index", 0x40, 0x4),
+    ("@0x60", 0xa8, 0x28),
+    ("secondary_map_anchor", 0xe0, 0x58),
 ];
 /// The same for a point.
-pub const CONT_POINT_SPANS: &[(&str, usize, usize)] = &[("unknown_0", 0x0, 0x10), ("unknown_18", 0x40, 0x28)];
+pub const CONT_POINT_SPANS: &[(&str, usize, usize)] = &[("duration", 0x0, 0x10), ("width", 0x40, 0x28)];
 
 /// A Halo 1 contrail: its root and points' bytes and its bitmap.
 #[derive(Clone, Debug, PartialEq)]
@@ -302,7 +302,7 @@ pub fn particle_postprocess(s: &ParticleShader, bitmap: Option<(TagId, u16, u16)
         let mut x = defs::default_record(el("parameter_bitmaps"));
         let named = k == 0 && bitmaps > 0;
         set(&mut x, "bitmap_index", Val::Int(if named { 0 } else { -1 }))?;
-        set(&mut x, "unknown_2", Val::Bytes(vec![0xff, 0xff]))?;
+        set(&mut x, "animated_parameter_index", Val::Int(-1))?;
         list.push(x);
     }
     set(&mut r, "parameter_bitmaps", Val::Block(list))?;
@@ -997,9 +997,12 @@ pub struct H1EffectParticle {
     pub tint: [[f32; 4]; 2],
 }
 
+/// A source event's duration bounds and the particles emitted over them.
+pub type ParticleEvent = ([f32; 2], Vec<H1EffectParticle>);
+
 /// Per event of a Halo 1 effect, its particles, with the event's
 /// duration bounds.
-pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1EffectParticle>)>> {
+pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<ParticleEvent>> {
     let b = tag_bytes(map, tag, b"effe", crate::h1::EFFE_SIZE)?;
     let mut out = Vec::new();
     let Some(ev) = h1_map::Block::read(b, 0x34) else { return Ok(out) };
@@ -1029,6 +1032,54 @@ pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1E
         out.push(([f(e, 0x10), f(e, 0x14)], list));
     }
     Ok(out)
+}
+
+/// The events the converter writes, with each event's particle list.
+/// Keep simultaneous marker bursts together before giving the emitters
+/// a tick of their own. Halo 2 runs events in sequence (0x1792b0) and a
+/// repeated shot restarts a live effect at event zero (0x17b160, 0x177310).
+/// On b30 the assault rifle's first-person flashes are events 2 and 3 of
+/// four instantaneous events, while the rifle fires every two ticks.
+pub fn effect_for_conversion(map: &H1Map, tag: &Tag) -> Result<(crate::h1::Effect, Vec<ParticleEvent>)> {
+    let mut effect = crate::h1::Effect::read(map, tag)?;
+    let mut particles = effect_particles(map, tag)?;
+    if effect.events.len() != particles.len() {
+        return Err(Error::Invalid(format!("{}: inconsistent effect event count", tag.name)));
+    }
+    merge_marker_bursts(&mut effect, &mut particles);
+    Ok((effect, particles))
+}
+
+fn merge_marker_bursts(effect: &mut crate::h1::Effect, particles: &mut Vec<ParticleEvent>) {
+    use crate::rebuild::{EffectPlace, effect_place};
+
+    // Loop indices name the original rows. A delay, duration or chance
+    // also gives a row timing of its own.
+    if effect.events.len() < 2
+        || effect.loop_start_event != -1
+        || effect.loop_stop_event != -1
+        || effect_place(&effect.locations) != EffectPlace::Object
+    {
+        return;
+    }
+    let burst = |e: &crate::h1::EffectEvent| {
+        e.skip_fraction == 0.0 && e.delay_bounds == [0.0; 2] && e.duration_bounds == [0.0; 2]
+    };
+    let rows = std::mem::take(&mut effect.events);
+    let lists = std::mem::take(particles);
+    for (mut row, (duration, mut list)) in rows.into_iter().zip(lists) {
+        if burst(&row)
+            && let Some(prev) = effect.events.last_mut()
+            && burst(prev)
+        {
+            prev.parts.append(&mut row.parts);
+            prev.particles += row.particles;
+            particles.last_mut().expect("one list per event").1.append(&mut list);
+        } else {
+            effect.events.push(row);
+            particles.push((duration, list));
+        }
+    }
 }
 
 fn mid(b: [f32; 2]) -> f32 {
@@ -1227,7 +1278,7 @@ fn particle_system_at_rate(
     if scale_rate.is_some() {
         // 0x00247beb uses a zero word for world-space particles. The
         // object velocity is added in that branch (0x00247da9).
-        set(&mut s, "unknown_c", Val::Int(0))?;
+        set(&mut s, "coordinate_system", Val::Enum(0))?;
     }
     let mut e = defs::default_record(ed);
     set(
@@ -1245,20 +1296,20 @@ fn particle_system_at_rate(
         speed = AXIS_SPEED;
     }
     let props: [(&str, f32, Option<u32>); 9] = [
-        ("property_8", rate[0], None),
+        ("spawn_rate", rate[0], None),
         ("lifespan", mid(part.lifespan), None),
-        ("property_28", speed, None),
-        ("property_38", 0.0, None),
-        ("property_48", mid(p.radius) * size.scale, None),
-        ("property_58", 0.0, Some(packed_tint(&p.tint))),
-        ("property_68", alpha, None),
+        ("initial_speed", speed, None),
+        ("spin_rate", 0.0, None),
+        ("particle_size", mid(p.radius) * size.scale, None),
+        ("particle_tint", 0.0, Some(packed_tint(&p.tint))),
+        ("particle_alpha", alpha, None),
         ("shape_input", 0.0, None),
         ("velocity_input", p.velocity_cone.to_degrees(), None),
     ];
     for (f, v, c) in props {
         let mut property = defs::default_record(ed.child(f).expect("emitter property"));
         set(&mut property, "function", Val::Data(constant_data(v, c)))?;
-        if f == "property_8"
+        if f == "spawn_rate"
             && let Some(scale) = scale_rate
         {
             set(
@@ -1288,14 +1339,14 @@ fn particle_system_at_rate(
                 set(&mut property, "function", Val::Data(ramp.to_bytes()))?;
             }
         }
-        if f == "property_48" && size.with_effect {
+        if f == "particle_size" && size.with_effect {
             // Halo 1 multiplies the state's scale by the attachment's
             // output with type flag 0x2000 (`0x0010fc3d`); selector 9 as
             // the rate's.
             set(&mut property, "output_modifier", Val::Int(2))?;
             set(&mut property, "modifier_input", Val::Int(9))?;
         }
-        if f == "property_28"
+        if f == "initial_speed"
             && let Some(words) = birth.words()
         {
             let mut constant = Function {
@@ -1840,7 +1891,7 @@ mod attachment_tests {
             assert!(matches!(ev.at("particle_systems[0].particle"),
                 Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == tag
             ));
-            let property = "particle_systems[0].emitters[0].property_8";
+            let property = "particle_systems[0].emitters[0].spawn_rate";
             assert_eq!(
                 ev.at(&format!("{property}.modifier_input")),
                 Some(&Val::Int(modifier))
@@ -1899,7 +1950,7 @@ mod size_tests {
     }
 
     fn emitter_size(r: &Record) -> f32 {
-        let Some(Val::Data(b)) = r.at("emitters[0].property_48.function") else {
+        let Some(Val::Data(b)) = r.at("emitters[0].particle_size.function") else {
             panic!("no size")
         };
         f32::from_le_bytes(b[4..8].try_into().unwrap())
@@ -2100,7 +2151,7 @@ mod life_tests {
         };
         let s = particle_system(&p, &bolts, TagId(0xe100_0003), 2.0).unwrap();
         assert!(close(emitter_value(&s, "lifespan"), 1.0 / 30.0));
-        assert!(close(emitter_value(&s, "property_28"), 5.0));
+        assert!(close(emitter_value(&s, "initial_speed"), 5.0));
         assert!(close(emitter_value(&s, "velocity_input"), 45.0));
     }
 
@@ -2124,13 +2175,13 @@ mod life_tests {
             tint: [[1.0; 4]; 2],
         };
         let s = particle_system(&p, &flash, TagId(0xe100_0004), 0.0).unwrap();
-        assert_eq!(emitter_value(&s, "property_28"), AXIS_SPEED);
+        assert_eq!(emitter_value(&s, "initial_speed"), AXIS_SPEED);
         assert_eq!(s.at("emitters[0].relative_direction"), Some(&Val::floats(&[1.047, 1.571])));
         assert_eq!(s.at("emitters[0].translational_offset"), Some(&Val::floats(&[-0.005, 0.0, 0.025])));
         // Facing the view, it keeps no speed.
         let facing = H1Particle { orientation: 0, ..flash };
         let s = particle_system(&p, &facing, TagId(0xe100_0004), 0.0).unwrap();
-        assert_eq!(emitter_value(&s, "property_28"), 0.0);
+        assert_eq!(emitter_value(&s, "initial_speed"), 0.0);
     }
 
     /// `part +0xac` is the `prt3`'s `+4` class: `plasma electric bolts`
@@ -2242,6 +2293,55 @@ mod look_tests {
             radius,
             tint: [[1.0; 4]; 2],
         }
+    }
+
+    #[test]
+    fn marker_bursts_preserve_timing_boundaries() {
+        use crate::h1::{Effect, EffectEvent};
+
+        let burst = EffectEvent {
+            skip_fraction: 0.0,
+            delay_bounds: [0.0; 2],
+            duration_bounds: [0.0; 2],
+            parts: Vec::new(),
+            particles: 1,
+        };
+        let mut effect = Effect {
+            flags: 0,
+            loop_start_event: -1,
+            loop_stop_event: -1,
+            locations: vec!["primary trigger".into()],
+            events: vec![burst; 7],
+        };
+        effect.events[2].delay_bounds = [0.03; 2];
+        effect.events[3].duration_bounds = [0.1; 2];
+        effect.events[4].skip_fraction = 0.5;
+        let mut lists: Vec<_> = effect.events.iter().enumerate()
+            .map(|(i, row)| (row.duration_bounds, vec![effect_particle(0, [i as f32; 2])]))
+            .collect();
+
+        let mut looping = effect.clone();
+        looping.loop_start_event = 0;
+        let mut point = effect.clone();
+        point.locations = vec!["normal".into()];
+        for mut protected in [looping, point] {
+            let original = protected.clone();
+            merge_marker_bursts(&mut protected, &mut lists.clone());
+            assert_eq!(protected, original);
+        }
+
+        merge_marker_bursts(&mut effect, &mut lists);
+        assert_eq!(effect.events.iter().map(|e| e.particles).collect::<Vec<_>>(), [2, 1, 1, 1, 2]);
+        assert_eq!(effect.events[1].delay_bounds, [0.03; 2]);
+        assert_eq!(effect.events[2].duration_bounds, [0.1; 2]);
+        assert_eq!(effect.events[3].skip_fraction, 0.5);
+        assert_eq!(lists.len(), effect.events.len());
+        for ((duration, list), event) in lists.iter().zip(&effect.events) {
+            assert_eq!(*duration, event.duration_bounds);
+            assert_eq!(list.len(), event.particles);
+        }
+        let order: Vec<_> = lists.iter().flat_map(|(_, list)| list.iter().map(|p| p.radius[0])).collect();
+        assert_eq!(order, [0., 1., 2., 3., 4., 5., 6.]);
     }
 
     fn h1_part(flags: u32, lifespan: [f32; 2]) -> H1Particle {
@@ -2437,12 +2537,12 @@ mod look_tests {
         let p = effect_particle(0, [0.3, 0.42]);
         let size = SizeScale { scale: 2.4, with_effect: true };
         let s = particle_system_scaled(&p, &part, TagId(0xe100_0008), 0.0, None, size).unwrap();
-        let Some(Val::Data(b)) = s.at("emitters[0].property_48.function") else { panic!("size") };
+        let Some(Val::Data(b)) = s.at("emitters[0].particle_size.function") else { panic!("size") };
         assert!(close(f32::from_le_bytes(b[4..8].try_into().unwrap()), 0.36 * 2.4));
-        assert_eq!(s.at("emitters[0].property_48.output_modifier"), Some(&Val::Int(2)));
-        assert_eq!(s.at("emitters[0].property_48.modifier_input"), Some(&Val::Int(9)));
+        assert_eq!(s.at("emitters[0].particle_size.output_modifier"), Some(&Val::Int(2)));
+        assert_eq!(s.at("emitters[0].particle_size.modifier_input"), Some(&Val::Int(9)));
         let plain = particle_system(&p, &part, TagId(0xe100_0008), 0.0).unwrap();
-        assert_ne!(plain.at("emitters[0].property_48.modifier_input"), Some(&Val::Int(9)));
+        assert_ne!(plain.at("emitters[0].particle_size.modifier_input"), Some(&Val::Int(9)));
     }
 }
 
@@ -2450,8 +2550,8 @@ mod look_tests {
 /// location walk `0x178c80` reads as its location filter and the view test
 /// `0x17b270` reads as the view): 1 the flagged first-person locations in
 /// the first-person view, 2 the unflagged ones in any other view.
-pub const VIEW_FIRST_PERSON: i64 = 1;
-pub const VIEW_THIRD_PERSON: i64 = 2;
+pub const VIEW_FIRST_PERSON: u32 = 1;
+pub const VIEW_THIRD_PERSON: u32 = 2;
 
 /// Each system as a pair, as retail's weapon effects hold them: the system
 /// on the object's own marker (third person, the unflagged location) and a
@@ -2464,8 +2564,8 @@ pub fn first_person_pairs(systems: Vec<(Record, u16)>) -> Result<Vec<Record>> {
     for (mut third, camera) in systems {
         // The particle's camera mode (`+0x4`): only the views it names.
         let mut first = third.clone();
-        set(&mut third, "unknown_12", Val::Int(VIEW_THIRD_PERSON))?;
-        set(&mut first, "unknown_12", Val::Int(VIEW_FIRST_PERSON))?;
+        set(&mut third, "camera_mode", Val::Enum(VIEW_THIRD_PERSON))?;
+        set(&mut first, "camera_mode", Val::Enum(VIEW_FIRST_PERSON))?;
         if camera != 1 {
             out.push(third);
         }
@@ -2487,8 +2587,8 @@ mod first_person_pair_tests {
         set(&mut one, "location", Val::Int(2)).unwrap();
         let pair = first_person_pairs(vec![(one, 0)]).unwrap();
         assert_eq!(pair.len(), 2);
-        assert_eq!(pair[0].at("unknown_12"), Some(&Val::Int(VIEW_THIRD_PERSON)));
-        assert_eq!(pair[1].at("unknown_12"), Some(&Val::Int(VIEW_FIRST_PERSON)));
+        assert_eq!(pair[0].at("camera_mode"), Some(&Val::Enum(VIEW_THIRD_PERSON)));
+        assert_eq!(pair[1].at("camera_mode"), Some(&Val::Enum(VIEW_FIRST_PERSON)));
         for s in &pair {
             assert_eq!(s.at("location"), Some(&Val::Int(2)), "the same location slot");
         }
@@ -2505,11 +2605,11 @@ mod first_person_pair_tests {
             first_person_pairs(vec![(defs::default_record(sd), mode)])
                 .unwrap()
                 .iter()
-                .map(|s| s.at("unknown_12").cloned())
+                .map(|s| s.at("camera_mode").cloned())
                 .collect()
         };
-        assert_eq!(views(1), vec![Some(Val::Int(VIEW_FIRST_PERSON))]);
-        assert_eq!(views(2), vec![Some(Val::Int(VIEW_THIRD_PERSON))]);
+        assert_eq!(views(1), vec![Some(Val::Enum(VIEW_FIRST_PERSON))]);
+        assert_eq!(views(2), vec![Some(Val::Enum(VIEW_THIRD_PERSON))]);
         assert_eq!(views(3).len(), 2);
         assert_eq!(views(0).len(), 2);
     }

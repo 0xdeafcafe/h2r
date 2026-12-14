@@ -5,25 +5,25 @@
 //! the same calls `make.*` runs. Keep is the owner's click here.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Condition, Ui};
 use serde_json::Value;
 
 use super::controls;
-use super::new_asset::pick_dialog;
 use crate::app::App;
 use crate::app::asset_maker::check_code_name;
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 
-/// How often the local packages are listed again.
-const LIST_EVERY: Duration = Duration::from_secs(2);
-const PACKAGE_POPUP: &str = "Package###make-package-dialog";
-
 pub fn window(ui: &Ui, app: &mut App) {
     // A run finished or an edited script seen, even with the window shut.
     if let Some(id) = app.make_code_tick() {
+        if let Some(run) = app.maker.runs.last()
+            && run.script == std::path::Path::new(&app.maker.ui.script)
+        {
+            app.maker.ui.values.retain(|key, value| run.described.params.iter()
+                .any(|p| p.name == *key && p.check(value).is_ok()));
+        }
         app.maker.ui.line = format!("the script changed: run {id} started");
     }
     if !app.maker.ui.open {
@@ -32,6 +32,7 @@ pub fn window(ui: &Ui, app: &mut App) {
     app.imagegen.poll();
     let mut open = true;
     let view = ui.main_viewport().work_size();
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
     ui.window("Make###asset-make")
         .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
         .opened(&mut open)
@@ -67,7 +68,6 @@ fn body(ui: &Ui, app: &mut App) {
     theme::section(ui, "Make with code");
     code_source(ui, app, like.as_ref());
 
-    theme::section(ui, "Keep it in");
     target(ui, app);
 
     like_set(ui, app);
@@ -80,37 +80,19 @@ fn body(ui: &Ui, app: &mut App) {
 
 /// The package and the tag both routes keep into.
 fn target(ui: &Ui, app: &mut App) {
-    let stale = app.maker.ui.packages.as_ref().is_none_or(|(at, _)| at.elapsed() > LIST_EVERY);
-    if stale {
-        app.maker.ui.packages = Some((Instant::now(), app.new_asset_packages()));
-    }
-    let packages = app.maker.ui.packages.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
-    if packages.is_empty() {
-        app.maker.ui.package.clear();
-        ui.text_disabled("No local package yet: make one in the Package menu");
-    } else {
-        if !packages.contains(&app.maker.ui.package) {
-            app.maker.ui.package = app.edit_target().filter(|t| packages.contains(t)).unwrap_or_else(|| packages[0].clone());
-        }
-        let current = app.maker.ui.package.clone();
-        if controls::picker(ui, &current, "make-package") {
-            app.maker.ui.package_query.clear();
-            ui.open_popup(PACKAGE_POPUP);
-        }
-        ui.set_item_tooltip("The local package Keep writes into");
-        let rows: Vec<(String, String)> = packages.iter().map(|p| (p.clone(), p.clone())).collect();
-        if let Some(p) = pick_dialog(ui, PACKAGE_POPUP, "make-package-pick", &mut app.maker.ui.package_query, &rows, &current) {
-            app.maker.ui.package = p;
-        }
-    }
+    let mut destination = std::mem::take(&mut app.maker.ui.destination);
+    let mut package = app.maker.ui.package.clone();
+    destination.draw(ui, app, ui.content_region_avail()[0].max(1.0), &mut package);
+    app.maker.ui.destination = destination;
+    app.maker.ui.package = package;
     text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", &mut app.maker.ui.tag);
 }
 
 /// What Keep would write for `made`, under the result it belongs to. `Some`
 /// is why Keep is off.
 fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
-    if app.maker.ui.package.is_empty() {
-        return Some("Make a package first".to_owned());
+    if let Some(reason) = app.maker.ui.destination.blocked(&app.maker.ui.package) {
+        return Some(reason.to_owned());
     }
     if app.maker.ui.tag.trim().is_empty() {
         controls::readout(ui, "Give a tag path to keep it", Some(theme::FAINT));
@@ -120,7 +102,7 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
     let m = &mut app.maker.ui;
     match m.check.get(&data, &m.package, made, &m.tag) {
         Ok(t) => {
-            controls::readout(ui, &format!("Keep writes {} and {} into {}", t.tag, t.file, m.package), None);
+            controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
             None
         }
         Err(why) => {
@@ -177,6 +159,11 @@ fn kept(ui: &Ui, tag: &str, package: &str) {
 fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     text(ui, "##make-name", "name (lowercase, digits, - and _)", &mut app.maker.ui.name);
     text(ui, "##make-script", "path of the script (.py)", &mut app.maker.ui.script);
+    if ui.is_item_edited() {
+        app.maker.ui.values.clear();
+        app.maker.ui.pending_run = false;
+        app.maker.ui.line.clear();
+    }
     let name_off = check_code_name(&app.maker.ui.name).err();
     let script_off = app.maker.ui.script.trim().is_empty().then_some("Give the script's path");
     let ask_off = name_off.as_deref().or(script_off);
@@ -189,8 +176,12 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
             Err(e) => e,
         };
     }
-    ui.same_line();
-    if controls::action_off(ui, "Run", "make-run", ask_off) {
+    controls::same_line_if_fits(ui, "Run");
+    let running = app.maker.runs.last().is_some_and(|r| {
+        r.script == std::path::Path::new(&app.maker.ui.script) && r.state_name() == "running"
+    });
+    if controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))) {
+        app.maker.ui.pending_run = false;
         let script = PathBuf::from(&app.maker.ui.script);
         let values = app.maker.ui.values.clone();
         let name = app.maker.ui.name.clone();
@@ -206,6 +197,9 @@ fn code_run(ui: &Ui, app: &mut App) {
     let Ok(run) = app.make_code_report(None) else {
         return;
     };
+    if run["script"].as_str() != Some(app.maker.ui.script.as_str()) {
+        return;
+    }
     theme::section(ui, "Script output");
     ui.text(format!("Run {}: {}", run["id"], run["state"].as_str().unwrap_or("")));
     if let Some(out) = run["output"]["path"].as_str() {
@@ -217,7 +211,7 @@ fn code_run(ui: &Ui, app: &mut App) {
     if let Some(why) = run["why"].as_str() {
         ui.text_wrapped(format!("{}: {why}", run["error"].as_str().unwrap_or("")));
     }
-    // Each param the script exposes is a control; a change runs it again.
+    // Keep the interactive draft separate from the last completed output.
     let mut changed = false;
     for p in run["params"].as_array().cloned().unwrap_or_default() {
         let name = p["name"].as_str().unwrap_or("").to_owned();
@@ -235,19 +229,49 @@ fn code_run(ui: &Ui, app: &mut App) {
                 let mut v = cur.as_bool().unwrap_or(false);
                 theme::checkbox(ui, &label, &mut v).then(|| Value::from(v))
             }
-            _ => None,
+            "choice" => {
+                let mut picked = None;
+                if let Some(_list) = theme::combo(ui, &label, cur.as_str().unwrap_or("Choose…"), ui.content_region_avail()[0] * 0.55) {
+                    for option in p["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        if controls::option_row(ui, option, cur == option) {
+                            picked = Some(Value::from(option));
+                        }
+                    }
+                }
+                picked
+            }
+            "color" => cur.as_str().and_then(crate::fields::colour::parse_hex).and_then(|[r, g, b, _]| {
+                let mut rgb = [r, g, b];
+                ui.color_edit3(&label, &mut rgb).then(|| {
+                    let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    Value::String(format!("#{r:02x}{g:02x}{b:02x}"))
+                })
+            }),
+            _ => {
+                ui.text_colored(theme::ERROR, format!("Unsupported parameter {name}"));
+                None
+            }
         };
         if let Some(v) = new {
             app.maker.ui.values.insert(name, v);
             changed = true;
         }
     }
-    if changed {
+    let busy = run["state"] == "running" || ui.is_mouse_down(dear_imgui_rs::MouseButton::Left);
+    if preview_due(&mut app.maker.ui.pending_run, changed, busy) {
         let script = std::path::PathBuf::from(&app.maker.ui.script);
         let (values, name) = (app.maker.ui.values.clone(), app.maker.ui.name.clone());
         if let Err(e) = app.make_code_run(&script, &name, &values) {
             app.maker.ui.line = format!("{}: {}", e.kind, e.why);
         }
+        return;
+    } else if app.maker.ui.pending_run {
+        ui.text_disabled("Preview changes pending");
+        return;
+    }
+    // Keep can only write the exact values behind the displayed output.
+    if app.maker.ui.values.iter().any(|(k, v)| &run["values"][k] != v) {
+        return;
     }
     let id = run["id"].as_u64().unwrap_or(0);
     if let Some(tag) = run["kept"]["tag"].as_str() {
@@ -280,4 +304,27 @@ fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String
     let l = like.as_ref().map(|(b, i)| (b.as_str(), *i, game.as_str(), brief));
     let (text, _) = app.make_code_ask(name, "bitmap", script, l, None)?;
     app.make_code_send_to_chat(&text)
+}
+
+/// Coalesce pointer edits and edits made while the previous run is active.
+fn preview_due(pending: &mut bool, changed: bool, busy: bool) -> bool {
+    *pending |= changed;
+    !busy && std::mem::take(pending)
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn generator_edits_coalesce_until_the_runner_and_pointer_are_free() {
+        let mut pending = false;
+        for _ in 0..10 {
+            assert!(!preview_due(&mut pending, true, true));
+        }
+        assert!(!preview_due(&mut pending, false, true));
+        assert!(preview_due(&mut pending, false, false));
+        assert!(!preview_due(&mut pending, false, false));
+        assert!(preview_due(&mut pending, true, false));
+    }
 }

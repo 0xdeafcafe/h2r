@@ -5,7 +5,7 @@
 //! the open map's map variant (`map-variant` item). The Game variants page
 //! makes `.h2variant` files of the game's `game-variants` folder.
 //!
-//! **Game types & modes** (`GameSetup::hub`) is the one way in to all of
+//! **Rules** (`GameSetup::hub`) is the one way in to all of
 //! it: the modes authored on a map ([`MapMode`]: Firefight and Siege, each
 //! with its own Map home editor), the shared rules (the game type scripts)
 //! and the variants (game variants, playlists, skulls, campaigns). A mode
@@ -181,8 +181,10 @@ pub struct GameSetup {
     pub variants: game_variants::VariantsPage,
     pub firefight: firefight::FirefightTool,
     pub siege: siege::SiegeTool,
-    /// The Game types & modes window is up.
+    /// The Rules browser is up.
     pub hub: bool,
+    pub rule_filter: String,
+    pub rule_pick: String,
     /// The mode the window points at: the one asked for that the open
     /// level cannot take.
     pub hub_focus: Option<MapMode>,
@@ -218,10 +220,10 @@ pub enum SetupAction {
     PlayMission(usize),
     /// The Siege tool's Plan from map, with the layout recipe's defaults.
     PlanSiege,
-    /// Show or hide the Game types & modes window.
+    /// Show or hide the Rules browser.
     Hub(bool),
     /// Open a map mode's editor, or, when the open level cannot take it,
-    /// the Game types & modes window on it with the reason.
+    /// the Rules browser on it with the reason.
     OpenMode(MapMode),
     /// Test the editor's own setup ([`MapMode::playtest_note`]): Firefight
     /// boots a Forge session with the waves, Siege walks the layout.
@@ -323,7 +325,7 @@ impl super::App {
     }
 
     /// [`SetupAction::OpenMode`]: the mode's Map home editor, else the
-    /// Game types & modes window pointing at it.
+    /// Rules browser pointing at it.
     pub fn open_map_mode(&mut self, mode: MapMode) {
         if self.map_mode_blocker().is_none() && self.choose_level_tab(mode.tab()) {
             self.game_setup.hub = false;
@@ -332,6 +334,8 @@ impl super::App {
         }
         self.game_setup.hub = true;
         self.game_setup.hub_focus = Some(mode);
+        self.game_setup.rule_filter.clear();
+        self.game_setup.rule_pick = mode.label().into();
     }
 
     /// [`SetupAction::Playtest`]: test the editor's own setup on the open

@@ -37,6 +37,7 @@
 //! | `0x2a8c20` | `camera_set_field_of_view` | `0x16c740(a0, a1 short)` |
 //! | `0x2a3c30` | `unit_set_emotional_state` | `0x10e9a0(a2, f32(i16 a3) * [0x45dc6c]; eax a0, ecx a1)` unless the unit is none |
 //! | `0x2a3070` | `scenery_animation_start_relative` | `0x10a660(a0, a2, 0, a3, 1, 0; eax a1)` |
+//! | `0x2a3110` | `scenery_animation_start_at_frame` | `0x10a660(a0, a2, u16(a3), -1, 1, 0; eax a1)` |
 //! | `0x2a54f0` | `ai_allegiance` | `0x2742f0(; ax a1 short, cx a0 short)` |
 //!
 //! `ai_allegiance_remove` (`0x2a5540`) and `ai_allegiance_broken`
@@ -81,7 +82,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0016_e510, // predict structure section
     0x0016_c740, // camera field of view
     0x0010_e9a0, // unit emotional state
-    0x0010_a660, // scenery animation start relative
+    0x0010_a660, // scenery animation start relative or at a frame
 ];
 
 pub const SPECS: &[Spec] = &[
@@ -103,6 +104,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8c20, "camera_set_field_of_view", field_of_view),
     Spec::new(0x002a_3c30, "unit_set_emotional_state", emotional_state),
     Spec::new(0x002a_3070, "scenery_animation_start_relative", scenery_start_relative),
+    Spec::new(0x002a_3110, "scenery_animation_start_at_frame", scenery_start_at_frame),
     Spec::new(0x002a_54f0, "ai_allegiance", ai_allegiance),
 ];
 
@@ -264,8 +266,18 @@ fn emotional_state(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2a3070`.
 fn scenery_start_relative(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    scenery_start(h, a, 0, a[3].0)
+}
+
+/// `0x2a3110` zeroes ecx before loading the frame into cx. There is no
+/// relative object for this form.
+fn scenery_start_at_frame(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    scenery_start(h, a, a[3].0 & 0xffff, NONE)
+}
+
+fn scenery_start(h: &mut dyn Host, a: &[Cell], frame: u32, relative: u32) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0010_a660, SoundThen::Void);
-    (c.eax, c.stack) = (a[1].0, vec![a[0].0, a[2].0, 0, a[3].0, 1, 0]);
+    (c.eax, c.stack) = (a[1].0, vec![a[0].0, a[2].0, frame, relative, 1, 0]);
     run(h, c)
 }
 

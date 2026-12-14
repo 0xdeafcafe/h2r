@@ -40,7 +40,7 @@ same code points:
 | U+E10C, U+E10D | Start, Back |
 | U+E10E, U+E10F | left stick, right stick |
 | U+E110, U+E111 | left stick click, right stick click |
-| U+E12C to U+E130 | five more stick pictures, not identified (untouched) |
+| U+E12C to U+E12E, U+E12F to U+E131 | left and right stick press animations, three frames each |
 
 The rest of the range holds other things: emoticons and small symbols
 (U+E000 to U+E008), team colour swatches (U+E010 to U+E027), medals in colour
@@ -152,11 +152,9 @@ Controller was the device last used (its pad name, `Steam Controller`, is
 ### Which button a prompt shows
 
 The game chooses the button code point before the font lookup. The runner
-maps that virtual Xbox control to the physical input driving it. It does not
-change the game's action table or add controller layouts. A layout change
-that updates the game's prompt code point therefore gets the corresponding
-host icon; hardcoded guest prompts would still need fixing where emitted.
-The mapping is:
+maps that virtual Xbox control to the physical input driving it. Prompt
+icons follow layout changes when the game updates the code point. Hardcoded
+prompts need fixing where the game emits them.
 
 - pads: `crates/platform/input` maps the right bumper to Black and the left to White,
   so Black draws the right bumper (RB, R1) and White the left;
@@ -245,9 +243,9 @@ table, moves the pixel data up by the size of those records, fixes every
 offset and the header's totals, and appends the new streams. The maximum
 stream length and pixel total are recomputed from the final records, including
 when a replacement shrinks. Splitting a shared record retains its placement.
-The result passes
-`Font::validate`, and every retail glyph decodes as before. A font that
-already had a glyph of its own in those ranges is left alone (none on
+The result passes `Font::validate`, and every retail glyph decodes as before.
+
+A font that already had a glyph of its own in those ranges is left alone (none on
 the disc does). A shared record is accepted as filler only when it also
 matches the missing-character record at U+FFFF and the uniform U+E300..E3FF
 tail. Sharing an ordinary symbol between two code points is not enough.
@@ -273,6 +271,11 @@ overrides both: if the unit is U+E100 to U+E111 and the showing set has a
 picture for it, the argument is rewritten to that set's code point, and the
 original function runs.
 
+A bound stick press such as crouch expands to an animation before glyph
+lookup (`0x22dcbc`, `0x22e1ed`). On keyboard and mouse, each frame uses the
+same binding as U+E110 or U+E111. A controller keeps the animation. If a font
+lacks the replacement, the original frame stays visible.
+
 The native text path has no guest lookup to hook. Menu and HUD strings are
 laid out and drawn from the fonts' records (`MenuText`,
 `crates/extensions/game-render/src/hud_overlay/menu_text.rs`), so it asks
@@ -292,10 +295,11 @@ mouse buttons and mouse-look motion count as keyboard activity, even slow
 motion below a controller's drift threshold. A new pad button press, pressure
 increase or deliberate stick deflection selects the pad. Held controls,
 key autorepeat, releases and small stick jitter do not steal the selection.
-If both devices produce new input in one poll, keyboard input wins. A pad whose name says
-Sony, DualShock, DualSense, PlayStation, PS4 or PS5 is a PlayStation pad; the
-Apple TV remote and a Steam Controller (by their names) get their own sets;
-any other pad gets the 360 set.
+
+If both devices produce new input in one poll, keyboard input wins. A pad whose
+name says Sony, DualShock, DualSense, PlayStation, PS4 or PS5 is a PlayStation
+pad. The Apple TV remote and Steam Controller get their own sets by name.
+Any other pad gets the 360 set.
 
 A browser's pad name (`Gamepad.id`) may
 carry only the USB vendor: Sony's `054c` is a PlayStation pad, Valve's
@@ -444,7 +448,6 @@ H3_ISO=disc/halo3.iso H3_GLYPH_OUT=/tmp/h3-glyphs \
   Live switching on every screen has not been verified.
 - The hooks add a host call to every glyph lookup. The cost was not measured;
   `icons = xbox` installs nothing.
-- U+E12C to U+E130 (more stick pictures) are not identified and not replaced.
 - The hook addresses are for the 1.0 image; a title update that moves the font
   code needs them found again ([title-updates.md](../../formats/map/title-updates.md)).
 - Keyboard labels are English key names. A long label is cut at 12 characters.

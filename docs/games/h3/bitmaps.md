@@ -20,8 +20,9 @@ flowchart LR
 | Segment | the row's segment index into `play`'s segments | `Segment::required`, `Segment::optional` |
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
-| Cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
-| Empty row | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
+| Interleaved cube | all authored levels, six faces per level | `Image::levels`, `allocation_plans` |
+| Other cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
+| Empty row or segment | `Bitmap::locate` returns `Error::NoData`. The exporter checks the [source bitmap index](#empty-resource-rows) for a matching image. | `Bitmap::locate`, `read_levels` |
 | Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
 
 Each image has its own resource: `low_offset` is not added, `high_offset` is 0 on Guardian, and `low_size` is not trusted (some negative, many 0).
@@ -38,14 +39,15 @@ allocation:  [ the lead's tiles .... ]
 
 | Rule | Value | Code |
 |---|---|---|
-| Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, each level's six faces one after another, each face its own surface | `allocation_plans` |
+| Each texture's levels | as if it were alone: a 2D chain, or a cube map level by level, six faces per level. Packed levels reuse each face’s tile | `allocation_plans` |
 | The lead | at the allocation's start | `Bitmap::locate_interleaved` |
 | The other, the same size | the smallest `k >= 1` whole half tiles (`32 x 32 x bytes per block / 2`) at which none of its blocks lands on one of the lead's, over that allocation's levels | `interleave_shift` |
 | The other, smaller (a cube or 2D pair) | in the required data, at the start of the lead's level 1 plus the smallest `k` half tiles clear of the lead's levels 1+: its whole chain, or levels 1+ when it has high resolution data of its own (below) | `Bitmap::locate_interleaved` |
 | High resolution | the segment's optional data, not `high_res_pixels_size` (`numbers_plate` names 8 KiB and its segment has none; every 64 x 64 cube names 96 KiB and has none): the base level of each texture the lead's size | `Bitmap::locate_interleaved` |
 | High resolution of a smaller 2D texture | when the segment has optional data and the texture's own `high_res_pixels_size` is above 0: its base level in the optional data, the smallest `k` half tiles clear of the lead's base (a smaller cube's base is in the required data, whole chain) | `Bitmap::locate_interleaved` |
 | Levels in the optional data | the base level; levels 1+ in the required, as a plain image | `Image::levels` |
-| Cube map reaching the mip tail, array, volume, untiled, index past 1 | refused by name (`Error::Unsupported`). On the disc: two `010_jungle` cube pairs with a 16 x 16 texture, whose chain reaches the mip tail | `allocation_plans`, `Bitmap::locate_interleaved` |
+| Packed cube | A 16 x 16 `dxt5` cube with four mips uses one tile per face. The five levels start at block coordinates (4,0), (2,0), (1,0), (0,2) and (0,1). | `allocation_plans` |
+| Other cube tails, arrays, volumes, untiled pairs and indices past 1 | refused by name (`Error::Unsupported`) | `allocation_plans`, `Bitmap::locate_interleaved` |
 | Blank slot (`reference_grids` on most maps) | the blank zone row: `Error::NoData`, then the other maps' pixels as for any blank row | `Bitmap::locate`, `read_levels` |
 
 A smaller texture does not take the first clear half tile over the lead's whole chain: Construct's 64 x 64 and 32 x 32 pair would put the 32 x 32 beside the lead's base, and it is beside the lead's level 1. Counted from the lead's level 1, the rule is the same with or without the optional data:
@@ -65,6 +67,8 @@ The shifts the disc's pairs decode at, each the rule's:
 | the HUD compass | 128 x 128 `dxt1` | optional (base, a whole tile) | 8192 |
 | a glowbug | 32 x 32 `dxt5` | required | 8192 |
 | `scorpion\bitmaps\icon` | 64 x 64 `dxn_mono_alpha` | required | 8192 |
+| `010_jungle_010_bsp_050_cubemaps` pair 2 | 32 x 32 lead without mips, packed 16 x 16 cube | required, after the lead’s six faces | 98304 + 8192 |
+| `010_jungle_010_bsp_050_cubemaps` pair 4 | two packed 16 x 16 cubes | required | 8192 |
 | `shrine_shrine_cubemaps` | 32 x 32 `dxt5` cube, no mips | required (each face half a tile) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps`, `riverworld_riverworld_cubemaps` | 128 x 128 `dxt5` cube | required (levels 1, 2) | 8192 |
 | `cyberdyne_cyberdyne_cubemaps` | 128 x 128 `dxt5` cube | optional (base: six whole tiles) | 98304 |
@@ -75,11 +79,17 @@ The shifts the disc's pairs decode at, each the rule's:
 | `truth_skin_detail_bump` (`020_base`, `100_citadel`) | 512 x 512 (9 mips) `ctx1` lead, 128 x 128 (7 mips) | required (levels 1+ of each) | 45056 |
 | `truth_skin_detail_bump` | the same | optional (the two bases: 131072 bytes, then 8192) | 131072 |
 
-`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps. Pairs of two sizes are a 128 lead with a 64 or 32, or a 64 lead with a 32, either texture index the lead; every cube pair on the disc (683, 2 more refused for their mip tails) covers its allocations exactly by these rules ([notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md](notes/2026-12-06-pit-sandtrap-bitmaps-evidence.md), "Cube pairs of two sizes"). The 2D pairs of two sizes follow them: the blocks the rules place cover every block the disc's allocations hold, except the levels of the mip tail past the third, which the reader does not place ([notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
+`numbers_plate` is the assault rifle's counter: ten images, image `k` the digit `k` ([materials.md](materials.md), "Map frames"). The interleaved cube maps are `<map>_<map>_cubemaps`, by name the level's reflection cube maps.
+
+A smaller cube starts beside the lead’s first mip. A 32 x 32 lead without mips uses the same rule, leaving the first half of each following tile empty. `disc_packed_cubes_and_dam_probes` checks the source block hashes for Sierra’s two packed pairs and Valhalla’s two dam probes.
+
+The 2D pairs of two sizes follow them: the blocks the rules place cover every block the disc's allocations hold, except the levels of the mip tail past the third, which the reader does not place ([notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
 
 ## Empty resource rows
 
 A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the level: not in its pages, not in the tag (`processed_pixel_data` empty), and `shared.map` and `campaign.map` are page stores with no tag index and no zone. The cache builder blanks the row of a bitmap no content of the level loads (a decal system with no placement, a default map no shader draws with), and the tag stays because another tag names it. The same tag is filled in the maps that do load it, and it is one tag: the same picture in every map.
+
+Some campaign bitmaps retain an owned zone row whose `play` segment sets both page indices and both offsets to `-1`. This sentinel also gives `Error::NoData`, even when the image header lists high-resolution pixels. A missing optional span on an ordinary split image with a populated required span remains an error.
 
 The exporter builds one bitmap index for the entire disc (`disc::resource_index`). Each populated row records the tag path, image number, image layout and the resource file, page and offset for each resolution. The index retains just those records and the bounded resource streams. Reading a blank row requires a matching path, image number, size, type, format, mip count and interleave layout.
 
@@ -87,7 +97,21 @@ The exporter builds one bitmap index for the entire disc (`disc::resource_index`
 
 On the disc this gives pixels to 57 of the 76 bitmaps the eleven multiplayer maps blank (`masterchief_new_bump` and the Shade's maps from every campaign map, `decal_damage_cracker_2` from `030_outskirts` and `040_voi`, `alpha_grey50` from `zanzibar`, `reference_grids` from `chill`); `mortar_blast_large` and its bump come from `mainmenu.map` ([evidence](notes/2026-12-10-mainmenu-resident-bitmaps-evidence.md), [bitmap coverage](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
 
-The bitmaps blank in every map of the disc (39 tags, listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
+The disc test `disc_campaign_empty_segments_match_the_source_pixels` compares
+each recovered level or cube face with a direct read from a populated map.
+
+| Empty segment in | Matching picture | Direct source used by the test |
+|---|---|---|
+| `020_base` | `rain_alpha` and the four `dam_plasma_jail` bitmaps | `010_jungle` |
+| `020_base` | Four Pelican and Phantom LOD bitmaps | `100_citadel` |
+| `010_jungle` | Jungle Walk night river and stream cube maps | `005_intro` |
+
+The index selects by tag path and image layout. These example sources impose
+no map order. The steam particle `spout` and the wind tunnel's `dust` in
+`020_base` have empty segments without a populated match, so they stay
+`Error::NoData`.
+
+The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
 
 | Bitmap | Maps blank | What names it, and why nothing loads it |
 |---|---|---|
@@ -120,7 +144,8 @@ Each level is its own tiled surface (`xenos.rs`).
 | Tile | 32 x 32 blocks (one texel, or one 4 x 4 DXT block); `tiled_offset` mixes x and y bits into address bits 6 to 8 and 11 |
 | Surface | pitch and height round up to whole tiles; footprint to 4096 bytes |
 | Level pitch, height | below the base: power of two, then 32 blocks; the base: 32 only |
-| Mip tail | where a side is 16 texels or fewer; first three levels share a tile (`16 >> i` along y for wide, x otherwise); `plan_levels` stops there, level four on is not read |
+| Mip tail | The first three levels with a side of 16 texels or fewer share a tile. `plan_levels` stops there. |
+| Mip tail axis | Round both base dimensions up to powers of two. Offset level `i` of the tail by `16 >> i` texels along y if the rounded width exceeds the rounded height, along x otherwise. |
 | Mip count 0 | one plain surface |
 | Thin image with mips | base level is in the tail |
 | Tiled or linear | `more_flags` bit 3 (`xbox360_tiled_texture`, `Image::is_tiled`) selects tiled storage even at 16 x 8 blocks. Images without it have linear rows. |
@@ -182,10 +207,10 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 Rolled up in [import.md](import.md), "What's left".
 
 - The half-tile rule for interleaved pairs of other sizes and formats than the five above: the rule fits them, no pair outside them was decoded by eye.
-- Cube mips and 2D mip tail from level four: not read.
+- The reader omits non-interleaved cube mips and the 2D mip tail from level four.
 - Channel order of `abgrfp16`.
 - Halo 2 renderers' use of a Halo 3 normal map as A8R8G8B8 and luminance-only maps as Y8.
 - `water_ripples`: what in retail binds it (no shader or water look of The Pit or Sandtrap names it).
 - Whether every other map's empty rows are, like The Pit's and Sandtrap's, bitmaps nothing of the map loads.
-- Interleaved cube maps of other sizes than the three above, and with a mip tail.
+- In the packed cubes, the final two levels have identical bytes on every face. The source cannot distinguish their order.
 - Halo 3's bump shader on `v8u8` against a capture: the sign is read from the data, the rebuilt z from the `dxn` path.

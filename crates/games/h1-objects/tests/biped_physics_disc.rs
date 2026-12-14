@@ -163,11 +163,8 @@ fn the_converted_cyborgs_physics_against_the_chiefs() {
         };
         rbs.iter()
             .map(|rb| {
-                let b = |f: &str| match rb.at(f) {
-                    Some(Val::Bytes(b)) => b.clone(),
-                    x => panic!("{f}: {x:?}"),
-                };
-                let (x, y) = (b("unknown_18"), b("unknown_1c"));
+                let x = rb.bytes("flags", 4).unwrap();
+                let y = rb.bytes("no_phantom_body_index", 4).unwrap();
                 let w = |v: &[u8], o: usize| u16::from_le_bytes([v[o], v[o + 1]]);
                 [w(&x, 0), w(&x, 2), w(&y, 2)]
             })

@@ -85,6 +85,12 @@ elements:
     justify: start
     longest: "Targets: Common (888)  \uE105\uE105"
     at: {anchor: bottom-left, full: [101, -118]}
+  - id: sbr.focus
+    kind: text
+    font: hud
+    justify: centre
+    longest: "Release crouch"
+    at: {anchor: centre, full: [0, -204]}
   - id: sbr.tag
     kind: navpoint
     longest: "999"

@@ -14,6 +14,10 @@
 //! fraction `i16`, gain `i8`, time `u16`, mouth curve and chunk count; each
 //! chunk. Names and byte runs are a `u32` length then the bytes.
 
+use std::collections::HashMap;
+
+use map::build::{RawId, TagSet};
+
 use crate::sounds::convert::{ConvertedSound, PermutationOut, RangeOut, snd};
 use crate::sounds::{Error, Result};
 
@@ -130,16 +134,54 @@ pub fn place(
     set: &mut map::build::TagSet,
     header: &mut map::build::Block,
 ) -> crate::sounds::Result<()> {
-    let sound = ConvertedSound::from_payload(payload)?;
-    let placed = sound.add_samples(gestalt, set)?;
-    let n = crate::sounds::convert::snd::LEN;
-    if header.bytes.len() < n || placed.root.bytes.len() < n {
-        return Err(crate::sounds::Error::Invalid(
-            "a stored snd! is shorter than its 20-byte header".into(),
-        ));
+    SamplePool::default().place(payload, gestalt, set, header)
+}
+
+/// Shared by the stored sounds of one map build. Each chunk retains its
+/// own gestalt row and runtime handle. Only immutable sample bytes share
+/// a file offset, and only with another chunk added through this pool.
+#[derive(Default)]
+pub struct SamplePool {
+    chunks: HashMap<[u8; 32], RawId>,
+}
+
+impl SamplePool {
+    fn intern(&mut self, set: &mut TagSet, bytes: Vec<u8>, align: u32) -> RawId {
+        let hash = tags::repo::sha256(&bytes);
+        if let Some(&id) = self.chunks.get(&hash)
+            && let Some(raw) = set.raw.get(id.0)
+            && raw.align == align
+            && raw.bytes == bytes
+        {
+            return id;
+        }
+        let id = set.add_raw(bytes, align);
+        self.chunks.insert(hash, id);
+        id
     }
-    header.bytes[..n].copy_from_slice(&placed.root.bytes[..n]);
-    Ok(())
+
+    /// Place a stored sound using the same sample pool as earlier sounds
+    /// in this set. See [`place`] for the one-sound case.
+    pub fn place(
+        &mut self,
+        payload: &[u8],
+        gestalt: &mut crate::sounds::SoundGestalt,
+        set: &mut TagSet,
+        header: &mut map::build::Block,
+    ) -> crate::sounds::Result<()> {
+        let sound = ConvertedSound::from_payload(payload)?;
+        let placed = sound.add_samples(gestalt, set, |set, bytes, align| {
+            self.intern(set, bytes, align)
+        })?;
+        let n = crate::sounds::convert::snd::LEN;
+        if header.bytes.len() < n || placed.root.bytes.len() < n {
+            return Err(crate::sounds::Error::Invalid(
+                "a stored snd! is shorter than its 20-byte header".into(),
+            ));
+        }
+        header.bytes[..n].copy_from_slice(&placed.root.bytes[..n]);
+        Ok(())
+    }
 }
 
 struct Reader<'a> {
@@ -175,6 +217,70 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_chunks_share_only_bytes_and_retain_permutation_order() {
+        use crate::sounds::convert::CHUNK_ALIGN;
+        use crate::sounds::gestalt::{ChunkPointer, SoundGestalt, blocks};
+        use map::build::Block;
+
+        let mut set = TagSet::new(map::CacheType::Campaign, "fixture", "fixture");
+        let mut pool = SamplePool::default();
+        let mut gestalt = SoundGestalt::default();
+        let a = vec![7; 72];
+        let mut b = a.clone();
+        b[71] ^= 1;
+        // A stale or colliding digest must never be enough to reuse a raw.
+        let other = set.add_raw(b.clone(), CHUNK_ALIGN);
+        pool.chunks.insert(tags::repo::sha256(&a), other);
+        let mut header = [0; snd::LEN];
+        header[snd::PITCH_RANGE_COUNT] = 1;
+        let mut sound = ConvertedSound {
+            header,
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: vec![RangeOut {
+                name: "range".into(),
+                parameters: [0; 10],
+                permutations: vec![PermutationOut {
+                    name: "sample".into(),
+                    skip_fraction: 0,
+                    gain: 0,
+                    time_ms: 10,
+                    mouth: Vec::new(),
+                    chunks: vec![a.clone(), b.clone(), a.clone()],
+                }],
+            }],
+            promotion: None,
+        };
+        let mut first = Block::zeroed(snd::LEN);
+        pool.place(&sound.to_payload(), &mut gestalt, &mut set, &mut first)
+            .unwrap();
+        sound.ranges[0].permutations[0].chunks = vec![b.clone(), a.clone()];
+        sound.ranges[0].permutations[0].gain = 3;
+        let mut second = Block::zeroed(snd::LEN);
+        pool.place(&sound.to_payload(), &mut gestalt, &mut set, &mut second)
+            .unwrap();
+
+        assert_eq!(set.raw.len(), 3, "two sample blocks plus the unrelated raw");
+        assert_eq!(first.bytes[snd::FIRST_PITCH_RANGE], 0);
+        assert_eq!(second.bytes[snd::FIRST_PITCH_RANGE], 1);
+        assert_eq!(gestalt.element(blocks::PERMUTATIONS, 0)[4], 0);
+        let perm = gestalt.element(blocks::PERMUTATIONS, 1);
+        assert_eq!(perm[4], 3);
+        assert_eq!(&perm[12..16], &[3, 0, 2, 0]);
+        assert_eq!(gestalt.chunks.len(), 5);
+        for (chunk, expected) in gestalt.chunks.iter().zip([&a, &b, &a, &b, &a]) {
+            let ChunkPointer::Local(id) = chunk.pointer else {
+                panic!("external samples")
+            };
+            assert_ne!(id, other);
+            assert_eq!(&set.raw[id.0].bytes, expected);
+            assert_eq!(set.raw[id.0].align, CHUNK_ALIGN);
+            assert_eq!(chunk.size, 72);
+            assert_eq!(chunk.runtime, u32::MAX);
+        }
+    }
 
     #[test]
     fn a_sound_survives_its_payload() {

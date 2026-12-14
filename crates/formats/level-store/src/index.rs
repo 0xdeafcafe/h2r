@@ -154,6 +154,13 @@ pub fn sandbox_copies(
         .collect())
 }
 
+/// A disc import can write only variants when the repository already has
+/// a main file and its index is rebuilt. Each disc line still counts.
+/// A level's own scenario, BSPs and lightmaps never transfer by key.
+pub fn disc_holds(key: &TagKey, entries: &[IndexEntry]) -> bool {
+    !level_own(key) && entries.iter().any(|e| e.source == SourceKind::Disc)
+}
+
 /// The same content may have been exported again by a newer converter.
 /// Reuse creates no per-level index line, so match the copy, not the stem.
 fn generation(entries: &[IndexEntry], copy: Option<&str>) -> Option<u32> {
@@ -182,12 +189,7 @@ fn select_copy(
     levels: &BTreeMap<String, LevelEntry>,
     prefer_current: bool,
 ) -> Option<String> {
-    // A level's own scenario, BSPs and lightmaps are never the disc's.
-    if level_own(key)
-        || !entries
-            .iter()
-            .any(|e| e.source == SourceKind::Disc && e.variant.is_none())
-    {
+    if !disc_holds(key, entries) {
         return None;
     }
     if let Some(read) = disc_read(entries, levels, key, Some(kind), prefer_current)

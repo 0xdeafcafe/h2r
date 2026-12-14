@@ -13,7 +13,7 @@
 //! asked; the clone's install, transcription and fine-tune run in the
 //! background; the pane shows their progress. Like the sound editor, the
 //! document draws over the Tags tool's surface while its tab is in front.
-use dear_imgui_rs::{ItemHoveredFlags, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::announcer::Said;
 use crate::app::voices::{ANNOUNCER, Pane};
@@ -25,6 +25,7 @@ use crate::voice::dataset;
 pub(super) mod lines;
 pub(super) mod new_line;
 mod setup;
+mod targets;
 
 /// The document's UI-only state.
 #[derive(Default)]
@@ -37,10 +38,7 @@ pub struct VoicesUi {
     voice: String,
     /// Lines typed or pasted, one per line, not yet rows.
     paste: String,
-    /// The target-sound picker's search, and the tags it lists (read when
-    /// the picker first opens, so it is not read every frame).
-    tag_filter: String,
-    tags: Option<Result<Vec<String>, String>>,
+    targets: targets::Picker,
     /// What the last import or save said.
     batch_note: Option<Result<String, String>>,
     /// The clone's reference line, or empty.
@@ -117,17 +115,5 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut VoicesUi, dialogs: bool) {
 /// A button that is off, with its reason shown on hover, when `why` is
 /// set. True when it was clicked and is on.
 fn action(ui: &Ui, label: &str, why: Option<&str>) -> bool {
-    let off = ui.begin_disabled_with_cond(why.is_some());
-    let clicked = ui.button(label);
-    off.end();
-    if let Some(w) = why
-        && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.tooltip_text(w);
-    }
-    clicked && why.is_none()
-}
-
-fn contains(hay: &str, needle: &str) -> bool {
-    needle.trim().is_empty() || hay.to_lowercase().contains(&needle.trim().to_lowercase())
+    crate::ui::controls::label_action(ui, label, why)
 }

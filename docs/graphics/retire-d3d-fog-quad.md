@@ -1,6 +1,6 @@
 # Native fog
 
-Status: Built. The quad has not been seen in a run.
+Status: Built.
 Code: `crates/engine/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crates/engine/engine/src/planar_fog.rs` (`setup`, `draws`, `fan_rect`, `quad_in`, `other_in`), `crates/engine/native-render/src/fog_quad.rs` (`FogQuadDraw`, `FogOtherDraw`, `FogQuadGpu`), `crates/extensions/game-render/src/native_fog_quad_glue.rs` (the host). Tests: in those files.
 
 `one_frame` draws the planar fog in two parts: the screen quad of `0x00025d50` and the layer-16 materials ([native-water-fog.md](../engine/native-render/world/native-water-fog.md)). The quad is the atmosphere's haze: the view's fog block colour (`[0x004857a8]`) at its density (`[0x004857b4]`) blended over the finished world, so far geometry fades into it. A view without the quad draws crisp, dark distance.
@@ -13,6 +13,12 @@ Code: `crates/engine/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crate
 | 1, 4, 5, or `[0x00485860]` set | the other setup's strip (`other_in`): a texture-shader fog from the depth, or the weather plate |
 | 2, 3 | one quad when the density is above 0 (`draws`, `quad_in`) |
 | any other | nothing |
+
+The native world stores depth as view distance divided by the game camera's
+far plane. Fully opaque fog can shorten that plane at `0x0002b8c6`.
+`one_frame::game::open_view` carries the shortened distance into the display
+projection, so the fog plate at `0x0003a5c0` divides its distances by the
+same value at `0x0048565c`. The original camera record stays intact.
 
 The fan's rectangle is the one `0x00034420` makes (`fan_rect`): the window words at `0x00485648`, or the whole target when the view's target is the copy's. The quad is a stage in the view's `AfterLights` slot over the bound colour and depth, drawn through the post's `QuadDrawer`; a quad the stage cannot draw stops the frame as `unimplemented!("fog quad: <cause>")`.
 

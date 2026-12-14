@@ -242,6 +242,10 @@ In [agent-api-input.md](agent-api-input.md#audioloops).
 
 In [agent-api-input.md](agent-api-input.md#audiometer).
 
+### `audio.pcm`
+
+In [agent-api-input.md](agent-api-input.md#audiopcm).
+
 ### `audio.play`
 
 In [agent-api-input.md](agent-api-input.md#audioplay).

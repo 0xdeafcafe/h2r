@@ -54,8 +54,8 @@ pub fn build_map(
 
 /// A map [`build_map_laid_out`] built, with where things went in it.
 #[derive(Debug)]
-pub struct BuiltMap {
-    pub bytes: Vec<u8>,
+pub struct BuiltMap<T = Vec<u8>> {
+    pub bytes: T,
     pub report: Report,
     /// The builder's layout of the file.
     pub layout: BuildLayout,
@@ -105,17 +105,19 @@ pub fn build_map_settled<'a>(
 /// Resolve package conflicts against a freshly compiled scenario image.
 /// The sandbox's slot size can exceed the ordinary multiplayer limit.
 pub(crate) fn build_sandbox_items(
-    bytes: &[u8],
+    base: Base<'_>,
     packages: &[Loaded],
     target: &Target<'_>,
     strict: &BTreeSet<String>,
     limit: Option<u64>,
-) -> Result<BuiltMap, String> {
-    let mut assets = crate::assets::OfMap::of_map(bytes);
-    let (mut set, report, _) =
-        settle(bytes.into(), packages, target, Some(strict), Some(&mut assets), false)?;
+) -> Result<BuiltMap<Overlay>, String> {
+    let mut assets = crate::assets::OfMap::of_map(base);
+    let (mut set, report, snapshot) =
+        settle(base, packages, target, Some(strict), Some(&mut assets), true)?;
     set.file_size_limit = limit;
-    finish(set, report)
+    let (bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    let raw = placements(&set, &layout);
+    Ok(BuiltMap { bytes, layout, raw, report })
 }
 
 /// A map [`build_map_streamed`] built: `overlay` over the base.
@@ -197,18 +199,19 @@ fn finish(set: TagSet, report: Report) -> Result<BuiltMap, String> {
     let (bytes, layout) = set
         .build()
         .map_err(|e| format!("building the map: {e}"))?;
-    let raw = layout
-        .raw
-        .iter()
-        .zip(&set.raw)
-        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
-        .collect();
+    let raw = placements(&set, &layout);
     Ok(BuiltMap {
         bytes,
         report,
         layout,
         raw,
     })
+}
+
+fn placements(set: &TagSet, layout: &BuildLayout) -> Vec<(u64, u64)> {
+    layout.raw.iter().zip(&set.raw)
+        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
+        .collect()
 }
 
 /// Decompose `base` and apply `packages`. With `strict`, refusals leave
@@ -328,9 +331,8 @@ fn attempt(
 /// rebuilt to, where it is not the cache type's: a converted Halo 1
 /// campaign level is read from the native campaign slots, which the header
 /// validator answers for by that name (`game::campaign_cache`), so its limit
-/// is `NATIVE_CAMPAIGN_FILE_LIMIT`. The same answer as
-/// `level_sandbox::file_size_limit`, from the image instead of the level's
-/// entry.
+/// is `NATIVE_CAMPAIGN_FILE_LIMIT`. A loose image has no store entry.
+/// Only `level_sandbox::file_size_limit` uses the higher store limit.
 pub(crate) fn served_file_limit(cache_type: CacheType, name: &str) -> Option<u64> {
     (cache_type == CacheType::Campaign
         && game::health::HALO1_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(name)))

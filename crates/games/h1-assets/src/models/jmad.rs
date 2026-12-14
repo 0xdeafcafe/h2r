@@ -778,6 +778,12 @@ pub(crate) fn convert_graph_for(
             report.variants.push(anim.name.clone());
         }
         let full = name.full();
+        // Placed machines request "position" in the any:any:any overlay
+        // list (0x107815 via 0x1086e0). Keep the original device action
+        // and record for named playback. Both entries share one clip.
+        if role == GraphRole::Other && full == "device:position" {
+            plan.slot_overlays.push(("position".into(), i));
+        }
         report.names.push((anim.name.clone(), full.clone()));
         report.zero_rotations += anim.zero_rotations;
         if anim.frame_info_type != 0 {

@@ -1,8 +1,8 @@
 # Campaign skulls per profile
 
-Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. The Skulls page between the difficulty and the level (`boot::skulls_screen`, `boot::skulls_menu`, our own list class with the level select's layout, "Menu" below) is tested offline; "Not verified" lists what only a run shows.
-Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
-Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
+Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. Skulls, Sandbox and Review Mission between Difficulty and Play (`boot::skulls_screen`, `boot::skulls_menu`, "Menu" below) have offline tests; "Not verified" lists what only a run shows.
+Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
+Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-start-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
 
 The ask: a skull a player has picked up is remembered on their profile, and
 when they start a new campaign (alone or in co-op) they can pick which of
@@ -121,7 +121,8 @@ refuses the plan at boot instead of one hook silently replacing another.
   `settings.toml` in the data root, next to every other setting, and never
   in the signed Xbox profile ([feature-engine.md](../../hooking/hooks/feature-engine.md)).
   The run's own value of a `skulls.*` key is not used.
-  The store change is the narrowest extension the settings crate needed:
+
+  The settings crate supplies
   `Store::profile_get`, `profile_set`, `profile_values`, `profiles`, and
   `settings::write_profile_value` (atomic, keeps every other key, never
   overwrites a file that is not TOML). A profile is its in-game name; a
@@ -165,13 +166,24 @@ lines say each hook ran the first time.
 
 ## Menu
 
-**The flow** is level select (or New Campaign) → difficulty → the Skulls
-page → the level. The page comes when the pressing player's
-profile (the one signed in on that player's slot, else `default`) has
-collected at least one skull, retail's or ours, or when the level is a
-Halo 1 level (its Halo 1 options, `boot::h1_options::CAMPAIGN`); with
-neither, the difficulty starts the level as retail does. There is no
-Skulls row on the difficulty list: the list is retail's four rows.
+A solo difficulty choice opens **Skulls** even on a fresh profile.
+The first row opens **Sandbox**, whose first row opens **Review Mission**.
+B returns to the preceding page without starting the mission.
+The lobby's difficulty change has no launch step
+and only opens the skull list for a profile with collected skulls.
+
+The confirmation (`skulls_screen/start.rs`, `content/ui/screens/skulls.start.yaml`)
+has one focused action, **Play**. The level select records supply
+the game, mission and picture. The rally point appears below the artwork.
+
+The left column shows the difficulty.
+For a campaign with Sandbox choices it also shows the game used for
+each of the six parts, or one Sandbox row when they all use the same game.
+
+The full-width text below both columns
+lists the enabled skulls in menu order, counting each one once across the
+signed-in profiles. Returning to earlier pages and reopening the review reads the
+current choices. The opening guard also covers the press that opens review.
 
 ### The page
 
@@ -181,13 +193,18 @@ screen ("Choosing them" below) are one design, on the level select's
 layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 `ui_kit::components`, docs/extensions/game/ui-builder.md "The design system"):
 
-- **Title**: "SKULLS" on both, in capitals.
-- **Rows, in groups by order**: Start Level first, focused when the page
-  opens; then the level's options (on a Halo 1 level, "Assets: Halo 1"
-  and "HUD: Halo 1", [Halo 1 options](../../games/h1/multiplayer/multiplayer.md)); then
-  the skulls, gold first ("Gold and silver" below), then our six ("Our
-  skulls"). Retail's lists have no header or separator rows, so the
-  order alone groups them. The multiplayer screen has only its skulls.
+- **Skulls** starts on **Sandbox**. The remaining rows are the skulls,
+  gold first ("Gold and silver" below), then our six ("Our skulls").
+  The multiplayer screen has only its skulls. If the Sandbox class is
+  disabled, the first row leads straight to Review Mission.
+- **Sandbox** uses a two-column list (`h1_options::CampaignPage`,
+  `content/ui/screens/skulls.sandbox.yaml`). After **Review Mission**,
+  the list offers a base preset and six independent choices for HUD,
+  Gameplay, Player, AI Characters, Weapons and Vehicles.
+  - Follow Sandbox uses the base game. Native uses the level's own game.
+    Choosing an installed game fixes that row to its selection.
+  - A opens a picker and B goes back one screen at a time.
+    Multiplayer has separate settings.
 - **A collected skull** is its name and its value, "Mythic: On" or
   "Mythic: Off" (`components::row::pick` on the level select's skin,
   which has one text a row, so the value is in the label; the design
@@ -197,19 +214,17 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   shown where On and Off go. Our list class has no per-row colour, so
   the row is drawn as its neighbours are; the empty value, its help and
   its legend say it is locked.
-- **A** on Start Level starts the level on the chosen difficulty with
-  the selected options and skulls. A on an option or a collected skull
-  opens the value picker (`ui_kit::picker`, retail's
-  `low_level_settings`, as retail's settings do for their two-value
-  settings): On and Off, the held one focused; A there saves the choice
-  to the profile at once, B leaves it (`SkullsScreen::pick`). A on a
-  locked skull does nothing. Left and right do nothing on either page
-  (the class takes no sideways steps). B goes back to the difficulty
-  list. The class reserves the start action for A on Start Level
-  (`ListClass::action_buttons(&[])`).
+- **A** on Play starts the level on the chosen difficulty with
+  the selected options and skulls (`ListClass::action_buttons(&[])`).
+  B from Skulls goes back to the difficulty list. Left and right leave the
+  settings unchanged.
+- A on a collected skull opens On and Off with the current value focused
+  (`SkullsScreen::pick`). The value picker (`ui_kit::picker`, retail's
+  `low_level_settings`) saves on A and cancels on B.
 - **Legend**, in the footer, following the focus
   (`skulls_menu::RowLegend`, `SkullsScreen::focused_footer`), the same
-  on both pages: `A START  B BACK` on Start Level, `A CHANGE  B BACK` on
+  on both pages. Review Mission and Sandbox show `A SELECT  B BACK`, Play
+  shows `A PLAY  B BACK`, and the legend reads `A CHANGE  B BACK` on
   an option or a collected skull, `B BACK` on a locked skull.
 - **Help**, under the picture: what the focused row does, then on a line
   of its own where it comes from. A collected skull: "Your HUD and
@@ -217,8 +232,8 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   Outskirts.". A locked one: the same first line, then "Locked: find it
   on The Arbiter on Legendary." ("on Legendary" when only a Legendary
   game places it, then any note its script adds). IWHBYD's first line
-  starts with its full name. An option's help gives both choices; Start
-  Level's says what it does. The multiplayer screen adds "The host's
+  starts with its full name. An option's help explains what it controls.
+  The multiplayer screen adds "The host's
   choice is everyone's." to the first line.
 - **Right column**: the picture, and under it the help. With the
   native renderer on, the picture is the focused skull's own model
@@ -244,12 +259,12 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 **Going on** (`skulls_screen::action`, `Continue::for_press`):
 
 - From the level select or New Campaign (the difficulty list's mode 0),
-  Start Level runs the kept difficulty press at once, from the page's own
+  Play runs the kept difficulty press at once, from the page's own
   row press, with the page still up. The press pushes the loading screen
   onto window 5 slot 4 over the page, as it would have over the difficulty
   screen: the level loads straight away. With no close there is nothing to
   race.
-- The difficulty list is not there while the page is up. At Start Level
+- The difficulty list is not there while the page is up. At Play
   the kept list's address holds vtable `0x458788`, not the difficulty
   list's `0x45d688`, because the stack frees the screen under a new one and
   builds it again when it comes back. The press cannot rely on the list. A mode 0 press reads its list only for the mode byte
@@ -275,18 +290,18 @@ How the flow is made (static reading):
 
 - A `before` hook on `0x2c9d38` (`skulls_screen::DifficultyPage`) reads
   the row, the pressing player and its profile, and asks
-  `skulls_screen::PageFlow`. For rows 0 to 3 with a skull collected it
+  `skulls_screen::PageFlow`. For campaign rows 0 to 3 it
   keeps the press (the list, the row, the player, the list's mode byte)
   in the flow, logs `skulls page: kept difficulty <n> (<name>) for level
   <...>, player <p> (<profile>), list 0x...`, and opens the page with
   `0x149f1e(1 << player, loader)`, never running the original.
   Otherwise the original runs. The kept press is only replaced by the
   next difficulty press and only dropped once it has run.
-- Start Level (`skulls_screen::action`): A on that row is the row's
+- Play (`skulls_screen::action`): A on that row is the row's
   press, which for it is the class's action (`Chosen::Act`). Our class's
-  screen vtable has its own slot 10 (`list_class::event`); the page's
-  class takes no sideways steps, so every event, left and right, X and
-  Start included, goes to `0x2300ea`, and nothing takes left and right.
+  screen vtable has its own slot 10 (`list_class::event`). Both screens
+  consume Start before the Controls list can treat it as A. Left, right
+  and X pass through to `0x2300ea` and leave the selection alone.
 
 ### The press that opened it
 
@@ -346,13 +361,17 @@ The list reads its definition (`0x24bbf3` → the current pane
 `0x22f899` → the screen's tag `0x22f871`) and lays its items out and
 builds their texts and bitmaps from the skin (`0x24bc12`, `0x14837a`,
 `0x2bacbc`) when the pane is set up, after our loader has adopted the
-screen. So the screen-tag hook (`layout_glue`, `0x22f871`, EAX the
+screen.
+
+The screen-tag hook (`layout_glue`, `0x22f871`, EAX the
 screen) hands a screen whose vtable is a class with a layout
 (`list_class::ListLayout`) a copy of its tag (`list_class::copy_tag`,
 in the class's table page, made once per retail tag). The copy has one
 pane with our anchor, skin and visible count. The list block's other
 fields match level select's flags, animation and item value. The copy
-drops both Controls bitmaps. The pane builder's bitmap step (`0x22fa30`)
+drops both Controls bitmaps.
+
+The pane builder's bitmap step (`0x22fa30`)
 adds the picture from a copy of the difficulty screen's pane 3 bitmap.
 Its text step (`0x22f9bf`) adds the description from our text block.
 
@@ -361,9 +380,11 @@ The list's anchor is `-215,130` on skin 0, the skull's top-left
 `PICTURE`, `DESCRIPTION_TEXT`).
 
 The multiplayer screen uses the same layout, picture and description.
-Video keeps the Controls list at (-254, 130) on skin 2, with separate
-label and value columns. The Skulls page starts 39 units to its right. The
-retail `ul_02` bracket extends under the left part of the list, as it
+Video and campaign Sandbox keep the Controls list at (-254, 130) on skin 2,
+with separate label and value columns. Sandbox shows seven rows and places
+the focused row's help below them.
+
+The Skulls page starts 39 units to the right of Controls. The retail `ul_02` bracket extends under the left part of the list, as it
 does on level select. The list's text ends at x = -5, with the picture
 and description column starting at x = 39. The disc-backed layout test
 measures every skull row label ("Mythic: On", "Mythic: Off", "Mythic")

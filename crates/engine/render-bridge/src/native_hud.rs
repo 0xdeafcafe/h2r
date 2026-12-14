@@ -145,6 +145,17 @@ fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
 
 /// What the screen draws become: boot's glue over the GPU and the device.
 pub trait Host: Send + Sync {
+    /// A map-native HUD and battery reading for a matching weapon slot.
+    fn weapon_hud(&self, _user: u32) -> Option<definitions::WeaponHud> {
+        None
+    }
+
+    /// The host supplies a compact panel in place of the focused menu.
+    /// Retain the list for navigation but omit its widgets and backdrop.
+    fn replaces_menu(&self) -> bool {
+        false
+    }
+
     /// A local view's alternative unit HUD definition, such as the
     /// parked biped's while the player flies their Forge monitor.
     fn hud_unit_definition(&self, _mem: &dyn GuestMemory, _user: u32) -> Option<u32> {
@@ -278,6 +289,10 @@ pub(crate) fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+fn menu_host() -> Option<Arc<dyn Host>> {
+    host().filter(|host| !host.replaces_menu())
+}
+
 pub(crate) fn place_model_view(mem: &mut dyn GuestMemory, part: frame_scene::Overlay) {
     let part = Arc::new(part);
     if let Some(host) = host() {
@@ -331,7 +346,7 @@ fn sample_model_views(cpu: &runtime::CpuAbi, mem: &mut runtime::Guest, part: &fr
 /// texture cache has its bitmap, and `D3D_MakeRequestedSpace` there
 /// panics.
 fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {
-    let Some(host) = host() else {
+    let Some(host) = menu_host() else {
         let Some(list) = ui_overlay::at_list(&*mem, ebp, edi) else { return ui_overlay::unlisted(&*mem, ebp) };
         if !ui_overlay::open(ui_overlay::claim_nothing(&list)).is_empty() {
             left_open();
@@ -561,8 +576,10 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
     if let Err(what) = definitions::bind(mem, record) {
         unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
     }
+    let weapon = host().and_then(|host| host.weapon_hud(user));
     for w in &walks {
-        let walked = walk::enter(&*mem, w.datum, user, record, w.slot);
+        let binding = weapon.filter(|hud| hud.matches(w.datum, w.slot));
+        let walked = walk::enter(&*mem, w.datum, user, record, w.slot, binding);
         own_walk(mem, fp, stack, &walked);
     }
 }

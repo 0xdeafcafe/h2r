@@ -1,6 +1,6 @@
 #ifndef H2ABI_H
 #define H2ABI_H
-/* ABI v2. Generated files are disposable C11; never use native long double,
+/* ABI v4. Generated files are disposable C11; never use native long double,
  * host pointers, host enums, or bools as guest architectural state.
  * v2 adds one requirement on the host: the object behind ExecCtxOpaque *
  * starts with a `const uint32_t *` to the context's preempt word, which
@@ -9,7 +9,7 @@
  * Accessor symbol names keep their v1 spelling. */
 #include <stdint.h>
 #include <stddef.h>
-#define H2_ABI_VERSION UINT32_C(2)
+#define H2_ABI_VERSION UINT32_C(4)
 #define H2_CALL UINT32_C(1)
 #define H2_JUMP UINT32_C(2)
 #define H2_RETURN UINT32_C(3)
@@ -40,7 +40,7 @@ typedef struct TransferAbi {
 } TransferAbi;
 typedef struct ExecCtxOpaque ExecCtxOpaque;
 /* Optional H2_FASTMEM extension: view lifetime is one generated invocation.
- * Use only through h2fastmem.h; ordinary ABI v2 modules need no new symbols. */
+ * Use only through h2fastmem.h; ordinary ABI v4 modules need no new symbols. */
 typedef struct H2FastAccess H2FastAccess;
 H2FastAccess *h2abi_v1_fast_acquire(ExecCtxOpaque *);
 void h2abi_v1_fast_release(ExecCtxOpaque *);
@@ -76,7 +76,7 @@ uint64_t h2abi_v1_budget(ExecCtxOpaque *);
 void h2abi_v1_exit(ExecCtxOpaque *, uint64_t accesses);
 
 /* Optional H2_PERF=1 generated counters, batched once at each handler exit.
- * Extension symbol only: ordinary ABI v2 modules do not require it. */
+ * Extension symbol only: ordinary ABI v4 modules do not require it. */
 void h2abi_v1_profile(ExecCtxOpaque *, uint64_t loop_polls, uint64_t x87_helpers);
 
 /* What the host looks up in a loaded module (h2gen_module and its ABI

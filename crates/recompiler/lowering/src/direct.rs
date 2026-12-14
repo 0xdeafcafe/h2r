@@ -30,7 +30,7 @@ pub const FRAME_SIZE: u32 = 16;
 /// but a reason not to call direct (the whole word must be 0).
 pub const IRQ_QUEUED: u32 = 16;
 
-/// `TransferAbi` and `CpuAbi` (`h2abi.h` v2) fields the tests read, byte
+/// `TransferAbi` and `CpuAbi` (`h2abi.h` v4) fields the tests read, byte
 /// offsets, and the transfer values they compare with.
 pub mod abi {
     pub const TRANSFER_KIND: u32 = 8;

@@ -64,7 +64,7 @@ impl std::fmt::Debug for SharedLevels {
 }
 
 /// Open an image's parts as a store file reading `raw_root`.
-pub(crate) fn open_image(
+pub fn open_image(
     stem: &str,
     img: &LevelImage,
     raw_root: PathBuf,

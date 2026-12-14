@@ -7,7 +7,7 @@
 //! ([`SETTINGS`]), the Forge menu's tabs ([`super::menu::Tab`]) and the
 //! controls (the bindings table). A change of design is a change of table.
 
-use forge::{BlockKind, Thing, Value};
+use forge::{Thing, Value};
 
 use crate::ui_kit::ids::{self, Family};
 
@@ -420,6 +420,8 @@ pub struct TypeSpec {
 /// What a screen sends the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
+    /// Fly this body for the current session, or explicitly use the local camera.
+    Fly(Option<forge_doc::bodies::Body>),
     /// Hold a new object: palette index `i` (the object menu).
     Select(usize),
     PlaceBarrier,
@@ -634,124 +636,7 @@ pub struct Sheet {
     pub focus: usize,
 }
 
-/// A group of the object menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Group {
-    Weapons,
-    Vehicles,
-    Equipment,
-    Scenery,
-    Crates,
-    Machines,
-    Teleporters,
-    Spawns,
-    Goals,
-    /// Block-out pieces: Block, Wall, Floor plate and the rest
-    /// (docs/extensions/forge/forge-blockout.md, "In the monitor").
-    Structure,
-    /// The five rocks, eight seeds each.
-    Natural,
-    Volumes,
-}
-
-/// A group's row: its name and what one of it is called in a line.
-pub struct GroupDef {
-    pub group: Group,
-    pub name: &'static str,
-    pub one: &'static str,
-}
-
-/// The object menu's groups, in order (docs/extensions/forge/forge-editing.md "The
-/// object menu"). A group with nothing on this map is absent. Structure,
-/// Lights, Prefabs and My imports join with the slices that make them.
-pub const GROUPS: &[GroupDef] = &[
-    GroupDef {
-        group: Group::Weapons,
-        name: "Weapons",
-        one: "Weapon",
-    },
-    GroupDef {
-        group: Group::Vehicles,
-        name: "Vehicles",
-        one: "Vehicle",
-    },
-    GroupDef {
-        group: Group::Equipment,
-        name: "Equipment",
-        one: "Equipment",
-    },
-    GroupDef {
-        group: Group::Scenery,
-        name: "Scenery",
-        one: "Scenery",
-    },
-    GroupDef {
-        group: Group::Crates,
-        name: "Crates",
-        one: "Crate",
-    },
-    GroupDef {
-        group: Group::Machines,
-        name: "Machines",
-        one: "Machine",
-    },
-    GroupDef {
-        group: Group::Teleporters,
-        name: "Teleporters",
-        one: "Teleporter",
-    },
-    GroupDef {
-        group: Group::Spawns,
-        name: "Spawns",
-        one: "Spawn",
-    },
-    GroupDef {
-        group: Group::Goals,
-        name: "Goals",
-        one: "Goal",
-    },
-    GroupDef {
-        group: Group::Structure,
-        name: "Structure",
-        one: "Structure",
-    },
-    GroupDef {
-        group: Group::Natural,
-        name: "Natural",
-        one: "Natural",
-    },
-    GroupDef {
-        group: Group::Volumes,
-        name: "Volumes",
-        one: "Barrier",
-    },
-];
-
-impl Group {
-    /// The group a palette block's objects are in: every block has one, so
-    /// nothing a map offers is left out.
-    pub const fn of_block(b: BlockKind) -> Group {
-        match b {
-            BlockKind::Weapons => Group::Weapons,
-            BlockKind::Vehicles => Group::Vehicles,
-            BlockKind::Equipment | BlockKind::NetgameEquipment | BlockKind::StartingEquipment => {
-                Group::Equipment
-            }
-            BlockKind::Scenery | BlockKind::SoundScenery => Group::Scenery,
-            BlockKind::Crates => Group::Crates,
-            BlockKind::Machines => Group::Machines,
-            BlockKind::StartingLocations => Group::Spawns,
-            BlockKind::NetgameFlags => Group::Goals,
-        }
-    }
-
-    pub fn def(self) -> &'static GroupDef {
-        GROUPS
-            .iter()
-            .find(|d| d.group == self)
-            .expect("every group is in GROUPS")
-    }
-}
+pub use forge::palette::{GROUPS, Group, GroupDef};
 
 /// One object of the map's palette: its group, its name, how many are
 /// placed and how many more fit.
@@ -1457,13 +1342,11 @@ pub const BLOCK_GRIDS: [u16; 7] = forge_shapes::units::GRIDS;
 /// The index of the default block-out grid in [`BLOCK_GRIDS`].
 pub const DEFAULT_GRID_INDEX: usize = 4;
 
-fn snap_text(v: f32, unit: &str) -> String {
+fn movement_snap_text(v: f32) -> String {
     if v == 0.0 {
         "Off".into()
-    } else if unit.is_empty() {
-        format!("{v}")
     } else {
-        format!("{v} {unit}")
+        format!("{v}")
     }
 }
 
@@ -1507,15 +1390,12 @@ pub fn settings_with(
         .map(|d| match d.prop {
             Prop::RotationSnap => {
                 let i = rotation_snap.min(ANGLE_STEPS.len() - 1);
-                let values: Vec<String> = ANGLE_STEPS
-                    .iter()
-                    .map(|v| snap_text(*v, "degrees"))
-                    .collect();
+                let values: Vec<String> = ANGLE_STEPS.iter().copied().map(degrees).collect();
                 text_value_row(d.label, d.description, d.prop, &values, i)
             }
             Prop::MovementSnap => {
                 let i = movement_snap.min(MOVE_STEPS.len() - 1);
-                let values: Vec<String> = MOVE_STEPS.iter().map(|v| snap_text(*v, "")).collect();
+                let values: Vec<String> = MOVE_STEPS.iter().copied().map(movement_snap_text).collect();
                 text_value_row(d.label, d.description, d.prop, &values, i)
             }
             Prop::Axes => {

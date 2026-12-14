@@ -107,6 +107,24 @@ fn a_reference_to_another_hud_is_left_alone() {
     assert_eq!(huds(&m), [OTHER_HUD, OTHER_HUD, H2_HUD]);
 }
 
+#[test]
+fn a_standalone_swap_table_does_not_apply_to_a_same_named_store_image() {
+    let hud = MapHud { swaps: swaps(), sensor: Some([45, -43]) };
+    let mut m = world(H1_HUD, H1_HUD);
+    assert_eq!(apply(&mut m, standalone_swaps(Some(&hud), true), HudStyle::Halo2).unwrap(), 0);
+    assert_eq!(huds(&m), [H1_HUD; 3]);
+    assert_eq!(apply(&mut m, standalone_swaps(Some(&hud), false), HudStyle::Halo2).unwrap(), 3);
+    assert_eq!(huds(&m), [H2_HUD; 3]);
+}
+
+#[test]
+fn an_empty_biped_interface_pointer_does_not_block_other_owners() {
+    let mut m = world(H1_HUD, H1_HUD);
+    m.set_u32(BIPED + UNIT_HUD_INTERFACES + 4, 0).unwrap();
+    assert_eq!(apply(&mut m, &swaps(), HudStyle::Halo2).unwrap(), 1);
+    assert_eq!(huds(&m), [H1_HUD, H1_HUD, H2_HUD]);
+}
+
 fn halo3_swaps() -> Vec<content::HudSwap> {
     swaps()
         .into_iter()

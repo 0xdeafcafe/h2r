@@ -4,23 +4,29 @@ Status: **Built.** Level lists, level select and progress are confirmed in a
 game run. The picker flow and checkpoint isolation are covered by tests and
 not yet run in the game.
 Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,campaign_info,hires}.rs`, `crates/formats/campaign-cards/src/lib.rs`, `crates/formats/content/src/campaign_list.rs`.
-Feature: `campaigns` (with it off, or with no installed store mission, Campaign takes the retail path and installs no hook or artwork rewrite).
+Feature: `campaigns` (off keeps the retail menu and skips the campaign hooks and artwork rewrite).
 Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 
-With Halo: Combat Evolved installed, Campaign on the main menu opens a game
-picker. Each game has its own Campaign Options, level list and Resume.
+Campaign lists the active profile's saved runs by game, followed by New
+Campaign and Co-op. The game list updates its picture, caption and
+statistics when focus moves.
+
+Halo 2 is always available in the picker, including when an import fails or
+only multiplayer maps are installed. Other games appear once a campaign
+mission is available.
+
+At `OPTIONS_QUEUE`, Campaign releases an unmatched Resume before the map
+cache checks the active sandbox. Skulls applies the selection last.
 
 Labels: **E** read from the retail XBE with `h2 disasm`, **V** measured on
 the owner's disc (the ignored tests below), **S** inference. Addresses are 1.0's.
 
-```mermaid
-flowchart LR
-  M[Main menu: Campaign] -->|SCREEN_REQUEST| P[Picker: Halo 1, Halo 2, others]
-  P -->|0x19c6d0 campaign, 0x149f1e| O[Campaign Options]
-  O --> R[Resume]
-  O --> N[New Game]
-  O --> S[Select Level 0x2b130a]
-  O --> C[Co-op]
+```text
+Campaign
+  Resume <game> -> Confirm -> Checkpoint or saved mission start
+  New Campaign  -> Game -> Level -> Rally Point -> Difficulty
+                   -> Skulls -> Sandbox -> Review Mission -> Play
+  Co-op         -> Game -> Confirm -> Player selection
 ```
 
 ## 1. How 1.0 builds its campaign level list
@@ -83,13 +89,29 @@ c20, c40, d20, d40), with descriptions written for this project.
 `campaign_list::FIXTURE` is a test campaign of three retail Halo 2 levels,
 listed after Halo 2 (`order = 90`).
 
+When a loose-tag import supplies missions without a campaign folder, the
+picker uses the built-in Halo CE and Halo 3 manifests in memory. A manifest
+on disk takes precedence.
+
+The built-in Halo 3 manifest orders the nine gameplay missions from
+Sierra 117 through Halo. Only installed campaign scenarios appear, so
+Floodgate can appear without the preceding levels. The experimental
+imports cover mission openings.
+
+Multiplayer maps and shared character assets alone do not add a campaign.
+The level list, review and picker use the stored level preview if there is
+no authored card.
+
 A campaign is listed when its manifest parses, its key matches the folder and
 at least one level is available. Each level uses its explicit `game` or
 the campaign key's store. The `halo1` and `halo3` sources require a campaign
 entry in that game's store. Other campaign keys default to the disc.
 
-`campaigns::boot_state` reads the Halo 2 disc once a manifest names a
-stored mission. Missing levels are counted in the log. The start record
+`campaigns::boot_state` reads the disc's level lists only to assign IDs to
+imported missions. With Halo 2 alone, those lists stay untouched. Hosts
+without menus need the campaign hooks only for imported missions.
+
+Missing levels are counted in the log. The start record
 uses the source game's qualified filename even when another sandbox
 supplies the player. A direct start resolves the same campaign and map IDs
 by that filename.
@@ -118,7 +140,16 @@ the lookup of the following level extends the same way.
 The level select's pictures are mainmenu's
 `ui\code_global_bitmaps\campaign0` to `campaign19`, one per list slot: 220x207
 linear `ARGB8888` (rows padded to 896 bytes, LOD `0x2d480`). The last five
-belong to free slots and are not reused.
+belong to free slots.
+
+Level Select, Rally Point and Review Mission use the mission card
+first, then its explicitly named picture. A partial import without either
+uses the campaign’s picker cover when available.
+
+The automatic CE import
+supplies disc thumbnails when Studio cards are absent. A CE or Halo 3
+mission with no picture or cover leaves the picture area blank.
+Locked rows hide the mission art until confirmation.
 
 | When | What |
 |---|---|
@@ -132,18 +163,32 @@ Each card is scaled to cover 220x207, framed from `campaign0`'s alpha, added as 
 descriptions from the built-in one (`CampaignManifest::fill_from`); a user's
 own is kept. They go to the record's `+0x250` in all nine languages.
 
-**Only the first level listed.** This is retail's level-opening rule per
-campaign. The constructor (`0x2c4ea0`) adds levels up to and including the
-first above the progress it is given. For our campaigns `PROGRESS_MAX`
-answers our progress (`progress.toml`), which counts a level only when
-**won** (`PROGRESS_RAISE`). With nothing won it answers `-1` and the list is
-the first level alone, as Halo 2's is on a new profile. A started level
-shows as `finished = [-1, -1, -1, -1]` with `last` set; finishing it lists
-the next.
+**Mission visibility.** Level Select lists every installed mission. Completed
+missions and the next one show their names, pictures and descriptions.
+Later rows show only a number such as **Mission 02**. Selecting one opens
+a warning with **Cancel** focused.
+
+B or **Cancel** returns to the same row. **Continue** follows the normal
+mission selection path, including any checkpoint warning. The choice
+grants no completion credit.
+
+`campaign_menu/missions.rs` reads the ordered level array and the highest
+completion among the signed-in players. Halo 2 uses profile progress.
+Imported games use `progress.toml`.
+
+The constructor uses the full list length. Its co-op filter still excludes
+the solo introduction.
+
+`CAMPAIGN_LEVEL_UI` serves a temporary record for hidden rows. The picture
+widget stays hidden until focus returns to a mission the players have reached.
+`LEVEL_SELECT_CHOSEN` asks for confirmation before a preload or save write.
 
 ### Hooks (`campaign_menu::Campaigns`, feature `campaigns`)
 
-Ten hook points (`CAMPAIGN_LEVEL_LIST`, `LEVEL_SELECT_NEW`, `PROGRESS_MAX`, `CAMPAIGN_START`, `NEXT_LEVEL`, `CAMPAIGN_LEVEL_LOOKUP`, `PROGRESS_RAISE`, `LAST_LEVEL_SET`, `SCREEN_REQUEST`, `CAMPAIGN_OPTION_ITEM_COUNT`) extend the lists, switch the campaign argument to the one that owns the map and keep our progress out of the profile. Address, kind and effect per point: [reference](notes/2026-12-05-campaign-picker-reference.md#hooks-campaign_menucampaigns-feature-campaigns).
+The campaign hooks extend the lists, route map lookups to the owning
+campaign and keep imported progress separate from Halo 2 profiles.
+The [retail reference](notes/2026-12-05-campaign-picker-reference.md#hooks-campaign_menucampaigns-feature-campaigns)
+lists the original entry points.
 
 ### The lookups by `(campaign, map)`
 
@@ -151,16 +196,32 @@ Seven 1.0 callers of `0x19c270` and `0x19c440` pass campaign 1 or a stale one; b
 
 ### The picker (`campaign_menu::PickerRows`, screen `campaigns`)
 
-Our own list class ([feature-engine.md](../../hooking/hooks/feature-engine.md)
-"UI step b", as the Skulls screen is), titled "Campaign": campaigns whose
-`order` is below 20 (`campaign_list::HALO2_ORDER`; Halo 1's is 10), then
-"Halo 2", then the rest. A press sets the game.
+Both `campaign-home` and `campaigns` use the level-select frame. Home
+lists Resume rows for the first local profile's saves. Highlighting one
+shows the mission, checkpoint or restart, difficulty and active skulls.
+The saved sandbox appears as one game name for a uniform run or all six
+choices for a mixed run.
 
-The kit's `open_retail` calls
-`0x19c6d0([0x4ee4e8], campaign_id)` to refresh the level array, then
-`0x149f1e(player_mask, 0x230616)` to open Campaign Options on window 5, slot 4,
-with the mask from the local player in the press event. B returns to the
-picker. The retail restricted-Campaign dialog at `0x230895` keeps its path.
+New Campaign shows progress and leaves sandbox choices to the Sandbox page.
+New Campaign and Co-op open a vertical list of installed campaigns. Campaigns
+whose `order` is below 20 precede Halo 2. The rest follow it.
+
+With the built-in Default profile, New Campaign first opens the game's
+profile keyboard. B cancels without creating a save. After naming a profile,
+choose New Campaign again to open the game list under that profile. Co-op
+keeps its own sign-in flow.
+
+`campaign_menu::home` checks bit 21 of the signed-in slot's file ID, as
+the solo action does at `0x2b16ad`. A built-in profile has no checkpoint
+directory (`0x2160b0`) and cannot borrow Resume rows from a saved player with
+the same name. The keyboard (`0x148c3e`, mode 3) handles creation and sign-in.
+Saved profiles keep the level selector's storage check at `0x2c50bc`.
+
+A selection
+refreshes the level array with `0x19c6d0([0x4ee4e8], campaign_id)`.
+New Campaign cancels a pending restore and opens Select Level directly
+(`0x2b130a`). Resume and Co-op use the native confirmation screen
+(`0x230616`). B backs out one screen at a time.
 
 ### Game-specific Campaign Options
 
@@ -173,12 +234,12 @@ caps it at three, since a fourth would treat the callback as a widget and send
 it to the player-mask setter (`0x22ee92`). Scrolling (`0x24c515`) compares the
 full datum count, so the fourth action stays reachable.
 
-| Action | Behaviour |
-|---|---|
-| Resume | Halo 2 offers the native checkpoint action exactly when its constructor does. For Halo 1 a saved checkpoint uses that action; without one, a previous launch restarts the recorded level at its saved difficulty. A new game or profile has no Resume row |
-| New Game | The first installed mission of the game: preloads its scenario like `0x2c514d`, then opens the native difficulty loader `0x2bb3ed` |
-| Select Level | Opens `0x2b130a` with this game's level array; retail's per-difficulty opening rules apply |
-| Co-op | The retail action at `0x2b16a1` opens player selection. Lobby Continue (`0x199a92`) uses this game's last or first level; the session map setter (`0x19a6f2`) receives that level's campaign |
+The native list keeps just the action requested from the hub. If a save
+disappears before confirmation it offers the full set of available actions.
+
+Halo 2 uses its native checkpoint reader. Imported campaigns with no
+checkpoint restart the saved mission at the recorded difficulty.
+The native Co-op action at `0x2b16a1` opens player selection.
 
 ### The picker's detail pane (`campaign_info`)
 
@@ -194,11 +255,32 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
 - Boot writes the pictures to `<data>/campaigns/game-picker/{halo1,halo2}.png`
   and logs missing or unreadable sources. The mainmenu rewrite adds their
   framed bitmaps and `PickerRows::picture` selects one.
-- **Description** (`campaign_info::Info::text`): the campaign summary, release
-  facts, level count, signed-in profiles' progress, and Halo 1's Assets and HUD
-  choices, wrapped by the description widget. Halo 2's progress lives in the profile.
+- **Progress** below the five visible list rows shows installed missions
+  and the hardest difficulty cleared on any mission. The caption identifies
+  the furthest mission cleared, or describes the campaign on a fresh profile.
+  Halo 2 reads mission names and counts from the native level list. Its
+  skull count includes disabled pickups and counts each skull once across
+  the local profiles. A game with no pickup records omits this statistic.
+- **Rally Point** follows the level choice and any locked-level warning.
+  The solo level-select request at `0x2c5191` opens `campaign-rally`.
+  **Mission Start** continues to the original difficulty loader. Resume
+  and co-op keep their own loaders. Only the opening is playable. Halo 3
+  insertion names and preload zones alone cannot restore mission scripts,
+  encounters or objectives at a later start.
+- **Skulls** follows Difficulty. Its first row opens **Sandbox**, where
+  the player can select a preset or choose HUD, Gameplay, Player, AI
+  Characters, Weapons and Vehicles independently. The first Sandbox row
+  opens **Review Mission** with the game, level, rally point, difficulty,
+  enabled skulls and resolved settings. **Play** starts the mission.
+  B steps back one page at a time. See [Skulls](../../extensions/game/skulls.md).
 
-The texts are our strings (family `campaign picker info`), installed as
+The list class writes the campaign title, row labels, caption and button
+legend into the widgets from the same strings it registers for lookup.
+This keeps the text visible when the level-select tag has no matching
+locale list. Skulls, Sandbox and Review Mission share
+`skulls_menu::PAGE_STRINGS`.
+
+Campaign captions (family `campaign picker info`) are installed as
 placeholders of `INFO_ROOM` bytes and rewritten in place while the picker is
 up (`PickerRows::live_text`). Profiles and pictures are read as the picker
 opens, in the `SCREEN_REQUEST` hook. `Describe for PickerRows` (screen
@@ -219,6 +301,9 @@ last = 4100                     # last level started
 last_map = "b30"                # stable when a partial import gains maps
 difficulty = 2                  # last launch, 0 easy through 3 legendary
 checkpoint = true               # this profile saved a checkpoint for this game
+finished_maps = [[], ["a50"], [], []]
+skulls = []                     # recorded with no active skulls
+sandbox = "halo2"               # campaign mix ID
 ```
 
 Written whole through a rename when it changes; an unreadable file is
@@ -226,7 +311,17 @@ reported and never overwritten. Older progress with only a numeric last level
 resumes the level on Normal; newer records resolve by map basename, and a
 removed mission has no Resume.
 
-**Independent saves.** An imported campaign's checkpoint is a sibling file in the profile container named `cp-<32 hex of SHA-256(campaign key)>.bin` (`campaigns::legacy_checkpoint`); retail's profile and `auxilary.bin` keep their meanings. **Migration.** A retail checkpoint holding a converted mission is copied into the game's scoped file on entering Campaign Options. Addresses and rules: [reference](notes/2026-12-05-campaign-picker-reference.md#independent-saves-and-migration).
+A new completion records the mission basename per difficulty so an import
+can add, hide or restore a mission without changing which mission was
+cleared. Numeric-only records keep their original interpretation.
+
+The
+optional skull keys and campaign mix restore only for the chosen run.
+An absent field leaves the current choice in effect. A co-op guest always
+uses the host's skulls. The profile's `@retail` entry associates the saved
+choices with an accepted native Halo 2 checkpoint.
+
+**Independent saves.** An imported campaign's checkpoint is a sibling file in the profile container named `cp-<32 hex of SHA-256(campaign key)>.bin` (`campaigns::legacy_checkpoint`); retail's profile and `auxilary.bin` keep their meanings. **Migration.** A retail checkpoint holding a converted mission is copied into the game's scoped file when Campaign opens. Addresses and rules: [reference](notes/2026-12-05-campaign-picker-reference.md#independent-saves-and-migration).
 
 ### A map whose import failed
 

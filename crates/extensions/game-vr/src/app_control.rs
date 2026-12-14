@@ -22,7 +22,8 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto::{RpcError, code};
 use game_core::lab_takeover::CampaignPause;

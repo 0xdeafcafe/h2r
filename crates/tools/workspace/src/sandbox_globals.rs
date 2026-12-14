@@ -178,6 +178,29 @@ fn put_f32(node: &mut Node, at: usize, v: f32) {
     node.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
+/// Copy only the three floats read by the Xbox first-person idle timer
+/// (0x1674cb..0x167566). All other player data stays with the level.
+pub fn copy_first_person_timing(build: &mut Tree, sheet: &Tree) -> Result<(), String> {
+    const PLAYER: u32 = 0x130;
+    const TIMING: std::ops::Range<usize> = 0x94..0xa0;
+    let row = |tree: &Tree, owner: &str| {
+        child(tree, 0, PLAYER)
+            .filter(|&i| tree.nodes.get(i).is_some_and(|n| {
+                n.count == 1 && n.size == 0x11c && n.bytes.len() == 0x11c
+            }))
+            .ok_or_else(|| format!("{owner} lacks a complete player information row for first-person timing"))
+    };
+    let src = row(sheet, "the player globals sheet")?;
+    let dst = row(build, "the level globals")?;
+    let from = &sheet.nodes[src];
+    let [low, high, skip] = [0x94, 0x98, 0x9c].map(|at| f32_at(from, at));
+    if !low.is_finite() || !high.is_finite() || low < 0.0 || high < low || !(0.0..=1.0).contains(&skip) {
+        return Err(format!("invalid first-person idle range {low}..{high} or skip fraction {skip}"));
+    }
+    build.nodes[dst].bytes[TIMING].copy_from_slice(&from.bytes[TIMING]);
+    Ok(())
+}
+
 /// Copies the globals sheet's sounds, grenades and falling damage over the
 /// build's globals `build` (module docs).
 pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Copied) {
@@ -358,18 +381,46 @@ pub(crate) struct MaterialRemap {
 }
 
 impl MaterialRemap {
-    pub(crate) fn between(export: &Tree, level: &Tree) -> Result<Option<Self>, String> {
+    /// Cinematic globals can contain just the default material. Keep that
+    /// row (including the level's own effects) and supply the remaining
+    /// rows in export order before validating the full material prefix.
+    pub(crate) fn prepare(export: &Tree, level: &mut Tree) -> Result<Option<Self>, String> {
         use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
-        fn block(t: &Tree) -> Result<&Node, String> {
-            let node = child(t, 0, GLOBAL_MATERIALS as u32)
-                .and_then(|i| t.nodes.get(i))
-                .ok_or("the globals have no materials block")?;
-            if node.size as usize != SIZE || node.bytes.len() != node.count as usize * SIZE {
-                return Err("invalid globals materials block".into());
+        let (base, target) = (Self::block(export)?, Self::block(level)?);
+        if target.count == 1 && base.count > 1 && string_at(target, 0).as_deref() == Some("default_material") {
+            let mut node = target.clone();
+            node.bytes.extend_from_slice(&base.bytes[SIZE..]);
+            for (at, field) in &base.fields {
+                if (*at as usize) < SIZE {
+                    continue;
+                }
+                // Node and resource indices belong to the export tree.
+                if *at as usize >= base.bytes.len() || !matches!(field, Value::String(_) | Value::Ref(_)) {
+                    return Err(format!("invalid exported material field at {at:#x}"));
+                }
+                node.fields.push((*at, field.clone()));
             }
-            Ok(node)
+            node.count = base.count;
+            set_child(level, 0, GLOBAL_MATERIALS as u32, node);
+            prune(level);
         }
-        let (base, target) = (block(export)?, block(level)?);
+        Self::between(export, level)
+    }
+
+    fn block(t: &Tree) -> Result<&Node, String> {
+        use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
+        let node = child(t, 0, GLOBAL_MATERIALS as u32)
+            .and_then(|i| t.nodes.get(i))
+            .ok_or("the globals have no materials block")?;
+        if node.size as usize != SIZE || node.bytes.len() != node.count as usize * SIZE {
+            return Err("invalid globals materials block".into());
+        }
+        Ok(node)
+    }
+
+    fn between(export: &Tree, level: &Tree) -> Result<Option<Self>, String> {
+        use h1_convert::materials::GLOBAL_MATERIAL_SIZE as SIZE;
+        let (base, target) = (Self::block(export)?, Self::block(level)?);
         let (exported, native) = (base.count as usize, target.count as usize);
         if exported == 0 || native < exported {
             return Err(format!("expected {exported} exported materials at the start of {native} level materials"));
@@ -450,6 +501,81 @@ impl MaterialRemap {
         }
         Ok(())
     }
+}
+
+/// The global material names of `globals` (`matg +0x150`), in order: the
+/// table every converted `proj` response and `foot` effect is resolved
+/// against ([`resolve_material_names`]).
+pub(crate) fn material_names(globals: &Tree) -> Result<Vec<String>, String> {
+    use h1_convert::materials::GLOBAL_MATERIAL_SIZE as SIZE;
+    let node = MaterialRemap::block(globals)?;
+    (0..node.count as usize)
+        .map(|i| string_at(node, i * SIZE).ok_or_else(|| format!("global material {i} has no name")))
+        .collect()
+}
+
+/// Gives every material response of a `proj` and every material effect and
+/// sound of a `foot` the index of its named material among `names`, the
+/// built globals' materials. A converted tag holds the name and an index
+/// made against the table its conversion read (a campaign or a multiplayer
+/// gameplay template, a Halo 3 map's own tail); the name is the identity,
+/// so the index is made again for the table the level carries, whatever the
+/// gameplay axis. A Halo 3 tag takes the last element of a name (its own
+/// ported material), any other the first. Rows with no name keep their
+/// index (`-1`, the default row). A name the table lacks is an error.
+/// Returns how many indices changed.
+pub(crate) fn resolve_material_names(tag: &mut tags::repo::LooseTag, names: &[String]) -> Result<usize, String> {
+    let group = tag.key.group.0;
+    if group != *b"proj" && group != *b"foot" {
+        return Ok(0);
+    }
+    // Retail Halo 2's own tags are made against its table.
+    if !level_store::key::Game::ALL.iter().any(|g| g.owns(&tag.key)) {
+        return Ok(0);
+    }
+    let last = level_store::key::Game::Halo3.owns(&tag.key);
+    let key = tag.key.clone();
+    let tags::repo::Body::Tree(t) = &mut tag.body else { return Ok(0) };
+    let mut changed = 0;
+    let mut fix = |t: &mut Tree, node: usize, size: usize, name_at: usize, index_at: usize| -> Result<(), String> {
+        let n = t.nodes.get_mut(node).ok_or("missing material reference block")?;
+        if size == 0 || n.size as usize != size || n.bytes.len() != size * n.count as usize {
+            return Err("invalid material reference block".into());
+        }
+        for row in 0..n.count as usize {
+            let Some(name) = string_at(n, row * size + name_at).filter(|s| !s.is_empty()) else { continue };
+            let found = if last { names.iter().rposition(|g| *g == name) } else { names.iter().position(|g| *g == name) };
+            let index = found
+                .and_then(|i| i16::try_from(i).ok())
+                .ok_or_else(|| format!("{key}: material {name:?} is not one of the level's {} global materials", names.len()))?;
+            let at = row * size + index_at;
+            let v = n.bytes.get_mut(at..at + 2).ok_or("truncated global material index")?;
+            if v != index.to_le_bytes() {
+                v.copy_from_slice(&index.to_le_bytes());
+                changed += 1;
+            }
+        }
+        Ok(())
+    };
+    if group == *b"proj" {
+        if let Some(i) = child(t, 0, 0x19c) {
+            fix(t, i, 0x58, 0xc, 0x10)?;
+        }
+    } else if let Some(i) = child(t, 0, 0) {
+        let effects = t.nodes.get(i).ok_or("missing material effects block")?;
+        let rows: std::collections::BTreeSet<usize> = effects
+            .fields
+            .iter()
+            .filter_map(|(at, field)| match field {
+                Value::Block(n) if matches!(at % 0x18, 8 | 0x10) => Some(*n as usize),
+                _ => None,
+            })
+            .collect();
+        for row in rows {
+            fix(t, row, 0x18, 0x10, 0x14)?;
+        }
+    }
+    Ok(changed)
 }
 
 /// Appends a global materials sheet's elements (`h1_convert::materials::sheet`;

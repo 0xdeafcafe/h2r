@@ -5,7 +5,7 @@
 //! tutorial's step machine and its `superbounce.tutorial_seen` setting.
 //!
 //! The HUD shows for the first local player while the mode is on; with
-//! the mode off every element is hidden. Its notifications ("Primed!", a
+//! the mode off every element is hidden. Its notifications (a
 //! loss's reason, and every local player's medals unless the variant
 //! turned them off; the arming bar and the prompt say "charging") are sent
 //! through the kit's `Handle::notify` once each ([`Sent::notes`]). Why a
@@ -217,7 +217,6 @@ pub fn note(lost: Option<mode::Lost>) -> Option<(Note, u32)> {
 pub struct Sent {
     /// The state has been seen once: what it held then is not news.
     seen: bool,
-    primed: bool,
     lost: Option<u32>,
     /// The last medal award sent (`bounce_model::Award::seq`).
     medal: u64,
@@ -225,7 +224,7 @@ pub struct Sent {
 
 impl Sent {
     /// The notifications `s` has that were not sent yet, each a local
-    /// user and its line, in order: primed, a loss's reason (each the first local player's,
+    /// user and its line, in order: a loss's reason (the first local player's,
     /// user 0), then, with `medals` (the variant's option), each new
     /// medal award of a local player, its highest medal's line, to that
     /// player's user. An award made while `medals` is off is not sent
@@ -247,9 +246,6 @@ impl Sent {
         }
         let mut out = Vec::new();
         if self.seen {
-            if s.primed() && !self.primed {
-                out.push((0, Note::Primed.text()));
-            }
             if let Some(l) = lost.filter(|l| Some(l.tick) != self.lost) {
                 out.push((0, Note::ChargeLost(self::lost(l.reason)).text()));
             }
@@ -267,7 +263,6 @@ impl Sent {
             }
         }
         self.seen = true;
-        self.primed = s.primed();
         self.lost = lost.map(|l| l.tick).or(self.lost);
         self.medal = self.medal.max(last_seq);
         out

@@ -248,15 +248,17 @@ fn unmasking_with_an_interrupt_queued_wakes_the_context() {
 }
 
 #[test]
-fn a_v1_object_is_rejected_by_the_v2_runtime() {
-    assert_eq!(runtime::cpu::ABI_VERSION, 2);
+fn objects_with_older_context_or_memory_layouts_are_rejected() {
+    assert_eq!(runtime::cpu::ABI_VERSION, 4);
     unsafe extern "C" fn never(_: *mut CpuAbi, _: *mut ExecCtxOpaque, _: u32) -> TransferAbi {
         unreachable!()
     }
     let mut d = Dispatch::default();
-    // SAFETY: rejected before the handler could ever be called.
-    assert!(unsafe { d.register_generated(LOOP, 1, never) }.is_err());
-    assert!(!d.has_generated(LOOP));
+    for version in [1, 2, 3] {
+        // SAFETY: rejected before the handler could ever be called.
+        assert!(unsafe { d.register_generated(LOOP, version, never) }.is_err());
+        assert!(!d.has_generated(LOOP));
+    }
 }
 
 /// What one context's slice looks like from outside: word bits, accesses

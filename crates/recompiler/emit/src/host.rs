@@ -107,8 +107,8 @@ x87_helpers! {
     h2x87_v1_load_env,
 }
 
-/// `H2_ABI_VERSION`: 2 since `Ctx` carries the preempt-word prefix.
-pub const ABI_VERSION: u32 = 2;
+/// `H2_ABI_VERSION`: 4 for the 96 MiB fast-memory layout.
+pub const ABI_VERSION: u32 = 4;
 pub const CALL: u32 = 1;
 pub const JUMP: u32 = 2;
 pub const RETURN: u32 = 3;

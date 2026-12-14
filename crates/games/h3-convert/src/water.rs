@@ -51,11 +51,11 @@ const RIPPLE_SLOTS: [usize; 3] = [14, 15, 16];
 /// `water_color_pure`, `bankalpha` `paint` only the colour map's alpha.
 /// Another pick refuses the look.
 pub const ACCEPTED: &[(&str, &[&str])] = &[
-    ("waveshape", &["default"]),
+    ("waveshape", &["default", "bump"]),
     ("watercolor", &["texture", "pure"]),
     ("reflection", &["static"]),
     ("refraction", &["dynamic"]),
-    ("bankalpha", &["depth", "paint"]),
+    ("bankalpha", &["none", "depth", "paint"]),
     ("appearance", &["default"]),
     ("global_shape", &["none", "paint", "depth"]),
     ("foam", &["none", "auto", "paint", "both"]),
@@ -254,6 +254,7 @@ pub fn build(
         reflection: 1,
         refraction: 1,
         bank_alpha: match pick("bankalpha") {
+            "none" => 0,
             "paint" => 2,
             _ => 1,
         },
@@ -272,15 +273,32 @@ pub fn build(
     let mut params = [0.0f32; param::COUNT];
     let mut set = |at: usize, v: &[f32]| params[at..at + v.len()].copy_from_slice(v);
     let x = |n: &str| need(n).map(|v| v[0]);
-    set(param::SLOPE_RANGE, &[x("slope_range_x")?, x("slope_range_y")?]);
-    set(param::DISPLACEMENT_XFORM, &need("wave_displacement_array")?);
-    set(param::SLOPE_XFORM, &need("wave_slope_array")?);
-    set(param::DETAIL_SLOPE_SCALE, &[x("detail_slope_scale_x")?, x("detail_slope_scale_y")?, x("detail_slope_scale_z")?]);
-    set(param::DETAIL_SLOPE_STEEPNESS, &[x("detail_slope_steepness")?]);
-    set(param::DISPLACEMENT_RANGE, &[x("displacement_range_x")?, x("displacement_range_y")?, x("displacement_range_z")?]);
-    set(param::WAVE_HEIGHT, &[x("wave_height")?, x("wave_height_aux")?]);
-    set(param::CHOPPINESS, &[x("choppiness_forward")?, x("choppiness_backward")?, x("choppiness_side")?]);
-    set(param::WAVE_VISUAL_DAMPING_DISTANCE, &[x("wave_visual_damping_distance")?]);
+    let bump = pick("waveshape") == "bump";
+    if bump {
+        // The shared vertex program still divides distance by its damping
+        // input. This option's template routes only the two category
+        // constants to the vertex stage. Read the method's fixed value.
+        let damping = "wave_visual_damping_distance";
+        let distance = float(damping)
+            .map(|v| v[0])
+            .or_else(|| animated.iter().find(|a| a.parameter == damping && a.kind == 0 && a.from == a.to).map(|a| a.from))
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| format!("bump water requires a positive fixed {damping}"))?;
+        set(param::WAVE_VISUAL_DAMPING_DISTANCE, &[distance]);
+        set(param::DISPLACEMENT_XFORM, &need("bump_map")?);
+        set(param::SLOPE_XFORM, &need("bump_detail_map")?);
+    } else {
+        set(param::SLOPE_RANGE, &[x("slope_range_x")?, x("slope_range_y")?]);
+        set(param::DISPLACEMENT_XFORM, &need("wave_displacement_array")?);
+        set(param::SLOPE_XFORM, &need("wave_slope_array")?);
+        set(param::DETAIL_SLOPE_SCALE, &[x("detail_slope_scale_x")?, x("detail_slope_scale_y")?, x("detail_slope_scale_z")?]);
+        set(param::DETAIL_SLOPE_STEEPNESS, &[x("detail_slope_steepness")?]);
+        set(param::DISPLACEMENT_RANGE, &[x("displacement_range_x")?, x("displacement_range_y")?, x("displacement_range_z")?]);
+        set(param::WAVE_HEIGHT, &[x("wave_height")?, x("wave_height_aux")?]);
+        set(param::CHOPPINESS, &[x("choppiness_forward")?, x("choppiness_backward")?, x("choppiness_side")?]);
+        set(param::WAVE_VISUAL_DAMPING_DISTANCE, &[x("wave_visual_damping_distance")?]);
+        set(param::MINIMAL_WAVE_DISTURBANCE, &[x("minimal_wave_disturbance")?]);
+    }
     if options.global_shape == 2 {
         set(param::GLOBALSHAPE_INFLUENCE_DEPTH, &[x("globalshape_infuence_depth")?]);
     }
@@ -301,7 +319,6 @@ pub fn build(
         (param::REFRACTION_TEXCOORD_SHIFT, "refraction_texcoord_shift"),
         (param::WATER_MURKINESS, "water_murkiness"),
         (param::REFRACTION_EXTINCT_DISTANCE, "refraction_extinct_distance"),
-        (param::MINIMAL_WAVE_DISTURBANCE, "minimal_wave_disturbance"),
         (param::REFRACTION_DEPTH_DOMINANT_RATIO, "refraction_depth_dominant_ratio"),
         (param::FRESNEL_COEFFICIENT, "fresnel_coefficient"),
     ] {
@@ -311,6 +328,10 @@ pub fn build(
     if options.foam != 0 {
         set(param::FOAM_XFORM, &need("foam_texture")?);
         set(param::FOAM_DETAIL_XFORM, &need("foam_texture_detail")?);
+    }
+    // The foam_paint option binds the shape map and the two foam maps.
+    // Only foam_auto and foam_both declare the height curve.
+    if matches!(options.foam, 1 | 3) {
         set(param::FOAM_HEIGHT, &[x("foam_height")?, x("foam_pow")?]);
     }
     let mut losses = Vec::new();
@@ -321,9 +342,18 @@ pub fn build(
         if a.from == a.to {
             continue;
         }
+        // A method can retain authoring parameters for inactive options.
+        // Never let a stale array animation overwrite a normal's scroll.
+        if bump && matches!(a.parameter.as_str(), "wave_displacement_array" | "wave_slope_array" | "time_warp" | "time_warp_aux") {
+            continue;
+        }
         let span = a.to - a.from;
         let scroll = if a.period > 0.0 { span / a.period } else { 0.0 };
         let slot = match (a.parameter.as_str(), a.kind) {
+            ("bump_map", 5) if bump => Some(param::NORMAL_SCROLL),
+            ("bump_map", 6) if bump => Some(param::NORMAL_SCROLL + 1),
+            ("bump_detail_map", 5) if bump => Some(param::SLOPE_SCROLL),
+            ("bump_detail_map", 6) if bump => Some(param::SLOPE_SCROLL + 1),
             ("time_warp", 0) => Some(param::TIME_WARP_PERIOD),
             ("time_warp_aux", 0) => Some(param::TIME_WARP_AUX_PERIOD),
             ("wave_slope_array", 5) => Some(param::SLOPE_SCROLL),
@@ -348,8 +378,10 @@ pub fn build(
     let mut maps = [MapRef::default(); wp::MAPS];
     let mut paths = Vec::new();
     for (slot, n, layout, wanted) in [
-        (map::DISPLACEMENT, "wave_displacement_array", Layout::Array, true),
-        (map::SLOPE, "wave_slope_array", Layout::Array, true),
+        (map::DISPLACEMENT, "wave_displacement_array", Layout::Array, !bump),
+        (map::SLOPE, "wave_slope_array", Layout::Array, !bump),
+        (map::DISPLACEMENT, "bump_map", Layout::Flat, bump),
+        (map::SLOPE, "bump_detail_map", Layout::Flat, bump),
         (map::SHAPE, "global_shape_texture", Layout::Flat, options.global_shape == 1),
         // Read as the colour, or for its alpha as the painted bank.
         (map::WATERCOLOR, "watercolor_texture", Layout::Flat, options.watercolor == 1 || options.bank_alpha == 2),
@@ -363,6 +395,9 @@ pub fn build(
         let Some((_, path, address)) = textures.iter().find(|(t, ..)| t == n) else {
             return Err(format!("the template gives no {n}"));
         };
+        if bump && matches!(slot, map::DISPLACEMENT | map::SLOPE) && (path.is_none() || *address != 0) {
+            return Err(format!("bump water requires a wrapping {n} bitmap"));
+        }
         let Some(path) = path else {
             losses.push(format!("{n}: no bitmap; drawn as the renderer's default"));
             continue;
@@ -564,43 +599,72 @@ pub fn rgba8(l: &Level) -> std::result::Result<Vec<u8>, String> {
 }
 
 /// The bitmap at `path` as a pack texture laid out as `layout`: an array
-/// or cube's square slices stacked down one texture with their mips made
-/// here ([`stacked`]), a flat map as the texture pack takes any
+/// or cube's square slices stacked down one texture, with original mips
+/// for interleaved cubes and generated mips ([`stacked`]) for other stacks.
+/// Flat maps use the ordinary texture pack path
 /// (`crate::textures::texture`).
 pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout) -> std::result::Result<(Texture, Format, u8), String> {
+    texture_at(set, pages, path, layout, 0)
+}
+
+/// An indexed array or cube in the same stacked format. A structure's
+/// reflection group stores each of its cubes as a separate bitmap image.
+pub(crate) fn texture_at<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout, index: usize) -> std::result::Result<(Texture, Format, u8), String> {
     let id = set.main.find_tag(path, FourCc::new("bitm").expect("fourcc")).ok_or("no such bitmap in the map")?;
     let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
     let bm = Bitmap::read(&tag).map_err(|e| e.to_string())?;
-    let img = bm.images.first().ok_or("a bitmap with no image")?.clone();
+    let img = bm.images.get(index).ok_or_else(|| format!("no image {index} of {}", bm.images.len()))?.clone();
     let want = match layout {
         Layout::Array => Kind::Array,
         Layout::Cube => Kind::Cube,
         Layout::Flat | Layout::None => return Err("a flat map is the texture pack's".into()),
     };
     if img.kind != want {
-        return Err(format!("image 0 is {:?}, the water reads it as {want:?}", img.kind));
+        return Err(format!("image {index} is {:?}, expected {want:?}", img.kind));
     }
     if img.width != img.height || !img.width.is_power_of_two() {
         return Err(format!("{}x{} slices, not square powers of two", img.width, img.height));
     }
     let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
-    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, 0).map_err(|e| e.to_string())?;
-    levels.retain(|l| l.level == 0);
-    levels.sort_by_key(|l| l.face);
-    let count = levels.len();
-    if count == 0 || count > 255 || (layout == Layout::Cube && count != 6) {
-        return Err(format!("{count} slices"));
-    }
-    let slices = levels.iter().map(rgba8).collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, index).map_err(|e| e.to_string())?;
+    let (count, pixels) = if want == Kind::Cube && img.is_interleaved() {
+        // The coarsest level is part of the material's roughness response.
+        // Upload exactly this range, including a single-level reflection.
+        if levels.len() != 6 * (1 + img.mip_count as usize) {
+            return Err("incomplete interleaved cube".into());
+        }
+        let mut pixels = Vec::new();
+        for (mip, faces) in levels.chunks_exact(6).enumerate() {
+            let side = img.width >> mip;
+            let mut layer = Vec::new();
+            for (i, face) in faces.iter().enumerate() {
+                if (face.level, face.face, face.width, face.height) != (mip as u32, i as u32, side, side) {
+                    return Err(format!("invalid cube mip {mip} face {i}"));
+                }
+                layer.extend(rgba8(face)?);
+            }
+            pixels.push(layer);
+        }
+        (6, pixels)
+    } else {
+        levels.retain(|l| l.level == 0);
+        levels.sort_by_key(|l| l.face);
+        let count = levels.len();
+        if count == 0 || count > 255 || (layout == Layout::Cube && count != 6) {
+            return Err(format!("{count} slices"));
+        }
+        let slices = levels.iter().map(rgba8).collect::<std::result::Result<Vec<_>, _>>()?;
+        (count, stacked(img.width, &slices))
+    };
     let (curve, _) = crate::textures::curve(img.curve);
     let curve = if img.format == Format::V8U8 { Curve::Linear } else { curve };
     let t = Texture {
-        key: map_key(path),
+        key: h3_tags::shader::frame_key(map_key(path), index as u32),
         width: img.width,
         height: img.height * count as u32,
         format: PackFormat::Rgba8,
         curve,
-        levels: stacked(img.width, &slices),
+        levels: pixels,
     };
     Ok((t, img.format, count as u8))
 }

@@ -6,7 +6,7 @@
 //! The state is the app's (`app::lightmaps_view`), shared with `lighting.view`.
 //! The BSP rows and Bake are a custom map's only (`app::light_bake::gate`):
 //! any other map shows the shading and why it is not baked.
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 
 use super::controls;
 use super::map_list::MapListUi;
@@ -33,12 +33,12 @@ pub(super) fn window(ui: &Ui, app: &mut App, pics: &mut MapListUi, gpu: &mut Gpu
     if open && !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    controls::next_popup_centred(ui);
-    let Some(_modal) = ui
-        .begin_modal_popup_config(POPUP)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
+        if !shown {
+            app.lightmaps_view.open = false;
+            app.lightmaps_view.confirm = false;
+        }
         return;
     };
     if !open {

@@ -37,6 +37,7 @@ pub struct Ridden {
     pub unit: u32,
     /// The held stick's object datum.
     pub weapon: u32,
+    pub charge: u8,
     pub sample: Sample,
 }
 
@@ -83,6 +84,7 @@ pub fn local() -> Option<Ridden> {
 pub fn reset() {
     *lock(&RIDERS) = Riders::new();
     lock(&RIDDEN).clear();
+    game_core::hud::clear_pogo();
     crate::pogo_camera::reset();
 }
 
@@ -104,6 +106,7 @@ pub fn step(riders: &mut Riders, reads: &[Read], awards: &[Award]) -> (Vec<Ridde
     let mut out = Vec::new();
     let mut cues = Vec::new();
     for r in reads {
+        riders.equip(r.slot, r.held.map(|h| (h.unit, h.weapon)));
         let tick = r.held.map(|h| RiderTick {
             style: h.style,
             airborne: h.airborne,
@@ -124,6 +127,7 @@ pub fn step(riders: &mut Riders, reads: &[Read], awards: &[Award]) -> (Vec<Ridde
                 local: r.user.is_some(),
                 unit: h.unit,
                 weapon: h.weapon,
+                charge: riders.rider(r.slot).expect("sample has rider").charge(),
                 sample,
             },
         ));
@@ -188,6 +192,17 @@ pub fn on_tick(
                 crate::pogo_camera::Feel::of(&r.sample)
             }),
     );
+    // Publish the actual battery, independent of any previewed trick.
+    for user in 0..crate::hud_kit::USERS {
+        let rider = reads
+            .iter()
+            .find(|r| r.user == Some(user as u8))
+            .and_then(|r| ridden.iter().find(|p| p.slot == r.slot));
+        game_core::hud::set_pogo(
+            user as u8,
+            rider.map(|r| f32::from(r.charge) / f32::from(crate::pogo::CAPACITY)),
+        );
+    }
     *lock(&RIDDEN) = ridden;
     cues
 }

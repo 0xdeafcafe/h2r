@@ -104,7 +104,7 @@ fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<
     let scene = builder.seal(Stamp { published: Some(timeline::host_clock::Instant::now()), ticks_run: 0, menu: false })?;
     Some(native_render::Frame {
         scene,
-        ops: vec![crate::hud_overlay::loading_stage(Arc::new(overlay), assets)],
+        ops: vec![crate::hud_overlay::screen_stage(Arc::new(overlay), assets)],
         present: gfx::present_camera::Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,

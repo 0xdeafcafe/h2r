@@ -39,7 +39,7 @@ pub const SLICE: u32 = 1;
 /// The gate's held bit; bit 1 is a Rust guard waiting.
 pub const GATE_HELD: u32 = 1;
 /// `runtime::guest::RAM_SIZE` (`H2_RAM_SIZE`).
-pub const RAM_SIZE: u32 = 0x0480_0000;
+pub const RAM_SIZE: u32 = 0x0600_0000;
 /// One dirty bit per 4 KiB physical page, 64 to an `i64` word.
 pub const DIRTY_WORDS: u32 = RAM_SIZE >> 18;
 pub const PAGE_BITS: u32 = 12;

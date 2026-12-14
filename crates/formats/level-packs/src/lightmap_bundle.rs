@@ -375,6 +375,33 @@ pub struct Manifest {
     /// `None` for Halo 2's and for a level whose sky names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky_sun: Option<SkySun>,
+    /// Authored local reflections. Bundles without probes retain their existing lighting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reflection_probes: Vec<ReflectionProbe>,
+}
+
+/// An environment cube in the level's texture pack and its world-space anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReflectionProbe {
+    pub cluster: u32,
+    pub position: [f32; 3],
+    /// Full-width texture key. TOML integers alone cannot carry its high bit.
+    #[serde(with = "reflection_key")]
+    pub key: u64,
+}
+
+mod reflection_key {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(key: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&format!("{key:016x}"))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        let hex = String::deserialize(deserializer)?;
+        u64::from_str_radix(&hex, 16).map_err(serde::de::Error::custom)
+    }
 }
 
 /// A Halo 3 level's sun as its sky names it (docs/games/h3/dynamic-lighting.md,
@@ -498,6 +525,7 @@ impl Manifest {
             exposure: None,
             exposure_weights: None,
             sky_sun: None,
+            reflection_probes: Vec::new(),
             transfer: None,
         }
     }

@@ -162,7 +162,7 @@ fn point(src: &[GpuVertex], t: [u32; 3], w: [u32; 3], n: u32) -> GpuVertex {
 }
 
 /// The floats of the look block (`water.wgsl`'s `Look`).
-pub const LOOK_FLOATS: usize = 4 * 25;
+pub const LOOK_FLOATS: usize = 4 * 27;
 
 /// How the frame reflects: the Reflections row (docs/engine/native-render/post/graphics-options.md,
 /// "Reflections").
@@ -219,9 +219,9 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         }
         [p[at], p[at + 1], (p[at + 2] + p[at + 4] * time).rem_euclid(1.0), (p[at + 3] + p[at + 5] * time).rem_euclid(1.0)]
     };
-    let rows: [[f32; 4]; 25] = [
-        [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], 0.0, 0.0],
-        v(param::DISPLACEMENT_XFORM, 4),
+    let rows: [[f32; 4]; 27] = [
+        [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], f32::from(look.paired_normals()), 0.0],
+        if look.paired_normals() { scrolled(param::DISPLACEMENT_XFORM, param::NORMAL_SCROLL) } else { v(param::DISPLACEMENT_XFORM, 4) },
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
         [p[param::DETAIL_SLOPE_SCALE], p[param::DETAIL_SLOPE_SCALE + 1], p[param::DETAIL_SLOPE_SCALE + 2], p[param::DETAIL_SLOPE_STEEPNESS]],
         [p[param::DISPLACEMENT_RANGE], p[param::DISPLACEMENT_RANGE + 1], p[param::DISPLACEMENT_RANGE + 2], p[param::WAVE_VISUAL_DAMPING_DISTANCE]],
@@ -244,7 +244,9 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         layer_xform(1),
         layer_xform(2),
         layer_xform(3),
-        [f32::from(o.cube_reflection), 0.0, 0.0, 0.0],
+        [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], 0.0, 0.0],
+        v(param::FACING, 4),
+        v(param::GRAZING, 4),
     ];
     let mut out = [0.0; LOOK_FLOATS];
     for (i, f) in rows.iter().flatten().enumerate() {

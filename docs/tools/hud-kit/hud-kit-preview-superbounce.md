@@ -10,39 +10,34 @@ h2 hud preview <hud> [--state NAME|all] [--mode full|half|quarter|all] [--map NA
 h2 hud sheet [--map NAME] [--disc ISO] [--synthetic] --out DIR   # every HUD x state x mode, sheet.png
 ```
 
-`hud_kit::preview` draws on `hud_edit::render`'s 640 by 480 canvas: the
-player's retail `nhdt` at a `HudState` (so the tracker, the shield meter
-and the grenade panel are in the picture), then the compiled kit widgets
-through the same draw, `hud_edit::render::draw_answered`, with the
-values given as the runtime's hooks give them (shown, fill, text,
-colour, turn), a gauge's picture for its fill at its widget's point
-(`preview::gauge`, from `Glyphs::picture`: the pixels the fonts are
-served with, so the synthetic source draws it too; a flash as `Normal`,
-as a meter's), then the channels:
-the prompt line and a notification at
-their points in font 6 (5 in split screen), and the training box around
-its text. The player `nhdt` is the one a biped's HUD interfaces name,
-`ui\hud\masterchief` when the map has it. The retail HUD is drawn with
-the state gate on at the source's retail words (`source::retail_words`):
+On a 640 by 480 canvas, `hud_kit::preview` draws the player's retail
+`nhdt` and compiled kit widgets through `hud_edit::render::draw_answered`.
+It supplies the same visibility, fill, text, colour and turn as the
+runtime hooks. `preview::gauge` uses `Glyphs::picture` for the fill at
+the widget's point, including on synthetic maps, with flashes drawn as
+`Normal` as for meters. The prompt and notification use font 6 (5 in
+split screen), with a separate training box around its text.
+
+The player's `nhdt` comes from the biped's HUD interfaces, usually
+`ui\hud\masterchief`. The state gate uses `source::retail_words`,
 word A `0x1000`, the retail shield meter's show word, plus the first
 show bit of the widget the HUD editor places on the tracker's rim
 (`rects::TRACKER`) that lets it through the gate (S: that the game sets
 that bit whenever it draws the tracker; decoding 5). A HUD with no
 widget there keeps `0x1000` alone. Every report notes which bit was
-taken. The preview draws a navpoint at a sample point, each navpoint of
-a HUD at one of its own (`preview::NAVPOINT_SAMPLES`, by its order among
-the HUD's navpoints), so two shown at once draw apart; in a split
-frame, whose stack would leave the frame's top at the sample, it moves
-the point down until the stack fits (S: that the game keeps a navpoint
-inside its waypoint area, the safe bounds less `hudg +0xec`..`+0xf8`).
+taken.
+
+Each navpoint gets a sample point in order (`preview::NAVPOINT_SAMPLES`).
+In split screen the preview lowers the point until the stack fits
+inside the frame (S, the waypoint area uses the safe bounds less
+`hudg +0xec`..`+0xf8`).
+
 A world mark is drawn from its HUD's sample pose for the state
 (`Describe::world`): the scene's origin is on the floor ahead, 0.22 of
 the frame's height under its centre (`preview::WORLD_SAMPLE`), a world
 unit is 130 HUD pixels across in a fullscreen frame, and the view is
 oblique, +X to the right and +Y up the screen at half scale
-(`preview::project`). It is the mark's lines in a sample view, not the
-game's camera: it shows the shapes, the styles and the label, and that
-they stay clear of the rest.
+(`preview::project`). The sample illustrates shapes, styles and labels.
 
 `preview` writes `<hud>-<state>-<mode>.png` and a `.json` with every
 element's id, kind, rectangle, the rectangle it may take in any state
@@ -87,14 +82,25 @@ the check, the elements and the state and mode:
 | fit | every state's text of a text widget is no wider than its `longest`, and the `longest` stays inside the frame's width and meets no other element but the one it is `over` |
 | glyphs | every character of every `longest` and state text, and every picture of a gauge, is in the element's font (a channel's in fonts 6 and 5, a navpoint's number and a gauge's pictures in font 6): not record 0, not the record U+FFFF reads, and no copy of either's bitmap (`font::Font::has_glyph`; MSLCD-14 maps `.`, `-` and `~` to a copy of its box) |
 | frame | every rectangle, reserved or drawn, is inside the HUD frame and the screen; an element may sit `FRAME_SLACK` (1) pixel outside the frame, as the tracker and the shield meter do (x 47, the frame's left 48), or its own `Element::outside` when that is more (the charge segments, left of and under the tracker) |
-| retail | no widget element's opaque pixels meet a retail widget's at any `HudState` of the sheet (plain, overshield, plasma grenades, zoomed), and no widget element's rectangle meets the reserved rectangles (`PROMPT_LINE`, `TRAINING_BOX`, `H1_HEALTH`, `RETICLE`); the channels are the game's own text and are not checked against them; a HUD names the split-screen modes it sits over the prompt line's box in (`Describe::over_prompt_modes`: Firefight's half and quarter) |
-| own | no two elements of any registered HUDs overlap, by their rectangles and their pixels, texts included; two channels are the game's, one at a time, and are not compared, nor is an element with the one it is `over`; two HUDs one of which names the other in `Describe::never_with` (a monitor's and a biped's, which are never shown together) are not compared with each other |
+| retail | widget pixels must clear retail art in every sheet state (plain, overshield, plasma grenades, zoomed). Widget rectangles must clear `PROMPT_LINE`, `TRAINING_BOX`, `H1_HEALTH` and `RETICLE`. Channels use the game's own text. Firefight and Siege allow the score block over the prompt box in half and quarter screens (`Describe::over_prompt_modes`) |
+| own | elements visible together must have separate rectangles and pixels, including text. Two channels use the game's queue and an element may draw on the one it names in `over`. A `Describe::never_with` declaration in either direction excludes that HUD pair |
 | one layout | every state has a value for every element and for nothing else, and every element id is used once |
 | templates | every `Art` and the text template resolve on the map (both sources; on every map of the disc in the disc test) |
 | prompt | a `Message` or `Training` text, and its `longest`, has at most two lines, a `Prompt` or `Banner` one (the game's prompt line draws no line break; the banner is one centred line), and fits the frame's width (less the training box's margin); a `Message` or a `Banner` has at most 62 UTF-16 units |
-| modes | an element with no half or quarter offset is not drawn there (the JSON says why), a text has no font there, and the widgets of one HUD show in the same modes, so a block is never drawn in part (a HUD names the modes it draws a subset in, `Describe::partial_modes`: Firefight's quarter) |
+| modes | an element without an offset stays hidden and a text has no font there. Widgets in one HUD share screen modes unless `Describe::partial_modes` allows a subset. Forge and scripted objectives use subsets in half and quarter screens, Firefight and Siege in quarter screens |
 | drawn | a text or channel shown in a state, in a mode it shows in, puts opaque pixels down (alpha over 64): a transparent colour or a missing shader is a finding. A gauge shown puts pixels down: one whose picture no code of ours draws, or draws at another size, is a finding |
 | world | every sample pose is for a world mark of the HUD and has no fault (a number that is not finite, a negative size, a strength outside 0 to 1); a world mark shown in a state has a sample pose there, draws lines and keeps them inside the HUD frame; and `Go`, `Team` and `Axis` are on world marks alone, `Team` of a team the game has and `Axis` of one of the three. A world mark's lines are not compared with the widgets' (`own`): they are under the HUD, on the geometry |
+
+Studio and `h2 hud sheet` use `hud_kit::check::all` in
+`crates/tools/hud-kit/src/check.rs`. Each game has a separate sample,
+including the readout for Forge or Superbounce and the scripted objective
+overlay for Siege. Base scores, Theater and unknown layers are checked
+against every game that allows them.
+
+Use `hud_kit::check::together` for a script that mixes games' objective slots.
+Only `never_with` permits the runtime to share widget slots. Projected navpoints
+and world marks keep drawing and frame checks but reserve no fixed space
+for `fit` or `own`.
 
 The synthetic source has no fonts, so it skips the glyph check and says
 so, and its retail check is against the flat disc and boxes, not the disc's art.
@@ -110,14 +116,13 @@ the preview's JSON, with `render.frame` for the pixels.
 (its elements are `content/superbounce/huds/superbounce.hud.yaml`):
 `View` (what the HUD shows of `superbounce_mode`'s state),
 `values(&View)`, the preview's states and the tutorial's step machine.
-It is multiplayer only (`Describe::multiplayer_only`): the disc test
-skips campaign maps for it by that reason. It is shown to the first
-local player. It is made only of things Halo 2 draws already: Assault's
-arming bar, the prompt line, the notification list, a navpoint and the
-training box. The priming indicator, the charge segments round the
-motion tracker, is the readout's ("The charge segments"). Launch and
-drop are not on the HUD: they are on the strips' labels in the world and
-in the agent API.
+The first local player sees it in multiplayer, so the disc test skips
+campaign maps (`Describe::multiplayer_only`).
+
+The HUD uses Assault's arming bar, the prompt line, the notification
+list, a navpoint and the training box. The readout shows the priming
+indicator around the motion tracker ("The charge segments"). Launch
+and drop appear on the strips' labels in the world and in the agent API.
 
 ```sh
 h2 hud preview superbounce --state all --out DIR      # the disc's lockout
@@ -158,6 +163,7 @@ D: `h2 bitmap lockout 'ui\hud\bitmaps\new_hud\backgrounds\grenade_bkd'`).
 The counts are at (12, -1) and (65, -1): the step from the plasma count
 to the frag count, 53, is the pills' step too, so a pill is 103 - 53 =
 50 wide and the frag pill is the panel's last 50 pixels (x 53 to 103).
+
 Per screen mode the next pill's top left is the frag pill's plus the
 step, (106, 0) from the anchor, and the next count is the frag count
 plus the step, (118, -1) (`Origin::NextGrenadePill`,
@@ -264,7 +270,7 @@ its notification list:
 | `Prompt` | Find a crouch spot to charge again | for 150 ticks after a loss, from 60 ticks after it (the reason's notification shows first), until a crouch step begins |
 | `Prompt` | Press (X) to show ghost | with the `superbounce-ghost` feature on (off by default), looking at the chosen strip when it has a ghost run, and no recipe step is on the line (it replaces "Hold (crouch) and walk under"; [superbounce.md](../../live/superbounce/superbounce.md#ghost-runs)); (B) on the Bumper Jumper layout |
 | `Prompt` | Press (X) to stop ghost | while a ghost run plays, as above; (B) on Bumper Jumper |
-| `Message` | Primed! | the word becomes −3 |
+| `sbr.kinds` | Primed | live through the approach until launch or prime loss |
 | `Message` | Charge lost: you stood still / Charge lost: you crouched / Charge lost | lost, by its reason ([superbounce.md](../../live/superbounce/superbounce.md), "Charge"): the body slept, a crouch, another reason |
 | `Message` (`sb.medal`) | a medal line (below, "The medals") | a bounce, or a Bounced |
 
@@ -275,11 +281,12 @@ both sticks: the left one lit and outlined, the right one faint (alpha
 3 of 15), as every retail stick glyph does. The preview draws it as the
 game does, so the prompt reads "Let go of" and a pair of sticks. A
 prompt of the game's own wins the line.
+
 A landing has no notification: a bounce's line is its medal, and why
 another did not bounce is the readout's line
 ("The superbounce readout"). A recipe step has no notification: the arming bar
-and the prompt say it. "Primed!" is the shape of Assault's "Bomb armed!" (V:
-`multiplayer\multiplayer_globals`), in the same list.
+and the prompt say it. The readout holds the primed state directly so the
+notification queue stays clear for awards and losses.
 
 ### The arming bar
 
@@ -332,8 +339,7 @@ The bar follows the charge's phase each tick
 | lost | 0 | `Blink`: the empty bar three times in 500 ms, beside the loss's notification, then gone |
 | no charge after the ending, the run out or the blink | as it was | the same: its curve has hidden it |
 
-The charge segments are all lit on the primed tick itself;
-"Primed!" is in the list a tick later. Without the effects hook
+The charge segments light on the primed tick alongside the live heading. Without the effects hook
 (`hud_kit::EFFECTS_SEEN` unset) the ending is the plain one: the sweep
 and the blink, gone at 430 ms. The bar is silent. Two reds mean two
 things: the bar's "charging", the world's lock-on "on course"
@@ -472,9 +478,9 @@ target.
 | `near` | 0, ease | Hold (crouch) and walk under | crouch spot, "1" | |
 | `under` | 1/3, ease | Let go of (crouch) | crouch spot, "1" | |
 | `held` | 2/3, ease | Walk out to stand up | crouch spot, "1" | |
-| `primed-ending` | 1, ending | Primed! | strip, "3" | |
+| `primed-ending` | 1, ending | | strip, "3" | |
 | `left-early` | 0, run out | | crouch spot, "12" | |
-| `primed-full` | hidden | Primed! | strip, "3" | |
+| `primed-full` | hidden | | strip, "3" | |
 | `primed-draining` | hidden | | strip, "3" | |
 | `primed-still-warning` | hidden | Keep moving or lose the charge | strip, "3" | |
 | `lost` | 0, blink | Find a crouch spot to charge again; Charge lost | crouch spot, "12" | |
@@ -491,7 +497,7 @@ target.
 | `scanning` | hidden | | hidden | |
 | `no-strips` | hidden | | hidden | |
 | `tutorial-1` | hidden | | crouch spot | step 1 |
-| `tutorial-2`, `-3`, `-4` | hidden | Primed! | strip | steps 2 to 4 |
+| `tutorial-2`, `-3`, `-4` | hidden | | strip | steps 2 to 4 |
 
 The charge segments in each of these are the readout's, by the state's
 charge ("The charge segments").
@@ -523,7 +529,7 @@ feeds it each tick from `superbounce_mode`'s state through one adapter,
 | `scan` | ready with spots, ready with none (`NoStrips`), failed, else scanning |
 | `charge` (phase, fill) | the charge, as it is; the arming bar from the phase tick to tick (`ArmTrack`: the run out when a step gives way to no charge) (`ArmTrack`), and the primed ending once per priming: after its 18 ticks the bar is hidden until the charge is next primed, in the air or on the ground (`EndingOnce`) |
 | `verb` | the prompt's verb (a crouch step, keep moving, charge again, held back for 60 ticks after a loss so its reason shows first: `after_reason`); in the near phase, not primed and with no verb, "Hold (crouch) and walk under" |
-| `word` | on its change to −3, one `Handle::notify` of "Primed!" |
+| `word` | −3 makes the approach eligible for the live primed heading |
 | the loss (`charge`'s while lost, `ChargeAgain`'s after) | its reason's message at its tick; the HUD keeps the last loss past the 150 ticks the state has it. One `Handle::notify` per loss, by its tick |
 | `nav_target` (point, kind, distance) | the navpoint's target and distance, world units to metres; its point goes to `Handle::navpoint` |
 | `medals` (the awards newer than the last sent) | `sb.medal`: the last local award's highest medal at its tick; one `Handle::notify` per award of a local player, to its user: the line of its highest medal ([superbounce.md](../../live/superbounce/superbounce.md#medals)). With the variant's `medals` option off no medal line is sent, and an award made then is not sent later |
@@ -539,7 +545,7 @@ newer than the last it saw (`superbounce_hud::watch`).
 What shows in the game: the arming bar through the recipe, the prompt
 verbs, the navpoint (the game's arrow and marker, no number) and, when
 asked for, the tutorial's training text, and in the notification list
-"Primed!", a loss's reason and the medals. The charge
+a loss's reason and the medals. The charge
 itself is on the readout's segments.
 `superbounce.state` has a loss's reason as `lost_reason` and the medals
 as `medals`.
@@ -579,11 +585,10 @@ line of the earlier wording was 304 pixels in font 6 (V); the steps are
 no longer than it, inside the frame's 544. The element's `longest` is
 step 3, the widest line (its unit test checks that); which
 step is widest in font 6 is S until the disc's checks run. The tutorial
-is fullscreen only. The step machine is
-`hud_kit_core::huds::superbounce::Tutorial` (its thresholds);
+is fullscreen only.
+
+`hud_kit_core::views::superbounce::Tutorial` sets the thresholds.
 `superbounce_hud` runs it once a game tick on game seconds (ticks over
 30, `tutorial_seconds`), so 20 s is 600 ticks at every frame rate, and
-sets the `superbounce.tutorial_seen`
-setting when it closes. A
-game training prompt of its own takes the box while it shows; the
-tutorial's step waits.
+sets `superbounce.tutorial_seen` when it closes. A game training prompt
+takes the box while the tutorial waits.

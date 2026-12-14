@@ -4,13 +4,17 @@ Status: Built. Halo 3 levels open once installed, as the tag store builds them; 
 Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
-Studio opens on Home. Choose **Tags**, **Content Packages**, **Game Types**,
-**Maps** or **Device builds**. **Workspace → Home** brings the page back
-while the map and its edits stay open.
+Home offers **Tags**, **Content Packages**, **Rules**, **Maps** and **Device builds**.
+**Continue** and **Recent** reopen levels here. A restored editor session
+keeps its active document. Imported levels reopen from their tag store,
+using the disc only for shared data. A loose map of the same name keeps
+its own source.
+
+**Workspace → Home** brings the page back while the map and its edits stay open.
 
 ## Device builds
 
-The pinned **Devices** tab opens alongside the workspace tabs. You can
+**Devices** in the global bar opens this workspace from anywhere in Studio. You can
 also use **Home → Device builds**, **File → Device builds** or **Quest
 builds** in VR status. **Return to editor** keeps the active document and
 its unsaved edits.
@@ -178,7 +182,7 @@ App::content() -> ui::content_home::draw
    when no Halo 2 source is open). The level reads on the worker
    ([loading.md](loading.md)).
 3. **Install.** **Install** and **Update** are
-   `Action::InstallContent(id)`: the console job `install-content`
+   `Action::InstallContent(id)`: the background job `install-content`
    (`app/jobs/catalog.rs`) with the source's id. The job runs
    `ark_install::Ark::for_source` with the selected row and its snapshot.
    The installer rechecks the inputs before writing on a
@@ -228,5 +232,5 @@ App::content() -> ui::content_home::draw
 
 - [import](../cli/import.md): the scan, the kinds and the installs.
 - [loading.md](loading.md): levels read off the UI thread.
-- [studio-console.md](studio-console.md): the console jobs.
+- [studio-console.md](studio-console.md): the background jobs.
 - [frame.md](frame.md): the frame Home leads into.

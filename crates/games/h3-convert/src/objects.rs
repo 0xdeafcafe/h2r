@@ -7,7 +7,7 @@
 //! | Halo 3 | Halo 2 | Written |
 //! |---|---|---|
 //! | `scen` | `scen` | object type 6, bounding sphere, `hlmt`, the render model as its one predicted resource |
-//! | `mach`, `ctrl` | `mach` (a control is placed as a machine) | object type 7, the same header; device and machine fields at their defaults, machine type platform (no behaviour of its own) |
+//! | `mach`, `ctrl` | `mach`, `ctrl` | object type 7 or 8, device fields, machine or control fields and the Halo 3 extension |
 //! | `bloc` | `bloc` | object type 11, the same header; the `hlmt` names a `phmo` built from the collision ([`crate_physics`]) |
 //! | `hlmt` (`+0x00` render model, `+0x10` collision model, `+0x20` animation, `+0x30` physics model) | `hlmt` | render and collision model, nodes from the render model, regions mapped to the collision regions by name, one material per collision material |
 //! | `mode` | `mode` | [`crate::model`] |
@@ -33,7 +33,7 @@
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::key::Game;
@@ -49,6 +49,7 @@ use tags::defs::{self, Defs, Record, Target, Val};
 use tags::repo::TagKey;
 
 use crate::devices;
+pub(crate) mod pylons;
 use crate::model::{self, RenderModel};
 use crate::structure::{block, int, key};
 use crate::{Error, Result, collision, invalid};
@@ -75,6 +76,7 @@ pub mod hlmt {
     pub const PHYSICS: usize = 0x30;
     pub const LEN: usize = 0x40;
     pub const REDUCE_TO_L1: usize = 0x4c;
+    pub const NEW_DAMAGE_INFO: usize = 0x88;
 }
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -121,7 +123,7 @@ pub const CRATE_COLLISION_LEFT_OUT: &str =
 pub const CRATE_NO_COLLISION: &str = "no collision: its model names neither a collision model nor a physics model";
 
 /// The Halo 2 group a Halo 3 object of group `source` becomes: `scen` as
-/// itself, `mach` and `ctrl` as a machine, `bloc` as a crate when its
+/// itself, `mach` and `ctrl` as themselves, `bloc` as a crate when its
 /// model has a shape to collide with (`collision`: a collision model, or a
 /// physics model whose solid shapes become one,
 /// [`crate::physics_shapes`]) and as scenery when not (visible, not solid,
@@ -129,7 +131,8 @@ pub const CRATE_NO_COLLISION: &str = "no collision: its model names neither a co
 pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]> {
     match source {
         b"scen" => Some(b"scen"),
-        b"mach" | b"ctrl" => Some(b"mach"),
+        b"mach" => Some(b"mach"),
+        b"ctrl" => Some(b"ctrl"),
         b"bloc" if collision => Some(b"bloc"),
         b"bloc" => Some(b"scen"),
         b"crea" => Some(b"crea"),
@@ -611,7 +614,7 @@ pub struct HlmtVariant {
     pub name: String,
     pub regions: Vec<(usize, Vec<(usize, f32)>)>,
     pub objects: Vec<(String, String, FourCC, TagId)>,
-    /// The permutation states (`variants.regions.permutations.block_c`,
+    /// The permutation states (`variants.regions.permutations.states`,
     /// the model's damage looks), each on one of `regions`' permutations.
     pub states: Vec<HlmtState>,
 }
@@ -660,7 +663,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
     let rd = d.child("variants.regions").expect("hlmt variant regions");
     let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
     let od = d.child("variants.objects").expect("hlmt variant objects");
-    let sd = d.child("variants.regions.permutations.block_c").expect("hlmt permutation states");
+    let sd = d.child("variants.regions.permutations.states").expect("hlmt permutation states");
     let mut out = Vec::new();
     for v in variants {
         let mut e = defs::default_record(vd);
@@ -700,17 +703,17 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
                         invalid(format!("variant {}: region {} has no permutation {} for a state", v.name, g.name, st.permutation))
                     })?;
                     let mut t = defs::default_record(sd);
-                    set(&mut t, "string_0", Val::text(&drawn.name))?;
+                    set(&mut t, "permutation_name", Val::text(&drawn.name))?;
                     let [lo, hi] = st.state.to_le_bytes();
                     set(&mut t, "@0x4", Val::Bytes(vec![st.permutation as u8, st.flags, lo, hi]))?;
                     if let Some((group, id)) = st.effect {
-                        set(&mut t, "tagref_8", Val::tag(group, id))?;
+                        set(&mut t, "looping_effect", Val::tag(group, id))?;
                     }
-                    set(&mut t, "string_10", Val::text(&st.marker))?;
+                    set(&mut t, "looping_effect_marker_name", Val::text(&st.marker))?;
                     set(&mut t, "@0x14", Val::Bytes(st.probability.to_le_bytes().to_vec()))?;
                     states.push(t);
                 }
-                set(&mut x, "block_c", Val::Block(states))?;
+                set(&mut x, "states", Val::Block(states))?;
                 ps.push(x);
             }
             set(&mut q, "permutations", Val::Block(ps))?;
@@ -721,8 +724,8 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
         let mut objects = Vec::new();
         for (parent, child, group, object) in &v.objects {
             let mut o = defs::default_record(od);
-            set(&mut o, "string_0", Val::text(parent))?;
-            set(&mut o, "string_4", Val::text(child))?;
+            set(&mut o, "parent_marker", Val::text(parent))?;
+            set(&mut o, "child_marker", Val::text(child))?;
             set(&mut o, "object", Val::tag(*group, *object))?;
             objects.push(o);
         }
@@ -900,6 +903,9 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
     set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
     set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
     set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
+    if mode == TagId::NULL {
+        return Ok(r);
+    }
     let pd = d.child(&format!("{obje}.predicted_resources")).expect("obje predicted resources");
     let mut p = defs::default_record(pd);
     set(&mut p, "type", Val::Enum(2))?;
@@ -991,6 +997,16 @@ pub fn crate_physics_moving(
     phantoms: &Phantoms,
     moving: Option<(u16, f32)>,
 ) -> Result<(Block, Option<String>)> {
+    crate_physics_with_shapes(c, h1, phantoms, moving, None)
+}
+
+fn crate_physics_with_shapes(
+    c: &Collision,
+    h1: &h1_assets::models::h1::Model,
+    phantoms: &Phantoms,
+    moving: Option<(u16, f32)>,
+    shapes: Option<&crate::physics_shapes::Shapes>,
+) -> Result<(Block, Option<String>)> {
     use h1_objects::physics::{self as cells, MAX_PIECES, Transform};
     let world = h1_assets::models::mode::world_transforms(
         &h1.nodes.iter().map(|n| (n.parent, n.rotation, n.translation)).collect::<Vec<_>>(),
@@ -1012,6 +1028,13 @@ pub fn crate_physics_moving(
         return Err(invalid("a crate whose collision has no solid cell: no physics model to stand on"));
     }
     let total: usize = parts.iter().map(|p| p.1.len()).sum();
+    // A moving crate must stay one body. Prefer the original compound
+    // over enclosing a concave cabin, which would fill the walkable space.
+    if moving.is_some() && total > MAX_PIECES
+        && let Some(pieces) = shapes.and_then(|sh| sh.solid_compound(h1, &world))
+    {
+        return Ok((crate_body(pieces, false, moving, phantoms)?, None));
+    }
     let mut note = None;
     let mut pieces = Vec::new();
     // A static crate keeps every cell, however many: they are split into
@@ -1037,6 +1060,16 @@ pub fn crate_physics_moving(
             pieces.len()
         ));
     }
+    Ok((crate_body(pieces, keep_all, moving, phantoms)?, note))
+}
+
+fn crate_body(
+    pieces: Vec<h1_objects::physics::Hull>,
+    keep_all: bool,
+    moving: Option<(u16, f32)>,
+    phantoms: &Phantoms,
+) -> Result<Block> {
+    use h1_objects::physics::{self as cells, MAX_PIECES};
     let radius = cells::bounding_radius(&pieces);
     let groups = if keep_all { split_cells(pieces, MAX_PIECES) } else { vec![pieces] };
     let (words, mass) = match moving {
@@ -1047,9 +1080,8 @@ pub fn crate_physics_moving(
         None => (h1_objects::rebuild::fixed_body(radius), CRATE_MASS),
     };
     let bodies: Vec<_> = groups.into_iter().map(|pieces| h1_objects::rebuild::Body { node: -1, pieces, mass }).collect();
-    let root = h1_objects::rebuild::physics_model_phantoms(&bodies, &[], words, &[], None, phantoms)
-        .map_err(|e| invalid(format!("phmo: {e}")))?;
-    Ok((root, note))
+    h1_objects::rebuild::physics_model_phantoms(&bodies, &[], words, &[], None, phantoms)
+        .map_err(|e| invalid(format!("phmo: {e}")))
 }
 
 /// The render model of `id`, read and wound; its losses go to `losses`.
@@ -1059,8 +1091,18 @@ pub fn render_model<R: Read + Seek>(
     prefix: &str,
     losses: &mut Vec<(TagKey, String)>,
 ) -> Result<(TagKey, RenderModel)> {
+    render_model_with_attachments(set, id, prefix, losses, None)
+}
+
+pub(crate) fn render_model_with_attachments<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    losses: &mut Vec<(TagKey, String)>,
+    actor: Option<H3Id>,
+) -> Result<(TagKey, RenderModel)> {
     let k = h3_key(&set.main, id, prefix)?;
-    let mut m = model::read(set, id, prefix)?;
+    let mut m = model::read_with_attachments(set, id, prefix, actor)?;
     model::wind(&mut m.meshes);
     for l in std::mem::take(&mut m.losses) {
         losses.push((k.clone(), l));
@@ -1163,8 +1205,68 @@ pub fn convert_object_with<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+) -> Result<Object> {
+    convert_level_object(set, id, prefix, halo2, sounds, particles, &mut ModelLayouts::default())
+}
+
+/// One level's object export, in placement-first order. The first layout
+/// keeps the source path. A different layout gets a key of its own before
+/// the parent allocates its reference. Identical layouts still go through
+/// the store's ordinary byte check, including repeated uses of a variant.
+#[derive(Default)]
+pub struct ModelLayouts {
+    first: BTreeMap<TagKey, &'static str>,
+}
+
+impl ModelLayouts {
+    /// Commit an independently prepared object's choices in placement order.
+    /// A conflict needs the level's original keys during conversion, so leave
+    /// this table untouched and let the caller rebind that object in order.
+    #[must_use]
+    pub fn accept(&mut self, prepared: Self) -> bool {
+        if prepared.first.iter().any(|(key, layout)| {
+            self.first.get(key).is_some_and(|first| first != layout)
+        }) {
+            return false;
+        }
+        self.first.extend(prepared.first);
+        true
+    }
+
+    fn assign(&mut self, key: &mut TagKey, layout: &'static str) {
+        if *self.first.entry(key.clone()).or_insert(layout) != layout {
+            key.path.push_str(layout);
+        }
+    }
+
+    fn bind(&mut self, model: &mut TagKey, collision: Option<&mut TagKey>, scenery: bool, physics: bool) {
+        // Several object classes can share one source model. BSP physics
+        // belongs to scenery's collision. A crate names a separate phmo.
+        let slots = scenery && collision.is_some();
+        if let Some(key) = collision {
+            self.assign(key, if slots { "@bsp" } else { "@solid" });
+        }
+        let layout = match (slots, physics) {
+            (true, false) => "@bsp",
+            (false, true) => "@body",
+            (false, false) => "@static",
+            (true, true) => "@bsp_body",
+        };
+        self.assign(model, layout);
+    }
+}
+
+/// [`convert_object_with`] sharing model layouts across the whole object library.
+pub fn convert_level_object<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
     mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut ModelLayouts,
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
@@ -1172,12 +1274,6 @@ pub fn convert_object_with<R: Read + Seek>(
         return Err(Error::Unsupported(format!("{what}: a {} object", source.group)));
     }
     let mut losses = Vec::new();
-    if &source.group.0 == b"ctrl" {
-        losses.push((
-            source.clone(),
-            "the inert machine stand-in written beside the `ctrl` is not placed: the scenario places the `ctrl` (docs/engine/sim-objects/devices.md, slice 5)".into(),
-        ));
-    }
     let bytes = set.main.read_tag(id)?;
     let h = Header::read(&bytes, &what)?;
     let creature = if &source.group.0 == b"crea" {
@@ -1222,9 +1318,21 @@ pub fn convert_object_with<R: Read + Seek>(
             }
         }
     }
+    // A cinematic anchor is a named coordinate frame. Its source has
+    // neither a model nor predicted resources, so preserve that exact shape.
+    if h.model.is_none() && source.group.0 == *b"scen" && halo2_object_type(h.object_type) == Some(SCENERY_TYPE)
+        && set.main.tag_name(id) == Some(r"objects\cinematics\cinematic_anchor\cinematic_anchor")
+    {
+        let r = object_record(b"scen", &h, TagId::NULL, TagId::NULL)?;
+        let root = built(def(b"scen"), &r)?;
+        let tag = Out { key: source.clone(), root, raw: Vec::new(), refs: Refs::new() };
+        return Ok(Object { key: source, tags: vec![tag], materials: BTreeSet::new(), losses });
+    }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
-    let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
-    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    let mut hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
+    let header = set.main.read_tag(hlmt_id)?;
+    let refs3 = ModelRefs::read(&header, &hlmt_key.to_string())?;
+    let has_damage = header.len() >= hlmt::NEW_DAMAGE_INFO + 4 && be32(&header, hlmt::NEW_DAMAGE_INFO) != 0;
     let shaped = refs3.collision.is_some() || refs3.physics.is_some();
     // How its physics model's bodies move: a crate carries the motion and
     // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
@@ -1235,9 +1343,23 @@ pub fn convert_object_with<R: Read + Seek>(
     // phantoms (a man cannon, a lift) uses a fixed crate if the volumes
     // convert. A machine is moved by its device and
     // its animation, as in Halo 2.
-    let bodies = match refs3.physics {
-        Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
-        None => None,
+    // Read the rigid bodies, solid shapes and push volumes from one tag.
+    let (bodies, shapes) = match refs3.physics {
+        Some(p) => {
+            let tag = set.main.read_typed(p)?;
+            let motion = crate::physics_shapes::bodies_of(&tag.root)?;
+            let name = |id| if id == 0 { String::new() } else { set.main.string_id(id).unwrap_or("").to_owned() };
+            let shapes = match crate::physics_shapes::read_shapes(&tag.root, &name) {
+                Ok(sh) => Some(sh),
+                Err(e) => {
+                    let k = h3_key(&set.main, p, prefix)?;
+                    losses.push((k, format!("{what}: no phantoms: its physics model's shapes do not convert: {e}")));
+                    None
+                }
+            };
+            (Some((p, motion)), shapes)
+        }
+        None => (None, None),
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
     let pushes = bodies.as_ref().is_some_and(|(_, b)| b.phantoms > 0);
@@ -1272,9 +1394,14 @@ pub fn convert_object_with<R: Read + Seek>(
     let mode = mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
     // The push volumes of its physics model, converted whatever the object
     // is: a crate's join its physics model, any other object's make one.
-    let phantoms = match refs3.physics {
-        Some(p) => crate::phantoms::phantoms_from_physics(set, p, prefix, &h1, &what, &mut losses)?,
-        None => None,
+    let phantoms = match (refs3.physics, &shapes) {
+        (Some(p), Some(sh)) if !sh.phantoms.is_empty() => {
+            let key = h3_key(&set.main, p, prefix)?;
+            let (volumes, notes) = crate::phantoms::phantoms_from_physics(sh, &h1);
+            losses.extend(notes.into_iter().map(|n| (key.clone(), format!("{what}: {n}"))));
+            volumes
+        }
+        _ => None,
     };
 
     let mut tags = Vec::new();
@@ -1301,7 +1428,7 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     // The collision model; with none, the physics model's solid shapes
     // ([`crate::physics_shapes`]).
-    let coll = match (refs3.collision, refs3.physics) {
+    let mut coll = match (refs3.collision, refs3.physics) {
         (None, Some(p)) => {
             crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
         }
@@ -1318,7 +1445,7 @@ pub fn convert_object_with<R: Read + Seek>(
     let moving = bodies.as_ref().and_then(|(_, b)| b.motion.map(|m| (m, b.mass)));
     let physics = match (group == b"bloc", coll.as_ref()) {
         (true, Some((coll_key, col, _))) => {
-            match crate_physics_moving(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving) {
+            match crate_physics_with_shapes(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving, shapes.as_ref()) {
                 Ok((root, note)) => {
                     if let Some(note) = note {
                         losses.push((coll_key.clone(), format!("{what}: {note}")));
@@ -1362,14 +1489,34 @@ pub fn convert_object_with<R: Read + Seek>(
         (b"scen", true) if &source.group.0 == b"scen" => b"bloc",
         _ => group,
     };
+    layouts.bind(&mut hlmt_key, coll.as_mut().map(|c| &mut c.0), group == b"scen", physics.is_some());
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
-    let hlmt_root = hlmt_root_animated(
+    // A campaign shield can belong to scenery or a crate as well as a
+    // device. Keep the source material and vitality on the damage target.
+    let shield = if has_damage && matches!(group, b"mach" | b"scen" | b"bloc") {
+        h3_map::biped::read_damage_information(&mut set.main, hlmt_id)?
+            .filter(|i| i.maximum_shield_vitality > 0.0)
+    } else {
+        None
+    };
+    let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,
         coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
         physics_id,
         graph_id,
+        &[],
+        &mut |model| {
+            if let Some(info) = &shield {
+                let string = |id| set.main.string_id(id).unwrap_or("").to_owned();
+                let names: Vec<_> = info.sections.iter().map(|s| string(s.name)).collect();
+                let materials = crate::characters::DamageMaterials::of(info, &string, halo2)?;
+                let lost = crate::characters::damage_information(model, info, &names, &materials, &string)?;
+                losses.extend(lost.into_iter().map(|why| (hlmt_key.clone(), why)));
+            }
+            Ok(())
+        },
     )?;
 
     // What the object floats on, from its header's class: written into the
@@ -1396,17 +1543,12 @@ pub fn convert_object_with<R: Read + Seek>(
     let mut obj_refs = Refs::new();
     let hlmt_ref = obj_refs.id(&hlmt_key);
     let mode_ref = obj_refs.id(&mode_key);
-    // A machine is written with its Halo 3 device data; a control is placed
-    // as an inert machine and its own `ctrl` tag is written beside it.
-    let slots = |refs: &mut Refs| -> Vec<(devices::Reference, FourCC, TagId)> {
-        device_slots.iter().map(|(r, g, k)| (*r, *g, refs.id(k))).collect()
-    };
     let root = match &device {
-        Some(d @ devices::Source::Machine(_)) => {
-            let slots = slots(&mut obj_refs);
+        Some(d) => {
+            let slots: Vec<_> = device_slots.iter().map(|(r, g, k)| (*r, *g, obj_refs.id(k))).collect();
             device_root_water(group, &h, hlmt_ref, mode_ref, d, &slots, water.as_ref())?
         }
-        _ => match &water {
+        None => match &water {
             Some(w) => {
                 let mut r = object_record(group, &h, hlmt_ref, mode_ref)?;
                 crate::object_water::write_area(&mut r, w)?;
@@ -1437,13 +1579,6 @@ pub fn convert_object_with<R: Read + Seek>(
         None => root,
     };
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
-    if let Some(d @ devices::Source::Control(_)) = &device {
-        let mut refs = Refs::new();
-        let (hlmt_ref, mode_ref) = (refs.id(&hlmt_key), refs.id(&mode_key));
-        let slots = slots(&mut refs);
-        let root = device_root_with(b"ctrl", &h, hlmt_ref, mode_ref, d, &slots)?;
-        tags.push(Out { key: TagKey::new(FourCC(*b"ctrl"), source.path.clone()), root, raw: Vec::new(), refs });
-    }
     tags.extend(device_tags);
     tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
     if let Some((coll_key, col, _)) = &coll {
@@ -1456,6 +1591,9 @@ pub fn convert_object_with<R: Read + Seek>(
     let mut materials: BTreeSet<TagKey> = m.materials.iter().map(|x| x.key.clone()).collect();
     materials.extend(device_materials);
     tags.push(mode);
+    if set.main.header().name == "110_hc" {
+        pylons::extend(&mut tags, prefix, &source)?;
+    }
     Ok(Object { key, tags, materials, losses })
 }
 

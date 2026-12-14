@@ -245,6 +245,18 @@ mod tests {
     }
 
     #[test]
+    fn loose_campaign_and_multiplayer_trees_need_no_pinned_globals() {
+        for kind in [CacheType::Campaign, CacheType::Multiplayer] {
+            let mut set = TagSet::new(kind, "map", "scenario");
+            let mut tree = crate::convert::Tree::default();
+            tree.player_damage_scales.insert([0.5f32.to_bits(), 2.0f32.to_bits()]);
+            assert!(tree.install_tags(&mut set).unwrap().is_empty());
+            assert!(set.pinned.is_none());
+            assert!(set.slots.is_empty());
+        }
+    }
+
+    #[test]
     fn native_rows_keep_their_scale_when_cyborg_keys_are_added() {
         const BASE: u32 = 0x8030_0000;
         let mut set = TagSet::new(CacheType::Multiplayer, "map", "scenario");

@@ -270,6 +270,64 @@ fn text(r: &Record, path: &str) -> String {
 
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn a10_cryotube_frame_and_lid_follow_their_nodes_in_both_import_orders() {
+    let h1 = h1_level("a10");
+    let mut base_map = h2_map("05a_deltaapproach");
+    let base = Base::read(&mut base_map).unwrap();
+    let name = r"levels\a10\devices\cryotube\cryotube";
+    let source = h1.find(h1_map::Group::new(b"mode"), name).unwrap();
+    let src = h1_assets::models::h1::Model::read(&h1, source.data_address).unwrap();
+    assert_eq!(src.regions[0].permutations[0].lods, [1, 1, 1, 1, 0]);
+    assert_eq!(src.geometries[1].parts.len(), 4);
+    let armor = src.geometries[0].parts[4].shader;
+    let tag = h1.tag(src.shaders[armor as usize].tag).unwrap();
+    assert_eq!(tag.name, r"characters\cyborg\shaders\armor");
+    for order in [[b"mach", b"vehi"], [b"vehi", b"mach"]] {
+        let mut c = Converter::new(&h1, &base);
+        for group in order {
+            let tag = h1.find(h1_map::Group::new(group), name).unwrap();
+            let id = c.object(tag).unwrap();
+            let object = local(&c.tree, id).unwrap();
+            let obj = defs::from_built(def(group), &object.root).unwrap();
+            let path = if group == b"mach" { "devi.obje.model" } else { "unit.obje.model" };
+            let model_id = reference(&obj, path).unwrap();
+            let hlmt = local(&c.tree, model_id).unwrap();
+            let model = defs::from_built(def(b"hlmt"), &hlmt.root).unwrap();
+            let render_id = reference(&model, "render_model").unwrap();
+            let render = local(&c.tree, render_id).unwrap();
+            let mode = defs::from_built(def(b"mode"), &render.root).unwrap();
+            let (expected, lods) = if group == b"vehi" {
+                (format!("{name}_player"), [1; 6])
+            } else {
+                (name.to_owned(), [1, 1, 1, 1, 0, 0])
+            };
+            for id in [model_id, render_id] {
+                assert_eq!(c.tree.tags[id.0 as usize & 0xffff].0, expected);
+            }
+            for (i, section) in lods.into_iter().enumerate() {
+                let field = format!("regions[0].permutations[0].lod{i}_section");
+                assert_eq!(mode.at(&field), Some(&Val::Int(section)), "{expected} LOD {i}");
+            }
+            let tag = local(&c.tree, reference(&model, "physics_model").unwrap()).unwrap();
+            let p = defs::from_built(def(b"phmo"), &tag.root).unwrap();
+            let Some(Val::Block(bodies)) = p.at("rigid_bodies") else {
+                panic!("missing cryotube bodies");
+            };
+            assert_eq!(bodies.len(), 2, "frame and lid");
+            for (node, body) in bodies.iter().enumerate() {
+                assert_eq!(body.at("node"), Some(&Val::Int(node as _)));
+                assert_eq!(
+                    body.at("unknown_18"),
+                    Some(&Val::Bytes(vec![0, 0, 4, 0])),
+                    "cryotube node {node} must follow the opening animation"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn a10_vehicles_without_templates_are_rebuilt() {
     let mut base_map = h2_map("05a_deltaapproach");
     let base = Base::read(&mut base_map).unwrap();
@@ -416,7 +474,7 @@ fn a10_vehicles_without_templates_are_rebuilt() {
             // suspension sound at `+0x3b0`, the material effects at
             // `+0x3d0`) or null, never tag 0: a sound stands in as one of
             // the tree's sounds, the material effects as a tree `foot`.
-            for (p, at) in [("suspension_sound", 0x3b0), ("foot_ref_294", 0x3d0)] {
+            for (p, at) in [("suspension_sound", 0x3b0), ("vehicle_material_effects", 0x3d0)] {
                 let Some(Val::Ref { target, .. }) = r.at(p) else {
                     panic!("{}: {p} is no reference", t.name)
                 };
@@ -701,9 +759,9 @@ fn biped_shapes_follow_the_collision_size() {
             // A pill's end points are not runtime words.
             let runtime = |element: &str, path: &str| {
                 let words: &[&str] = if element == BIPD_PILLS {
-                    &["unknown_20", "size", "user_data", "bottom", "bottom+0x4"]
+                    &["runtime_code_pointer", "size", "user_data", "bottom", "bottom+0x4"]
                 } else {
-                    &["unknown_20", "size", "user_data", "unknown_30", "unknown_34", "unknown_38", "unknown_3c"]
+                    &["runtime_code_pointer", "size", "user_data", "transform_runtime_code_pointer", "transform_size", "transform_user_data", "transform_child_pointer"]
                 };
                 words.contains(&path)
             };
@@ -752,11 +810,11 @@ fn biped_shapes_follow_the_collision_size() {
         };
         for rb in rbs {
             let w = |p: &str| match rb.at(p) {
-                Some(Val::Bytes(b)) => u16::from_le_bytes([b[2], b[3]]),
+                Some(Val::Enum(v)) => *v as u16,
                 x => panic!("{x:?}"),
             };
             assert_eq!(
-                (w("unknown_18"), w("unknown_1c")),
+                (w("motion_type"), w("size")),
                 (BIPED_BODY.motion, BIPED_BODY.word_1e),
                 "{}",
                 t.2

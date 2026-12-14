@@ -90,7 +90,7 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     }
     for (i, v) in variants.iter().enumerate() {
         let on = app.voices.new_lines.draft(id).is_some_and(|d| d.text == *v);
-        if ui.selectable_config(format!("{v}##variant-{i}")).selected(on).build() {
+        if crate::ui::controls::option_row(ui, format!("{v}##variant-{i}"), on) {
             let _ = app.new_line_pick(id, i + 1);
         }
     }
@@ -120,7 +120,7 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     for k in kept {
         ui.text_wrapped(format!("{} Kept {} in {}", icon::CHECK, k.tag, k.package));
     }
-    if ui.button("Done##new-line-discard") {
+    if crate::theme::ButtonKind::Ghost.draw(ui, "Done##new-line-discard") {
         app.new_line_remove(id);
     }
     ui.separator();
@@ -166,7 +166,7 @@ fn voice_row(ui: &Ui, app: &mut App, id: u64) {
                 theme::WARN,
                 format!("{} Setup stopped: {}", icon::ALERT, voice::readable(why)),
             );
-            if ui.button(&format!("Try again##new-line-setup-{c}")) {
+            if crate::theme::ButtonKind::Ghost.draw(ui, &format!("Try again##new-line-setup-{c}")) {
                 let _ = app.new_line_setup(&c, true, None);
             }
         }
@@ -231,7 +231,7 @@ fn takes(ui: &Ui, app: &mut App, id: u64) {
                 app.dispatch(Action::KeepNewLine { draft: id, take });
             }
             ui.same_line();
-            if ui.button("Again##take-again") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Again##take-again") {
                 let _ = app.new_line_retake(id, take);
             }
         }

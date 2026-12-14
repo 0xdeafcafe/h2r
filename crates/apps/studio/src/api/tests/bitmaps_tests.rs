@@ -1510,3 +1510,28 @@ fn the_snapshot_follows_a_painted_base_map() {
     let off = before.chunks_exact(4).zip(undone.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 6)).count();
     assert_eq!(off, 0, "undo restores the saved floor");
 }
+
+#[test]
+fn confirmed_bitmap_revert_keeps_selection_and_clears_queued_map_writes() {
+    let t = Temp::new("bitmap-revert");
+    let (mut api, mut app) = bitmaps(&t);
+    let area = json!([0, 0, 1, 1]);
+    let base = pixels(&mut api, &mut app, area.clone());
+    let tag = app.resolve_bitmap("floor").unwrap();
+    call(&mut api, &mut app, m::BITMAP_PAINT, json!({
+        "bitmap": "floor", "points": [[0.5, 0.5]],
+        "color": [255, 0, 0, 255], "size": 1, "hardness": 1
+    }));
+    app.push_bitmap_changes();
+    assert_ne!(pixels(&mut api, &mut app, area.clone()), base);
+    assert!(!app.session.scenario().unwrap().bitmap_changes().raw_patches.is_empty());
+    let generation = app.textures.generation;
+    app.dispatch(Action::Bitmap(BitmapAction::Revert(tag)));
+    assert_eq!(app.textures.selected, Some(tag));
+    assert!(app.textures.generation > generation);
+    assert!(app.textures.open.contains_key(&tag));
+    assert!(!app.textures.is_edited());
+    assert!(app.textures.step_serial(tag).is_none() && app.textures.redo_serial(tag).is_none());
+    assert_eq!(app.session.scenario().unwrap().bitmap_changes(), &scenario_edit::GeometryChanges::default());
+    assert_eq!(pixels(&mut api, &mut app, area), base);
+}

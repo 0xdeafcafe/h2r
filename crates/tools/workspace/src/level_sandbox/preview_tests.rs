@@ -98,11 +98,16 @@ fn add_halo1_tiny(s: &crate::level_tests::Store) {
 }
 
 #[test]
-fn a_retail_campaign_level_is_its_own_file_in_halo2s_sandbox_and_built_in_another() {
+fn a_retail_campaign_level_is_built_in_every_sandbox() {
     let s = crate::level_tests::store("preview-retail");
     let levels = levels(&s);
-    assert_eq!(levels.serves("solo", NATIVE).unwrap(), Serves::Own);
-    assert_eq!(levels.serves("Solo", "own").unwrap(), Serves::Own);
+    let native = Serves::Built {
+        stem: "solo".into(),
+        target: "own".into(),
+        native: true,
+    };
+    assert_eq!(levels.serves("solo", NATIVE).unwrap(), native);
+    assert_eq!(levels.serves("Solo", "own").unwrap(), native);
     assert_eq!(
         levels.serves("Solo", "other").unwrap(),
         Serves::Built {

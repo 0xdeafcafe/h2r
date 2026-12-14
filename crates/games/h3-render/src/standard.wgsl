@@ -109,7 +109,9 @@ struct Batch {
     // A terrain's environment map (`h3::world::batch_uniform`, floats 208
     // to 243): `env` the tint, w 1 when the cube is drawn; `env_k` per
     // layer (environment_specular_contribution, fresnel_curve_steepness);
-    // `env_s` per layer the specular tint.
+    // `env_s` per layer the specular tint. Standard objects instead use
+    // env_k[0] for environment tint and roughness scale, env_k[1].xy
+    // for the two cube curves and env_k[1].z to enable the pair.
     env: vec4<f32>,
     env_k: array<vec4<f32>, 4>,
     env_s: array<vec4<f32>, 4>,
@@ -135,6 +137,9 @@ struct Batch {
     // second map) and `waterfall_layer2` (the third map). A period of 0 is
     // still. The clock is `h3_camera.z`.
     scroll: array<vec4<f32>, 6>,
+    // Two-lobe structure highlights and object static_sh, respectively.
+    phong: H3Phong,
+    cook: H3Cook,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -166,6 +171,7 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 @group(1) @binding(14) var sh: texture_2d_array<f32>;
 // A terrain's environment cube (`h3::world::cube_texture`).
 @group(1) @binding(15) var env_cube: texture_cube<f32>;
+@group(1) @binding(17) var env_cube_second: texture_cube<f32>;
 // The maps' sampler, in the view group: its anisotropy follows the
 // Texture Filtering row (`h3::world::wrap_sampler`).
 @group(0) @binding(1) var wrap: sampler;
@@ -818,6 +824,23 @@ fn fs_main(v: V) -> Out {
     let albedo_alpha = select(select(own_alpha, detailed.a, option > 4.5 && option < 8.5), waterfall_alpha, option > 11.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
+    if (batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
+        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world);
+    }
+    if (batch.cook.strength.x > 0.0) {
+        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, normalize(v.normal), to_eye, v.sh0, v.sh1, v.sh2, v.sh3);
+        if (batch.env_k[1].z > 0.5) {
+            // static_sh flips the reflection's Y before the two cube fetches.
+            let direction = refl * vec3<f32>(1.0, -1.0, 1.0);
+            let lod = 4.0 * batch.cook.strength.y * batch.env_k[0].w;
+            let raw_a = textureSampleLevel(env_cube, clamped, direction, lod);
+            let raw_b = textureSampleLevel(env_cube_second, clamped, direction, lod);
+            let a = vec4<f32>(h3_degamma(raw_a.rgb, batch.env_k[1].x), raw_a.a);
+            let b = vec4<f32>(h3_degamma(raw_b.rgb, batch.env_k[1].y), raw_b.a);
+            lit += h3_cook_environment(batch.cook, albedo, albedo_alpha, dot(n, to_eye),
+                batch.env_k[0].rgb, a, b, v.sh3.w);
+        }
+    }
     if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {
         // The meter is unlit (material_model=none): its glow alone.
         lit = emit;

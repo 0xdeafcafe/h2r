@@ -16,6 +16,15 @@ pub const ALL: &[&str] = &[BOT];
 pub struct BotParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
+    /// One destination. Implies on, releases the controller on completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Waypoint>,
+    /// Allow the route driver to engage enemies (default true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engage: Option<bool>,
+    /// Wait up to this many ticks for route completion or handback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ticks: Option<u64>,
     /// `easy`, `normal` (default), `heroic` or `legendary`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<String>,
@@ -129,6 +138,9 @@ pub struct BotStatus {
     /// multiplayer or campaign game with `player.0` in it.
     #[serde(default)]
     pub driving: bool,
+    /// Whether combat is enabled on the active or most recent route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engage: Option<bool>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub difficulty: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

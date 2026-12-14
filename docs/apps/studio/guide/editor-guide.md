@@ -74,7 +74,7 @@ full resolution so their text reads. Section 13 says how they are made.
   its asset or location. [Code](../../../../crates/apps/studio/src/app/problems.rs)
 - **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
-  is unset. Pick one or enter a name and click **New package...**.
+  is unset. Pick one or enter a name and click **Create package**.
   Scripts, variants, playlist files, selected animation clips and
   generated lines save as package items. Use the editor's export
   control when you want a standalone file.
@@ -162,17 +162,19 @@ full resolution so their text reads. Section 13 says how they are made.
 - The Rust toolchain you build h2recomp with, and a GPU with Metal
   (macOS), Vulkan or DirectX 12.
 
-The editor doesn't need the game to be built, and it doesn't run it.
+World shows the running game. You can browse tags and edit files offline.
 
 ## 2. Starting the editor
 
-From the repository:
+Run `h2 studio` with `h2` and `h2-editor` installed together. The launcher
+[prepares the game](../editor-play.md#launching-studio) and opens Studio.
+From the repository, build and launch both with one command.
 
 ```sh
-cargo run --release -p studio -- --disc disc/halo2.iso
+cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
 ```
 
-(The package is called `studio`; the program it builds is `h2-editor`.)
+To start without a disc, run `h2 studio --no-disc`.
 
 ### Studio release updates
 

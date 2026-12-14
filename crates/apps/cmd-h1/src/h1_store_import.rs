@@ -46,6 +46,8 @@ use crate::h1_cmd;
 use crate::h1_store_console::{Log, MAX_NOTES, Notes, map_line};
 use crate::h3_store_console::Timings;
 
+mod brute_pistol;
+mod cast;
 mod elite_hands;
 
 /// The converters' version, recorded in the store: the assets', the
@@ -60,7 +62,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 29;
+pub const LEVEL_CONVERTER: u32 = 44;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -540,6 +542,7 @@ fn text_donors(
 /// none and is listed by its stem; no disc, no cards. A `ui.map` that does
 /// not read is said.
 fn menu_cards(
+    game_dir: &Path,
     disc: Option<&mut DiscSource>,
     stems: &[&str],
     say: &mut dyn FnMut(String),
@@ -561,6 +564,14 @@ fn menu_cards(
     };
     for stem in stems {
         let lower = stem.to_ascii_lowercase();
+        // This runs before source memoization, so a warm tag store can
+        // acquire missing previews without rebuilding the level. Studio
+        // cards and user-supplied previews always take precedence.
+        if h1_store::preview_path(game_dir, &lower).is_none()
+            && let Err(e) = write_campaign_preview(&ui, game_dir, &lower)
+        {
+            say(format!("{lower}: no campaign preview: {e:#}"));
+        }
         let card = match h1_convert::ui::mp_card(&ui, &lower) {
             Ok(Some(c)) => Some(c),
             _ => h1_convert::ui::campaign_card(&ui, &lower).ok().flatten(),
@@ -570,6 +581,17 @@ fn menu_cards(
         }
     }
     out
+}
+
+fn write_campaign_preview(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
+    let Some(rgba) = h1_convert::ui::campaign_preview(ui, stem)? else {
+        return Ok(());
+    };
+    let [w, h] = h1_convert::ui::PREVIEW_SIZE;
+    let mut png = Vec::new();
+    assets::png::write_rgba(&mut png, w, h, &rgba)?;
+    let path = h1_store::level_dir(game_dir, stem).join("preview.png");
+    content::store::write_atomic(&path, &png).with_context(|| path.display().to_string())
 }
 
 /// The folder a Custom Edition path holds its maps in: the folder, or its
@@ -673,6 +695,14 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     for l in store.memo_bad_lines() {
         say(l.clone());
     }
+    // The CE roster also applies to other games' campaigns. Generate it
+    // once, including for a multiplayer-only import, from loose tags.
+    let first_source = wanted[0];
+    if halo2_extracted(&root) {
+        let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
+        let counts = cast::install(&mut repo, &mut store, first_source)?;
+        say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
+    }
     let mut bases = Bases {
         root: root.clone(),
         modes: HashMap::new(),
@@ -688,9 +718,9 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
-    let mut shared_arms = None;
+    let mut shared_elite = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
-    let menu = menu_cards(disc.as_mut(), &stems, &mut say);
+    let menu = menu_cards(&root.join(NATIVE), disc.as_mut(), &stems, &mut say);
     let index = disc.as_ref().map(DiscIndex::from);
     prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
         log.borrow_mut().section(&s.stem);
@@ -765,7 +795,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             opened: &opened,
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
-            shared_arms: &mut shared_arms,
+            shared_elite: &mut shared_elite,
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
@@ -798,6 +828,12 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             .map_err(|e| anyhow!("{e}"))
     })?;
     glyphs.finish(&mut say)?;
+    // Resolve the imported pistol only after all the selected maps have
+    // supplied their first-person and world models.
+    let pistol = brute_pistol::install(&mut store, first_source)?;
+    if pistol.new + pistol.reused != 0 {
+        say(format!("Brute Plasma Pistol: {} new, {} reused", pistol.new, pistol.reused));
+    }
     // The log is what the maps said; the notes and timings below are its summary.
     let full = log.take();
     // What the maps said, a line several said once with its count.
@@ -893,7 +929,7 @@ struct Cx<'a> {
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
-    shared_arms: &'a mut Option<elite_hands::SharedArms>,
+    shared_elite: &'a mut Option<elite_hands::SharedElite>,
     /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
     menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
@@ -1174,7 +1210,7 @@ impl<'a> Cx<'a> {
         h1_store::LevelInfo {
             names: one(&card.name),
             descriptions: one(&card.description),
-            teams: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -1223,9 +1259,9 @@ impl<'a> Cx<'a> {
             }
         }
         if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
+            && let Err(e) = self.elite_player(counts, variants)
         {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite player: {e:#}"));
         }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
@@ -1386,6 +1422,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"shad"
                 | b"stem"
                 | b"spas"
+                | b"vrtx"
                 | b"hmt "
                 | b"itmc"
                 | b"vehc"

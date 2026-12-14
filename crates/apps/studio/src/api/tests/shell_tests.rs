@@ -651,3 +651,69 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
     assert_eq!(maps.code, code::REFUSED);
 }
+
+#[test]
+fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
+    use crate::app::frame::Drawer;
+    let mut app = App::new();
+    let mut api = Api::new();
+    let scope = app.scope();
+    for d in Drawer::ALL {
+        app.frame.home = true;
+        call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":d.id()}));
+        assert!(!app.frame.home);
+        assert_eq!(app.frame.drawer, Some(d));
+        assert_eq!(app.scope(), scope);
+    }
+}
+
+#[test]
+fn shell_capture_opens_a_ribbon_in_the_capture_only() {
+    let t = Temp::new("ribbon");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"unknown"}));
+    assert_eq!(code_of(invalid), code::INVALID_PARAMS);
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"content","chat":100}));
+    assert_eq!(code_of(mixed), code::INVALID_PARAMS);
+    for name in ["content", "engine", "rules", "closed"] {
+        let mut args = json!({"size":[900,640],"out":t.path("ribbon.png")});
+        if name != "closed" {
+            args["menu"] = json!(name);
+        }
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, args) {
+            Ok(v) => v,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let popup = got["windows"].as_array().unwrap().iter()
+            .any(|w| w["name"].as_str().unwrap().starts_with("##Popup"));
+        assert_eq!(popup, name != "closed", "{name}: {}", got["windows"]);
+    }
+}
+
+#[test]
+fn shell_capture_draws_the_native_component_catalogue_without_touching_a_document() {
+    let t = Temp::new("component-gallery");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let scope = app.scope();
+    for args in [
+        json!({"components":"invalid"}),
+        json!({"components":"compact","menu":"rules"}),
+        json!({"components":"comfortable","chat":100}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::SHELL_CAPTURE, args)), code::INVALID_PARAMS);
+    }
+    for density in ["comfortable", "compact"] {
+        let args = json!({"size":[900,640], "out":t.path("controls.png"), "components":density});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, args) {
+            Ok(v) => v,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert!(got["windows"].as_array().unwrap().iter()
+            .any(|w| w["name"].as_str().unwrap().contains("studio-components")), "{got}");
+        assert_eq!(app.scope(), scope);
+    }
+}

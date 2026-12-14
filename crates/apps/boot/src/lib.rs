@@ -748,15 +748,31 @@ fn run_configured(
     if sim_mode.is_some() {
         packages::staged_or_named(&staged)?;
     }
-    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
+    // Campaign menu and imported missions (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store. It reads only
     // `<data>/campaigns`, the tag store's levels and the disc, none of which
     // the map list install, the map select or the sandbox below write or
     // set, so it runs beside them (docs/runtime/boot.md, "Steps run at once").
     let (data_root, disc): (&Path, &Path) = (&opts.data_root, &opts.disc);
-    let (campaigns, ()) = beside::beside(
-        || timeline::launch::timed("campaigns", || campaigns::boot_state(data_root, disc)),
-        || {
+    let campaigns_on = features.switches().feature(campaigns::FEATURE, true);
+    let has_menu = !host.levels_only && !host_light;
+    let (campaigns, maps_ready) = beside::beside(
+        || timeline::launch::timed("campaigns", || {
+            if campaigns_on {
+                campaigns::boot_state(data_root, disc, has_menu)
+            } else {
+                None
+            }
+        }),
+        || -> Result<()> {
+            #[cfg(feature = "test-maps")]
+            let forge_level = host.level.as_mut().filter(|_| {
+                game::lobby_start::mode() == game::lobby_start::Mode::Forge
+            });
+            #[cfg(feature = "test-maps")]
+            if let Some(level) = forge_level.as_deref() {
+                forge_maps::prepare_level(level, disc, data_root)?;
+            }
             // Packages for maps the disc doesn't have become content packages
             // under T:\$c, which the main menu reads for its map list
             // (docs/formats/content/maps.md §4); before the VFS lists that folder.
@@ -767,8 +783,14 @@ fn run_configured(
             if !host.levels_only {
                 let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(data_root, disc, mods_not_shown));
             }
+            #[cfg(feature = "test-maps")]
+            if let Some(level) = forge_level {
+                forge_maps::select_level(level)?;
+            }
+            Ok(())
         },
     );
+    maps_ready?;
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -780,12 +802,15 @@ fn run_configured(
         Some(store) => sandbox::boot_id_of(store),
         None => sandbox::boot_id_of(&setting_defs::load(&opts.data_root, &[]).0),
     }));
-    // A directly opened store campaign need not have a menu manifest.
-    // Both the map writer and the header validator use the level's stem.
+    // Build the list from served scenarios, including Halo 2's extracted
+    // manifests and direct imports without a campaign menu entry.
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     let stored = game::sandbox::store_levels(&opts.data_root);
     let store_campaign: std::sync::Arc<[String]> = stored.iter()
         .filter(|l| l.kind == game::level_boot::Kind::Campaign)
-        .map(|l| l.stem.clone()).collect();
+        .map(|l| l.stem.clone())
+        .chain(cfg.levels.iter().flat_map(|levels| store_status::campaign_headers(&levels.root)))
+        .collect();
     let store_multiplayer = stored.iter().any(|l| l.kind == game::level_boot::Kind::Multiplayer);
     drop(stored);
     // The discoverable socket can adopt this boot's DVD on a file reload.
@@ -815,28 +840,38 @@ fn run_configured(
         Ok(())
     };
     let maps = map_override::dir();
+    if let Some(dir) = maps.as_deref()
+        && let Some(preview) = workspace::serve::StorePreview::read(dir)?
+    {
+        let levels = cfg.levels.as_mut().context("Studio needs the imported level store")?;
+        levels.pin_preview(&preview.stem, &preview.hash, preview.imported)
+            .map_err(anyhow::Error::msg)?;
+    }
     campaign_cache::configure(
         &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);
-    // The store's levels: built on open for the sandbox in force, on the
-    // disc's map paths and the data partition's level paths
-    // (docs/games/h1/asset-store.md, "Build on load").
-    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     // `sandbox.apply` builds the running level ahead through the same builds.
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    // A levels-only host draws no menu, so it reads no pictures.
-    let cards = campaigns.as_ref().filter(|_| !host.levels_only).and_then(|s| {
+    // A host without a menu needs no pictures.
+    let cards = campaigns.as_ref().filter(|_| has_menu).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
             .flat_map(|b| b.levels.iter().map(|l| (b.key.clone(), l.map.clone())))
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
-        timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
+        let halo1_order: &[&str] = if s.built.iter().any(|b| b.key == campaigns::HALO1_KEY) {
+            &h1_contract::campaign::CAMPAIGN_ORDER
+        } else {
+            &[]
+        };
+        timeline::launch::timed("campaign cards", || {
+            campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, halo1_order)
+        });
         workspace::kits::Cards::new(cards, s.cards.clone(), campaign_cards::register_large)
     });
     // The game's content packages: their per-map items and kits through the
@@ -989,6 +1024,14 @@ fn run_configured(
         .context("installing community variants and matchmaking strings")?;
     // Extra button layouts and the Controller Speaker row on the Controls
     // screen (docs/platform/input/controller-layouts.md, docs/platform/audio/playstation-audio.md).
+    // A default recording and its replay both plan Forge (registration::local_forge).
+    let local_forge = registration::local_forge(
+        features.switches(),
+        film.as_deref(),
+        replaying,
+        host_light,
+        lockstep_on,
+    );
     // The Video row on the Settings list opens our Video screen
     // (docs/formats/settings/settings-menu.md).
     let model = match host.settings.clone() {
@@ -999,15 +1042,17 @@ fn run_configured(
                 None => native_target.clone(),
             };
             Some(Arc::new(video_screen::model_with_native_target(
-                store, video_screen::Switches::PLATFORM, menu_size,
+                store,
+                video_screen::Switches {
+                    forge_body: local_forge,
+                    ..video_screen::Switches::PLATFORM
+                },
+                menu_size,
             ).map_err(anyhow::Error::msg)?))
         }
         None => None,
     };
-    // More than one campaign (docs/games/h1-runtime/campaign-picker.md): campaigns
-    // with a manifest and available levels get their level lists and the
-    // picker ahead of Campaign Options. None installed: nothing is
-    // hooked and the disc is not read for it.
+    // Prepare the picker ahead of Campaign Options, including on Halo 2 alone.
     let campaigns = campaigns.map(|c| campaign_menu::prepare(c, host.settings.clone()));
     let level = match (host.level.take(), &sim_mode) {
         (Some(l), _) => Some(l),
@@ -1411,14 +1456,6 @@ fn run_configured(
             game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
         }
     }
-    // A default recording and its replay both plan Forge (registration::local_forge).
-    let local_forge = registration::local_forge(
-        features.switches(),
-        film.as_deref(),
-        replaying,
-        host_light,
-        lockstep_on,
-    );
     if local_forge
         && let Some(input) = &mut host.input
     {

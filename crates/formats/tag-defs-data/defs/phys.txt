@@ -1,0 +1,46 @@
+# Retail phys fields matched by offset and stride to the Xbox layout.
+group phys 0x74 align 8
+  0x0 f32 radius
+  0x4 f32 moment_scale
+  0x8 f32 mass
+  0xc f32[3] center_of_mass axes=x|y|z
+  0x18 f32 density
+  0x1c f32 gravity_scale
+  0x20 f32 ground_friction
+  0x24 f32 ground_depth
+  0x28 f32 ground_damp_fraction
+  0x2c f32 ground_normal_k1
+  0x30 f32 ground_normal_k0
+  0x34 u32 physics_runtime_pointer reserved=1 -- V zero pointer between the ground and water coefficients
+  0x38 f32 water_friction
+  0x3c f32 water_depth
+  0x40 f32 water_density
+  0x44 pad 0x4
+  0x48 f32 air_friction
+  0x4c pad 0x4
+  0x50 f32 xx_moment
+  0x54 f32 yy_moment
+  0x58 f32 zz_moment
+  0x5c block inertial_matrix_and_inverse 0x24 align 4
+    0x0 f32[3] yy_zz_xy_zx axes=x|y|z
+    0xc f32[3] xy_zz_xx_yz axes=x|y|z
+    0x18 f32[3] zx_yz_xx_yy axes=x|y|z
+  0x64 u8[8] powered_mass_points_descriptor reserved=1 -- V empty list between the inertia matrix and mass points
+  0x6c block mass_points 0x80 align 4
+    0x0 u8[32] name
+    0x20 i16 powered_mass_point_index
+    0x22 i16 model_node
+    0x24 flags32 flags bits=metallic
+    0x28 f32 relative_mass
+    0x2c f32 mass
+    0x30 f32 relative_density
+    0x34 f32 density
+    0x38 f32[3] position axes=x|y|z
+    0x44 f32[3] forward axes=x|y|z
+    0x50 f32[3] up axes=x|y|z
+    0x5c enum16 friction_type values=point|forward|left|up
+    0x5e pad 0x2
+    0x60 f32 friction_parallel_scale
+    0x64 f32 friction_perpendicular_scale
+    0x68 f32 radius
+    0x6c pad 0x14

@@ -124,11 +124,28 @@ pub struct Built {
 /// cluster wherever it reaches the parent. The six planes are appended to
 /// `collision`'s planes, which no node or surface names.
 pub fn build(
+    portals: Vec<Portal>,
+    lists: Vec<Vec<u16>>,
+    spill_parents: &[u16],
+    collision: &mut Bsp,
+    bounds: [f32; 6],
+) -> Result<Built> {
+    let faces = if spill_parents.is_empty() {
+        Vec::new()
+    } else {
+        link_faces(bounds)
+    };
+    build_with_faces(portals, lists, spill_parents, collision, &faces)
+}
+
+pub(crate) type LinkFace = ([f32; 3], f32, Vec<[f32; 3]>);
+
+pub(crate) fn build_with_faces(
     mut portals: Vec<Portal>,
     mut lists: Vec<Vec<u16>>,
     spill_parents: &[u16],
     collision: &mut Bsp,
-    bounds: [f32; 6],
+    faces: &[LinkFace],
 ) -> Result<Built> {
     let mut rewound = 0;
     for (i, p) in portals.iter_mut().enumerate() {
@@ -162,8 +179,7 @@ pub fn build(
     let mut links = 0;
     if !spill_parents.is_empty() {
         let first = collision.planes.len();
-        let faces = link_faces(bounds);
-        for (n, d, _) in &faces {
+        for (n, d, _) in faces {
             collision.planes.push(Plane([n[0], n[1], n[2], *d]));
         }
         for (k, &parent) in spill_parents.iter().enumerate() {
@@ -239,6 +255,28 @@ pub fn link_faces(bounds: [f32; 6]) -> Vec<([f32; 3], f32, Vec<[f32; 3]>)> {
         }
     }
     out
+}
+
+/// A closed tetrahedron for joined zones that cannot fit a box per spill.
+/// Each sign triple is an outward normal before normalization. Its plane
+/// contains the three vertices opposite the negated triple. No point in
+/// the expanded box can project past the sum of its three half-extents.
+pub(crate) fn compact_link_faces(bounds: [f32; 6]) -> [LinkFace; 4] {
+    let centre: [f32; 3] = std::array::from_fn(|a| (bounds[2 * a] + bounds[2 * a + 1]) * 0.5);
+    let reach: f32 = (0..3)
+        .map(|a| (bounds[2 * a + 1] - bounds[2 * a]) * 0.5 + LINK_MARGIN)
+        .sum();
+    let signs = [[1., 1., 1.], [1., -1., -1.], [-1., 1., -1.], [-1., -1., 1.]];
+    let vertices: [[f32; 3]; 4] = signs.map(|s| std::array::from_fn(|a| centre[a] - reach * s[a]));
+    std::array::from_fn(|i| {
+        let n = signs[i].map(|v| v / 3.0f32.sqrt());
+        let mut triangle = vertices.to_vec();
+        triangle.remove(i);
+        if dot(newell(&triangle), n) < 0.0 {
+            triangle.reverse();
+        }
+        (n, dot(n, triangle[0]), triangle)
+    })
 }
 
 fn centre(polygon: &[[f32; 3]]) -> [f32; 3] {

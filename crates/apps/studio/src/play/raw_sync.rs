@@ -34,7 +34,7 @@
 //! Nothing is sent in View mode: the plan only fills Pending.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
@@ -169,18 +169,17 @@ impl RawBaseline {
     /// What a play copy saved now holds: the geometry the save wrote.
     /// Pixel edits are not saved (the Textures tool writes no tag yet).
     pub fn of_copy(app: &mut App) -> Self {
+        app.sync_modeling();
         let mut want = Want::default();
         geometry_want(app, &mut want, false);
         let mut base = RawBaseline::default();
         if want.frozen.geometry {
             return base;
         }
-        for (k, (now, file)) in want.raw {
-            base.raw.insert(k, (now, file));
-        }
-        for (at, (now, file)) in want.tags {
-            base.tags.insert(at, (now, file));
-        }
+        want.raw.retain(|_, (now, file)| now != file);
+        want.tags.retain(|_, (now, file)| now != file);
+        base.raw = want.raw;
+        base.tags = want.tags;
         for (owner, g) in want.grown {
             base.grown.insert(
                 owner,
@@ -202,14 +201,26 @@ impl RawBaseline {
     }
 
     fn apply(&mut self, ack: Ack) {
+        // Restored bytes leave the baseline. A brush dab only visits its
+        // own bytes even when earlier strokes changed a whole image.
         for (owner, at, now, file) in ack.raw {
             for (i, (n, f)) in now.into_iter().zip(file).enumerate() {
-                self.raw.insert((owner, at + i as u32), (n, f));
+                let key = (owner, at + i as u32);
+                if n == f {
+                    self.raw.remove(&key);
+                } else {
+                    self.raw.insert(key, (n, f));
+                }
             }
         }
         for (at, now, file) in ack.tags {
             for (i, (n, f)) in now.into_iter().zip(file).enumerate() {
-                self.tags.insert(at + i as u32, (n, f));
+                let key = at + i as u32;
+                if n == f {
+                    self.tags.remove(&key);
+                } else {
+                    self.tags.insert(key, (n, f));
+                }
             }
         }
         for (owner, held) in ack.grown {
@@ -218,9 +229,6 @@ impl RawBaseline {
                 None => self.grown.remove(&owner),
             };
         }
-        // Bytes back at their file value hold nothing beyond the file.
-        self.raw.retain(|_, (n, f)| n != f);
-        self.tags.retain(|_, (n, f)| n != f);
     }
 }
 
@@ -283,6 +291,16 @@ struct Ack {
     raw: Vec<(Owner, u32, Vec<u8>, Vec<u8>)>,
     tags: Vec<(u32, Vec<u8>, Vec<u8>)>,
     grown: Vec<(Owner, Option<Held>)>,
+    settled: Option<Settled>,
+}
+
+/// An empty diff, or the state a final successful batch establishes.
+/// Residency can change on a BSP switch without any document changing.
+#[derive(Clone, Debug, PartialEq)]
+struct Settled {
+    rev: u64,
+    tag_layout: u64,
+    loaded: Option<Arc<HashSet<TagId>>>,
 }
 
 /// The difference between the baseline and the documents.
@@ -296,6 +314,8 @@ pub(crate) struct Plan {
     grown: Vec<(Owner, Option<Held>)>,
     /// Owners whose new block waits for its append.
     appending: BTreeSet<Owner>,
+    /// Only plans without Reload rows can leave the raw documents clean.
+    settles: Option<Settled>,
 }
 
 impl Plan {
@@ -350,6 +370,7 @@ struct Chain {
 #[derive(Default)]
 pub(crate) struct RawSync {
     pub(super) base: RawBaseline,
+    settled: Option<Settled>,
     sent: Option<Sent>,
     next: u64,
     /// Blocks this map's appends made, by owner, with the pointer the game
@@ -441,8 +462,7 @@ fn reload_row(doc: &str, tag: TagId, path: &str, why: &str) -> Value {
 
 /// The geometry the session's save would write, as wanted bytes. With
 /// `live`, a target whose tag the game has not loaded freezes the geometry.
-fn geometry_want(app: &mut App, want: &mut Want, live: bool) {
-    app.sync_modeling();
+fn geometry_want(app: &App, want: &mut Want, live: bool) {
     let g = &app.modeling.session;
     if !g.has_changes() {
         return;
@@ -853,20 +873,23 @@ fn plan(
     let mut plan = Plan::default();
     grown_plan(base, appended, want, &mut plan);
     let frozen = &want.frozen;
-    let keys: BTreeSet<(Owner, u32)> = want
-        .raw
-        .keys()
-        .chain(base.raw.keys())
-        .copied()
-        .filter(|(o, at)| !frozen.raw(*o, *at))
-        .collect();
-    let raw_diffs = keys.into_iter().filter_map(|k| {
-        let held = base.raw.get(&k);
-        let file = want.raw.get(&k).map(|w| w.1).or(held.map(|h| h.1))?;
-        let now = want.raw.get(&k).map_or(file, |w| w.0);
-        let was = held.map_or(file, |h| h.0);
-        (now != was).then_some((k, (now, was, file)))
-    });
+    // Both maps are already ordered by owner and offset. Merge them once
+    // instead of allocating a third tree and looking up every byte again.
+    let mut wanted = want.raw.iter().peekable();
+    let mut held = base.raw.iter().peekable();
+    let raw_diffs = std::iter::from_fn(|| {
+        if let Some((&key, &(now, file))) = wanted.peek().copied()
+            && held.peek().is_none_or(|&(old, _)| key <= *old)
+        {
+            wanted.next();
+            let was = held.next_if(|&(old, _)| key == *old).map_or(file, |(_, h)| h.0);
+            return Some((key, (now, was, file)));
+        }
+        // Only the baseline has this byte. Undo it to the original file.
+        let (&key, &(was, file)) = held.next()?;
+        Some((key, (file, was, file)))
+    })
+    .filter(|&((owner, at), (now, was, _))| now != was && !frozen.raw(owner, at));
     plan.raw = runs(raw_diffs, |(o, at)| (o, at));
     if !frozen.geometry {
         let addresses: BTreeSet<u32> = want.tags.keys().chain(base.tags.keys()).copied().collect();
@@ -1008,6 +1031,7 @@ fn next_batch(plan: Plan) -> (Value, Ack) {
     let mut writes = Vec::new();
     let mut evict = Vec::new();
     if !rest {
+        ack.settled = plan.settles;
         for run in plan.writes {
             writes.push(json!({
                 "at": run.at,
@@ -1028,22 +1052,38 @@ fn next_batch(plan: Plan) -> (Value, Ack) {
 
 impl Play {
     /// Pending rows for geometry and pixels, pushed onto `pending`, and
-    /// the plan that would bring the game to the documents. `None` when
-    /// the editor's map is not the baseline's.
+    /// the plan that would bring the game to the documents. Skip the diff
+    /// for another map or an already acknowledged document.
     pub(super) fn raw_pending(&mut self, app: &mut App, pending: &mut Vec<Value>) -> Option<Plan> {
         if self.edits.world != Some(app.session.world_rev()) {
             return None;
         }
         app.sync_textures();
+        app.sync_modeling();
         let rev = doc_rev(app);
         let raw = &mut self.edits.raw;
         if raw.hold.as_ref().is_some_and(|h| h.rev != rev) {
             raw.hold = None;
         }
+        let state = Settled {
+            rev,
+            tag_layout: app.tags.shape_rev(),
+            loaded: app.tags.live_datums.clone(),
+        };
+        if raw.settled.as_ref() == Some(&state) {
+            return None;
+        }
         let mut want = Want::default();
         geometry_want(app, &mut want, true);
         pixel_want(app, &mut raw.pixels, &mut want);
-        let plan = plan(&raw.base, &raw.appended, &mut want);
+        let mut plan = plan(&raw.base, &raw.appended, &mut want);
+        if want.rows.is_empty() && !raw.busy() && raw.hold.is_none() {
+            if plan.is_empty() {
+                raw.settled = Some(state);
+            } else {
+                plan.settles = Some(state);
+            }
+        }
         pending.extend(plan_rows(app, &plan, raw.hold.as_ref()));
         pending.append(&mut want.rows);
         Some(plan)
@@ -1056,6 +1096,7 @@ impl Play {
             return;
         }
         let id = raw.id();
+        raw.settled = None;
         if let Some((owner, bytes, align)) = plan.append {
             self.call(
                 agent_proto::hot::method::EDIT_RAW_APPEND,
@@ -1101,8 +1142,9 @@ impl Play {
                     }
                 }
             }
-            (Sent::Batch { ack, .. }, Ok(_)) => {
+            (Sent::Batch { mut ack, .. }, Ok(_)) => {
                 if self.edits.world == Some(app.session.world_rev()) {
+                    self.edits.raw.settled = ack.settled.take();
                     self.edits.raw.base.apply(ack);
                 }
             }

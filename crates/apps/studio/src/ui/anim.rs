@@ -203,7 +203,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
             crate::ui::states::failed(ui, "The animations could not be read", e.to_string());
-            if ui.button("Try again##anim-info") {
+            if crate::theme::ButtonKind::Ghost.draw(ui, "Try again##anim-info") {
                 st.info = None;
             }
             return;
@@ -338,11 +338,19 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         rig(ui, app, gpu, st, id, &info, doc);
         let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
         crate::theme::inset_pane(ui, "##anim-track-dock", [0.0, 0.0], || {
+            // The rig resolved this model's rest pose above. Empty tracks
+            // use the same unkeyed values as the pose inspector.
+            let context = edit::TrackContext {
+                captured: app.pairing.input.captured(),
+                overlay: app.anim_doc_overlay(doc).unwrap_or(false),
+                rest: st.rest.as_ref().and_then(|(_, _, result)| result.as_ref().ok()?.as_ref())
+                    .map(|(_, nodes)| nodes.as_slice()),
+            };
             if let Ok(clip) = app.anim_doc_mut(doc) {
                 let reduction =
                     source.and_then(|animation| st.read.as_ref().filter(|r| r.0 == animation.index)?.1.as_ref().ok());
                 let rows = st.skeleton.rows(clip);
-                st.edit.draw(ui, clip, &mut st.transport, reduction, &rows);
+                st.edit.draw(ui, clip, &mut st.transport, reduction, &rows, context);
             }
             if st.edit.checking {
                 checks(ui, app, st, &info, doc);
@@ -491,6 +499,7 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
         st.skeleton.reveal(clip, st.edit.node);
     }
 
+    let captured = app.pairing.input.captured();
     let Ok(clip) = app.anim_doc_mut(doc) else {
         return;
     };
@@ -509,41 +518,30 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
             }
         });
     }
-    shortcuts(ui, st, clip, &cx);
+    shortcuts(ui, st, clip, &cx, captured);
 }
 
-/// K keys the selected channel at the head and Shift+K the node; [ and ]
-/// step to the track's previous and next key; Delete removes the selected
-/// keys. Only while the window (or one of its panes) has focus and no
-/// text field is being typed in.
-fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context) {
-    // Cmd/Ctrl+K opens the command bar. It must never key a pose in the
-    // focused document, even on the frame before the bar takes focus.
-    let io = ui.io();
-    if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
-        || io.want_text_input()
-        || io.key_super()
-        || io.key_ctrl()
-        || io.key_alt()
-    {
+/// Pose shortcuts need document focus. Delete belongs to a hovered
+/// track, which handles it after checking its current selection.
+fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context, captured: bool) {
+    let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
+    if !super::cinematic_curves::shortcut_allowed(ui, focused, captured, true) {
         return;
     }
     let node = st.edit.node;
-    if ui.is_key_pressed(Key::K) {
+    let once = |key| ui.is_key_pressed_with_repeat(key, false);
+    if once(Key::K) {
         if ui.io().key_shift() {
             st.inspector.key_scope(clip, node, pose::Scope::Node, cx);
         } else {
             st.inspector.key_channel(clip, node, st.edit.channel, cx);
         }
-    }
-    if ui.is_key_pressed(Key::LeftBracket) {
-        st.edit.step_key(clip, &mut st.transport, -1);
-    }
-    if ui.is_key_pressed(Key::RightBracket) {
-        st.edit.step_key(clip, &mut st.transport, 1);
-    }
-    if ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace) {
-        st.edit.delete_selection(clip);
+    } else if !ui.io().key_shift() {
+        if once(Key::LeftBracket) {
+            st.edit.step_key(clip, &mut st.transport, -1);
+        } else if once(Key::RightBracket) {
+            st.edit.step_key(clip, &mut st.transport, 1);
+        }
     }
 }
 

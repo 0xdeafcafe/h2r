@@ -219,14 +219,14 @@ the source bitmaps and UV transforms. Halo 1's sky shaders are `schi`
 | map's bitmap reference | `+0x6c` | `+0x1c` |
 | map's u and v scale, f32 | `+0x54`, `+0x58` | `+0x04`, `+0x08` |
 
-A `swat` sky shader is its base map (`+0x4c`) at scale 1. All three draw
-through the base's sky shaders (Coagulation's):
+A `swat` sky shader is its base map (`+0x4c`) at scale 1. The base
+templates from Coagulation cover the following materials.
 
 | Halo 1 shader | Halo 2 template | Bitmaps |
 |---|---|---|
 | additive (galaxy, x10's space, d20's canyons) | `one_add_illum_detail` | least tiled map on stage 1, `color_white` on stage 2, tint white |
 | `schi`, two maps, a 1x1 mask then a tiled one (cloud layers) | `two_alpha_clouds` | mask on stage 1, tile on stage 2 |
-| anything else | `sky_one_alpha_env` | least tiled map on stage 3 |
+| single picture | `sky_one_alpha_env` | least tiled map on stage 3 |
 
 When a base lacks `two_alpha_clouds`, the converter installs one shared
 `stem` and `spas` from their definitions (Coagulation and Beaver Creek
@@ -239,7 +239,7 @@ reads layer and pass ranges at `0x00016bf4` and bindings at `0x00016f60`,
 
 The sky's picture is the **least tiled map**: every multi-map sky shader on
 the disc has one map at 1x1 (the dusk, night and clear-day domes, the
-horizon land); the rest tile detail over it (stars 8 to 18x, ground 12 to
+horizon land); the rest tile detail over it (stars 7 to 18x, ground 12 to
 30x). Halo 1's `A8` cloud masks sample white with their alpha, so
 `two_alpha_clouds`' `rgb = t1 x t2` keeps the tile's colour.
 
@@ -263,7 +263,5 @@ the shader's keep it: planets and rings (`sotr`), the horizon land cut-out
 UV vectors come in pairs `[su,0,0,0]`, `[0,sv,0,0]`; pair `p` scales
 bitmap parameter `p`. The copies set each swapped parameter's pair to
 Halo 1's scale; `sky_one_alpha_env`'s three pairs all take the picture's.
-Not carried over: the masked star layers of the night and dusk domes,
-Halo 1's per-map colour functions and `schi` animation. Only bitmaps a
-copy draws are added (`SkyTemplates::drawn`); a dome's star detail map is
-left out.
+For the multi-map star programs and their animated UVs, see
+[The model's shaders](../sky.md#the-models-shaders).

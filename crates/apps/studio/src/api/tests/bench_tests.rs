@@ -370,13 +370,13 @@ fn a_cutscene_not_there_is_not_an_error_and_a_bad_address_is() {
 }
 
 #[test]
-fn the_tags_side_is_continue_a_folders_gallery_or_the_tag_in_front() {
+fn the_tags_side_is_empty_a_folders_gallery_or_the_tag_in_front() {
     let t = Temp::new("tags-side");
     let (mut app, mut api) = ready(&t);
     app.frame.chain.restore(None);
     // Nothing selected, and no level opened through Studio yet.
     let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({}));
-    assert_eq!((v["view"].clone(), v["folder"].clone(), v["tag"].clone()), (json!("continue"), json!(null), json!(null)));
+    assert_eq!((v["view"].clone(), v["folder"].clone(), v["tag"].clone()), (json!("empty"), json!(null), json!(null)));
     assert_eq!(v["continue"]["level"], json!(null));
     assert_eq!(v["continue"]["recent"], json!([]));
     assert_eq!(v["gallery"], json!(null));
@@ -402,5 +402,5 @@ fn the_tags_side_is_continue_a_folders_gallery_or_the_tag_in_front() {
     let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({"clear": true}));
     assert_eq!(v["view"], "tag");
     app.frame.chain.restore(None);
-    assert_eq!(call(&mut api, &mut app, m::TAGS_SIDE, json!({}))["view"], "continue");
+    assert_eq!(call(&mut api, &mut app, m::TAGS_SIDE, json!({}))["view"], "empty");
 }

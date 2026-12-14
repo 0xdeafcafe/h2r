@@ -46,7 +46,7 @@ of its seats; retail matches a seat when its label starts with the script text
 | gunner | `_g` |
 | passenger | `_p` |
 | rider/passenger with a side | `_p_l...` / `_p_r...` |
-| rider/passenger text anywhere in Halo 1's label (`rider` names every `p-rider..` seat of a Pelican, as `cutscene_insertion` loads and unloads it) | a rebuilt seat that kept Halo 1's label (`p_riderlm`), or one renamed to Halo 2's mode (`pelican_p_l01`, via `names::MODES`) |
+| Pelican rider text anywhere in Halo 1's label | `rider` selects all ten passengers for loading and unloading. `riderLM` selects only `pelican_p_l04` through the [marker mapping](../objects/models.md#animation-names). |
 | cargo | `_lc` |
 | boarding (`_b_`) | never |
 | other text | retail's prefix rule |
@@ -62,8 +62,9 @@ through the final build ([sounds.md](../assets/sounds.md#campaign-loops-and-cach
 **AI hooks.** Most `ai` hooks left were squads the AI conversion dropped for
 having no starting locations. Retail Halo 2 keeps such squads (06b: 28 of 170;
 `squad_flag_bits` survey), so `h1_campaign::ai` keeps them with no locations,
-actors or order, and `h1-campaign` keeps only those the scripts name. Each
-referenced platoon becomes a child squad group of its encounter; a placement or
+actors or order, and `h1-campaign` keeps only those the scripts name.
+
+Each referenced platoon becomes a child squad group of its encounter; a placement or
 actor list receives the encoded group index. Migration into a platoon uses the
 compatible destination squads chosen by `h1_campaign::ai::control`, including
 empty ones. On a30 the first dropship places and loads the same landing platoon
@@ -75,7 +76,9 @@ indices.
 Each scenario-global reference takes its source type from its
 declaration; on disc a30 has references with opcode 0 and set targets with
 opcode 0xffff. The initial placement helper runs before the startup body and
-places only `mid_cliff_1`. The converted-map disc test checks the opening
+places only `mid_cliff_1`.
+
+The converted-map disc test checks the opening
 cutscene, both chapter titles, checkpoint waits, the eleven mission wakes and all
 three extraction branches (each calls `game_time` three times; two participate in
 waits). Clock and danger gates come from the unit/miscellaneous builtin family;
@@ -124,7 +127,9 @@ the block.
 
 `engine::hs_syntax` runs before `0x20a750`. Above `0x9000` slots, the header's
 bitmap pointer (`+0x48`) moves to an `0x2000`-byte bitmap in the feature arena; a
-retail-sized scenario gets the original back. Retail's capacity already exceeds
+retail-sized scenario gets the original back.
+
+Retail's capacity already exceeds
 `0x7fff`, so the interpreter reads node indices as unsigned 16-bit. The limit
 (`scripts::compile::MAX_NODES`, `hs::MAX_NODES`) is `0xffff` slots; slot `0xffff`
 is excluded because its salt (`0x8000 | slot`) would make its datum `0xffffffff`

@@ -63,6 +63,7 @@ pub const NOT_SHARED: &[(&str, &str)] = &[
     ),
     ("skulls", "a level select page with the focused skull's picture"),
     ("skulls.h1", "a level select page with the focused skull's picture"),
+    ("skulls.sandbox", "campaign choices between Skulls and Review with A-only pickers"),
     ("skulls.mp", "a level select page with the focused skull's picture"),
     ("forge.properties", "an object's properties on the in-game Controller Settings host"),
     ("forge.games", "a tick list: several game types are on at once, so no row is a one-of choice"),

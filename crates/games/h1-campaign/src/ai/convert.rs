@@ -11,7 +11,7 @@
 //! | command list | compiled to a command script by `h1scripts` |
 //!
 //! [`convert`] makes the plan as [`h2`] types, so building it and reading it
-//! back through [`h2::ScenarioAi::read`] must give the same values.
+//! back through [`h2::ScenarioAi::read`] yields the plan with [`Plan::orders`].
 //! [`Plan::blocks`] writes it; [`ScenarioBlocks::apply`] puts it in a
 //! scenario's root block.
 
@@ -20,6 +20,7 @@ use map::build::Block;
 
 use crate::ai::h1::{self, ActorType, H1Ai};
 use crate::ai::h2::{self, AreaRef, ScenarioAi, layout as l};
+use crate::ai::order_areas::{self, Choices};
 use crate::ai::{Error, Result};
 
 /// Values the Halo 1 data has no counterpart for. The defaults come from
@@ -143,9 +144,10 @@ pub fn character_for(kind: ActorType, variant: &str) -> (&'static str, u16) {
 /// still to be resolved against the map being built.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    /// The AI data; [`ScenarioAi::character_palette`] is empty until
-    /// [`Plan::blocks`] resolves [`Self::characters`].
+    /// Squad and script orders keep their native indices. [`Self::orders`] also
+    /// includes task area sets. [`Self::blocks`] resolves the character palette.
     pub ai: ScenarioAi,
+    pub(super) choices: Choices,
     /// Full script names in emitted index order, before the wire format truncates them.
     pub squad_names: Vec<String>,
     pub group_names: Vec<String>,
@@ -206,6 +208,7 @@ pub fn convert_for_map(
     };
     let mut notes = Vec::new();
     let mut ai = ScenarioAi::default();
+    let mut choices = Choices::default();
     let mut squad_names = Vec::new();
     let mut group_names = Vec::new();
     let mut script_groups = std::collections::BTreeMap::new();
@@ -426,45 +429,14 @@ pub fn convert_for_map(
                 && s.starting_locations
                     .iter()
                     .any(|l| l.actor != -1 && weapon(l.actor) == -1);
-            // The order: the areas of the attacking groups, or every area.
-            let mut set: Vec<AreaRef> = letters
-                .iter()
-                .enumerate()
-                .filter(|&(_, &g)| g < 32 && s.attacking() & (1 << g) != 0)
-                .map(|(a, _)| AreaRef {
-                    kind: opts.area_kind,
-                    zone: zone_index,
-                    area: a as i16,
-                })
-                .collect();
-            if set.is_empty() {
-                set = (0..letters.len())
-                    .map(|a| AreaRef {
-                        kind: opts.area_kind,
-                        zone: zone_index,
-                        area: a as i16,
-                    })
-                    .collect();
-            }
             // Migrating actors take the destination squad's order.
-            let order = {
-                ai.orders.push(h2::Order {
-                    name: name.clone(),
-                    style: opts.order_style,
-                    flags: 0,
-                    force_combat_status: 0,
-                    entry_script: String::new(),
-                    entry_script_index: -1,
-                    follow_squad: -1,
-                    follow_radius: 0.0,
-                    primary_areas: set,
-                    secondary_areas: Vec::new(),
-                    endings: 0,
-                });
-                i16::try_from(ai.orders.len() - 1).map_err(|_| {
-                    Error::Invalid(format!("{full_name}: initial order index overflow"))
-                })?
-            };
+            let order = i16::try_from(ai.orders.len()).map_err(|_| {
+                Error::Invalid(format!("{full_name}: initial order index overflow"))
+            })?;
+            ai.orders.push(choices.order(
+                name.clone(), ai.orders.len(), zone_index, &ai.zones[zone_index as usize],
+                opts, order_areas::masks(s, false),
+            ));
             let grenade = character.map(|c| characters[c].grenade).unwrap_or(0);
             let starting_locations = s
                 .starting_locations
@@ -588,6 +560,7 @@ pub fn convert_for_map(
     }
     Ok(Plan {
         ai,
+        choices,
         characters,
         squad_names,
         group_names,
@@ -689,7 +662,32 @@ fn area_refs(set: &[AreaRef]) -> Vec<Block> {
         .collect()
 }
 
+fn order_block(o: &h2::Order) -> Block {
+    let mut e = Block::zeroed(l::ORDERS.1);
+    put_name(&mut e, 0, &o.name);
+    put_i16(&mut e, 0x20, o.style);
+    e.put_u32(0x24, o.flags);
+    e.put_u16(0x28, o.force_combat_status);
+    put_name(&mut e, 0x2c, &o.entry_script);
+    put_i16(&mut e, 0x4c, o.entry_script_index);
+    put_i16(&mut e, 0x4e, o.follow_squad);
+    e.put_f32(0x50, o.follow_radius);
+    child(&mut e, l::ORDER_PRIMARY_AREAS, area_refs(&o.primary_areas));
+    child(
+        &mut e,
+        l::ORDER_SECONDARY_AREAS,
+        area_refs(&o.secondary_areas),
+    );
+    e
+}
+
 impl Plan {
+    /// Native rows in wire order. The supplemental area sets follow every
+    /// squad and script order so that their original indices stay stable.
+    pub fn orders(&self) -> impl Iterator<Item = &h2::Order> {
+        self.ai.orders.iter().chain(&self.choices.rows)
+    }
+
     /// The scenario blocks, with each character path resolved to a datum by
     /// `resolve` (the map being built must hold the tag). Fails on a path
     /// that doesn't resolve.
@@ -707,17 +705,19 @@ impl Plan {
             .iter()
             .map(|c| resolve(c).ok_or_else(|| Error::Invalid(format!("no char {}", c.h2_character))))
             .collect::<Result<Vec<_>>>()?;
-        Ok(self.ai.blocks_with_palette(&palette))
+        let mut orders: Vec<_> = self.orders().map(order_block).collect();
+        self.choices.link(&mut orders, self.ai.orders.len())?;
+        Ok(self.ai.blocks_with_palette(&palette, orders))
     }
 }
 
 impl ScenarioAi {
     /// Encode authored Halo 2 AI with its resolved character datums.
     pub fn blocks(&self) -> ScenarioBlocks {
-        self.blocks_with_palette(&self.character_palette)
+        self.blocks_with_palette(&self.character_palette, self.orders.iter().map(order_block).collect())
     }
 
-    fn blocks_with_palette(&self, palette: &[TagId]) -> ScenarioBlocks {
+    fn blocks_with_palette(&self, palette: &[TagId], orders: Vec<Block>) -> ScenarioBlocks {
         let ai = self;
         let mut fields = Vec::new();
         let mut push = |(at, stride): (usize, usize), elements: Vec<Block>| {
@@ -848,30 +848,7 @@ impl ScenarioAi {
                 .collect(),
         );
 
-        push(
-            l::ORDERS,
-            ai.orders
-                .iter()
-                .map(|o| {
-                    let mut e = Block::zeroed(l::ORDERS.1);
-                    put_name(&mut e, 0, &o.name);
-                    put_i16(&mut e, 0x20, o.style);
-                    e.put_u32(0x24, o.flags);
-                    e.put_u16(0x28, o.force_combat_status);
-                    put_name(&mut e, 0x2c, &o.entry_script);
-                    put_i16(&mut e, 0x4c, o.entry_script_index);
-                    put_i16(&mut e, 0x4e, o.follow_squad);
-                    e.put_f32(0x50, o.follow_radius);
-                    child(&mut e, l::ORDER_PRIMARY_AREAS, area_refs(&o.primary_areas));
-                    child(
-                        &mut e,
-                        l::ORDER_SECONDARY_AREAS,
-                        area_refs(&o.secondary_areas),
-                    );
-                    e
-                })
-                .collect(),
-        );
+        push(l::ORDERS, orders);
 
         let sets = ai
             .point_sets

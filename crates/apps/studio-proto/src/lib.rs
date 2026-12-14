@@ -639,6 +639,7 @@ pub mod method {
     pub const GAME_CONTROL: &str = "game.control";
     pub const GAME_PAUSE: &str = "game.pause";
     pub const GAME_RESUME: &str = "game.resume";
+    pub const GAME_POSSESSION: &str = "game.possession";
     pub const GAME_MODE: &str = "game.mode";
     pub const GAME_GRIP: &str = "game.grip";
     pub const GAME_VR: &str = "game.vr";
@@ -816,6 +817,7 @@ pub mod method {
     pub const BSP_MESH_PICK: &str = "bsp.mesh.pick";
     pub const BSP_MESH_SELECT: &str = "bsp.mesh.select";
     pub const BSP_MESH_OP: &str = "bsp.mesh.op";
+    pub const BSP_MESH_REBUILD_COLLISION: &str = "bsp.mesh.rebuild_collision";
     pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
     pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
     // BSP surgery (docs/apps/studio/bsp-surgery.md).

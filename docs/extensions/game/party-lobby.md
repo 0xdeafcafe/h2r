@@ -217,7 +217,9 @@ the player who pressed X (`lobby_tabs::picker`). Its title is GAME MODE
 and its values the modes of `picker::MODES` present, in title case:
 Multiplayer, Custom Games, Forge. CO-OP is not a value: the
 co-op lobby is reached from the Xbox Live menu's Co-op Campaign row
-and Split Screen's co-op lobby. It opens on the lobby's mode (CUSTOM
+and Split Screen's co-op lobby.
+
+The picker opens on the lobby's mode (CUSTOM
 GAMES in CO-OP). The right side says what the focused mode plays
 (`Tab::line`), or, for a mode that is off here, its reason. A picks and
 closes the picker, then runs the switch to the mode picked
@@ -275,7 +277,7 @@ texts (`lobby_status::custom_game_text`).
 |---|---|---|---|---|
 | MULTIPLAYER | matchmaking | Change Playlist... (retail's action 9; the Clanker and the human playlists on one page) | retail's playlist lines | starts the search; a Clanker playlist's search hosts and its Clankers fill the lobby (`clankers::Driver::tick_match`) |
 | CUSTOM GAMES | custom | Change Map, Map Variant..., Change Rules, Quick Options, and ours (Clanker Options..., Halo 1 Options...) | retail's five lines with ours (`lobby_options.rs`), and the map variant's name under the map's | retail's countdown |
-| FORGE | custom | Change Map (the installed multiplayer maps), Map Variant..., Change Rules, Quick Options, Clanker Options... | "New Forge map" or the map variant's name | retail's; the session loads the draft (`forge_glue::request_draft`) |
+| FORGE | custom | Change Map (the installed multiplayer maps), Map Variant..., Forge Body..., Change Rules, Quick Options, Clanker Options... | "New Forge map" or the map variant's name, and the chosen body | retail's; the session loads the draft (`forge_glue::request_draft`) |
 | CO-OP | co-op | Select Level, Difficulty (retail's `load_level_lobby` and `difficulty_lobby`) | retail's level and difficulty lines | retail's co-op start (`coop_live`'s start check) |
 
 - **Game Setup has no way to change mode.** `lobby_mode::arrange` drops
@@ -341,7 +343,9 @@ The feature has no section of its own. The lobby's mode is derived, the
 widgets are guest memory, and `lobby_start::State` is in the
 `party-lobby` section (`lobby_mode::save_state`). Whether the playlist
 is a Clanker one is read from the lobby's hopper, which is guest
-memory. Restoring the section clears the cached Firefight kit map.
+memory.
+
+Restoring the section clears the cached Firefight kit map.
 The lobby panel reads it again on redraw. A snapshot is refused while
 a switch's guest calls are in flight (`SnapshotPolicy::section_forbid_while`).
 The reason line's timer and a Live menu row's request are not saved.

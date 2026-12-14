@@ -28,6 +28,30 @@ pub const SHIELD_SIZE: [(i16, i16); 3] = [(128, 32), (64, 32), (64, 32)];
 /// HUD pixels between the strip's bottom and the shield meter's top.
 pub const GAP: i16 = 2;
 
+/// The meter the build draws in a Halo 2 HUD (`workspace::sandbox_health`):
+/// a strip as wide as the visible shield band and [`METER_HEIGHT`] HUD
+/// pixels high, whose bitmaps the build writes from the shield meter's
+/// own image (so its ends carry the shield's cut corners), drawn through
+/// [`STRIP_SHADER`] (blue is the fill ramp, alpha the silhouette) over a
+/// dim copy of the silhouette drawn through [`BACKING_SHADER`].
+pub const METER_HEIGHT: i16 = 6;
+/// A texel of the shield meter's image is part of its visible band when
+/// its alpha is at least this.
+pub const BAND_ALPHA: u8 = 0x80;
+/// The largest blue of the fill ramp (the right end): below 255, so that
+/// the right column fills at full health whether the shader's test is
+/// strict or not.
+pub const RAMP_MAX: u8 = 254;
+/// The backing's alpha, a fraction of the silhouette's.
+pub const BACKING_ALPHA: u8 = 64;
+/// The plain HUD shader Halo 2's HUD backgrounds use (`ui\hud\masterchief`
+/// grenade and motion tracker backgrounds): alpha is the texture's.
+pub const BACKING_SHADER: &str = "ui\\hud\\shaders\\widget_gradient_flash";
+/// What the build adds to the shield meter bitmap's path for the fill
+/// bitmap and the backing bitmap.
+pub const FILL_SUFFIX: &str = "_h1_health_fill";
+pub const BACKING_SUFFIX: &str = "_h1_health_backing";
+
 /// The suffix of the converted HUD's name (`ui\hud\masterchief` becomes
 /// `ui\hud\masterchief_h1_health`).
 pub const NHDT_SUFFIX: &str = "_h1_health";

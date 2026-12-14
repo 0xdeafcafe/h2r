@@ -18,7 +18,7 @@
 //! agent API's `sound.read`, `sound.play` and `sound.mouth` use the same
 //! calls.
 //!
-//! Above the track, the **Actor** row picks whose face shows; the face
+//! Only takes with mouth ticks show the **Actor** row. The face
 //! draws beside the track and its keys (under them in a narrow window),
 //! its mouth at the weight the curve gives at the playhead
 //! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
@@ -54,6 +54,7 @@ use crate::app::audition::{Clip, SoundError, SoundInfo, SoundRow};
 use crate::app::{Action, App, Doc, ToolKind};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
+use super::controls;
 
 /// The map shown and the tag.
 type Key = (Option<String>, TagId);
@@ -77,7 +78,7 @@ pub struct SoundUi {
     mouth: Option<((Key, (usize, usize)), Result<Option<Arc<[u8]>>, SoundError>)>,
     peaks: Option<((Key, (usize, usize), usize), Vec<[i16; 2]>)>,
     problem: Option<String>,
-    face: super::lipsync_face::FaceUi,
+    pub(super) face: super::lipsync_face::FaceUi,
     /// The curve being drawn (one stroke), and the last tick the stroke
     /// touched.
     draft: Option<(Vec<u8>, usize)>,
@@ -96,6 +97,26 @@ pub struct SoundUi {
 }
 
 impl SoundUi {
+    /// Waveform selections, unfinished pointer gestures and replacement
+    /// receipts all belong to the previous take.
+    fn select_take(&mut self, pick: (usize, usize)) {
+        self.pick = pick;
+        self.clip = None;
+        self.problem = None;
+        self.note = None;
+        self.selection = None;
+        self.anchor = None;
+        self.draft = None;
+        self.mouth = None;
+        self.keys.reset_take();
+        self.face.reset_take();
+    }
+
+    fn voiced(&self) -> Option<Arc<[u8]>> {
+        let (_, Ok(Some(curve))) = self.mouth.as_ref()? else { return None };
+        (!curve.is_empty()).then(|| Arc::clone(curve))
+    }
+
     /// The window's state with **From the sound**'s numbers at their
     /// defaults.
     pub fn new() -> Self {
@@ -210,13 +231,10 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     ui.dummy([width, WAVE_HEIGHT]);
     draw_waveform(ui, origin, width, peaks);
     ui.text_disabled("Source waveform · playback includes saved edits");
-    let (play, looping, stop) = crate::ui::controls::action_group(ui, |row| {
-        let button_width = |ui: &Ui, text: &str| {
-            ui.calc_text_size(text)[0] + 2.0 * ui.clone_style().frame_padding()[0]
-        };
-        let play = row.item(button_width(ui, "Play draft"), |ui| ui.button("Play draft"));
-        let looping = row.item(button_width(ui, "Loop draft"), |ui| ui.button("Loop draft"));
-        let stop = row.item(button_width(ui, "Stop"), |ui| ui.button("Stop"));
+    let (play, looping, stop) = controls::action_group(ui, |row| {
+        let play = row.primary_action_off("Play draft", "draft-play", None);
+        let looping = row.action_off("Loop draft", "draft-loop", None);
+        let stop = row.action_off("Stop", "draft-stop", (!app.sound_state().playing).then_some("Nothing is playing"));
         (play, looping, stop)
     });
     if play || looping {
@@ -270,12 +288,21 @@ fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u6
 /// **Replace…**, **Play replacement** and **Preview in game**.
 fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
-    if ui.button("Replace…##sound-replace")
+    let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
+    let replacement = app.sound_replacement(id, range, permutation);
+    let (replace, listen, preview) = controls::action_group(ui, |row| {
+        let replace = row.action_off("Replace…", "sound-replace", None);
+        let listen = replacement.is_some() && row.action_off("Play replacement", "sound-replacement", None);
+        let preview = row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str));
+        (replace, listen, preview)
+    });
+    if replace
         && let Some(path) = rfd::FileDialog::new()
             .set_title("Replace this permutation with a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])
             .pick_file()
     {
+        st.note = None;
         match app.sound_replace(id, range, permutation, &path, 0.0, None, None) {
             Ok(r) => {
                 st.problem = None;
@@ -287,29 +314,17 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
             Err(e) => st.problem = Some(e),
         }
     }
-    if app.sound_replacement(id, range, permutation).is_some() {
-        ui.same_line();
-        if ui.button("Play replacement##sound-replacement")
-            && let Some(w) = app.sound_replacement(id, range, permutation)
-        {
-            let clip = Clip { rate: w.rate, channels: w.channels, pcm: w.pcm.clone().into() };
-            if let Err(e) = app.sound_play_clip(&clip) {
-                st.problem = Some(e.to_string());
-            }
+    if listen && let Some(w) = replacement {
+        let clip = Clip { rate: w.rate, channels: w.channels, pcm: w.pcm.clone().into() };
+        if let Err(e) = app.sound_play_clip(&clip) {
+            st.problem = Some(e.to_string());
         }
     }
-    ui.same_line();
-    let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
-    let off = ui.begin_disabled_with_cond(ready.is_err());
-    if ui.button("Preview in game##sound-in-game")
-        && let Ok(action) = &ready
-    {
-        app.dispatch(action.clone());
+    if preview && let Ok(action) = ready {
+        app.dispatch(action);
     }
-    drop(off);
-    super::preview_switch::explain(ui, &ready);
     if let Some(n) = &st.note {
-        ui.text_disabled(n);
+        controls::note(ui, n, Some(theme::OK));
     }
 }
 
@@ -317,17 +332,13 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     if st.info.as_ref().map(|i| &i.0) != Some(&key) {
         st.info = Some((key.clone(), app.sound_info(id)));
         st.rows = Some((key.clone(), app.sound_rows(id)));
-        st.pick = (0, 0);
-        st.clip = None;
-        st.problem = None;
-        st.selection = None;
-        st.note = None;
+        st.select_take((0, 0));
     }
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
         Some(Err(e)) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            if ui.button("Try again##sound-info") {
+            if controls::action(ui, "Try again", "sound-info") {
                 st.info = None;
             }
             return;
@@ -346,6 +357,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     if let Some((_, Ok(rows))) = &st.rows {
         // A long bank of takes must leave room to inspect the waveform and keys.
         const VISIBLE_TAKES: usize = 6;
+        let mut picked = None;
         let mut list = || {
             for row in rows {
                 let pick = (row.range, row.permutation);
@@ -362,9 +374,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
                     row.permutation
                 );
                 if super::controls::list_row(ui, &label, st.pick == pick) {
-                    st.pick = pick;
-                    st.problem = None;
-                    st.selection = None;
+                    picked = Some(pick);
                 }
             }
         };
@@ -374,6 +384,9 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             theme::fixed_pane(ui, "##sound-takes", [0.0, h], list);
         } else {
             list();
+        }
+        if let Some(pick) = picked && pick != st.pick {
+            st.select_take(pick);
         }
     }
     ui.separator();
@@ -388,7 +401,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         Some(Ok(clip)) => Some(clip.clone()),
         Some(Err(e)) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            if ui.button("Try again##sound-clip") {
+            if controls::action(ui, "Try again", "sound-clip") {
                 st.clip = None;
             }
             None
@@ -452,10 +465,10 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
 
         drop(dl);
         if heard {
-            if ui.button("Stop##sound-stop") {
+            if controls::action(ui, "Stop", "sound-stop") {
                 app.sound_stop();
             }
-        } else if ui.button(format!("{} Play##sound-play", icon::SOUND)) {
+        } else if controls::action(ui, &format!("{} Play", icon::SOUND), "sound-play") {
             let from = st.selection.map_or(0, |s| s.0);
             play_from(app, st, id, from, duration);
         }
@@ -481,12 +494,25 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             crate::ui::controls::same_line_with_room(ui, ui.calc_text_size(&selected)[0]);
             ui.text_disabled(selected);
             crate::ui::controls::same_line_if_fits(ui, "Clear");
-            if ui.button("Clear##sound-sel-clear") {
+            if controls::action(ui, "Clear", "sound-sel-clear") {
                 st.selection = None;
             }
         }
     }
     replace_row(ui, app, st, id);
+
+    // Effects and unvoiced takes need neither a character lookup nor a GPU
+    // allocation. A read failure still belongs to the selected take.
+    let Some(curve) = st.voiced() else {
+        st.face.clear(gpu);
+        if let Some((_, Err(error))) = &st.mouth {
+            crate::ui::states::failed(ui, "The mouth curve could not be read", error.to_string());
+        }
+        if let Some(p) = &st.problem {
+            crate::ui::states::failed(ui, "The sound was not changed", p);
+        }
+        return;
+    };
 
     // The actor, then the mouth track and its keys with the actor's face
     // beside them, or under them when the window is narrow
@@ -502,23 +528,21 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         crate::ui::states::failed(ui, "The sound was not changed", p);
     }
     let Some(actor) = actor else {
-        ui.text_disabled("No actor: pick one to see the mouth move.");
+        st.face.clear(gpu);
+        ui.text_disabled("Choose an actor to preview lip sync.");
         return;
     };
-    // An unvoiced permutation's face keeps its mouth closed.
-    let curve = drawn
-        .or_else(|| app.sound_mouth(id, range, permutation).ok().flatten().map(|c| c.to_vec()))
-        .unwrap_or_default();
+    let curve = drawn.as_deref().unwrap_or(&curve);
     let playing = heard.then_some(state.position_ms);
     if column > 0.0 {
         let left_bottom = ui.cursor_screen_pos()[1];
         ui.set_cursor_screen_pos([top[0] + track_w + super::lipsync_face::GAP, top[1]]);
-        ui.group(|| super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, column));
+        ui.group(|| super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, curve, playing, column));
         let right_bottom = ui.item_rect_max()[1];
         ui.set_cursor_screen_pos([top[0], left_bottom.max(right_bottom)]);
         ui.dummy([0.0, 0.0]);
     } else {
-        super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, width.min(560.0));
+        super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, curve, playing, width.min(720.0));
     }
 }
 
@@ -548,8 +572,7 @@ fn mouth(
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
-    // A permutation with no curve says so in its place; the track shows
-    // even when the audio cannot be decoded here.
+    // Show a readable track even when the audio cannot be decoded.
     let mouth = match st.mouth.as_ref().map(|m| &m.1) {
         Some(Ok(m)) => m.clone(),
         Some(Err(e)) => {
@@ -558,9 +581,6 @@ fn mouth(
         }
         None => return None,
     };
-    if mouth.is_none() {
-        ui.text_colored(theme::WARN, format!("{} No mouth track on this take", icon::ALERT));
-    }
     if let Some(curve) = mouth {
         let ticks = curve.len();
         let curve_ms = ticks as u64 * 1000 / u64::from(MOUTH_HZ);
@@ -637,31 +657,27 @@ fn mouth(
             ui.set_next_item_width((width - label_w).max(1.0));
             ui.slider_f32(label, value, 0.0, max);
         }
-        let off = ui.begin_disabled_with_cond(!decoded);
-        if ui.button("From the sound##mouth-from") {
-            match app.sound_mouth_from_sound(id, range, permutation, st.gain, st.smoothing) {
-                Ok(_) => st.problem = None,
-                Err(e) => st.problem = Some(e.to_string()),
-            }
-        }
-        drop(off);
-        track_same_line(ui, origin[0] + width, "Revert");
-        if ui.button("Revert##mouth-revert") {
-            match app.sound_mouth_revert(id, range, permutation) {
-                Ok(_) => st.problem = None,
-                Err(e) => st.problem = Some(e.to_string()),
-            }
-        }
-        track_same_line(ui, origin[0] + width, "Undo");
-        // One undo for the sound's document (docs/apps/studio/studio-flow.md,
-        // "Shared patterns"): the newest of its steps, the mouth curve's or
-        // a field's, as Cmd+Z takes.
+        // The actor may own the right half of the pane. Wrap against the
+        // track, not the full window.
+        let redrawn = app.sound_mouth_is_edited(id, range, permutation);
         let (can_undo, _) = app.doc_can(Doc::Tag(id));
-        let off = ui.begin_disabled_with_cond(!can_undo);
-        if ui.button("Undo##mouth-undo") {
-            app.dispatch(Action::UndoDoc(Doc::Tag(id)));
-        }
-        drop(off);
+        theme::placed_pane(
+            ui, "##mouth-actions", ui.cursor_screen_pos(), [width, 0.0],
+            dear_imgui_rs::WindowFlags::empty(),
+            dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y | dear_imgui_rs::ChildFlags::ALWAYS_AUTO_RESIZE,
+            || controls::action_group(ui, |row| {
+                if row.action_off("From the sound", "mouth-from", (!decoded).then_some("Audio could not be decoded")) {
+                    st.problem = app.sound_mouth_from_sound(id, range, permutation, st.gain, st.smoothing)
+                        .err().map(|error| error.to_string());
+                }
+                if row.action_off("Revert", "mouth-revert", (!redrawn).then_some("This take uses its original mouth curve")) {
+                    st.problem = app.sound_mouth_revert(id, range, permutation).err().map(|error| error.to_string());
+                }
+                if row.action_off("Undo", "mouth-undo", (!can_undo).then_some("No sound edits to undo")) {
+                    app.dispatch(Action::UndoDoc(Doc::Tag(id)));
+                }
+            }),
+        );
         let name = app.shown_tags().tag(id).map(|t| t.name.clone()).unwrap_or_default();
         let keys = super::lipsync::keys(ui, app, &mut st.keys, id, &name, (range, permutation), width, tick_w, decoded);
         // The face shows the curve as drawn this frame: a stroke, else a
@@ -693,6 +709,36 @@ mod tests {
         );
         app.audition.headless = true;
         (app, dir)
+    }
+
+    #[test]
+    fn changing_takes_clears_replacement_feedback_and_gestures() {
+        let mut st = SoundUi::new();
+        st.note = Some("replaced in a package".into());
+        st.problem = Some("old error".into());
+        st.selection = Some((10, 20));
+        st.anchor = Some((10, 1.0));
+        st.draft = Some((vec![42], 0));
+        st.select_take((1, 2));
+        assert_eq!(st.pick, (1, 2));
+        assert!(st.note.is_none() && st.problem.is_none() && st.selection.is_none());
+        assert!(st.anchor.is_none() && st.draft.is_none());
+    }
+
+    #[test]
+    fn only_a_take_with_mouth_ticks_has_a_character_preview() {
+        let mut st = SoundUi::new();
+        let slot = ((None, TagId(7)), (0, 0));
+        assert!(st.voiced().is_none());
+        st.mouth = Some((slot.clone(), Ok(None)));
+        assert!(st.voiced().is_none());
+        st.mouth = Some((slot.clone(), Ok(Some(Arc::from([])))));
+        assert!(st.voiced().is_none());
+        // A flat curve is still editable and can be redrawn.
+        st.mouth = Some((slot, Ok(Some(Arc::from([0, 0])))));
+        assert!(st.voiced().is_some());
+        st.select_take((0, 1));
+        assert!(st.voiced().is_none());
     }
 
     /// Draw the same voiced track and controls in one frame: each painter must

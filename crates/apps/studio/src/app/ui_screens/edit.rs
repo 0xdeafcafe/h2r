@@ -474,6 +474,7 @@ impl App {
             }
             EditAction::Reload => {
                 let n = self.ui_screens.edit.ours.reload()?;
+                self.ui_screens.sync_package_art();
                 self.ui_screens.redraw();
                 Ok(Some(format!("read {n} screen files again")))
             }

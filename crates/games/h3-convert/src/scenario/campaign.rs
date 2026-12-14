@@ -1,17 +1,44 @@
-//! Sierra 117's first playable zone as a fresh campaign scenario.
+//! A mission's opening zone as a fresh campaign scenario.
 //! See docs/games/h3/scenario.md for the boundary with script execution.
 use super::*;
 use crate::acoustics::Element;
-use crate::structure::zone::Geometry;
 use crate::characters::coop_seat_role;
-use h3_map::campaign::{Mission, Opening, ZoneMember};
+use crate::structure::zone::{ActiveSlot, Geometry};
+#[path = "campaign_slots.rs"]
+mod slots;
+use h3_map::campaign::{Mission, Opening, ZoneMember, transition::Switch};
 
+#[path = "campaign_checkpoint.rs"]
+mod checkpoint;
+mod ark;
+mod ark_flights;
+pub use ark_flights::schedule_ark_flights;
+mod cortana;
+mod covenant;
+pub use covenant::schedule_tower;
+#[cfg(test)]
+pub(crate) use covenant::{check_covenant_slots, check_tower};
+mod crows_nest;
+mod ending;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
 mod objects;
+mod halo;
+pub use halo::schedule_summit;
+mod opening_threads;
+mod points;
+mod storm;
+pub use storm::schedule_storm;
+mod tsavo;
 #[path = "campaign_squads.rs"]
 pub mod squads;
+#[path = "campaign_workertown.rs"]
+mod workertown;
+pub use h3_map::campaign::squads::WorkertownWaves;
+pub use workertown::{
+    schedule_warehouse, schedule_warehouse_actors, schedule_workertown, schedule_workertown_waves,
+};
 
 /// Player starts every opening keeps: Chief, Arbiter and two Elites.
 const COOP_SEATS: usize = 4;
@@ -102,7 +129,7 @@ impl From<&crate::structure::Converted> for BspRef {
 #[derive(Clone, Copy)]
 struct Sections<'a> {
     members: &'a [ZoneMember],
-    composed: bool,
+    homes: Option<&'a [u16]>,
 }
 
 impl Sections<'_> {
@@ -110,11 +137,23 @@ impl Sections<'_> {
         self.members
             .iter()
             .position(|m| m.bsp_index == source)
-            .map(|i| if self.composed { 0 } else { i as u16 })
+            .and_then(|i| match self.homes { Some(h) => h.get(i).copied(), None => Some(i as u16) })
     }
 }
 
 fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> Result<()> {
+    write_named_starts(root, opening, sections, "set_chief_crater", |i| {
+        Ok(format!("player{i}_cc_start"))
+    })
+}
+
+fn write_named_starts(
+    root: &mut Block,
+    opening: &Opening,
+    sections: Sections<'_>,
+    set_name: &str,
+    point_name: impl Fn(usize) -> Result<String>,
+) -> Result<()> {
     let layout = layout_of(BlockKind::StartingLocations);
     let mut starts = Vec::new();
     let mut points = Vec::new();
@@ -127,7 +166,7 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
             .target(start.bsp_index)
             .ok_or_else(|| invalid(format!("start outside the opening, BSP {}", start.bsp_index)))?;
         if bsp.replace(section).is_some_and(|prev| prev != section) {
-            return Err(invalid("Sierra's start point set spans multiple structures"));
+            return Err(invalid("campaign start point set spans multiple structures"));
         }
         let mut b = Block::zeroed(layout.stride as usize);
         put3(&mut b, 0, start.position);
@@ -147,7 +186,7 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
         // H2's player start stores only yaw. A named H2 scripting point
         // holds the complete authored pose without changing the flag pose.
         let mut p = Block::zeroed(0x3c);
-        name32(&mut p, 0, &format!("player{i}_cc_start"))?;
+        name32(&mut p, 0, &point_name(i)?)?;
         put3(&mut p, 0x20, start.position);
         p.put_u16(0x2c, u16::MAX)
             .put_u32(0x30, u32::MAX)
@@ -173,7 +212,7 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
     }
     put_block(root, layout.offset, layout.stride as usize, starts);
     let mut set = Block::zeroed(0x30);
-    name32(&mut set, 0, "set_chief_crater")?;
+    name32(&mut set, 0, set_name)?;
     set.put_u16(0x28, bsp.ok_or_else(|| invalid("no starts"))?)
         .put_u16(0x2a, u16::MAX);
     put_block(&mut set, 0x20, 0x3c, points);
@@ -222,18 +261,26 @@ fn profile(row: &Struct, src: &Profile, resolve: Items<'_>, refs: &mut Refs) -> 
     Ok(b)
 }
 
-fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block) -> Result<()> {
+fn radius(extents: [f32; 3]) -> f32 {
+    0.5 * extents.into_iter().map(|d| d * d).sum::<f32>().sqrt()
+}
+
+fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block, changes: slots::Changes) -> Result<()> {
     let volumes = rows(scenario, "trigger_volumes")?;
     let kills = rows(scenario, "scenario_kill_triggers")?;
+    let object_names = rows(scenario, "object_names")?;
     let mut targets = Vec::new();
     for v in volumes {
         let mut b = Block::zeroed(flocks::TRIGGER_VOLUME);
         let name = string(map, v, "name")?;
-        if int(v, "object_name_index")? != -1 {
-            return Err(invalid(format!("Sierra volume {name} requires a moving frame")));
+        // objects::write keeps every name in its source slot. H2 can resolve
+        // the marker when the object exists and ignores an absent attachment.
+        let frame = int(v, "object_name_index")?;
+        if frame != -1 && object_names.get(frame as usize).is_none() {
+            return Err(invalid(format!("volume {name} names missing object {frame}")));
         }
         b.string_id(0, name)
-            .put_u16(4, u16::MAX)
+            .put_u16(4, frame as u16)
             .put_u16(6, int(v, "node_index")? as u16);
         if int(v, "node_name")? != 0 {
             b.string_id(8, string(map, v, "node_name")?);
@@ -241,9 +288,12 @@ fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &m
         for (at, field) in [(0xc, "forward"), (0x18, "up"), (0x24, "position"), (0x30, "extents")] {
             put3(&mut b, at, floats(v, field)?);
         }
-        b.put_u16(0x40, int(v, "kill_trigger_volume_index")? as u16);
+        b.put_f32(0x3c, radius(floats(v, "extents")?))
+            .put_u16(0x40, int(v, "kill_trigger_volume_index")? as u16);
+        changes.qualify(targets.len(), &mut b)?;
         targets.push(b);
     }
+    changes.install(root, &mut targets);
     put_block(root, flocks::TRIGGER_VOLUMES, flocks::TRIGGER_VOLUME, targets);
     let mut triggers = Vec::new();
     for (index, kill) in kills.iter().enumerate() {
@@ -281,8 +331,8 @@ pub fn convert<R: Read + Seek>(
     convert_with_source(map, mission, opening, &src, level)
 }
 
-/// Convert Sierra's opening, including BSP environment placements appended to
-/// `src`. Supply both converted structures in `opening.members` order. Here
+/// Convert an opening, including BSP environment placements appended to
+/// `src`. Supply the converted structures in `opening.members` order. Here
 /// `level.items` resolves direct source tags, including every profile weapon.
 pub fn convert_with_source<R: Read + Seek>(
     map: &H3Map<R>,
@@ -291,7 +341,7 @@ pub fn convert_with_source<R: Read + Seek>(
     src: &Source,
     level: &Level<'_>,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, None)
+    build(map, mission, opening, src, level, None, &[], &[], &[])
 }
 
 /// Build a single active H2 section from both original members. Supply the
@@ -305,12 +355,74 @@ pub fn convert_composed<R: Read + Seek>(
     level: &Level<'_>,
     geometry: &Geometry,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, Some(geometry))
+    build(map, mission, opening, src, level, Some(geometry), &[], &[], &[])
 }
 
-fn composed_bsp(mission: &Mission, opening: &Opening, level: &Level<'_>, geometry: &Geometry) -> Result<BspRef> {
+/// Link every collision slot of one opening. Slot zero must own all starts.
+pub fn convert_slots<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    active: &[ActiveSlot],
+) -> Result<Converted> {
+    let first = active.first().ok_or_else(|| invalid("missing campaign slots"))?;
+    build(map, mission, opening, src, level, Some(&first.geometry), active, &[], &[])
+}
+
+/// Keep the opening active until an authored switch into a joined zone
+/// sharing at least one of its structures. A joined opening occupies a
+/// single slot, just like the direct opening of a one-member zone.
+pub fn convert_overlap<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    initial: Option<&Geometry>,
+    steps: &[(&Switch, &Geometry)],
+) -> Result<Converted> {
+    if steps.is_empty() || initial.is_some() != (opening.members.len() > 1) {
+        return Err(invalid("missing initial structure or transition destinations"));
+    }
+    build(map, mission, opening, src, level, initial, &[], steps, &[])
+}
+
+/// Bind consecutive H2 collision partitions to the zones they represent.
+/// A direct one-member opening already occupies section zero in the library.
+pub fn convert_route<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    slots: &[ActiveSlot],
+    onward: &[Switch],
+) -> Result<Converted> {
+    let mut groups = slots.chunk_by(|a, b| a.zone == b.zone);
+    let initial = if opening.members.len() == 1 {
+        &[][..]
+    } else {
+        groups.next().ok_or_else(|| invalid("missing campaign opening partitions"))?
+    };
+    let targets: Vec<_> = groups.collect();
+    if onward.is_empty() || targets.len() != onward.len() {
+        return Err(invalid("campaign route missing destination partitions"));
+    }
+    let steps: Vec<_> = onward.iter().zip(targets.iter().map(|g| &g[0].geometry)).collect();
+    build(
+        map, mission, opening, src, level, initial.first().map(|s| &s.geometry),
+        initial, &steps, &targets,
+    )
+}
+
+fn composed_bsp(mission: &Mission, opening: &Opening, level: &Level<'_>, geometry: &Geometry, slot: usize) -> Result<BspRef> {
     let c = &geometry.structure;
-    let path = format!(r"{}\zone_{}", level.key.path, opening.zone_index);
+    let mut path = format!(r"{}\zone_{}", level.key.path, opening.zone_index);
+    if slot != 0 {
+        path.push_str(&format!("_slot_{slot}"));
+    }
     if c.sbsp != TagKey::new(FourCC(*b"sbsp"), &path) || c.ltmp != TagKey::new(FourCC(*b"ltmp"), &path) {
         return Err(invalid(format!("expected composed structure and lightmap at {path}")));
     }
@@ -350,6 +462,7 @@ fn composed_bsp(mission: &Mission, opening: &Opening, level: &Level<'_>, geometr
     Ok(result)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
@@ -357,20 +470,25 @@ fn build<R: Read + Seek>(
     src: &Source,
     level: &Level<'_>,
     geometry: Option<&Geometry>,
+    active: &[ActiveSlot],
+    steps: &[(&Switch, &Geometry)],
+    partitions: &[&[ActiveSlot]],
 ) -> Result<Converted> {
     let s = &mission.scenario.root;
     let prefix = Game::Halo3.prefix();
-    if map.header().name != "010_jungle"
+    if map.header().map_type != h3_map::MapType::Campaign
+        || map.singleton(h3_map::FourCc::new("scnr").unwrap())? != mission.scenario.id
         || map.tag_name(mission.scenario.id) != Some(src.path.as_str())
         || crate::structure::key(prefix, FourCC(*b"scnr"), &src.path) != level.key
     {
-        return Err(invalid("Sierra campaign scenario key does not match its source"));
+        return Err(invalid("campaign scenario key does not match its source"));
     }
-    if level.bsps.len() != 2
-        || opening.members.len() != 2
+    if opening.members.is_empty()
+        || level.bsps.len() != opening.members.len()
+        || geometry.is_some_and(|g| g.members.len() != opening.members.len())
         || mission.zone_members(opening.zone_index)? != opening.members
     {
-        return Err(invalid("the crater opening requires both original BSPs in zone order"));
+        return Err(invalid("campaign opening requires every original BSP in zone order"));
     }
     for (b, m) in level.bsps.iter().zip(&opening.members) {
         let name = map
@@ -385,12 +503,18 @@ fn build<R: Read + Seek>(
             )));
         }
     }
-    let sections = Sections {
-        members: &opening.members,
-        composed: geometry.is_some(),
+    let homes = if active.is_empty() {
+        geometry.map(|_| vec![0; opening.members.len()])
+    } else {
+        Some(slots::homes(active, opening)?)
     };
-    let bsps = if let Some(g) = geometry {
-        vec![composed_bsp(mission, opening, level, g)?]
+    let sections = Sections { members: &opening.members, homes: homes.as_deref() };
+    let mut bsps = if let Some(g) = geometry {
+        let mut bsps = vec![composed_bsp(mission, opening, level, g, 0)?];
+        for (index, slot) in active.iter().enumerate().skip(1) {
+            bsps.push(composed_bsp(mission, opening, level, &slot.geometry, index)?);
+        }
+        bsps
     } else {
         let mut bsps = level.bsps.to_vec();
         merge_palettes(&mut bsps)?;
@@ -402,16 +526,53 @@ fn build<R: Read + Seek>(
         0x1c,
         s.float("local_north").ok_or_else(|| invalid("missing local north"))?,
     );
+    let mut changes = slots::Changes::default();
+    changes.partition(rows(s, "trigger_volumes")?.len(), active, homes.as_deref().unwrap_or_default(), 0)?;
+    if !steps.is_empty() {
+        // A second departure from an earlier zone is valid only after
+        // the source reader proves the return path and its script guards.
+        if steps.windows(2).any(|w| w[0].0.to != w[1].0.from) {
+            let expected = h3_map::campaign::transition::opening_switches(map, mission, opening)?;
+            if !steps.iter().map(|(s, _)| *s).eq(&expected) {
+                return Err(invalid("unexpected campaign branch or return origin"));
+            }
+        }
+        slots::overlap(
+            mission,
+            opening,
+            level,
+            geometry,
+            active,
+            steps,
+            partitions,
+            &mut changes,
+            &mut bsps,
+        )?;
+        merge_palettes(&mut bsps)?;
+    }
     write_world(&mut root, &mut refs, &src.path, &bsps, level.fog.as_ref())?;
-    write_starts(&mut root, opening, sections)?;
-    let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
-    fade::write(&mut root, opening.script_pitch, &scripts)?;
+    if map.header().name == "010_jungle" {
+        write_starts(&mut root, opening, sections)?;
+        let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
+        fade::write(&mut root, opening.script_pitch, &scripts)?;
+    } else {
+        let flags = rows(s, "cutscene_flags")?;
+        let zone = &mission.zones[opening.zone_index];
+        write_named_starts(&mut root, opening, sections, &zone.name, |i| {
+            let index = opening.starts[i].flag_index;
+            if index == h3_map::campaign::PlayerStart::NO_FLAG {
+                return Ok(format!("player{i}_start"));
+            }
+            let row = flags.get(index).ok_or_else(|| invalid(format!("missing start flag {index}")))?;
+            Ok(string(map, row, "name")?.to_owned())
+        })?;
+    }
     let source_profiles = rows(s, "player_starting_profile")?;
     if src.profiles.len() != source_profiles.len()
         || opening.solo_profile >= source_profiles.len()
         || opening.coop_profile >= source_profiles.len()
     {
-        return Err(invalid("incomplete Sierra starting profiles"));
+        return Err(invalid("incomplete campaign starting profiles"));
     }
     let profiles = source_profiles
         .iter()
@@ -419,13 +580,57 @@ fn build<R: Read + Seek>(
         .map(|(r, p)| profile(r, p, level.items, &mut refs))
         .collect::<Result<Vec<_>>>()?;
     put_block(&mut root, PROFILES, PROFILE, profiles);
-    volumes_and_flags(map, s, &mut root)?;
+    let target_homes = std::mem::take(&mut changes.homes);
+    let return_slot = if map.header().name == "110_hc" && steps.len() > 4 {
+        Some(changes.defer(h3_map::campaign::scripts::cortana::rescue::BRIDGE_VOLUME)?)
+    } else {
+        None
+    };
+    volumes_and_flags(map, s, &mut root, changes)?;
+    if map.header().name == "050_floodvoi" {
+        workertown::write(&mut root, s, opening.script_pitch)?;
+    }
     let mut report = Report {
         starts: opening.starts.len(),
         ..Report::default()
     };
-    let mask = mission.zones[opening.zone_index].mask;
+    let mut mask = mission.zones[opening.zone_index].mask;
+    // A placement is authored against a source BSP, not a zone. Bind it
+    // to the first section that contains it, even after a retirement.
+    let mut placement_members = opening.members.clone();
+    let mut placement_homes = homes.clone().unwrap_or_else(|| vec![0; placement_members.len()]);
+    for ((switch, _), owners) in steps.iter().zip(target_homes) {
+        for (m, home) in switch.members.iter().zip(owners) {
+            if mask & (1 << m.bsp_index) == 0 {
+                placement_members.push(m.clone());
+                placement_homes.push(home);
+            }
+        }
+        mask |= switch.to_mask;
+    }
+    let sections = if steps.is_empty() {
+        sections
+    } else {
+        Sections { members: &placement_members, homes: Some(&placement_homes) }
+    };
     objects::write(map, s, src, level, mask, sections, &mut root, &mut refs, &mut report)?;
+    if map.header().name == "020_base" {
+        crows_nest::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "030_outskirts" {
+        tsavo::write(&mut root, map, mission, opening.script_pitch)?;
+    } else if map.header().name == "040_voi" {
+        storm::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "070_waste" {
+        ark::write(&mut root, map, mission, opening.script_pitch)?;
+    } else if map.header().name == "110_hc" {
+        cortana::write(&mut root, &mut refs, map, mission, opening.script_pitch, steps, return_slot)?;
+    } else if map.header().name == "120_halo" {
+        halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "100_citadel" {
+        covenant::write(&mut root, map, mission, opening)?;
+    } else if !matches!(map.header().name.as_str(), "010_jungle" | "050_floodvoi") {
+        return Err(invalid(format!("no campaign opening for {}", map.header().name)));
+    }
     Ok(Converted {
         key: level.key.clone(),
         root,
@@ -434,6 +639,53 @@ fn build<R: Read + Seek>(
     })
 }
 
+// Link only the names at the start of destination rows, never the optional
+// marker name at +8 on an attached volume.
+fn trigger_names(root: &Block) -> Result<Vec<&str>> {
+    let Some(FixupKind::Block { count, child }) = root
+        .fixups
+        .iter()
+        .find(|f| f.offset == flocks::TRIGGER_VOLUMES)
+        .map(|f| &f.kind)
+    else {
+        return Err(invalid("missing campaign trigger volumes"));
+    };
+    let mut names = vec![""; *count as usize];
+    for field in &child.fixups {
+        let offset = field.offset as usize;
+        if offset % flocks::TRIGGER_VOLUME == 0 {
+            let FixupKind::StringId(name) = &field.kind else {
+                return Err(invalid("missing campaign trigger name"));
+            };
+            *names
+                .get_mut(offset / flocks::TRIGGER_VOLUME)
+                .ok_or_else(|| invalid("campaign trigger outside destination table"))? = name;
+        }
+    }
+    Ok(names)
+}
+
+/// Link the direct-start encounter only after the exported ally references
+/// have resolved. A link error keeps the visual startup.
+pub fn schedule_crater<R: Read + Seek>(
+    converted: &mut Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    bindings: &squads::Bindings<'_>,
+) -> Result<()> {
+    let source = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
+    let names = trigger_names(&converted.root)?;
+    let lowered = crate::campaign_scripts::lower(&source, &names);
+    let route = source.jungle_route(map, mission)?;
+    let (nodes, scripts, globals) = fade::schedule(&lowered, bindings, &route, &names)?;
+    fade::install(&mut converted.root, nodes, scripts, globals);
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "campaign_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "campaign_source_tests.rs"]
+mod source_tests;

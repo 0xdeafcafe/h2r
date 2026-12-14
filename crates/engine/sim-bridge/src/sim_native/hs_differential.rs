@@ -240,10 +240,17 @@ impl Oracle {
 
     /// `entry` with stdcall `args` (the callee pops them).
     fn call_with(&mut self, entry: u32, args: &[u32]) {
+        self.call_with_registers(entry, args, 0, 0);
+    }
+
+    /// Some evaluator leaves take their inputs in eax and ecx.
+    fn call_with_registers(&mut self, entry: u32, args: &[u32], eax: u32, ecx: u32) {
         let mut cpu = Cpu {
             eip: entry,
             ..Cpu::default()
         };
+        cpu.gpr[0] = eax;
+        cpu.gpr[1] = ecx;
         cpu.gpr[4] = STACK;
         assert!(self.ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
         for (i, a) in args.iter().enumerate() {

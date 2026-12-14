@@ -24,8 +24,9 @@
 //!   text with neither is not listed and is inexact. The preview draws
 //!   text in [`render::TEXT_COLOUR`] or what a hook answers. Without the
 //!   disc's fonts text has no glyphs and is not listed.
-//! - A widget's effects block (`0x22bcaf`) and an anchor that is not a
-//!   corner are not modelled.
+//! - The preview handles axis-aligned bitmap scaling and widget
+//!   translation. Effects are still inexact for engine shading. Projected
+//!   anchors outside the corner switch are not modelled.
 
 use std::io::{Read, Seek};
 
@@ -200,10 +201,11 @@ pub fn draw_list<R: Read + Seek>(
                     (None, None)
                 }
                 (true, None) => (None, Some(Inexact::Anchor)),
-                (true, Some(point)) => {
+                (true, Some(mut point)) => {
+                    let scale = crate::effects::apply(map, w, st, &mut point, &mut notes);
                     let result = match w.key.kind {
                         WidgetKind::Bitmap => {
-                            bitmap(map, art, overlay, w, st, (h, answers), shading, point)
+                            bitmap(map, art, overlay, w, st, (h, answers), shading, point, scale)
                         }
                         WidgetKind::Text => {
                             text(map, fonts, overlay, w, st, (h, answers), shading, point)
@@ -253,6 +255,7 @@ fn bitmap<R: Read + Seek>(
     (h, answers): (usize, &dyn Answers),
     shading: Shading,
     point: [f32; 2],
+    scale: [f32; 2],
 ) -> Result<Drawn, Missed> {
     let unlisted = |why: String| Missed::new(why, Some(Inexact::Unlisted));
     let mode = st.mode;
@@ -269,9 +272,10 @@ fn bitmap<R: Read + Seek>(
         if px[0] == 0 { 0.0 } else { at.size[0] * px[0] as f32 / at.size[0].round().max(1.0) },
         if px[1] == 0 { 0.0 } else { at.size[1] * px[1] as f32 / at.size[1].round().max(1.0) },
     ];
+    let size = [size[0] * scale[0], size[1] * scale[1]];
     let rect = place::bitmap_rect(point, size, w.registration(mode));
     let [x0, y0] = [rect.x0.round(), rect.y0.round()];
-    let [x1, y1] = [x0 + px[0] as f32, y0 + px[1] as f32];
+    let [x1, y1] = [x0 + size[0].round(), y0 + size[1].round()];
     // The sprite's part in its image.
     let [b0, b1, c0, c1] = at.bounds;
     let u = |f: f32| b0 + (b1 - b0) * f;

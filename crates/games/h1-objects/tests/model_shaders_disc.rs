@@ -332,6 +332,49 @@ fn bloodgulch_leaves_cut_out_and_details_tile_by_their_scale() {
     assert_eq!(plain, [16.0, 16.0]);
 }
 
+/// The crewman's outfit and skin are two independent draws. The last
+/// outfit's cumulative threshold is 1.0, but its share is only 1/126.
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn crewman_outfit_and_skin_have_independent_relative_weights() {
+    for level in ["a10", "a30"] {
+        let h1 = h1_map(level);
+        let tag = h1.find(Group::new(b"bipd"), r"characters\crewman\crewman").unwrap();
+        let obj = h1_objects::h1::Object::read(&h1, h1.tag_data(tag).unwrap()).unwrap();
+        let colours = &obj.change_colours;
+        let outfits = &colours[0].permutations;
+        assert_eq!(outfits.len(), 8);
+        for (p, share) in outfits.iter().zip([20., 20., 5., 20., 20., 20., 20., 1.]) {
+            assert!((p.weight - share / 126.).abs() < 1e-6, "{level}: {p:?}");
+        }
+        let skin = &colours[1].permutations;
+        assert_eq!(skin.len(), 2);
+        assert_eq!([skin[0].weight, skin[1].weight], [0.5, 0.5]);
+        if level == "a10" {
+            let tech = h1.find(Group::new(b"actv"), r"characters\crewman\crewman tech").unwrap();
+            let rows = h1_objects::h1::elements(&h1, h1.tag_data(tech).unwrap(), 0x22c, 0x20).unwrap();
+            assert_eq!(rows.len(), 1);
+            let rgb = |offset: usize| -> [f32; 3] {
+                std::array::from_fn(|i| tags::bytes::f32_at(rows[0], offset + i * 4))
+            };
+            assert_eq!(outfits[6].lower, rgb(0));
+            assert_eq!(outfits[6].upper, rgb(12));
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads Custom Edition maps ($H1_CE_DIR)"]
+fn custom_edition_infinity_tree_colours_have_equal_probability() {
+    let dir = std::path::PathBuf::from(std::env::var("H1_CE_DIR").expect("set H1_CE_DIR"));
+    let map = H1Map::open_ce(dir.join("infinity.map"), &dir).unwrap();
+    let tag = map.find(Group::new(b"scen"), r"scenery\trees\tree_leafy\tree_leafy").unwrap();
+    let obj = h1_objects::h1::Object::read(&map, map.tag_data(tag).unwrap()).unwrap();
+    let colours = &obj.change_colours[0].permutations;
+    assert_eq!(colours.len(), 4);
+    assert!(colours.iter().all(|p| p.weight == 0.25));
+}
+
 /// Blood Gulch's player (`bipd characters\cyborg_mp\cyborg_mp`) and
 /// Scorpion take change colours as Halo 2's objects do (converter version
 /// 84): the cyborg's armour, visor and first-person hands `soso` read

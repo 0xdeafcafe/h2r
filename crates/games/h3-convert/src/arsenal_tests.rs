@@ -210,12 +210,12 @@ fn a_barrel_s_tuning_lands_at_halo_2_s_slots() {
     assert_eq!(h2_floats(&b, "rounds_per_second"), [9.0, 9.0]);
     assert_eq!(h2_float(&b, "minimum_error"), 0.01);
     assert_eq!(h2_floats(&b, "error_angle"), [0.02, 0.04]);
-    assert_eq!(le_f32(&b, "unknown_38"), 0.25);
-    assert_eq!(le_f32(&b, "unknown_48"), 0.5);
-    assert_eq!(le_f32(&b, "unknown_4c"), 2.0);
-    assert_eq!(le_f32(&b, "unknown_50"), 2.0, "the inverse of 0.5 seconds");
-    assert_eq!(le_f32(&b, "unknown_54"), 0.5, "the inverse of 2 seconds");
-    assert_eq!(le_f32(&b, "unknown_70"), 0.03);
+    assert_eq!(le_f32(&b, "error_acceleration_time"), 0.25);
+    assert_eq!(le_f32(&b, "dual_error_acceleration_time"), 0.5);
+    assert_eq!(le_f32(&b, "dual_error_deceleration_time"), 2.0);
+    assert_eq!(le_f32(&b, "runtime_dual_error_acceleration_rate"), 2.0, "the inverse of 0.5 seconds");
+    assert_eq!(le_f32(&b, "runtime_dual_error_deceleration_rate"), 0.5, "the inverse of 2 seconds");
+    assert_eq!(le_f32(&b, "dual_minimum_error"), 0.03);
     assert_eq!(h2_float(&b, "rate_of_fire_acceleration_rate"), 1000.0, "no time is 1000 per second");
     assert_eq!(h2_float(&b, "error_acceleration_rate"), 4.0);
 }
@@ -466,10 +466,31 @@ fn put_writes_in_the_kind_the_field_holds() {
     assert_eq!(b.at("shots_per_fire"), Some(&Val::List(vec![Val::Int(1), Val::Int(3)])));
     put(&mut b, "distribution_function", Num::Int(1)).unwrap();
     assert_eq!(b.at("distribution_function"), Some(&Val::Enum(1)));
-    put(&mut b, "unknown_74", Num::Float(0.5)).unwrap();
-    assert_eq!(le_f32(&b, "unknown_74"), 0.5);
+    put(&mut b, "dual_error_angle_min", Num::Float(0.5)).unwrap();
+    assert_eq!(le_f32(&b, "dual_error_angle_min"), 0.5);
     assert!(put(&mut b, "minimum_error", Num::Int(1)).is_err(), "an integer is not a float");
     assert!(put(&mut b, "no_such_field", Num::Int(1)).is_err());
+}
+
+#[test]
+fn profile_only_weapons_exclude_world_placements_and_other_groups() {
+    use crate::scenario::{Object, Placement, Profile, Source};
+
+    let held = Object { group: "weap".into(), path: "units\\held".into() };
+    let placed = Object { group: "weap".into(), path: "units\\placed".into() };
+    let mut src = Source::default();
+    src.profiles.push(Profile {
+        primary: Some(placed.clone()),
+        secondary: Some(held.clone()),
+        grenades: [0; 4],
+    });
+    src.profiles.push(Profile {
+        primary: Some(Object { group: "eqip".into(), path: held.path.clone() }),
+        secondary: None,
+        grenades: [0; 4],
+    });
+    src.placements.push(Placement { object: Some(placed), ..Placement::default() });
+    assert_eq!(profile_only_weapons(&src, "halo3\\"), BTreeSet::from([held.key("halo3\\")]));
 }
 
 // ---- the disc -------------------------------------------------------------------
@@ -743,6 +764,48 @@ fn disc_guardian_s_new_rows_and_a_unit_weapon_convert() {
     assert_eq!(o.tags[0].key.group, FourCC(*b"weap"));
     for t in &o.tags {
         t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_campaign_profiles_keep_their_own_items_and_model_references() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let prefix = "halo3\\";
+    for (stem, profile, leaf, unit_only) in [
+        ("070_waste", "gs_profile", "monitor_welder", true),
+        ("110_hc", "chief_initial", "shotgun", false),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let scenario = set.main.singleton(FourCc::new("scnr").unwrap()).unwrap();
+        let tag = set.main.read_typed(scenario).unwrap();
+        let src = crate::scenario::read(&set.main, &tag.root, set.main.tag_name(scenario).unwrap()).unwrap();
+        let profiles = tag.root.block("player_starting_profile").unwrap();
+        let index = profiles.iter().position(|p| p.text("name").as_deref() == Some(profile)).unwrap();
+        let primary = src.profiles[index].primary.as_ref().unwrap();
+        assert_eq!(primary.name(), leaf);
+        let key = primary.key(prefix);
+        let id = reference(&profiles[index], "primary_weapon", "weap").unwrap().unwrap();
+        let held = profile_only_weapons(&src, prefix).contains(&key);
+        assert_eq!(held, unit_only);
+        let kind = if held { ItemKind::UnitWeapon } else { ItemKind::Weapon };
+        let output = convert_item(&mut set, id, prefix, &halo2, kind).unwrap();
+        assert_eq!(output.key, key);
+        assert_eq!(output.tags[0].key, key);
+        for item in &output.tags {
+            item.to_store().unwrap_or_else(|e| panic!("{stem}: {}: {e}", item.key));
+        }
+        let built = record(&output, b"weap", &key.path);
+        let model = built.at("item.obje.model").unwrap();
+        if unit_only {
+            assert!(matches!(model, Val::Ref { target: Target::Null, .. }));
+            let refusal = convert_item(&mut set, id, prefix, &halo2, ItemKind::Weapon).unwrap_err();
+            assert!(refusal.to_string().contains("no model (hlmt)"));
+        } else {
+            assert!(matches!(model, Val::Ref { target: Target::Id(_), .. }));
+            assert!(output.tags.iter().any(|t| t.key.group == FourCC(*b"mode")));
+        }
     }
 }
 
@@ -1531,4 +1594,76 @@ fn disc_guardian_equipment_body_is_not_a_second_pickup() {
     assert!(!o.tags.iter().any(|t| t.key.group == FourCC(*b"itmc")));
     let pickup = find(&set, "eqip", "bubbleshield_equipment");
     assert!(convert_item(&mut set, pickup, "halo3\\", &globals, kind).is_err());
+}
+
+#[test]
+fn control_room_beam_cannot_override_a_world_placement() {
+    use crate::scenario::{Object, Placement, Source};
+    let prefix = "halo3\\";
+    let [beam, overloaded, standard] = control_room_gear(prefix);
+    let mut src = Source::default();
+    let held = campaign_unit_weapons(&src, prefix, [beam.clone()]);
+    assert_eq!(held, BTreeSet::from([beam.clone()]));
+    assert_ne!(overloaded, standard);
+    let object = Object { group: "weap".into(), path: beam.path.strip_prefix(prefix).unwrap().into() };
+    src.placements.push(Placement { object: Some(object), ..Placement::default() });
+    assert!(campaign_unit_weapons(&src, prefix, [beam]).is_empty());
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_control_room_gear_preserves_the_beam_and_both_laser_tags() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "120_halo").unwrap();
+    let halo2 = crate::tests::disc_halo2_globals();
+    let prefix = "halo3\\";
+    let scenario = set.main.singleton(FourCc::new("scnr").unwrap()).unwrap();
+    let tag = set.main.read_typed(scenario).unwrap();
+    let src = crate::scenario::read(&set.main, &tag.root, set.main.tag_name(scenario).unwrap()).unwrap();
+    let weapons = tag.root.block("weapon_palette").unwrap();
+    let gear = control_room_gear(prefix);
+    let held = campaign_unit_weapons(&src, prefix, [gear[0].clone()]);
+    for (key, index) in gear.into_iter().zip([17, 14, 0]) {
+        let id = reference(&weapons[index], "weapon", "weap").unwrap().unwrap();
+        assert_eq!(h3_key(&set.main, id, prefix).unwrap(), key);
+        // The normal laser is also the johnson_swap profile primary.
+        // It has a sandbox role and therefore stays on the pickup path.
+        assert_eq!(held.contains(&key), index != 14);
+        let unit = index == 17;
+        let kind = if unit { ItemKind::UnitWeapon } else { ItemKind::Weapon };
+        let output = convert_item(&mut set, id, prefix, &halo2, kind).unwrap_or_else(|e| panic!("{key}: {e}"));
+        assert_eq!(output.key, key);
+        for item in &output.tags {
+            item.to_store().unwrap_or_else(|e| panic!("{}: {e}", item.key));
+        }
+        let root = record(&output, b"weap", &key.path);
+        assert_eq!(blocks(&root, "barrels").len(), if unit { 1 } else { 2 });
+        assert!(output.tags.iter().any(|t| t.key.group == FourCC(*b"proj")));
+        let model = root.at("item.obje.model").unwrap();
+        if unit {
+            assert!(matches!(model, Val::Ref { target: Target::Null, .. }));
+            assert!(convert_item(&mut set, id, prefix, &halo2, ItemKind::Weapon).is_err());
+        } else {
+            assert!(matches!(model, Val::Ref { target: Target::Id(_), .. }));
+            assert_eq!(root.at("h3_weapon_type"), Some(&Val::Enum(7)));
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_guardian_multiplayer_cover_keeps_its_spawner() {
+    let mut set = guardian_set().expect("set H3_ISO");
+    let materials = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &materials);
+    let id = find(&set, "eqip", "instantcover_equipment_mp");
+    let kind = ItemKind::Equipment(EquipmentKind::Deployable(Deployable::InstantCover));
+    let cover = convert_item(&mut set, id, "halo3\\", &globals, kind).unwrap();
+    let body = record(&cover, b"eqip", &cover.key.path);
+    assert_eq!(body.at("h3_equipment_kind"), Some(&Val::Int(8)));
+    assert!(matches!(body.at("h3_spawned_object"), Some(Val::Ref { target: Target::Id(_), .. })), "{:?}", cover.losses);
+    assert!(cover.tags.iter().any(|t| t.key == collection_key("halo3\\", &cover.key)));
+    for tag in &cover.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
 }

@@ -738,21 +738,41 @@ fn strip(ui: &Ui, app: &mut App, tag: TagId, w: u32, hgt: u32, actions: &mut Vec
     // own writes, as Cmd+Z takes them (docs/apps/studio/studio-flow.md,
     // "Shared patterns").
     beside(ui, right, 3.0 * h + 2.0 * theme::SEGMENT_GAP, Gap::Rule);
+    let revert = format!("Revert bitmap?###tex-revert-{}", tag.0);
+    let changed = t.open.get(&tag).is_some_and(|open| t.edited(open));
     let doc = [
         ToolItem::new(Mark::Font(icon::UNDO), "tex-undo", "Undo (Cmd+Z)").off((!can_undo).then_some("Nothing to undo")),
         ToolItem::new(Mark::Font(icon::REDO), "tex-redo", "Redo (Cmd+Shift+Z)").off((!can_redo).then_some("Nothing to redo")),
-        ToolItem::new(Mark::Font(icon::SKIP_BACK), "tex-revert", "Revert this bitmap: drop every edit"),
+        ToolItem::new(Mark::Font(icon::SKIP_BACK), "tex-revert", "Revert bitmap…")
+            .off((!changed).then_some("No bitmap edits to revert")),
     ];
     for (i, item) in doc.iter().enumerate() {
         if i > 0 {
             ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         }
         if controls::icon_tool(ui, item) {
-            actions.push(match i {
-                0 => Action::UndoDoc(Doc::Tag(tag)),
-                1 => Action::RedoDoc(Doc::Tag(tag)),
-                _ => Action::Bitmap(BitmapAction::Revert(tag)),
-            });
+            match i {
+                0 => actions.push(Action::UndoDoc(Doc::Tag(tag))),
+                1 => actions.push(Action::RedoDoc(Doc::Tag(tag))),
+                _ => { ui.open_popup(&revert); }
+            }
+        }
+    }
+    if let Some(_modal) = controls::auto_dialog(ui, &revert, None) {
+        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 390.0));
+        if let Some(open) = t.open.get(&tag) {
+            ui.text(format!("Reload {} from the map?", open.name));
+        }
+        ui.text_disabled("This clears the bitmap’s paint and shape edits, including undo and redo. Saved files and separate Pixels layers stay intact.");
+        drop(wrap);
+        let (cancel, confirm) = controls::action_group(ui, |row| {
+            (row.ghost("Cancel", "tex-revert-cancel"), row.button("Revert bitmap", theme::ButtonKind::Danger))
+        });
+        if cancel || ui.is_key_pressed(Key::Escape) || !changed {
+            ui.close_current_popup();
+        } else if confirm {
+            actions.push(Action::Bitmap(BitmapAction::Revert(tag)));
+            ui.close_current_popup();
         }
     }
     fit
@@ -1939,7 +1959,7 @@ fn image_tab(
     ui.group(|| {
         if let Some(_list) = controls::menu(ui, &format!("{format:?}"), "tex-resize-format", "The pixel format the save writes") {
             for f in FORMATS {
-                if ui.selectable_config(format!("{f:?}##tex-format-{f:?}")).selected(f == *format).build() {
+                if crate::ui::controls::option_row(ui, format!("{f:?}##tex-format-{f:?}"), f == *format) {
                     *format = f;
                 }
             }

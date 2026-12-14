@@ -86,6 +86,13 @@ struct PortForm {
 #[derive(Default)]
 pub struct ModelUi {
     shown: Option<(String, Result<Drawn, String>)>,
+    map: Option<String>,
+    forms: std::collections::HashMap<TagId, ModelForm>,
+}
+
+#[derive(Default)]
+struct ModelForm {
+    target_graph: Option<TagId>,
     search: String,
     new_name: String,
     rename: String,
@@ -94,6 +101,19 @@ pub struct ModelUi {
 }
 
 impl ModelUi {
+    fn form(&mut self, map: Option<&str>, tag: TagId, graph: Option<TagId>) -> &mut ModelForm {
+        if self.map.as_deref() != map {
+            self.map = map.map(str::to_owned);
+            self.forms.clear();
+        }
+        let form = self.forms.entry(tag).or_default();
+        if form.target_graph != graph {
+            form.port = PortForm::default();
+            form.target_graph = graph;
+        }
+        form
+    }
+
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some((_, Ok(drawn))) = self.shown.take() {
             match drawn.texture {
@@ -130,6 +150,7 @@ pub fn draw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mu
     theme::panel_body(ui, "##model-tab", || {
         view_bar(ui, app, st);
         picture(ui, app, tag, gpu, pictures, st);
+        let st = st.form(app.shown_map_name(), tag, setup.target.graph);
         theme::section(ui, "Model Setup");
         model_setup(ui, app, tag, &setup, st);
         theme::section(ui, "Animation Player");
@@ -333,11 +354,11 @@ fn cpu(canvas: model_view::raster::Canvas) -> Texture {
 }
 
 /// Applies a setup change and keeps what it said for the line below.
-fn edit(app: &mut App, tag: TagId, st: &mut ModelUi, e: SetupEdit) {
+fn edit(app: &mut App, tag: TagId, st: &mut ModelForm, e: SetupEdit) {
     st.said = Some(app.model_setup_edit(tag, e));
 }
 
-fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut ModelUi) {
+fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut ModelForm) {
     if setup.variants.is_empty() {
         ui.text_disabled(if setup.target.hlmt.is_some() {
             "The model has no variant: each region draws its first permutation."
@@ -356,7 +377,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         ui.same_line();
         if let Some(_c) = theme::combo(ui, "##model-variant", &name(shown), 220.0) {
             for i in 0..setup.variants.len() {
-                if ui.selectable_config(format!("{}##model-variant-{i}", name(i))).selected(i == shown).build() {
+                if controls::option_row(ui, format!("{}##model-variant-{i}", name(i)), i == shown) {
                     edit(app, tag, st, SetupEdit::Select(Some(i)));
                 }
             }
@@ -442,14 +463,14 @@ fn said(ui: &Ui, said: &Option<Result<String, String>>) {
 }
 
 /// The player: the animation dropdown, the transport and the scrub bar.
-fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st: &mut ModelUi) {
+fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st: &mut ModelForm) {
     let state = &mut app.model_view.state;
     let current = state.animation.clone().unwrap_or_else(|| "Rest pose".into());
     let preview = format!("{current}  ({})", list.len());
     let width = (ui.content_region_avail()[0] - 8.0).clamp(160.0, 520.0);
     if let Some(_c) = theme::combo(ui, "##model-animation", &preview, width) {
         theme::search(ui, "model-anim-search", "Search animations", &mut st.search, width - 20.0);
-        if ui.selectable_config("Rest pose##model-rest").selected(state.animation.is_none()).build() {
+        if controls::option_row(ui, "Rest pose##model-rest", state.animation.is_none()) {
             state.animation = None;
             state.transport = Transport { looping: state.transport.looping, ..Transport::default() };
         }
@@ -472,7 +493,7 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
                 let (_, _, label) = e.groups();
                 let from = if e.inherited { format!("  · {}", e.graph_name) } else { String::new() };
                 let text = format!("    {label}  {} f · {}{from}##model-anim-{}", e.frames, e.kind, e.name);
-                if ui.selectable_config(text).selected(state.animation.as_deref() == Some(e.name.as_str())).build() {
+                if controls::option_row(ui, text, state.animation.as_deref() == Some(e.name.as_str())) {
                     state.animation = Some(e.name.clone());
                     state.transport.frame = 0.0;
                 }
@@ -508,7 +529,7 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
     let t = &mut state.transport;
     if let Some(_c) = theme::combo(ui, "##model-speed", &format!("{:.2}x", t.speed), 96.0) {
         for speed in Transport::SPEEDS {
-            if ui.selectable_config(format!("{speed:.2}x##model-speed-{speed}")).selected(t.speed == speed).build() {
+            if controls::option_row(ui, format!("{speed:.2}x##model-speed-{speed}"), t.speed == speed) {
                 t.speed = speed;
             }
         }
@@ -531,12 +552,12 @@ fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st:
         ui.same_line();
         let shown = state.overlay.as_ref().map_or("None".to_owned(), |(n, _)| n.clone());
         if let Some(_c) = theme::combo(ui, "##model-overlay", &shown, 260.0) {
-            if ui.selectable_config("None##model-overlay-none").selected(state.overlay.is_none()).build() {
+            if controls::option_row(ui, "None##model-overlay-none", state.overlay.is_none()) {
                 state.overlay = None;
             }
             for e in &overlays {
                 let on = state.overlay.as_ref().is_some_and(|(n, _)| n == &e.name);
-                if ui.selectable_config(format!("{}##model-overlay-{}", e.name, e.name)).selected(on).build() {
+                if controls::option_row(ui, format!("{}##model-overlay-{}", e.name, e.name), on) {
                     state.overlay = Some((e.name.clone(), state.overlay.as_ref().map_or(1.0, |(_, w)| *w)));
                 }
             }
@@ -569,7 +590,7 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
 }
 
 /// **Port animations**: from another graph onto this model's (`to`).
-fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
+fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelForm) {
     theme::section(ui, "Port animations");
     let f = &mut st.port;
     controls::toggle(ui, "Show", "model-port-open", &mut f.open);
@@ -592,7 +613,7 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
     ui.same_line();
     if let Some(_c) = theme::combo(ui, "##model-port-from", &from_name, 320.0) {
         for (id, name) in &graphs {
-            if ui.selectable_config(format!("{name}##model-port-from-{}", id.0)).selected(f.from == Some(*id)).build() {
+            if controls::option_row(ui, format!("{name}##model-port-from-{}", id.0), f.from == Some(*id)) {
                 f.from = Some(*id);
                 f.picked.clear();
                 f.map.clear();
@@ -742,11 +763,11 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
                 let edited = f.map.contains_key(source);
                 let preview = if edited { format!("{shown} ·") } else { shown.to_owned() };
                 if let Some(_c) = theme::combo(ui, &format!("##model-port-target-{source}"), &preview, 200.0) {
-                    if ui.selectable_config(format!("(dropped)##model-port-drop-{source}")).selected(chosen.is_none()).build() {
+                    if controls::option_row(ui, format!("(dropped)##model-port-drop-{source}"), chosen.is_none()) {
                         f.map.insert(*source, None);
                     }
                     for (i, t) in targets.iter().enumerate() {
-                        if ui.selectable_config(format!("{t}##model-port-{source}-{i}")).selected(chosen == Some(i)).build() {
+                        if controls::option_row(ui, format!("{t}##model-port-{source}-{i}"), chosen == Some(i)) {
                             f.map.insert(*source, Some(i));
                         }
                     }
@@ -756,5 +777,25 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
         if !f.map.is_empty() && controls::ghost(ui, "Match by name again", "model-port-clear-map") {
             f.map.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    #[test]
+    fn model_port_drafts_belong_to_the_map_tag_and_target_graph() {
+        let mut ui = ModelUi::default();
+        let draft = ui.form(Some("a"), TagId(1), Some(TagId(5)));
+        draft.rename = "red".to_owned();
+        draft.port.map.insert(3, Some(7));
+        let next = ui.form(Some("a"), TagId(2), Some(TagId(5)));
+        assert!(next.rename.is_empty() && next.port.map.is_empty());
+        assert_eq!(ui.form(Some("a"), TagId(1), Some(TagId(5))).port.map[&3], Some(7));
+        let changed = ui.form(Some("a"), TagId(1), Some(TagId(6)));
+        assert!(changed.port.map.is_empty());
+        assert_eq!(changed.rename, "red");
+        assert!(ui.form(Some("b"), TagId(1), Some(TagId(6))).rename.is_empty());
     }
 }

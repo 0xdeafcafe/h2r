@@ -1099,3 +1099,13 @@ mod tests {
         println!("now_ns:           {:.2} ns/read", time(&now_ns));
     }
 }
+
+/// A number that differs between processes, for temporary file names:
+/// `std::process::id()` natively. The browser has one process, and
+/// `std::process::id()` panics on `wasm32-unknown-unknown`.
+pub fn process_id() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::process::id();
+    #[cfg(target_arch = "wasm32")]
+    return 0;
+}

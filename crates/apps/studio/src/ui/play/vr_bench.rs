@@ -73,7 +73,7 @@ impl super::PlayUi {
             }
             for f in self.play.vr.recordings.clone() {
                 let line = format!("{}  {:.0} s##br-{}", f.name, f.span_s, f.name);
-                if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).build() {
+                if controls::option_row(ui, line, file.as_deref() == Some(f.name.as_str())) {
                     self.play.request(R::Bench(BenchOp::Source {
                         mode: SourceMode::Replay,
                         file: Some(f.name),

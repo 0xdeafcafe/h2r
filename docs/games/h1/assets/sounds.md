@@ -102,7 +102,10 @@ let ids = install_sounds(&mut set, vec![(name, c)])?;
   `install(set, name)` writes it back as a built tree in the same slot (same datum).
   `install_sounds` does all three for a list. The store path keeps the sound as its
   header with no indices and the samples as a raw resource
-  (`ConvertedSound::to_payload`); the build makes the gestalt ([asset-store.md](../asset-store.md)).
+  (`ConvertedSound::to_payload`). The [map build](../asset-store.md) makes the gestalt.
+  One `tag_writers::sounds::payload::SamplePool` per map shares the file offset
+  of byte-identical sample chunks after checking their hash, alignment and bytes.
+  The chunk rows, playback parameters and permutation order stay independent.
 
 ### Looping sounds and sound environments (`h1_assets::sounds::looping`)
 
@@ -126,7 +129,11 @@ skipping paths the set already has, and reuses an `lsnd` of the same path. Every
 
 ### Campaign loops and cache slots (**Built**)
 
-The converter enumerates every `lsnd` in the level, builds the tracks and detail sounds from the Halo 2 definition, converts each distinct `snd!` once, and writes the original samples to local chunks in the level's `ugh!`. It keeps each loop as an explicit root when rebuilding or pruning. At boot `crates/extensions/game-core/src/campaign_cache.rs` sizes campaign slots 4 and 5 to the largest converted campaign map (up to 520 MiB) and gives that capacity to the header validator; a conversion over 520 MiB reports its required size. `converted_sounds_read_back_sample_identical` converts onto the Halo 2 beavercreek map, builds it and reads every sound back: PCM equals the Halo 1 decode sample for sample. Disc counts, engine addresses and proof table: [reference](notes/2026-12-05-sounds-reference.md#campaign-loops-and-cache-slots-built).
+The converter enumerates every `lsnd` in the level, builds the tracks and detail sounds from the Halo 2 definition, converts each distinct `snd!` once, and writes the original samples to local chunks in the level's `ugh!`. It keeps each loop as an explicit root when rebuilding or pruning.
+
+At boot `crates/extensions/game-core/src/campaign_cache.rs` reserves [campaign slots 4 and 5](../../../runtime/cache-slots.md#converted-campaign-slots) of 640 MiB for installed store campaigns. Loose converted maps keep their 520 MiB ceiling.
+
+`converted_sounds_read_back_sample_identical` converts onto the Halo 2 beavercreek map, builds it and reads every sound back: PCM equals the Halo 1 decode sample for sample. Disc counts, engine addresses and proof table: [reference](notes/2026-12-05-sounds-reference.md#campaign-loops-and-cache-slots-built).
 
 ### Every sound of a built map (`h1_assets::sounds::audit`)
 

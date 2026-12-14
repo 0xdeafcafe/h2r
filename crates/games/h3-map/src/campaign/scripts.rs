@@ -1,10 +1,38 @@
-//! Source expression trees for Sierra 117. Script opcodes, indices and
+//! Source expression trees for campaign scenarios. Script opcodes, indices and
 //! datums belong to the cache. Nothing here executes or renumbers them.
 use super::{Error, Mission, Opening, Result, Struct, TagId, expression, fields, value};
 use std::collections::{BTreeMap, HashSet};
 
+pub mod ark;
+pub mod cortana;
+pub mod covenant;
+pub mod crows_nest;
+pub mod halo;
+mod insertion;
 mod opening;
-pub use opening::{Dependencies, OpeningScripts, Wait, sierra_117_scripts};
+mod progression;
+pub mod storm;
+/// Insertion zero in the damaged elevator on Tsavo Highway.
+pub mod tsavo;
+pub(super) use opening::{objectives, player_wait, wait};
+pub use opening::{Dependencies, GruntCamp, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
+pub use progression::{EncounterStage, MissionRoute, ScriptSite, ZoneAction, ZoneTrigger};
+
+/// A direct objective in a Sierra 117 encounter.
+#[derive(Debug)]
+pub struct JungleObjective {
+    /// Salted datum of the sleep_until expression.
+    pub expression: TagId,
+    /// Name and source index of each alternative player volume, in order.
+    /// Entering either volume suffices for a two-volume gate.
+    pub volumes: Vec<(String, usize)>,
+    /// Explicit polling interval, or None when the source omits it.
+    pub interval: Option<i16>,
+    /// Authored short assigned to this encounter’s objective control.
+    pub value: i16,
+    /// Whether a direct game_save follows the assignment.
+    pub save: bool,
+}
 
 /// A resolved expression. Calls own their ordered arguments, so nested
 /// conditions and calls in different branches remain distinguishable.
@@ -334,7 +362,7 @@ impl<'a> Reader<'a> {
 }
 
 impl Program {
-    /// Decode the parsed retail expression format used by Sierra 117.
+    /// Decode the parsed retail campaign expression format.
     /// Walk only live roots. Free expression slots can contain invalid data.
     pub fn read(scenario: &Struct) -> Result<Self> {
         let s = fields(scenario);

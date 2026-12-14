@@ -1418,7 +1418,7 @@ impl Follower {
         self.steer_until(at, frame, clear, false)
     }
 
-    fn steer_until(
+    pub(crate) fn steer_until(
         &mut self,
         at: V3,
         frame: u64,

@@ -23,13 +23,21 @@ use crate::world::{Contact, Feature, Hit, ObjectInfo, RingEdge, Surface, World};
 use sim_collision::bsp::NONE;
 use sim_collision::queries::features::{Geometry, in_sphere};
 use sim_collision::queries::liquid;
-use sim_collision::{Bsp, GuestRead, Segment};
+use sim_collision::{Bail, Bsp, GuestRead, Segment};
+use sim_core::det::Fp;
 use std::cell::Cell;
 
 /// `0x1f0f38`: what `0x171f10` adds to the radius for the BSP walk.
 pub const GATHER_EPSILON: f32 = 0.0625;
 /// Segment query bit 0: front-facing surfaces only.
 const FRONT_FACING: u32 = 1;
+
+// A valid imported plane or basis can have a nonzero component below
+// 2^-63. Use the guest's masked, nearest-even SSE arithmetic for these
+// operands. This World consumes values only, so PE can start sticky and
+// ordinary operations still run on the host (sim_core::det::fast_env).
+pub(crate) const QUERY_MXCSR: u32 = 0x1fa0;
+const QUERY_CONTROL: u16 = 0x027f;
 
 /// The structure, as the Halo 1 step sees it.
 pub struct Structure<'a, G> {
@@ -121,9 +129,12 @@ impl<'a, G: GuestRead> Structure<'a, G> {
         None
     }
 
-    /// The Halo 1 type of a structure material index; an unmapped one is a
-    /// named gap and answers no type.
+    /// A surface can explicitly have no material (e.g. the sky boundary
+    /// in c10). Only a reference to a missing or unmapped row is a gap.
     fn material(&self, index: u16) -> Option<u16> {
+        if index == u16::MAX {
+            return None;
+        }
         match self.materials.get(usize::from(index)).copied().flatten() {
             Some(t) => Some(t),
             None => self.fail(Error::Gap("a structure material with no Halo 1 type")),
@@ -159,7 +170,14 @@ impl<'a, G: GuestRead> Structure<'a, G> {
         if self.bsp.nodes.is_empty() {
             return Ok((u32::MAX, -1));
         }
-        let leaf = self.bsp.point_to_leaf(0, point.map(f32::to_bits))?;
+        if !point.into_iter().all(f32::is_finite) {
+            return Err(Bail::Float.into());
+        }
+        let point = point.map(f32::to_bits);
+        let leaf = match self.bsp.point_to_leaf(0, point) {
+            Err(Bail::Float) => self.bsp.point_result_with(&mut Fp::guest(QUERY_MXCSR), 0, point)?.leaf,
+            result => result?,
+        };
         if leaf == NONE {
             return Ok((u32::MAX, -1));
         }
@@ -193,7 +211,14 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             prev_kind: 0,
             plane: NONE,
         };
-        let out = match bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
+        if !local.into_iter().chain(dir).all(f32::is_finite) {
+            return self.fail(Bail::Float);
+        }
+        let result = match bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
+            Err(Bail::Float) => bsp.vector_test_under(QUERY_MXCSR, QUERY_CONTROL, self.g, &q, 0, 0, 1f32.to_bits()),
+            result => result,
+        };
+        let out = match result {
             Ok(o) => o,
             Err(b) => return self.fail(b),
         };
@@ -438,8 +463,7 @@ mod tests {
     use super::*;
     use sim_collision::synth::{Builder, CONSTS, Image, SOLID, leaf, surface};
 
-    #[test]
-    fn a_placed_floor_above_the_main_bsp_stops_a_falling_biped() {
+    fn floor_with_material(material: u16) -> Builder {
         let mut floor = Builder::default();
         floor.planes.push([0., 0., 1., 0.]);
         floor.nodes.push((0, SOLID, leaf(0)));
@@ -448,7 +472,56 @@ mod tests {
         floor.nodes_2d.push(([0., 0., -1.], [surface(0); 2]));
         let points = [[-4., -4., 0.], [4., -4., 0.], [4., 4., 0.], [-4., 4., 0.]];
         let first = floor.ring(0, &points, false);
-        floor.surfaces.push((0, first, 0, 0, 0));
+        floor.surfaces.push((0, first, 0, 0, material));
+        floor
+    }
+
+    #[test]
+    fn a_tiny_finite_plane_component_still_locates_and_stops_the_body() {
+        let mut floor = floor_with_material(0);
+        floor.planes[0][1] = -4.758947e-22;
+        let mut g = Image::new(0x1000, 0x5000);
+        floor.write(0x1000, |at, bytes| g.put(at, bytes));
+        let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();
+        let world = Structure::new(&bsp, &g, 0, &[4], &[Some(7)], ([-10.; 3], [10.; 3]));
+        let start = [0., 0., 0.25];
+        assert_eq!(bsp.point_to_leaf(0, start.map(f32::to_bits)), Err(Bail::Float));
+        assert_eq!(world.try_location(start).unwrap(), (0, 4));
+        let hit = world.ray(start, [0., 0., -0.5]).unwrap();
+        assert_eq!(hit.t, 0.5);
+        assert_eq!(hit.surface.normal, [0., -4.758947e-22, 1.]);
+        assert_eq!(world.take_error(), None);
+
+        assert!(world.ray(start, [0., 0., f32::NAN]).is_none());
+        assert_eq!(world.take_error(), Some(Error::Collision(Bail::Float)));
+        assert_eq!(world.try_location([f32::INFINITY; 3]), Err(Error::Collision(Bail::Float)));
+    }
+
+    #[test]
+    fn a_surface_without_a_material_still_blocks_rays_and_sweeps() {
+        let floor = floor_with_material(u16::MAX);
+        let mut g = Image::new(0x1000, 0x5000);
+        floor.write(0x1000, |at, bytes| g.put(at, bytes));
+        let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();
+        let mut world = Structure::new(&bsp, &g, 0, &[0], &[None], ([-10.; 3], [10.; 3]));
+        let origin = [0., 0., 0.2];
+        let down = [0., 0., -0.5];
+        assert_eq!(world.ray(origin, down).unwrap().surface.material, None);
+        assert!(world.gather_move(0, origin, 0.5, 0.1, 0.4));
+        let (hit, feature) = world.sweep_feature(origin, down).unwrap();
+        assert_eq!(hit.surface.material, None);
+        assert_eq!(feature.material, u16::MAX);
+        assert_eq!(world.take_error(), None);
+
+        for index in [0, 1] {
+            assert_eq!(world.material(index), None);
+            assert_eq!(world.take_error(), Some(Error::Gap("a structure material with no Halo 1 type")));
+        }
+    }
+
+    #[test]
+    fn a_placed_floor_above_the_main_bsp_stops_a_falling_biped() {
+        let floor = floor_with_material(0);
         let mut g = Image::new(0x1000, 0x5000);
         floor.write(0x1000, |at, bytes| g.put(at, bytes));
         let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();

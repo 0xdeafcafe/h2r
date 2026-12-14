@@ -32,7 +32,7 @@ frames, and an editor at rest presents frames without advancing the simulation.
 | Import | `cmd_dev::store_prepare` for the Halo 2 base, game converters through `workspace::Converter` for other sources | Local tags, raw resources and level records. A unit stamp records completion or the reason it failed. A retained import works with the source removed. |
 | Finish | The installer, using `game_core::finish_stamp` | Store key index, navigation meshes and ported variants. Stamp successful steps independently. Boot reads the index without walking the store. |
 | Select | `content::package::{Manifest, Lock, Set}`, `workspace::GameSet` | Ordered baked and installed packages, identities and refusals. Use the same loader for loose development content and release content. |
-| Assemble | `workspace::level` and `workspace::level_sandbox` | Retail bytes or a level image and its dependencies. `boot::store_status` mounts the result through `vfs::level_map::LevelServe`. Studio opens store levels through `level_map_bytes`. |
+| Assemble | `workspace::level` and `workspace::level_sandbox` | Retail bytes or a level image and its dependencies. `boot::store_status` mounts the result through `vfs::level_map::LevelServe`. Studio reads ranges through `level_store_file`. |
 | Run | `boot`, `game::plan`, `hooks::Registry` | A checked plan for the selected services, a world per session and frame data per view. |
 
 [`sim-bridge::tick`](../../crates/engine/sim-bridge/src/tick.rs) owns the

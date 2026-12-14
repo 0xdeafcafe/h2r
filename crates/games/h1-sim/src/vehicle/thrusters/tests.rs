@@ -104,13 +104,19 @@ fn each_hit_plays_the_effect_scaled_by_the_fall_power_and_nearness() {
     let mut events = Vec::new();
     // `-forward.z (1 - t)` times the power: 1 (1 - 0.5) 1.
     thrusters(true, 1.0, &down(2), &mut seed, &Always::at(0.5), &mut events);
-    let effect = StepEvent::Effect { position: [1.0, 2.0, 0.0], forward: [0.0, 0.0, 1.0], scale: 0.5 };
-    assert_eq!(events, vec![effect.clone(), effect]);
+    let mut expected_seed = 3;
+    let mut effect = |scale| StepEvent::Effect {
+        position: [1.0, 2.0, 0.0],
+        forward: random_direction([0.0, 0.0, -1.0], &mut expected_seed, LOW, HIGH),
+        normal: [0.0, 0.0, 1.0],
+        scale,
+    };
+    assert_eq!(events, vec![effect(0.5), effect(0.5)]);
 
     // Past 1 is 1.
     events.clear();
     thrusters(true, 4.0, &down(1), &mut seed, &Always::at(0.5), &mut events);
-    assert_eq!(events, vec![StepEvent::Effect { position: [1.0, 2.0, 0.0], forward: [0.0, 0.0, 1.0], scale: 1.0 }]);
+    assert_eq!(events, vec![effect(1.0)]);
 
     // A marker facing up, or a hit at the ray's end, plays nothing.
     events.clear();

@@ -31,6 +31,26 @@ fn every_screen_has_its_doc_and_every_doc_a_screen() {
     assert!(extra.is_empty(), "docs of no screen: {extra:?}");
 }
 
+#[test]
+fn campaign_sandbox_keeps_all_seven_choices_and_their_help_in_view() {
+    use crate::h1_options::CAMPAIGN_SCREEN;
+    use crate::ui_kit::layout::{Rules, check};
+
+    let doc = require(CAMPAIGN_SCREEN).unwrap();
+    let mut spec = present(&screens::sample(CAMPAIGN_SCREEN).unwrap(), &doc, design()).unwrap();
+    let from = From::Synthetic;
+    assert_eq!(spec.rows.len(), 8);
+    for focus in 0..spec.rows.len() {
+        spec.focus = focus;
+        let view = from.view(&spec, "sandbox").unwrap();
+        assert_eq!(view.widget("row.0.label").unwrap().text(), Some("Review Mission"));
+        assert_eq!(view.widget("row.5.label").unwrap().text(), Some("AI Characters"));
+        assert_eq!(view.widget("row.7.value").unwrap().text(), Some("Follow Sandbox"));
+        let report = check(&view, from.source(), &Rules::for_spec(&spec));
+        assert!(report.issues.is_empty(), "row {focus}: {:?}", report.issues);
+    }
+}
+
 /// A load and a save with no edit is the file, byte for byte.
 #[test]
 fn every_doc_saves_as_it_loaded() {

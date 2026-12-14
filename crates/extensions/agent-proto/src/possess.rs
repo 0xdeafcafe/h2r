@@ -22,8 +22,45 @@ pub const CAPTURE_STOP: &str = "unit.capture.stop";
 /// ([`Status`]). A read.
 pub const CAPTURE_STATUS: &str = "unit.capture.status";
 
+/// Browse nearby actors, including ones without scenario names.
+pub const TARGETS: &str = "unit.targets";
+/// Perform one ability on the currently controlled actor.
+pub const ABILITY: &str = "unit.ability";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ability {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AbilityParams {
+    pub id: String,
+    /// Reject an action issued against a stale selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Target {
+    pub unit: String,
+    pub name: String,
+    pub team: i16,
+    /// World units from the active player.
+    pub distance: f32,
+    pub abilities: Vec<Ability>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Targets {
+    pub targets: Vec<Target>,
+    pub possessed: Option<Possessed>,
+    pub abilities: Vec<Ability>,
+}
+
 /// The methods above.
-pub const ALL: &[&str] = &[POSSESS, RELEASE, CAPTURE_START, CAPTURE_STOP, CAPTURE_STATUS];
+pub const ALL: &[&str] = &[TARGETS, ABILITY, POSSESS, RELEASE, CAPTURE_START, CAPTURE_STOP, CAPTURE_STATUS];
 
 /// The most samples one capture keeps (ten minutes at 30 a second); the
 /// capture stops itself there.

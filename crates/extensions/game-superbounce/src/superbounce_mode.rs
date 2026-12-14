@@ -44,7 +44,7 @@
 //! **The Pogo Stick's riders** (docs/live/superbounce/pogo-stick.md) are stepped from
 //! here too, with the same players and awards ([`crate::pogo_ride`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -64,8 +64,7 @@ use crate::superbounce_targets::Marks;
 
 /// The feature's name.
 pub const FEATURE: &str = "superbounce";
-/// Metres in a world unit (10 feet).
-pub const METRES_PER_UNIT: f32 = 3.048;
+pub use crate::bounce_model::METRES_PER_UNIT;
 /// Where the bounding sphere's centre is in an object's body (`+0x30`):
 /// the frame the approach guide's depth rule was measured in
 /// (`superbounce_guide::depth`). The mode reads it only for the lift.
@@ -618,7 +617,7 @@ struct ScanKey {
 /// (for the standing-capsule test).
 struct Scanned {
     spots: Vec<Spot>,
-    room: Room,
+    room: Arc<Room>,
 }
 
 #[derive(Default)]
@@ -639,7 +638,21 @@ struct Scans {
     cache: HashMap<ScanKey, (Arc<Vec<Spot>>, Arc<Room>)>,
     /// Scans running now, so leaving a map and coming back does not start a
     /// second one.
-    inflight: HashSet<ScanKey>,
+    /// The camera can use the collision grid before spot ranking completes.
+    inflight: HashMap<ScanKey, Option<Arc<Room>>>,
+}
+
+impl Scans {
+    fn camera_room(&self) -> Arc<Room> {
+        let pending = self.current.as_ref().and_then(|key| self.inflight.get(key));
+        Arc::clone(pending.and_then(Option::as_ref).unwrap_or(&self.room))
+    }
+}
+
+/// Draw with the current BSP's grid as soon as it exists. Gameplay and
+/// discovery continue to switch to the scan result together.
+pub(crate) fn camera_room() -> Arc<Room> {
+    lock(scans()).camera_room()
 }
 
 fn scans() -> &'static Mutex<Scans> {
@@ -655,16 +668,20 @@ fn scans() -> &'static Mutex<Scans> {
 fn scan_one<R: Read + Seek>(
     map: &mut map::Map<R>,
     raw: &mut dyn tags::geometry::RawSource,
-    bsp: usize,
+    key: &ScanKey,
 ) -> Result<Scanned, String> {
     let _ = &raw;
     // The starting locations and the measured priming places, as `h2
     // superbounce scan` and the bots' scan use them.
     let ctx = superbounce::map_context(map).map_err(|e| e.to_string())?;
-    let polys = superbounce::map_polys(map, bsp).map_err(|e| e.to_string())?;
+    let polys = superbounce::map_polys(map, key.bsp).map_err(|e| e.to_string())?;
+    let room = Arc::new(Room::new(&polys));
+    if let Some(pending) = lock(scans()).inflight.get_mut(key) {
+        *pending = Some(Arc::clone(&room));
+    }
     Ok(Scanned {
         spots: superbounce::scan_in(&polys, &ctx),
-        room: Room::new(&polys),
+        room,
     })
 }
 
@@ -675,7 +692,7 @@ fn scan(key: &ScanKey) -> Result<Scanned, String> {
         return Err("the mounted map file is not the loaded one".into());
     }
     let mut raw = crate::world_read::Raw(files);
-    scan_one(&mut map, &mut raw, key.bsp)
+    scan_one(&mut map, &mut raw, key)
 }
 
 #[cfg(not(feature = "gpu"))]
@@ -816,7 +833,7 @@ fn request_scan(key: ScanKey) -> ScanView {
             s.verified_at = generation;
             s.room = room;
             s.status = ScanState::Ready;
-        } else if s.inflight.contains(&key) {
+        } else if s.inflight.contains_key(&key) {
             s.spots = Arc::default();
             s.scanned = Arc::default();
             s.room = Arc::default();
@@ -826,7 +843,7 @@ fn request_scan(key: ScanKey) -> ScanView {
             s.scanned = Arc::default();
             s.room = Arc::default();
             s.status = ScanState::Scanning;
-            s.inflight.insert(key.clone());
+            s.inflight.insert(key.clone(), None);
             let k = key.clone();
             let spawned = std::thread::Builder::new()
                 .name("superbounce-scan".into())
@@ -873,7 +890,7 @@ fn finish_scan(key: ScanKey, found: Result<Scanned, String>) {
                 );
                 bots::spots::publish(&key.map, spots.clone());
             }
-            let (spots, room) = (Arc::new(spots), Arc::new(room));
+            let spots = Arc::new(spots);
             s.cache
                 .insert(key.clone(), (Arc::clone(&spots), Arc::clone(&room)));
             if here {
@@ -1164,6 +1181,12 @@ static TICKS: AtomicU32 = AtomicU32::new(0);
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker::new());
 /// Every player's chain and medals this game.
 static MEDALS: Mutex<Medals> = Mutex::new(Medals::empty());
+
+/// The Party HUD reads the viewer's own measurements, including between lives.
+pub fn personal_bests(slot: u8) -> chain::Bests {
+    lock(&MEDALS).chain(slot).map(chain::Chain::bests).unwrap_or_default()
+}
+
 /// The first local player's off-spot bounces this game, oldest first.
 static OFF_SPOT: Mutex<Vec<OffSpot>> = Mutex::new(Vec::new());
 /// Off-spot bounces kept for `superbounce.state`; the oldest go first.
@@ -1228,6 +1251,7 @@ fn reset() {
     crate::superbounce_assist::set_marked(None);
     crate::superbounce_view::reset();
     crate::pogo_ride::reset();
+    impact::reset();
     crate::pogo_sound::reset();
     crate::superbounce_ghost::reset();
     crate::superbounce_targets::reset();
@@ -1292,6 +1316,7 @@ fn decide(o: &hooks::Obs) {
         lock(&OFF_SPOT).clear();
         *lock(&LOCAL) = None;
         crate::pogo_ride::reset();
+        impact::reset();
         crate::superbounce_ghost::reset();
         crate::superbounce_targets::reset();
         *lock(&FACING) = crate::superbounce_seams::Facing::new();
@@ -1603,6 +1628,7 @@ fn on_tick(o: &hooks::Obs) {
         // The local players' pistons are heard (pogo_sound.rs).
         let cues = crate::pogo_ride::on_tick(m, map.as_deref(), &players, &awards);
         crate::pogo_sound::play(&cues);
+        impact::on_tick(tick, &players, &physics, &room);
     }
     // The film and Live get each bounce and Bounced, as the kills.
     if !awards.is_empty()
@@ -1711,6 +1737,10 @@ pub fn install(
 /// Registers the world-line source before boot (windowed hosts).
 #[cfg(feature = "gpu")]
 pub use gpu::register;
+
+#[path = "pogo_impact.rs"]
+pub(crate) mod impact;
+pub use impact::current as pogo_impact;
 
 #[cfg(feature = "gpu")]
 mod gpu {
@@ -1988,6 +2018,20 @@ mod tests {
         // No V arm among the spots: the same list.
         let plain = Arc::new(vec![tip]);
         assert!(Arc::ptr_eq(&for_player(&plain, Some([0.0; 3])), &plain));
+    }
+
+    #[test]
+    fn pogo_camera_uses_early_collision_only_for_the_current_bsp_and_checksum() {
+        let key = ScanKey { map: "ascension".into(), checksum: 14, bsp: 0 };
+        let mut state = Scans { current: Some(key.clone()), ..Scans::default() };
+        let grid = Arc::new(Room::default());
+        state.inflight.insert(key.clone(), Some(Arc::clone(&grid)));
+        assert!(Arc::ptr_eq(&state.camera_room(), &grid));
+        assert!(!Arc::ptr_eq(&state.room, &grid));
+        state.current = Some(ScanKey { bsp: 1, ..key.clone() });
+        assert!(Arc::ptr_eq(&state.camera_room(), &state.room));
+        state.current = Some(ScanKey { checksum: 15, ..key });
+        assert!(Arc::ptr_eq(&state.camera_room(), &state.room));
     }
 
     fn near(distance: f32) -> Near {

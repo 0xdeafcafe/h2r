@@ -14,7 +14,8 @@
 //! after every other row of ours is added, rewrites the list
 //! ([`crate::h1_options_row::rewrite_rows`]): in Forge and in a custom
 //! game with the `forge` feature on, **Map Variant...**
-//! ([`MAP_VARIANT_ACTION`]) after Change Map; in Forge, the game type
+//! ([`MAP_VARIANT_ACTION`]) after Change Map. Forge adds **Forge Body...**
+//! after Map Variant to pick the editor's unit. In Forge, the game type
 //! row and Clanker Options kept, Firefight Options hidden; in Firefight,
 //! Firefight Options after Change Map and the game type row hidden. In a
 //! matchmaking lobby (MULTIPLAYER) action 9 stays, drawn as
@@ -88,6 +89,8 @@ pub const FEATURE: &str = "party-lobby";
 /// reaches the original).
 pub const MAP_VARIANT_ACTION: i16 = 15;
 const THEATER_ACTION: i16 = 16;
+const FORGE_BODY_ACTION: i16 = 17;
+pub const FORGE_BODY_LABEL: &str = "Forge Body...";
 /// Retail's game type row, "Change Rules...".
 pub const CHANGE_RULES: i16 = 1;
 
@@ -109,6 +112,8 @@ const VARIANT_SLOT: u32 = GATE_SLOT + 1;
 const THEATER_HELP_SLOT: u32 = VARIANT_SLOT + 1;
 /// The lobby's game line, "<game> on <map>" ([`title_id`]).
 const TITLE_SLOT: u32 = THEATER_HELP_SLOT + 1;
+const FORGE_BODY_LABEL_SLOT: u32 = TITLE_SLOT + 1;
+const FORGE_BODY_HELP_SLOT: u32 = FORGE_BODY_LABEL_SLOT + 1;
 
 pub const MAP_VARIANT_LABEL: &str = "Map Variant...";
 /// A matchmaking lobby's action 9 ([`crate::clankermatch::CHANGE_PLAYLIST`]).
@@ -141,6 +146,9 @@ static TEXTS: LazyLock<SlotTexts> = LazyLock::new(|| SlotTexts::new(IDS));
 pub fn shown(mode: Mode, action: i16) -> bool {
     if action == THEATER_ACTION {
         return false;
+    }
+    if action == FORGE_BODY_ACTION {
+        return mode == Mode::Forge;
     }
     match mode {
         Mode::Multiplayer => action != ff::ROW_ACTION,
@@ -175,7 +183,11 @@ pub fn arrange(mode: Mode, offer: Offer, actions: &[i16]) -> Option<Vec<i16>> {
     let mut out = Vec::new();
     for &a in actions
         .iter()
-        .filter(|a| **a != MAP_VARIANT_ACTION && !switches_mode(**a, custom) && shown(mode, **a))
+        .filter(|&&a| {
+            !matches!(a, MAP_VARIANT_ACTION | FORGE_BODY_ACTION)
+                && !switches_mode(a, custom)
+                && shown(mode, a)
+        })
     {
         if firefight_row && a == ff::ROW_ACTION {
             continue;
@@ -184,7 +196,12 @@ pub fn arrange(mode: Mode, offer: Offer, actions: &[i16]) -> Option<Vec<i16>> {
         if a == CHANGE_MAP {
             match mode {
                 Mode::Firefight if firefight_row => out.push(ff::ROW_ACTION),
-                _ if variant_row => out.push(MAP_VARIANT_ACTION),
+                _ if variant_row => {
+                    out.push(MAP_VARIANT_ACTION);
+                    if mode == Mode::Forge {
+                        out.push(FORGE_BODY_ACTION);
+                    }
+                }
                 _ => {}
             }
         }
@@ -590,6 +607,11 @@ pub fn panel_ids(m: &mut dyn GuestMemory, store: &Store) -> Result<Vec<u32>, Mem
                 })
             });
             let mut lines = panel_lines(state.mode, state.forge_map.as_deref(), firefight);
+            if state.mode == Mode::Forge {
+                let profile = crate::skulls::profile_or_default(&crate::layout_glue::ReadGm(m), 0);
+                let (body, _) = crate::ui_kit::forge_body::load(store, &profile);
+                lines.push(format!("Edit as {}", body.name()));
+            }
             // In CUSTOM GAMES the variant's name is the line under the map's.
             if state.mode == Mode::Multiplayer
                 && let Some(picked) = crate::map_variant::picked()
@@ -795,7 +817,7 @@ fn after_rows(h: hooks::HookRef<'_>) {
 pub struct LobbyMode {
     pub theater: Option<crate::mode_hooks::OpenFilms>,
     pub offer: Offer,
-    /// The settings store Firefight's choices live in.
+    /// The settings store for Firefight options and the local Forge body.
     pub store: Option<Arc<Store>>,
     /// The data directory, whose `forge` folder holds the saved maps.
     pub data: PathBuf,
@@ -815,6 +837,7 @@ fn row_text(c: &mut Call, seen: &AtomicBool) -> Result<Flow, GuestFault> {
             .is_ok_and(|actions| actions.contains(&CHANGE_MAP));
         let slot = match action {
             Some(MAP_VARIANT_ACTION) => MAP_VARIANT_LABEL_SLOT,
+            Some(FORGE_BODY_ACTION) => FORGE_BODY_LABEL_SLOT,
             Some(THEATER_ACTION) => THEATER_LABEL_SLOT,
             Some(crate::clankermatch::CHANGE_PLAYLIST) if !custom => CHANGE_PLAYLIST_SLOT,
             _ => return Ok(Flow::Continue),
@@ -862,6 +885,15 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         return h1row::open_from_setup(c, request_at, h1row::SetupPress { action, player, stack },
             crate::ui_kit::screen_ids::FILMS, "theater");
     }
+    if action == Some(FORGE_BODY_ACTION) {
+        let Some(store) = me.store.as_ref() else {
+            logging::warn!(target: "lobby_mode", "no settings store for the Forge body picker");
+            return c.ret(8).map(Flow::Return);
+        };
+        let profile = crate::skulls::profile_or_default(&*c.ctx.runtime().memory(), 0);
+        let pick = crate::ui_kit::forge_body::lobby_pick(Arc::clone(store), profile);
+        return open_pick(c, request_at, player, stack, pick, crate::ui_kit::forge_body::LABEL);
+    }
     if action != Some(MAP_VARIANT_ACTION) {
         return Ok(Flow::Continue);
     }
@@ -884,19 +916,31 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         choose_in_lobby(me.data.clone(), lobby_map),
         firefight,
     );
-    let what = "Map Variant";
-    let loader = picker::offer_list(pick).and_then(list_class_loader);
+    open_pick(c, request_at, player, stack, pick, "Map Variant")
+}
+
+fn open_pick(
+    c: &mut Call,
+    request_at: u32,
+    player: Option<u32>,
+    stack: Option<(u32, u32)>,
+    pick: Pick,
+    what: &str,
+) -> Result<Flow, GuestFault> {
+    // Offering replaces the active picker. Keep it intact when this
+    // request has no player, stack or loader to open the new one.
+    let loader = crate::list_class::loader_of(picker::NAME);
     let (Some(player), Some((window, slot)), Some(loader)) = (player, stack, loader) else {
         logging::warn!(
             target: "lobby_mode", "the {what} picker not opened (player {player:?}, stack {stack:?}, picker {})",
-            if list_class_loader(picker::NAME).is_some() {
-                "on"
-            } else {
-                "off"
-            }
+            if loader.is_some() { "on" } else { "off" }
         );
         return c.ret(8).map(Flow::Return);
     };
+    if picker::offer_list(pick).is_none() {
+        logging::warn!(target: "lobby_mode", "the {what} picker has an invalid number of choices");
+        return c.ret(8).map(Flow::Return);
+    }
     logging::info!(
         target: "lobby_mode", "opening the {what} picker (player {player}) on window {window}, slot {slot}"
     );
@@ -908,10 +952,6 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
             Ok(Ret::new(0, 8))
         })
     })
-}
-
-fn list_class_loader(name: &'static str) -> Option<u32> {
-    crate::list_class::loader_of(name)
 }
 
 fn save_state() -> Vec<u8> {
@@ -973,6 +1013,7 @@ impl hooks::Feature for LobbyMode {
         let base = b.guest_alloc(len.next_multiple_of(0x1000), Permissions::RW)?;
         TEXTS.base.store(base, Ordering::SeqCst);
         TEXTS.set(MAP_VARIANT_LABEL_SLOT, MAP_VARIANT_LABEL);
+        TEXTS.set(FORGE_BODY_LABEL_SLOT, FORGE_BODY_LABEL);
         TEXTS.set(CHANGE_PLAYLIST_SLOT, CHANGE_PLAYLIST_LABEL);
         TEXTS.set(THEATER_LABEL_SLOT, "Theater");
         b.locale().source("lobby mode", |id| TEXTS.address(id));
@@ -1137,6 +1178,26 @@ pub fn install(registry: &mut hooks::Registry, feature: LobbyMode) -> anyhow::Re
             crate::game_setup_help::image::QUICK_OPTIONS,
             Arc::new(|m| {
                 let id = TEXTS.set(THEATER_HELP_SLOT, "Watch a film of a recent or saved game.");
+                TEXTS.write(m).ok()?;
+                Some(id)
+            }),
+        );
+    }
+    if feature.offer.forge {
+        let store = feature.store.clone();
+        crate::game_setup_help::register(
+            FORGE_BODY_ACTION,
+            crate::ui_art::XBOX_LIVE.image("live-forge")
+                .and_then(|i| u16::try_from(i).ok())
+                .unwrap_or(crate::game_setup_help::image::QUICK_OPTIONS),
+            Arc::new(move |m| {
+                let help = if let Some(store) = &store {
+                    let profile = crate::skulls::profile_or_default(&crate::layout_glue::ReadGm(m), 0);
+                    crate::ui_kit::forge_body::lobby_help(store, &profile)
+                } else {
+                    crate::ui_kit::forge_body::HELP.to_owned()
+                };
+                let id = TEXTS.set(FORGE_BODY_HELP_SLOT, &help);
                 TEXTS.write(m).ok()?;
                 Some(id)
             }),

@@ -7,12 +7,12 @@ struct property 0x10
   0x2 i16 range_input -- E 0x00246cd0
   0x4 u16 output_modifier -- E 0x00246cd0: 1 add, 2 multiply
   0x6 i16 modifier_input -- E 0x00246cd0; negative ignores the modifier
-  0x8 data function align 4 -- E 0x0013b390 evaluates these bytes (docs/formats/tags/effects.md, Function data)
+  0x8 data function align 4 view=function -- E 0x0013b390 evaluates these bytes (docs/formats/tags/effects.md, Function data)
 group effe 0x30 align 4
   0x0 u32 flags -- V values only; meaning unknown
   0x4 i16 loop_start_event -- V -1, 0 or 1; name D (an event index or none)
-  0x6 unknown 0x2 seen=9
-  0x8 unknown 0x4 seen=8 -- floats
+  0x6 i16 local_location_index reserved=1 -- V cached local location slot
+  0x8 f32 damage_radius
   0xc block locations 0x4 align 4 -- E 0x0017a380 checks a part's location against this count
     0x0 string marker -- V: a marker name of the object the effect plays on; name D
   0x14 block events 0x38 align 4 -- E 0x0017a380 and 0x00178eb0 step 0x38
@@ -35,13 +35,14 @@ group effe 0x30 align 4
       0x34 u32 b_scales applies=use -- E bit 5 scales by the second scalar
     0x20 block beams 0x3c align 4 -- V tiling only (three tags); no consumer traced
       0x0 tagref shader groups=shad -- V class
-      0x8 unknown 0x4 seen=many
-      0xc data function_c align 4
-      0x14 data function_14 align 4
-      0x1c data function_1c align 4
-      0x24 data function_24 align 8
-      0x2c data function_2c align 4
-      0x34 data function_34 align 4
+      0x8 i16 location_index
+      0xa pad 0x2 -- V zero on Xbox
+      0xc data colour_function align 4 view=function -- retail reference, mapping function
+      0x14 data alpha_function align 4 view=function -- retail reference, mapping function
+      0x1c data width_function align 4 view=function -- retail reference, mapping function
+      0x24 data length_function align 8 view=function -- retail reference, mapping function
+      0x2c data yaw_function align 4 view=function -- retail reference, mapping function
+      0x34 data pitch_function align 4 view=function -- retail reference, mapping function
     0x28 block accelerations 0x14 align 4 -- V tiling; consumer not traced
       0x0 u16 create_in -- V values as the part's; name D
       0x2 u16 disposition -- name D
@@ -53,32 +54,32 @@ group effe 0x30 align 4
     0x30 block particle_systems 0x38 align 4 -- E 0x00178eb0 reads the array at event +0x34
       0x0 tagref particle groups=prt3|PRTM applies=use -- E 0x00173cb0 accepts only prt3 and PRTM
       0x8 i32 location applies=use -- E read as 32 bits; -1 none
-      0xc u16 unknown_c -- E +0xc != 0 is passed as a flag
+      0xc enum16 coordinate_system values=world|local|parent -- E +0xc != 0 is passed as a flag
       0xe u16 environment -- E 0x00178c80 (sim_effects::particle::walk): 0 any, 1 a location not below its liquid surface, 2 below it, 3 none
-      0x10 u16 unknown_10
-      0x12 u16 unknown_12 -- E passed to the location lookup
-      0x14 i16 unknown_14
-      0x16 unknown 0x2 seen=many -- nonzero on 347 instances
+      0x10 enum16 disposition values=either|violent_only|nonviolent_only
+      0x12 enum16 camera_mode values=independent|first_person|third_person|both -- E passed to the location lookup
+      0x14 i16 sort_bias
+      0x16 flags16 flags bits=glow|cinematics|looping_particle|disabled_for_debugging|inherit_effect_velocity|dont_render_system|render_when_zoomed|spread_between_ticks|persistent_particle|expensive_visibility -- nonzero on 347 instances
       0x18 f32[3] fade -- V (a, b, 1/b) on every instance
       0x24 f32[3] lod -- V (distance, range, 1/range) on every instance
       0x30 block emitters 0xb8 align 4 -- V tiling
         0x0 tagref movement groups=pmov -- V class
-        0x8 struct property_8 property
+        0x8 struct spawn_rate property applies=use -- E 0x00247100 evaluates the rate for the spawn accumulator
         0x18 struct lifespan property applies=use -- E 0x00249170: the particle lifespan, 1 / max(value, minimum)
-        0x28 struct property_28 property
-        0x38 struct property_38 property
-        0x48 struct property_48 property
-        0x58 struct property_58 property
-        0x68 struct property_68 property
+        0x28 struct initial_speed property applies=use -- E 0x00249a35 scales the initial direction
+        0x38 struct spin_rate property applies=use -- E 0x00249170 stores turns per second for the phase update at 0x00247307
+        0x48 struct particle_size property applies=use -- E 0x00224caf multiplies particle size by emitter size
+        0x58 struct particle_tint property applies=use -- E 0x00224639 multiplies particle RGB by emitter tint
+        0x68 struct particle_alpha property applies=use -- E 0x002245ca multiplies particle alpha by emitter alpha
         0x78 u32 emission_shape applies=use -- E 0x00249170 switches on it (jump table 0x00249a74)
         0x7c struct shape_input property applies=use -- E 0x00249170
         0x8c struct velocity_input property applies=use -- E 0x00249170
-        0x9c f32[3] translational_offset
-        0xa8 f32[2] relative_direction
-        0xb0 unknown 0x4 seen=8 -- small integers
-        0xb4 unknown 0x4 seen=many -- small integers
+        0x9c f32[3] translational_offset axes=x|y|z
+        0xa8 f32[2] relative_direction unit=degrees
+        0xb0 u32 property_evaluation_mask reserved=1 -- E 0x00175610 evaluates alpha, tint and size once per emitter for set bits 0 through 2
+        0xb4 u32 input_mask reserved=1 -- E 0x00173ba0 masks the emitter inputs
   0x1c tagref looping_sound groups=lsnd -- V class
-  0x24 i16 unknown_24
+  0x24 i16 location_index
   0x26 pad 0x2
   0x28 f32 always_play_distance
   0x2c f32 never_play_distance

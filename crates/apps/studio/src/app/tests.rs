@@ -1402,3 +1402,41 @@ fn tag_bookmarks_survive_restart_and_scope_visits_by_source_and_level() {
     assert!(again.saved_tags(false).is_empty());
     assert!(again.saved_tags(true).iter().all(|&t| t != id));
 }
+
+#[test]
+fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
+    let t = Temp::new("exit-drafts");
+    let mut app = app_with(&t);
+    assert!(!app.is_dirty(), "a fresh workspace has no drafts");
+    let png = ::workspace::pixels::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
+    app.pixels_import("ui/paint", &png, None).unwrap();
+    app.pixels_open("ui/other", None).unwrap();
+    assert!(app.pixels.doc.is_none());
+    assert!(app.is_dirty());
+    assert!(app.perform(Action::Quit, false).is_err());
+    assert!(!app.should_quit());
+    app.dispatch(Action::RestartStudio);
+    assert_eq!(app.pending(), Some(&Action::RestartStudio));
+    assert!(app.pending_drafts().unwrap().iter().any(|name| name.contains("paint")));
+    app.resolve(Answer::Cancel);
+    assert!(!app.should_quit());
+    app.pixels_open("ui/paint", None).unwrap();
+    assert!(app.pixels_doc().unwrap().is_edited());
+    app.pixels_doc().unwrap().mark_saved();
+
+    let mut font = font_edit::OpenFont::new("test-8".into(),
+        font_edit::Origin::File(t.0.join("test-8")), font_edit::tests::invented()).unwrap();
+    font.set_metrics(u16::from(b'A'), Some(6), None, None).unwrap();
+    app.font_edit.open = Some(font);
+    app.dispatch(Action::Quit);
+    assert_eq!(app.pending_drafts().unwrap(), ["Font · test-8"]);
+    app.resolve(Answer::Cancel);
+    assert!(app.font_edit.open.as_ref().unwrap().unsaved());
+    app.dispatch(Action::Quit);
+    app.rules.text.push_str(" changed");
+    app.resolve(Answer::Discard);
+    assert!(!app.should_quit(), "a new draft needs a fresh confirmation");
+    assert_eq!(app.pending_drafts().unwrap().len(), 2);
+    app.resolve(Answer::Discard);
+    assert!(app.should_quit());
+}

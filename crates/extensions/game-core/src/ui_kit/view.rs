@@ -149,6 +149,7 @@ impl Opener {
         rows: &[
             "Change Map...",
             crate::lobby_mode::MAP_VARIANT_LABEL,
+            crate::lobby_mode::FORGE_BODY_LABEL,
             "Change Rules...",
             "Quick Options...",
             "Clanker Options...",

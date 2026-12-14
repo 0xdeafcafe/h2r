@@ -7,6 +7,33 @@ use super::{BlockShape, Fields, Group, Maps, Ref, Resolve, Result, Shape, bitmap
 /// Root length (V: every `swat` of the disc and of Custom Edition).
 pub const ROOT_LEN: usize = 0x140;
 
+/// Bit 0 selects the masked reflection pass (0x650c0).
+pub const FLAGS: usize = 0x28;
+/// Facing and grazing reflection brightness followed by RGB tint
+/// (0x65243, 0x6526f and 0x657e9..0x65815).
+pub const FACING: usize = 0x6c;
+pub const GRAZING: usize = 0x7c;
+/// Ripple texture mip count, fade to a flat normal, and sampler bias.
+/// See 0x6542d, 0x64dfd and 0x65841.
+pub const RIPPLE_MIPS: usize = 0xd8;
+pub const RIPPLE_FADE: usize = 0xdc;
+pub const RIPPLE_BIAS: usize = 0xe0;
+/// The converted pool's unused third bitmap carries the coverage map.
+pub const MASK_BITMAP: usize = 2;
+
+/// Return the two reflection endpoints in GPU order (RGB, opacity).
+pub fn reflection_ramp(data: &[u8]) -> Option<[[f32; 4]; 2]> {
+    if data.get(FLAGS)? & 1 == 0 {
+        return None;
+    }
+    let read = |at: usize| {
+        let v = f32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?);
+        v.is_finite().then_some(v.clamp(0.0, 1.0))
+    };
+    let end = |at: usize| Some([read(at + 4)?, read(at + 8)?, read(at + 12)?, read(at)?]);
+    Some([end(FACING)?, end(GRAZING)?])
+}
+
 /// Base map.
 pub const BASE: usize = 0x4c;
 /// Reflection map (a cube on every `swat` of the disc).
@@ -91,26 +118,25 @@ pub fn ripples<'r>(d: &[u8], resolve: &Resolve<'r>) -> Result<Option<&'r [u8]>> 
     Fields::new(Group::Water, d, ROOT_LEN)?.elements(&SHAPE.blocks[0], resolve)
 }
 
-/// A ripple's contribution to the water's slope (`f32`, a fraction). **S**:
-/// the element's layout is the community tag definition's (the contribution
-/// at `+0x00`, 32 bytes of padding, then the animation); no disc test
-/// reads it yet.
-pub const RIPPLE_CONTRIBUTION: usize = 0x00;
-/// A ripple's animation angle (`f32`, radians). **S**.
-pub const RIPPLE_ELEMENT_ANGLE: usize = 0x24;
-/// A ripple's animation velocity (`f32`). **S**.
-pub const RIPPLE_ELEMENT_VELOCITY: usize = 0x28;
-/// How many times a ripple tiles the ripple map (`u16`). **S**. The
-/// element's map offset (two `f32` at `+0x2c`) is not read: it only shifts
-/// the pattern's phase.
-pub const RIPPLE_ELEMENT_REPEATS: usize = 0x34;
+/// Fields in the 0x4c-byte element, checked against b30 in tests/disc.rs.
+/// The first word precedes the contribution.
+pub const RIPPLE_CONTRIBUTION: usize = 0x04;
+/// Animation angle in radians.
+pub const RIPPLE_ELEMENT_ANGLE: usize = 0x28;
+/// Animation velocity.
+pub const RIPPLE_ELEMENT_VELOCITY: usize = 0x2c;
+/// Initial UV offset, two floats.
+pub const RIPPLE_ELEMENT_OFFSET: usize = 0x30;
+/// Signed tile count (`movsx` at 0x64c07).
+pub const RIPPLE_ELEMENT_REPEATS: usize = 0x38;
 
 /// The ripples the converted shader carries and the renderer reads.
 pub const MAX_RIPPLES: usize = 4;
 /// The converted `water_pool` shader's vector holding the root ripple,
 /// `[angle, velocity, scale, ripple count]` (vector 0 is the tile). The
 /// ripples follow, one vector each, `[contribution, angle, velocity,
-/// repeats]` ([`Ripple::vector`]), from `RIPPLE_VECTOR + 1`. A shader with
+/// repeats]` ([`Ripple::vector`]), from `RIPPLE_VECTOR + 1`. The offsets follow
+/// the layer vectors in pairs, [u0, v0, u1, v1]. A shader with
 /// only vector 0 carries none (a Halo 2 pool's).
 pub const RIPPLE_VECTOR: usize = 1;
 
@@ -123,8 +149,10 @@ pub struct Ripple {
     pub angle: f32,
     /// [`RIPPLE_ELEMENT_VELOCITY`].
     pub velocity: f32,
+    /// [`RIPPLE_ELEMENT_OFFSET`].
+    pub offset: [f32; 2],
     /// [`RIPPLE_ELEMENT_REPEATS`].
-    pub repeats: u16,
+    pub repeats: i16,
 }
 
 impl Ripple {
@@ -140,7 +168,11 @@ impl Ripple {
                     contribution: f.f32(RIPPLE_CONTRIBUTION),
                     angle: f.f32(RIPPLE_ELEMENT_ANGLE),
                     velocity: f.f32(RIPPLE_ELEMENT_VELOCITY),
-                    repeats: f.u16(RIPPLE_ELEMENT_REPEATS),
+                    offset: [
+                        f.f32(RIPPLE_ELEMENT_OFFSET),
+                        f.f32(RIPPLE_ELEMENT_OFFSET + 4),
+                    ],
+                    repeats: f.i16(RIPPLE_ELEMENT_REPEATS),
                 })
             })
             .collect()
@@ -148,12 +180,44 @@ impl Ripple {
 
     /// The vector the converted shader carries it in.
     pub fn vector(&self) -> [f32; 4] {
-        [self.contribution, self.angle, self.velocity, f32::from(self.repeats)]
+        [
+            self.contribution,
+            self.angle,
+            self.velocity,
+            f32::from(self.repeats),
+        ]
     }
 
-    /// A ripple from its vector.
-    pub fn from_vector(v: [f32; 4]) -> Ripple {
-        Ripple { contribution: v[0], angle: v[1], velocity: v[2], repeats: v[3].clamp(0.0, f32::from(u16::MAX)) as u16 }
+    /// Append the layer vectors followed by their paired UV offsets.
+    pub fn append_layers(layers: &[Self], vectors: &mut Vec<[f32; 4]>) {
+        let layers = &layers[..layers.len().min(MAX_RIPPLES)];
+        vectors.extend(layers.iter().map(Self::vector));
+        for pair in layers.chunks(2) {
+            let [u, v] = pair[0].offset;
+            let [x, y] = pair.get(1).map_or([0.0; 2], |r| r.offset);
+            vectors.push([u, v, x, y]);
+        }
+    }
+
+    /// Read the vectors following the root. Older shaders omit the offsets.
+    pub fn layers(count: usize, vectors: &[[f32; 4]]) -> Vec<Self> {
+        let count = count.min(MAX_RIPPLES);
+        vectors
+            .iter()
+            .take(count)
+            .enumerate()
+            .map(|(i, v)| {
+                let pair = vectors.get(count + i / 2).copied().unwrap_or_default();
+                let at = 2 * (i % 2);
+                Ripple {
+                    contribution: v[0],
+                    angle: v[1],
+                    velocity: v[2],
+                    repeats: v[3] as i16,
+                    offset: [pair[at], pair[at + 1]],
+                }
+            })
+            .collect()
     }
 }
 

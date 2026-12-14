@@ -20,6 +20,7 @@
 tag_defs_data::install_for_tests!();
 
 pub mod checks;
+mod effects;
 #[cfg(feature = "fixture")]
 pub mod fixture;
 pub mod layout;

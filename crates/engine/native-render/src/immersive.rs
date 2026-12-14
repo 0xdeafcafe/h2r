@@ -84,7 +84,7 @@ pub type EyePose = ([f32; 4], [f32; 3], [f32; 4]);
 pub(crate) struct MenuCamera(Option<MenuCameraSample>);
 
 struct MenuCameraSample {
-    at: std::time::Instant,
+    at: timeline::host_clock::Instant,
     map_epoch: u64,
     target: RenderCamera,
     drawn: RenderCamera,
@@ -93,7 +93,7 @@ struct MenuCameraSample {
 impl MenuCamera {
     pub(crate) fn sample(
         &mut self,
-        target: Option<(std::time::Instant, RenderCamera)>,
+        target: Option<(timeline::host_clock::Instant, RenderCamera)>,
         map_epoch: u64,
         cut: bool,
     ) -> Option<RenderCamera> {
@@ -141,7 +141,7 @@ pub struct Sample {
     pub encoded: (u32, u32),
     pub generation: u32,
     pub overscan_degrees: f32,
-    pub received_at: std::time::Instant,
+    pub received_at: timeline::host_clock::Instant,
     /// Inset foveation's centre views ([`InsetViews`]); `None` draws each
     /// eye once.
     pub inset: Option<InsetViews>,
@@ -190,7 +190,7 @@ impl ImmersivePose {
 #[derive(Clone, Copy, Debug)]
 pub struct Drawn {
     pub sample: Sample,
-    pub at: std::time::Instant,
+    pub at: timeline::host_clock::Instant,
     pub cinematic: bool,
     /// The immersive main menu, with the tracked eyes on its retail camera.
     pub main_menu: bool,
@@ -599,7 +599,7 @@ pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Dra
     state.drawn_main_menu = main_menu;
     state.sample.map(|sample| Drawn {
         sample,
-        at: std::time::Instant::now(),
+        at: timeline::host_clock::Instant::now(),
         cinematic,
         main_menu,
         #[cfg(feature = "gpu")]
@@ -617,7 +617,7 @@ pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Dra
 #[cfg(feature = "gpu")]
 pub(crate) fn relatch(drawn: Drawn) -> Drawn {
     let newest = lock().sample;
-    newer_draw(drawn, newest, std::time::Instant::now())
+    newer_draw(drawn, newest, timeline::host_clock::Instant::now())
 }
 
 /// [`relatch`]'s choice: `newest` replaces the draw's sample when it is
@@ -627,7 +627,7 @@ pub(crate) fn relatch(drawn: Drawn) -> Drawn {
 /// its sample. Either way the latch time is `now`, the moment the pose was
 /// last read for the eyes.
 #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
-pub(crate) fn newer_draw(drawn: Drawn, newest: Option<Sample>, now: std::time::Instant) -> Drawn {
+pub(crate) fn newer_draw(drawn: Drawn, newest: Option<Sample>, now: timeline::host_clock::Instant) -> Drawn {
     let same_shape = |s: &Sample| {
         let d = &drawn.sample;
         s.extent == d.extent && s.encoded == d.encoded && s.generation == d.generation && s.overscan_degrees == d.overscan_degrees && s.inset == d.inset
@@ -659,9 +659,9 @@ pub fn stream_warp(sample: &Sample, render: (u32, u32), inset: (u32, u32)) -> gf
 pub struct ReadTimes {
     /// The eye passes and the stream's conversion were submitted to the
     /// GPU (the eye read was queued behind them; [`note_eyes_submitted`]).
-    pub submitted: Option<std::time::Instant>,
-    pub gpu_done: Option<std::time::Instant>,
-    pub mapped: Option<std::time::Instant>,
+    pub submitted: Option<timeline::host_clock::Instant>,
+    pub gpu_done: Option<timeline::host_clock::Instant>,
+    pub mapped: Option<timeline::host_clock::Instant>,
 }
 
 #[cfg(feature = "gpu")]
@@ -675,7 +675,7 @@ const READ_TIMES_KEPT: usize = 16;
 /// Notes one stage of the eye read for `pose_id` ([`take_read_times`]).
 // The eye reader (and its stages) is native only.
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
-pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: std::time::Instant) {
+pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: timeline::host_clock::Instant) {
     use gfx::readback::ReadStage;
     with_read_times(pose_id, |entry| match stage {
         ReadStage::GpuDone => entry.gpu_done = Some(at),
@@ -687,7 +687,7 @@ pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at:
 /// them were all submitted to the GPU: the eye read is queued behind them
 /// ([`ReadTimes::submitted`]). Pose 0 (no headset) is not noted.
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
-pub(crate) fn note_eyes_submitted(pose_id: u64, at: std::time::Instant) {
+pub(crate) fn note_eyes_submitted(pose_id: u64, at: timeline::host_clock::Instant) {
     if pose_id != 0 {
         with_read_times(pose_id, |entry| entry.submitted = Some(at));
     }
@@ -827,8 +827,8 @@ impl Theatre {
 /// Reads retail's cutscene byte (the game side's tick) through the
 /// theatre's hold ([`Theatre::step`]); [`cinematic`] answers the held value.
 pub fn note_cinematic(byte: bool) {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    let now = START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f64();
     let mut s = lock();
     let mut theatre = s.theatre;
     s.cinematic = theatre.step(byte, now);
@@ -1044,7 +1044,7 @@ pub const COVER_NEAR_FLOOR: f32 = 1e-3;
 /// flick keeps its margin through the pause after it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeadSpeed {
-    last: Option<(std::time::Instant, [f32; 4])>,
+    last: Option<(timeline::host_clock::Instant, [f32; 4])>,
     /// Radians a second.
     pub speed: f32,
 }
@@ -1057,7 +1057,7 @@ impl HeadSpeed {
     /// Takes the head orientation `q` (`[x, y, z, w]`) sampled at `at`. A
     /// sample no later than the last, or one that is not a rotation, is
     /// ignored.
-    pub fn note(&mut self, at: std::time::Instant, q: [f32; 4]) {
+    pub fn note(&mut self, at: timeline::host_clock::Instant, q: [f32; 4]) {
         let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
         if !(len.is_finite() && len > 1e-3) {
             return;

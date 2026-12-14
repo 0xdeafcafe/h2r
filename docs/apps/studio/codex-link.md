@@ -3,7 +3,7 @@
 Status: Built (headless and API; the menu's painting in a windowed Studio is not verified). Code: `crates/apps/studio/src/codex_link.rs`, `src/api/codex.rs`, `src/ui/codex_menu.rs`, `src/app/new_asset.rs`. Tests: `src/codex_link/tests.rs`, `src/api/tests/new_asset_tests.rs`. Switches: `H2_CODEX`, `H2_IMAGEGEN_CODEX_MODEL`, listed in [switches.md](../../runtime/switches.md).
 
 ```
-Account menu ──► Codex ──┬─ Installed?  codex --version
+Content > New picture ───┬─ Installed?  codex --version
                          ├─ Signed in?  codex login status      (the answer, never the credentials)
                          ├─ Sign in     codex login             (the CLI opens the browser)
                          ├─ Sign out    codex logout
@@ -21,7 +21,7 @@ Codex is the default image source ([image generation](agent-api/agent-api-media.
 | `CodexLink` | `codex_link.rs`, `App::codex` | The program (`H2_CODEX`, default `codex`), the saved model, the cached status, an open sign-in. One per app, shared with the source and the provider |
 | `Linked` | `codex_link.rs` | The `ImageSource` Studio uses unless `H2_IMAGEGEN` says another. Each run builds `CodexCli` from the link's program and model, so a model chosen in the menu is used by the next picture |
 | `CodexProvider` | `codex_link.rs` | The same run as an `ai.*` provider: id `codex`, kind `image`, cloud, no dollar cost. The hub holds it from the first `ai.generate` or `ai.estimate` that names it |
-| Menu | `ui/codex_menu.rs` | The **Codex** section under the Live account, with its own heading: a line on what it does, one status line (`Signed in with ChatGPT · codex-cli 9.9.9`), Sign in, Sign out or Cancel sign-in, the **Model** as a short picker (Default and the suggested models), then Test and New picture.... `shell.menus` lists it as `codex` (menu Account). The status is read on a thread (`refresh_if_stale`), so opening the menu never waits on the CLI |
+| Picture settings | `ui/codex_menu.rs` | **Content > New picture > Codex** shows sign-in when needed. **Codex settings** includes model selection, sign-out and Test. |
 
 ## Rules
 

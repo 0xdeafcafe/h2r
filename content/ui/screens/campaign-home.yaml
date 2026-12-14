@@ -1,0 +1,112 @@
+screen: campaign-home
+kind: list
+layout: level_select
+backing: shell
+states:
+  focus-0:
+    focus: 0
+  focus-1:
+    focus: 1
+  focus-2:
+    focus: 2
+widgets:
+  title:
+    component: title
+    text: "Campaign"
+  description:
+    component: description
+    at: [39, -30]
+    size: [221, 103]
+  art.0:
+    component: art
+    at: [-259, 177]
+    size: [128, 256]
+    art: { screen: 11, pane: 0, index: 1, image: 0 }
+  art.1:
+    component: art
+    at: [39, 177]
+    size: [220, 207]
+    art: { screen: 11, pane: 0, index: 0, image: 0 }
+  legend:
+    component: legend
+    prompts: [[A, "SELECT"], [B, "BACK"]]
+  panel.0:
+    component: text.label
+    text: "{panel_0}"
+    at: [-215, 12]
+    size: [116, 21]
+  panel.1:
+    component: text.value
+    text: "{panel_1}"
+    at: [-95, 12]
+    size: [112, 21]
+  panel.2:
+    component: text.label
+    text: "{panel_2}"
+    at: [-215, -9]
+    size: [116, 21]
+  panel.3:
+    component: text.value
+    text: "{panel_3}"
+    at: [-95, -9]
+    size: [112, 21]
+  panel.4:
+    component: text.label
+    text: "{panel_4}"
+    at: [-215, -30]
+    size: [116, 21]
+  panel.5:
+    component: text.value
+    text: "{panel_5}"
+    at: [-95, -30]
+    size: [112, 21]
+  panel.6:
+    component: text.label
+    text: "{panel_6}"
+    at: [-215, -51]
+    size: [116, 21]
+  panel.7:
+    component: text.value
+    text: "{panel_7}"
+    at: [-95, -51]
+    size: [112, 21]
+  panel.8:
+    component: text.label
+    text: "{panel_8}"
+    at: [-215, -72]
+    size: [116, 21]
+  panel.9:
+    component: text.value
+    text: "{panel_9}"
+    at: [-95, -72]
+    size: [112, 21]
+  panel.10:
+    component: text.label
+    text: "{panel_10}"
+    at: [-215, -93]
+    size: [116, 21]
+  panel.11:
+    component: text.value
+    text: "{panel_11}"
+    at: [-95, -93]
+    size: [112, 21]
+  panel.12:
+    component: text.label
+    text: "{panel_12}"
+    at: [-215, -114]
+    size: [116, 21]
+  panel.13:
+    component: text.value
+    text: "{panel_13}"
+    at: [-95, -114]
+    size: [112, 21]
+  panel.14:
+    component: text.label
+    text: "{panel_14}"
+    at: [-215, -135]
+    size: [116, 21]
+  panel.15:
+    component: text.value
+    text: "{panel_15}"
+    at: [-95, -135]
+    size: [112, 21]

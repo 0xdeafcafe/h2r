@@ -5,6 +5,25 @@ Switch: none.
 
 Play and pair, embedded play, start mode and playlists. The index is [editor.md](editor.md).
 
+## Launching Studio
+
+Run `h2 studio` to open the editor. With a disc, the desktop CLI checks the
+same cached game module as [Play](editor-play.md), building it if stale
+before starting the separate `h2-editor` next to `h2`. Studio uses that
+same `h2` and image directory when you start a game. The launcher does
+not start a game session or import maps.
+
+```sh
+h2 studio --disc /path/to/halo2.iso --pick zanzibar
+h2 studio launch --no-disc
+cargo run --release -p cli --bin h2 -- studio
+```
+
+Use `h2 studio launch` to pass any editor flags, including a leading
+`--socket`. A loose map, a folder, a screenshot, or a headless server
+without an explicit disc skips game preparation. With Cargo the launcher
+runs Studio in the same build profile. The standalone `h2-editor` also runs directly.
+
 ## Play and pair
 
 The **Game** panel (a tab beside the log, scenario tool) starts the game
@@ -26,8 +45,9 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Nothing here starts on its own: opening a map or changing tabs starts no game, and
-the World draws the map with the game's renderer on Studio's device, no game running ([game-view.md](game-view.md), "Play and the warm game").
+Opening a map with Live World enabled starts its game at rest. The World
+shows the editor camera through that game. Play mounts the simulation
+in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
@@ -55,6 +75,11 @@ The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
 field focused is the key (Shift+P is Spartan to camera; at rest it walks).
 
+At tick zero a held level can still be waiting for its first local player.
+Walk here mounts the simulation and keeps the camera position and facing
+until the game supplies that player. F5 releases the same held game after
+any pending edits finish.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it.
@@ -71,6 +96,22 @@ After Stop, Play (a Walk from the kept game) finishes in the same state as
 any start, so P pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
 camera stays.
 
+**Possess a live actor.** In World during a solo playtest, open **Possess**.
+The list shows each actor’s team, distance in world units and abilities.
+A selected live actor comes first. Pick a body to switch the player camera
+to it. The menu takes its name and offers **Return to player**.
+
+Click the picture to play. With the game focused, F6 through F9 use the
+first four abilities in menu order and F10 returns to the original body.
+Escape releases input so the menu can be used with the mouse.
+
+Edit lets you browse the actors at rest. Resume Play with P before acting.
+
+The game supplies the actors and abilities through
+[`game.possession`](agent-api/agent-api-pairing.md). An actor can come
+from a spawned squad without a scenario name. A take in Cinematics keeps
+its own controls until released.
+
 **The Spartan stays.** Stop and Edit keep the Spartan you controlled as a
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
 world at rest, where he stood, in the pose of the animation channels read, with
@@ -78,12 +119,14 @@ his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces hi
 
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
 started (`sim.mount {mounted: false}`): the game stays booted, following the
-editor camera (its picture is not shown), and the next Play mounts it in place
+editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
+
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
-Play launches the copy in editor mode, with no window of its own:
+Play launches the document in editor mode, with no window of its own.
+A launch that needs a play copy uses this command.
 
 ```
 H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-play-<pid>/maps \
@@ -98,7 +141,12 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
   (`launch::find_h2`). A dangling `h2` link on the way is skipped and named
   once on stderr, in the job's first log lines and in `game.status.h2.skipped`
   (`launch::locate_h2_from`). The editor never builds it.
-- The game plays the copy as written. The package set's rewrite runs over every
+- For an unchanged native store level with the default setup, Studio writes
+  only `studio-store.json` in a fresh launch directory. The game opens the
+  named store file and checks its recorded SHA-256 against the document.
+  [Map overrides](../../runtime/vfs/storage.md#map-overrides) covers the
+  two store sources and the refusal when they change.
+- The game plays a copy as written. The package set's rewrite runs over every
   map the game serves, the override's files included, and would give a retail
   map the set's items and a new header checksum, so `launch::write_launch_copy`
   marks the copy's map as the directory's exact map
@@ -113,8 +161,8 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's
   `disc/halo2.iso` (`launch::source_disc`, `editor_core::default_disc`).
-  Before stopping its running game, the editor resolves the launch level
-  with the same `level_boot::resolve_in` as `h2 play`. For a Map Pack map
+  For a play copy, the editor resolves the launch level with
+  `level_boot::resolve_from` over one scan of disc headers. For a Map Pack map
   this is still the Halo 2 disc: `h2 play` installs the map pack itself from
   `mappack.iso` beside that disc (the `map-pack` package's `convert` item,
   `package_prepare::before_boot`) and the
@@ -241,7 +289,7 @@ connected, with the game always a separate process.
 
 Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
 In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
-body or a contact. The Session menu also steps the number of ticks set
+body or a contact. The Game and Session menus step the number of ticks set
 in Inspect. The editor camera stays live when the simulation is held.
 
 Studio uses `cinematic.step` for its own held game and `session.step`
@@ -258,7 +306,7 @@ cannot take these choices.
 
 | Selection | Map and edits |
 |---|---|
-| Map native or the map’s own sandbox | Studio sends its play copy with document edits. |
+| Map native or the map’s own sandbox | Studio opens the matching native store file directly when eligible. A play copy includes document edits. |
 | Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
 | Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
 | No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |
@@ -315,9 +363,12 @@ with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); i
 
 **Start mode.** The Game panel's **Start** has a mode button beside it
 (`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
-that lists the map's default, the retail game types, the built-in rules
-scripts (Siege among them) and Firefight; a `.h2variant` or `.rules` file
-is typed into the dialog's box. The choice is kept per open map
+that lists the map's default and one alphabetical list of rules including
+Siege and Firefight. For Firefight, `game.start` accepts `script: "firefight"`
+or `mode: "firefight"`. For custom rules, a `.h2variant` or `.rules` file
+is typed into the dialog's box.
+
+The choice is kept per open map
 (`play::mode::Modes`) and is what **Start**, F5 and a `game.start` with no
 params start. A mode is a variant text (`Mode::variant_text`): a script's is
 the record **Save game variant** writes (`rules_edit::game_variant_of`),

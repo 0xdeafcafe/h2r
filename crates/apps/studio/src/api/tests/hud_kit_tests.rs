@@ -181,6 +181,99 @@ fn an_edit_changes_the_headless_draft_picture() {
 fn a_kit_method_without_a_checkout_is_refused() {
     let t = Temp::new("hud-kit-none");
     let mut app = app(&t);
+    app.ui_screens.edit.ours.set_checkout(None);
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::HUD_KIT_LIST, json!({}))), code::REFUSED);
+}
+
+#[test]
+fn base_draft_draws_only_the_named_rows_at_the_selected_offsets() {
+    use ::hud_kit::{data, layout::Profile, views::objective::base};
+
+    let t = Temp::new("hud-kit-layout");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let dir = ui_edit_checkout(&mut app, &t).join("content/modes/huds");
+    std::fs::create_dir_all(&dir).unwrap();
+    let yaml = data::BUILTIN.iter().find(|(name, _)| *name == base::NAME).unwrap().1;
+    std::fs::write(dir.join("base.hud.yaml"), yaml).unwrap();
+    let read = call(&mut api, &mut app, m::HUD_KIT_READ, json!({"hud": "base"}));
+    assert!(read["states"].as_array().unwrap().iter().any(|s| s == "superbounce"));
+
+    let render = |api: &mut Api, app: &mut App, mut params: Value| {
+        params["hud"] = json!("base");
+        params["out"] = json!(t.path("out/base.png"));
+        call(api, app, m::HUD_KIT_RENDER, params)
+    };
+    let drawn = |r: &Value| {
+        r["elements"].as_array().unwrap().iter()
+            .filter(|e| e["drawn"] == true)
+            .map(|e| e["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let party = render(&mut api, &mut app, json!({}));
+    assert_eq!(party["layout"], "halo2");
+    assert_eq!(party["state"], "kills");
+    assert_eq!(json!(drawn(&party)), json!([base::SCORE, base::TIME]));
+    let start = render(&mut api, &mut app, json!({"state": "superbounce-start"}));
+    assert_eq!(json!(drawn(&start)), json!([base::CHAIN, base::LAUNCH, base::CLIMB]));
+
+    let mut neutral = None;
+    for layout in ["halo1", "halo2", "halo3"] {
+        let r = render(&mut api, &mut app, json!({"layout": layout, "state": "superbounce"}));
+        let profile = Profile::named(layout).unwrap();
+        let expected = profile.adapt(&base::hud());
+        assert_eq!(r["layout"], layout);
+        assert_eq!(r["sensor"], json!(profile.sensor));
+        assert_eq!(r["pogo_offset"], json!(profile.pogo_offset));
+        assert_eq!(json!(drawn(&r)), json!([base::CHAIN, base::LAUNCH, base::CLIMB, base::BOUNCE_TIME]));
+        let png = std::fs::read(t.path("out/base.png")).unwrap();
+        if layout == "halo2" {
+            neutral = Some(png);
+        } else if layout == "halo3" {
+            assert!(neutral.as_ref().is_some_and(|before| before != &png), "score translation must move pixels");
+        }
+        let mut spans = Vec::new();
+        for e in r["elements"].as_array().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            assert_eq!(e["offset"], json!(expected.element(id).unwrap().at.full));
+            assert_eq!(e["shown"], e["drawn"]);
+            if id == base::CHAIN {
+                assert_eq!(e["text"], "Longest chain x7");
+            }
+            if e["drawn"] == true {
+                spans.push((e["rect"][1].as_i64().unwrap(), e["rect"][3].as_i64().unwrap()));
+            }
+        }
+        spans.sort_unstable();
+        assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0), "{layout}: {spans:?}");
+    }
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_KIT_RENDER, json!({"hud": "base", "layout": "unknown"}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn combined_superbounce_preview_uses_registered_moments_without_a_file() {
+    let t = Temp::new("hud-kit-combined");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::HUD_KIT_READ, json!({"hud": "superbounce-all"}));
+    assert!(read["path"].is_null());
+    assert!(read["states"].as_array().unwrap().iter().any(|s| s == "3-primed-targets"));
+    let r = call(
+        &mut api,
+        &mut app,
+        m::HUD_KIT_RENDER,
+        json!({"hud": "superbounce-all", "state": "3-primed-targets", "layout": "halo1", "out": t.path("out/all.png")}),
+    );
+    assert_eq!(r["state"], "3-primed-targets");
+    let elements = r["elements"].as_array().unwrap();
+    assert!(elements.iter().any(|e| e["id"] == "sbr.target.1" && e["drawn"] == true));
+    assert!(elements.iter().any(|e| e["shown"] == false));
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_KIT_RENDER, json!({"hud": "superbounce-all", "mode": "half"}))),
+        code::INVALID_PARAMS
+    );
 }

@@ -104,12 +104,16 @@ fn a_sphere_light_takes_its_volume_and_its_passes_colour() {
     assert_eq!(quartered.colour, [2.0, 1.0, 4.0]);
 }
 
+fn spotlight() -> Light {
+    let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
+    of_scene(&scene(v, [1.0; 3], 0)).unwrap()
+}
+
 /// A frustum lights from its apex along its axis, out to its far corner,
 /// inside the cone through its wider half extent.
 #[test]
 fn a_frustum_light_is_a_cone_from_its_apex() {
-    let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
-    let l = of_scene(&scene(v, [1.0; 3], 0)).unwrap();
+    let l = spotlight();
     assert_eq!(l.position, [0.0; 3]);
     assert!(close(l.forward[0], 1.0));
     // Slopes 3/4 and 1/4: the edge's cosine is 4/5.
@@ -119,6 +123,96 @@ fn a_frustum_light_is_a_cone_from_its_apex() {
     let reach = 4.0 * (1.0f32 + 0.5625 + 0.0625).sqrt();
     assert!(close(l.falloff.attenuation(reach * reach, 1.0), 0.0));
     assert!(l.falloff.attenuation(reach * reach * 0.81, 1.0) > 0.0);
+}
+
+fn check_spotlight(front: f32, behind: f32, turned_away: f32) {
+    // At one unit down the axis, R² = 4² + 3² + 1² = 26.
+    assert!(close(front, 25.0 / 27.0), "inside the beam: {front}");
+    assert_eq!(behind, 0.0, "behind the apex");
+    assert_eq!(turned_away, 0.0, "inside the beam facing away");
+}
+
+#[test]
+fn spotlight_points_forward_cpu() {
+    let l = spotlight();
+    let x = [1.0, 0.0, 0.0];
+    let back = [-1.0, 0.0, 0.0];
+    check_spotlight(l.diffuse(x, back)[0], l.diffuse(back, x)[0], l.diffuse(x, x)[0]);
+}
+
+fn spotlight_shader() -> String {
+    [LIGHTS_CORE_WGSL, r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4<f32>;
+@compute @workgroup_size(1) fn main() {
+    let x = vec3<f32>(1.0, 0.0, 0.0);
+    samples = vec4<f32>(h3_lights_plain(x, -x).r, h3_lights_plain(-x, x).r, h3_lights_plain(x, x).r, 0.0);
+}
+"#].concat()
+}
+
+/// Exercise the packed scene light and the same WGSL used by the surface passes.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn spotlight_points_forward_gpu() {
+    use wgpu::util::DeviceExt;
+
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping spotlight dispatch");
+        return;
+    };
+    let device = &ctx.device;
+    let label = Some("spotlight direction");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label,
+        source: wgpu::ShaderSource::Wgsl(spotlight_shader().into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let lights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label,
+        contents: &bytes(&[spotlight()], [0.0; 3], None, false, None),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let output = device.create_buffer(&wgpu::BufferDescriptor {
+        label,
+        size: 16,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: output.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: lights.as_entire_binding() },
+        ],
+    });
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label,
+        size: 16,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 16);
+    ctx.queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map spotlight samples"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll spotlight samples");
+    let [front, behind, away, _]: [f32; 4] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
+    check_spotlight(front, behind, away);
 }
 
 /// A light that adds nothing, or reads no constants, or has no shape the
@@ -272,7 +366,7 @@ fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
 /// world's and the objects' (whose fragment stage is the world's).
 #[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)

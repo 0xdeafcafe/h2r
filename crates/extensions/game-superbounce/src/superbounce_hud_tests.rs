@@ -410,7 +410,7 @@ fn each_notification_is_sent_once() {
 
     s.word = Some(PRIMED_WORD as u32);
     s.charge = charge(ChargePhase::Primed, 1.0);
-    assert_eq!(sent.notes(Some(&s), None, true), vec![(0, "Primed!".to_string())]);
+    assert!(sent.notes(Some(&s), None, true).is_empty(), "primed is live status");
     assert!(sent.notes(Some(&s), None, true).is_empty(), "primed again");
     s.charge = None;
 
@@ -466,10 +466,7 @@ fn medals_off_sends_no_medal_line() {
     assert!(sent.notes(Some(&s), None, false).is_empty(), "the first state");
     s.medals.recent = vec![award(1, Some(0), 3, vec![Medal::Superbounce])];
     s.word = Some(PRIMED_WORD as u32);
-    assert_eq!(
-        sent.notes(Some(&s), None, false),
-        vec![(0, "Primed!".to_string())]
-    );
+    assert!(sent.notes(Some(&s), None, false).is_empty());
     assert!(sent.notes(Some(&s), None, true).is_empty(), "made while off");
     s.medals
         .recent

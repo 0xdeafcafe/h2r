@@ -44,6 +44,8 @@ pub struct H1Store {
     /// Derived: the entries read at creation, by datum, for the map epoch
     /// in `epoch`.
     entries: BTreeMap<u32, Arc<Read>>,
+    /// The same map epoch's definition datums and the entries they mark.
+    definitions: BTreeMap<u32, u32>,
     epoch: u64,
     /// The game's local random seed (the cell `0x2e3648`, which `0x11000`
     /// steps): one word for every Halo 1 biped, saved after the objects.
@@ -70,6 +72,7 @@ impl H1Store {
         let epoch = sim_world::map_epoch();
         if self.epoch != epoch {
             self.entries.clear();
+            self.definitions.clear();
             self.epoch = epoch;
         }
     }
@@ -92,6 +95,7 @@ impl H1Store {
             let (_, read) = lookup::entry(tags, datum)?;
             self.entries.insert(datum, Arc::new(read));
         }
+        self.definitions.insert(definition.datum, datum);
         let object = H1Object::at_rest(handle, datum, &self.entries[&datum]);
         self.objects.insert(handle, object);
         Ok(true)
@@ -132,14 +136,36 @@ impl H1Store {
         }
     }
 
-    /// Gives the store what [`H1Store::missing`] named, read by the caller
-    /// (a host lends its tags only while the store is not borrowed):
-    /// `datum`'s entry, and `handle` at rest when the store does not hold
-    /// it.
+    /// A rewind can reuse a salted handle for a different definition.
+    /// Only a matching entry may carry its motion across the rewind.
+    fn bind(&mut self, handle: u32, datum: u32) {
+        if self.objects.get(&handle).is_none_or(|o| o.entry != datum) {
+            self.objects.insert(handle, H1Object::at_rest(handle, datum, &self.entries[&datum]));
+        }
+    }
+
+    /// Bind a live definition whose mark the host has already read.
+    pub(crate) fn bind_cached(&mut self, handle: u32, definition: u32) -> bool {
+        self.this_epoch();
+        let Some(&datum) = self.definitions.get(&definition) else {
+            return false;
+        };
+        self.bind(handle, datum);
+        true
+    }
+
+    /// Remember the definition's mark and entry together in this map epoch.
+    pub(crate) fn bind_definition(&mut self, handle: u32, definition: u32, datum: u32, read: Read) {
+        self.fill(handle, datum, read);
+        self.definitions.insert(definition, datum);
+    }
+
+    /// Fill an entry read by the caller. Keep the state of a matching
+    /// restored object and start a new object at rest.
     pub fn fill(&mut self, handle: u32, datum: u32, read: Read) {
         self.this_epoch();
-        let read = self.entries.entry(datum).or_insert_with(|| Arc::new(read)).clone();
-        self.objects.entry(handle).or_insert_with(|| H1Object::at_rest(handle, datum, &read));
+        self.entries.entry(datum).or_insert_with(|| Arc::new(read));
+        self.bind(handle, datum);
     }
 
     /// The object `handle` is deleted.

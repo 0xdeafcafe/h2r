@@ -1,0 +1,102 @@
+# Retail weat fields matched by offset and stride to the Xbox layout.
+group weat 0xb0 align 4
+  0x0 block particle_system 0x8c align 4
+    0x0 tagref sprites
+    0x8 f32 view_box_width
+    0xc f32 view_box_height
+    0x10 f32 view_box_depth
+    0x14 f32 exclusion_radius
+    0x18 f32 maximum_velocity
+    0x1c f32[2] mass axes=min|max
+    0x24 f32[2] size axes=min|max
+    # Keep the inferred raw/size links for compatibility with the Xbox schema.
+    # The 13 particle systems prove which words are counts, offsets and sizes.
+    0x2c rawsize maximum_particle_count of=0x40 -- V render bytes / 20 and update bytes / 32 both equal this count
+    0x30 f32[3] initial_velocity axes=x|y|z
+    0x3c f32 bitmap_animation_speed
+    0x40 raw geometry_block_offset -- E 0x000384f5 passes this header to the geometry cache
+    0x44 raw geometry_block_size -- V section size plus resource size and 12 framing bytes
+    0x48 rawsize section_data_size of=0x44 -- V 0x30 for the render and update block headers and their state
+    0x4c raw resource_data_size -- V render and update bytes plus two resource markers
+    0x50 block resources 0x10 align 4
+      0x0 enum8 kind values=tag_block|tag_data|vertex_buffer
+      0x1 u8 resource_kind_metadata reserved=1 -- V always 2 for these block entries, skipped by the resource fixup
+      0x2 u16 section_field_offset_copy reserved=1 -- V mirrors the low half of the locator pair
+      0x4 raw section_field_and_stride -- E 0x00223cda and 0x00223ccf read the low and high halves as field offset and stride
+      0x8 u32 resource_data_size reserved=1 -- E 0x00223cf2 derives the array count from the byte size
+      0xc u32 resource_data_offset reserved=1 -- E 0x00223ca8 locates the block inside the resource area
+    0x58 datum owner_tag
+    0x5c i16 owner_tag_section_offset reserved=1 -- E 0x00223c73 locates the runtime particle block from the header
+    0x5e u8 geometry_loaded reserved=1 -- E 0x0012e379 marks a loaded geometry block
+    0x5f u8 geometry_block_present reserved=1 -- V one for every external particle block
+    0x60 u32 geometry_cache_handle reserved=1 -- E 0x0012e380 writes the geometry cache handle
+    0x64 u8[8] particle_system_data_descriptor reserved=1 -- E 0x00039a80 and 0x00039aaa read the in-memory count and pointer
+    0x6c enum16 kind values=generic|snow|rain|rain_splash|bugs|sand_storm|debris|bubbles
+    0x6e pad 0x2
+    0x70 f32[2] opacity axes=min|max
+    0x78 f32 rain_streak_scale
+    0x7c f32 rain_line_width
+    0x80 f32 elapsed_time reserved=1 -- E 0x000384e5 adds the tick interval and 0x00039a95 clears it
+    0x84 pad 0x2
+    0x86 u8 particles_initialized reserved=1 -- E 0x00039a9d clears it and 0x00039e2f sets it after initialization
+    0x87 pad 0x1
+    0x88 f32 particle_initialization_state reserved=1 -- E 0x00039e37 stores 1.0 at the end of initialization
+  0x8 block background_plates 0x3a8 align 4
+    0x0 tagref first_texture
+    0x8 tagref second_texture
+    0x10 tagref third_texture
+    0x18 f32 first_plate_position
+    0x1c f32 second_plate_position
+    0x20 f32 third_plate_position
+    0x24 f32[3] first_move_speed axes=x|y|z
+    0x30 f32[3] second_move_speed axes=x|y|z
+    0x3c f32[3] third_move_speed axes=x|y|z
+    0x48 f32 first_texture_scale
+    0x4c f32 second_texture_scale
+    0x50 f32 third_texture_scale
+    0x54 f32[3] first_jitter axes=x|y|z
+    0x60 f32[3] second_jitter axes=x|y|z
+    0x6c f32[3] third_jitter axes=x|y|z
+    0x78 f32 plate_z_near
+    0x7c f32 plate_z_far
+    0x80 f32 depth_blend_z_near
+    0x84 f32 depth_blend_z_far
+    0x88 f32 first_opacity
+    0x8c f32 second_opacity
+    0x90 f32 third_opacity
+    0x94 flags32 flags bits=forward_motion|auto_position_planes
+    0x98 f32[3] first_tint_color view=rgb -- retail reference RGB floats
+    0xa4 f32[3] second_tint_color view=rgb -- retail reference RGB floats
+    0xb0 f32[3] third_tint_color view=rgb -- retail reference RGB floats
+    0xbc f32 first_mass
+    0xc0 f32 second_mass
+    0xc4 f32 third_mass
+    # E 0x00037277 updates a view at index * 0xb8 and 0x00037a90 reads it.
+    # Four view records exactly fill the space after the three masses.
+    0xc8 u8[184] first_view_state reserved=1 -- E 0x0003727d writes the active view
+    0x180 u8[184] second_view_state reserved=1 -- E 0x0003727d
+    0x238 u8[184] third_view_state reserved=1 -- E 0x0003727d
+    0x2f0 u8[184] fourth_view_state reserved=1 -- E 0x0003727d
+  0x10 f32 wind_tiling_scale
+  0x14 f32[3] primary_wind axes=x|y|z label="Primary wind direction" -- E 0x0004b40f scales a unit vector
+  0x20 f32 primary_rate_of_change
+  0x24 f32 primary_minimum_strength
+  0x28 f32 primary_maximum_strength -- E 0x0004b3f7 interpolates between the minimum and this value
+  0x2c f32 primary_strength_fraction reserved=1 -- E 0x0004b401 writes the interpolation fraction
+  0x30 f32[3] combined_wind_velocity axes=x|y|z reserved=1 -- E 0x0004b580 adds gust velocity to primary wind
+  0x3c f32[3] gusting_wind axes=x|y|z label="Gust direction" reserved=1 -- V unit vector fixed by the two cached basis vectors
+  0x48 f32 gust_directional_rate_of_change
+  0x4c f32 gust_strength_rate_of_change
+  0x50 f32 gust_cone_angle unit=degrees reserved=1 -- E 0x0004b4c5 uses its precomputed tangent at +0x58
+  0x54 f32 gust_maximum_strength -- E 0x0004b552 scales the gust strength fraction
+  0x58 f32 gust_cone_tangent reserved=1 -- E 0x0004b4c5 and 0x0004b50b, V tan(cone angle) in all 14 tags
+  0x5c f32[3] gust_fractions axes=u|v|strength reserved=1 -- E 0x0004b472 through 0x0004b4bb update both direction offsets and strength
+  0x68 f32[3] gust_basis_u axes=x|y|z reserved=1 -- E 0x0004b4ca scales the first perpendicular axis
+  0x74 f32[3] gust_basis_v axes=x|y|z reserved=1 -- E 0x0004b510 scales the second axis, V U cross V equals gust direction
+  0x80 f32[3] gust_velocity axes=x|y|z reserved=1 -- E 0x0004b549 normalizes the direction before applying strength
+  0x8c f32 turbulence_rate_of_change
+  0x90 f32[3] turbulence_scale axes=x|y|z
+  0x9c f32 gravity_constant
+  0xa0 u8[8] wind_primitives_descriptor reserved=1 -- V empty wind primitives list in every Xbox weather tag
+  0xa8 f32 turbulence_step reserved=1 -- E 0x0004b5b9 stores turbulence rate times tick interval
+  0xac f32 fade_radius

@@ -544,9 +544,9 @@ fn requests_kit(recipes: &[Recipe]) -> Result<bool, Error> {
                 generator,
                 parameters,
             } if generator == KIT_RECIPE => {
-                if requested || !parameters.is_empty() {
+                if requested || (!parameters.is_empty() && *recipe != forge_doc::kit()) {
                     return Err(Error::Recipe(format!(
-                        "{KIT_RECIPE} takes no parameters and may appear once"
+                        "{KIT_RECIPE} needs the current body revision and may appear once"
                     )));
                 }
                 requested = true;
@@ -596,11 +596,7 @@ pub(crate) fn source_bytes(name: &str, source: &MapSource, base: bool) -> Result
         }
         return Ok(bytes.clone());
     }
-    let mut file = File::open(&source.path)?;
-    let (start, len) = match source.region {
-        Some(region) => region,
-        None => (0, file.metadata()?.len()),
-    };
+    let (mut file, start, len) = source.reader_region()?;
     if len > cap {
         return Err(Error::SourceSize(name.to_owned()));
     }

@@ -43,6 +43,8 @@ pub struct Motion {
     /// aim, as the control record holds them.
     pub throttle: [f32; 3],
     pub desired_facing: [f32; 3],
+    /// The control requests a body turn even inside the ordinary idle facing cone.
+    pub precise_facing: bool,
     pub desired_aim: [f32; 3],
     /// The unit's aim (`UnitPart::aim`): where the unit update has turned
     /// it toward the desired aim, which the animation's aim reads.
@@ -87,8 +89,8 @@ pub struct Motion {
     /// The air acceleration (the input's `+0x164`): the horizontal change
     /// an airborne biped may make in a second. 0 leaves no air control.
     pub air_acceleration: f32,
-    /// The unit's airborne state bit (the bit at bit 2 of the halfword the
-    /// biped part holds): the animation velocity is zero while it is set.
+    /// The host biped's airborne animation flag. A player can still steer
+    /// with animation motion while this flag is set.
     pub unit_airborne: bool,
     /// The move found ground under an airborne biped, or a ground biped
     /// that just landed, at this downward speed (the object's `+0x538`);
@@ -191,6 +193,7 @@ impl Default for Motion {
             forward: [1.0, 0.0, 0.0],
             throttle: [0.0; 3],
             desired_facing: [1.0, 0.0, 0.0],
+            precise_facing: false,
             desired_aim: [1.0, 0.0, 0.0],
             aim: [1.0, 0.0, 0.0],
             ground_normal: None,
@@ -440,6 +443,9 @@ pub enum Request {
     /// A hard landing: the game globals' falling damage effect at `scale`
     /// (0 to 1 between the harmful landing speeds).
     FallingDamage { scale: f32 },
+    /// The step drives airborne motion but leaves the terminal speed,
+    /// immunity and distance damage checks to the host after placement.
+    CheckTerminalFall,
     /// A fall past the terminal speed: the game globals' distance damage
     /// effect, whole.
     TerminalDamage,
@@ -454,6 +460,7 @@ impl Request {
             Request::Eject => "seat ejection",
             Request::Remove => "removal",
             Request::FallingDamage { .. } => "falling damage",
+            Request::CheckTerminalFall => "terminal fall check",
             Request::TerminalDamage => "terminal damage",
         }
     }
@@ -575,9 +582,9 @@ pub enum StepEvent {
     /// (`None` for none), the point, the direction, the scale, and whether
     /// the point is a metal one (a tread's or a hull's, not a tyre's).
     MaterialEffect { material: Option<&'static str>, position: [f32; 3], direction: [f32; 3], scale: f32, metal: bool },
-    /// The definition's effect (thrusters) at a point, facing `forward`,
-    /// at `scale`.
-    Effect { position: [f32; 3], forward: [f32; 3], scale: f32 },
+    /// The definition's effect (thrusters) where the incident ray
+    /// (`forward`) meets the surface facing `normal`, at `scale`.
+    Effect { position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32 },
     /// The blur permutation on or off.
     Blur { on: bool },
     /// The host's animation update for the object, after the step.
@@ -623,6 +630,12 @@ pub trait MovementStep: Send + Sync {
         let _ = kind;
         false
     }
+    /// Whether a biped needs the host's standing contacts and support
+    /// velocity before it moves. A step that probes the ground itself
+    /// can opt out. The host still checks its move against objects.
+    fn needs_biped_ground(&self) -> bool {
+        true
+    }
 }
 
 /// The registered steps, one per model key.
@@ -649,6 +662,14 @@ impl MovementSteps {
             Some(s) if s.claims(format) => Claim::Has,
             Some(_) => Claim::Lacks,
         }
+    }
+
+    /// A sole registered owner of this kind and format. An ambiguous
+    /// claim cannot decide an actor's movement by registration order.
+    pub(crate) fn model_for(&self, kind: Kind, format: TagFormat) -> Option<MovementModel> {
+        let mut owners = self.0.iter().filter(|step| step.serves(kind) && step.claims(format));
+        let model = owners.next()?.model();
+        owners.next().is_none().then_some(model)
     }
 
     /// One tick of `object` under `model`'s step; an unregistered model
@@ -999,6 +1020,17 @@ mod tests {
         assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
         assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
         assert_eq!(steps.claim(MovementModel::Halo1, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    }
+
+    #[test]
+    fn a_definition_step_requires_a_unique_claim_for_the_kind() {
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Fake(MovementModel::Halo3, Step::Ran)));
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo3), Some(MovementModel::Halo3));
+        assert_eq!(steps.model_for(Kind::Vehicle, TagFormat::Halo3), None);
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo2), None);
+        steps.register(Arc::new(Fake(MovementModel::Halo1, Step::Ran)));
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo3), None);
     }
 
     #[test]

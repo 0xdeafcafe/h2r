@@ -12,19 +12,75 @@ use crate::app::live::Target;
 use crate::app::tag_api;
 use crate::app::tag_doc::Access;
 use crate::theme::icon;
+use crate::ui::console::TagRequest;
 
-const PAD: f32 = 8.0;
+const PAD: f32 = theme::STRIP_INSET_X;
+const MARK: f32 = 30.0;
+const NAV_GAP: f32 = 2.0;
+const MIN_TITLE: f32 = MARK + PAD + 112.0 + PAD;
+const MIN_REQUEST: f32 = 48.0;
 const TAG_ACTIONS: &str = "Tag actions";
-const ASK: &str = "Ask Agent";
 const BESIDE: &str = "World beside";
 
-/// At small widths the destination gets its own row so the path remains usable.
-fn destination_shares_path(width: f32) -> bool {
-    width >= 600.0
+/// Measure the buttons in their actual faces. Reserve enough title to
+/// recognise the document before putting actions on the same line.
+struct Commands {
+    nav: f32,
+    menu: f32,
+    ask: f32,
+    space: f32,
 }
 
-fn actions_share_title(width: f32) -> bool {
-    width >= 440.0
+impl Commands {
+    fn measure(ui: &Ui) -> Self {
+        Self {
+            nav: 2.0 * theme::control_h() + NAV_GAP,
+            menu: theme::menu_button_width(ui, TAG_ACTIONS, false),
+            ask: TagRequest::button_width(ui),
+            space: ui.clone_style().item_spacing()[0],
+        }
+    }
+
+    fn full(&self) -> f32 {
+        self.nav + self.menu + self.ask + 2.0 * self.space
+    }
+
+    fn share_title(&self, width: f32) -> bool {
+        width >= MIN_TITLE + self.full() + self.space + MIN_REQUEST
+    }
+
+    /// Right-align the actual commands. The menu keeps its chevron and
+    /// tooltip when the full label would crowd out a request.
+    fn place(&self, width: f32, request: f32, square: f32) -> CommandRow {
+        let available = if self.share_title(width) {
+            width - MIN_TITLE
+        } else {
+            width
+        };
+        let reserve = if request > 0.0 {
+            self.space + request.min(MIN_REQUEST)
+        } else {
+            0.0
+        };
+        let compact = self.full() + reserve > available;
+        let buttons = self.full() - if compact { self.menu - square } else { 0.0 };
+        let chip = request.min((available - buttons - self.space).max(0.0));
+        let used = buttons + if chip > 0.0 { self.space + chip } else { 0.0 };
+        let start = (width - used).max(0.0);
+        CommandRow {
+            start,
+            ask: start + buttons - self.ask,
+            chip,
+            compact,
+        }
+    }
+}
+
+struct CommandRow {
+    start: f32,
+    ask: f32,
+    chip: f32,
+    compact: bool,
 }
 
 /// Whether an edit is possible, what it reaches and where it is saved.
@@ -97,25 +153,83 @@ fn wrap_path(path: &str, max: f32, measure: impl Fn(&str) -> f32) -> Vec<String>
     lines
 }
 
-fn path_lines(ui: &Ui, key: &tags::repo::TagKey, width: f32) -> Vec<String> {
-    let spacing = ui.clone_style().item_spacing()[0];
-    let pad = 2.0 * ui.clone_style().frame_padding()[0];
-    let used = ui.calc_text_size(group_code(key))[0] + theme::control_h() + 2.0 * spacing + pad;
-    wrap_path(&key.path, (width - used).max(40.0), |s| {
-        ui.calc_text_size(s)[0]
-    })
+/// The two identity lines share one type mark. The destination can
+/// occupy the right of the breadcrumb only when the whole path fits.
+struct Header {
+    paths: Vec<String>,
+    path_left: f32,
+    path_room: f32,
+    destination_x: f32,
+    commands: Commands,
+    title_y: f32,
+    actions_y: f32,
+    destination_y: f32,
+    height: f32,
 }
 
-/// Keep short paths next to the edit destination. Long ones use the
-/// whole row before wrapping, so the end of a tag name stays visible.
-fn detail(ui: &Ui, key: &tags::repo::TagKey, width: f32) -> (bool, Vec<String>) {
-    if destination_shares_path(width) {
-        let lines = path_lines(ui, key, width * 0.52);
-        if lines.len() == 1 {
-            return (true, lines);
+impl Header {
+    fn measure(ui: &Ui, key: &tags::repo::TagKey, width: f32) -> Self {
+        Self::layout(
+            width,
+            theme::control_h(),
+            Commands::measure(ui),
+            &group_code(key),
+            &key.path,
+            |s| theme::caption_width(ui, s),
+        )
+    }
+
+    fn layout(
+        width: f32,
+        row: f32,
+        commands: Commands,
+        group: &str,
+        path: &str,
+        measure: impl Fn(&str) -> f32,
+    ) -> Self {
+        let path_left = MARK + PAD + measure(group) + 2.0 * PAD;
+        let fixed = path_left + row + PAD;
+        let needed = fixed + measure(path);
+        let inline = commands.share_title(width) && width - needed >= 320.0 + PAD;
+        let path_room = (width - fixed).max(1.0);
+        let mut paths = if needed <= width {
+            vec![path.to_owned()]
+        } else {
+            wrap_path(path, path_room, measure)
+        };
+        // Keep the fields usable even with a deep path in a narrow dock.
+        // The second read-only input scrolls to select the rest.
+        if paths.len() > 2 {
+            let rest = paths[1..].concat();
+            paths.truncate(1);
+            paths.push(rest);
+        }
+        let title_y = theme::STRIP_INSET_Y + paths.len() as f32 * row;
+        let actions_y = title_y
+            + if commands.share_title(width) {
+                0.0
+            } else {
+                row
+            };
+        let destination_x = if inline { needed + PAD } else { 0.0 };
+        let destination_y = if inline {
+            theme::STRIP_INSET_Y
+        } else {
+            actions_y + row
+        };
+        let height = actions_y.max(destination_y) + row + theme::STRIP_INSET_Y;
+        Self {
+            paths,
+            path_left,
+            path_room,
+            destination_x,
+            commands,
+            title_y,
+            actions_y,
+            destination_y,
+            height,
         }
     }
-    (false, path_lines(ui, key, width))
 }
 
 /// The head's height in a Bench `width` points wide.
@@ -123,11 +237,8 @@ pub(super) fn height(ui: &Ui, link: &frame::Link, width: f32) -> f32 {
     let Address::Tag { key, .. } = &link.address else {
         return HEAD_ROW;
     };
-    let inner = width - 2.0 * ui.clone_style().window_padding()[0];
-    let (inline, paths) = detail(ui, key, inner);
-    let detail_rows = (paths.len() + usize::from(!inline)) as f32;
-    let action_rows = if actions_share_title(inner) { 0.0 } else { 1.0 };
-    (2.0 + action_rows) * HEAD_ROW + detail_rows * ui.frame_height()
+    let inner = width - 2.0 * theme::space().window_padding[0];
+    Header::measure(ui, key, inner).height + HEAD_ROW
 }
 
 /// This describes the transport. A connected game can still have edits
@@ -140,7 +251,7 @@ fn delivery(
     match (target, issue) {
         (_, Some(Kind::Mismatch | Kind::Refused)) => (
             "Blocked",
-            "The game refused an edit. See Jobs for the details.",
+            "The game refused an edit. See Pending edits for details.",
         ),
         (_, Some(Kind::Reload)) => (
             "Reload needed",
@@ -176,24 +287,103 @@ impl Studio {
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
         let width = ui.content_region_avail()[0];
-        // The identity band is distinct from the editor and its lens tabs.
-        let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
-        let screen = ui.cursor_screen_pos();
-        let (inline, paths) = detail(ui, key, width);
-        let detail_rows = (paths.len() + usize::from(!inline)) as f32;
-        let action_rows = if actions_share_title(width) { 0.0 } else { 1.0 };
-        let band_h = (1.0 + action_rows) * HEAD_ROW + detail_rows * ui.frame_height();
-        ui.get_window_draw_list()
-            .add_rect(
-                screen,
-                [screen[0] + width, screen[1] + band_h],
-                theme::INPUT,
-            )
-            .filled(true)
+        let [x0, y0] = ui.cursor_pos();
+        let [sx, sy] = ui.cursor_screen_pos();
+        let head = Header::measure(ui, key, width);
+        let row = theme::control_h();
+        let request = TagRequest::current(app);
+        let commands = head.commands.place(width, request.chip_width(ui), row);
+        let inset = theme::space().window_padding[0];
+        let dl = ui.get_window_draw_list();
+        dl.add_rect(
+            [sx - inset, sy],
+            [sx + width + inset, sy + head.height],
+            theme::INPUT,
+        )
+        .filled(true)
+        .build();
+        let rule = sy + head.height - 0.5;
+        dl.add_line([sx, rule], [sx + width, rule], theme::RULE)
             .build();
-        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
-        let square = ((HEAD_ROW - theme::control_h()) * 0.5).round();
-        ui.set_cursor_pos([x0, y0 + square]);
+        drop(dl);
+
+        // One mark spans the breadcrumb and document name. The group
+        // code remains visible even when two types share the same mark.
+        let (glyph, colour) = theme::type_glyph::tag(key.group);
+        let group = group_code(key);
+        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
+        let top = y0 + theme::STRIP_INSET_Y;
+        {
+            let _icon = theme::icon_size(ui, MARK);
+            let [w, h] = ui.calc_text_size(glyph);
+            ui.set_cursor_pos([
+                x0 + ((MARK - w) * 0.5).round(),
+                y0 + ((theme::STRIP_INSET_Y + head.title_y + row - h) * 0.5).round(),
+            ]);
+            ui.text_colored(colour, glyph);
+        }
+        ui.set_item_tooltip(format!("{kind} ({group})"));
+        let left = x0 + MARK + PAD;
+        let title_end = if head.actions_y == head.title_y {
+            commands.start - PAD
+        } else {
+            width
+        };
+        {
+            let _title = ui.push_font(self.fonts.title);
+            ui.set_cursor_pos([
+                left,
+                y0 + head.title_y + ((row - ui.text_line_height()) * 0.5).round(),
+            ]);
+            let shown = controls::fit_text(ui, &name, (x0 + title_end - left).max(0.0));
+            ui.text_colored(theme::TEXT, shown);
+            ui.set_item_tooltip(&name);
+        }
+
+        // The path stays selectable as stored, with no input box around
+        // it. Copy takes the entire path even when it wraps.
+        let mut copy = [0.0; 2];
+        {
+            let _font = ui.push_font(self.fonts.caption);
+            let offset = ((row - ui.text_line_height()) * 0.5).round();
+            ui.set_cursor_pos([left, top + offset]);
+            ui.text_colored(theme::DIM, &group);
+            ui.set_item_tooltip(format!("{kind} ({group})"));
+            theme::chevron_on(
+                &theme::paint(),
+                [
+                    sx + head.path_left - PAD,
+                    sy + theme::STRIP_INSET_Y + row * 0.5,
+                ],
+                theme::Chevron::Right,
+                4.0,
+                theme::FAINT,
+            );
+            let _bare = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
+            let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
+            let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
+            let _pad = ui.push_style_var(StyleVar::FramePadding([0.0, offset]));
+            for (i, mut path) in head.paths.into_iter().enumerate() {
+                let y = top + i as f32 * row;
+                let x = x0 + head.path_left;
+                let field = ui.calc_text_size(&path)[0].min(head.path_room);
+                ui.set_cursor_pos([x, y]);
+                ui.set_next_item_width(field + 2.0);
+                ui.input_text(format!("##tag-path-{i}"), &mut path)
+                    .read_only(true)
+                    .build();
+                ui.set_item_tooltip(&key.path);
+                copy = [x + field + PAD, y];
+            }
+        }
+        ui.set_cursor_pos(copy);
+        if controls::tool(ui, icon::COPY, "tag-path-copy", false, false) {
+            crate::ui::interact::set_system_text(ui, &key.path);
+        }
+        ui.set_item_tooltip("Copy the path");
+
+        let action_y = y0 + head.actions_y;
+        ui.set_cursor_pos([x0 + commands.start, action_y]);
         for (id, tip, forward, dir) in [
             (
                 "bench-back",
@@ -213,9 +403,10 @@ impl Studio {
                 step(app, forward);
             }
             off.end();
-            ui.same_line_with_spacing(0.0, 2.0);
+            if !forward {
+                ui.same_line_with_spacing(0.0, NAV_GAP);
+            }
         }
-        let x = ui.cursor_pos()[0] + 4.0;
         let back = match (app.browsing().map(str::to_owned), &here) {
             (Some(map), _) => Some((format!("Open {map}"), Some(map))),
             (None, Some(map)) if app.session.is_open() => Some((format!("Back to {map}"), None)),
@@ -223,31 +414,6 @@ impl Studio {
         };
         let world = !repository(app) && (map_is_visible(app) || app.loaded_halo1().is_some());
         let mut beside = !home_parked(app);
-        // The request chip, when present, follows the Ask button.
-        let ask_w = controls::button_width(ui, &format!("{} {ASK}", icon::SPARKLES)) + 100.0;
-        let more_w = controls::menu_width(ui, TAG_ACTIONS) + PAD;
-        let right = ask_w + more_w;
-        let glyph = theme::type_glyph::tag(key.group);
-        let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
-        let title_actions = if actions_share_title(width) {
-            right
-        } else {
-            0.0
-        };
-        let name_room = (width - (x - x0) - glyph_w - title_actions - PAD).max(0.0);
-        ui.set_cursor_pos([x, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
-        theme::type_glyph::lead(ui, glyph);
-        {
-            let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([
-                x + glyph_w,
-                y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round(),
-            ]);
-            let shown = controls::fit_text(ui, &name, name_room);
-            ui.text_colored(theme::TEXT, &shown);
-        }
-        ui.set_item_tooltip(&name);
-
         let behind = app
             .frame
             .chain
@@ -263,9 +429,12 @@ impl Studio {
         let mut open_map = false;
         let mut go_behind = false;
         let mut toggled = false;
-        let action_y = y0 + action_rows * HEAD_ROW + centred;
-        ui.set_cursor_pos([x0 + (width - right).max(0.0), action_y]);
-        if let Some(_menu) = controls::menu(ui, TAG_ACTIONS, "tag-head-more", "Tag and World actions") {
+        ui.set_cursor_pos([
+            x0 + commands.start + head.commands.nav + head.commands.space,
+            action_y,
+        ]);
+        let menu = if commands.compact { "" } else { TAG_ACTIONS };
+        if let Some(_menu) = controls::menu(ui, menu, "tag-head-more", "Tag and World actions") {
             if world
                 && ui
                     .selectable_config(format!("{BESIDE}###tag-world-beside"))
@@ -287,8 +456,8 @@ impl Studio {
             }
             crate::ui::bring::strip(ui, app, &tag);
         }
-        ui.set_cursor_pos([x0 + (width - ask_w).max(more_w), action_y]);
-        crate::ui::console::ask_about_tag(ui, app, actions);
+        ui.set_cursor_pos([x0 + commands.ask, action_y]);
+        request.draw(ui, commands.chip, actions);
         if go_behind {
             step(app, false);
         }
@@ -302,48 +471,8 @@ impl Studio {
             }
         }
 
-        // One read-only field keeps the entire path selectable, including
-        // when the field scrolls horizontally in a narrow window.
-        let row = ui.frame_height();
-        let mut y = y0 + (1.0 + action_rows) * HEAD_ROW;
-        let group = group_code(key);
-        ui.set_cursor_pos([x0, y]);
-        ui.align_text_to_frame_padding();
-        ui.text_disabled(&group);
-        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
-        ui.set_item_tooltip(format!("{kind} ({group})"));
-        let left = x0 + ui.item_rect_size()[0] + ui.clone_style().item_spacing()[0];
-        let path_end = if inline {
-            x0 + width * 0.52
-        } else {
-            x0 + width
-        };
-        let copy_w = theme::control_h() + ui.clone_style().item_spacing()[0];
-        {
-            let _bare = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
-            for (i, mut shown) in paths.into_iter().enumerate() {
-                if i > 0 {
-                    y += row;
-                }
-                ui.set_cursor_pos([left, y]);
-                ui.set_next_item_width((path_end - left - copy_w).max(1.0));
-                ui.input_text(format!("##tag-path-{i}"), &mut shown)
-                    .read_only(true)
-                    .build();
-                ui.set_item_tooltip(&key.path);
-            }
-            ui.same_line();
-            if controls::tool(ui, icon::COPY, "tag-path-copy", false, false) {
-                crate::ui::interact::set_system_text(ui, &key.path);
-            }
-            ui.set_item_tooltip("Copy the path");
-        }
-        let dest_x = if inline {
-            path_end + PAD
-        } else {
-            y += row;
-            x0
-        };
+        let dest_x = x0 + head.destination_x;
+        let y = y0 + head.destination_y;
 
         // What an edit does.
         let maps = app
@@ -359,8 +488,6 @@ impl Studio {
                 .map(|t| &t.access);
             destination(app.browsing(), access, &l.scope, maps, &package)
         };
-        ui.set_cursor_pos([dest_x, y]);
-        ui.align_text_to_frame_padding();
         let room = (x0 + width - dest_x).max(0.0);
         let id = tag_api::find_tag(app.shown_tags(), &tag);
         let link = app.pairing.link.clone();
@@ -376,13 +503,17 @@ impl Studio {
                 })
         });
         let (label, tip) = delivery(app.live.target(), issue.map(|r| r.kind));
-        let live_w = controls::menu_width(ui, label) + PAD;
+        let live_w = theme::menu_button_width(ui, label, false);
         let status = app.browsing().is_none() && id.is_some() && room >= live_w;
-        let shown = controls::fit_text(
-            ui,
-            &text,
-            (room - if status { live_w } else { 0. }).max(0.0),
-        );
+        let text_room = (room - if status { live_w + PAD } else { 0. }).max(0.0);
+        let shown = controls::fit_text(ui, &text, text_room);
+        let offset = if head.destination_x > 0.0 {
+            (text_room - ui.calc_text_size(&shown)[0]).max(0.0)
+        } else {
+            0.0
+        };
+        ui.set_cursor_pos([dest_x + offset, y]);
+        ui.align_text_to_frame_padding();
         controls::readout(ui, &shown, Some(theme::DIM));
         ui.set_item_tooltip(&text);
         if status {
@@ -400,18 +531,16 @@ impl Studio {
                         self.play.edit_switch(ui, view);
                     }
                 }
-                if ui.selectable_config("Show pending edits in Jobs").build() {
-                    app.frame.drawer = Some(Drawer::Jobs);
+                if ui.selectable_config("Show pending edits").build() {
+                    app.frame.drawer = Some(Drawer::Patches);
                 }
             }
         }
-        y += row;
-
         // The lenses.
         let lenses = lenses(&l.address);
         let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
         let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-        ui.set_cursor_pos([x0, y + square]);
+        ui.set_cursor_pos([x0, y0 + head.height + ((HEAD_ROW - row) * 0.5).round()]);
         if let Some(i) = inspector_views(ui, &labels, "lens", on)
             && let Some(c) = app.frame.chain.cursor
             && let Some(link) = app.frame.chain.links.get_mut(c)
@@ -453,13 +582,67 @@ mod tests {
         assert!(narrow.iter().all(|l| chars(l) <= 5.0));
     }
 
+    fn layout(width: f32, path: &str) -> Header {
+        let commands = Commands {
+            nav: 54.0,
+            menu: 92.0,
+            ask: 99.0,
+            space: 6.0,
+        };
+        Header::layout(width, 26.0, commands, "bitm", path, |s| {
+            s.chars().count() as f32 * 6.0
+        })
+    }
+
     #[test]
-    fn destination_moves_below_the_path_in_narrow_windows() {
-        assert!(!destination_shares_path(599.0));
-        assert!(destination_shares_path(600.0));
-        assert!(destination_shares_path(1200.0));
-        assert!(!actions_share_title(439.0));
-        assert!(actions_share_title(440.0));
+    fn identity_shares_two_lines_and_keeps_the_existing_wide_height() {
+        let wide = layout(860.0, r"objects\test\material");
+        assert!(wide.destination_x > wide.path_left);
+        assert_eq!(wide.destination_y, theme::STRIP_INSET_Y);
+        assert_eq!(wide.actions_y, wide.title_y);
+        assert_eq!(wide.height, HEAD_ROW + 26.0);
+        let narrow = layout(400.0, r"objects\test\material");
+        assert_eq!(narrow.destination_x, 0.0);
+        assert_eq!(narrow.actions_y, narrow.title_y + 26.0);
+        assert_eq!(narrow.destination_y, narrow.actions_y + 26.0);
+        assert_eq!(
+            narrow.height,
+            narrow.destination_y + 26.0 + theme::STRIP_INSET_Y
+        );
+    }
+
+    #[test]
+    fn narrow_breadcrumb_keeps_the_entire_path_in_at_most_two_fields() {
+        let path = r"objects\test\materials\detail\surfaces\metal\matte\worn\test_detail";
+        let head = layout(240.0, path);
+        assert_eq!(head.paths.len(), 2);
+        assert_eq!(head.paths.concat(), path);
+        assert!(head.path_left + head.path_room + PAD + 26.0 <= 240.0);
+        assert_eq!(head.title_y, theme::STRIP_INSET_Y + 52.0);
+    }
+
+    #[test]
+    fn idle_and_busy_commands_fit_their_row_without_covering_the_title() {
+        for w in 200..=1200 {
+            let width = w as f32;
+            let head = layout(width, "test");
+            for request in [0.0, 71.0, 350.0] {
+                let row = head.commands.place(width, request, 26.0);
+                let right = row.ask
+                    + head.commands.ask
+                    + if row.chip > 0.0 {
+                        row.chip + head.commands.space
+                    } else {
+                        0.0
+                    };
+                assert_eq!(right, width);
+                assert!(row.chip <= request);
+                if head.title_y == head.actions_y {
+                    assert!(row.start >= MIN_TITLE);
+                    assert!(!row.compact);
+                }
+            }
+        }
     }
 
     #[test]

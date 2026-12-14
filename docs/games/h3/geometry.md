@@ -103,6 +103,8 @@ Halo 3's global materials come across as themselves. The import reads every mate
 | Unmatched | one error from `to_store` naming all; never index 0 |
 | Names from | `h2 import halo3` reads the exported Halo 2 multiplayer material names in order and the Halo 3 map’s own globals |
 
+A build appends the materials whenever it reads Halo 3 tags (`Resolved::takes_halo3_tags`): on a Halo 3 level, and on any level whose mix takes a Halo 3 axis, such as Halo 3 weapons on a Halo 2 level. Their projectile material responses and material effects hold indices `N + k`; without the appended materials those rows name no material of the level and the weapon plays no impact effect or decal. Under a `materials` row (Halo 3 gameplay) the elements keep Halo 3's own values; under any other gameplay each is its Halo 2 alias.
+
 The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1_convert::materials::sheet`):
 
 ```text
@@ -129,7 +131,9 @@ The level step stores the materials as a sheet, `halo3\globals\materials` (`matg
 | breakable surface (`bsdt`), material effects (`foot`) | not converted, named: the alias's Halo 2 ones stand |
 | water drag and underwater proxies past the first | named |
 
-A build appends the sheet after all `M` native materials in the level's globals (`workspace::sandbox_globals::append_for_level`). Each new element starts as a copy of its Halo 2 alias under the Halo 3 name.
+A build appends the sheet after the `M` Halo 2 materials in the level's globals (`workspace::sandbox_globals::append_for_level`). Each new element starts as a copy of its Halo 2 alias under the Halo 3 name.
+
+For cinematic globals containing only `default_material`, such as `00a_introduction`, `MaterialRemap::prepare` preserves that row and copies rows 1 through `N - 1` from the loose shared globals, including their string and tag references. This gives the sheet its full alias table with `M = N`. Other short tables are errors.
 
 `SandboxSource::prepare_materials` checks that the first `N` names match the export in order. Map Pack levels such as Turf have an extra native material at index 182, `tough_inorganic_plastic_container`. When `M > N`, `MaterialRemap` moves Halo 3 global references from `N + k` to `M + k` in collision, model materials and damage, units, friction points, projectiles and material effects. Halo 1 and Halo 2 indices, local palettes, Halo 2 aliases and `-1` keep their values.
 
@@ -208,34 +212,97 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 | a polygon clockwise from its plane's front is reversed (`Converted::rewound_portals`) | the flood clips front views in stored order, back views reversed |
 | at most 512 portals (`h1_convert::clusters::MAX_PORTALS`) | the flood's crossed set |
 
-An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. It gets six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. A single structure gives it six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+
+A joined zone grows the enclosure to include every member. If six links per spill would exceed the 512 portal limit, `visibility::compact_link_faces` uses the four outward faces of a tetrahedron enclosing the expanded bounds. Every ray from inside still exits through a face.
+
+The two unused plane slots stay in each member so subsequent seam plane indices keep their offsets. The join preserves all source and seam portals and rejects zones that still exceed the limit.
 
 ### Active campaign zones
 
 Halo 2's renderer and collision walk each read one active structure.
-`structure::zone::compose` takes both converted BSPs of a two-member
-zone in scenario order. It checks their keys and counts against the
-mission and gives the joined `sbsp` and `ltmp` their own zone path.
-The checksum includes both BSP indices, tag IDs and source checksums.
+`structure::zone::compose_slots` checks the active BSPs in scenario
+order against the mission’s keys and counts. A single BSP keeps its keys
+and checksum. Joined geometry uses a zone path and hashes every source
+index, tag ID and checksum.
 
 | Source | Zone |
 |---|---|
-| Active seam identifiers | Match the index and ID, then pair collision faces with opposing planes and exactly reversed vertex rings. |
-| Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
-| Open collision cells | Keep the first BSP's open leaves. Clip the second tree into each solid cell of the first, pruning unreachable branches. |
+| Active seam identifiers | Match the index and ID, then pair collision faces with identical planes, opposite signs and reversed vertex rings. Corresponding vertices may differ by up to 0.0001 world units. Ambiguous pairings fail the join. |
+| Seam cluster mappings | For each portal, locate the first cluster just inside its face and match the opposite cluster by its authored centre. If no centre matches, probe 0.001 world units into the opposite collision tree and require exactly one mapping for the open cell’s cluster. Multiple centre matches fail the join. |
+| Open collision cells | Clip each successive tree into the solid cells of the accumulated tree. Preserve existing open leaves and prune unreachable branches. |
 | Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
-| Render sections | Both sets of original clusters precede the two sets of spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
+| Render sections | All source clusters precede the spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
 | Instance collision | Include collidable placements from the adjoining member when their sphere bounds overlap a cluster's box. |
 
 `Geometry::members` maps each source to its cluster, placement and
 material ranges and each original face to its surviving index, if any.
 The lighting pass uses the original member indices and checksums. The
-normal structure writer builds MOPPs from the joined geometry. This
-step does not switch zones at runtime.
+normal structure writer builds MOPPs from the joined geometry.
 
-Composition rejects an unmatched or ambiguous seam, a 2D search tree
-mixing a seam with a solid face, breakable surfaces, incompatible
-atmosphere tables and counts outside Halo 2's limits.
+When the collision tables exceed the Halo 2 index limits, the importer
+builds overlapping structure slots. Each member has full collision in at least one
+slot. Disconnected members stay resident in every slot.
+
+Each slot normally retains complete clusters on both sides of a paired
+seam. If a full member and the crossing clusters exceed a table limit,
+`structure/zone/partition/cut.rs` selects whole collision cells from the
+neighbouring members. The render layout stays the same across slots.
+
+The importer tries five world units of clearance around each paired face.
+If the slot would overflow or claim every cluster of a partial member,
+it retries in whole units down to two. The slot checksum distinguishes
+different margins even when their cluster masks match.
+
+For each face the importer walks the source BSP and clips a temporary
+polygon against each split plane expanded by the selected distance.
+The surviving pieces select whole leaves, including cells that only
+touch the margin.
+
+The slot keeps the union of those leaves and every leaf referencing
+a paired face. Original split planes, polygon rings and navigation
+references stay intact. Nearby clusters reached by the margin are also
+marked resident, while their full member stays in its home slot.
+
+The importer rejects a cut if a crossing cluster is missing, a partial
+member would claim every cluster or the slot still exceeds a table limit.
+
+`campaign_slots.rs` appends cluster-qualified switch volumes after the
+source volumes. A switch uses the destination member’s cluster range.
+Adjacent members in the same destination share a volume. A member
+with complete collision in every slot needs no switch of its own.
+
+Each zone occupies a contiguous group of structure slots. Authored
+entry volumes take priority over internal partition switches. Every
+partition of the previous zone can reach the landing slot.
+
+The importer
+first looks for a slot with full collision for all retained members. If
+the members span slots, a static commit volume can narrow that set.
+
+Its oriented box must touch at least one retained member. A single slot
+must hold all retained members whose cluster bounds intersect its world
+bounds. Invalid cluster bounds give no basis to exclude a member.
+
+The importer rejects ambiguous coverage or more than 16 slots in one scenario.
+Lighting and texture packs have the same absolute slot numbers as
+the scenario. A placement belongs to its first complete collision slot.
+
+The game uses
+the active root object’s location and waits for the team to regroup before
+requesting a switch. Persistence of off-section actors needs in-game checks.
+
+Members without a shared seam stay disconnected. A shared seam requires
+a unique opposite ring for each face. Composition rejects a 2D search tree
+mixing a seam with a solid face, incompatible atmosphere tables and counts outside Halo 2's limits.
+
+Each structure maps a breakable set and local surface index to one Halo 2 bit.
+The join allocates independent bits to retained panes of each member.
+Both faces share a bit, with 255 reserved for surfaces without a pane.
+The collision mask preserves standing panes.
+
+Fracture effects and runtime damage still require separate bindings.
+
 `disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
 source geometry, ground under the player start and collision across each
 shared face against the two source trees.
@@ -245,17 +312,31 @@ shared face against the two source trees.
 `structure::zone::navigation` reads each active member’s authored graph
 from Halo 3 `sbsp+0xf0`. The composed structure writes one Halo 2
 [`PathfindingData`](../../formats/tags/pathfinding.md) at `sbsp+0xc4`
-through `pathfind::build::element`. Standalone source structures and
-multiplayer exports leave this field empty. The composer accepts a pair
-without navigation only when both input graphs are absent.
+through `pathfind::build::element`. The active structure includes navigation even for
+single-member campaign zones. The composer accepts missing navigation
+only when all input graphs are absent.
+
+If the combined link count or door boundaries exceed the 16-bit link
+budget, each switchable BSP gets a home slot with its complete graph.
+Members without a crossing stay whole in every slot.
+
+In the overlap, `navigation::components` keeps whole connected groups of
+sectors and links rooted at any terrain surface, hint owner or hint
+target, including both sides of doors and all seam links. It follows
+the terrain 2D trees, preserves source order and remaps each reference.
+Members with jump rails keep their full graph.
+
+Disconnected groups with no terrain or hint binding stay in the home
+slot. The composer rejects slots that still exceed the limits.
 
 | Source records | Zone indices |
 |---|---|
 | Sectors and links | Keep the source rings. Rebase each side’s sector and successor, preserving the absent side. |
 | Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
-| Compiled hints | Rebase intersection links (kind 0), jump vertices and landing sectors (1), hoist sectors, endpoints and directions (5), and their chains. |
+| Compiled hints | Rebase intersection links (kind 0), jump and wall-jump vertices and landing sectors (1 and 6), hoist sectors, endpoints and directions (5), and their chains. |
 | Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
-| Geometry identity | Check both source checksums, surface and placement counts. Write the combined structure checksum. |
+| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. A door marked as a seam stays on its original boundary only if it has one occupied side and no seam mapping. |
+| Geometry identity | Check the source checksums, surface and placement counts. Write the combined structure checksum. |
 
 `Converted::left_out` counts unjoined navigation seam ends and unsupported
 object projections. A mismatched or already occupied edge keeps its own
@@ -263,11 +344,29 @@ sector adjacency. Halo 3’s instance projections can name noncontiguous
 sectors through additional 2D trees. Halo 2’s object records require
 sector ranges.
 
-The static graph retains those sectors, with each
+The home graph retains those sectors, with each
 placement’s object reference set to none. This leaves actor lookup on
-instance surfaces and in-game traversal of hints unverified. The
-converter rejects other hint kinds and nonempty door, giant and jump
-seam tables.
+instance surfaces and in-game traversal of hints unverified. AI door boundaries stay closed even when a machine moves. The
+converter reports jumps attached to mobile endpoints as losses and
+rejects unknown hint kinds and nonempty giant tables.
+
+`navigation::detached` reads the auxiliary 2D root at pathfinding
+offset `+0x70`. It accepts one isolated tree of walkable floors in
+the XY plane. The converter rejects shared subtrees, links to other
+sectors, hinted floors and references from terrain or object surfaces.
+
+Every slot keeps the nodes, sectors and link rings. Halo 2 has one
+root per collision surface and no separate entry for this tree.
+`Converted::left_out` counts the unbound root. The converter never
+assigns it to a terrain surface.
+
+A jump seam stores one take-off rail in each BSP. The importer checks
+the local hint chain and pairs rails by scenario user-jump index. When
+both sides are active, it splits the rails at the combined sector
+boundaries and writes a pair of ordinary Halo 2 jump hints for each
+overlap. A rail without its partner remains closed and contributes to
+the navigation loss count. The jump seam index never becomes a vertex
+or mobile-object reference.
 
 ## Interfaces
 

@@ -207,6 +207,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
+            let id = if id == "log" { "console" } else { id };
             let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
                 .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown Studio panel {id:?}")))?;
             app.sync_tabs();

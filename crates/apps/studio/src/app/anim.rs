@@ -316,6 +316,10 @@ struct Loaded {
     resources: HashMap<u32, Arc<[u8]>>,
     /// Clips by animation index: what built, or why it did not.
     clips: HashMap<usize, Result<AnimationClip, String>>,
+    /// A Sound close-up omits removable headgear on this model only.
+    portrait: Option<TagId>,
+    /// Frame zero of the referenced parent overlay in this skeleton's order.
+    inherited_talk: Option<Result<(Pose, AnimSummary), AnimError>>,
     /// The models that use the graph, each with the piece to pose.
     models: Vec<(ModelUser, Result<Arc<Piece>, String>)>,
 }
@@ -866,8 +870,12 @@ impl App {
     }
 
     fn ensure_anim(&mut self, id: TagId) -> Result<(), AnimError> {
+        self.ensure_anim_view(id, None)
+    }
+
+    fn ensure_anim_view(&mut self, id: TagId, portrait: Option<TagId>) -> Result<(), AnimError> {
         let key = self.anim_graph_key(id);
-        if self.anim.loaded.as_ref().is_some_and(|l| l.key == key) {
+        if self.anim.loaded.as_ref().is_some_and(|l| l.key == key && l.portrait == portrait) {
             return Ok(());
         }
         let mut map = self
@@ -882,28 +890,52 @@ impl App {
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
+        if portrait.is_some()
+            && let Some(talk) = face::find(&loaded.tree, face::LOOKUP, face::TALK, true)
+            && talk.graph_index >= 0
+        {
+            // Read just the graph and clip the tree points at. Keep a failure
+            // specific to this clip so an explicitly chosen local overlay works.
+            loaded.inherited_talk = Some((|| {
+                let parent = loaded.graph.inheritance.get(talk.graph_index as usize)
+                    .ok_or_else(|| AnimError::Refused(format!("{} has no inherited graph {}", loaded.name, talk.graph_index)))?;
+                let mut source = read_graph(&map, &ctx, self.anim_graph_key(parent.graph.id))?;
+                let index = usize::try_from(talk.animation)
+                    .map_err(|_| AnimError::Refused(format!("{} has no animation", talk.path())))?;
+                let pose = source.sample_clip(index, 0.0, &mut Raw(&mut files))?;
+                let sample = player::remap(pose, &source.node_names, &loaded.node_names);
+                Ok((sample, source.summary(index)))
+            })());
+        }
         let models: Vec<_> = users
             .iter()
+            .filter(|u| portrait.is_none_or(|actor| actor == u.object))
             .map(|u| {
-                let piece = preview::object(&mut map, &ctx, &mut files, u.object, None)
-                    .map(Arc::new)
-                    .map_err(|e| e.to_string());
+                let piece = if portrait.is_some() {
+                    preview::portrait(&mut map, &ctx, &mut files, u.object)
+                } else {
+                    preview::object(&mut map, &ctx, &mut files, u.object, None)
+                }.map(Arc::new);
                 (u.clone(), piece)
             })
             .collect();
-        self.anim.graph_rests.insert(
-            key,
-            GraphRest {
-                name: loaded.name.clone(),
-                models: models
-                    .iter()
-                    .map(|(user, piece)| {
-                        let rest = piece.as_ref().map(|piece| model_defaults(piece)).map_err(Clone::clone);
-                        (user.clone(), rest)
-                    })
-                    .collect(),
-            },
-        );
+        // A single portrait is not the full set of graph users.
+        if portrait.is_none() {
+            self.anim.graph_rests.insert(
+                key,
+                GraphRest {
+                    name: loaded.name.clone(),
+                    models: models
+                        .iter()
+                        .map(|(user, piece)| {
+                            let rest = piece.as_ref().map(|piece| model_defaults(piece)).map_err(Clone::clone);
+                            (user.clone(), rest)
+                        })
+                        .collect(),
+                },
+            );
+        }
+        loaded.portrait = portrait;
         loaded.models = models;
         self.anim.loaded = Some(loaded);
         Ok(())
@@ -974,6 +1006,8 @@ fn read_graph(map: &tag_browse::AnyMap, ctx: &Context, key: GraphKey) -> Result<
         animation_names,
         resources: HashMap::new(),
         clips: HashMap::new(),
+        portrait: None,
+        inherited_talk: None,
         models: Vec::new(),
     })
 }

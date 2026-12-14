@@ -86,7 +86,9 @@ impl Converter for Halo1 {
         }
         Ok(vec![Unit {
             name: UNIT.to_owned(),
-            key: String::new(),
+            // Revisit the menu once for stores predating disc previews.
+            // Existing map conversion receipts stay valid.
+            key: "campaign-previews-v1".into(),
             output: Some(
                 content::store::tags_root(&self.data)
                     .join("halo1")

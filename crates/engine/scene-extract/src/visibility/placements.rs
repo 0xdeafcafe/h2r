@@ -5,7 +5,9 @@ use super::{Decline, frusta::WindowFrusta, graph, read::*};
 use crate::GuestRead;
 use std::collections::BTreeSet;
 
-const MAX_PLACEMENTS: u32 = 0x7ff;
+// The cluster list stores full u16 instance indices. The 11-bit selector
+// in a lighting record is a different field and can be absent on a draw.
+const MAX_PLACEMENTS: u32 = u16::MAX as u32 + 1;
 
 #[derive(Debug)]
 pub(super) struct Index {
@@ -75,6 +77,31 @@ impl Index {
 mod tests {
     use super::*;
     use crate::visibility::frusta::Frustum;
+
+    #[test]
+    fn joined_structure_visibility_keeps_indices_above_the_lightmap_selector() {
+        let mut m = crate::testing::Mem::default();
+        let (bsp, cluster, instances, refs) = (0x1000, 0x2000, 0x4000, 0x3000);
+        let count = 2438;
+        m.w(bsp + 0x140, count);
+        m.w(bsp + 0x144, instances);
+        for i in 0..count {
+            for (o, v) in [(0x3c, 1.), (0x40, 2.), (0x44, 3.), (0x48, 0.5)] {
+                m.f(instances + 0x58 * i + o, v);
+            }
+        }
+        m.w(bsp + graph::layout::CLUSTER_COUNT, 1);
+        m.w(bsp + graph::layout::CLUSTERS, cluster);
+        m.w(cluster + 0x98, 2);
+        m.w(cluster + 0x9c, refs);
+        m.w(refs, 0x7ff | ((count - 1) << 16));
+        let index = Index::read(&m, bsp).unwrap();
+        assert_eq!(index.in_clusters(&[0]), BTreeSet::from([2047, 2437]));
+        m.w(refs, count);
+        assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::layout());
+        m.w(bsp + 0x140, MAX_PLACEMENTS + 1);
+        assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::layout());
+    }
 
     #[test]
     fn references_are_halfwords() {

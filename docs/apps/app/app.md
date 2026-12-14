@@ -477,7 +477,9 @@ timed out, surface lost) takes nothing.
 wait for the drawable (`acquire`), the present on the device's turn
 (`present`) and the whole redraw, with the worst of each and the count of
 redraws with no drawable. `h2 play` prints its `line()` after the `play:`
-report line. A large acquire mean or max means the display and GPU queue
+report line. Each peak interval uses the `frames.csv` clock in milliseconds.
+Compare it with the frame ending at `end_ms` and starting at `end_ms - total_us / 1000`.
+A large acquire mean or max means the display and GPU queue
 hold the window back (another process's GPU work, such as a bake beside the
 game, counts here); a large present means the device's turn; neither means
 the window thread's own work.

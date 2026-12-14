@@ -79,6 +79,12 @@ there and written as one undo step when the drag ends
 | Undo, Redo, page steps | icon tools |
 | Picture paths, sample text | text fields |
 
+Switching fonts with unsaved edits offers **Cancel**, **Discard and open**
+or **Save and open** with an output path. The output path clears when a
+different font opens. Studio compares the current bytes with the last successful
+save, including after undo and redo. The API’s `edited` field compares
+the open font with its original source.
+
 ## Italic
 
 Halo 1's HUD text draws in Halo 2's `conduit-13`

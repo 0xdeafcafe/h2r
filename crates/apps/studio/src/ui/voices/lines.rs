@@ -11,14 +11,13 @@
 //! way.
 use dear_imgui_rs::Ui;
 
-use super::{VoicesUi, action, clock, contains};
+use super::{VoicesUi, action, clock};
 use crate::app::announcer::{Playback, SayParams, Said};
 use crate::app::audition::Clip;
 use crate::app::voice_batch::{Row, RowState, axis_columns};
 use crate::app::voices::Pane;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
-use crate::voice::dataset;
 use crate::voice::{self, VoiceError};
 
 /// What one row asks of the pane after the list is drawn.
@@ -79,58 +78,17 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
         }
         // The row's output name and target sound.
         ui.indent_by(24.0);
-        ui.set_next_item_width(150.0);
+        ui.set_next_item_width(ui.content_region_avail()[0].clamp(1.0, 150.0));
         ui.input_text("##row-clip", &mut app.voices.batch.rows[i].clip)
-            .hint("Output name (required)")
+            .hint("Output name")
             .build();
         if ui.is_item_hovered() {
             ui.tooltip_text(
                 "The sound item's name: lowercase letters, digits and -",
             );
         }
-        ui.same_line();
-        let target = app.voices.batch.rows[i].tag.clone();
-        ui.set_next_item_width(-1.0);
-        let preview = target
-            .as_deref()
-            .map_or_else(
-                || "Replaces: nothing (saved as a new clip)".to_owned(),
-                |t| format!("Replaces: {t}"),
-            );
-        if let Some(_combo) = theme::combo(ui, "##row-tag", &preview, 160.0) {
-            if st.tags.is_none() {
-                st.tags = Some(load_tags(app));
-            }
-            ui.set_next_item_width(-1.0);
-            ui.input_text("##tag-search", &mut st.tag_filter)
-                .hint("Search the open scenario's dialogue sounds")
-                .build();
-            ui.text_disabled(
-                "Replaces: the game sound this line stands in for. Kept lines go into the \
-                 edit target package over it.",
-            );
-            if ui.selectable_config("Standalone sound item").selected(target.is_none()).build() {
-                app.voices.batch.rows[i].tag = None;
-            }
-            match st.tags.clone() {
-                Some(Ok(names)) => {
-                    let shown: Vec<&String> = names.iter().filter(|n| contains(n, &st.tag_filter)).collect();
-                    if shown.len() > 200 {
-                        ui.text_disabled(format!("{} match: the first 200 are shown, search to narrow", shown.len()));
-                    }
-                    for n in shown.into_iter().take(200) {
-                        if ui.selectable_config(n).selected(target.as_deref() == Some(n.as_str())).build() {
-                            app.voices.batch.rows[i].tag = Some(n.clone());
-                        }
-                    }
-                    if ui.button("Read the map again##tags-refresh") {
-                        st.tags = None;
-                    }
-                }
-                Some(Err(why)) => ui.text_disabled(why),
-                None => {}
-            }
-        }
+        crate::ui::controls::same_line_with_room(ui, 180.0);
+        st.targets.draw(ui, app, i);
         row_state(ui, app, i);
         ui.unindent_by(24.0);
         ui.separator();
@@ -210,7 +168,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
             format!("{} {} cannot say lines until Setup builds its dataset.", icon::ALERT, v.name),
         );
         ui.same_line();
-        if ui.button("Open Setup##voice-to-setup") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Open Setup##voice-to-setup") {
             app.voices.pane = Pane::Setup;
         }
     }
@@ -248,7 +206,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
         );
     }
     ui.same_line();
-    if ui.button("Clear done##voices-clear") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Clear done##voices-clear") {
         app.voices.batch.clear_done();
     }
     if let Some(n) = &st.batch_note {
@@ -294,7 +252,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
         app.voices.batch.queue(Some(waiting.as_slice()));
     }
     ui.same_line();
-    if ui.button("Stop##voices-stop") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Stop##voices-stop") {
         app.voices.batch.cancel();
         app.sound_stop();
     }
@@ -343,7 +301,7 @@ pub(crate) fn sound_pane(ui: &Ui, app: &mut App, tag: &str, original_ms: Option<
                 format!("{} {} is not set up", icon::ALERT, s.name),
             );
             ui.same_line();
-            if ui.button("Open its Setup##sound-line-setup") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Open its Setup##sound-line-setup") {
                 app.dispatch(Action::OpenAsset {
                     asset: format!("voice:{v}"),
                     map: None,
@@ -469,7 +427,7 @@ pub(super) fn announcer(ui: &Ui, app: &mut App, st: &mut VoicesUi) {
         st.committed = None;
     }
     ui.same_line();
-    if ui.button("Stop##announcer-stop") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Stop##announcer-stop") {
         app.sound_stop();
     }
     ui.separator();
@@ -497,19 +455,6 @@ pub(super) fn announcer(ui: &Ui, app: &mut App, st: &mut VoicesUi) {
             said_view(ui, app, st, &said);
         }
     }
-}
-
-/// The sound tags of the shown map, for the target picker.
-fn load_tags(app: &App) -> Result<Vec<String>, String> {
-    let mut names: Vec<String> = app
-        .sound_tags()
-        .map_err(|e| format!("{e}: open a scenario first"))?
-        .into_iter()
-        .filter(|t| dataset::is_dialogue(&t.name))
-        .map(|t| t.name)
-        .collect();
-    names.sort();
-    Ok(names)
 }
 
 fn said_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, s: &Said) {
@@ -555,7 +500,7 @@ fn said_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, s: &Said) {
         Playback::Playing { output, .. } => ui.text_disabled(format!("Playing on {output}")),
         Playback::Silent(why) => ui.text_disabled(format!("Not playing: {why}")),
     }
-    if ui.button("Play again##announcer-again") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Play again##announcer-again") {
         let clip = crate::app::audition::Clip {
             rate: s.levels.rate,
             channels: 1,

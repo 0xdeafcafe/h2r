@@ -670,6 +670,28 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
     }
 
+    /// Shade the opaque colour before a particle blends across it. The
+    /// late grade must skip contact only after this draw was recorded.
+    fn contact(&mut self, camera: &RenderCamera) -> bool {
+        let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
+            return false;
+        };
+        let Some(rect) = guest_rect(camera) else { return false };
+        let Some(lens) = crate::glamour::Lens::of(camera, texel_viewport(rect, scene.size)) else { return false };
+        let scope = self.open(gfx::timing::StageKey::frame("glamour_contact"));
+        let passes = self.targets.glamour(self.gpu.device).contact(self.gpu.device, &mut self.encoder, &scene, &depth, lens);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        if passes == 0 {
+            return false;
+        }
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+        true
+    }
+
     /// Glamour ([`crate::glamour`]) on the scene's colour: bloom, the sun's
     /// glare where `slot`'s view shows the sun, the cavity of the scene's
     /// depth through `camera`'s lens (`slot`'s view), the shoulder and the
@@ -1016,7 +1038,34 @@ impl<'a, 'g> Walk<'a, 'g> {
             None => stage.record(&attachments, &inputs),
         };
         match work {
-            StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
+            StageWork::Draws(draws) => {
+                // Mirrors and probe faces replay the opaque world and objects
+                // with the same light and maps. Only layer 3 needs the sun's
+                // pixel-to-world rows, scoped to the replay's own target.
+                let sun = if mirrored.is_some() && stage.layer() == Some(3)
+                    && self.options.lighting == crate::lighting::Lighting::Dynamic && !draws.packets.is_empty()
+                {
+                    crate::sun_world::registered(self.gpu.device)
+                } else {
+                    None
+                };
+                if let Some(sun) = &sun {
+                    let mut uploads = gfx::ring::EncoderUploads {
+                        arena: &self.arena,
+                        device: self.gpu.device,
+                        queue: self.gpu.queue,
+                        encoder: &mut self.encoder,
+                    };
+                    if !sun.replay_view(&mut uploads, &ViewInputs { size: c.size, ..inputs }) {
+                        logging::warn_once!(target: "native_render", "reflection: singular camera, skipping opaque replay");
+                        return;
+                    }
+                }
+                self.draws(&c, &d, draws, key);
+                if let Some(sun) = sun {
+                    sun.restore_view(&mut self.encoder);
+                }
+            }
             StageWork::Encoded(encoded) => {
                 // The commands are the stage's own passes: each takes its
                 // stamps from the open scope, and timestamps between
@@ -1673,6 +1722,9 @@ struct Stepped<'a, 'g> {
     /// The op the edge pass and the grade follow.
     smooth_after: Option<usize>,
     grade_after: Option<usize>,
+    /// A pending particle view, or a completed opaque contact pass.
+    contact_view: Option<u8>,
+    contact_drawn: bool,
     /// The map's cloud layer, and the game views it draws over (by their last op).
     clouds: Option<sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
@@ -1741,6 +1793,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
             probe::publish(targets.probe_stats(&probes));
         }
         let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let contact_view = if options.glamour == Glamour::On {
+            frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
+        } else {
+            None
+        };
         let extra = graph_stages(frame, cameras, &options, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
@@ -1774,7 +1831,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probes }
+        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, cloud_views, cut, lakes, lake_clear, probes }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1844,6 +1901,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
             }
         }
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
+            if self.contact_view == Some(slot.view)
+                && stage.pass() == Some(crate::passes::Pass::Particles)
+                && crate::passes::drawn(crate::passes::Pass::Particles)
+            {
+                self.contact_view = None;
+                self.contact_drawn = cameras.get(slot.view).is_some_and(|camera| self.walk.contact(&camera));
+            }
             self.walk.stage(slot, &mut *stage, view);
         }
         if self.smooth_after == Some(i) {
@@ -1854,7 +1918,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 FrameOp::Stage { slot, .. } => Some(*slot),
                 _ => None,
             };
-            self.walk.glamour(slot, slot.and_then(|s| cameras.get(s.view)), view);
+            let lens = slot.filter(|_| !self.contact_drawn).and_then(|s| cameras.get(s.view));
+            self.walk.glamour(slot, lens, view);
         }
     }
 

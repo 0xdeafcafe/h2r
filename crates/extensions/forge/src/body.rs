@@ -76,6 +76,8 @@ pub fn save(store: &Store, profile: &str, body: Body) -> Result<Option<String>, 
 pub struct Kit {
     /// The bodies whose unit tag the loaded map holds, with its datum.
     pub carried: BTreeMap<Body, u32>,
+    /// Vehicle tag for each body that must ride in one.
+    pub chairs: BTreeMap<Body, u32>,
     /// The Forge record's reasons for the bodies the build left out.
     pub refused: BTreeMap<Body, Refused>,
 }
@@ -131,6 +133,7 @@ mod tests {
     fn a_body_the_kit_lacks_is_greyed_with_its_reason() {
         let kit = Kit {
             carried: BTreeMap::from([(Body::Monitor, 0xe100_0001)]),
+            chairs: BTreeMap::new(),
             refused: BTreeMap::from([(Body::Sentinel, Refused::CannotCopy)]),
         };
         assert_eq!(kit.unit(Body::Monitor), Ok(0xe100_0001));

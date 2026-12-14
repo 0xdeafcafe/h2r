@@ -210,3 +210,60 @@ fn two_machines_build_equal_ids() {
     assert_ne!(a.id, id("d", &["grunt"]).id);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_partial_animation_graph_is_read_again_from_its_own_stored_map() {
+    use map::build::Block;
+    use repo::skeleton::Part;
+    use tags::anim::{HEADER_SIZE, STATIC_POSE_SIZE, hdr};
+
+    let mut set = TagSet::new(map::CacheType::Multiplayer, DONOR, r"invented\donor");
+    for group in [b"matg", b"scnr", b"jmad"] {
+        set.add_group(FourCC(*group), None, None);
+    }
+    set.globals = set.add_tag(FourCC(*b"matg"), "globals", TagPayload::Built(Block::zeroed(0x284))).unwrap();
+    set.scenario = set.add_tag(FourCC(*b"scnr"), DONOR, TagPayload::Built(Block::zeroed(0x3e0))).unwrap();
+    let key = TagKey::new(FourCC(*b"jmad"), r"invented\graph");
+    let mut graph = Block::zeroed(HEADER_SIZE);
+    let mut pose = Block::zeroed(STATIC_POSE_SIZE);
+    pose.put_u32(4, 0x808b_0000);
+    graph.put_u32(4, u32::MAX).block(hdr::STATIC_POSES as u32, 1, pose);
+    set.add_tag(key.group, &key.path, TagPayload::Built(graph)).unwrap();
+    let bytes = set.build().unwrap().0;
+    let tree = testkit::Tree::new();
+    let mut repo = TagRepo::open(tree.path()).unwrap();
+    let len = bytes.len() as u64;
+    repo.put_skeleton(
+        DONOR,
+        &repo::hex(&repo::sha256(&bytes)),
+        len,
+        &[Part::Skeleton { offset: 0, len }],
+        &mut |offset, n| Ok(bytes[offset as usize..(offset + n) as usize].to_vec()),
+    ).unwrap();
+    let old = repo::LooseTag {
+        key: key.clone(),
+        body: repo::Body::Tree(repo::Tree {
+            losses: vec!["missing pose".into()],
+            nodes: vec![repo::Node {
+                bytes: vec![0; HEADER_SIZE],
+                count: 1,
+                size: HEADER_SIZE as u32,
+                align: 4,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    };
+    repo.put(&old).unwrap();
+    repo.write_manifest(&repo::store::Manifest {
+        map: DONOR.into(),
+        tags: vec![(key.clone(), None)],
+        ..Default::default()
+    }).unwrap();
+    let mut view = View::open(tree.path(), DONOR).unwrap();
+    let fresh = view.read(&key).unwrap().unwrap();
+    let graph = fresh.tree().unwrap();
+    assert!(graph.losses.is_empty());
+    assert_eq!(&graph.nodes[1].bytes[4..8], &0x808b_0000u32.to_le_bytes());
+    assert_eq!(repo.read(&key).unwrap(), Some(old));
+}

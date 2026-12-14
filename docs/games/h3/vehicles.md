@@ -56,7 +56,7 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 
 | Halo 3 | Halo 2 template | Type |
 |---|---|---|
-| warthog, Mongoose | `warthog` | jeep (1) |
+| warthog, Last Resort’s separate `warthog_gauss` vehicle, Mongoose | `warthog` | jeep (1) |
 | warthog chaingun, troop; Scorpion machine gun | warthog `chaingun` | turret (6) |
 | warthog gauss | warthog `gauss` | turret |
 | Ghost, Wraith | `ghost`, `wraith` | scout (4) |
@@ -73,6 +73,10 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 | Elephant turret | warthog `chaingun` | turret |
 | Hornet | `pelican` | dropship (3) |
 | Chopper (`brute_chopper`) | `warthog` | jeep (1) |
+
+### Sierra 117 aircraft
+
+The Phantom, Pelican and their attached turrets use matching Halo 2 vehicle tags from the store. The aircraft transfer eleven movement fields from `human_plane_type` into the Halo 2 plane block. Unsupported rise and roll controls are import losses. Vehicle conversion is separate from flight scripting.
 
 ### The Hornet and the Chopper
 

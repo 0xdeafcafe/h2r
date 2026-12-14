@@ -1433,6 +1433,13 @@ pub fn model_to_world(m: &Marker, p: Vec3) -> Vec3 {
 /// converted Halo 1 map, Coagulation or Beaver Creek) has other data there.
 pub fn resource_files(source: &MapSource) -> ResourceFiles {
     let mut files = ResourceFiles::new();
+    let _ = set_resource_files(&mut files, source);
+    files
+}
+
+/// Populate the shared caches and local reader, reporting an invalid
+/// local file region to callers that need to explain a failed preview.
+pub fn set_resource_files(files: &mut ResourceFiles, source: &MapSource) -> assets::Result<()> {
     let region = |s: &MapSource| -> Option<Region> {
         let (base, length) = match s.region {
             Some(r) => r,
@@ -1444,21 +1451,21 @@ pub fn resource_files(source: &MapSource) -> ResourceFiles {
             length,
         })
     };
-    let mut set = |file, s: &MapSource| {
-        if let Some(r) = region(s) {
+    for (file, s) in geometry::shared_sources(source) {
+        if let Some(r) = region(&s) {
             let _ = files.set(file, r);
         }
-    };
-    if source.bytes.is_none() {
-        set(ResourceFile::Local, &source.base());
-    }
-    for (file, s) in geometry::shared_sources(source) {
-        set(file, &s);
     }
     if let Some(b) = &source.bytes {
         files.set_bytes(ResourceFile::Local, b.clone());
+    } else if let Some(store) = source.store_file() {
+        // No read-ahead into a neighbouring extent. Each resource reads
+        // just its own range, independently of the tag reader's cursor.
+        files.set_reader(ResourceFile::Local, store.reader(), 0, store.len());
+    } else if let Some(r) = region(source) {
+        files.set(ResourceFile::Local, r)?;
     }
-    files
+    Ok(())
 }
 
 const MODE: FourCC = FourCC(*b"mode");

@@ -89,6 +89,24 @@ fn the_word_atoms_store_a_short() {
 }
 
 #[test]
+fn cs_die_queues_the_short_and_parks_even_without_a_current_script() {
+    for arg in [0xabcd_0002, 0xffff_ffff] {
+        let mut m = current();
+        assert_eq!(call(&mut m, 0x002a_7d70, &[arg]), 0);
+        assert_eq!(m.cs.len(), 2);
+        assert_eq!(m.cs[&4], 13u16.to_le_bytes());
+        assert_eq!(m.cs[&6], (arg as u16).to_le_bytes());
+        assert_eq!(m.parks, 1);
+        assert!(m.sound_calls.is_empty());
+
+        let mut m = Mock::default();
+        assert_eq!(call(&mut m, 0x002a_7d70, &[arg]), 0);
+        assert!(m.cs.is_empty());
+        assert_eq!(m.parks, 1);
+    }
+}
+
+#[test]
 fn the_jumps_store_two_reals() {
     for (evaluate, kind) in [(0x002a_78e0, 7), (0x002a_7970, 8)] {
         let mut m = current();
@@ -251,7 +269,7 @@ fn a_face_sets_its_flags_after_the_call_when_on() {
 
 /// Every evaluator the lane ported, and whether the disassembly parks the
 /// thread after the answer: the table check.
-const TABLE: [(u32, bool); 36] = [
+const TABLE: [(u32, bool); 37] = [
     (0x002a_6920, true),
     (0x002a_6b30, true),
     (0x002a_6bc0, true),
@@ -279,6 +297,7 @@ const TABLE: [(u32, bool); 36] = [
     (0x002a_7970, true),
     (0x002a_7c60, true),
     (0x002a_7cf0, true),
+    (0x002a_7d70, true),
     (0x002a_7df0, false),
     (0x002a_7fc0, true),
     (0x002a_8040, true),

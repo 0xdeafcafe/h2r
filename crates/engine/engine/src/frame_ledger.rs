@@ -25,7 +25,7 @@
 //! recorder reads no guest memory and answers at any time.
 
 use std::sync::Mutex;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 macro_rules! steps {
     ($($name:ident => $row:literal,)*) => {

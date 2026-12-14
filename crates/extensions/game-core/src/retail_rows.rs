@@ -119,11 +119,16 @@ async fn draw_literal(
 fn row_chosen(c: &mut Call, e: &Arc<Ext>) -> Result<Flow, GuestFault> {
     let row = chosen_row(&*c.ctx.runtime().memory(), c.cpu.esp);
     // The store is written with no guest memory held.
-    let Some(chosen) = row
-        .and_then(|r| e.model.row(e.list, r))
-        .map(|r| e.model.press(r))
-    else {
+    let Some(row) = row.and_then(|r| e.model.row(e.list, r)) else {
         return Ok(Flow::Continue);
+    };
+    let chosen = if row.kind == crate::ui::RowKind::Setting(forge::body::KEY) {
+        // Forge edits are driven by local seat 0. Read its name before
+        // opening the picker, dropping the guest lock before the store.
+        let profile = crate::skulls::profile_or_default(&*c.ctx.runtime().memory(), 0);
+        e.model.press_for_profile(row, &profile)
+    } else {
+        e.model.press(row)
     };
     match chosen {
         Chosen::Open(id) => c.answer_async(move |cx| -> EntryFuture {
@@ -200,7 +205,7 @@ mod tests {
             texts(&m, List::Settings, SETTINGS_ROWS as i16 + 1, true),
             Some(vec![(0, voice)])
         );
-        for r in [0i16, 1, 4, -1] {
+        for r in [0i16, 1, 5, -1] {
             assert_eq!(texts(&m, List::Settings, r, true), None, "{r}");
         }
         assert_eq!(
@@ -220,6 +225,8 @@ mod tests {
         assert_eq!(literal_texts(&m, &texts), [(0, "Video".to_owned())]);
         let voice = texts_for(&m, SETTINGS_ROWS as i16 + 1);
         assert_eq!(literal_texts(&m, &voice), [(0, "Voice".to_owned())]);
+        let body = texts_for(&m, SETTINGS_ROWS as i16 + 2);
+        assert_eq!(literal_texts(&m, &body), [(0, "Forge Body".to_owned())]);
         // An empty text, and the Resolution value's slot, are left to the lookup.
         let slot = m.strings().iter().find(|(_, t)| t.is_empty()).unwrap().0;
         assert!(literal_texts(&m, &[(1, slot)]).is_empty());

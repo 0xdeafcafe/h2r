@@ -263,6 +263,16 @@ impl Headless {
         read_texture(&self.device, &self.queue, texture)
     }
 
+    /// Render only the native kit. No app commands, live link or document
+    /// state participate in this capture.
+    pub(crate) fn components(&mut self, density: crate::theme::Density, frames: usize, path: &Path) -> Result<()> {
+        for _ in 0..frames {
+            self.draw(|ui| crate::ui::controls::catalogue::draw(ui, density))?;
+        }
+        let [w, h] = Self::pixels(self.size, self.scale);
+        write_png(path, &self.read(&self.target)?, w, h)
+    }
+
     /// Render `frames` frames and write the last to `path` as a PNG.
     pub fn screenshot(&mut self, app: &mut App, frames: usize, path: &Path) -> Result<()> {
         let (rgba, [w, h]) = self.capture(app, frames)?;
@@ -755,6 +765,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_world_distinguishes_another_map_from_a_separate_window() {
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::{Endpoint, sim::SessionKind};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let temp = Temp::new("other-map");
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("other-map", "zanzibar", SessionKind::Local);
+        let play = &mut h.studio.play.play;
+        play.pair(&mut app, Endpoint::Unix(game.path.clone()));
+        fake::until(play, &mut app, "the other map", |p, _| p.map() == Some("zanzibar"));
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("###world-open-game-map").is_ok());
+        assert!(h.scene.find("###enable-live-world").is_err());
+        assert_eq!(app.loaded_map(), Some("example"), "no automatic document switch");
+        app.game_window.opened();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###world-snap-back").is_ok());
+        assert!(h.scene.find("###world-open-game-map").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_game_link_shows_in_every_tool() {
         use crate::ToolKind;
         use crate::play::Play;
@@ -837,9 +872,12 @@ mod tests {
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
         // Left and Right move to the neighbour, and wrap past the ends.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-asset"));
+        assert!(!has(&h, "###bar-game-modes"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -901,6 +939,28 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());
         assert_eq!(app.loaded_map(), Some("invented"));
+    }
+
+    #[test]
+    fn laptop_world_keeps_one_transform_row_and_a_reachable_overflow() {
+        let Some((_turn, mut h)) = headless_sized([900.0, 740.0]) else { return };
+        let source = crate::app::map_cards_tests::Temp::new("laptop-world");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        app.pairing.live_world = false;
+        h.frames(&mut app, 4).unwrap();
+        let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
+            "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
+        for pair in row.windows(2) {
+            assert!(pair[0][2] <= pair[1][0] && (pair[0][1] - pair[1][1]).abs() < 2.0, "{row:?}");
+        }
+        assert!(h.scene.find("###enable-live-world").is_ok());
+        assert!(h.scene.find("###find-placements").is_err());
+        h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("###more-find").is_ok());
     }
 
     #[test]
@@ -1579,6 +1639,32 @@ mod tests {
     }
 
     #[test]
+    fn run_job_opens_the_jobs_drawer_even_with_no_previous_jobs() {
+        use crate::app::frame::Drawer;
+        use dear_imgui_rs::Key;
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        app.frame.drawer = None;
+        h.frames(&mut app, 3).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
+        h.scene.find("win:###console-run-job").unwrap();
+        h.step(&mut app, &Step::Click("###job-cancel".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        for tab in ["Terminal###console-view-0", "Agent###console-view-1", "Job output###console-view-2"] {
+            assert!(h.scene.find(tab).is_err());
+        }
+        h.scene.find("###console-run-job").unwrap();
+        assert!(h.scene.find("win:##studio-pty").is_err());
+        assert!(h.scene.find("##job-row-shell").is_err());
+        assert!(h.scene.find("win:###console-run-job").is_err());
+    }
+
+    #[test]
     fn command_bar_runs_the_selected_menu_command() {
         use dear_imgui_rs::Key;
 
@@ -1607,7 +1693,11 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::K, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
-        h.scene.find("win:###palette").unwrap();
+        let (panel, _) = h.scene.find("win:###palette").unwrap();
+        let (field, _) = h.scene.find("##palette-query").unwrap();
+        let (close, _) = h.scene.find("##palette-close").unwrap();
+        assert!(field[0] > panel[0] && field[1] > panel[1]);
+        assert!(close[0] > field[2] && close[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1633,6 +1723,18 @@ mod tests {
         // between the sections).
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        let (form, _) = h.scene.find("win:###palette").unwrap();
+        let (run, _) = h.scene.find("###palette-run").unwrap();
+        let (back, _) = h.scene.find("###palette-back").unwrap();
+        assert!(run[2] < back[0] && back[3] < form[3]);
+        h.step(&mut app, &Step::Click("###palette-back".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("##open-query").is_ok());
+        assert!(h.scene.find("###palette-run").is_err());
+        // Returning keeps the query and selection. Enter reopens the same form.
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.scene.find("###palette-run").unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1714,6 +1816,18 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
+        let (scope, _) = h.scene.find("###tag-scope").unwrap();
+        let (menu, _) = h.scene.find("###tag-more").unwrap();
+        assert!(scope[2] < menu[0] && scope[1] < menu[3] && menu[1] < scope[3]);
+        if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
+            assert!(scope[2] < fold[0] && fold[2] < menu[0]);
+            h.step(&mut app, &click("##tag-aside-hide")).unwrap();
+            h.frames(&mut app, 2).unwrap();
+            assert!(app.frame.widths.links_hidden);
+            h.step(&mut app, &click("##tag-aside-show")).unwrap();
+            h.frames(&mut app, 2).unwrap();
+            assert!(!app.frame.widths.links_hidden);
+        }
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -2463,6 +2577,17 @@ mod tests {
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("bench-scenario>##position-0").is_err());
+        let details = "bench-scenario>##outliner-level-details";
+        let filter = "bench-scenario>##outliner-filter";
+        let top = h.scene.find(filter).unwrap().0[1];
+        let bottom = h.scene.find(details).unwrap().0[3];
+        assert!((0.0..10.0).contains(&(top - bottom)), "level facts start folded");
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find(filter).unwrap().0[1] > top + 50.0);
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.scene.find(filter).unwrap().0[1], top);
         let row = "placement-hierarchy>###Scenery-0";
         h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();

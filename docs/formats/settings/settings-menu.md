@@ -16,6 +16,12 @@ simulation memory except through a hook that says so (the clamp global in
   "Field of view". **Voice**, the next row, opens the voice chat options
   ("Voice screen"). Every row of these screens has a description, shown
   under the list while the row has the focus.
+- **Forge Body** opens a picker for Monitor, Sentinel and Prophet.
+  The choice belongs to the first local player's profile. A choice made
+  before sign-in supplies the default for profiles without one. The Forge
+  lobby offers the same picker under **Game Setup**. **Current** marks
+  the saved body while the highlight moves. Back leaves the preference
+  unchanged. Game Setup names the chosen body after confirmation.
 - The Controls screen has rows for the controller speaker, the Steam
   Controller (speaker, trackpad aim, left trackpad) and, on iOS, the touch
   controls and Aim Assist ([playstation-audio.md](../../platform/audio/playstation-audio.md)
@@ -107,6 +113,7 @@ screen by tag injection plus function hooks. See
 [`screen_settings.cpp`](https://github.com/pnill/cartographer/blob/master/xlive/Blam/Engine/interface/screens/screen_settings.cpp)
 and the [`screens/`
 directory](https://github.com/pnill/cartographer/tree/master/xlive/Blam/Engine/interface/screens).
+
 Adding even one row needed a larger list-data allocation, a new pane and code
 for the press handler. It also has an ImGui overlay for "Advanced Settings".
 We use only the first technique, in our own code: native screens by function
@@ -118,6 +125,7 @@ Our runtime replaces guest functions through dispatch overrides (the mechanism
 that replaces D3D, DirectSound and XAPI). A row needs a press handler and a
 value renderer, and those are code, so each screen is a hook on the retail
 list's row text and row chosen functions, registered by `boot::layout_glue::install`.
+
 The tables under "Video screen" and "Pause menu" give the addresses. Rows,
 labels and values come from the Rust model `boot::ui`; strings take ids in our
 own private range (English).
@@ -206,8 +214,9 @@ Frame Rate paces the display, and brightness stays the game's own.
 
 ## Video screen
 
-The top-level Settings list reads Player Profiles, Game Variants, **Video**
-and **Voice**. Selecting Video opens a menu of its pages.
+The top-level Settings list reads Player Profiles, Game Variants, **Video**,
+**Voice** and, when Forge is enabled, **Forge Body**. Selecting Video
+opens a menu of its pages.
 
 ```
 Settings            Video               Display
@@ -215,7 +224,7 @@ Settings            Video               Display
   Game Variants       Graphics -+         Frame Rate
   Video        -->              |         Field of View
   Voice                         |         HUD Position
-                                |         LOD Distance
+  Forge Body                    |         LOD Distance
                                 |         VR Headset
                                 |
                                 |       Graphics
@@ -313,11 +322,14 @@ Display's rows:
 | VR Headset | Ask (default), Always Switch, Never | `[vr] on_headset` (`"ask"`, `"always"`, `"never"`) | next headset plugged in ([vr-head-look.md, "Switching from `h2 play`"](../../extensions/game/vr-head-look.md#switching-from-h2-play)); the "Switch to VR?" dialog sets Always and Never too | none: a player choice, no variable |
 
 A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
-highlighted option and saves it to `<data>/settings.toml`. B cancels. Native
-follows the physical viewport on each frame, including the backing pixels
+highlighted option and saves it to `<data>/settings.toml`. B cancels.
+
+Native follows the physical viewport on each frame, including the backing pixels
 on Retina. Choosing a numbered size fixes the render target at that size.
 At 5120x2880 the select dialog offers Native, 1280x720, 1920x1080, 2560x1440, 3840x2160 and
-5120x2880. The saved integer `graphics.render_scale` and its launch override
+5120x2880.
+
+The saved integer `graphics.render_scale` and its launch override
 select the corresponding fixed multiple of 640x480. In 5K fullscreen, the
 4K pixel budget gives **Native (3840x2160)**. The explicit **5120x2880**
 option uses the full panel raster.
@@ -337,6 +349,7 @@ keep the retail records.
 
 Pinned keeps corner-anchored HUD groups near the edges of each player's
 viewport. Centred keeps those groups inside a centred 4:3 safe area.
+
 HUD Position does not change menus. Menu widgets stay centred and keep
 their proportions. Full-width menu background art and the scene backdrop
 fill the viewport. See
@@ -348,7 +361,8 @@ the row's own title, description and picture (`Row::help`,
 `tweakers::settings_pane`). The pictures are `picture-video` and
 `picture-voice`, images 3 and 4 of the `settings` bitmap
 (`ui_art::SETTINGS`, [adding-ui.md](../../extensions/game/adding-ui.md#7-art-for-a-new-screen)),
-each the size and format of Game Variants' picture, image 1.
+each the size and format of Game Variants' picture, image 1. Forge Body
+uses the Player Profiles picture, image 0.
 
 The Settings screen's string lookup does not answer our ids, so the texts of
 these rows are written straight into the text widgets' buffers
@@ -379,6 +393,7 @@ The frame rate applies at the window's next turn (`app::fps::FpsControl`).
 The render thread applies resolution at a frame boundary
 (`ScaledBackend::follow_resolution`).
 See [high resolution](../../engine/native-render/post/high-resolution.md).
+
 A locked row shows the variable's value and A
 does nothing. A bad variable is reported and the setting resets to its default. Above 30, the frame rate redraws the newest game frame more often
 ([high-framerate.md](../../extensions/game/high-framerate.md)). Headless runs (`h2 run`) have none of it.
@@ -407,7 +422,7 @@ Code: the rows are `Def`s in `crates/extensions/game-core/src/setting_defs.rs` w
 the screen; `game::video_screen::model` builds Video as two rows
 (`ui::Row::open(DISPLAY_SCREEN)`, `ui::Row::open(GRAPHICS_SCREEN)`), Display as
 `ui::Screen::new("video.display").rows_from_menu(.., "video")`, Graphics as
-a row per `graphics_options::page` entry, the Video and Voice rows as
+a row per `graphics_options::page` entry, the Video, Voice and Forge Body rows as
 `ui::extend(List::Settings, 2)` and the speaker row as
 `ui::extend(List::Controls, 6)` ([Settings as a schema](#settings-as-a-schema));
 the hooks registered by `layout_glue::install` ask that model for counts,
@@ -428,11 +443,11 @@ patched for it.
 
 | Address | Role | Evidence and what we do |
 |---|---|---|
-| `0x2b1cca` | the top-level Settings list's handler constructor (screen 19, `ui\screens\game_shell\settings_screen\settings`, loader `0x230691`; vtable `0x45b060`, at `screen + 0x614`) | clears byte `+0x220`, makes the datum array "settings list" (`0x45b128`) with 2 rows, and leaves room for 3 item widgets of 0x80 at `+0x88`. The list hook makes it 3 rows and sets `+0x220` |
+| `0x2b1cca` | the top-level Settings list's handler constructor (screen 19, `ui\screens\game_shell\settings_screen\settings`, loader `0x230691`; vtable `0x45b060`, at `screen + 0x614`) | clears byte `+0x220`, makes the datum array "settings list" (`0x45b128`) with 2 rows, and leaves room for 3 item widgets of 0x80 at `+0x88`. The list hook grows the list to five rows with Forge enabled and sets `+0x220` |
 | `0x2b1d60` | its slot 19, the item widget count | `2 + (byte [this+0x220] != 0)`: 3 once the hook has set the byte |
-| `0x2b1d6e` | its row text (thiscall, item at `[esp+4]`, `ret 8`; one text, index 0) | row 0 `0x17000196` Player Profiles, row 1 `0x10000197` Game Variants; row 2 shows "Video", row 3 "Voice" |
-| `0x2b1da9` | its row chosen (thiscall, `ret 8`) | row 0 opens `0x2b19dc` (Player Profiles), row 1 `0x2b1b01` (Game Variants), through `0x149f1e`; any other row does nothing. Row 2 is ours: `0x149f1e(1 << player, 0x2b7714)` |
-| `0x230427` | the pane for a row (thiscall, the row, `ret 4`; no bounds check) | the tag has one pane per retail row; for rows 2 and up the hook returns at once, so the shown pane stays (as for the Skulls row) |
+| `0x2b1d6e` | its row text (thiscall, item at `[esp+4]`, `ret 8`; one text, index 0) | row 0 `0x17000196` Player Profiles, row 1 `0x10000197` Game Variants; row 2 shows "Video", row 3 "Voice", row 4 "Forge Body" |
+| `0x2b1da9` | its row chosen (thiscall, `ret 8`) | row 0 opens `0x2b19dc` (Player Profiles), row 1 `0x2b1b01` (Game Variants), through `0x149f1e`. The extension opens Video, Voice and the Forge Body picker through `list_class::open` |
+| `0x230427` | the pane for a row (thiscall, the row, `ret 4`; no bounds check) | the tag has one pane per retail row. Rows 2 and up reuse the Game Variants pane with their own text and picture |
 | `0x2b79f9` | the per-profile Settings list's row chosen (thiscall, `ret 8`) | row 0 calls `0x149f1e(1 << player, 0x2b7714)`: this is how Controls opens |
 | `0x149f1e` | open a screen: build a 0x20-byte request (`0x149f49`) and call its loader with it (stdcall, `ret 8`) | request `+0` 0, `+2` the player mask, `+4` 5, `+8` 4, `+0xc` 0, `+0x10..+0x1b` -1, `+0x1c` the loader. Controls' own dialogs (`0x2c8719`) build the same request. Our Video row calls it with our class's loader, an entry at a feature-arena address |
 | `0x2b7714` | Controls loader (stdcall, the request, `ret 4`) | allocates 0x9b4 bytes (`0x1a47fd`), constructs, sets `+0x6c = 1`, pushes the screen (`0x147f6d`). Our loader does the same steps and, between construct and push, adopts the screen: vtables, the press record's function, the rows trimmed to the model's |
@@ -450,17 +465,19 @@ Controls edit buffer on close: only the profile screen's back handler
 (`0x2b7abe` → `0x148bff`) and the generic `0x230b32` commit and clear it,
 and no profile is being edited from the Settings list.
 
-**Settings root as the entry.** Video and Voice are rows of the top-level Settings
-list, next to Player Profiles and Game Variants, because none of its
-settings belongs to a profile. It is added the way the Controls rows are: a
-`ui::extend(List::Settings, 2)` with the Video row then the Voice row in
-the model, the list hook growing the count to four (plus the one handler
-byte that gives the list a third item widget; the handler embeds room for
-three, so the fourth is an item widget of ours, linked after them by the
-"add items" hook, `video_screen::settings_extra_items`), and wrappers on
-the list's own row text and row chosen that answer for rows 2 and 3 and
-leave rows 0 and 1 to the originals. No tag is changed: the list already
-shows up to six items, and the missing pane is skipped.
+**Settings root as the entry.** The Settings list adds Video, Voice and
+Forge Body to Player Profiles and Game Variants through
+`ui::extend(List::Settings, 2)`. The handler embeds room for three items.
+The list hook sets the byte that enables the third and the "add items"
+hook links the remaining widgets (`video_screen::settings_extra_items`).
+
+The list already shows up to six items. The wrappers on the list's row
+text and row chosen leave rows 0 and 1 to the originals.
+
+`retail_rows::row_chosen` reads local slot 0 before opening Forge Body.
+`ui_kit::forge_body::pick` focuses that profile's choice and saves a selection
+through `forge::body::save`. Back leaves the setting alone. Map-specific
+availability is checked in the Forge session when the kit is loaded.
 
 The Voice settings are the install's (`Scope::Host`), not a profile's, so
 Voice is here and not on Edit Profile ("Edit Profile").

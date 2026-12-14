@@ -5,9 +5,8 @@
 //! player's own campaign maps (`forge_build`'s `bodies`). D-pad Up makes
 //! the chosen body the player's unit; the player's biped is kept and comes
 //! back where the body is. The table names each body's tag and the
-//! campaign maps that hold it. **V**: the paths and donors come from the
-//! campaign's tag names, not a census of the disc; the kit build tries
-//! each donor in order and refuses a body none of them gives, by name.
+//! campaign map manifests that list its tags. A donor has to carry
+//! every root, including the chair for the Prophet.
 
 use serde::{Deserialize, Serialize};
 
@@ -54,7 +53,13 @@ pub const SPECS: [Spec; 3] = [
             path: r"objects\characters\monitor\monitor",
         },
         chair: None,
-        donors: &["06b_floodzone", "08b_deltacontrol", "06a_sentinelwalls"],
+        donors: &[
+            "08b_deltacontrol",
+            "06a_sentinelwalls",
+            "04b_floodlab",
+            "07a_highcharity",
+            "08a_deltacliffs",
+        ],
     },
     Spec {
         body: Body::Sentinel,
@@ -63,19 +68,19 @@ pub const SPECS: [Spec; 3] = [
             path: r"objects\characters\sentinel_aggressor\sentinel_aggressor",
         },
         chair: None,
-        donors: &["06a_sentinelwalls", "06b_floodzone", "08b_deltacontrol"],
+        donors: &["04a_gasgiant", "04b_floodlab", "06a_sentinelwalls", "06b_floodzone"],
     },
     Spec {
         body: Body::Prophet,
         unit: TagPath {
             group: BIPD,
-            path: r"objects\characters\prophet\prophet_regret",
+            path: r"objects\characters\prophet\regret\prophet_regret",
         },
         chair: Some(TagPath {
             group: VEHI,
             path: r"objects\vehicles\gravity_throne\gravity_throne",
         }),
-        donors: &["05b_deltatowers", "07a_highcharity"],
+        donors: &["05b_deltatowers"],
     },
 ];
 

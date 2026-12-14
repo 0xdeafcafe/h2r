@@ -12,9 +12,9 @@
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
-//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
+//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
-//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias |
+//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms, whose donor HUD has no zoom piece, gets its own copy of that HUD with the zoom pieces of the `hud` sandbox's nearest-zoom weapon added ([`crate::sandbox_zoom_hud`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! With the target's damage table sheet (`damage`), the globals' damage
@@ -25,9 +25,10 @@
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
 //! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
 //! "Global materials"): with the target's materials sheet (`materials`),
-//! with their own values; for a Halo 3 level in a sandbox with none, each
-//! as a copy of its Halo 2 alias, so the indices the level's collision and
-//! models hold resolve. A Halo 3 level whose store lacks the sheet is an
+//! with their own values; for a Halo 3 level, or a build that reads Halo 3
+//! tags (Halo 3 weapons on a Halo 2 level), in a sandbox with none, each
+//! as a copy of its Halo 2 alias, so the indices the level's collision,
+//! models and projectile material responses hold resolve. A Halo 3 level whose store lacks the sheet is an
 //! error naming it.
 //!
 //! With the target's player globals sheet (`player_globals`), the globals
@@ -46,14 +47,21 @@
 //! A swap that has a target tag points the palette entry (or a new one) at
 //! it; one that drops removes the placement. An object a script names
 //! (`name_index` set) stays the level's own when the target's `keep` says
-//! `scripted`. A palette entry the swap left with no placement is removed and
+//! `scripted`. Campaign weapon replacements keep the scripted placement
+//! and replace the weapon in its existing slot, also used by squad starts.
+//! For other kinds, an entry the swap left with no placement is removed and
 //! the placements are numbered again, as is each `object_names` entry that
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
 //! game's tag.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
+
+mod first_person;
+mod rider;
+mod seat_modes;
+mod weapon_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -61,6 +69,8 @@ use crate::edit::def_of;
 use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
+use crate::sandbox_zoom_hud as zoom;
+use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
 
 /// The item's prompt strings a weapon takes from its HUD donor
@@ -173,6 +183,9 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// Weapons given a HUD of their own with zoom pieces copied in
+    /// ([`crate::sandbox_zoom_hud`]).
+    pub zoom_huds: Vec<ZoomHud>,
     /// The ladder's fills written into a tag ([`crate::facets`]): object,
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
@@ -182,6 +195,22 @@ pub struct Applied {
     /// Halo 1 tags the sheets name that the store lacks: each slot is
     /// empty (logged once).
     pub missing: Vec<TagKey>,
+}
+
+/// A zooming weapon's own copy of the donor's weapon HUD, with the zoom
+/// pieces of another weapon's HUD added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomHud {
+    /// The weapon.
+    pub weapon: TagKey,
+    /// The new HUD, the weapon's `+0x2b0`.
+    pub hud: TagKey,
+    /// The donor's HUD it is a copy of.
+    pub base: TagKey,
+    /// The weapon whose HUD gave the zoom pieces.
+    pub zoom_from: TagKey,
+    /// How many pieces (widgets and screen effects) were added.
+    pub pieces: usize,
 }
 
 /// The scenario and globals of a level, read from `inner` with the swaps
@@ -194,7 +223,17 @@ pub struct SandboxSource<S> {
     globals: TagKey,
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
+    /// The built globals' material names, once prepared ([`Self::prepare_materials`]).
+    material_names: Option<Vec<String>>,
     done: HashMap<TagKey, LooseTag>,
+    /// Graphs created for the first-person slots of individual ported items.
+    port_graphs: BTreeMap<TagKey, LooseTag>,
+    /// Weapon HUDs made for zooming weapons ([`Self::zoom_hud`]).
+    zoom_huds: BTreeMap<TagKey, LooseTag>,
+    /// The health meter's bitmaps ([`crate::sandbox_health_strip`]), and
+    /// the pixels behind their raw resources by hash.
+    strip_bitmaps: BTreeMap<TagKey, LooseTag>,
+    strip_pixels: HashMap<[u8; 32], Vec<u8>>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -245,7 +284,12 @@ impl<S: TagSource> SandboxSource<S> {
             globals,
             applied: Applied::default(),
             material_remap: None,
+            material_names: None,
             done: HashMap::new(),
+            port_graphs: BTreeMap::new(),
+            zoom_huds: BTreeMap::new(),
+            strip_bitmaps: BTreeMap::new(),
+            strip_pixels: HashMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -311,7 +355,7 @@ impl<S: TagSource> SandboxSource<S> {
             let Some(donor) = step.donor.clone() else { continue };
             let (out, changed) = match step.facet.as_str() {
                 "unit.hud" => self.unit_hud(tag, &donor)?,
-                "weapon.hud" => self.weapon_hud(tag, &donor)?,
+                "weapon.hud" => self.weapon_hud(tag, &donor, &step.sandbox)?,
                 "vehicle.prompts" => self.vehicle_prompts(tag, &donor)?,
                 other => return Err(self.fail(&step.object, format!("facet {other}: the build has no writer for it"))),
             };
@@ -366,6 +410,57 @@ impl<S: TagSource> SandboxSource<S> {
             Some(Val::Int(n)) => Some(*n),
             _ => None,
         })
+    }
+
+    /// A script asks for a seat by its label. The admission check
+    /// (0xc8200) requires a mode of that name on the rider's own graph.
+    /// Keep the seat and the script intact, and share the rider's matching
+    /// animations under the mission label in this image only.
+    pub(crate) fn campaign_seats(&mut self, store: &std::path::Path) -> Result<()> {
+        let sandbox = self.resolved.get(&self.target).expect("checked in new");
+        if sandbox.campaign_seats.is_empty() {
+            return Ok(());
+        }
+        let mut key = sandbox.player_campaign.clone();
+        let configured = sandbox.campaign_seats.clone();
+        // Read the palette after swapping roles. Named or scripted vehicles
+        // can still belong to the mission even under a different preset.
+        let scenario = self.read(&self.scenario.clone())?;
+        let Some(tree) = scenario.as_ref().and_then(LooseTag::tree) else { return Ok(()) };
+        let aliases = seat_modes::requested(tree, &configured);
+        let mut wanted = BTreeSet::new();
+        if level_store::key::Game::ALL.into_iter().any(|g| g.owns(&key)) {
+            let vehicles: BTreeSet<_> = tree.nodes.iter().flat_map(|n| &n.fields).filter_map(|(_, v)| match v {
+                Value::Ref(k) if k.group == FourCC(*b"vehi") => Some(k),
+                _ => None,
+            }).collect();
+            for vehicle in vehicles {
+                if let Some(tag) = self.inner.read(vehicle)? && let Some(t) = tag.tree() {
+                    wanted.extend(rider::seats(t).cloned());
+                }
+            }
+            wanted.extend(aliases.values().cloned());
+        }
+        if aliases.is_empty() && wanted.is_empty() {
+            return Ok(());
+        }
+        for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
+            key = self.inner.read(&key)?
+                .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
+                .filter(|k| k.group == FourCC(group))
+                .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
+        }
+        // Keep the selected weapon bindings when the rider graph is cached.
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
+        let Body::Tree(tree) = &mut graph.body else {
+            return Err(self.fail(&key, "expected a campaign animation graph"));
+        };
+        if !aliases.is_empty() {
+            seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
+        }
+        self.done.insert(key, graph);
+        Ok(())
     }
 
     fn resolve_elite(&mut self) -> Result<()> {
@@ -483,6 +578,42 @@ impl<S: TagSource> SandboxSource<S> {
             .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 
+    /// Ranked, scripted and promoted characters may each name a unique
+    /// colour variant of the same unit. Its model still identifies the
+    /// underlying body. Keep the character identity used by scripts and
+    /// the mission's perception, equipment and major references intact.
+    fn character_unit(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        const UNIT: usize = 0x0c;
+        const MODEL: usize = 0x34;
+        let Body::Tree(tree) = &mut tag.body else { return Ok(tag) };
+        let Some(root) = tree.nodes.first_mut() else { return Ok(tag) };
+        let Some(unit) = sheets::ref_at(root, UNIT).filter(|k| k.group == FourCC(*b"bipd")) else {
+            return Ok(tag);
+        };
+        let base = if self.resolved.character_role_of(&unit).is_some() {
+            unit.clone()
+        } else if let Some(model) = self.inner.read(&unit)?
+            .and_then(|t| sheets::ref_at(t.tree()?.nodes.first()?, MODEL))
+            .filter(|k| k.group == FourCC(*b"hlmt"))
+        {
+            TagKey::new(unit.group, model.path)
+        } else {
+            return Ok(tag);
+        };
+        match self.character(&base)? {
+            CharSwap::Replace { biped, .. } if unit != biped => {
+                if root.bytes.len() < UNIT + 8 {
+                    return Err(self.fail(&tag.key, "short character unit reference"));
+                }
+                sheets::set_ref(root, UNIT, Some(&biped));
+                self.applied.characters += 1;
+            }
+            CharSwap::Drop => return Err(self.fail(&tag.key, format!("cannot drop the AI unit {unit}"))),
+            _ => {}
+        }
+        Ok(tag)
+    }
+
     fn keeps_scripted(&self) -> bool {
         self.resolved
             .get(&self.target)
@@ -527,6 +658,8 @@ impl<S: TagSource> SandboxSource<S> {
         ) else {
             return Ok(None);
         };
+        let campaign_weapons = kind.group == b"weap"
+            && matches!(rec.get("scenario_type"), Some(Val::Int(0)));
         let mut palette = palette;
         let mut placed = placed;
         // What each palette entry becomes, by its tag.
@@ -546,6 +679,18 @@ impl<S: TagSource> SandboxSource<S> {
                 }),
             };
             plan.push(plan_of);
+        }
+        // Squad and starting-location loadouts index this same palette, even
+        // slots with no ground placement. Never reorder or deduplicate it.
+        if campaign_weapons {
+            for (entry, action) in palette.iter_mut().zip(&plan) {
+                if let Some((Plan::To(to), _)) = action {
+                    if to.group != FourCC(*b"weap") {
+                        return Err(self.fail(key, format!("weapon palette requires a weapon, got {to}")));
+                    }
+                    set_palette_ref(entry, to);
+                }
+            }
         }
         let used_before: BTreeSet<usize> = placed
             .iter()
@@ -570,7 +715,10 @@ impl<S: TagSource> SandboxSource<S> {
                 kept_rows.push(p);
                 continue;
             }
-            if keep_scripted && name >= 0 {
+            // A named pickup can be created or destroyed by script. Its
+            // name belongs to the placement, independent of the weapon tag.
+            let replace_pickup = campaign_weapons && matches!(what, Plan::To(_));
+            if keep_scripted && name >= 0 && !replace_pickup {
                 self.applied.kept += 1;
                 kept_rows.push(p);
                 continue;
@@ -582,19 +730,21 @@ impl<S: TagSource> SandboxSource<S> {
                     gone.push(n);
                 }
                 Plan::To(to) => {
-                    let at = match palette
-                        .iter()
-                        .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
-                    {
-                        Some(i) => i,
-                        None => {
-                            let mut fresh = palette[pi].clone();
-                            set_palette_ref(&mut fresh, &to);
-                            palette.push(fresh);
-                            palette.len() - 1
-                        }
-                    };
-                    set_placement_index(&mut p, at);
+                    if !campaign_weapons {
+                        let at = match palette
+                            .iter()
+                            .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
+                        {
+                            Some(i) => i,
+                            None => {
+                                let mut fresh = palette[pi].clone();
+                                set_palette_ref(&mut fresh, &to);
+                                palette.push(fresh);
+                                palette.len() - 1
+                            }
+                        };
+                        set_placement_index(&mut p, at);
+                    }
                     if let Some(v) = &variant {
                         set_variant(&mut p, v).map_err(|e| {
                             self.fail(key, format!("{} placement {n}: {e}", kind.placements))
@@ -604,6 +754,11 @@ impl<S: TagSource> SandboxSource<S> {
                     kept_rows.push(p);
                 }
             }
+        }
+        if campaign_weapons {
+            rec.set(kind.palette, Val::Block(palette)).map_err(|e| self.fail(key, e))?;
+            rec.set(kind.placements, Val::Block(kept_rows)).map_err(|e| self.fail(key, e))?;
+            return Ok(Some(gone));
         }
         // A palette entry the swap emptied goes; the others keep their order.
         let used_after: BTreeSet<usize> = kept_rows
@@ -674,11 +829,11 @@ impl<S: TagSource> SandboxSource<S> {
         if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
             return Ok(());
         }
-        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+        let Some(Val::Block(profiles)) = rec.get_mut("player_starting_profiles") else {
             return Ok(());
         };
         for (index, profile) in profiles.iter_mut().enumerate() {
-            for slot in ["tagref_28", "tagref_34"] {
+            for slot in ["primary_weapon", "secondary_weapon"] {
                 let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
                     continue;
                 };
@@ -1053,27 +1208,56 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
+    /// Whether the globals take Halo 3's global materials: the target
+    /// names a materials sheet, the level is Halo 3's, or the build reads
+    /// Halo 3 tags (a mix with Halo 3 weapons on a Halo 2 level). Those
+    /// tags index the materials past Halo 2's; without the appended
+    /// materials a projectile's response rows and a `foot`'s effects name
+    /// no material of the level, and no impact effect plays.
+    fn halo3_materials(&self) -> bool {
+        let target = self.resolved.get(&self.target);
+        target.is_some_and(|s| s.materials.is_some() || self.resolved.takes_halo3_tags(s))
+            || level_store::key::Game::Halo3.owns(&self.scenario)
+    }
+
     /// Establish the material indices before the closure can read an
     /// object, even when its key precedes the globals in the roots.
     pub(crate) fn prepare_materials(&mut self, store: &std::path::Path) -> Result<()> {
-        if self.resolved.get(&self.target).is_none_or(|s| s.materials.is_none())
-            && !level_store::key::Game::Halo3.owns(&self.scenario)
-        {
+        let key = self.globals.clone();
+        if !self.halo3_materials() {
+            // No material is appended: the level's own table is the one
+            // converted responses are resolved against.
+            if let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? {
+                self.material_names = Some(sheets::material_names(&level).map_err(|e| self.fail(&key, e))?);
+            }
             return Ok(());
         }
-        let key = self.globals.clone();
         let mut export = tags::repo::TagRepo::gameplay(store, map::CacheType::Multiplayer)?;
         let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
             return Err(self.fail(&key, "missing exported multiplayer globals"));
         };
-        let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? else {
+        let Some(mut tag) = self.inner.read(&key)? else {
             return Err(self.fail(&key, "missing level globals"));
         };
-        self.material_remap = sheets::MaterialRemap::between(&base, &level).map_err(|e| self.fail(&key, e))?;
-        if self.material_remap.is_some() {
-            self.read(&key)?;
+        let Body::Tree(level) = &mut tag.body else {
+            return Err(self.fail(&key, "level globals must be a tree"));
+        };
+        self.material_remap = sheets::MaterialRemap::prepare(&base, level).map_err(|e| self.fail(&key, e))?;
+        // Keep the prepared globals through the normal swaps and closure.
+        let built = self.build_globals(tag)?;
+        if let Body::Tree(t) = &built.body {
+            self.material_names = Some(sheets::material_names(t).map_err(|e| self.fail(&key, e))?);
         }
+        self.done.insert(key, built);
         Ok(())
+    }
+
+    fn build_globals(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let tag = self.swap_globals(tag)?;
+        let tag = self.globals_sheet(tag)?;
+        let tag = self.materials(tag)?;
+        let tag = self.damage_table(tag)?;
+        self.player_numbers(tag)
     }
 
     /// The globals: Halo 3's global materials appended after Halo 2's
@@ -1083,7 +1267,9 @@ impl<S: TagSource> SandboxSource<S> {
     /// collision and models index past Halo 2's materials.
     fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
-        let halo3 = level_store::key::Game::Halo3.owns(&self.scenario);
+        // A Halo 3 level, or a build that reads Halo 3 tags (Halo 3 weapons
+        // on a Halo 2 level), whose sandbox has no sheet takes the aliases.
+        let halo3 = self.halo3_materials();
         let (key, port) = match named {
             Some(k) => (k, true),
             None if halo3 => (TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH.to_owned()), false),
@@ -1132,29 +1318,46 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
-    /// The globals: the target's player globals sheet's extension (the
-    /// player information and the biped movement table a registered movement
-    /// step reads) copied in, the globals taking the sheet's format
-    /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
-    fn player_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
+    fn player_sheet(&mut self, key: &TagKey) -> Result<tags::repo::Tree> {
+        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(key)? else {
+            return Err(self.fail(key, "the player globals sheet is missing, run `h2 import halo3 --force` to convert it"));
+        };
+        Ok(sheet)
+    }
+
+    /// The idle timer follows the first-person graph and arms on the
+    /// weapons axis. Its reader takes the original matg even when the
+    /// movement extension lives in a separate tag.
+    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let target = self.resolved.get(&self.target).expect("checked in new");
+        let timing = facets::axis_sandbox(&self.resolved, target, "weapons").player_globals.clone();
+        let movement = target.player_globals.clone();
+        if let Some(key) = timing {
+            let sheet = self.player_sheet(&key)?;
+            let Body::Tree(tree) = &mut tag.body else {
+                return Err(self.fail(&tag.key, "the level globals are not a tree"));
+            };
+            sheets::copy_first_person_timing(tree, &sheet).map_err(|why| self.fail(&key, why))?;
+            if self.numbers_apart.is_none() && movement.as_ref() == Some(&key) {
+                return self.install_numbers(tag, &key, &sheet);
+            }
+        }
         if self.numbers_apart.is_some() {
             return Ok(tag);
         }
         self.copy_numbers(tag)
     }
 
-    /// `tag` (a globals) with the player globals sheet's extension copied in.
-    fn copy_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+    fn copy_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
             return Ok(tag);
         };
-        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(&key)? else {
-            return Err(self.fail(
-                &key,
-                "the player globals sheet is not in the store, and the match's movement step reads the \
-                 player information from it: run `h2 import halo3 --force` to convert it",
-            ));
-        };
+        let sheet = self.player_sheet(&key)?;
+        self.install_numbers(tag, &key, &sheet)
+    }
+
+    /// Only the gameplay axis supplies the movement extension.
+    fn install_numbers(&mut self, mut tag: LooseTag, key: &TagKey, sheet: &tags::repo::Tree) -> Result<LooseTag> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);
         };
@@ -1168,9 +1371,9 @@ impl<S: TagSource> SandboxSource<S> {
             self.target,
             sheet.nodes.first().map_or(0, |n| n.bytes.len()),
             sheet.format,
-            if sheets::child(&sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
+            if sheets::child(sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
         );
-        match sheets::copy_extension(tree, &sheet) {
+        match sheets::copy_extension(tree, sheet) {
             Ok(n) => self.applied.player_numbers += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
         }
@@ -1304,17 +1507,37 @@ impl<S: TagSource> SandboxSource<S> {
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
         let changed = if health == Game::Halo1 {
-            let (bitmap, shader) = sandbox_health::strip();
+            let (ammo, backing) = sandbox_health::shaders();
             if self.held.is_none() {
                 self.held = Some(self.inner.keys().into_iter().collect());
             }
             let held = self.held.as_ref().expect("read above");
-            for k in [&bitmap, &shader] {
+            for k in [&ammo, &backing] {
                 if !held.contains(k) {
                     return Err(self.fail(&key, format!("the health meter draws {k}, which the store lacks")));
                 }
             }
-            sandbox_health::add_health(&mut rec, &bitmap, &shader).map_err(|e| self.fail(&key, e))?
+            match sandbox_health::shield_of(&rec, &ammo).map_err(|e| self.fail(&key, e))? {
+                None => false,
+                Some(shield) => {
+                    let Some(art) = self.inner.read(&shield.bitmap)? else {
+                        return Err(self.fail(&key, format!("the health meter is made from {}, which the store lacks", shield.bitmap)));
+                    };
+                    let strips = sandbox_health_strip::make(&shield.bitmap, &art, shield.sequences, &mut |r| {
+                        self.inner.raw(r).map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| self.fail(&key, e))?;
+                    let changed = sandbox_health::add_health(&mut rec, &strips, &ammo, &backing)
+                        .map_err(|e| self.fail(&key, e))?;
+                    for (res, bytes) in strips.raws {
+                        self.strip_pixels.insert(res.hash, bytes);
+                    }
+                    for tag in [strips.fill, strips.backing] {
+                        self.strip_bitmaps.insert(tag.key.clone(), tag);
+                    }
+                    changed
+                }
+            }
         } else {
             sandbox_health::remove_health(&mut rec)
         };
@@ -1348,8 +1571,10 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// `weapon.hud`'s writer: the HUD reference (`weap +0x2b0`) of `from`,
     /// the donor. A `from` with none leaves the weapon with none: the HUD
-    /// style has no panel for the role. Whether it changed the tag.
-    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
+    /// style has no panel for the role. A weapon that zooms gets a HUD of
+    /// its own when the donor's has no zoom piece ([`Self::zoom_hud`]);
+    /// `hud_sandbox` is the `hud` axis's sandbox. Whether it changed the tag.
+    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey, hud_sandbox: &str) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
@@ -1361,6 +1586,10 @@ impl<S: TagSource> SandboxSource<S> {
                 .filter(|root| root.bytes.len() >= WEAPON_HUD + 8)
                 .and_then(|root| sheets::ref_at(root, WEAPON_HUD)),
             _ => return Err(self.fail(&key, format!("its HUD is {from}'s, an alias with no reference of its own"))),
+        };
+        let hud = match hud {
+            Some(h) => Some(self.zoom_hud(&tag, h, hud_sandbox)?),
+            None => None,
         };
         let Body::Tree(tree) = &mut tag.body else {
             return Err(self.fail(&key, "an alias has no HUD reference of its own"));
@@ -1374,6 +1603,90 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let (tag, prompts_changed) = self.weapon_prompts(tag, &source)?;
         Ok((tag, hud_changed || prompts_changed))
+    }
+
+    /// The HUD a weapon draws, `base` being the donor's. A weapon that does
+    /// not zoom, or whose donor HUD has zoom pieces, or whose row says
+    /// `no_zoom_hud`, draws `base`. Otherwise it draws a copy of `base`
+    /// (`<weapon>_zoom_hud`) with the zoom pieces of the HUD sandbox's
+    /// weapon whose zoom is nearest ([`zoom::distance`], then the sandbox's
+    /// `zoom_donors`): the zoomed crosshair, zoom label and scope screen
+    /// effect, copied whole with their zoom state words. With no such
+    /// weapon it is an error naming the weapon.
+    fn zoom_hud(&mut self, weapon: &LooseTag, base: TagKey, hud_sandbox: &str) -> Result<TagKey> {
+        let key = weapon.key.clone();
+        let Some(mine) = zoom::zoom_of(&self.rec_of(weapon)?) else { return Ok(base) };
+        let Some(base_tag) = self.inner.read(&base)? else {
+            return Err(self.fail(&key, format!("its HUD is {base}, which the store lacks")));
+        };
+        let mut hud = self.rec_of(&base_tag)?;
+        if zoom::has_zoom(&hud) || self.opts_out_of_zoom_hud(&key) {
+            return Ok(base);
+        }
+        let (from, from_hud) = self.zoom_donor(&key, mine, hud_sandbox)?;
+        let pieces = zoom::add_zoom(&mut hud, &from_hud).map_err(|e| self.fail(&key, format!("{from}: {e}")))?;
+        let derived = TagKey::new(FourCC(*b"nhdt"), format!("{}_zoom_hud", key.path));
+        if self.inner.read(&derived)?.is_some() {
+            return Err(self.fail(&key, format!("a generated HUD would replace {derived}")));
+        }
+        let out = self.tag_of(&derived, &base_tag, &hud)?;
+        self.zoom_huds.insert(derived.clone(), out);
+        self.applied.zoom_huds.push(ZoomHud { weapon: key, hud: derived.clone(), base, zoom_from: from, pieces });
+        Ok(derived)
+    }
+
+    /// Whether a sandbox row names `weapon` with `no_zoom_hud`.
+    fn opts_out_of_zoom_hud(&self, weapon: &TagKey) -> bool {
+        self.resolved.sandboxes.iter().flat_map(|s| s.roles.values()).any(|row| {
+            matches!(row, crate::sandbox::Row::Tag(p)
+                if p.no_zoom_hud && (p.key == *weapon || p.precision.as_ref() == Some(weapon)))
+        })
+    }
+
+    /// The weapon of the `hud` axis's sandbox whose HUD has zoom pieces and
+    /// whose zoom is nearest `mine`, with its HUD's record.
+    fn zoom_donor(&mut self, weapon: &TagKey, mine: zoom::Zoom, hud_sandbox: &str) -> Result<(TagKey, Record)> {
+        let Some(x) = self.resolved.get(hud_sandbox) else {
+            return Err(self.fail(weapon, format!("the HUD sandbox {hud_sandbox:?} is not in the set")));
+        };
+        let mut cands: Vec<(usize, String, TagKey)> = Vec::new();
+        for (role, row) in &x.roles {
+            let crate::sandbox::Row::Tag(p) = row else { continue };
+            if !role.starts_with("weapon.") || p.key.group != FourCC(*b"weap") {
+                continue;
+            }
+            let rank = x.zoom_donors.iter().position(|r| r == role).unwrap_or(usize::MAX);
+            for k in std::iter::once(&p.key).chain(&p.precision) {
+                cands.push((rank, role.clone(), k.clone()));
+            }
+        }
+        let sandbox = x.id.clone();
+        let mut best: Option<((i64, i64), usize, String, TagKey, Record)> = None;
+        for (rank, role, k) in cands {
+            let Some(tag) = self.inner.read(&k)? else { continue };
+            let rec = self.rec_of(&tag)?;
+            let Some(theirs) = zoom::zoom_of(&rec) else { continue };
+            let Some(Val::Ref { target: Target::Key(h), .. }) = rec.get("hud") else { continue };
+            let Some(hud_tag) = self.inner.read(h)? else { continue };
+            let hud = self.rec_of(&hud_tag)?;
+            if !zoom::has_zoom(&hud) {
+                continue;
+            }
+            let order = (zoom::distance(mine, theirs), rank, role);
+            if best.as_ref().is_none_or(|(d, r, n, _, _)| order < (*d, *r, n.clone())) {
+                best = Some((order.0, order.1, order.2, k, hud));
+            }
+        }
+        match best {
+            Some((_, _, _, k, hud)) => Ok((k, hud)),
+            None => Err(self.fail(
+                weapon,
+                format!(
+                    "it zooms ({} levels, magnification {:?}) and its HUD has no zoom piece; sandbox {sandbox} has no weapon with a zoom HUD to take them from (a row with `no_zoom_hud: true` accepts the HUD as it is)",
+                    mine.levels, mine.range
+                ),
+            )),
+        }
     }
 
     /// `weapon.hud`'s other half: the item's prompt strings (`item +0xcc..
@@ -1566,11 +1879,14 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     fn keys(&self) -> Vec<TagKey> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
+        keys.extend(self.port_graphs.keys().cloned());
+        keys.extend(self.zoom_huds.keys().cloned());
+        keys.extend(self.strip_bitmaps.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.strip_bitmaps.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1582,14 +1898,21 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
         }
+        // Whatever the gameplay axis, a response or material effect holds
+        // the index of its named material in the globals this build writes.
+        if let Some(names) = &self.material_names {
+            sheets::resolve_material_names(&mut tag, names).map_err(|why| self.fail(key, why))?;
+        }
+        if key.group == FourCC(*b"jmad") {
+            weapon_modes::bind(&self.resolved, &self.target, &mut tag)
+                .map_err(|why| self.fail(key, why))?;
+        }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
+        } else if key.group == FourCC(*b"char") {
+            self.character_unit(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
-            let tag = self.swap_globals(tag)?;
-            let tag = self.globals_sheet(tag)?;
-            let tag = self.materials(tag)?;
-            let tag = self.damage_table(tag)?;
-            self.player_numbers(tag)?
+            self.build_globals(tag)?
         } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
             let tag = self.elite_biped(tag)?;
             self.fill(tag)?
@@ -1603,6 +1926,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
+            let tag = self.fill(tag)?;
+            self.bind_ported_weapon(tag)?
         } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
             self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
@@ -1615,6 +1941,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
+            return Ok(bytes.clone());
+        }
         self.inner.raw(raw)
     }
 
@@ -1625,6 +1954,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
     /// the inner source's.
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
+        if self.strip_bitmaps.contains_key(key) {
+            return Ok(None);
+        }
         self.inner.low_detail_region(key)
     }
 }

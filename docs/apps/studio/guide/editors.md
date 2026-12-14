@@ -30,9 +30,13 @@ Keep Simulation open to retain the sample history.
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
    `c03_1030_jon` in the command bar. Open the sound and line up the waveform,
-   mouth curve and keys. A take without mouth data has no curve to edit.
+   mouth curve and keys. Only takes with mouth ticks show the actor and face.
+   Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
+   to zoom and double-click the portrait to return to the front.
+3. Click a mouth key to select it, double-click empty space to add one,
+   or drag a key and release to apply the move. Escape cancels a drag.
    For a schematic jaw preview, open `jackal\dth_mjr` and choose **jackal** as the actor.
-3. For a rig on the same map, search for `pelican` and choose the
+4. For a rig on the same map, search for `pelican` and choose the
    **animation graph**. Open its 120-frame clip in **Motion** and look at
    the timeline keys. The model tag opens a different editor.
 
@@ -74,7 +78,7 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 |---|---|
 | Write level logic | **Scripts** lists the open map's [HaloScript definitions and globals](../rich-editors.md#scripts). |
 | Write multiplayer rules | **Content → Game type scripts** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
-| Make waves or plan an assault | **Content → Game types & modes…** lists [Firefight and Siege](../game-setup.md). **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
+| Make waves or plan an assault | **Rules → Browse rules** lists [Firefight and Siege](../game-setup.md). **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
 | Place objects in a map variant | **Content → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Content → Playlists**, **Skulls** or **Campaigns** for rotations, modifiers or mission order. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. **Engine → Playtests and Simulations** offers [readiness and runs](../playtest.md). |

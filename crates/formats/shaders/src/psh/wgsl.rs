@@ -831,15 +831,17 @@ fn xps_dl_normal(geo: vec3f, to_eye: vec3f) -> vec3f {
 // derivatives of the world position and of the bump stage's coordinates
 // `buv`. A fragment shader only.
 fn xps_dl_bump(n: vec3f, wpos: vec3f, buv: vec2f, tn: vec3f) -> vec3f {
+    // The derivatives come first: WebGPU takes them only in uniform control
+    // flow, and the return below depends on a texel.
+    let dp1 = dpdx(wpos);
+    let dp2 = dpdy(wpos);
+    let duv1 = dpdx(buv);
+    let duv2 = dpdy(buv);
     let l = length(tn);
     if l < 1e-6 {
         return n;
     }
     let b = tn / l;
-    let dp1 = dpdx(wpos);
-    let dp2 = dpdy(wpos);
-    let duv1 = dpdx(buv);
-    let duv2 = dpdy(buv);
     let dp2perp = cross(dp2, n);
     let dp1perp = cross(n, dp1);
     let t = dp2perp * duv1.x + dp1perp * duv2.x;
@@ -847,6 +849,9 @@ fn xps_dl_bump(n: vec3f, wpos: vec3f, buv: vec2f, tn: vec3f) -> vec3f {
     let inv = inverseSqrt(max(max(dot(t, t), dot(bt, bt)), 1e-20));
     return normalize(t * inv * b.x + bt * inv * b.y + n * b.z);
 }
+
+// The least share of its own ambient a cluster with a probe grid keeps.
+const XPS_GI_FLOOR: f32 = 0.5;
 
 // The live sun's colour through the atmosphere over the fitted one, and its
 // strength (the sun block's info; 1 at the tag's sun).
@@ -906,7 +911,12 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let sun = k.sun.rgb * xps_dl_sun_scale();
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
             let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
-            e = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            // The volume never darkens a cluster under half its own ambient
+            // (`XPS_GI_FLOOR`): that record already has its floor and the shut
+            // share of the sky, which the fill share alone would cut to a
+            // quarter of again, and a room lit by no probe term goes black.
+            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            e = max(probed, e * XPS_GI_FLOOR);
         }
     }
     let count = min(u32(k.bounce.w), 4u);
@@ -2362,7 +2372,17 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             )
         };
         let sample2 = |uv: &str| {
-            let c = format!("({uv}) * xps.tex_scale[{i}].xy");
+            let mut c = format!("({uv}) * xps.tex_scale[{i}].xy");
+            if fresnel == Some(i) {
+                // The ocean's authored coordinates address the retail sky.
+                // Carry only its bump offset into the live scene mirror.
+                let shift = if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
+                    format!("({uv} - {tc}.xy) * xps.tex_scale[{i}].xy")
+                } else {
+                    "vec2f(0.0)".to_string()
+                };
+                c = format!("xps_mirror_uv(xps_frag.xy, {shift}, {c})");
+            }
             let layer = if layered[i] { ", xps_eye" } else { "" };
             bordered(
                 signed(format!("{func}(xps_tex{i}, xps_samp{i}, {c}{layer}{lod})")),
@@ -3036,6 +3056,14 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
 
 #[cfg(test)]
 mod tests {
+    /// A cluster with a probe grid never draws under half its own ambient:
+    /// the stage takes the larger of the probe terms and the floor share.
+    #[test]
+    fn the_probe_volume_keeps_a_floor_under_the_clusters_ambient() {
+        assert!(super::DYNAMIC_LIGHT_WGSL.contains("const XPS_GI_FLOOR: f32 = 0.5;"));
+        assert!(super::DYNAMIC_LIGHT_WGSL.contains("e = max(probed, e * XPS_GI_FLOOR);"));
+    }
+
     /// An object in shade under Dynamic keeps its ambient. The diffuse is
     /// `A + D * g` (`g` the face's turn to the sun); the receiver leaves
     /// `A + D * g * lit`, whatever the face: a back face (g 0) is not

@@ -85,6 +85,15 @@ pub struct MapHud {
 /// Swaps by map name (the cache header's, lower case).
 pub type Table = HashMap<String, MapHud>;
 
+/// A store image already contains the selected HUD. Only the standalone
+/// image has the datums its package or campaign sidecar records.
+fn standalone_swaps(hud: Option<&MapHud>, store_built: bool) -> &[content::HudSwap] {
+    if store_built {
+        return &[];
+    }
+    hud.map_or(&[], |hud| hud.swaps.as_slice())
+}
+
 /// Reads the sensor table.
 pub fn read_sensor(m: &dyn GuestMemory) -> Result<SensorTable, MemFault> {
     let mut t = [[0; 2]; SENSOR_MODES];
@@ -201,6 +210,9 @@ pub fn apply(
             BIPD => {
                 let count = m.u32(owner + UNIT_HUD_INTERFACES)?.min(0x40);
                 let first = m.u32(owner + UNIT_HUD_INTERFACES + 4)?;
+                if first == 0 {
+                    continue;
+                }
                 (0..count)
                     .map(|i| first + i * HUD_INTERFACE_LEN + 4)
                     .collect()
@@ -309,22 +321,16 @@ impl hooks::Feature for HudSwap {
                 let Ok(name) = crate::health::loaded_map_name(&*mem) else {
                     return Ok(Flow::Continue);
                 };
+                let built = crate::sandbox::loaded(&name);
                 let table = table.read().unwrap_or_else(|e| e.into_inner());
-                let key = name.trim().to_ascii_lowercase();
-                let hud = table
-                    .get(&key);
-                // From the map directly, not `hud::style()`,
-                // so the order against the style's game-start observer does
-                // not matter.
-                let style = crate::hud::style_for_map(&name);
-                if let Some(h) = hud {
-                    match apply(&mut *mem, &h.swaps, style) {
-                        Ok(n) if n > 0 => {
-                            logging::info!(target: "hud", "{name}: {n} HUD references now {}'s", style.name())
-                        }
-                        Ok(_) => {}
-                        Err(e) => logging::warn!(target: "hud", "{name}: owners unreadable ({e:?})"),
+                let hud = table.get(&name.trim().to_ascii_lowercase());
+                let style = crate::hud::style_of(built.as_ref());
+                match apply(&mut *mem, standalone_swaps(hud, built.is_some()), style) {
+                    Ok(n) if n > 0 => {
+                        logging::info!(target: "hud", "{name}: {n} HUD references now {}'s", style.name())
                     }
+                    Ok(_) => {}
+                    Err(e) => logging::warn!(target: "hud", "{name}: owners unreadable ({e:?})"),
                 }
                 // Every activation, so a map after a Halo 1 one gets Halo
                 // 2's sensor back.

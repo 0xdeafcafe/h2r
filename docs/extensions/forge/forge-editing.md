@@ -4,22 +4,23 @@ Status: Partly built. The Halo 3 button table, flying with thrust and fine movem
 Code: `crates/extensions/forge/src/tool.rs` (`Tool`, `Action`, `Input`, `Command`), `crates/extensions/forge/src/session.rs` and `session/groups.rs` (`Session`), `crates/extensions/game-forge/src/forge_controls.rs` and `forge_controls/bindings.rs` (pad, keyboard and agent input; the bindings table), `crates/extensions/game-forge/src/forge_screens/sheet.rs` (the menus' tables), `crates/extensions/game-forge/src/forge_glue/editing.rs` (the host). Tests: `crates/extensions/forge/src/tool_tests.rs`, `link_tests.rs`, `props_tests.rs`, `group_tests.rs`, `tests.rs`; `forge_controls.rs`, `bindings.rs`, `forge_screens/tests.rs` and `forge_glue/editing/tests.rs` in `crates/extensions/game/src`.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md). No switch of its own.
 
-What a player can do as a monitor in a Forge session, and which button
-does it. The behaviour takes after Halo 3's and Halo: Reach's Forge,
-with the parts of Halo Infinite's that Halo 2's engine can carry. The
-look is Halo 2's: every screen and HUD piece named here is drawn as
-[forge-firefight-ui.md](forge-firefight-ui.md) says.
+Try the [illustrated Ascension guide](forge-quickstart.md) to learn the
+[Forge interface](forge-firefight-ui.md) and monitor controls.
 
-The architecture
-under it (the document, the log, the kit, the network modes) is
-[forge-design.md](forge-design.md). The rule that must hold: **every
-edit is one op in the session's log**, made by `forge::Session` from a
-`tool::Command`, so the pad, the keyboard, the agent API and a peer all
-edit through the same path and undo the same way.
+Each edit adds one operation to the [session log](forge-design.md).
+`forge::Session` takes the same `tool::Command` from a controller,
+keyboard, agent or peer, so each can undo an edit the same way.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md),
 plus **C**: the retail games as publicly documented, with the source in
 [notes/forge-prior-art.md](notes/forge-prior-art.md).
+
+Choose **Forge Body** in **Settings** or **Game Setup**. If the map
+lacks the preferred body, pick another for this session or use **Free
+camera** locally. A bare local map opens directly in free camera.
+
+Press **X** or **F** for the side panel and **Back** or **M** for the
+Forge menu. Use left and right to change tabs.
 
 ## What it takes after
 
@@ -75,16 +76,21 @@ Black and White buttons.
 | Up, down | RB, LB | E, Q |
 | Thrust | LT (hold) | Shift (hold) |
 | Fine movement, on or off | Click the left stick | Left Ctrl |
-| Pick up, drop, confirm | A | Left click |
-| Select or deselect a free object | Hold A for 450 ms in the Objects tool with nothing held | Select or Deselect in Properties |
-| Manipulate a held object | hold RT: the left stick pushes it away, pulls it in and rolls it; the right stick turns it | hold the right mouse button; the wheel pushes and pulls |
-| Object menu with nothing aimed at; Properties of the thing aimed at or held | X | F |
-| Delete | hold Y | Delete |
-| Cancel a hold or a started link; back | B | Escape |
+| Pick up, drop, confirm | A | Left click, Space or Enter |
+| Select or deselect a free object | Hold A for 450 ms in the Objects tool with nothing held | V |
+| Turn a held object | Hold RT and use the right stick | Hold the right mouse button and move the mouse |
+| Push away or pull in | Hold RT and move the left stick forward or back | Scroll the wheel, or hold the right mouse button and press W or S |
+| Roll | Hold RT and move the left stick sideways | Hold the right mouse button and press A or D |
+| Duplicate the aimed or held object | Hold RT and tap X | C |
+| Objects over empty space, actions on a placed object, Properties on a placement preview | X | F |
+| Delete | Hold Y | Delete or Backspace |
+| Cycle area shape in Edit area | Y | Y |
+| Close and save a path | Start | Enter |
+| Cancel a hold, link or draft, or clear selection | B | Escape |
 | Tools | D-pad Right | T |
 | Tool settings | D-pad Down | G |
 | Overlays | Click the right stick | H |
-| Undo; redo | D-pad Left; hold for redo | Cmd+Z; Shift+Cmd+Z |
+| Undo, redo | D-pad Left, hold for redo | Z, Shift+Z (also Cmd+Z, Shift+Cmd+Z) |
 | Forge menu, in the monitor | Back | M |
 | Game menu | Start | Escape with nothing held |
 
@@ -112,9 +118,12 @@ Black and White buttons.
   Up navigates GAME MENU. After closing it, release and press Up to
   swap bodies. A press that starts in the menu stays with the menu.
 - Thrust triples flying while held; manipulating, it does not apply.
-- On the Controls page, up and down, and Tool settings and Overlays, share
-  a row each (`bindings::PAIRS`), so the page fits the in-game list's
-  sixteen lines.
+- Delete during a new placement cancels its preview and leaves the object
+  behind it untouched.
+- In a path draft, hold the left mouse button or Space to drag a vertex.
+  Enter closes the path.
+- The Controls page pairs related actions (`bindings::PAIRS`) to fit
+  the in-game list's sixteen lines.
 - `forge.input` takes each action by the name `Action::named` gives it
   ([agent-api.md](../agent/agent-api.md), "Local Forge session").
 
@@ -163,7 +172,7 @@ carries `overlays`, a map of each overlay's name to whether it is on;
 
 | Marker | What the monitor shows |
 |---|---|
-| Player spawn | The player biped stands on a team-coloured ring. Halo 2's layer 21 hologram shader draws the body. Two chevrons on the floor point along the spawn's facing. |
+| Player spawn | The player biped stands on a team-coloured ring. Halo 2's layer 21 hologram shader draws the body. It fades out near the camera, leaving the ring visible. Two chevrons on the floor point along the spawn's facing. |
 | Flag | A flag stand has a pennant above its ring. The low rim marks a flag return or bomb site in play. Its full scoring boundary and floor grid appear while editing. |
 | Hill or territory | A wall fades towards its upper edge. In edit mode a square grid follows the footprint, including the recesses of a custom hill. The raised plate identifies the objective. |
 | Teleporter | The sender has an amber portal and an upward arrow. The receiver has a cyan portal, a downward arrow and floor chevrons pointing along the exit. |
@@ -213,7 +222,9 @@ persist and each has a picker.
   the hold distance (`Tool`, `distance`, at `tool::PUSH_RATE`), from
   where the object shows: never past a nearer wall, nor nearer than its
   reach plus `tool::NEAR_GAP` (`Extent::near`). Its sideways axis rolls;
-  the right stick yaws and pitches.
+  the right stick yaws and pitches. A mouse wheel notch moves the object
+  half a world unit, or a tenth in fine mode. Scrolling also works while
+  flying and looking around.
 - **Coordinates** is a screen opened from Properties: X, Y, Z, Yaw,
   Pitch and Roll, each with its value. A on a row opens the game's
   keyboard for a number. Left and right nudge the row by the snap in
@@ -224,17 +235,34 @@ persist and each has a picker.
   the validator's own rule, with its sentence as the HUD notice.
 - **Reset orientation** (Properties) sets pitch and roll to zero and
   rounds yaw to the rotation snap.
-- **Duplicate** (Properties) makes a copy of the thing and holds it; a spawner, starting point, goal or teleporter has the row in a kit session only.
+- **Duplicate** in Properties, RT + X and C make the same copy. The copy
+  keeps the source orientation, including any turn in the held preview,
+  and starts at its own carry distance. The original stays where it was
+  placed. A spawner, starting point, goal or teleporter requires a kit session.
 - **The gizmo** draws the three axes of the basis in force at the held
   or aimed object ([forge-firefight-ui.md](forge-firefight-ui.md),
   "Markers in the world").
 
 ## The object menu
 
-X with nothing aimed at. Groups first, then the group's objects; a
-group with nothing to offer on this map is absent. The groups are
-`forge_screens::sheet::GROUPS`, in this table's order; every scenario
-block's objects have a group (`Group::of_block`).
+Press X with nothing aimed at. Pick a group, then an object. The AI tool
+opens on **AI and objectives**.
+
+**Recent** opens on the last pick and holds up to six distinct choices
+for this session. It shows the current counts, leaves out choices the map
+or game type no longer offers and follows saved prefabs by name. Each
+group remembers its last recent pick.
+
+The kit can append a larger palette or a block of flags to the
+map. `forge_map::scenario_block` reads the active rows through the
+scenario's address and count. Spare rows stay available for new entries.
+
+Empty groups stay hidden. The monitor and Studio share group names,
+order and tag labels in `forge::palette`. Recent picks, previews and
+placed objects use the same names, such as **Boulder (granite, small)**.
+
+Objects with matching names show the nearest distinct folder, then
+the full path if needed. The tag path remains the search key.
 
 | Group | Lists | Made as | Slice |
 |---|---|---|---|
@@ -249,9 +277,10 @@ block's objects have a group (`Group::of_block`).
 | Prefabs | the player's saved prefabs whose every tag this map holds | the pieces as placements, their labels, and a group | built |
 | My imports | the player's converted models | import slots | F12 |
 
-- A row's description gives what the object is, how many are placed and
-  how many more fit: the smallest of the budget left, the block's free
-  entries and the object pool (`Session::budget`, `forge.capacity`).
+- Each map object shows how many copies the variant has placed and how
+  many more fit in both the session budget and the scenario block
+  (`Session::budget_for`). For kit entries the remaining spare rows also
+  limit the count.
 - The budget is a count of objects, as Halo 3's is a counter (**C**).
   A cost per item is a design option of
   [forge-features.md](forge-features.md), "Objects".
@@ -299,11 +328,19 @@ block's objects have a group (`Group::of_block`).
 
 ## Studio palette
 
-Open a Forge variant in Studio and choose a palette entry. Search by name
-or tag path, or pick Weapons, Vehicles, Scenery, Blockout or Prefabs.
-Click a surface in the map viewport or in the own game's Forge view to
-place the entry at the hit position. A click into empty space leaves the
-document alone.
+Open a Forge variant in Studio and choose a palette entry. Filter by
+Weapons, Vehicles, Equipment, Scenery, Crates, Machines, Spawns, Goals,
+Structure, Natural or Prefabs. **Structure** lists the starter sizes.
+**Natural** uses the same five shapes and eight seeds per shape as the
+monitor.
+
+Search by label, name or tag path. **Refresh palette** reads
+external changes to the library.
+
+Click a surface in the map viewport or in the paired game's Forge view to
+place the entry at the hit position. Ctrl-click or Command-click to keep
+placing the same entry. Press Escape to cancel. A click into empty space
+leaves the document alone.
 
 Ctrl-click or Command-click object rows to extend the selection. The first
 object is the pivot for **Save selection as prefab**.
@@ -316,11 +353,11 @@ to Studio's copy. See the [Studio calls](../../apps/studio/agent-api/agent-api-w
 
 ## Properties
 
-X on the thing aimed at or held. One list page whose rows come from its
-doc's `props:` block by kind (`forge_screens::props::rows`,
-[forge-map-variants-ui.md](forge-map-variants-ui.md), "The Properties
-page"), so a slice adds rows and no screen. A value row
-opens a picker; an action row acts and closes.
+Press **X** or **F** and choose **Properties** or **Edit** for coordinates.
+On a placement preview, **X** or **F** opens **Properties** directly.
+
+`forge_screens::props::rows` reads the object's `props:` block for the
+[Properties page](forge-map-variants-ui.md). Values open pickers. Actions run and close the page.
 
 | Kind | Row | Writes | Class | Slice |
 |---|---|---|---|---|

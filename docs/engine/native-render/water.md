@@ -26,7 +26,7 @@ flowchart LR
 | Part | Holds |
 |---|---|
 | header | magic `H2WP`, version, the BSP's structure checksum, look, surface and underwater setting counts |
-| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 87 `f32` by `param::*` (59 and no slope layers in a version 3 pack, still read); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
+| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 96 `f32` by `param::*` (version 4 has 87 without the slope bias or reflection ramp, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
 | underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
 | ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32` named `unknown_0` to `unknown_7`: the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
@@ -38,6 +38,12 @@ A look's arrays and cube are pack textures with their square slices stacked down
 `h3_convert::structure::convert` takes each cluster mesh's water parts out of the sections (`water::split`): each part's triangles over the vertices they name, each vertex with the nine floats of its water vertex (`geometry::Mesh::water`, from declaration 27 through declaration 26's corners). The import writes the pack (`cmd-h1::h3_store_import::water_pack`) with one look per `rmw ` method (`water::look`), and the texture pack gains the looks' maps (`textures::map_paths`, `water::texture`). An instance mesh's water parts are taken out the same way and moved by the placement (`water::place`: positions by the placement's scale, basis and position, the frame turned by the basis, the depth below the surface (water value 1) scaled, the winding turned for a mirrored basis; the amplitude and the shape coordinates stay as stored, **S**), so they draw, light and register simulation wave bodies like a cluster's.
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
+
+The importer reads only the constants selected by each water option. Painted foam uses the global shape map's blue channel and both foam textures with their own transforms and scroll. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+
+For `waveshape=bump` the importer keeps the two wrapping normal maps, their transforms and their independent scrolls. Both wave slots hold `Layout::Flat` maps, which selects `Look::paired_normals`.
+
+The base scroll occupies the unused slope range (`NORMAL_SCROLL`), and the detail scroll uses `SLOPE_SCROLL`. Inactive array animations have no effect. The damping distance comes from the template or the method's fixed `wave_visual_damping_distance` value. Missing damping or either missing normal refuses the look.
 
 ### Halo 2
 
@@ -77,18 +83,46 @@ A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag nam
 
 Its surfaces are no mirror planes (`water::planes` skips a cube-reflecting look), so `frame_graph::lake` plans no mirror replay for them; a level's other water keeps its mirrors. The shader's `reflect.x` row also keeps a fragment of such a look off the mirror and the march when a Halo 2 pool's plane shares the frame.
 
-**Slope layers.** A look holds up to four slope layers beside the aux slope (`param::LAYER`, `LAYER_FLOATS` 7 each: scale x and y, offset x and y, scroll x and y, weight); `water.wgsl` adds each layer's slope, weighted, to the aux and detail slopes. The converter carries a `swat`'s root ripple and ripples block on vectors after the tile (`h1_contract::shaders::water::RIPPLE_VECTOR`: `[angle, velocity, scale, count]`, then `[contribution, angle, velocity, repeats]` a ripple) and `native_water_h2::h1_slopes` maps them:
+**Painted reflection.** When `swat` flag 0 selects the masked pass
+(`0x650c0`), bitmap 2 holds the base map. The water renderer reads its
+alpha at the original mesh UVs. Two vectors after the ripple offsets carry the facing
+and grazing RGB tints and opacities from `+0x6c` and `+0x7c`
+(`0x65243`, `0x6526f`, `0x657e9`).
+
+The view angle against the surface normal interpolates the two endpoints.
+Ripples bend the reflection. The cube and live probe already supply display colours.
+
+The painted coverage and ramp opacity
+blend it over the undistorted scene in screen colour space.
+The separate `sotr` beach waves use the transparent pass.
+
+**Distant ripples.** The next vector carries the mip count, fade and
+sampler bias from `+0xd8`, `+0xdc` and `+0xe0`. The Xbox caps the count
+at four and fades each level towards a flat normal by
+`fade * level / (count - 1)` (`0x6542d`, `0x64dfd`). The adapter caps
+the fade at the last authored level for the rest of the texture chain.
+The slope sampler applies the bias (`0x65841`), which defaults to zero for other looks.
+
+**Slope layers.** A look holds up to four slope layers beside the aux slope (`param::LAYER`, `LAYER_FLOATS` 7 each: scale x and y, offset x and y, scroll x and y, weight); `water.wgsl` adds each layer's slope, weighted, to the aux and detail slopes. The converter carries a `swat`'s root ripple and ripples block on vectors after the tile (`h1_contract::shaders::water::RIPPLE_VECTOR`: `[angle, velocity, scale, count]`, then `[contribution, angle, velocity, repeats]` per ripple, then two UV offsets per vector) and `native_water_h2::h1_slopes` maps them:
 
 | Halo 1 | Look |
 |---|---|
 | ripple map (`+0xc8`), scale (`+0xc4`) | the slope array, its tile on both axes (aux transform) |
 | root angle (`+0xbc`) and velocity (`+0xc0`) | the aux scroll: `velocity * (cos, sin)` tiles a second |
-| a ripple's contribution | the layer's weight: its contribution over 1 plus every contribution, so the layers average (**S**: retail mixes by weight; counting the root as 1 is a guess) |
-| a ripple's repeats (0 is 1) | the layer's tile, times the root's (**S**) |
-| a ripple's angle and velocity | the layer's scroll, added to the root's (**S**: each ripple scrolls the map "again") |
-| the root's weight | the aux wave's (`WAVE_HEIGHT_AUX` is its square: the shader takes the root) |
+| a ripple's contribution (`+0x04`) | its share of the sum of the four contributions |
+| a ripple's UV offset (`+0x30`, `+0x34`) | the layer's initial phase |
+| a ripple's signed repeats (`+0x38`) | multiply the root tile and scroll by the repeat count |
+| a ripple's angle and velocity (`+0x28`, `+0x2c`) | add the layer's own scroll after the repeat transform |
+| aux wave weight | zero when layers contribute, one for a shader without usable layers |
 
-**S** and not read: the ripple element's offsets (a phase only), the element layout itself (the community tag definition's; no disc test reads it yet), the bump's strength (`SLOPE_RANGE`, one full texel is a slope of half of it), the refraction offset (`REFRACTION_SHIFT`), and the base map and tint (Halo 2's pass has none). A shader converted before the ripples were carried has the tile only: one layer at `SLOPE_SCROLL`, still the cube.
+The Xbox ripple pass at `0x64a20` normalizes two pairs of layers and blends the pairs by their total weights. The water draw at `0x655bc` scrolls the combined result. The renderer composes both transforms in one pass and skips the intermediate byte rounding.
+
+The b30 disc test in `crates/games/h1-contract/tests/disc.rs` checks the four 0x4c-byte elements, including the half-tile offsets on different axes.
+
+The bump strength and linear interpolation of the reflection ramp are
+approximations. Water without the masked pass uses the pool's fixed
+refraction offset. A shader carrying only the tile has one layer at
+`SLOPE_SCROLL` and reflects the cube.
 
 ### Placed water
 
@@ -96,13 +130,22 @@ A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add 
 
 ### Presets
 
-Placed water may take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
+Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |
 |---|---|---|---|
 | `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
 | `halo3` | `h3_render::water::style::make` | amplitude 0.05 over the displacement array: crests rise about 0.12 units, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+
+For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
+uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
+rectangles. Adjacent parts share the wave phase and displacement direction
+even across seams in their source textures.
+
+Sloped surfaces keep their
+own mapping. Original restores the source mapping and reflection mode on
+reload. Presets affect drawing only.
 
 The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
 
@@ -135,6 +178,10 @@ Vertex (`static_per_pixel`'s vertex shader):
 3. Two fetches of the displacement array: the main at the uv through its transform, slice `time_warp`; the aux through the slope array's transform, slice `time_warp_aux`. Each texel is `(g, r, b) * range - range / 2` (forward, side, up).
 4. `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(max scale)`; forward times `choppiness_backward` where it leans back, `choppiness_forward` ahead; side times `choppiness_side`; both times the shape's choppiness; up times the shape's height.
 
+With paired normals, the vertex stage skips array displacement and retains ripple lift. The pixel stage reads signed XY from each normal map and limits each vector to unit length. It adds the vectors and divides by the base normal's reconstructed Z, clamped to at least 0.01 (`water.wgsl` and `water::reference::paired_slope`).
+
+Lighting divides this slope by the level of detail before adding ripple slope. Refraction uses the full slope plus ripple slope, multiplied by `clamp(1 + ripple.x + ripple.y, 0.3, 2.1)`.
+
 Pixel:
 
 1. Three slopes from the slope array: main, aux, detail (the main's coordinates and slice scaled by `detail_slope_scale`). `slope = aux * sqrt(shape h_aux) + detail * steepness + main * sqrt(shape h)`, over the level of detail `max(distance / wave_visual_damping_distance, 1)`; the refraction's uses `max(sqrt(shape h), minimal_wave_disturbance)`.
@@ -151,7 +198,9 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (the level's game's draw, `h3_render::water::draw` or, with `Ready::h2_water_parts`, `native_water_h2::draw`, over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `native_water_h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
+
+The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
 ### Reflections
 
@@ -245,7 +294,15 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 
 The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
 
-The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia). The values come from the object's own definition through `sim_objects::object_floats` (the order: a game's `FloaterSource` that claims the definition's format; a claimed definition that gives no valid values has no lift, `Source::Unlifted`, the neutral box at density 1000, so it takes drag and stands on the bottom; only a format no source claims takes the named neutral default, logged once per definition): Halo 3's `vehi` extension ([vehicles.md](../../games/h3/vehicles.md), "Buoyancy"), `bipd`, `bloc`, `scen`, `mach`, `weap` and `eqip` extensions (`h3_sim::water`; [objects.md](../../games/h3/objects.md), "Buoyancy"), Halo 1's `phys` (`h1_sim::floats`: density over `water_density`, `water_depth` the box height, `water_friction` the drag; a Halo 1 biped, weapon, equipment, garbage, scenery or crate has no water term, so the source answers a box at density 1e9 with no drag, [Water](../../games/h1/physics.md#water)), and for a Halo 2 definition, which has no water field in `obje`, `phmo` or `vehc`, the base source `sim_objects::phmo_floats::Halo2Floats` (always registered, `FloaterSources::base`), which computes the values from the definition's physics model: density is the bodies' mass (kilograms) over the volume of their shapes (spheres, pills, boxes, convex polyhedra, through lists, MOPPs and type 6 shapes) in cubic world units (1 wu = 3.048 m) over water's 28,316.85 (1000 kg/m^3), floored at 0.05; the box is the bounds of the heaviest body's shapes and the bodies on its node; the drag is the kind's neutral drag. Retail densities are 0.23 for the Warthog, Ghost, Spectre and crates, 0.05 for small gear and 0.35 for the tanks, so every vehicle and crate floats and no per-class override exists ([the table](../notes/2026-12-10-halo-2-phmo-densities.md)). A biped, and a definition with no physics model, mass or volume, takes the named neutral default (vehicle density 0.5, crate 0.7, biped 1000 so it takes drag and no lift; box the cube in the bounding sphere), logged once. Halo 1's density is its `phys` density over `water_density` and Halo 3's the material's class value, each a body's density against water's 1, as this one is. A level plays definitions of any game under any sandbox, so the definition's format picks the source, not the sandbox. `sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`, Halo 1's lists item and scenery, Halo 3's all three), through `sim_core::water::bodies()`. Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, `disc/ghidra-functions.tsv` names no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level. Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `native_render::water::sim::tests` (the query against `reference` at fixed ticks, the clock, a missing map, the registry's depth), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
+The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia).
+
+The values come from the object's own definition through `sim_objects::object_floats` (the order: a game's `FloaterSource` that claims the definition's format; a claimed definition that gives no valid values has no lift, `Source::Unlifted`, the neutral box at density 1000, so it takes drag and stands on the bottom; only a format no source claims takes the named neutral default, logged once per definition): Halo 3's `vehi` extension ([vehicles.md](../../games/h3/vehicles.md), "Buoyancy"), `bipd`, `bloc`, `scen`, `mach`, `weap` and `eqip` extensions (`h3_sim::water`; [objects.md](../../games/h3/objects.md), "Buoyancy"), Halo 1's `phys` (`h1_sim::floats`: density over `water_density`, `water_depth` the box height, `water_friction` the drag; a Halo 1 biped, weapon, equipment, garbage, scenery or crate has no water term, so the source answers a box at density 1e9 with no drag, [Water](../../games/h1/physics.md#water)), and for a Halo 2 definition, which has no water field in `obje`, `phmo` or `vehc`, the base source `sim_objects::phmo_floats::Halo2Floats` (always registered, `FloaterSources::base`), which computes the values from the definition's physics model: density is the bodies' mass (kilograms) over the volume of their shapes (spheres, pills, boxes, convex polyhedra, through lists, MOPPs and type 6 shapes) in cubic world units (1 wu = 3.048 m) over water's 28,316.85 (1000 kg/m^3), floored at 0.05; the box is the bounds of the heaviest body's shapes and the bodies on its node; the drag is the kind's neutral drag. Retail densities are 0.23 for the Warthog, Ghost, Spectre and crates, 0.05 for small gear and 0.35 for the tanks, so every vehicle and crate floats and no per-class override exists ([the table](../notes/2026-12-10-halo-2-phmo-densities.md)).
+
+A biped, and a definition with no physics model, mass or volume, takes the named neutral default (vehicle density 0.5, crate 0.7, biped 1000 so it takes drag and no lift; box the cube in the bounding sphere), logged once. Halo 1's density is its `phys` density over `water_density` and Halo 3's the material's class value, each a body's density against water's 1, as this one is. A level plays definitions of any game under any sandbox, so the definition's format picks the source, not the sandbox.
+
+`sim_bridge::sim_vehicle::water::phase` runs once at the end of each tick over every parentless biped, vehicle and crate with a physics body (and every item, scenery and machine whose claiming source lists it in `FloaterSource::kinds`, Halo 1's lists item and scenery, Halo 3's all three), through `sim_core::water::bodies()`. Nothing changes for a level with no registered body (`step_in` returns the motion as it came) and Halo 2's sim has no water test to route: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) read a water plane, volume or medium before it, `disc/ghidra-functions.tsv` names no water, buoyancy or liquid routine, `h3_convert` emits water only as the render pack's surfaces, and the phase returns before touching the object table. Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level.
+
+Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `native_render::water::sim::tests` (the query against `reference` at fixed ticks, the clock, a missing map, the registry's depth), `sim-objects` `buoyancy::tests` (a body under the surface is pushed up and tilted by a slope, out of water none, the normal, the drag, the tick and no registered body) `phmo_floats::tests` (shape volumes and bounds, a hull's volume from any origin, the reader over a synthetic `phmo` with a MOPP, list and shared four-vector blocks, the walk from a definition, the density floor, and a Halo 2 crate lifted by `g / 0.2295` where the neutral crate gets `g / 0.7`), the disc test `sim-bridge` `phmo_floats_disc` (the table of the note and a sweep of every `phmo` on the disc), `object_floats::tests` (`a_claimed_definition_with_no_values_has_no_lift`: a vehicle, crate and biped of a claimed definition with no values lift 2000 times less than the neutral vehicle and still take drag; a vehicle and a crate float, a biped stands on the bottom, a Halo 2 Warthog rises on a wave body and is untouched with none, a claiming source's values, a floating biped), `h3-sim` `the_halo_3_floater_source_reads_each_kinds_own_area` and `water_tests` and `h1-sim` `floats::tests`.
 
 ## Evidence
 

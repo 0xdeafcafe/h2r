@@ -282,7 +282,7 @@ mod tests {
             head: ([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0]),
             eyes: [([0.0, 0.0, 0.0, 1.0], [-0.03, 1.6, 0.0], [-0.8, 0.8, 0.8, -0.8]); 2],
         };
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let sample = native_render::immersive::Sample {
             draw_pose: real,
             local_pose: real,

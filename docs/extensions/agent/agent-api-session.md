@@ -18,10 +18,12 @@ connection for control calls. The stream reads the game at tick boundaries.
 `every` samples one tick in 1–30 (default 1). `key_every` requests a
 full frame at least every specified number of game ticks (default 150).
 An empty accepted layer set yields header-only frames. The first frame and frames after a cut or a dropped sample are keys.
+
 Deltas identify records by salted object handle, player index or view key and carry
 field masks and removals. A player joining or changing name requires a
-key. The length on each layer lets readers skip unknown layers. The
-binary layout and blocking decoder are in `agent_proto::live`. A frame
+key. The length on each layer lets readers skip unknown layers.
+
+The binary layout and blocking decoder are in `agent_proto::live`. A frame
 starts with a little-endian u32 payload length, capped at 8 MiB. The
 payload starts with a kind byte, three u64s (sequence, game tick, map
 epoch) and a flags byte (paused, cut). Each section has a u8 layer id
@@ -42,14 +44,19 @@ vertical field of view in radians, near, far, the viewport (top, left,
 bottom, right in guest pixels), the cut flag and the salted handles of
 the objects it drew, in draw order. The stream worker reads the scene,
 not the game thread, so a camera can be a rendered frame behind the tick
-it travels with. The game's scene glue registers the source
+it travels with.
+
+The game's scene glue registers the source
 (`Agent::set_camera_source`, `scene_glue::install_cameras`). Without one,
 or when boot reports that this run seals no scene (native rendering or
 the frame scene off; `Agent::set_camera_unavailable`), `refused.camera`
-gives the reason. Before the first sealed scene the layer is empty. The game thread fills reusable
-buffers. A worker diffs and encodes them and each socket has a bounded
+gives the reason. Before the first sealed scene the layer is empty.
+
+The game thread fills reusable buffers. A worker diffs and encodes them and each socket has a bounded
 writer queue. `skipped` counts missed captures and `dropped` counts
-frames lost on the way to the writer. Capture percentiles are in
+frames lost on the way to the writer.
+
+Capture percentiles are in
 microseconds over the last 150 successful captures, against a 150 µs budget. They are null before the first capture.
 
 A game in a remote Live match refuses a subscription and closes an
@@ -90,6 +97,11 @@ boundary, so nothing queued for it is answered
 A client sees a load as a status with `load`, and asks again once a status
 has none. A call it queued before the load began is answered after it.
 
+During a long BSP load, the agent checks deferred calls between slices.
+These polls carry a `slice` boundary even when the cached status still
+describes the last tick. Tick captures such as `probe.move` require
+consecutive engine ticks and keep their wall-clock timeout during the load.
+
 `until` takes `tick`, `ticks` (more ticks than when the wait began),
 `activation` (exact match), `map_ticks`, `present`, `phase`, `map` and `paused`; all given must hold,
 at least one is required. `wait` settles at tick boundaries (and between
@@ -115,16 +127,19 @@ The lab uses `session.takeover_info` to distinguish a windowed game
 from a headless agent. Windowed player runs register
 `session.request_takeover` and `session.takeover_status`. Windowed
 replays and lockstep runs report the window without offering a prompt.
-The request
-uses the usual agent action access, so an unrelated connection holding
+
+The request uses the usual agent action access, so an unrelated connection holding
 control can block it. `name` is the job's name. `operation` is
 `"build"`, `"run"` or `"sim"`, and `builds_image` says the job builds the
-image first. `source` is `{"kind": "branch", "name", "commit"}`,
+image first.
+
+`source` is `{"kind": "branch", "name", "commit"}`,
 `{"kind": "rev", "rev", "commit"}` or `{"kind": "current", "commit"}`
 (the installed image; `commit` may be null). `level` is the run's level
 or null, and `own_data` says the run plays on the player's own data.
 `estimate_seconds` is an estimate, with zero for an unknown duration.
 `timeout_seconds` is wall-clock time from acceptance, from 1 to 3600.
+
 The request is refused with `INVALID_PARAMS` without a requester, a name
 or a source. The game shortens the requester, name, level and source for
 display. A second request returns `BUSY`
@@ -164,10 +179,13 @@ observer, still answering requests. It resumes by itself after `max_ms`
 (default 60 s, at most 600 s; a second pause re-arms it), when the
 controller releases or disconnects, or when the game exits. A pause asked
 for while loading takes hold at the next tick; its limit runs meanwhile.
+
 `step {ticks}` (1 to 1800) runs that many ticks and answers once paused
 again; a resume, a new pause or a release first answers it with
 `INTERRUPTED`. With the tick observer off, pause and step answer
-`UNAVAILABLE`. In `h2 play` a pause also stops the window's event loop, so
+`UNAVAILABLE`.
+
+In `h2 play` a pause also stops the window's event loop, so
 it is meant for `h2 serve`; a windowed game pauses with
 [`host.pause`](#window-pause-and-frame-step). Input calls need no claim while nobody holds
 control.
@@ -189,9 +207,12 @@ game methods between frames as it does paused, and `session.status`
 reports no load.
 
 Host writes (`state.set`, `world.object.set`, `.delete`,
-`.respawn`, `map.reload`) land between frames too, as nothing runs there;
-queued guest calls get a turn of their own that runs no tick
-(`sim::calls::rest_tick_wanted`).
+`.respawn`, `map.reload`) land between frames too. On a held frame,
+`sim::calls::CallsFeature` drains queued guest calls at `GAME_UPDATE_TICKS`
+after the mount gate, even when the engine budgets zero ticks. It skips the
+tick driver and its observers. Map and cinematic transitions hold the queue.
+
+Play and cinematic stepping drain calls at the start of a real tick.
 
 `h2 play --editor-hold` starts the level unmounted
 (Studio's game at rest, [game-view.md](../../apps/studio/game-view.md#the-game-at-rest)).
@@ -283,10 +304,12 @@ nothing, so they skip the controller check that **act** methods have.
 The in-process debug menu sends from the window's own thread, which
 cannot wait for itself: there `host.pause` answers at once with the pause
 asked for and `held` false, and `host.step` answers at once without
-`stepped` while the step runs on (a second step is `BUSY` until it ends). The
-window shell (`crates/apps/app/src/shell.rs`) applies each request as
+`stepped` while the step runs on (a second step is `BUSY` until it ends).
+
+The window shell (`crates/apps/app/src/shell.rs`) applies each request as
 Cmd+P does. The game thread's pause wait (`crates/apps/app/src/lifecycle.rs`)
 lets the game run while a step has ticks left and reports when it is held.
+
 An agent ticker counts the game ticks (`crates/extensions/agent/src/sim/pause.rs`).
 They meet in `agent_proto::host_pause`. The game stops at the next
 slice boundary after the step's last tick.

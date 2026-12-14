@@ -73,6 +73,14 @@ fn scenery_animation_start_relative_pushes_the_six_words() {
 }
 
 #[test]
+fn scenery_animation_start_at_frame_zero_extends_the_frame_without_a_relative_object() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_3110, &[10, 20, 30, 0xabcd_8003]), 0);
+    assert_eq!(calls(&m), [(0x10a660, 20, None, 0, vec![10, 30, 0x8003, NONE, 1, 0])]);
+    assert_eq!(m.sound_calls[0].then, sound::SoundThen::Void);
+}
+
+#[test]
 fn effect_new_on_object_marker_takes_its_registers() {
     let mut m = Mock::default();
     call(&mut m, 0x002a_1170, &[1, 2, 3]);

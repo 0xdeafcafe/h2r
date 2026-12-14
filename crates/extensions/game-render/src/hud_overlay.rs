@@ -9,8 +9,12 @@
 //! [`place_menu`] fills before it places. [`menu_text`] shapes a menu label from
 //! the same fonts.
 
+pub mod map_glyphs;
 pub(crate) mod menu_text;
 pub(crate) mod widen;
+
+pub(crate) mod forge;
+mod pogo_icon;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -101,22 +105,30 @@ pub(crate) fn with_art_map<T>(mem: &dyn GuestMemory, f: impl FnOnce(&mut NativeM
 /// whether it was placed. With no map loaded, or when an image does not
 /// decode, nothing is placed.
 pub(crate) fn place_hud(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Hud)
+    place_slotted(mem, part, ViewSlot::Hud, None)
 }
 
 /// [`place_hud`] for a menu's quad (a shader bitmap widget's), tagged
 /// [`ViewSlot::Ui`].
 pub(crate) fn place_ui(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Ui)
+    place_slotted(mem, part, ViewSlot::Ui, None)
 }
 
-fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> bool {
+pub(crate) fn place_widget(mem: &mut dyn GuestMemory, part: Overlay, source: Option<u32>) -> bool {
+    place_slotted(mem, part, ViewSlot::Hud, source)
+}
+
+fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot, source: Option<u32>) -> bool {
     part.set_slot(view);
     let Some((art, assets)) = slot(mem) else { return false };
     {
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
-        if !decode_images(&mut a, &part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
+        let mut assets = assets.lock().unwrap_or_else(|e| e.into_inner());
+        if !decode_images(&mut a, &part, &mut assets) {
             return false;
+        }
+        if let Some(source) = source {
+            pogo_icon::apply(&a.map, &mut assets, &mut part, source);
         }
     }
     let _ = render_bridge::scene_step::with_overlay(|o| o.append(&part));
@@ -135,12 +147,13 @@ pub(crate) fn place_text(
     part.set_slot(view);
     let Some((_, assets)) = slot(mem) else { return false };
     let Some(fonts) = fonts() else { return false };
+    let glyphs = map_glyphs::current(mem);
     {
         // The pages at the display's density, as `place_menu` keeps them.
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
         fit_glyph_pages(&mut a, scale, side);
-        if fill_glyphs(&mut a.glyphs, &part, &fonts, scale).is_err() {
+        if fill_with_map(&mut a.glyphs, &part, &fonts, scale, glyphs.as_deref()).is_err() {
             return false;
         }
     }
@@ -159,16 +172,17 @@ pub(crate) fn place_string(mem: &mut dyn GuestMemory, mut part: Overlay, view: V
     part.set_slot(view);
     let assets = slot(mem).map_or_else(|| Arc::clone(&NO_MAP_ASSETS), |(_, a)| a);
     let fonts = fonts().ok_or("the disc's fonts are not readable yet")?;
+    let glyphs = map_glyphs::current(mem);
     {
         let (scale, side) = atlas_for(crate::render_aspect::layout_output());
         let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
         fit_glyph_pages(&mut a, scale, side);
-        match fill_glyphs(&mut a.glyphs, &part, &fonts, scale) {
+        match fill_with_map(&mut a.glyphs, &part, &fonts, scale, glyphs.as_deref()) {
             Ok(()) => {}
             Err(MissingGlyph { why: GlyphMissing::Room, .. }) => {
                 a.glyphs = GlyphPages::new(side);
                 a.generation = asset_generation();
-                fill_glyphs(&mut a.glyphs, &part, &fonts, scale)
+                fill_with_map(&mut a.glyphs, &part, &fonts, scale, glyphs.as_deref())
                     .map_err(|m| format!("font {} glyph {}: {:?} in empty pages", m.font, m.index, m.why))?;
             }
             Err(m) => return Err(format!("font {} glyph {}: {:?}", m.font, m.index, m.why)),
@@ -340,6 +354,16 @@ pub fn fill_glyphs(
     fonts: &Fonts,
     atlas_scale: f32,
 ) -> Result<(), MissingGlyph> {
+    fill_with_map(pages, overlay, fonts, atlas_scale, None)
+}
+
+fn fill_with_map(
+    pages: &mut GlyphPages,
+    overlay: &Overlay,
+    fonts: &Fonts,
+    atlas_scale: f32,
+    map: Option<&map_glyphs::Glyphs>,
+) -> Result<(), MissingGlyph> {
     // What is not in a page yet, by engine font, in the order first drawn.
     let mut wanted: BTreeMap<u16, BTreeSet<u32>> = BTreeMap::new();
     for item in &overlay.items {
@@ -360,8 +384,12 @@ pub fn fill_glyphs(
             let Some(f) = parsed.as_ref() else {
                 return Err(missing(GlyphMissing::Font));
             };
-            let Ok(glyph) = f.glyph_by_index(index) else {
-                return Err(missing(GlyphMissing::Decode));
+            let decoded;
+            let glyph = if let Some(sprite) = map.and_then(|m| map_glyphs::lookup(m, index)) {
+                sprite
+            } else {
+                decoded = f.glyph_by_index(index).map_err(|_| missing(GlyphMissing::Decode))?;
+                &decoded
             };
             let alpha: Vec<u8> = glyph.pixels.iter().map(|&px| ((px >> 12) * 17) as u8).collect();
             let coverage = font::coverage::upsample_to_scale(&alpha, glyph.record.width, glyph.record.height, atlas_scale);
@@ -676,10 +704,9 @@ fn is_loading(overlay: &Overlay) -> bool {
     overlay.textures().any(|t| t == back_buffer)
 }
 
-/// The loading screen's pass for a frame the host makes
-/// (`crate::loading_host`): `overlay` drawn from `assets` over the bound
-/// target in the rasterizer's own pixels, as [`place_with`] places the guest's.
-pub(crate) fn loading_stage(overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> native_render::FrameOp {
+/// An unfitted pass for a host screen (loading or Forge) whose overlay
+/// already accounts for the display aspect ratio.
+pub(crate) fn screen_stage(overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> native_render::FrameOp {
     let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects: None, fit: None, tail: false, widen: false };
     native_render::FrameOp::Stage { slot: frame_types::SlotAt { slot: FrameSlot::Overlay, view: 0 }, stage: Box::new(pass) }
 }
@@ -1029,6 +1056,46 @@ mod tests {
             .collect::<Vec<_>>();
         let all = frame_scene::ClipRect::full([640, 480]);
         overlay.push_text_run(frame_scene::OverlayMaterial::text(font), all, [1.0; 4], &glyphs).unwrap();
+    }
+
+    #[test]
+    fn a_map_glyph_advances_inline_and_draws_from_its_own_pixels() {
+        use render_bridge::native_hud::ui_overlay::{Justify, UiText};
+
+        let x = u16::from(b'x');
+        let unit = 0xe500;
+        let file = invented_font(&[(x, 2, 2, 15), (0xe700, 3, 1, 15)]);
+        let fonts = Arc::new(Fonts::served(b"one", [("one".to_owned(), file)]));
+        let sprite = font::Glyph {
+            record: font::GlyphRecord {
+                width: 2, height: 1, advance: 5, x_offset: -1, y_offset: 2, data_len: 0, data_offset: 0,
+            },
+            pixels: vec![0xf0f0, 0x8f00],
+        };
+        let sprites = Arc::new(map_glyphs::Glyphs::from([(unit, sprite)]));
+        let text = menu_text::MenuText { fonts: Arc::clone(&fonts), sprites: Some(Arc::clone(&sprites)) };
+        let rect = [10., 20., 110., 40.];
+        let units = [x, unit, x];
+        let laid = text.shape_buttons(0, &units, rect, Justify::Left).unwrap();
+        assert_eq!(laid, text.shape_unwrapped(0, &units, rect, Justify::Left).unwrap());
+        assert_eq!(laid.len(), 3);
+        assert_eq!(laid[1].index, map_glyphs::index(unit));
+        assert_eq!(laid[1].rect, [12., 30., 14., 31.]);
+        assert_eq!(laid[2].rect[0], 17., "advance includes the sprite's signed offset");
+        assert!(text.shape_buttons(0, &[unit + 1], rect, Justify::Left).is_none());
+        let installed = text.shape_buttons(0, &[0xe700], rect, Justify::Left).unwrap();
+        assert_eq!(installed[0].index, fonts.font(0).unwrap().glyph_index(0xe700));
+        assert!(text.shape_buttons(0, &[0xe701], rect, Justify::Left).is_none());
+
+        let mut overlay = Overlay::new([640, 480]);
+        overlay.push_text_run(frame_scene::OverlayMaterial::text(0), ClipRect::full(overlay.size), [1.; 4], &laid).unwrap();
+        let mut pages = GlyphPages::new(16);
+        fill_with_map(&mut pages, &overlay, &fonts, 1.0, Some(&sprites)).unwrap();
+        assert!(pages.has(0, laid[1].index));
+        let (_, rgba, _) = pages.page(0).unwrap();
+        assert!(rgba.windows(8).any(|p| p == [0, 255, 0, 255, 255, 0, 0, 136]));
+        let plan = OverlayPlan::new(&overlay, [640, 480], &pages);
+        assert_eq!((plan.stats.refused_glyph, plan.stats.glyphs), (0, 3));
     }
 
     /// The filler decodes each glyph of a list's text runs once, from the

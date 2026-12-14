@@ -485,6 +485,35 @@ the team copy from the topmost parent, the unit and no-unit paths of the
 record entries, the counters, the death reply, the switch volumes and the
 pending record's age, and each leaf on its own.
 
+### Automatic structure switches
+
+`players_after` reads the scenario's automatic switch records at
+`scnr+0x130`. Each 14-byte row starts with the trigger index, source BSP
+and destination BSP. Only rows for the active BSP can request a switch.
+Ordinary triggers test each unit's bounding centre against the oriented
+box in `engine::players_seam::volumes`.
+
+Composite structures can share global cluster numbers while each holds
+complete collision for a different part of a level. The converter gives
+each part a dedicated world-space switch volume in `scnr+0x108`, with
+the same 68-byte layout. `map::scenario_layout::cluster_switch` stores
+the first and last cluster indices, inclusive, in the low nine bits of
+the node word at `+6` and padding at `+0x42`. The high bits must match
+`0xc600` and `0x5a00` respectively, with attachment and kill index both
+`-1`.
+
+For these switches the first controlled player can request the change
+once every controlled unit's root belongs to the target range in the
+active BSP. Passengers follow the vehicle's location. A split team, a
+stale parent, an unlinked root or a pending switch defers the request.
+
+Both paths call `0x12b850`. The usual
+[BSP lifecycle](../engine/world-teardown.md) relinks live objects and
+rebuilds physics through the destination's tags. The predicate stores
+no extra state across saves and never moves an actor. The converter
+must keep collision and navigation for actors that need to stay active
+across the crossing.
+
 ## Typed records
 
 A pool's record that mirrors a retail structure is declared once with

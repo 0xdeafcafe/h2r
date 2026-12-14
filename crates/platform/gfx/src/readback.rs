@@ -224,7 +224,7 @@ fn wait_polling<T>(
 ) -> Result<T, String> {
     use std::sync::mpsc::RecvTimeoutError;
     const LOOK: std::time::Duration = std::time::Duration::from_millis(1);
-    let until = timeout.map(|t| std::time::Instant::now() + t);
+    let until = timeout.map(|t| timeline::host_clock::Instant::now() + t);
     loop {
         poll()?;
         match done.recv_timeout(LOOK) {
@@ -232,7 +232,7 @@ fn wait_polling<T>(
             Err(RecvTimeoutError::Disconnected) => return Err("the GPU callback was dropped unanswered".into()),
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if until.is_some_and(|until| std::time::Instant::now() >= until) {
+        if until.is_some_and(|until| timeline::host_clock::Instant::now() >= until) {
             return Err(format!("the GPU had not finished after {} ms", timeout.unwrap_or_default().as_millis()));
         }
     }
@@ -283,7 +283,7 @@ pub enum ReadStage {
 
 /// Told each [`ReadStage`] of every tagged read, on the readback worker.
 #[cfg(not(target_arch = "wasm32"))]
-pub type Observer = std::sync::Arc<dyn Fn(ReadStage, u64, std::time::Instant) + Send + Sync>;
+pub type Observer = std::sync::Arc<dyn Fn(ReadStage, u64, timeline::host_clock::Instant) + Send + Sync>;
 
 /// A finished read: its rows (or why none) and who to tell.
 #[cfg(not(target_arch = "wasm32"))]
@@ -300,7 +300,7 @@ struct PipelinedJob {
     /// submission is.
     buffer: Option<wgpu::Buffer>,
     mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
-    started: std::time::Instant,
+    started: timeline::host_clock::Instant,
     padded: usize,
     unpadded: usize,
     rows: usize,
@@ -535,7 +535,7 @@ impl PipelinedReader {
         let seen = self.observer.clone().filter(|_| tag != 0);
         ctx.queue.on_submitted_work_done(move || {
             if let Some(observer) = &seen {
-                let now = std::time::Instant::now();
+                let now = timeline::host_clock::Instant::now();
                 observer(ReadStage::GpuDone, tag, now);
                 observer(ReadStage::Mapped, tag, now);
             }
@@ -545,7 +545,7 @@ impl PipelinedReader {
             seq,
             buffer: None,
             mapped: done,
-            started: std::time::Instant::now(),
+            started: timeline::host_clock::Instant::now(),
             padded: 0,
             unpadded: 0,
             rows: 0,
@@ -579,15 +579,15 @@ impl PipelinedReader {
         let seen = self.observer.clone().filter(|_| tag != 0);
         if let Some(observer) = &seen {
             let observer = observer.clone();
-            ctx.queue.on_submitted_work_done(move || observer(ReadStage::GpuDone, tag, std::time::Instant::now()));
+            ctx.queue.on_submitted_work_done(move || observer(ReadStage::GpuDone, tag, timeline::host_clock::Instant::now()));
         }
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             if let Some(observer) = &seen {
-                observer(ReadStage::Mapped, tag, std::time::Instant::now());
+                observer(ReadStage::Mapped, tag, timeline::host_clock::Instant::now());
             }
             let _ = tx.send(r);
         });
-        let job = PipelinedJob { seq, buffer: Some(buffer), mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
+        let job = PipelinedJob { seq, buffer: Some(buffer), mapped, started: timeline::host_clock::Instant::now(), padded, unpadded, rows, sink, answer };
         self.send_job(job);
     }
 
@@ -910,7 +910,7 @@ mod pipelined_tests {
     #[test]
     fn a_callback_wait_ends_at_its_timeout_a_drop_or_a_failed_look() {
         let (_tx, done) = mpsc::channel::<()>();
-        let start = std::time::Instant::now();
+        let start = timeline::host_clock::Instant::now();
         assert!(wait_polling(|| Ok(()), &done, Some(Duration::from_millis(20))).is_err());
         assert!(start.elapsed() >= Duration::from_millis(20));
         let (tx, done) = mpsc::channel::<()>();

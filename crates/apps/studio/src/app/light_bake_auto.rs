@@ -3,7 +3,7 @@
 //! map's bake inputs are read now and then ([`App::light_bake_scan`]), what
 //! changed since is a [`level_light::bake_dirty`] diff, and
 //! [`level_light::bake_sched::Scheduler`] bakes what it dirtied as low
-//! priority console jobs once edits settle (or on save, for a big level).
+//! priority background jobs once edits settle (or on save, for a big level).
 //! Each finished piece reloads the paired game's lighting as a bake does.
 //!
 //! ```text
@@ -180,7 +180,7 @@ impl Auto {
     }
 }
 
-/// Runs the scheduler's pieces as console jobs.
+/// Runs the scheduler's pieces as background jobs.
 struct JobRunner<'a>(&'a mut App);
 
 impl JobRunner<'_> {
@@ -210,7 +210,7 @@ impl Runner for JobRunner<'_> {
             Err(e) => RunState::Failed(e),
             Ok(s) if !s.done => RunState::Running { percent: self.0.light_bake_percent(run) },
             Ok(s) if s.state == "stopped" => RunState::Stopped,
-            Ok(s) if s.failed => RunState::Failed(s.error.unwrap_or_else(|| "the bake failed (see the console)".into())),
+            Ok(s) if s.failed => RunState::Failed(s.error.unwrap_or_else(|| "the bake failed (see Jobs)".into())),
             Ok(s) => RunState::Done { seconds: s.seconds },
         }
     }

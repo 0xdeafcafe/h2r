@@ -226,7 +226,14 @@ Every machine builds the map from its own disc; no built byte travels
   game without Live a member must have the file; a member who does not
   is named in the host's refusal. The Forge session channel of slice
   F5 carries a document to a joiner and replaces that refusal.
-- **At load.** The lobby's map stays the base's level id. The session
+- **Editing a disc map.** The Forge lobby keeps the base selected.
+  The kit worker publishes the built package before reporting ready.
+  `map_variant::queue_kit` matches the multiplayer map id and scenario
+  at `OPTIONS_QUEUE` and writes the installed kit slot and alias together.
+  Direct editor starts prepare it before map installation and resolve it
+  afterward (`boot/src/forge_maps.rs`). The document keeps the disc
+  name and hash so saves and rebuilds use the same base.
+- **At load for play.** The lobby's map stays the base's level id. The session
   selects the package for that map's path
   (`content::Library::resolve_package`, which Forge packages need an
   explicit selection for), so the game loads the built file where it

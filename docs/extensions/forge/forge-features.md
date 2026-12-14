@@ -25,7 +25,7 @@ played as a match gives every player their own biped.
 
 | Body | What it is | Chosen by |
 |---|---|---|
-| Monitor | `bipd` transplanted from a campaign map; Forge does not open without it | `forge.body` = `monitor` (default) |
+| Monitor | `bipd` transplanted from a campaign map, required by a kit | `forge.body` = `monitor` (default) |
 | Sentinel | `bipd` transplanted from a campaign map | `forge.body` = `sentinel` |
 | Prophet in chair | `bipd` and its gravity throne `vehi` | `forge.body` = `prophet` |
 
@@ -33,11 +33,22 @@ The kit carries all three, each refused by name when it cannot go in.
 D-pad Up makes the chosen body the player's unit and keeps the biped,
 undamageable and not drawn, to come back to where the body is. The
 body takes no damage. The player's view, HUD and seat stay their own.
+
+On a bare local map without a kit, the same controls fly a free camera.
+The biped stays parked and the player returns to it when editing ends.
+The camera uses the same picking ray and tools in either mode.
+
 The design, the engine calls and what is not built are in
 [forge-design-slices.md](../../game/forge-design-slices.md), "The monitor body".
 
-The choice is saved per profile under `[profiles."<name>".forge] body`
-(`forge::body`).
+Choose **Settings > Forge Body** on the main menu or **Game Setup >
+Forge Body...** in the Forge lobby. Both pickers open on the first local
+player's choice. A saves it under `[profiles."<name>".forge] body`
+(`forge::body`). B cancels.
+
+A choice made before sign-in is the default for profiles without a saved
+choice. The picker and the session use `game_core::ui_kit::forge_body::load` to
+resolve the same preference.
 
 Options from what the disc has (**S** until the census):
 

@@ -1,0 +1,22 @@
+screen: skulls.sandbox
+kind: list
+layout: moved
+backing: shell
+states:
+  focus-0:
+    focus: 0
+  focus-4:
+    focus: 4
+  focus-7:
+    focus: 7
+widgets:
+  title:
+    component: title
+    text: "SANDBOX"
+  description:
+    component: description
+    at: [-244, -90]
+    size: [488, 84]
+  legend:
+    component: legend
+    prompts: [[A, "SELECT"], [B, "BACK"]]

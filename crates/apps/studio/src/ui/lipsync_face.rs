@@ -7,36 +7,33 @@
 //! a key being dragged included, so an edit shows on the face before it is
 //! written. While the permutation plays the face follows the playhead;
 //! otherwise **Tick** scrubs it. A drag on the face orbits it, the wheel
-//! zooms, a double click goes back to the front. Pictures are
-//! `App::lipsync_face`'s, drawn at twice the panel's pixels and filtered
-//! down, one per aperture byte, kept for the bytes seen last. A take with
-//! no mouth track, or an actor nothing can move, is said over the picture
-//! ([`unavailable`]): a still head never reads as checked lip-sync.
-use std::sync::Arc;
-
-use dear_imgui_rs::{MouseButton, Ui};
+//! zooms, a double click goes back to the front. Only a take with mouth
+//! data reaches this panel. Keep a single live render target on the GPU.
+use dear_imgui_rs::{ListClipper, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use tags::sound::MOUTH_HZ;
 
 use crate::app::App;
-use crate::app::anim::mouth_weight;
-use crate::app::lipsync_face::{Actor, ActorSource, FaceView};
+use crate::app::anim::{GraphKey, mouth_weight};
+use crate::app::lipsync_face::{Actor, ActorSource, FaceRenderer, FaceView, MAX_DRAWN, PORTRAIT_PX};
 use crate::theme::{self, icon};
+use crate::ui::controls::{self, MenuItem};
 use crate::viewport::Gpu;
 
-/// The picker the **Actor** button opens.
-const PICK: &str = "##lipsync-actor-pick";
-/// Pictures kept, by byte, view and size.
-const KEPT: usize = 48;
+/// Double the physical panel resolution, bounded even on tiny and high-DPI panels.
+fn render_size(width: f32, scale: f32) -> [u32; 2] {
+    let px = (width * scale.max(1.0) * 2.0).ceil() as u32;
+    [px.clamp(PORTRAIT_PX, MAX_DRAWN); 2]
+}
+
 /// The gap between the track and the face, pixels.
 pub const GAP: f32 = 12.0;
 
 /// One picture's identity.
 #[derive(Clone, Debug, PartialEq)]
 struct ShotKey {
-    map: Option<String>,
-    actor: TagId,
+    actor: GraphKey,
     byte: Option<u8>,
     view: [u32; 3],
     size: [u32; 2],
@@ -44,9 +41,6 @@ struct ShotKey {
 
 /// One picture and what it says.
 struct Shot {
-    rgba: Vec<u8>,
-    width: u32,
-    height: u32,
     line: String,
     notes: Vec<String>,
     schematic: bool,
@@ -56,9 +50,7 @@ struct Shot {
 
 struct Upload {
     id: ExternalTextureId,
-    texture: wgpu::Texture,
-    size: [u32; 2],
-    from: Option<Arc<Shot>>,
+    renderer: FaceRenderer,
 }
 
 /// The face's own state.
@@ -67,10 +59,12 @@ pub struct FaceUi {
     view: FaceView,
     /// **Tick**, while the permutation does not play.
     tick: i32,
-    actors: Option<(Option<String>, usize, Vec<Actor>)>,
-    implied: Option<((Option<String>, TagId), Option<(TagId, ActorSource)>)>,
-    shots: Vec<(ShotKey, Result<Arc<Shot>, String>)>,
+    query: String,
+    actors: Option<(GraphKey, usize, Vec<Actor>)>,
+    implied: Option<(GraphKey, Option<(TagId, ActorSource)>)>,
+    shown: Option<(ShotKey, Result<Shot, String>)>,
     upload: Option<Upload>,
+    visible: bool,
 }
 
 impl FaceUi {
@@ -79,12 +73,70 @@ impl FaceUi {
         if let Some(u) = self.upload.take() {
             let _ = gpu.renderer.unregister_external_texture(u.id);
         }
-        self.shots.clear();
+        self.shown = None;
+    }
+
+    /// The sound can disappear without drawing another take (closing a
+    /// tab, switching lenses, or opening an entirely different tool).
+    pub(super) fn end_frame(&mut self, gpu: &mut Gpu<'_>) {
+        if !std::mem::take(&mut self.visible) && self.shown.is_some() {
+            self.clear(gpu);
+        }
+    }
+
+    pub(super) fn reset_take(&mut self) {
+        self.tick = 0;
+        self.view = FaceView::default();
+        self.shown = None;
+    }
+
+    fn draw(
+        &mut self,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        actor: TagId,
+        weight: f32,
+        size: [u32; 2],
+    ) -> Result<Shot, String> {
+        let face = app
+            .face_pose_with(actor, weight, None, true)
+            .map_err(|e| e.to_string())?;
+        let model = face
+            .pose
+            .model
+            .as_ref()
+            .ok_or_else(|| face.pose.notes.join(" · "))?;
+        if !self
+            .upload
+            .as_ref()
+            .is_some_and(|u| u.renderer.matches(model, size))
+        {
+            self.clear(gpu);
+            let renderer = FaceRenderer::new(gpu.device, gpu.queue, model, size);
+            let view = renderer.texture().create_view(&Default::default());
+            let id = gpu
+                .renderer
+                .register_external_texture(&view)
+                .map_err(|_| "Could not display the character preview".to_owned())?;
+            self.upload = Some(Upload { id, renderer });
+        }
+        let upload = self.upload.as_mut().expect("registered above");
+        upload.renderer.render(gpu.device, gpu.queue, model, &self.view);
+        Ok(Shot {
+            line: face.talk,
+            schematic: face.drive.schematic(),
+            drive: face.drive.kind(),
+            notes: face.pose.notes,
+        })
     }
 
     fn actors(&mut self, app: &App) -> &[Actor] {
-        let key = (app.shown_map_name().map(str::to_owned), app.shown_tags().tags().len());
-        if self.actors.as_ref().is_none_or(|(m, n, _)| (m, *n) != (&key.0, key.1)) {
+        let key = (app.anim_graph_key(TagId::NULL), app.shown_tags().tags().len());
+        if self
+            .actors
+            .as_ref()
+            .is_none_or(|(m, n, _)| (m, *n) != (&key.0, key.1))
+        {
             self.actors = Some((key.0, key.1, app.lipsync_actors()));
         }
         self.actors.as_ref().map_or(&[][..], |(_, _, a)| a.as_slice())
@@ -96,7 +148,7 @@ impl FaceUi {
         if let Some(id) = app.lipsync_chosen_actor(sound) {
             return Some((id, ActorSource::Chosen));
         }
-        let key = (app.shown_map_name().map(str::to_owned), sound);
+        let key = app.anim_graph_key(sound);
         if self.implied.as_ref().map(|i| &i.0) != Some(&key) {
             self.implied = Some((key, app.lipsync_implied_actor(sound)));
         }
@@ -112,9 +164,7 @@ pub fn unavailable(curve: &[u8], drive: &str) -> Option<&'static str> {
         (true, true) => Some("No mouth track \u{b7} Actor cannot animate"),
         (true, false) => Some("No mouth track on this take: the mouth stays shut"),
         (false, true) => Some("Actor cannot animate: no talk overlay or jaw"),
-        (false, false) if curve.iter().all(|&b| b == 0) => {
-            Some("The mouth track is flat: the mouth stays shut")
-        }
+        (false, false) if curve.iter().all(|&b| b == 0) => Some("The mouth track is flat: the mouth stays shut"),
         (false, false) => None,
     }
 }
@@ -122,70 +172,121 @@ pub fn unavailable(curve: &[u8], drive: &str) -> Option<&'static str> {
 /// The face column's width for `avail` pixels of room: none when there is
 /// too little to put it beside the track (it then draws under it).
 pub fn beside(avail: f32) -> f32 {
-    if avail >= 720.0 { (avail * 0.36).clamp(260.0, 560.0) } else { 0.0 }
+    if avail >= 720.0 {
+        (avail * 0.40).clamp(288.0, 720.0)
+    } else {
+        0.0
+    }
 }
 
 /// The **Actor** row: the actor shown for `sound`, a picker of the map's
 /// bipeds and characters, and why it is the one. Gives the actor.
 pub fn actor_row(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FaceUi, sound: TagId) -> Option<TagId> {
     let shown = st.actor(app, sound);
-    let actors = st.actors(app).to_vec();
-    let label = |id: TagId| {
-        actors
-            .iter()
-            .find(|a| a.tag == id && a.character.is_none())
-            .map_or_else(|| format!("{:#010x}", id.0), Actor::label)
-    };
+    let text = shown.map_or_else(
+        || "Choose actor".to_owned(),
+        |(id, _)| {
+            st.actors(app)
+                .iter()
+                .find(|a| a.tag == id && a.character.is_none())
+                .map_or_else(|| format!("{:#010x}", id.0), Actor::label)
+        },
+    );
     ui.align_text_to_frame_padding();
     ui.text("Actor");
     ui.same_line();
-    let text = shown.map_or_else(|| "None".to_owned(), |(id, _)| label(id));
-    if ui.button(format!("{text}##lipsync-actor")) {
-        ui.open_popup(PICK);
-    }
-    if let Some((_, why)) = shown {
-        ui.same_line();
-        ui.text_disabled(match why {
-            ActorSource::Chosen => "chosen",
-            ActorSource::Dialogue => "its dialogue says this sound",
-            ActorSource::Path => "named in the sound's path",
-        });
-    }
-    let mut pick: Option<Option<TagId>> = None;
-    if let Some(_popup) = ui.begin_popup(PICK) {
+    let mut pick = None;
+    if let Some(_popup) = controls::field_menu(ui, &text, "lipsync-actor", "Choose a speaker for this sound") {
         let chosen = app.lipsync_chosen_actor(sound);
-        if ui
-            .selectable_config("From the sound##lipsync-actor-implied")
-            .selected(chosen.is_none())
-            .build()
-        {
+        let width = controls::dialog_width(ui, 440.0);
+        let opened = ui.is_window_appearing();
+        if opened {
+            st.query.clear();
+            ui.set_keyboard_focus_here();
+        }
+        let changed = theme::search(
+            ui,
+            "actor-search",
+            "Find an actor by name or path",
+            &mut st.query,
+            width,
+        );
+        let auto = MenuItem::new(
+            (),
+            "actor-auto",
+            icon::SOUND,
+            "From the sound",
+            "Match dialogue first, then the sound path",
+        )
+        .current(chosen.is_none());
+        if controls::rich_row(ui, &auto, width) {
             pick = Some(None);
         }
-        if actors.is_empty() {
-            ui.text_disabled("This scenario has no bipeds.");
+        let query = st.query.trim().to_ascii_lowercase();
+        let actors = st.actors(app);
+        let hits: Vec<_> = actors
+            .iter()
+            .filter(|a| {
+                query.is_empty()
+                    || a.name.to_ascii_lowercase().contains(&query)
+                    || a.character
+                        .as_ref()
+                        .is_some_and(|p| p.to_ascii_lowercase().contains(&query))
+            })
+            .collect();
+        if hits.is_empty() {
+            ui.text_disabled(if actors.is_empty() {
+                "No actors in this scenario"
+            } else {
+                "No matching actors"
+            });
+        } else {
+            let pitch = theme::MENU_ROW_H + ui.clone_style().item_spacing()[1];
+            theme::bounded_list(ui, "##actors", width, pitch, hits.len(), 7, || {
+                if opened || changed {
+                    let at = hits
+                        .iter()
+                        .position(|a| chosen == Some(a.tag) && a.character.is_none())
+                        .unwrap_or(0);
+                    ui.set_scroll_y(((at as f32 + 0.5) * pitch - ui.window_size()[1] * 0.5).max(0.0));
+                }
+                let visible = ListClipper::new(hits.len()).items_height(pitch).begin(ui);
+                for i in visible.iter() {
+                    let actor = hits[i];
+                    let current = chosen == Some(actor.tag) && actor.character.is_none();
+                    let row = MenuItem::new(
+                        (),
+                        format!("actor-{i}"),
+                        if current { icon::CHECK } else { icon::USERS },
+                        actor.label(),
+                        actor.character.as_deref().unwrap_or(&actor.name),
+                    )
+                    .current(current);
+                    if controls::rich_row(ui, &row, ui.content_region_avail()[0]) {
+                        pick = Some(Some(actor.tag));
+                    }
+                }
+            });
         }
-        for (i, a) in actors.iter().enumerate() {
-            let picked = chosen == Some(a.tag) && a.character.is_none();
-            if ui
-                .selectable_config(format!("{}##lipsync-actor-{i}", a.label()))
-                .selected(picked)
-                .build()
-            {
-                pick = Some(Some(a.tag));
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip_text(match &a.character {
-                    Some(c) => format!("{c} \u{b7} bipd:{}", a.name),
-                    None => format!("bipd:{}", a.name),
-                });
-            }
+        if pick.is_some() {
+            ui.close_current_popup();
         }
+    }
+    if let Some((_, why)) = shown {
+        let source = match why {
+            ActorSource::Chosen => "Manual",
+            ActorSource::Dialogue => "From dialogue",
+            ActorSource::Path => "From sound path",
+        };
+        controls::same_line_with_room(ui, ui.calc_text_size(source)[0]);
+        ui.text_disabled(source);
     }
     if let Some(pick) = pick {
         if let Err(e) = app.lipsync_choose_actor(sound, pick) {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
         }
         st.clear(gpu);
+        st.view = FaceView::default();
         return st.actor(app, sound).map(|a| a.0);
     }
     shown.map(|a| a.0)
@@ -204,7 +305,8 @@ pub fn face(
     playing: Option<u64>,
     width: f32,
 ) {
-    let width = width.max(96.0);
+    st.visible = true;
+    let width = width.max(1.0);
     let ms = match playing {
         Some(ms) => {
             st.tick = (ms * u64::from(MOUTH_HZ) / 1000).min(i32::MAX as u64) as i32;
@@ -214,57 +316,30 @@ pub fn face(
     };
     let w = mouth_weight(curve, ms);
     let scale = ui.io().display_framebuffer_scale()[0].max(1.0);
-    let px = (width * scale).round() as u32;
-    let size = [px, px];
+    let size = render_size(width, scale);
     let key = ShotKey {
-        map: app.shown_map_name().map(str::to_owned),
-        actor,
+        actor: app.anim_graph_key(actor),
         byte: w.byte,
-        view: [st.view.yaw.to_bits(), st.view.pitch.to_bits(), st.view.zoom.to_bits()],
+        view: [
+            st.view.yaw.to_bits(),
+            st.view.pitch.to_bits(),
+            st.view.zoom.to_bits(),
+        ],
         size,
     };
-    let at = match st.shots.iter().position(|(k, _)| *k == key) {
-        Some(i) => i,
-        None => {
-            let shot = app
-                .lipsync_face(actor, w.weight, None, &st.view, size, Some((gpu.device, gpu.queue)))
-                .map(|s| {
-                    let drive = &s.face.drive;
-                    Arc::new(Shot {
-                        line: format!(
-                            "{}  {}  framed on {}{}",
-                            drive.kind(),
-                            s.face.talk,
-                            s.framing.node().unwrap_or("the top"),
-                            if s.gpu { "" } else { "  (CPU)" }
-                        ),
-                        schematic: drive.schematic(),
-                        drive: drive.kind(),
-                        notes: s.notes.clone(),
-                        width: s.width,
-                        height: s.height,
-                        rgba: s.rgba,
-                    })
-                })
-                .map_err(|e| e.to_string());
-            if st.shots.len() >= KEPT {
-                st.shots.remove(0);
-            }
-            st.shots.push((key, shot));
-            st.shots.len() - 1
-        }
-    };
-    let shot = match &st.shots[at].1 {
-        Ok(s) => Arc::clone(s),
+    if st.shown.as_ref().is_none_or(|(k, _)| *k != key) {
+        let shot = st.draw(app, gpu, actor, w.weight, size);
+        st.shown = Some((key, shot));
+    }
+    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+    let shot = match &st.shown.as_ref().expect("render attempted").1 {
+        Ok(s) => s,
         Err(e) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
             return;
         }
     };
-    let Some(id) = upload(gpu, st, &shot) else {
-        ui.text_disabled("The face did not upload.");
-        return;
-    };
+    let id = st.upload.as_ref().expect("rendered").id.texture_id();
     if let Some(why) = unavailable(curve, shot.drive) {
         ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
         ui.text_disabled("Pick another take or actor to check lip-sync.");
@@ -275,7 +350,14 @@ pub fn face(
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
     let dl = ui.get_window_draw_list();
-    dl.add_image(id, origin, [origin[0] + width, origin[1] + width], [0.0, 0.0], [1.0, 1.0], [1.0; 4]);
+    dl.add_image(
+        id,
+        origin,
+        [origin[0] + width, origin[1] + width],
+        [0.0, 0.0],
+        [1.0, 1.0],
+        [1.0; 4],
+    );
     if shot.schematic {
         dl.add_text([origin[0] + 6.0, origin[1] + 6.0], theme::WARN, "schematic jaw");
     }
@@ -300,7 +382,11 @@ pub fn face(
         w.weight,
         w.tick,
         w.ticks,
-        if w.byte.is_none() { "  (past the curve: closed)" } else { "" }
+        if w.byte.is_none() {
+            "  (past the curve: closed)"
+        } else {
+            ""
+        }
     ));
     ui.text_disabled(&shot.line);
     for note in &shot.notes {
@@ -315,73 +401,24 @@ pub fn face(
     }
 }
 
-/// `shot` in the window's one face texture, made again for a new size.
-fn upload(gpu: &mut Gpu<'_>, st: &mut FaceUi, shot: &Arc<Shot>) -> Option<dear_imgui_rs::TextureId> {
-    let size = [shot.width, shot.height];
-    if shot.rgba.len() != (size[0] * size[1] * 4) as usize || size.contains(&0) {
-        return None;
-    }
-    if let Some(u) = &st.upload
-        && u.size == size
-        && u.from.as_ref().is_some_and(|f| Arc::ptr_eq(f, shot))
-    {
-        return Some(u.id.texture_id());
-    }
-    if st.upload.as_ref().is_some_and(|u| u.size != size)
-        && let Some(old) = st.upload.take()
-    {
-        let _ = gpu.renderer.unregister_external_texture(old.id);
-    }
-    let extent = wgpu::Extent3d {
-        width: size[0],
-        height: size[1],
-        depth_or_array_layers: 1,
-    };
-    if st.upload.is_none() {
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("lipsync face"),
-            size: extent,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // Dear ImGui takes texels as sRGB-encoded already, as the
-            // pictures are (`ui::map_list`).
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let id = gpu.renderer.register_external_texture(&view).ok()?;
-        st.upload = Some(Upload {
-            id,
-            texture,
-            size,
-            from: None,
-        });
-    }
-    let u = st.upload.as_mut()?;
-    gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &u.texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &shot.rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4 * size[0]),
-            rows_per_image: Some(size[1]),
-        },
-        extent,
-    );
-    u.from = Some(Arc::clone(shot));
-    Some(u.id.texture_id())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portrait_scales_to_the_display_and_resets_between_takes() {
+        assert_eq!(render_size(288.0, 1.0), [1080; 2]);
+        assert_eq!(render_size(600.0, 2.0), [2400; 2]);
+        assert_eq!(render_size(900.0, 4.0), [MAX_DRAWN; 2]);
+        assert_eq!(beside(719.0), 0.0);
+        assert_eq!(beside(720.0), 288.0);
+        let mut ui = FaceUi::default();
+        ui.tick = 100;
+        ui.view.yaw = 1.0;
+        ui.reset_take();
+        assert_eq!(ui.tick, 0);
+        assert_eq!(ui.view, FaceView::default());
+    }
 
     #[test]
     fn a_take_or_actor_that_cannot_show_lipsync_is_said() {

@@ -10,6 +10,8 @@ status = "in progress"
 doc = ["games/h3/materials.md"]
 
 [dependencies]
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 # The seams this crate implements (`native_render::family::ShaderFamily`,
 # `frame_graph::game_stages::FrameStage`) and the engine items the
 # families draw with.

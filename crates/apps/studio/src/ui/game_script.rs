@@ -200,7 +200,7 @@ const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach",
 fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let save = {
         let _disabled = ui.begin_disabled_with_cond(!app.rules_view.model_ready());
-        ui.button("Save")
+        crate::theme::ButtonKind::Primary.draw(ui, "Save")
     };
     if save {
         app.dispatch(crate::app::Action::SaveRules);
@@ -213,7 +213,7 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
         crate::ui::message::line(ui, "game_script-1", &error, theme::ERROR);
-        if ui.button("Retry editor") {
+        if crate::theme::ButtonKind::Ghost.draw(ui, "Retry editor") {
             view.retry_requested = true;
         }
     }
@@ -456,7 +456,7 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
             for &i in &shown {
                 let s = &items[i];
                 let indent = "    ".repeat(s.depth);
-                if ui.selectable_config(format!("{indent}{}##symbol{i}", s.name)).selected(i == st.picked).build() {
+                if controls::option_row(ui, format!("{indent}{}##symbol{i}", s.name), i == st.picked) {
                     go = Some(s.at);
                 }
                 if moved && i == st.picked {
@@ -528,17 +528,21 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let size = ui.main_viewport().work_size();
     let dialog = [760.0f32.min(size[0] * 0.9), 520.0f32.min(size[1] * 0.85)];
     controls::next_popup_size(dialog, dialog);
-    let Some(_modal) = ui.begin_modal_popup_config(NEW_TITLE).begin() else {
+    let mut open = true;
+    let Some(_modal) = theme::dialog_surface(ui, NEW_TITLE, Some(&mut open), WindowFlags::NO_SAVED_SETTINGS) else {
         return;
     };
-    let starters = rules_edit::starters();
+    let mut starters = rules_edit::starters();
+    let mut seen = std::collections::HashSet::new();
+    starters.retain(|(_, src)| seen.insert(*src));
+    starters.sort_by_cached_key(|(label, _)| (label.ends_with("(example)"), label.to_lowercase()));
     let mut create: Option<Option<String>> = None;
     NEW_PICK.with_borrow_mut(|st| {
         ui.set_next_item_width(-1.0);
         if std::mem::take(&mut st.focus) {
             ui.set_keyboard_focus_here();
         }
-        ui.input_text("##rules-new-search", &mut st.query).hint(format!("{} Search game types and examples", icon::SEARCH)).build();
+        ui.input_text("##rules-new-search", &mut st.query).hint(format!("{} Search rules and examples", icon::SEARCH)).build();
         let q = st.query.trim().to_lowercase();
         let shown: Vec<&(String, &str)> = starters.iter().filter(|(l, _)| q.is_empty() || l.to_lowercase().contains(&q)).collect();
         if !q.is_empty() && st.pick.as_ref().is_none_or(|p| !shown.iter().any(|(l, _)| l == p)) {
@@ -548,7 +552,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
         let height = (ui.content_region_avail()[1] - footer).max(120.0);
         theme::fixed_pane(ui, "##rules-new-list", [260.0, height], || {
             if q.is_empty() || "blank script".contains(&q) {
-                if ui.selectable_config("Blank script").selected(st.pick.is_none()).build() {
+                if controls::option_row(ui, "Blank script", st.pick.is_none()) {
                     st.pick = None;
                 }
                 if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -558,13 +562,13 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
             let mut heading = "";
             for (label, _) in &shown {
                 let (name, kind) = starter_parts(label);
-                let group = if kind == "example" { "Examples" } else { "Built-in game types" };
+                let group = if kind == "example" { "Examples" } else { "Built-in rules" };
                 if group != heading {
                     theme::section(ui, group);
                     heading = group;
                 }
                 let on = st.pick.as_deref() == Some(label.as_str());
-                if ui.selectable_config(format!("{name}##new-{label}")).selected(on).build() {
+                if controls::option_row(ui, format!("{name}##new-{label}"), on) {
                     st.pick = Some(label.clone());
                 }
                 if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -607,6 +611,11 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
         create = Some(NEW_PICK.with_borrow(|p| p.pick.clone()));
     }
     if let Some(pick) = create {
+        if app.rules.dirty() || app.rules.conflict.is_some() {
+            app.error("Save or resolve the open script before creating another.".to_owned());
+            ui.close_current_popup();
+            return;
+        }
         match pick {
             None => app.rules.new_blank(),
             Some(label) => {
@@ -700,11 +709,11 @@ fn conflict_row(ui: &Ui, app: &mut App) {
     }
     ui.text_colored(theme::WARN, "The file changed on disk, and this script has unsaved changes.");
     ui.same_line();
-    if ui.button("Keep mine##rules-keep") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Keep mine##rules-keep") {
         app.rules.keep_mine();
     }
     ui.same_line();
-    if ui.button("Take the file's##rules-take") && app.rules.take_conflict() {
+    if crate::theme::ButtonKind::Danger.draw(ui, "Take the file's##rules-take") && app.rules.take_conflict() {
         app.rules_took_from_disk();
     }
 }
@@ -759,9 +768,9 @@ fn rename_row(ui: &Ui, app: &mut App) {
         .enter_returns_true(true)
         .build();
     ui.same_line();
-    let cancel = ui.button("Cancel##rules-rename-cancel") || (!typing && ui.is_key_pressed(Key::Escape));
+    let cancel = crate::theme::ButtonKind::Ghost.draw(ui, "Cancel##rules-rename-cancel") || (!typing && ui.is_key_pressed(Key::Escape));
     ui.same_line();
-    let go = ui.button("Rename##rules-rename-go");
+    let go = crate::theme::ButtonKind::Primary.draw(ui, "Rename##rules-rename-go");
     if cancel {
         app.rules.renaming = None;
         app.rules.want_cursor = Some(app.rules.cursor);

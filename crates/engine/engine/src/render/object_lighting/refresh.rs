@@ -197,7 +197,16 @@ pub fn refresh<M: Memory, J: Collide<M>>(
         // (`crate::sim_lightmap::bundle`).
         let sampled_now = {
             let _render = crate::sim_lightmap::bundle::render_scope();
-            object::sample(r, at, object, [byte, out]).map_err(fault)?
+            // Only objects that keep their lighting can pay for a wider
+            // footprint once. A moving object's update stays one sample.
+            let offsets = if r.u8(b.wrapping_add(0xc1)).map_err(fault)? & 1 != 0 {
+                let definition = r.tag(r.u32(b).map_err(fault)?).map_err(fault)?;
+                let kind = r.u16(definition).map_err(fault)?;
+                crate::render::level_light::footprint(&Guest(&mut *r.g), kind)
+            } else {
+                &[]
+            };
+            object::sample_with_offsets(r, at, object, [byte, out], offsets).map_err(fault)?
         };
         if sampled_now {
             sampled = true;

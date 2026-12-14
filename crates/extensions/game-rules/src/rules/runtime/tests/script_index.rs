@@ -465,20 +465,36 @@ fn a_firefight_record_starts_on_the_script_index_and_runs_no_rules_script() {
 /// machine lacks all keep it hidden, and so does a record off the index.
 #[test]
 fn the_base_hud_shows_in_a_party_game_alone() {
+    use crate::bounce_model::Bests;
     use crate::rules::base_hud;
     use hud_kit_core::views::objective::base;
+    fn records_for(slot: u8) -> Bests {
+        Bests { longest_chain: u32::from(slot) + 1, ..Bests::default() }
+    }
     // What the feed publishes to the first user for a game.
     let score = |m: &FakeGuest| {
-        base_hud::values(m, Some("Kills"), Some(0))
+        base_hud::values(m, Some("Kills"), Some(0), records_for)
             .get(base::SCORE)
             .is_some_and(|v| v.shown)
     };
 
     let party = ::rules::compile(::rules::builtin::SUPERBOUNCE).unwrap();
-    let (m, _) = script_game(block(prefix(&party.id()), 0));
+    let (m, _) = script_game(block(prefix(&party.id()), 1));
     assert!(base_hud::on_script_index(&m));
     assert!(base_hud::shows(&m));
+    assert!(!score(&m));
+    let records = base_hud::values(&m, Some("Points"), Some(1), records_for);
+    assert_eq!(records.get(base::CHAIN).unwrap().text, "Longest chain x2");
+    for id in [base::CHAIN, base::LAUNCH, base::CLIMB] {
+        assert!(records.get(id).unwrap().shown);
+    }
+    assert_eq!(base_hud::values(&m, None, None, records_for), base_hud::hidden());
+
+    // The same guide in another Party mode must leave its score alone.
+    let practice = crate::community_variants::listed_named("Bounce Practice").unwrap();
+    let (m, _) = script_game(practice.block());
     assert!(score(&m));
+    assert!(!base_hud::values(&m, None, Some(0), records_for).get(base::CHAIN).unwrap().shown);
 
     // A Slayer game: retail's score plate shows its score.
     let (m, _) = script_game(block(prefix(&slayer().id), 2));

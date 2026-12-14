@@ -2,7 +2,7 @@
 //! (docs/extensions/game/skulls.md "Menu"), on our own list class,
 //! and the flow that puts it there.
 //!
-//! **The flow.** Level select (or New Campaign) → difficulty → the page →
+//! **The flow.** Difficulty → Skulls → Sandbox → Review Mission → Play →
 //! the level. The difficulty list's row chosen (`0x2c9d38`, thiscall on the
 //! list, the player chain and a pointer to the row, `ret 8`) stores the
 //! difficulty and goes on: in the list's mode 0 (the level select's and New
@@ -11,15 +11,11 @@
 //! on top; in mode 1 (a lobby's Game Setup changing its difficulty,
 //! `0x2bb945`) it stores the lobby's difficulty and plays the difficulty
 //! screen's out transition, back to the lobby. A `before` hook on it, for
-//! rows 0 to 3, asks the [`PageFlow`]: when the pressing player's profile
-//! has collected a skull, or the level is a Halo 1 level (its options,
-//! `crate::h1_options::CAMPAIGN`), it keeps the press ([`Pending`]) and opens
-//! the page instead; otherwise the original runs, as retail.
+//! rows 0 to 3, keeps the press ([`Pending`]) until the player confirms.
 //!
-//! **The page.** The first row is Start Level; then a Halo 1 level's
-//! options; then the skulls. A on Start Level goes on; A, left or right on
-//! any other row changes it. B goes back to the difficulty list. X and
-//! Start do nothing (X going on read as a mystery).
+//! **Campaign.** Sandbox opens over Skulls, then Review Mission ([`start`])
+//! opens over Sandbox. A edits a setting. B returns one screen at a time.
+//! A lobby only sets its difficulty, so it has no launch confirmation.
 //!
 //! **Going on** ([`action`]) runs the kept press the way the game would
 //! have run it from the difficulty list, chosen by the list's mode
@@ -54,6 +50,8 @@
 //! [`skulls_menu`]) on a class with the level select's layout
 //! ([`skulls_menu::LIST_LAYOUT`]), the picture and the description.
 
+pub mod start;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -83,8 +81,8 @@ pub const SCREEN: &str = "skulls";
 /// The difficulty list handler's vtable (`0x2c9c12` stores it): the kept
 /// list is checked against it before its press is run.
 pub const DIFFICULTY_LIST_VTABLE: u32 = 0x0045_d688;
-/// The difficulty list's mode byte: clear from New Campaign, set from
-/// Select Level (`0x2c9d38` reads it).
+/// The difficulty list's mode byte: clear to load the selected level,
+/// set to store the difficulty in a lobby (`0x2c9d38` reads it).
 pub const DIFFICULTY_LIST_MODE: u32 = 0x2a0;
 /// Close the top screen of a window's stack (`eax` the slot, `ecx` the
 /// window, as the generic back handler `0x2300ea` calls it with the
@@ -118,9 +116,19 @@ fn difficulty_name(row: i16) -> &'static str {
 /// the gap between two presses of a thumb.
 pub const GUARD: Duration = crate::ui_kit::input::OPENER_GUARD;
 
+/// The Controls list treats Start as A. Consume it before it can pick
+/// a setting or advance either campaign screen.
+pub(crate) fn campaign_button(kind: u32, button: u32) -> list_class::Button {
+    if kind == list_class::BUTTON_EVENT && button == list_class::START_BUTTON {
+        list_class::Button::Handled
+    } else {
+        list_class::Button::Pass
+    }
+}
+
 /// The page's class: the level select's layout, the picture and the
-/// description. A starts the level, or opens the value picker on a Halo 1
-/// option or a collected skull; it does nothing on a locked one. No left
+/// description. A opens Sandbox or a collected skull's
+/// value picker; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
 pub fn class(
@@ -130,6 +138,19 @@ pub fn class(
     picture: PictureSpec,
     flow: Arc<PageFlow>,
 ) -> ListClass {
+    let setup = skulls_menu::level_select_list(
+        ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
+        layout,
+    )
+    .description(block)
+    .picture(picture)
+    .footer(skulls_menu::REVIEW_FOOTER_ID);
+    campaign_class(setup, flow)
+}
+
+/// Skulls and Review share the retained difficulty press. Either
+/// screen may be freed when another screen covers it on the same stack.
+fn campaign_class(class: ListClass, flow: Arc<PageFlow>) -> ListClass {
     let on_action = Arc::clone(&flow);
     let act: Action = Arc::new(move |cx, page| {
         let flow = Arc::clone(&on_action);
@@ -142,16 +163,11 @@ pub fn class(
         let flow = Arc::clone(&flow);
         Box::pin(async move { freed(&cx, &flow, page).await })
     });
-    skulls_menu::level_select_list(
-        ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
-        layout,
-    )
-    .description(block)
-    .picture(picture)
-    .action(act)
-    .action_buttons(&[])
-    .on_free(on_free)
-    .footer(skulls_menu::FOOTER_ID)
+    class
+        .action(act)
+        .action_buttons(&[])
+        .buttons(Arc::new(campaign_button))
+        .on_free(on_free)
 }
 
 /// A difficulty press kept while the page is up: what to run to start.
@@ -196,19 +212,8 @@ pub struct Press {
     pub from_select: bool,
     /// How many skulls `profile` has collected.
     pub collected: usize,
-    /// The level's options for the page: Halo 1's for a Halo 1 level
-    /// ([`page_options`]), none for Halo 2's.
+    /// Choices on the campaign Sandbox page.
     pub options: &'static [&'static OptionRow],
-}
-
-/// The page's options for the level whose campaign key is `key` (the
-/// selected map's campaign, `campaign_menu::campaign_key_of`): Halo 1's
-/// for a Halo 1 level, none otherwise.
-pub fn page_options(key: Option<&str>) -> &'static [&'static OptionRow] {
-    match key {
-        Some(k) if k.eq_ignore_ascii_case(crate::campaigns::HALO1_KEY) => h1_options::CAMPAIGN,
-        _ => &[],
-    }
 }
 
 /// What the hook does with a difficulty press.
@@ -216,7 +221,7 @@ pub fn page_options(key: Option<&str>) -> &'static [&'static OptionRow] {
 pub enum Decision {
     /// Run the original (start as retail); the line to log, if any.
     Retail(Option<String>),
-    /// Open the page for this press, with these options above the skulls.
+    /// Open Skulls for this press with these options in Sandbox.
     Page(Pending, &'static [&'static OptionRow]),
 }
 
@@ -270,6 +275,7 @@ pub struct PageFlow {
     opened: OpenerGuard,
     guard: Duration,
     on: AtomicBool,
+    sandbox_on: bool,
     scratch: OnceLock<u32>,
 }
 
@@ -280,12 +286,22 @@ impl Default for PageFlow {
             opened: OpenerGuard::new(GUARD),
             guard: GUARD,
             on: AtomicBool::new(true),
+            sandbox_on: true,
             scratch: OnceLock::new(),
         }
     }
 }
 
 impl PageFlow {
+    /// Offer Sandbox only when its list class has a loader.
+    pub(crate) fn with_sandbox(sandbox_on: bool) -> Self {
+        Self { sandbox_on, ..Self::default() }
+    }
+
+    fn options(&self, lobby: bool) -> &'static [&'static OptionRow] {
+        if self.sandbox_on && !lobby { h1_options::CAMPAIGN } else { &[] }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Pending>, Phase)> {
         self.kept.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -310,7 +326,7 @@ impl PageFlow {
                 "skulls page: the pressing player is unreadable; starting without the page".into(),
             ));
         };
-        if p.collected == 0 && p.options.is_empty() {
+        if p.from_select && p.collected == 0 && p.options.is_empty() {
             return Decision::Retail(Some(format!(
                 "skulls page: {profile} has no skulls collected and the level has no options; starting as retail"
             )));
@@ -696,8 +712,9 @@ pub fn save_state(flow: &PageFlow, screen: &SkullsScreen) -> Vec<u8> {
         Some(p) => w.bool(true).str(&p),
         None => w.bool(false),
     };
-    // The page's only options are Halo 1's (`page_options`).
+    // The same Sandbox page serves every solo campaign.
     w.bool(!screen.options().is_empty());
+    w.str(&serde_json::to_string(&screen.mission()).expect("serializable mission"));
     std::mem::take(w).into_bytes()
 }
 
@@ -731,15 +748,16 @@ pub fn load_state(flow: &PageFlow, screen: &SkullsScreen, bytes: &[u8]) -> Resul
     } else {
         None
     };
-    let options: &'static [&'static OptionRow] = if r.bool().map_err(e)? {
+    let options: &'static [&'static OptionRow] = if r.bool().map_err(e)? && flow.sandbox_on {
         h1_options::CAMPAIGN
     } else {
         &[]
     };
+    let mission = serde_json::from_str(r.str().map_err(e)?).map_err(|e| e.to_string())?;
     r.finish().map_err(e)?;
     *flow.lock() = (pending, phase);
     if let Some(profile) = profile {
-        screen.open_with(profile, options);
+        screen.open_for(profile, options, mission);
     }
     Ok(())
 }
@@ -774,8 +792,8 @@ pub struct DifficultyPage {
     pub store: Arc<settings::Store>,
 }
 
-/// Whether the difficulty list `list` was opened from Select Level (its
-/// mode byte set), not New Campaign.
+/// The nonzero mode stores the lobby difficulty. Solo level selection
+/// and New Campaign both use the zero mode, which loads a level.
 pub fn from_select_level<M: crate::layout_glue::Gm>(m: &M, list: u32) -> bool {
     m.u8(list.wrapping_add(DIFFICULTY_LIST_MODE))
         .is_some_and(|b| b != 0)
@@ -783,7 +801,7 @@ pub fn from_select_level<M: crate::layout_glue::Gm>(m: &M, list: u32) -> bool {
 
 fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<Flow, GuestFault> {
     let list = c.cpu.ecx;
-    let (row, player, profile, from_select, map) = {
+    let (row, player, profile, from_select, map, campaign) = {
         let mem = c.ctx.runtime().memory();
         let player = skulls_menu::player_index(&*mem, c.cpu.esp);
         (
@@ -792,15 +810,12 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
             player.and_then(|p| skulls_menu::profile_of(&*mem, p)),
             from_select_level(&*mem, list),
             crate::layout_glue::Gm::u32(&*mem, crate::campaigns::SELECTED_MAP),
+            crate::layout_glue::Gm::u32(&*mem, crate::campaigns::SELECTED_CAMPAIGN),
         )
     };
-    // The level the difficulty is for: the level select's press (or New
-    // Campaign) left its map id in the menu's selection. A lobby's
-    // difficulty (mode 1) starts no level here.
-    let key = map
-        .filter(|_| !from_select)
-        .and_then(crate::campaign_menu::campaign_key_of);
-    let options = page_options(key.as_deref());
+    // Every solo campaign includes Sandbox. The individual value pickers
+    // filter unavailable games, and Native is always a valid choice.
+    let options = page.flow.options(from_select);
     // The store is read with guest memory released.
     let collected = profile
         .as_deref()
@@ -837,10 +852,13 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
         if options.is_empty() {
             ""
         } else {
-            "; with the Halo 1 options"
+            "; with campaign options"
         }
     );
-    page.screen.open_with(pending.profile.clone(), options);
+    let mission = (!pending.from_select).then(|| {
+        start::Mission::selected(&*c.ctx.runtime().memory(), map, campaign, pending.row)
+    });
+    page.screen.open_for(pending.profile.clone(), options, mission);
     let mask = 1u32 << pending.player;
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
@@ -938,9 +956,11 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_with_no_skulls_goes_straight_to_the_level() {
+    fn a_fresh_profile_can_review_a_mission_but_does_not_interrupt_lobby_changes() {
         let f = unguarded();
-        match f.difficulty(press(3, 0)) {
+        assert_eq!(f.difficulty(press(3, 0)), Decision::Page(kept(3), &[]));
+        f.done();
+        match f.difficulty(Press { from_select: true, ..press(3, 0) }) {
             Decision::Retail(Some(line)) => {
                 assert!(line.contains("no skulls collected"), "{line}")
             }
@@ -1333,34 +1353,24 @@ mod tests {
         assert!(!class.behaviour().sideways, "no left and right steps");
     }
 
-    /// A Halo 1 level's page: Start Level, its options, then the skulls,
-    /// and it opens even with no skull collected.
     #[test]
-    fn a_halo1_level_gets_its_options_above_the_skulls() {
-        assert_eq!(page_options(Some("halo1")), h1_options::CAMPAIGN);
-        assert!(page_options(Some("other")).is_empty());
-        assert!(page_options(None).is_empty());
-        let f = unguarded();
-        let p = Press {
-            options: h1_options::CAMPAIGN,
-            ..press(2, 0)
-        };
+    fn every_solo_campaign_visits_sandbox_even_without_collected_skulls() {
+        let flow = unguarded();
+        assert!(flow.options(true).is_empty());
+        assert!(PageFlow::with_sandbox(false).options(false).is_empty());
+        let options = flow.options(false);
+        assert_eq!(options, h1_options::CAMPAIGN);
         assert_eq!(
-            f.difficulty(p),
-            Decision::Page(kept(2), h1_options::CAMPAIGN)
+            flow.difficulty(Press { options, ..press(2, 0) }),
+            Decision::Page(kept(2), options)
         );
         let r = screen();
-        r.open_with("Chief".into(), h1_options::CAMPAIGN);
-        assert_eq!(r.count(), 1 + 2 + skulls::TOTAL);
-        assert_eq!(
-            r.page_row(1),
-            Some(skulls_menu::PageRow::Option(&h1_options::CAMPAIGN_SANDBOX))
-        );
-        assert_eq!(
-            r.page_row(2),
-            Some(skulls_menu::PageRow::Option(&h1_options::GAMEPLAY))
-        );
-        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(3));
+        r.open_for("Chief".into(), options, Some(start::Mission::sample()));
+        assert_eq!(r.count(), 1 + skulls::TOTAL);
+        assert_eq!(r.page_row(0), Some(skulls_menu::PageRow::Sandbox));
+        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(1));
+        r.open_for("Chief".into(), &[], Some(start::Mission::sample()));
+        assert_eq!(r.page_row(0), Some(skulls_menu::PageRow::Review));
     }
 
     /// Mode 1 (a lobby's difficulty): Start Level closes the page; the
@@ -1471,6 +1481,8 @@ mod tests {
             Arc::clone(&flow),
         );
         r.add(&c).unwrap();
+        r.add(&Arc::new(h1_options::CampaignPage(s.store())).class()).unwrap();
+        r.add(&Arc::new(start::Start(Arc::clone(&s))).class(Arc::clone(&flow))).unwrap();
         r.add(&DifficultyPage {
             screen: s,
             flow,
@@ -1489,6 +1501,9 @@ mod tests {
             "no row on the difficulty list"
         );
         assert!(text.contains("entry skulls-screen:loader"));
+        assert!(text.contains("entry skulls-sandbox-screen:loader"));
+        assert!(text.contains("entry skulls-start-screen:loader"));
+        assert!(text.contains("entry skulls-start-screen:destructor"));
         assert!(text.contains("entry skulls-screen:event"));
         assert!(text.contains("entry skulls-screen:destructor"));
     }
@@ -1496,7 +1511,7 @@ mod tests {
     #[test]
     fn a_snapshot_carries_the_kept_press_and_the_open_screen() {
         let (f, s) = (flow(), screen());
-        s.open_with("Chief".into(), h1_options::CAMPAIGN);
+        s.open_for("Chief".into(), h1_options::CAMPAIGN, Some(start::Mission::sample()));
         assert!(matches!(f.start(0x7000), Step::Close(_)));
         assert_eq!(f.snapshot_live(), None);
         let bytes = save_state(&f, &s);
@@ -1507,6 +1522,11 @@ mod tests {
         assert_eq!(g.freed(0x7000), Freed::Continue(f.pending().unwrap()));
         assert_eq!(t.profile().as_deref(), Some("Chief"));
         assert_eq!(t.options().len(), h1_options::CAMPAIGN.len());
+        assert_eq!(t.mission(), Some(start::Mission::sample()));
+        let without_sandbox = screen();
+        load_state(&PageFlow::with_sandbox(false), &without_sandbox, &bytes).unwrap();
+        assert!(without_sandbox.options().is_empty());
+        assert_eq!(without_sandbox.mission(), t.mission());
         load_state(&g, &t, &bytes).unwrap();
         assert_eq!(save_state(&g, &t), bytes, "the same state again");
 

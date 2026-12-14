@@ -469,7 +469,7 @@ fn clock(ui: &Ui, st: &mut FxUi, length: f32) {
         st.playing = true;
     }
     ui.same_line();
-    ui.checkbox("Loop##fx-loop", &mut st.looping);
+    crate::theme::checkbox(ui, "Loop##fx-loop", &mut st.looping);
     ui.same_line();
     ui.set_next_item_width(110.0);
     ui.slider_config("Speed##fx-speed", 0.1, 2.0).build(&mut st.speed);
@@ -1295,7 +1295,7 @@ fn in_use(ui: &Ui, doc: &TagDoc, st: &mut FxUi, uses: &[render::Use], actions: &
     let height = ui.text_line_height_with_spacing();
     let rows = effects.len() + 1;
     theme::bounded_list(ui, "##fx-in-use", ui.content_region_avail()[0], height, rows, 5, || {
-        if ui.selectable_config("Alone, across one life##fx-in-use-alone").selected(shown.is_none()).build() {
+        if controls::option_row(ui, "Alone, across one life##fx-in-use-alone", shown.is_none()) {
             st.in_use = None;
             st.time = 0.0;
         }
@@ -1306,7 +1306,7 @@ fn in_use(ui: &Ui, doc: &TagDoc, st: &mut FxUi, uses: &[render::Use], actions: &
                 doc.tag_label(e.0),
                 if n == 1 { "system" } else { "systems" }
             );
-            if ui.selectable_config(label).selected(shown == Some(*e)).build() {
+            if controls::option_row(ui, label, shown == Some(*e)) {
                 st.in_use = Some(*e);
                 st.time = match fx::read(doc, *e) {
                     Ok(Read::Effect(effect)) => first_burst(&effect).unwrap_or(0.0),

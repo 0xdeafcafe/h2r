@@ -6,10 +6,10 @@ scrolls: true
 states:
   focus-0:
     focus: 0
-  focus-12:
-    focus: 12
-  focus-23:
-    focus: 23
+  focus-11:
+    focus: 11
+  focus-21:
+    focus: 21
 widgets:
   title:
     component: title
@@ -20,7 +20,7 @@ widgets:
     size: [221, 103]
   legend:
     component: legend
-    prompts: [[A, "START"], [B, "BACK"]]
+    prompts: [[A, "SELECT"], [B, "BACK"]]
   art.0:
     component: art
     at: [-259, 177]

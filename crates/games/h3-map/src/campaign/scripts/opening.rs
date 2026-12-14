@@ -5,6 +5,11 @@ use crate::H3Map;
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "route.rs"]
+mod route;
+pub use route::{GruntCamp, JungleRoute, Objective};
+pub(in crate::campaign) use route::{assignment, objectives};
+
 /// A sleep_until on a named player volume.
 #[derive(Debug)]
 pub struct Wait {
@@ -37,6 +42,8 @@ pub struct OpeningScripts {
     pub program: Program,
     /// The two startup script indices, in table order.
     pub startup: [usize; 2],
+    /// Directed team pairs declared before the mission dispatch, in order.
+    pub allegiances: Vec<[u16; 2]>,
     /// Independent continuous threads, in table order.
     pub continuous: Vec<usize>,
     /// Dependencies of the startups up to the two boundary waits.
@@ -65,28 +72,28 @@ pub struct OpeningScripts {
 }
 
 impl Expr {
-    fn named(&self, name: &str) -> bool {
+    pub(in crate::campaign) fn named(&self, name: &str) -> bool {
         self.name.as_deref() == Some(name)
     }
 
-    fn builtin(&self, name: &str) -> bool {
+    pub(in crate::campaign) fn builtin(&self, name: &str) -> bool {
         self.kind == Kind::Builtin && self.named(name)
     }
 
-    fn arg(&self, i: usize) -> Result<&Expr> {
+    pub(in crate::campaign) fn arg(&self, i: usize) -> Result<&Expr> {
         self.args
             .get(i)
             .ok_or_else(|| invalid(format!("missing argument {i} at {:?}", self.id)))
     }
 
-    fn short(&self) -> Option<i16> {
+    pub(in crate::campaign) fn short(&self) -> Option<i16> {
         match self.kind {
             Kind::Literal(v) if self.ty == "short" => Some((v >> 16) as i16),
             _ => None,
         }
     }
 
-    fn wakes(&self, index: usize) -> bool {
+    pub(in crate::campaign) fn wakes(&self, index: usize) -> bool {
         self.builtin("wake")
             && self
                 .args
@@ -94,7 +101,7 @@ impl Expr {
                 .is_some_and(|a| a.kind == Kind::Script(index))
     }
 
-    fn global_set(&self, name: &str) -> Result<usize> {
+    pub(in crate::campaign) fn global_set(&self, name: &str) -> Result<usize> {
         if self.builtin("set") && self.args.len() == 2 && self.arg(1)?.short() == Some(1) {
             let var = self.arg(0)?;
             if let Kind::Global(i) = var.kind
@@ -112,7 +119,7 @@ impl Expr {
 }
 
 impl Program {
-    fn script(&self, name: &str, kind: &str) -> Result<usize> {
+    pub(in crate::campaign) fn script(&self, name: &str, kind: &str) -> Result<usize> {
         let mut hits = self
             .scripts
             .iter()
@@ -160,18 +167,28 @@ impl Program {
     }
 }
 
-fn wait<R: Read + Seek>(
+pub(in crate::campaign) fn wait<R: Read + Seek>(
     map: &H3Map<R>,
     volumes: &[Struct],
     expr: &Expr,
+    name: &str,
+) -> Result<Wait> {
+    player_wait(map, volumes, expr, expr.arg(0)?, name)
+}
+
+pub(in crate::campaign) fn player_wait<R: Read + Seek>(
+    map: &H3Map<R>,
+    volumes: &[Struct],
+    expr: &Expr,
+    test: &Expr,
     name: &str,
 ) -> Result<Wait> {
     if expr.builtin("sleep_until")
         && expr.args.len() == 2
         && let Some(interval) = expr.arg(1)?.short()
         && interval > 0
-        && let [volume] = expr.arg(0)?.args.as_slice()
-        && expr.arg(0)?.builtin("volume_test_players")
+        && let [volume] = test.args.as_slice()
+        && test.builtin("volume_test_players")
         && volume.ty == "trigger_volume"
         && volume.named(name)
         && let Kind::Literal(raw) = volume.kind
@@ -259,6 +276,20 @@ pub fn sierra_117_scripts<R: Read + Seek>(
     let launch = position(&main.args, "player startup", |e| {
         e.builtin("if") && e.args.get(1).is_some_and(|a| a.kind == Kind::Call(start))
     })?;
+    let mut allegiances = Vec::new();
+    for call in main.args[..launch].iter().filter(|e| e.builtin("ai_allegiance")) {
+        let [from, to] = call.args.as_slice() else {
+            return Err(invalid("expected two allegiance operands"));
+        };
+        let team = |e: &Expr| match e.kind {
+            Kind::Literal(raw) if e.ty == "team" => Ok((raw >> 16) as u16),
+            _ => Err(invalid("expected literal allegiance team")),
+        };
+        allegiances.push([team(from)?, team(to)?]);
+    }
+    if allegiances.is_empty() {
+        return Err(invalid("missing mission_jungle allegiances"));
+    }
     let test = main.args[launch].arg(0)?;
     let players = test.arg(1)?;
     if !test.builtin("and")
@@ -339,6 +370,7 @@ pub fn sierra_117_scripts<R: Read + Seek>(
     let opening = program.dependencies(&startup, &limits);
     let background = program.dependencies(&continuous, &[]);
     Ok(OpeningScripts {
+        allegiances,
         placement,
         startup,
         continuous,

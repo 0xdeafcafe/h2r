@@ -577,7 +577,7 @@ pub enum BitmapAction {
     },
     Undo,
     Redo,
-    /// Drop a bitmap's edits (it is decoded again when next needed).
+    /// Reload a bitmap from the map, dropping its paint and shape edits.
     Revert(TagId),
     /// Ask for a new size and/or format for an image; the save writes it
     /// whole. `None` keeps that one. One undo step.
@@ -1747,6 +1747,21 @@ impl App {
                 ));
             }
             BitmapAction::Revert(tag) => {
+                let Some(open) = self.textures.open.get(&tag) else { return Ok(()) };
+                if !self.textures.edited(open) {
+                    return Ok(());
+                }
+                // Read first. A missing source or unreadable resource must
+                // leave both the working copy and its history intact.
+                let original = self.load_bitmap(tag)?;
+                let open = self.textures.open.get(&tag).ok_or("bitmap closed during reload")?;
+                for (image, old) in original.images.iter().zip(&open.images) {
+                    if old.error.is_none() && let Some(error) = &image.error {
+                        return Err(format!("Cannot reload {}: {error}", original.name));
+                    }
+                }
+                let selected = self.textures.selected == Some(tag);
+                let image = self.textures.image.min(original.images.len().saturating_sub(1));
                 if self.textures.preview.as_ref().is_some_and(|(t, _)| *t == tag) {
                     self.textures.preview = None;
                 }
@@ -1754,14 +1769,23 @@ impl App {
                     self.textures.stroke = None;
                 }
                 self.textures.generation += 1;
-                self.textures.open.remove(&tag);
+                self.textures.open.insert(tag, original);
                 self.textures.reshape.retain(|(t, _), _| *t != tag);
-                self.textures.pushed.remove(&tag);
+                let pushed = self.textures.pushed.remove(&tag).is_some();
+                if self.textures.last.as_ref().is_some_and(|(last, _)| *last == tag) {
+                    self.textures.last = None;
+                }
                 self.textures.history.retain(|s| s.tag() != tag);
                 self.textures.redo.retain(|s| s.tag() != tag);
                 self.textures.reshape_rev += 1;
-                if self.textures.selected == Some(tag) {
+                if selected {
                     self.textures.selected = None;
+                    self.bitmap_action(BitmapAction::Select { tag, image })?;
+                }
+                if pushed {
+                    // Replace the session's queued writes too. The generation
+                    // change above makes raw sync restore any live tiles.
+                    self.push_bitmap_changes();
                 }
             }
         }

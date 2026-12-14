@@ -2318,7 +2318,15 @@ mod setup_tests {
             .put_u32(LIGHT_VIS + VIEW_KIND, 1)
             .put_u32(CURRENT_VIS, LIGHT_VIS);
         cpu.esi = LIGHT_VIS;
-        mem.put_u8(CACHE_ENTRIES + 0xbc, 0)
+        // A cached white slot on a static tag, but a red tint on the
+        // owner's live body. A colour is a pair of 12-byte RGB vectors.
+        mem.put_f32(BYTE_SCALE, 255.0)
+            .put_u16(ROOT + 0x124, 24)
+            .put_u16(ROOT + 0x126, 0x290)
+            .put_f32(ROOT + 0x29c, 1.0)
+            .put_u32(CACHE_ENTRIES + 0xa8, 0x00ff_ffff)
+            .put_u8(CACHE_ENTRIES + 0xb8, 1)
+            .put_u8(CACHE_ENTRIES + 0xbc, 0)
             .put_u32(CACHE_ENTRIES + 0x4c, 0)
             .put_u32(CACHE_ENTRIES + 0x50, 23)
             .put_u16(0x17510 + 4, 1);
@@ -2327,6 +2335,7 @@ mod setup_tests {
         publish(&mut mem, out);
         assert_eq!(mem.u32(RECORD_COUNT).unwrap(), 1);
         assert_eq!(mem.u32(MAIN_COUNT).unwrap(), 0);
+        assert_eq!(mem.u32(CACHE_ENTRIES + 0xa8).unwrap(), 0x00ff_0000);
         assert_eq!(mem.u32(RENDER_RECORDS).unwrap() & 0xc00, 0xc00);
         assert_eq!((mem.u32(RENDER_RECORDS + 0xc).unwrap() >> 9) & 0x1ff, 0);
 

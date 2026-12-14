@@ -199,7 +199,7 @@ impl Stamp {
         let dir = path.parent().ok_or("the stamp has no folder")?;
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("stamp");
-        let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+        let tmp = dir.join(format!(".{name}.tmp-{}", timeline::process_id()));
         std::fs::write(&tmp, format!("{STAMP_HEAD}{text}"))
             .map_err(|e| format!("{}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))

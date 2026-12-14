@@ -12,6 +12,7 @@ mod campaign;
 #[cfg(feature = "runtime-glue")]
 pub mod eye;
 mod generated;
+mod hud_timer;
 mod leaves;
 mod unit_actions;
 mod unit_lists;
@@ -40,10 +41,10 @@ const HUD_SHOWN: u32 = 0x1d2;
 /// The HUD flags block pointer (the help text's shown byte at `+1`).
 const HUD_FLAGS: u32 = 0x0051_0c98;
 const HELP_SHOWN: u32 = 1;
-/// The HUD help flash block pointer (`+0x1380` the start tick, `+0x1384` the
+/// The shared HUD block pointer (`+0x1380` the start tick, `+0x1384` the
 /// on byte), and the breakable surface block pointer: `0x1080` words and one
 /// byte are set to -1 by its reset.
-const HELP_FLASH: u32 = 0x0050_23f4;
+const HUD_GLOBALS: u32 = 0x0050_23f4;
 const BREAKABLE_SURFACES: u32 = 0x004e_d280;
 const BREAKABLE_RESET: usize = 0x1080 * 4 + 1;
 /// The scenario pointer (`+0x210`: the structure BSP count), and the pending
@@ -57,13 +58,12 @@ const FLASHLIGHT: u32 = 0x0051_07e8;
 const SCENE: u32 = 0x004d_e2f4;
 /// The structure BSP index word.
 const BSP_INDEX: u32 = 0x0046_86c4;
-/// The save request words and the revert request bytes.
+/// The save request words and revert stamp.
 const SAVE_LEVEL: u32 = 0x0047_01ec;
 const SAVE_PROGRESS: u32 = 0x0047_01f0;
 const SAVE_TICK: u32 = 0x0047_01f4;
 const SAVE_STATE: u32 = 0x0047_01f8;
 const SAVING: u32 = 0x0054_7f70;
-const REVERT_BYTES: [u32; 3] = [0x0054_7f6f, 0x0054_7f75, 0x0054_7f74];
 const REVERTED_TICK: u32 = 0x004e_6090;
 /// The objectives block pointer.
 const OBJECTIVES: u32 = 0x0050_2248;
@@ -146,6 +146,8 @@ pub struct GuestHost<'a> {
     /// The object a body asked to delete, which stopped it
     /// ([`Self::delete_object`]).
     pub deleting: Option<u32>,
+    /// First unvisited slot of a sweep resumed after a guest delete.
+    pub object_cursor: u16,
     /// A body asked to park its calling thread
     /// ([`CommandScriptHost::park_thread`]).
     pub parked: bool,
@@ -153,7 +155,7 @@ pub struct GuestHost<'a> {
 
 impl<'a> GuestHost<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, fault: None, deleting: None, parked: false }
+        Self { m, fault: None, deleting: None, object_cursor: 0, parked: false }
     }
 
     fn fail(&mut self, e: MemFault) -> Fault {
@@ -183,7 +185,7 @@ fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
 /// `0x000badc0(handle, types)`: the object's body when the salt and the
 /// pool's bound hold and `1 << type` (the type byte `+3` of its datum, the
 /// count taken mod 32) is in `types`; else 0.
-fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
+pub(super) fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
     if handle == NONE {
         return Ok(0);
     }
@@ -284,7 +286,7 @@ impl GameHost for GuestHost<'_> {
         })
     }
     fn request_revert(&mut self) -> HostResult<()> {
-        self.at(|m| REVERT_BYTES.iter().try_for_each(|&at| m.set_u8(at, 1)))
+        self.at(crate::game_seam::save::request_revert)
     }
     fn flashlights_allowed(&mut self) -> HostResult<u8> {
         self.at(|m| m.u8(m.u32(FLASHLIGHT)?))
@@ -453,6 +455,7 @@ impl ObjectHost for GuestHost<'_> {
     /// with a nonzero salt (`+0`) and its type bit (`+3`) in `types`. The
     /// handle is the salt over the index.
     fn object_next(&mut self, types: u32, cursor: u16) -> HostResult<Option<(u32, u16)>> {
+        let cursor = cursor.max(self.object_cursor);
         self.at(|m| {
             let array = m.u32(OBJECTS)?;
             let bound = m.i32(array.wrapping_add(0x38))?;
@@ -621,6 +624,15 @@ impl AiHost for GuestHost<'_> {
 }
 
 impl CameraHost for GuestHost<'_> {
+    // 0x2a8bb0 sets the camera mode, enable byte and full unit datum.
+    fn camera_first_person(&mut self, unit: u32) -> HostResult<()> {
+        self.at(|m| {
+            let camera = m.u32(CAMERA_CLOCK)?;
+            m.set_u16(camera.wrapping_add(2), 4)?;
+            m.set_u8(camera.wrapping_add(1), 1)?;
+            m.set_u32(camera.wrapping_add(0x3c), unit)
+        })
+    }
     fn camera_clock(&mut self) -> HostResult<i32> {
         self.at(|m| m.i32(record(m, CAMERA_CLOCK, 0x14)?))
     }
@@ -678,6 +690,9 @@ impl CameraHost for GuestHost<'_> {
 }
 
 impl CinematicHost for GuestHost<'_> {
+    fn kill_recording(&mut self, unit: u32) -> HostResult<()> {
+        self.at(|m| crate::tick_phases::recording_playback::kill(m, unit))
+    }
     fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()> {
         self.at(|m| {
             let block = m.u32(HUD_FADE)?;
@@ -861,13 +876,13 @@ impl WorldHost for GuestHost<'_> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x240)?, on))
     }
     fn help_flash_on(&mut self) -> HostResult<u8> {
-        self.at(|m| m.u8(record(m, HELP_FLASH, 0x1384)?))
+        self.at(|m| m.u8(record(m, HUD_GLOBALS, 0x1384)?))
     }
     fn set_help_flash_on(&mut self, on: u8) -> HostResult<()> {
-        self.at(|m| m.set_u8(record(m, HELP_FLASH, 0x1384)?, on))
+        self.at(|m| m.set_u8(record(m, HUD_GLOBALS, 0x1384)?, on))
     }
     fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()> {
-        self.at(|m| m.set_u32(record(m, HELP_FLASH, 0x1380)?, tick as u32))
+        self.at(|m| m.set_u32(record(m, HUD_GLOBALS, 0x1380)?, tick as u32))
     }
     fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 7)?, on))
@@ -982,6 +997,41 @@ mod cinematic_watch_tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
     use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
+
+    #[test]
+    fn cinematic_sweep_resumes_after_each_deferred_delete() {
+        use super::super::{EngineCall, HsType, builtins::Outcome};
+        let mut g = FakeGuest::new();
+        for (i, ptr) in [SCENE, PLAYER_CONTROL, AI_GLOBALS, CINEMATIC, GAME_GLOBALS,
+            RENDER_STATE, SOUND_GLOBALS, OBJECTS].into_iter().enumerate()
+        {
+            let base = 0x0060_0000 + i as u32 * 0x2000;
+            g.map(ptr, 4).map(base, 0x2000).put_u32(ptr, base);
+        }
+        let array = g.u32(OBJECTS).unwrap();
+        let data = array + 0x100;
+        g.map(LIGHTMAP_SHADOWS, 1).put_u8(LIGHTMAP_SHADOWS, 1);
+        g.put_u32(array + 0x38, 4).put_u32(array + 0x44, data);
+        for slot in [1, 3] {
+            g.put_u16(data + slot * 12, 0x8111).put_u8(data + slot * 12 + 3, 5);
+        }
+        let call = EngineCall {
+            index: 0, name: None, evaluate: 0x002a_9740, return_type: HsType::VOID,
+            parameters: &[], arguments: &[], thread: 0,
+        };
+        let mut outcome = builtins::run(&mut g, &call);
+        for slot in [1, 3] {
+            let Some(Outcome::Delete(object)) = outcome else { panic!("{outcome:?}") };
+            assert_eq!(object, 0x8111_0000 | slot);
+            // The engine marks the header, but the salt and type survive this tick.
+            g.put_u8(data + slot * 12 + 2, 0x10);
+            outcome = builtins::after_delete(&mut g, &call, object);
+        }
+        assert!(matches!(outcome, Some(Outcome::Done(Ok(_)))), "{outcome:?}");
+        assert_eq!(g.u8(g.u32(GAME_GLOBALS).unwrap() + 0x11f8).unwrap(), 1);
+        assert_eq!(g.u8(g.u32(RENDER_STATE).unwrap()).unwrap(), 1);
+        assert_eq!(g.u8(LIGHTMAP_SHADOWS).unwrap(), 0);
+    }
 
     /// `cinematic_start` and `cinematic_stop` run in Rust, so the guest's
     /// entries never fire; a watcher is told from the in-cinematic byte's

@@ -61,7 +61,7 @@ pub(crate) fn row_label(thing: &Thing) -> String {
     let item = thing.item().map_or_else(
         || thing.block.name().to_owned(),
         |tag| {
-            let leaf = tag.path.rsplit('\\').next().unwrap_or(&tag.path).to_owned();
+            let leaf = forge::palette::tag_label(&tag);
             format!("{leaf}  {}", thing.block.name())
         },
     );
@@ -441,8 +441,8 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
             }
         }
         FieldValue::Tag(tag) => {
-            let leaf = tag.as_ref().map_or("none", |t| t.path.rsplit('\\').next().unwrap_or(&t.path));
-            ui.text(controls::fit_text(ui, leaf, width));
+            let leaf = tag.as_ref().map_or_else(|| "None".into(), forge::palette::tag_label);
+            ui.text(controls::fit_text(ui, &leaf, width));
             if let Some(tag) = tag {
                 ui.set_item_tooltip(controls::tooltip(&format!("{}: {}", tag.group, tag.path)));
             }
@@ -665,15 +665,15 @@ pub(super) fn window(
                     let target = target_text(thing.target);
                     theme::section(ui, "Selected placement");
                     dim_line(ui, &row_label(thing));
+                    if let Some(piece) = &thing.piece {
+                        ui.set_item_tooltip(controls::tooltip(piece));
+                    }
                     ui.indent();
                     for (field, value) in &thing.fields {
                         field_control(ui, st, &target, field, value, actions);
                     }
                     if thing.fields.is_empty() {
                         dim_line(ui, "The variant writes no field of this entry.");
-                    }
-                    if let Some(piece) = &thing.piece {
-                        dim_line(ui, &format!("Block-out piece: {piece}"));
                     }
                     for note in &thing.notes {
                         dim_line(ui, note);
@@ -721,7 +721,12 @@ mod tests {
         assert!(placement_matches(&thing, "invented/crate added"));
         assert!(!placement_matches(&thing, "barrel"));
         let block = BlockKind::Crates.name();
-        assert_eq!(row_label(&thing), format!("crate  {block}  [added]  1 fields"));
+        assert_eq!(row_label(&thing), format!("Crate  {block}  [added]  1 fields"));
+        let piece = forge::PieceDef::barrier();
+        thing.piece = Some(piece.name());
+        assert!(row_label(&thing).starts_with(&forge::palette::piece_name(&piece)));
+        assert!(placement_matches(&thing, &piece.name()));
+        thing.piece = None;
         thing.target = Endpoint::base(BlockKind::Crates, 4);
         thing.fields.clear();
         thing.removed = true;

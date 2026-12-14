@@ -924,7 +924,7 @@ impl HashLog {
         let secs = timeline::host_clock::system_now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("{secs}-{}-{role}.hashes", std::process::id()));
+        let path = dir.join(format!("{secs}-{}-{role}.hashes", timeline::process_id()));
         let mut out = BufWriter::new(File::create(&path)?);
         writeln!(out, "{}", lockstep::pools::LOG_HEADER)?;
         for h in header {

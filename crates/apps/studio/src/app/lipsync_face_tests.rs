@@ -109,10 +109,10 @@ fn the_drawn_size_is_twice_the_asked_and_bounded() {
 }
 
 #[test]
-fn light_scales_covered_pixels_only() {
-    let mut rgba = vec![100, 100, 100, 255, 100, 100, 100, 255];
-    apply_light(&mut rgba, &[0.5, 0.0]);
-    assert_eq!(rgba, [50, 50, 50, 255, 100, 100, 100, 255]);
+fn default_portrait_is_front_on_and_export_is_supersampled() {
+    let v = FaceView::default();
+    assert_eq!((v.yaw, v.pitch, v.zoom), (0.0, 0.0, 1.0));
+    assert_eq!(sizes([PORTRAIT_PX; 2]), ([1080; 2], [2160; 2]));
 }
 
 /// The schematic jaw: the node named `jaw`, turned about its y axis.

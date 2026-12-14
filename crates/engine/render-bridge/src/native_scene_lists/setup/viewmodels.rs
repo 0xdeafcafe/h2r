@@ -109,6 +109,12 @@ pub(crate) fn append(
 /// shaders read them; docs/games/h3/materials.md, "Change colours").
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirstPersonNative {
+    /// Render-record identity for the same first-person diagnostic that
+    /// reports the layer list's instances. Missing metadata never drops a draw.
+    pub owner: u32,
+    pub definition: u32,
+    pub nodes: u32,
+    pub shader: u32,
     pub model: u32,
     pub section: u16,
     pub part: u8,
@@ -120,6 +126,8 @@ pub struct FirstPersonNative {
     /// replaces them there.
     pub scene_rows: std::ops::Range<u32>,
     pub centre: [f32; 3],
+    /// Radius of the same owner bounds used for world lighting.
+    pub radius: f32,
     /// The lighting owned by this private render record.
     pub lighting: Option<frame_scene::Lighting>,
     pub change_colours: [[f32; 3]; 4],
@@ -392,7 +400,7 @@ fn extract(
     // A native family's part left the walk unread
     // (`first_person_items::Native`): its record's rows, moved with the
     // gun, for the family's pass ([`take_first_person_natives`]).
-    let mut natives = Vec::new();
+    let mut natives: Vec<FirstPersonNative> = Vec::new();
     for part in &selected.native {
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         // `Some(None)`: the part reads and its kind is not drawn this view.
@@ -423,7 +431,16 @@ fn extract(
             let scene_rows = builder
                 .push_native_part(InstanceKey(handle), model, section, part_index, flags, &rows)
                 .ok()?;
-            Some(Some(FirstPersonNative { model, section, part: part_index, flags, rows, scene_rows, centre, lighting, change_colours, functions }))
+            let previous = natives.last().filter(|p| p.owner == handle && p.model == model);
+            Some(Some(FirstPersonNative {
+                owner: handle,
+                definition: previous.map(|p| p.definition)
+                    .or_else(|| objects::definition(&mem, handle)).unwrap_or(u32::MAX),
+                nodes: previous.map(|p| p.nodes)
+                    .or_else(|| set?.node_count(model).map(|n| n as u32)).unwrap_or(0),
+                shader: part.shader,
+                model, section, part: part_index, flags, rows, scene_rows, centre, radius, lighting, change_colours, functions,
+            }))
         };
         match read() {
             Some(Some(n)) => natives.push(n),

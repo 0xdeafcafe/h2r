@@ -156,6 +156,40 @@ impl GeometrySession {
         }
     }
 
+    /// A manual retry uses the same level compiler as a whole-BSP edit.
+    /// It must not seal a pending drag or replace separately edited solids.
+    pub fn collision_rebuild_target(&self, tag: TagId) -> Result<Target, &'static str> {
+        if self.pending_level.is_some() {
+            return Err("Finish the current drag before rebuilding collision");
+        }
+        if self.collision_boxes().contains_key(&tag) {
+            return Err("Resolve the separate collision boxes first. A rebuild would replace their edits.");
+        }
+        let mut first = None;
+        for (target, _, ops) in &self.state.edits {
+            if target.tag != tag || target.kind != TargetKind::Cluster || !ops.iter().any(changes_surface) {
+                continue;
+            }
+            if !self.is_open(*target) || !self.is_local(*target) {
+                return Err("Open every edited cluster from a writable local map before rebuilding");
+            }
+            first.get_or_insert(*target);
+        }
+        first.filter(|t| self.collision_state(*t) == CollisionState::Stale)
+            .ok_or("This BSP has no stale cluster collision to rebuild")
+    }
+
+    /// Compile from all edited cluster meshes before recording anything.
+    /// A failed retry leaves the meshes, op logs, undo and redo untouched.
+    pub fn rebuild_collision(&mut self, tag: TagId) -> Result<(), String> {
+        let target = self.collision_rebuild_target(tag)?;
+        let change = self.level_over(target, &[])?;
+        self.undo.record(self.state.clone());
+        self.put_level(tag, change);
+        self.rev += 1;
+        Ok(())
+    }
+
     /// The faces of `t` that need a lightmap bake ([`lightmap_stale`]).
     pub fn lightmap_stale_faces(&self, t: Target) -> Vec<FaceId> {
         self.mesh(t).map_or_else(Vec::new, |m| lightmap_stale(m))

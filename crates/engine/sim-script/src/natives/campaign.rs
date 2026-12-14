@@ -2,14 +2,16 @@
 //! of a vehicle: `player_training_activate_flashlight` (`0x2aa890`) and
 //! `_stealth` (`0x2aa8d0`), `player0_looking_up` (`0x2a9400`) and `_down`
 //! (`0x2a9430`), `flock_start` (`0x2a6200`) and `flock_stop` (`0x2a6270`),
-//! `custom_animation_relative` (`0x2a3600`) and `_loop` (`0x2a3670`), and
+//! `custom_animation_relative` (`0x2a3600`) and `_loop` (`0x2a3670`),
+//! `custom_animation_list` (`0x2a36e0`),
+//! `unit_is_playing_custom_animation` (`0x2a37a0`) and
 //! `vehicle_test_seat` (`0x2a3db0`). Each body is read against its
 //! evaluator's disassembly (`h2 disasm`).
 //!
 //! Not here, because the retail body is not one engine call this layer can
 //! reach: `game_won`, `game_safe_to_save`,
 //! `ai_erase_all`, `ai_scene`, `ai_trigger_test`,
-//! `unit_get_custom_animation_time` and `play_credits` reach guest code
+//! and `play_credits` reach guest code
 //! with no port yet (docs/formats/hs/hs_vm.md, "Builtins in Rust").
 use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
@@ -21,6 +23,8 @@ pub const TRAINING_STEALTH: u8 = 4;
 
 /// The blocks these builtins read and write.
 pub trait CampaignHost {
+    /// Start one non-looping animation on the units in chain order (0x11a9a0).
+    fn animate_list(&mut self, objects: Vec<u32>, graph: u32, name: u32, boolean: u8) -> HostResult<bool>;
     /// The four local player slots of the controls block
     /// (`[[0x004e8c20] + 0xc + 4 * user]`), a player handle or -1 each.
     fn local_players(&mut self) -> HostResult<[u32; 4]>;
@@ -46,6 +50,8 @@ pub trait CampaignHost {
     fn find_flock(&mut self, name: u32) -> HostResult<u32>;
     /// The flock's running byte (`+0xe` of its `0x28`-byte record).
     fn set_flock_running(&mut self, flock: u32, on: bool) -> HostResult<()>;
+    /// `0x0011b930` checks the current animation channel and state of a unit.
+    fn custom_animation_playing(&mut self, unit: u32) -> HostResult<bool>;
     /// `0x0011ab60(unit: eax, vehicle: ecx, name: stack)`: whether `unit`
     /// sits in a seat of `vehicle` (named `name` at its definition's `+4`,
     /// or any for -1).
@@ -55,6 +61,8 @@ pub trait CampaignHost {
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_3600, "custom_animation_relative", custom_animation_relative as Body),
     Spec::new(0x002a_3670, "custom_animation_relative_loop", custom_animation_relative_loop),
+    Spec::new(0x002a_36e0, "custom_animation_list", custom_animation_list),
+    Spec::new(0x002a_37a0, "unit_is_playing_custom_animation", unit_is_playing_custom_animation),
     Spec::new(0x002a_3db0, "vehicle_test_seat", vehicle_test_seat),
     Spec::new(0x002a_6200, "flock_start", flock_start),
     Spec::new(0x002a_6270, "flock_stop", flock_stop),
@@ -63,6 +71,16 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_a890, "player_training_activate_flashlight", training_flashlight),
     Spec::new(0x002a_a8d0, "player_training_activate_stealth", training_stealth),
 ];
+
+/// 0x2a36e0 passes the list, graph, name and low byte to 0x11a9a0.
+/// A null list is already complete and has no head to dereference.
+fn custom_animation_list(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    if args[0].0 == NONE {
+        return Ok(answer(true));
+    }
+    let objects = h.list_objects(args[0].0)?;
+    Ok(answer(h.animate_list(objects, args[1].0, args[2].0, args[3].0 as u8)?))
+}
 
 /// The relative object of `custom_animation_relative` is the leaf's `all`
 /// argument (`0x0011b520`'s third stack word, which stores it at `+0x28` of
@@ -82,6 +100,11 @@ fn custom_animation_relative(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell
 /// word 1.
 fn custom_animation_relative_loop(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     start_relative(h, args, 1)
+}
+
+/// The evaluator zeroes its result word before storing the predicate byte.
+fn unit_is_playing_custom_animation(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(answer(h.custom_animation_playing(handle(args, 0))?))
 }
 
 /// `0x002a3db0` (`vehicle_test_seat`): `0x0011ab60` over the cells

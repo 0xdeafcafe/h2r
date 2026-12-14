@@ -118,6 +118,29 @@ pub fn object<R: Read + Seek>(
     object: TagId,
     variant: Option<&str>,
 ) -> Result<Piece, String> {
+    object_piece(map, ctx, files, object, variant, false)
+}
+
+/// Sound's inspection view only. Keep the actor's authored face, skin,
+/// skeleton and variant. Do not strip a head that is itself a helmet.
+pub fn portrait<R: Read + Seek>(
+    map: &mut Map<R>, ctx: &Context, files: &mut ResourceFiles, object: TagId,
+) -> Result<Piece, String> {
+    object_piece(map, ctx, files, object, None, true)
+}
+
+fn headwear(name: Option<&str>) -> bool {
+    name.is_some_and(|n| ["helmet", "hat", "headgear"].iter().any(|item| n.eq_ignore_ascii_case(item)))
+}
+
+fn object_piece<R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &Context,
+    files: &mut ResourceFiles,
+    object: TagId,
+    variant: Option<&str>,
+    portrait: bool,
+) -> Result<Piece, String> {
     let (definition, resolved) = crate::object_collision::resolve(ctx, object)?;
     let resolved = match variant {
         None => resolved.ok_or("the object names no model (obje.model is null)")?,
@@ -142,7 +165,7 @@ pub fn object<R: Read + Seek>(
         .as_ref()
         .ok_or("the hlmt names no render model")?
         .id;
-    let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
     if resolved.node_count as usize != geo.nodes.len() {
         return Err(format!(
             "the hlmt has {} nodes, its render model {}",
@@ -151,11 +174,19 @@ pub fn object<R: Read + Seek>(
         ));
     }
     let mut picked = Vec::new();
-    let variant: Vec<VariantRegion<'_>> = resolved
+    let mut variant: Vec<VariantRegion<'_>> = resolved
         .regions
         .iter()
         .filter_map(|v| {
             let p = likeliest(&v.permutations)?;
+            if p.hidden && v.region.is_some()
+                && let Some(region) = geo.regions.iter_mut().find(|r| r.name == v.region)
+            {
+                // Omitting the pick alone would draw the first permutation.
+                // Keep the region index but remove its choices from this preview.
+                region.permutations.clear();
+                return None;
+            }
             picked.push((
                 v.region.clone().unwrap_or_default(),
                 p.name.clone().unwrap_or_default(),
@@ -166,6 +197,27 @@ pub fn object<R: Read + Seek>(
             })
         })
         .collect();
+    // Only remove a separate accessory when the selected head has
+    // geometry of its own. Honour regions hidden by the variant above.
+    let separate_head = |r: &tags::model::Region| {
+        if !r.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("head")) {
+            return false;
+        }
+        let pick = match variant.iter().find(|v| v.name == r.name.as_deref()) {
+            Some(v) => r.permutations.iter().find(|p| v.permutations.contains(&p.name.as_deref())),
+            None => r.permutations.first(),
+        };
+        pick.and_then(|p| p.best_section()).is_some()
+    };
+    if portrait && geo.regions.iter().any(separate_head) {
+        for region in &mut geo.regions {
+            if headwear(region.name.as_deref()) {
+                region.permutations.clear();
+            }
+        }
+        variant.retain(|r| !headwear(r.name));
+        picked.retain(|(r, _)| !headwear(Some(r)));
+    }
     let built = model_load::variant_model_any(&geo, &variant).map_err(|e| e.to_string())?;
     let mut piece = finish(map, files, definition, mode, built.model, &geo)?;
     piece.picked = picked;
@@ -844,15 +896,52 @@ fn models_of<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> NativeModels {
     }
 }
 
-/// The picture itself: `objects` drawn into a new `size` texture.
-fn draw(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    mut objects: NativeObjects,
-    camera: &Camera,
-    size: [u32; 2],
-    background: [f64; 3],
-) -> wgpu::Texture {
+/// One actor and one output surface. Keep both resident across mouth
+/// samples so scrubbing never re-uploads a mesh or reads a frame back.
+pub struct Portrait {
+    objects: NativeObjects,
+    actor: TagId,
+    color: wgpu::Texture,
+    depth: wgpu::TextureView,
+}
+
+impl Portrait {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, piece: &Piece, size: [u32; 2]) -> Self {
+        let models = models_of([piece]);
+        let mut objects = NativeObjects::new(device, queue, &models);
+        // World debug visualizations must not change Sound's inspection light.
+        objects.gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
+        objects.gpu.lighting.ambient = [0.53; 3];
+        objects.gpu.lighting.diffuse = 0.65;
+        let (color, depth) = preview_targets(device, size);
+        Self {
+            objects,
+            actor: piece.model.object,
+            color,
+            depth: depth.create_view(&Default::default()),
+        }
+    }
+
+    pub fn texture(&self) -> &wgpu::Texture {
+        &self.color
+    }
+
+    /// The key light follows the camera as the author orbits the face.
+    pub fn render(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, nodes: &[NodeMatrix],
+        sphere: ([f32; 3], f32), camera: &Camera, key: [f32; 3], background: [f64; 3],
+    ) {
+        self.objects.gpu.lighting.direction = key;
+        self.objects.place_posed([(&self.actor, nodes, sphere)]);
+        self.objects.render(
+            device, queue, &self.color.create_view(&Default::default()), crate::render::UI_FORMAT,
+            &self.depth, crate::render::DEPTH_FORMAT, [self.color.width(), self.color.height()],
+            camera, Clear::all(background),
+        );
+    }
+}
+
+fn preview_targets(device: &wgpu::Device, size: [u32; 2]) -> (wgpu::Texture, wgpu::Texture) {
     let extent = wgpu::Extent3d {
         width: size[0].max(1),
         height: size[1].max(1),
@@ -882,6 +971,22 @@ fn draw(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
+    (color, depth)
+}
+
+/// The picture itself: `objects` drawn into a new `size` texture.
+fn draw(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut objects: NativeObjects,
+    camera: &Camera,
+    size: [u32; 2],
+    background: [f64; 3],
+) -> wgpu::Texture {
+    let (color, depth) = preview_targets(device, size);
+    let extent = color.size();
+    let color_format = crate::render::UI_FORMAT;
+    let depth_format = crate::render::DEPTH_FORMAT;
     let color_view = color.create_view(&Default::default());
     let depth_view = depth.create_view(&Default::default());
     objects.render(
@@ -1509,6 +1614,16 @@ impl MaterialSurface {
 mod tests {
     use super::*;
 
+    #[test]
+    fn portrait_accessories_never_match_the_head_itself() {
+        for name in ["helmet", "Hat", "HEADGEAR"] {
+            assert!(headwear(Some(name)));
+        }
+        for name in [None, Some("head"), Some("helmet_head"), Some("face"), Some("eyes")] {
+            assert!(!headwear(name));
+        }
+    }
+
     fn part(kind: u16, material: u16) -> Part {
         Part {
             kind,
@@ -1618,6 +1733,7 @@ mod tests {
         let p = |name: &str, probability| PermutationChoice {
             name: Some(name.into()),
             probability,
+            hidden: false,
             model_permutation: None,
         };
         let perms = [p("a", 0.2), p("b", 0.5), p("c", 0.5)];

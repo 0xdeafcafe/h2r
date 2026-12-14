@@ -25,6 +25,7 @@ tag_defs_data::install_for_tests!();
 
 pub mod data;
 pub mod flash;
+pub mod layout;
 pub mod views;
 pub mod map_file;
 pub mod model;

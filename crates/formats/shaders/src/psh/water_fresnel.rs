@@ -49,7 +49,7 @@ pub fn schlick(f0: f32, cos: f32) -> f32 {
 }
 
 /// [`BINDING`]'s bytes: three rows, each a row of the pixel-to-eye-ray
-/// matrix with a scalar in `w`.
+/// matrix with a scalar in `w`, followed by the viewport transform.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Block {
     /// The rows taking a target pixel `(x, y, 1)` to the world direction
@@ -62,18 +62,20 @@ pub struct Block {
     pub on: bool,
     /// The bump's tilt of the normal (row 2's `w`), [`TILT`].
     pub tilt: f32,
+    /// Scale and offset from a host fragment to its view's mirror UV.
+    pub uv: [f32; 4],
 }
 
 impl Block {
     /// The block's size in bytes.
-    pub const SIZE: usize = 48;
+    pub const SIZE: usize = 64;
 
     /// The block for the view whose eye rows are `eye`, or the one that
     /// keeps the pass's own colour where there are none.
     pub fn water(eye: Option<[[f32; 3]; 3]>) -> Self {
         match eye {
-            Some(eye) => Self { eye, f0: WATER_F0, on: true, tilt: TILT },
-            None => Self { eye: [[0.0; 3]; 3], f0: WATER_F0, on: false, tilt: TILT },
+            Some(eye) => Self { eye, f0: WATER_F0, on: true, tilt: TILT, uv: [0.; 4] },
+            None => Self { eye: [[0.0; 3]; 3], f0: WATER_F0, on: false, tilt: TILT, uv: [0.; 4] },
         }
     }
 
@@ -85,6 +87,9 @@ impl Block {
             for (k, v) in row.iter().chain(std::iter::once(&w[r])).enumerate() {
                 out[16 * r + 4 * k..16 * r + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
             }
+        }
+        for (dst, value) in out[48..].chunks_exact_mut(4).zip(self.uv) {
+            dst.copy_from_slice(&value.to_le_bytes());
         }
         out
     }
@@ -144,10 +149,19 @@ struct XpsMirror {
     k0: vec4f,
     k1: vec4f,
     k2: vec4f,
+    uv: vec4f,
 }
 @group(0) @binding(3) var<uniform> xps_mirror: XpsMirror;
 var<private> xps_mirror_refl: vec4f;
 var<private> xps_mirror_bump: vec2f;
+
+// A point on the reflection plane projects to the same screen pixel in
+// both cameras. Only the normal map displaces that lookup.
+fn xps_mirror_uv(pixel: vec2f, shift: vec2f, original: vec2f) -> vec2f {
+    let uv = xps_mirror.uv;
+    if (uv.x <= 0.0 || uv.y <= 0.0) { return original; }
+    return clamp(pixel * uv.xy + uv.zw + shift, vec2f(0.0), vec2f(1.0));
+}
 
 fn xps_mirror_weight(p: vec2f, bump: vec2f) -> f32 {
     let q = vec3f(p, 1.0);
@@ -200,11 +214,11 @@ mod tests {
 
     #[test]
     fn the_block_lays_its_rows_and_scalars_out_as_the_shader_reads_them() {
-        let b = Block { eye: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], f0: 0.04, on: true, tilt: 0.5 };
+        let b = Block { eye: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], f0: 0.04, on: true, tilt: 0.5, uv: [0.5, 0.25, 0., -1.] };
         let bytes = b.to_bytes();
         let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!((0..12).map(f).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 0.04, 4.0, 5.0, 6.0, 1.0, 7.0, 8.0, 9.0, 0.5]);
-        assert_eq!(f(7), 1.0);
+        assert_eq!([f(12), f(13), f(14), f(15)], b.uv);
         assert_eq!(Block::water(None).to_bytes()[28..32], 0f32.to_le_bytes(), "no rows: off");
     }
 

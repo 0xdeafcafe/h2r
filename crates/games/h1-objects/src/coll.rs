@@ -15,7 +15,8 @@
 //! the BSP's surfaces by index (docs/formats/tags/collision.md, "BSP
 //! physics"). Retail writes the slots exactly for the `coll`s of scenery
 //! with no `phmo`, so [`convert_collision`] takes that choice. Without
-//! them the player walks through converted scenery.
+//! a Havok body, a scenery object also needs its collision in the structure.
+//! Campaign writes instances and multiplayer merges into the terrain BSP.
 //!
 //! Damage (vitality, region damage thresholds, effects) is not in Halo 2's
 //! `coll`; it is listed in [`CollisionReport`].
@@ -259,12 +260,49 @@ pub fn object_bsps(
     obj: &crate::h1::Object,
     globals: &[String],
 ) -> Result<Vec<Bsp>> {
+    let Some(c) = obj.collision else {
+        return Ok(Vec::new());
+    };
+    let tag = h1.tag(c)?;
+    object_permutation(h1, obj, globals, &Collision::read(h1, tag)?, 0)
+}
+
+/// Static scenery can have several shapes (the redrock boulders have
+/// five). Select among the single-region shapes with a one-to-one render
+/// and collision permutation map. A damage state is never a random choice.
+pub fn scenery_variants(
+    render: &[h1_assets::models::h1::Region],
+    collision: &[String],
+) -> Vec<usize> {
+    let [region] = render else { return Vec::new() };
+    if collision.len() != region.permutations.len() || collision.len() < 2 {
+        return Vec::new();
+    }
+    let choices: Vec<_> = region.permutations.iter().enumerate()
+        .filter(|(i, p)| !crate::convert::not_random(p)
+            && *i <= i8::MAX as usize && sid_name(&p.name) == sid_name(&collision[*i]))
+        .map(|(i, _)| i).collect();
+    if choices.len() > 1 { choices } else { Vec::new() }
+}
+
+/// Shared by the scenario placement and its model variant.
+pub fn scenery_variant_name(index: usize) -> String {
+    format!("h1_shape_{index}")
+}
+
+/// An object's collision in its default pose for the requested permutation.
+pub fn object_permutation(
+    h1: &h1_map::H1Map,
+    obj: &crate::h1::Object,
+    globals: &[String],
+    coll: &Collision,
+    permutation: usize,
+) -> Result<Vec<Bsp>> {
     use h1_convert::scenery_collision::{Pose, transformed};
     let Some(c) = obj.collision else {
         return Ok(Vec::new());
     };
     let tag = h1.tag(c)?;
-    let coll = Collision::read(h1, tag)?;
     let materials = coll
         .material_types
         .iter()
@@ -306,7 +344,7 @@ pub fn object_bsps(
     };
     let mut out = Vec::new();
     for (i, n) in coll.nodes.iter().enumerate() {
-        let Some(src) = n.bsps.first() else { continue };
+        let Some(src) = n.bsps.get(permutation) else { continue };
         let mut bsp = h1_convert::collision::convert(src)?;
         for surface in &mut bsp.surfaces {
             surface.material = *materials

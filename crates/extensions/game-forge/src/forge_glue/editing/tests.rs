@@ -134,6 +134,7 @@ fn opened_with(own: Option<forge::BaseRows>) -> Opened {
         // The kit carries the Monitor alone.
         bodies: forge::body::Kit {
             carried: [(forge_doc::bodies::Body::Monitor, MONITOR_TAG)].into(),
+            chairs: Default::default(),
             refused: [(forge_doc::bodies::Body::Sentinel, forge_doc::bodies::Refused::NoRoom)].into(),
         },
         // The rifles hold a weapon; the grenades do not.
@@ -188,6 +189,7 @@ fn palette_to_properties_to_confirmed_engine_handle() {
     // The picker's choice: the shelf.
     e.choose(2, Choice::Select(0)).unwrap();
     assert_eq!(e.tool.placing, Some(0));
+    assert_eq!(e.target().unwrap().0, "Shelf");
     let frame = Frame {
         position: [3., 0., 0.],
         rotation: [0.; 3],
@@ -293,7 +295,7 @@ fn the_placed_objects_browser_flies_the_monitor_to_the_chosen_object() {
     e.poll(2);
     let placed = e.placed();
     assert_eq!(placed.len(), 1);
-    assert_eq!(placed[0].name, "shelf");
+    assert_eq!(placed[0].name, "Shelf");
     assert_eq!(placed[0].id, e.session.objects()[0].id);
     e.tool.camera = Some(forge::camera::Camera {
         position: [13., 0., 0.],
@@ -697,7 +699,7 @@ fn an_own_thing_aimed_at_is_named_opened_and_removed() {
     update(&mut e, None);
     let rifle = Endpoint::base(BlockKind::Weapons, 0);
     assert_eq!(e.tool.aimed_thing.map(Endpoint::identity), Some(rifle));
-    assert_eq!(e.monitor_hud(0.0).view.target, "battle rifle");
+    assert_eq!(e.monitor_hud(0.0).view.target, "Battle rifle");
     assert_eq!(e.status()["aimed"], Value::Null, "not an added object");
     assert_eq!(e.status()["aimed_thing"]["base"]["block"], "weapons");
     let cmd = update(&mut e, Some(forge::tool::Action::Properties)).unwrap();
@@ -762,18 +764,13 @@ fn shared_names_are_told_apart_by_their_folder_then_their_path() {
     assert_eq!(
         names,
         [
-            (Group::Scenery, "boulder (rocks)".into()),
-            (Group::Scenery, "boulder (cave)".into()),
-            (Group::Scenery, "post".into()),
-            (Group::Crates, "boulder".into()),
+            (Group::Scenery, "Boulder (rocks)".into()),
+            (Group::Scenery, "Boulder (cave)".into()),
+            (Group::Scenery, "Post".into()),
+            (Group::Crates, "Boulder".into()),
             (Group::Scenery, r"a\x\twin".into()),
             (Group::Scenery, r"b\x\twin".into()),
         ]
-    );
-    assert_eq!(qualified("solo"), "solo");
-    assert_eq!(
-        qualified(r"objects\light_post\light_post"),
-        "light post (objects)"
     );
 }
 
@@ -1600,8 +1597,8 @@ fn reset_orientation_and_duplicate_on_the_properties_page() {
     e.choose(7, Choice::Duplicate(added)).unwrap();
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
     let copy = Frame {
-        position: [3., 0., 0.],
-        rotation: [0.; 3],
+        position: [2.5, 0., 0.],
+        rotation: upright.rotation,
     };
     assert!(
         matches!(&call, calls::Call::Forge { steps, .. } if *steps == [
@@ -2266,6 +2263,7 @@ fn local_player_guest(at: [f32; 3]) -> (guest_layout::testing::FakeGuest, u32, u
     g.map(BODY, 0x400);
     header.set_body(&mut g, BODY).unwrap();
     let body = objects::Body::at(BODY);
+    body.set_parent(&mut g, None).unwrap();
     body.set_position(&mut g, at).unwrap();
     body.set_forward(&mut g, [0., 1., 0.]).unwrap();
     let (player, p) = fake::push(&mut g, &ps);
@@ -2310,6 +2308,35 @@ fn a_failed_leave_request_keeps_the_monitor_and_parked_biped() {
     assert_eq!(e.flying(), Some((forge_doc::bodies::Body::Monitor, 0xe200_0009)));
     e.toggle_body(&m).unwrap();
     assert!(matches!(e.swap, body::Swap::Leaving { .. }));
+}
+
+#[test]
+fn the_prophet_needs_both_roots_and_passes_the_chair_to_the_swap() {
+    use agent::sim::calls::{BodyStep, Call};
+    use forge_doc::{TagKey, bodies::Body};
+    let mut names = std::collections::BTreeMap::from([(
+        0xe300_0001,
+        TagKey {
+            group: "bipd".into(),
+            path: r"objects\characters\prophet\regret\prophet_regret".into(),
+        },
+    )]);
+    let kit = crate::forge_map::kit_bodies(&names, &[]);
+    assert!(kit.unit(Body::Prophet).is_err());
+    names.insert(0xe300_0002, TagKey {
+        group: "vehi".into(),
+        path: r"objects\vehicles\gravity_throne\gravity_throne".into(),
+    });
+    let (m, _, _) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    e.bodies = crate::forge_map::kit_bodies(&names, &[]);
+    e.set_body(Body::Prophet);
+    calls::lock(&e.calls).arm();
+    e.toggle_body(&m).unwrap();
+    let (_, call) = calls::lock(&e.calls).drain().pop().unwrap();
+    assert!(matches!(call, Call::ForgeBody {
+        step: BodyStep::Enter { tag: 0xe300_0001, chair: Some(0xe300_0002), .. }, ..
+    }));
 }
 
 /// D-pad Up queues Enter with the kit's Monitor where the player stands;
@@ -2402,9 +2429,42 @@ fn the_body_swap_enters_the_monitor_and_comes_back() {
     assert!(calls::lock(&e.calls).drain().is_empty(), "release does not swap");
     tick(&mut e, 7, true, false);
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
-    assert!(matches!(call, Call::ForgeBody { step: BodyStep::Leave { body: 0xe200_0009, biped: b }, .. } if b == biped));
+    assert!(matches!(call, Call::ForgeBody { step: BodyStep::Leave { body: 0xe200_0009, biped: b, chair: None }, .. } if b == biped));
     calls::lock(&e.calls).finish(ticket, Ok(json!({"biped":format!("{biped:08x}"),"placed":true})));
     e.poll_body(7);
+    assert!(!e.monitor());
+    assert_eq!(e.swap.parked(), None);
+}
+
+#[test]
+fn bare_local_maps_fly_a_camera_and_restore_the_park_without_a_unit_swap() {
+    let (m, _, biped) = local_player_guest([1., 2., 3.]);
+    let mut e = editor();
+    calls::lock(&e.calls).arm();
+    e.bodies = Default::default();
+    e.observe_player(&m);
+    e.toggle_body(&m).unwrap();
+    e.poll_body(1);
+    assert!(e.monitor());
+    assert_eq!(e.swap.parked(), Some(biped));
+    assert_eq!(e.flying(), None);
+    let status = e.status();
+    assert_eq!(status["free_camera"], true);
+    assert!(status["notice"].as_str().unwrap().contains("Free camera"));
+    let eye = e.tool.camera.unwrap();
+    assert_eq!(eye.position, [1., 2., 3. + 0.64]);
+    e.tool.camera.as_mut().unwrap().fly([0., 1., 0.], [0.; 2], 0.1);
+    assert!(e.tool.camera.unwrap().position[1] > eye.position[1]);
+    e.fly_body();
+    e.toggle_body(&m).unwrap();
+    assert!(!e.monitor());
+    assert_eq!(e.swap.parked(), None);
+    assert_eq!(e.tool.camera, None);
+    assert_eq!(body::local_player(&m).unwrap().2, [1., 2., 3.]);
+    assert!(calls::lock(&e.calls).drain().is_empty());
+
+    e.toggle_body(&m).unwrap();
+    e.observe_player(&guest_layout::testing::FakeGuest::new());
     assert!(!e.monitor());
     assert_eq!(e.swap.parked(), None);
 }
@@ -2423,6 +2483,7 @@ fn a_body_the_kit_lacks_is_refused_by_name() {
     );
     e.set_body(forge_doc::bodies::Body::Monitor);
     e.bodies = forge::body::Kit::default();
+    e.session = Arc::new((*e.session).clone().with_kit(Default::default()).unwrap());
     assert!(e.toggle_body(&m).unwrap_err().starts_with("Forge needs the Monitor"));
     assert!(calls::lock(&e.calls).drain().is_empty());
     assert!(!e.monitor());
@@ -2509,4 +2570,21 @@ fn snapshot_blocker_names_edits_and_work_in_flight_only() {
     assert_eq!(e.snapshot_blocker(), None, "saved as a variant: nothing unsaved");
     e.reloading = true;
     assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
+}
+
+#[test]
+fn unavailable_body_offers_only_valid_choices_and_the_local_camera() {
+    use forge_doc::bodies::Body;
+    let mut e = editor();
+    e.set_body(Body::Sentinel);
+    let sheet = e.body_sheet("Choose a body for this map.");
+    assert_eq!(sheet.rows[sheet.focus].act, sheet::Act::Choose(Choice::Fly(Some(Body::Monitor))));
+    assert_eq!(sheet.rows[1].act, sheet::Act::Info);
+    assert!(e.choose(1, Choice::Fly(Some(Body::Sentinel))).is_err());
+    e.choose(1, Choice::Fly(None)).unwrap();
+    assert!(e.camera_only && e.enter_at_start);
+    assert_eq!(e.body, Body::Sentinel);
+    e.choose(1, Choice::Fly(Some(Body::Monitor))).unwrap();
+    assert_eq!(e.body, Body::Monitor);
+    assert!(!e.camera_only);
 }

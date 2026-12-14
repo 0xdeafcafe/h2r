@@ -4,8 +4,8 @@
 //! (docs/engine/sim-collision/collision-queries.md, "Reference lists" and
 //! "Volume search"). Each body replays
 //! retail register for register; its guest calls (the node pool, the heads'
-//! array, the list manager's vtable, the walk's recursion and leaf handler)
-//! run as runner continuations resumed at the retail site after each.
+//! array, the list manager's vtable and the leaf handler) resume at
+//! their retail sites. The sphere walk batches its own recursive calls.
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
@@ -28,8 +28,7 @@ macro_rules! port {
 }
 
 port!(volume_search_body, "COLLISION_VOLUME_SEARCH", volume_search::run, volume_search::SITES);
-port!(volume_tree_body, "COLLISION_VOLUME_TREE", volume_tree::run, volume_tree::SITES);
-port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::run, volume_walk::SITES);
+port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::advance, volume_walk::NATIVE_SITES);
 port!(list_init, "COLLISION_LIST_INIT", lists::init::run, lists::init::SITES);
 port!(list_reset, "COLLISION_LIST_RESET", lists::reset::run, lists::reset::SITES);
 port!(list_push, "COLLISION_LIST_PUSH", lists::push_front::run, lists::push_front::SITES);
@@ -38,6 +37,27 @@ port!(list_first, "COLLISION_LIST_FIRST", lists::first::run, lists::first::SITES
 port!(list_next, "COLLISION_LIST_NEXT", lists::next::run, lists::next::SITES);
 port!(list_prune, "COLLISION_LIST_PRUNE", lists::prune::run, lists::prune::SITES);
 port!(list_count, "COLLISION_LIST_COUNT", lists::count::run, lists::count::SITES);
+
+fn volume_tree_body(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+    resume_tree(cpu, ctx, pc, volume_tree::Batch::default())
+}
+
+fn resume_tree(
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    pc: u32,
+    mut batch: volume_tree::Batch,
+) -> Result<TransferAbi, GuestFault> {
+    let transfer = batch.advance_native(cpu, &mut *ctx.memory(), pc)?;
+    let sites = if volume_walk::NATIVE_SITES.contains(&transfer.resume_pc) {
+        volume_walk::NATIVE_SITES
+    } else {
+        volume_tree::SITES
+    };
+    crate::port_callout::finish(cpu, ctx, transfer, sites, "COLLISION_VOLUME_TREE", move |cpu, ctx, site| {
+        resume_tree(cpu, ctx, site, batch)
+    })
+}
 
 /// Install the ports and declare the guest functions they call.
 pub(crate) fn install(b: &mut Builder) {
@@ -54,8 +74,10 @@ pub(crate) fn install(b: &mut Builder) {
     ] {
         b.calls_guest_at(addr, name);
     }
-    // The walks recurse, the search calls the tree walk, the tree walk the
-    // plane-tree walk, and the reset prunes, through their own hooks.
+    // The sphere walk yields long recursions to its hook. It also calls
+    // the plane-tree walk, which recurses. The search calls the sphere
+    // walk, and the reset prunes, through their own hooks.
+    b.calls_guest(&points::COLLISION_GEOMETRY_TEST);
     b.calls_guest(&points::COLLISION_VOLUME_TREE);
     b.calls_guest(&points::COLLISION_VOLUME_WALK);
     b.calls_guest(&points::COLLISION_LIST_PRUNE);

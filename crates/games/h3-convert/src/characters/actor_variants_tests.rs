@@ -85,7 +85,7 @@ fn retains_indices_null_choices_and_zero_probabilities() {
     let picks = rows(region, "permutations");
     assert_eq!(picks[0].get("permutation"), Some(&Val::text("")));
     assert_eq!(picks[0].bytes("@0x4", 4), Some(vec![255, 2, 0, 0]));
-    let state = &rows(&picks[0], "block_c")[0];
+    let state = &rows(&picks[0], "states")[0];
     assert_eq!(state.bytes("@0x4", 4), Some(vec![255, 0, 4, 0]));
     assert_eq!(
         state.bytes("@0x14", 4),
@@ -93,6 +93,45 @@ fn retains_indices_null_choices_and_zero_probabilities() {
     );
     assert_eq!(picks[1].get("permutation"), Some(&Val::text("on")));
     assert_eq!(picks[1].get("probability"), Some(&Val::Float(0.0)));
+}
+
+#[test]
+fn unshielded_states_never_replace_the_base_permutation() {
+    let mut src = fixture();
+    word(&mut src.0, STATE + 4, 0xff04_0000);
+    let (variants, losses) = fixture_records(src).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].contains("zeta: region helmet unshielded state 0"));
+    let root = round_trip(variants);
+    let region = &rows(&rows(&root, "variants")[0], "regions")[0];
+    let picks = rows(region, "permutations");
+    assert_eq!(picks.len(), 2);
+    assert!(rows(&picks[0], "states").is_empty());
+    assert_eq!(picks[1].get("permutation"), Some(&Val::text("on")));
+    for state in [0xff04_0005, 0xff84_0000, 0xff08_0000, 0x0204_0000] {
+        let mut src = fixture();
+        word(&mut src.0, STATE + 4, state);
+        assert!(fixture_records(src).is_err(), "{state:#x}");
+    }
+}
+
+#[test]
+fn an_instance_group_loss_keeps_the_underlying_region_and_rejects_dangling_links() {
+    let mut src = fixture();
+    let at = src.0.len();
+    src.0.resize(at + 0x18, 0);
+    source_block(&mut src.0, 0x70, 1, at);
+    word(&mut src.0, at, 3);
+    word(&mut src.0, FIRST + 44, 0);
+    let (variants, losses) = fixture_records(src).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].contains("zeta: instance group 0 (helmet)"));
+    assert_eq!(rows(&variants[0], "regions").len(), 1);
+    for dangling in [0, u32::MAX - 1] {
+        let mut src = fixture();
+        word(&mut src.0, FIRST + 44, dangling);
+        assert!(fixture_records(src).is_err());
+    }
 }
 
 #[test]
@@ -141,6 +180,14 @@ fn disc_sierra_actor_variant_indices() {
             0,
         ),
         (r"dervish\dervish_ai", 3, &[(0, "default_arb")], 4),
+        (r"grunt\grunt", 5, &[(0, "minor"), (4, "heavy")], 0),
+        (
+            r"jackal\jackal",
+            4,
+            &[(0, "minor"), (1, "shieldless"), (2, "sniper"), (3, "major")],
+            4,
+        ),
+        (r"brute\brute", 12, &[(7, "major"), (11, "captain_major")], 12),
     ];
     for &(name, count, expected, lost) in checks {
         let path = format!(r"objects\characters\{name}");
@@ -154,6 +201,17 @@ fn disc_sierra_actor_variant_indices() {
         let root = round_trip(variants);
         let variants = rows(&root, "variants");
         assert_eq!(variants.len(), count);
+        if name == r"jackal\jackal" {
+            for (index, base) in [(0, "active"), (3, "major")] {
+                let shield = &rows(&variants[index], "regions")[0];
+                let pick = &rows(shield, "permutations")[0];
+                assert_eq!(pick.get("permutation"), Some(&Val::text(base)));
+                assert!(rows(pick, "states").is_empty());
+                assert!(losses.iter().any(|loss| loss.contains(&format!(
+                    "variant {}: region shield unshielded state 0 (inactive)", expected[index].1
+                ))));
+            }
+        }
         for &(index, variant) in expected {
             assert_eq!(
                 variants[index].get("name"),

@@ -53,7 +53,11 @@ Contract: standard-library Python, same params give the same bytes, output `out.
 
 **The sandbox.** `code::run_script` starts `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
 
-**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. Dragging a slider runs again.
+**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft.
+
+The window clears parameter overrides when the script path changes.
+History holds up to 16 runs. Each running script keeps its directory
+until it finishes. With all slots running, a new request returns `busy`.
 
 ## The window
 
@@ -61,7 +65,7 @@ Contract: standard-library Python, same params give the same bytes, output `out.
 |---|---|
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
-| Keep it in | one local package and tag path for both routes |
+| Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
 
 ## Who may Keep

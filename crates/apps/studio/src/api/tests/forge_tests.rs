@@ -418,6 +418,13 @@ fn studio_palette_lists_items_starter_pieces_and_saved_prefabs() {
     let rows = all["rows"].as_array().unwrap();
     assert!(rows.iter().any(|row| row["asset"] == RIFLE && row["category"] == "weapons"));
     assert_eq!(rows.iter().filter(|row| row["category"] == "blockout").count(), forge_shapes::starter().len());
+    assert!(rows.iter().any(|row| row["category"] == "spawns" && row["label"] == "Player spawn"));
+    assert!(rows.iter().any(|row| row["category"] == "goals" && row["label"] == "Flag return"));
+    let natural = app.forge_palette(Some("natural"), Some("terrain wedge")).unwrap();
+    assert_eq!(natural["total"], forge::piece::SEEDS);
+    let first = &natural["rows"][0];
+    assert_eq!(first["label"], "Terrain wedge 1");
+    assert_eq!(first["name"], forge::piece::start(forge::Shape::TerrainWedge, 0).name());
     let found = app.forge_palette(Some("prefabs"), Some("RIFLE stand")).unwrap();
     assert_eq!(found["total"], 1);
     assert_eq!(found["rows"][0]["name"], "rifle-stand");

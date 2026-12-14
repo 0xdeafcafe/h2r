@@ -82,6 +82,18 @@ names are lower-cased. A name that an earlier animation already produced
 gets `:var1`, `:var2`, ... (Halo 1 repeats names for permutations: three on
 the cyborg).
 
+Pelican passenger modes follow the models' seat markers on each side.
+`models::names::MODES` supplies the same name to the vehicle seat,
+the rider's animation graph and the script's seat argument.
+
+| Halo 1 marker | Left mode | Right mode |
+|---|---|---|
+| front | `pelican_p_l05` | `pelican_p_r05` |
+| middle | `pelican_p_l04` | `pelican_p_r04` |
+| back | `pelican_p_l03` | `pelican_p_r03` |
+| back01 | `pelican_p_l02` | `pelican_p_r02` |
+| back02 | `pelican_p_l01` | `pelican_p_r01` |
+
 The name table (units, vehicle seats, weapon classes and types, actions) and
 what has no Halo 2 equivalent: [reference](notes/2026-12-05-models-reference.md#animation-names).
 

@@ -11,8 +11,12 @@ use guest_layout::view::ui::{self, Screen};
 use hooks::{Builder, Flow};
 
 use super::{ID_BASE, LEVEL_SELECT_LOADER, Picker, State};
-use crate::campaigns::{CampaignProgress, RETAIL_CAMPAIGN, SELECTED_CAMPAIGN, SELECTED_MAP};
+use crate::campaigns::{
+    CampaignProgress, RETAIL_CAMPAIGN, RunSettings, SELECTED_CAMPAIGN, SELECTED_MAP,
+};
+use crate::layout_glue::ReadGm;
 use crate::ui_kit::ids;
+use crate::{level_boot as boot, skulls};
 use content::campaign_list::Built;
 
 pub const GUEST_CALLS: &[u32] = &[
@@ -29,7 +33,7 @@ pub const STRINGS: [(u32, &str); 3] = [
 ];
 pub const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
 const DIFFICULTY: u32 = 0x0054_e7c8;
-const DIFFICULTY_LOADER: u32 = 0x002b_b3ed;
+pub(super) const DIFFICULTY_LOADER: u32 = 0x002b_b3ed;
 const START_LOADER: u32 = 0x002b_1467;
 
 const CHECKPOINT: u16 = 0;
@@ -51,13 +55,7 @@ struct Resume {
 }
 
 fn resume(game: &Built, progress: &CampaignProgress) -> Option<Resume> {
-    let level = match &progress.last_map {
-        Some(name) => game.levels.iter().find(|l| l.map == *name),
-        None => game
-            .levels
-            .iter()
-            .find(|l| i64::from(l.map_id) == progress.last),
-    }?;
+    let level = progress.level(game)?;
     Some(Resume {
         map: level.map_id,
         difficulty: progress.difficulty.unwrap_or(1).min(3),
@@ -65,21 +63,100 @@ fn resume(game: &Built, progress: &CampaignProgress) -> Option<Resume> {
     })
 }
 
-/// Retail accepts a solo checkpoint only when exactly one slot is signed
-/// in (0x18fada). Other configurations can still restart a saved level.
-fn profile_resume(s: &State, m: &dyn GuestMemory) -> Option<Resume> {
-    use crate::skulls::{LOCAL_PLAYERS, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
-    let slots = (0..LOCAL_PLAYERS)
+/// Retail accepts a checkpoint only with exactly one signed-in slot
+/// (0x18fada). A slot whose name is unreadable never inherits "default".
+fn player(m: &dyn GuestMemory) -> Option<(String, bool)> {
+    use skulls::{LOCAL_PLAYERS, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
+    let mut slots = (0..LOCAL_PLAYERS)
         .filter(|i| m.u32(SLOTS + i * SLOT_STRIDE).unwrap_or(0) & SLOT_SIGNED_IN != 0);
-    let mut slots = slots.peekable();
-    let slot = slots.next();
-    let profile = slot.and_then(|i| crate::skulls::slot_name(&crate::layout_glue::ReadGm(m), i));
-    let mut saved = selected_resume(
-        s,
-        profile.as_deref().unwrap_or(crate::skulls::DEFAULT_PROFILE),
-    )?;
-    saved.checkpoint &= profile.is_some() && slots.peek().is_none();
+    let Some(slot) = slots.next() else {
+        return Some((skulls::DEFAULT_PROFILE.into(), false));
+    };
+    Some((skulls::slot_name(&ReadGm(m), slot)?, slots.next().is_none()))
+}
+
+fn profile_resume(s: &State, m: &dyn GuestMemory) -> Option<Resume> {
+    let (profile, solo) = player(m)?;
+    let mut saved = selected_resume(s, &profile)?;
+    saved.checkpoint &= solo;
     Some(saved)
+}
+
+pub fn refresh_saves(s: &State, m: &dyn GuestMemory) {
+    s.refresh_saves(m);
+}
+
+pub fn cancel_resume(s: &State) {
+    s.selection.runs().clear();
+}
+
+/// The level-select confirmation calls the same writer as the confirmed
+/// launch. Only 0x18f0a0 has the actual launch options in ESI.
+pub fn last_level(c: &mut hooks::Call, s: &State) -> Result<Flow, runtime::GuestFault> {
+    let map = c.cpu.eax;
+    let game = crate::campaigns::campaign_of(&s.built, map);
+    if c.ctx.runtime().memory().u32(c.cpu.esp)? == 0x0018_f0b7 {
+        let mem = c.ctx.runtime().memory();
+        let difficulty = mem.u16(c.cpu.esi + boot::OPT_DIFFICULTY)?;
+        let restore = mem.u8(RESTORE_CHECKPOINT)? != 0;
+        s.selection
+            .set(game.map_or(RETAIL_CAMPAIGN, |g| g.campaign_id));
+        let profiles = skulls::profiles_or_default(&*mem).0;
+        let mut runs = s.selection.runs();
+        runs.launch = match profiles.as_slice() {
+            [owner] if difficulty <= 3 => Some((owner.clone(), map, difficulty)),
+            _ => None,
+        };
+        drop(runs);
+        if let Some(game) = game {
+            let level = game.levels.iter().find(|l| l.map_id == map).unwrap();
+            let settings = RunSettings::capture(&*mem);
+            drop(mem);
+            for p in profiles {
+                s.progress
+                    .record_launch(&p, &game.key, level, difficulty, restore, &settings);
+            }
+        }
+    }
+    if game.is_some() {
+        c.ret(0).map(Flow::Return)
+    } else {
+        Ok(Flow::Continue)
+    }
+}
+
+fn queued(m: &dyn GuestMemory, options: u32) -> Option<(u32, u32, u16)> {
+    if options == 0 || m.u32(options).ok()? != boot::MODE_CAMPAIGN {
+        return None;
+    }
+    Some((
+        m.u32(options + boot::OPT_CAMPAIGN).ok()?,
+        m.u32(options + boot::OPT_MAP).ok()?,
+        m.u16(options + boot::OPT_DIFFICULTY).ok()?,
+    ))
+}
+
+/// Called by the skulls feature at OPTIONS_QUEUE. The standard start
+/// path applies both engine and custom skulls and resets the pickup tracker.
+pub fn resume_skulls(m: &dyn GuestMemory, options: u32, profiles: &[String]) -> Option<Vec<u8>> {
+    saved_skulls(super::PREPARED.get()?, m, options, profiles)
+}
+
+fn saved_skulls(
+    s: &State,
+    m: &dyn GuestMemory,
+    options: u32,
+    profiles: &[String],
+) -> Option<Vec<u8>> {
+    let (game, map, difficulty) = queued(m, options)?;
+    let runs = s.selection.runs();
+    let keys = runs
+        .matching(profiles, game, map, difficulty)?
+        .skulls
+        .as_ref()?;
+    keys.iter()
+        .map(|key| u8::try_from(skulls::index_of(key)?).ok())
+        .collect()
 }
 
 fn selected_resume(s: &State, profile: &str) -> Option<Resume> {
@@ -97,6 +174,15 @@ fn actions(retail: bool, retail_checkpoint: bool, saved: Option<Resume>, coop: u
         saved.map(|s| if s.checkpoint { CHECKPOINT } else { LAST_LEVEL })
     };
     first.into_iter().chain([NEW, SELECT, coop]).collect()
+}
+
+fn confirmation(mut rows: Vec<u16>, coop: bool) -> Vec<u16> {
+    if coop {
+        rows.retain(|a| matches!(*a, COOP | COOP_FRESH));
+    } else if matches!(rows.first(), Some(&CHECKPOINT | &LAST_LEVEL)) {
+        rows.truncate(1);
+    }
+    rows
 }
 
 /// Native actions (checkpoint and co-op) continue through 0x2b166d.
@@ -147,10 +233,7 @@ pub fn label(action: u16) -> Option<&'static str> {
     }
 }
 
-pub fn checkpoint_selection(
-    c: &mut hooks::Call,
-    s: &State,
-) -> Result<(), runtime::GuestFault> {
+pub fn checkpoint_selection(c: &mut hooks::Call, s: &State) -> Result<(), runtime::GuestFault> {
     let mut m = c.ctx.runtime().memory();
     if let Some(saved) = profile_resume(s, &*m) {
         m.set_u32(SELECTED_CAMPAIGN, s.selection.campaign())?;
@@ -165,6 +248,14 @@ fn fill(m: &mut dyn GuestMemory, list: u32, rows: &[u16]) -> Result<(), MemFault
     let array = DatumArray::at(m.u32(list + 0x70)?);
     if array.header_field(m, guest_layout::datum::layout::MAXIMUM_COUNT)? < rows.len() as i32 {
         return Ok(());
+    }
+    // Remove surplus native records too. Relabeling just row zero leaves
+    // the other actions selectable and the widget count unchanged.
+    while let Some(last) = array.last_datum(m)? {
+        if usize::from(last.index()) < rows.len() {
+            break;
+        }
+        array.delete(m, last)?;
     }
     for (i, &action) in rows.iter().enumerate() {
         let i = i as i32;
@@ -205,6 +296,7 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
                 COOP_FRESH
             };
             let rows = actions(retail, native_checkpoint && !legacy, saved, coop);
+            let rows = confirmation(rows, super::confirm_coop());
             if let Err(e) = fill(&mut *m, list, &rows) {
                 logging::warn!(target: "campaigns", "could not populate Campaign Options: {e:?}");
             }
@@ -291,13 +383,21 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
         "open the selected game's action",
         move |c| {
             let game = s.selection.campaign();
-            let (loader, map) = {
+            let (loader, map, restart) = {
                 let mut m = c.ctx.runtime().memory();
                 let Some(choice) = crate::layout_glue::chosen_row(&*m, c.cpu.esp)
                     .and_then(|r| action(&*m, c.cpu.ecx, r).ok().flatten())
                 else {
                     return Ok(Flow::Continue);
                 };
+                cancel_resume(&s);
+                if choice == CHECKPOINT {
+                    if let Some((profile, true)) = player(&*m) {
+                        s.selection.runs().reading =
+                            Some((profile, game));
+                    }
+                    return Ok(Flow::Continue);
+                }
                 let saved = (choice == LAST_LEVEL)
                     .then(|| profile_resume(&s, &*m))
                     .flatten();
@@ -313,8 +413,17 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
                     m.set_u32(DIFFICULTY, u32::from(d))?;
                     m.set_u8(RESTORE_CHECKPOINT, 0)?;
                 }
-                (loader, map)
+                let restart = if choice == LAST_LEVEL {
+                    player(&*m).and_then(|(profile, _)| {
+                        let run = s.saved_run(&profile, game)?;
+                        (Some(run.map) == map).then_some((profile, run))
+                    })
+                } else {
+                    None
+                };
+                (loader, map, restart)
             };
+            let state = Arc::clone(&s);
             c.answer_async(move |cx| -> EntryFuture {
                 Box::pin(async move {
                     if let Some(map) = map {
@@ -330,6 +439,12 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
                                 target: "campaigns", "no start record for campaign {game} map {map:#x}"
                             );
                             return Ok(Ret::new(0, 8));
+                        }
+                        if let Some((profile, run)) = restart {
+                            if !cx.read(player).is_some_and(|(name, _)| name == profile) {
+                                return Ok(Ret::new(0, 8));
+                            }
+                            state.selection.runs().begin(profile, game, run);
                         }
                         // The level-select press preloads the scenario at 0x2c514d.
                         cx.call(GuestCall::new(0x0016_3890).args([record + 8, 0]))
@@ -389,12 +504,27 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
         &points::PROFILE_CHECKPOINT_SET,
         "keep checkpoint presence per game",
         move |c| {
-            let Some(key) = s.key_of_campaign(s.selection.campaign()) else {
-                return Ok(Flow::Continue);
-            };
+            let key = s.key_of_campaign(s.selection.campaign());
             let slot = c.arg_u32("slot").unwrap_or(u32::MAX);
-            if let Some(name) = crate::skulls::slot_name(&*c.ctx.runtime().memory(), slot) {
-                s.progress.checkpoint_saved(&name, key);
+            let captured = {
+                let mem = c.ctx.runtime().memory();
+                skulls::slot_name(&*mem, slot).map(|name| (name, RunSettings::capture(&*mem)))
+            };
+            let launch = s.selection.runs().launch.clone();
+            if let Some((name, settings)) = captured
+                && let Some((owner, map, difficulty)) = launch
+                && owner == name
+                && s.key_of(map) == key
+            {
+                if let Some(key) = key {
+                    s.progress.record_checkpoint(&name, key, Some(&settings));
+                } else {
+                    s.progress
+                        .retail_checkpoint(&name, map, difficulty, settings);
+                }
+            }
+            if key.is_none() {
+                return Ok(Flow::Continue);
             }
             c.ret(4).map(Flow::Return)
         },
@@ -409,15 +539,38 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
         move |c| {
             let list = c.cpu.ecx;
             let mut m = c.ctx.runtime().memory();
-            if m.u8(list + 0x220)? != 0 && m.u8(list + 0x224)? != 0 && m.u8(list + 0x226)? != 0 {
-                let owner = m.u32(list + 0x330 + 0x144)?;
-                if s.selection.campaign() == RETAIL_CAMPAIGN && owner > 1 && owner != u32::MAX {
-                    m.set_u8(list + 0x226, 0)?;
-                }
+            if m.u8(list + 0x220)? != 0
+                && m.u8(list + 0x224)? != 0
+                && m.u8(list + 0x226)? != 0
+                && !complete_read(&s, &*m, list + 0x330)
+            {
+                m.set_u8(list + 0x226, 0)?;
             }
             Ok(Flow::Continue)
         },
     );
+
+    let s = Arc::clone(state);
+    b.raw().before(
+        &points::OPTIONS_QUEUE,
+        "release a previous campaign mix",
+        move |c| {
+            let m = c.ctx.runtime().memory();
+            let mut runs = s.selection.runs();
+            if queued(&*m, c.cpu.eax)
+                .and_then(|(game, map, difficulty)| {
+                    runs.matching(&skulls::profiles_or_default(&*m).0, game, map, difficulty)
+                })
+                .is_none()
+            {
+                runs.clear();
+            }
+            Ok(Flow::Continue)
+        },
+    )
+    // Retire a stale Resume before map-slots compares the active mix.
+    // Skulls runs last and reads only a matching choice.
+    .first();
 
     // The retail reader/writer has finished constructing a 256-byte path.
     // The queue copies it into its job, before the UI can change games.
@@ -460,6 +613,54 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
     }
 }
 
+/// The native poll owns checkpoint validation and difficulty. A saved
+/// override belongs only to the player and campaign that queued this read.
+fn complete_read(s: &State, m: &dyn GuestMemory, header: u32) -> bool {
+    let game = s.selection.campaign();
+    let owner = m.u32(header + 0x144).unwrap_or(u32::MAX);
+    if game == RETAIL_CAMPAIGN && owner > 1 && owner != u32::MAX {
+        return false;
+    }
+    let reading = s.selection.runs().reading.take();
+    let Some((profile, requested)) = reading else {
+        return true;
+    };
+    if requested != game || player(m) != Some((profile.clone(), true)) {
+        return false;
+    }
+    let Some(run) = s.saved_run(&profile, game).filter(|r| r.checkpoint) else {
+        return game == RETAIL_CAMPAIGN;
+    };
+    if game != RETAIL_CAMPAIGN {
+        // Numeric ids change as new missions are installed. Check the
+        // scoped file against the stable scenario before remapping its id.
+        let Some(level) = s
+            .built
+            .iter()
+            .find(|g| g.campaign_id == game)
+            .and_then(|g| g.levels.iter().find(|l| l.map_id == run.map))
+        else {
+            return false;
+        };
+        if !m
+            .cstr(header + 0x14c, boot::OPT_PATH_LEN as usize)
+            .is_ok_and(|path| path.eq_ignore_ascii_case(level.scenario.as_bytes()))
+        {
+            return false;
+        }
+    } else if m.u32(header + 0x148) != Ok(run.map) {
+        // Retail owns this save. Leave a changed file's options to it.
+        return true;
+    }
+    if run
+        .difficulty
+        .is_none_or(|d| m.u16(header + 0x25a) == Ok(d))
+    {
+        s.selection.runs().begin(profile, game, run);
+    }
+    true
+}
+
 fn scope_checkpoint(path: &mut [u8; 256], name: &str) -> bool {
     let Some(end) = path.iter().position(|&b| b == 0) else {
         return false;
@@ -480,6 +681,31 @@ fn scope_checkpoint(path: &mut [u8; 256], name: &str) -> bool {
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn confirmation_keeps_only_the_requested_action_unless_the_save_is_missing() {
+        for coop in [COOP, COOP_FRESH] {
+            let missing = actions(true, false, None, coop);
+            assert_eq!(confirmation(missing.clone(), false), missing);
+            assert_eq!(confirmation(missing, true), [coop]);
+            let retail = actions(true, true, None, coop);
+            assert_eq!(confirmation(retail.clone(), false), [CHECKPOINT]);
+            assert_eq!(confirmation(retail, true), [coop]);
+            for checkpoint in [true, false] {
+                let saved = Resume {
+                    map: 5,
+                    difficulty: 1,
+                    checkpoint,
+                };
+                let imported = actions(false, false, Some(saved), coop);
+                assert_eq!(confirmation(imported.clone(), true), [coop]);
+                assert_eq!(
+                    confirmation(imported, false),
+                    [if checkpoint { CHECKPOINT } else { LAST_LEVEL }]
+                );
+            }
+        }
+    }
 
     #[test]
     fn new_game_opens_difficulty_and_resume_skips_it() {
@@ -606,10 +832,15 @@ mod tests {
             .collect();
         assert_eq!(rows, [CHECKPOINT, NEW, SELECT, COOP]);
         assert_eq!(action(&m, 0x1000, 4).unwrap(), None);
+        fill(&mut m, 0x1000, &[COOP]).unwrap();
+        assert!(array.try_get(&m, first).unwrap().is_some());
+        assert_eq!(action(&m, 0x1000, 0), Ok(Some(COOP)));
+        assert_eq!(action(&m, 0x1000, 1), Ok(None));
+        assert_eq!(array.last_datum(&m).unwrap(), Some(first));
     }
 
     #[test]
-    fn a_halo2_checkpoint_links_only_widgets_and_keeps_the_fourth_action() {
+    fn a_halo2_checkpoint_links_only_the_confirmation_widget() {
         use guest_layout::datum::layout::ACTIVE_COUNT;
         use runtime::{CpuAbi, Dispatch, ExecCtx, Guest, Runtime, guest::Permissions};
 
@@ -665,7 +896,7 @@ mod tests {
         // Slot 19's original body reads the active count. Slot 17 walks that
         // many items and propagates the player mask to each one's children.
         let rows = array.header_field(&*rt.memory(), ACTIVE_COUNT).unwrap();
-        assert_eq!(rows, 4);
+        assert_eq!(rows, 1);
         let widgets = after(&points::CAMPAIGN_OPTION_ITEM_COUNT, rows as u32);
         let mut m = rt.memory();
         for i in 0..widgets {
@@ -677,10 +908,112 @@ mod tests {
                     .expect("press callback reached as a widget");
             }
         }
-        assert_eq!(widgets, 3);
+        assert_eq!(widgets, 1);
         assert_eq!(press.function(&*m), Ok(callback));
-        assert_eq!(action(&*m, list.addr, 0), Ok(Some(CHECKPOINT)));
-        assert_eq!(action(&*m, list.addr, 3), Ok(Some(COOP)));
+        assert!(matches!(
+            action(&*m, list.addr, 0),
+            Ok(Some(CHECKPOINT | COOP))
+        ));
+        assert_eq!(action(&*m, list.addr, 1), Ok(None));
+        drop(m);
+        assert_eq!(after(&points::CAMPAIGN_OPTION_ITEM_COUNT, 4), 3);
+    }
+
+    #[test]
+    fn a_checkpoint_restores_only_its_owners_skulls_and_temporary_campaign_mix() {
+        use crate::sandbox;
+        let _guard = sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = sandbox::get();
+        sandbox::set("halo2");
+        let s = super::super::tests::state();
+        let game = &s.built[0];
+        let id = game.campaign_id;
+        let level = &game.levels[0];
+        s.selection.set(id);
+        s.progress.record_launch(
+            "C",
+            &game.key,
+            level,
+            2,
+            false,
+            &RunSettings {
+                skulls: Some(vec!["skulls.iron".into(), "skulls.low_gravity".into()]),
+                sandbox: Some("native".into()),
+            },
+        );
+        s.progress.checkpoint_saved("C", &game.key);
+        let mut m = FakeGuest::new();
+        let header = 0x1000;
+        let options = header + 0x130;
+        m.put_u32(skulls::SLOTS, skulls::SLOT_SIGNED_IN)
+            .put(skulls::SLOTS + skulls::SLOT_NAME, b"C\0\0\0")
+            .put_u32(options, boot::MODE_CAMPAIGN)
+            .put_u32(options + boot::OPT_CAMPAIGN, id)
+            .put_u32(options + boot::OPT_MAP, level.map_id)
+            .put_u16(options + boot::OPT_DIFFICULTY, 2)
+            .put(options + boot::OPT_PATH, level.scenario.as_bytes());
+        s.selection.runs().reading = Some(("C".into(), id));
+        m.put_u8(options + boot::OPT_PATH, b'?');
+        assert!(!complete_read(&s, &m, header));
+        m.put(options + boot::OPT_PATH, level.scenario.as_bytes());
+        s.selection.runs().reading = Some(("D".into(), id));
+        assert!(!complete_read(&s, &m, header));
+        assert_eq!(sandbox::get(), "halo2");
+        s.selection.runs().reading = Some(("C".into(), id));
+        assert!(complete_read(&s, &m, header));
+        assert_eq!(sandbox::get(), "native");
+        let profile = ["C".to_owned()];
+        let restored = saved_skulls(&s, &m, options, &profile).unwrap();
+        assert_eq!(restored, [11, 16]);
+        let (flags, _) = skulls::coop_start(Some(boot::MODE_CAMPAIGN), &restored).unwrap();
+        assert!(flags[11]);
+        assert_eq!(crate::coop_live::ours_of(&restored), [16]);
+        assert_eq!(saved_skulls(&s, &m, options, &["D".into()]), None);
+        assert_eq!(
+            saved_skulls(&s, &m, options, &["C".into(), "D".into()]),
+            None
+        );
+        m.put_u32(options + boot::OPT_MAP, level.map_id + 1);
+        assert_eq!(saved_skulls(&s, &m, options, &profile), None);
+        m.put_u32(options + boot::OPT_MAP, level.map_id);
+        cancel_resume(&s);
+        assert_eq!(saved_skulls(&s, &m, options, &profile), None);
+        assert_eq!(sandbox::get(), "halo2");
+        s.selection.runs().reading = Some(("C".into(), id));
+        assert!(complete_read(&s, &m, header));
+        sandbox::set("halo3");
+        cancel_resume(&s);
+        assert_eq!(sandbox::get(), "halo3", "keep a subsequent user change");
+        sandbox::set(&previous);
+    }
+
+    #[test]
+    fn capture_records_the_campaign_axes_and_actual_live_flags() {
+        use crate::sandbox;
+        use vfs::level_map::Mix;
+        let _guard = sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = sandbox::get();
+        let mut mix = Mix::uniform("halo3");
+        mix.campaign = "halo1".into();
+        mix.gameplay = "native".into();
+        mix.characters = "halo2".into();
+        mix.campaign_overrides.hud = Some("halo3".into());
+        mix.campaign_overrides.gameplay = Some("halo2".into());
+        mix.campaign_overrides.bipeds = Some("native".into());
+        mix.campaign_overrides.vehicles = Some("halo2".into());
+        mix.campaign_overrides.weapons = Some("halo3".into());
+        sandbox::set(&mix.id());
+        let mut m = FakeGuest::new();
+        assert!(RunSettings::capture(&m).skulls.is_none());
+        m.put_u8(skulls::FLAGS + 11, 1);
+        let saved = RunSettings::capture(&m);
+        sandbox::set(&previous);
+        assert_eq!(saved.sandbox, Some(mix.for_campaign().id()));
+        let restored = Mix::parse(saved.sandbox.as_deref().unwrap()).unwrap().for_campaign();
+        assert_eq!(restored, mix.for_campaign());
+        let keys = saved.skulls.unwrap();
+        assert!(keys.iter().any(|k| k == "skulls.iron"));
+        assert!(!keys.iter().any(|k| k == "skulls.blind"));
     }
 
     #[test]

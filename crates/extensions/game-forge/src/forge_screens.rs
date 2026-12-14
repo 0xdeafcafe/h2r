@@ -30,7 +30,9 @@ pub mod map_limits;
 pub mod object_menu;
 pub mod menu;
 pub mod pages;
+mod panel;
 pub mod props;
+pub(crate) mod recent;
 pub mod screen;
 pub mod sheet;
 pub mod variants;
@@ -289,6 +291,17 @@ pub fn publish(facts: Facts) {
     }
 }
 
+/// Snap settings for the monitor without copying the document or palette.
+pub(crate) fn snap() -> (f32, f32, bool, bool) {
+    let f = lock(&hub().facts);
+    (
+        sheet::MOVE_STEPS[f.movement_snap],
+        sheet::ANGLE_STEPS[f.rotation_snap],
+        f.local_axes,
+        f.dirty,
+    )
+}
+
 fn facts() -> Facts {
     lock(&hub().facts).clone()
 }
@@ -312,7 +325,22 @@ pub fn ours_up() -> bool {
 
 /// The sheet of the screen of ours that is up, for `forge.status`.
 pub fn shown() -> Option<Sheet> {
-    hub().screens.iter().find(|s| s.is_up()).map(|s| s.sheet())
+    let pages = &hub().screens;
+    let active = crate::forge_view::panel();
+    let visible = active.as_ref().and_then(|p| {
+        pages
+            .iter()
+            .find(|s| s.is_up() && s.screen() == Some(p.screen))
+    });
+    // A value picker is a separate kit class. Report its own opener as
+    // the underlying sheet even if that page is nested inside the menu.
+    visible
+        .or_else(|| {
+            let opener = crate::ui_kit::picker::inspect(|p| Kind::of_screen(p.opener.name))??;
+            pages.iter().find(|s| s.kind() == opener && s.is_up())
+        })
+        .or_else(|| pages.iter().find(|s| s.is_up()))
+        .map(|s| s.sheet())
 }
 
 /// Whether a screen is up over the world, ours or the game's (GAME MENU,
@@ -351,12 +379,12 @@ pub fn ask_over(sheet: Sheet) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows `sheet` above the screen beneath: B comes back to it.
+/// The list handler pushes this child on the current stack. Queuing a
+/// root request too would replace it and fire its close action twice.
 pub fn push(sheet: Sheet) -> Result<crate::ui::Chosen, String> {
     usable()?;
     let kind = sheet.kind;
     screen(kind).show(sheet)?;
-    *lock(&hub().request) = Some(kind);
     Ok(crate::ui::Chosen::Push(kind.screen()))
 }
 
@@ -561,16 +589,7 @@ fn step(m: &dyn GuestMemory) -> Option<Step> {
     // variants after its dialog chose a Load or a Delete, whose question
     // needs no screen of ours up; a Waves page when the part it shows is
     // gone (`waves::refresh`).
-    for kind in [
-        Kind::Objects,
-        Kind::Menu,
-        Kind::Variants,
-        Kind::Round,
-        Kind::Wave,
-        Kind::Squads,
-        Kind::Squad,
-    ] {
-        let beneath = screen(kind);
+    for beneath in &hub().screens {
         if beneath.take_close_after_pick()
             && let Some(s) = beneath.screen()
         {
@@ -742,7 +761,7 @@ impl Feature for Driver {
                                     Err(e) => Err(e),
                                 }
                             }
-                            Step::Close(s) => dialog_tag::close(&cx, s).await,
+                            Step::Close(s) => dialog_tag::close_page(&cx, s).await,
                             Step::Open(kind) => open_screen(&cx, kind).await,
                             Step::Keyboard(ask) => open_keyboard(&cx, ask).await,
                             Step::Follow => Ok(()),
@@ -773,7 +792,10 @@ impl Feature for Driver {
             .optional();
         b.raw()
             .observe_after(&points::UI_UPDATE, "route Forge input after UI update", |o| {
-                crate::forge_controls::publish_screen(ui_up(&*o.guest()));
+                let mem = o.guest();
+                let busy = ui_up(&*mem);
+                crate::forge_controls::publish_screen(busy);
+                crate::forge_view::publish_ui(busy, panel::focused(&*mem));
             })
             .optional();
 

@@ -1,0 +1,20 @@
+# Retail <fx> fields matched by offset and stride to the Xbox layout.
+group <fx> 0x1c align 4
+  0x0 u8[8] template_collection_descriptor reserved=1 -- V empty source template list, separate from platform templates
+  0x8 i32 input_effect_name
+  0xc block additional_sound_inputs 0x10 align 4
+    0x0 string dsp_effect
+    0x4 data low_frequency_sound_function align 4 view=function -- retail reference mapping function
+    0xc f32 time_period
+  0x14 block platform_effect_templates 0xc align 4
+    0x0 block platform_effect_template 0x18 align 4
+      0x0 string input_dsp_effect_name
+      0x4 rawsize platform_data_size of=0xc -- V Xbox schema pairs this word with the DSP template payload
+      0x8 u32 platform_template_cache reserved=1 -- V middle word of the Xbox platform record, zero or one across 82 entries
+      0xc raw platform_data -- V last word of the Xbox DSP template record
+      0x10 block components 0x10 align 4
+        0x0 enum32 value_type values=zero|time|scale|rolloff
+        0x4 f32 default_value
+        0x8 f32 minimum_value
+        0xc f32 maximum_value
+    0x8 string input_dsp_effect_name

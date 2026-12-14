@@ -9,7 +9,9 @@
 //! the calls with an async body ([`run_queued`]), then runs the tick itself
 //! (its chain runs again and, this time, continues), as our skulls do
 //! (docs/extensions/game/skulls.md, "Calls into the game"). The method's deferred
-//! answer reads the outcome after that tick.
+//! answer reads the outcome after that tick. With the simulation held,
+//! the frame's zero-tick branch runs the same batch directly, without
+//! entering the tick driver or its observers.
 //!
 //! What each call does, all in the retail XBE:
 //!
@@ -159,22 +161,8 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
-/// Calls are queued and not yet drained. One per process, as the queue is.
-static QUEUED: AtomicBool = AtomicBool::new(false);
-/// The simulation is unmounted (`Agent::set_unmounted`): no tick comes, so
-/// the queue gets one asked for it ([`rest_tick_wanted`]) and the tick
-/// itself is not run ([`run_batch`]).
+/// The agent can accept writes between frames while the simulation rests.
 static AT_REST: AtomicBool = AtomicBool::new(false);
-
-/// The frame runs a burst of real ticks (`game_core::sim_mount`): queued
-/// calls then answer a tick that simulates, not the calls-only turn of a
-/// held game, so the burst's count is the ticks that ran.
-static TICKING: AtomicBool = AtomicBool::new(false);
-
-/// The frame's turn runs ticks (`true`) or not.
-pub fn set_ticking(on: bool) {
-    TICKING.store(on, Ordering::SeqCst);
-}
 
 /// The simulation is unmounted (`true`) or mounted again.
 pub fn set_at_rest(on: bool) {
@@ -186,14 +174,6 @@ pub fn at_rest() -> bool {
     AT_REST.load(Ordering::SeqCst)
 }
 
-/// Whether an unmounted simulation owes the queued calls one tick's turn:
-/// the frame's tick count is then 1 instead of 0 (`game_core::sim_mount`),
-/// the queue's before-hook makes the calls and answers the tick without
-/// running it, so nothing in the level advances.
-pub fn rest_tick_wanted() -> bool {
-    AT_REST.load(Ordering::SeqCst) && QUEUED.load(Ordering::SeqCst)
-}
-
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -201,6 +181,10 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::OBJECT_SET_POSITION,
     addr::PLAYER_SET_FACING,
     addr::PLAYER_SET_UNIT,
+    super::possess::abilities::CAMO,
+    super::possess::abilities::BERSERK,
+    super::possess::abilities::VELOCITY,
+    guest_layout::points::UNIT_ENTER_VEHICLE.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
     addr::RECORDING_PLAYER,
@@ -341,22 +325,24 @@ pub enum ForgeStep {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BodyStep {
     /// Make the unit tag `tag` at `pos` facing `forward` and make it the
-    /// player's unit. Answers `{"body", "biped"}`: the new unit and the one
-    /// it replaced, kept in the world.
+    /// player's unit. The optional chair tag is spawned and seated first.
+    /// Answers the new body, kept biped and optional live chair handle.
     Enter {
         tag: u32,
+        chair: Option<u32>,
         pos: [f32; 3],
         forward: [f32; 3],
     },
     /// Move the player's body `body` to `pos`, facing `forward`.
     Fly {
         body: u32,
+        chair: Option<u32>,
         pos: [f32; 3],
         forward: [f32; 3],
     },
     /// Make `biped` the player's unit again at `body`'s position and
     /// facing, then delete `body`. Answers `{"biped", "placed"}`.
-    Leave { body: u32, biped: u32 },
+    Leave { body: u32, biped: u32, chair: Option<u32> },
 }
 
 /// The guest address of the loaded scenario's netgame flag `flag`, checked
@@ -498,6 +484,8 @@ pub enum Call {
     /// `unit.release`, `crate::possess`): `player_set_unit_index`, then the
     /// player's unit read back. Answers `{"unit", "was"}`.
     Possess { player: u32, unit: u32 },
+    /// Validated at entry, including both sides of the salted actor link.
+    UnitAbility { unit: u32, actor: u32, power: super::possess::abilities::Power },
     /// Build game options with `steps` and queue them: a new game loads
     /// at the game's next transition.
     QueueGame { steps: Vec<GameStep> },
@@ -629,7 +617,6 @@ impl PendingCall {
         debug_assert!(self.preparing);
         let mut q = lock(&self.queue);
         q.pending.push((self.ticket, replay_options(options.clone())));
-        QUEUED.store(true, Ordering::SeqCst);
         q.reload = Some(Reload {
             ticket: self.ticket,
             options,
@@ -808,7 +795,6 @@ impl Queue {
         }));
         let ticket = self.admit(queue, queues_game, check)?;
         self.pending.push((ticket.ticket, call));
-        QUEUED.store(true, Ordering::SeqCst);
         Ok(ticket)
     }
 
@@ -853,7 +839,6 @@ impl Queue {
 
     /// The calls to make now.
     pub fn drain(&mut self) -> Vec<(u64, Call)> {
-        QUEUED.store(false, Ordering::SeqCst);
         std::mem::take(&mut self.pending)
     }
 
@@ -1276,6 +1261,46 @@ async fn set_forge_unit(
         .map_err(unavailable))
 }
 
+/// Seat the rider before the handoff. The seat call, also used by
+/// Firefight drop pods, returns no status. Only a matching parent
+/// confirms success. The caller owns the rider on either outcome.
+async fn seat_forge_body(
+    cx: &Cx,
+    scratch: u32,
+    rider: u32,
+    tag: u32,
+    pos: [f32; 3],
+    forward: [f32; 3],
+) -> Result<Result<u32, RpcError>, EntryError> {
+    let chair = match spawn(cx, scratch, tag, pos, Some((forward, up_of(forward)))).await? {
+        Ok(chair) => chair,
+        Err(e) => return Ok(Err(e)),
+    };
+    if let Some(label) = cx.read(|m| objects::first_seat_label(m, chair)) {
+        cx.call(
+            GuestCall::new(guest_layout::points::UNIT_ENTER_VEHICLE.base)
+                .ebx(chair)
+                .args([rider, label]),
+        )
+        .await?;
+        if cx.read(|m| body_of(m, rider)?.parent(m).ok()?) == Some(DatumHandle(chair)) {
+            return Ok(Ok(chair));
+        }
+    }
+    discard_new(cx, chair).await?;
+    Ok(Err(refused("The Prophet could not take the throne's seat.")))
+}
+
+async fn discard_forge_body(cx: &Cx, rider: u32, chair: Option<u32>) -> Result<(), EntryError> {
+    discard_new(cx, rider).await?;
+    if let Some(chair) = chair
+        && cx.read(|m| body_of(m, chair)).is_some()
+    {
+        discard_new(cx, chair).await?;
+    }
+    Ok(())
+}
+
 /// A Forge body swap's step (module doc, "Forge body"). Each checks the
 /// session guard and the player's unit before its first guest call.
 async fn run_body(
@@ -1298,7 +1323,7 @@ async fn run_body(
     let (unit, body, user) = unit;
     let finite = |v: [f32; 3]| v.iter().all(|c| c.is_finite());
     match step {
-        BodyStep::Enter { tag, pos, forward } => {
+        BodyStep::Enter { tag, chair, pos, forward } => {
             if !finite(pos) || !super::edits::valid_axes(forward, up_of(forward)) {
                 return Ok(Err(super::invalid("a Forge body needs a finite place and facing")));
             }
@@ -1312,19 +1337,36 @@ async fn run_body(
             let Some(made_body) = cx.read(|m| body_of(m, made)) else {
                 return Ok(Err(unavailable("the Forge body was gone as soon as it was made")));
             };
+            let chair = if let Some(tag) = chair {
+                match seat_forge_body(cx, scratch, made, tag, pos, forward).await? {
+                    Ok(handle) => Some(handle),
+                    Err(e) => {
+                        discard_new(cx, made).await?;
+                        return Ok(Err(e));
+                    }
+                }
+            } else {
+                None
+            };
             match set_forge_unit(cx, player, made).await? {
                 Ok(true) => {}
                 Ok(false) => {
-                    discard_new(cx, made).await?;
+                    discard_forge_body(cx, made, chair).await?;
                     return Ok(Err(refused("the player did not take control of the Forge body")));
                 }
                 Err(why) => return Ok(Err(why)),
             }
-            face(cx, scratch, made, made_body.addr, user, forward).await?;
-            Ok(Ok(json!({ "body": hex(made), "biped": hex(unit) })))
+            let mut answer = json!({ "body": hex(made), "biped": hex(unit) });
+            if let Some(chair) = chair {
+                answer["chair"] = json!(hex(chair));
+            } else {
+                face(cx, scratch, made, made_body.addr, user, forward).await?;
+            }
+            Ok(Ok(answer))
         }
         BodyStep::Fly {
             body: flying,
+            chair,
             pos,
             forward,
         } => {
@@ -1334,19 +1376,33 @@ async fn run_body(
             if !finite(pos) || !super::edits::valid_axes(forward, up_of(forward)) {
                 return Ok(Err(super::invalid("a Forge body needs a finite place and facing")));
             }
+            // Child coordinates are seat-local. Move the vehicle, never
+            // the attached rider or an unrelated vehicle the unit entered.
+            let (root, address) = if let Some(chair) = chair {
+                let Some(vehicle) = cx.read(|m| {
+                    let parent = objects::Body::at(body).parent(m).ok()??;
+                    (parent.raw() == chair).then_some(())?;
+                    body_of(m, chair)
+                }) else {
+                    return Ok(Err(refused("The Prophet has left the throne.")));
+                };
+                (chair, vehicle.addr)
+            } else {
+                (flying, body)
+            };
             cx.write(|m| put_vec(m, scratch + SCRATCH_POS, pos))?;
             cx.call(
                 GuestCall::new(addr::OBJECT_SET_POSITION)
                     .eax(scratch + SCRATCH_POS)
                     .ecx(0)
                     .edx(0)
-                    .args([flying, 0, 0]),
+                    .args([root, 0, 0]),
             )
             .await?;
-            face(cx, scratch, flying, body, user, forward).await?;
+            face(cx, scratch, root, address, user, forward).await?;
             Ok(Ok(json!({ "body": hex(flying) })))
         }
-        BodyStep::Leave { body: flying, biped } => {
+        BodyStep::Leave { body: flying, biped, chair } => {
             if flying != unit {
                 return Ok(Err(refused("the player is not in that Forge body")));
             }
@@ -1354,7 +1410,7 @@ async fn run_body(
                 return Ok(Err(unavailable("the player's own biped is gone")));
             };
             let at = cx.read(|m| -> Result<_, guest_layout::MemFault> {
-                let b = objects::Body::at(body);
+                let b = chair.and_then(|id| body_of(m, id)).unwrap_or_else(|| objects::Body::at(body));
                 Ok((b.position(m)?, b.forward(m)?))
             })?;
             let (pos, forward) = at;
@@ -1382,8 +1438,7 @@ async fn run_body(
                 if len > 1e-4 { [x / len, y / len, 0.] } else { [1., 0., 0.] }
             };
             face(cx, scratch, biped, kept.addr, user, level).await?;
-            cx.call(GuestCall::new(addr::OBJECT_DELETE).args([flying]))
-                .await?;
+            discard_forge_body(cx, flying, chair).await?;
             Ok(Ok(json!({ "biped": hex(biped), "placed": placed })))
         }
     }
@@ -1998,6 +2053,10 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::UnitAbility { unit, actor, power } => {
+            cx.call(power.call(unit, actor)).await?;
+            Ok(Ok(json!({ "unit": hex(unit), "id": power.info().id })))
+        }
         Call::Possess { player, unit } => {
             if cx.read(|m| body_of(m, unit)).is_none() {
                 return Ok(Err(unavailable("the unit is gone (it died?)")));
@@ -2118,6 +2177,10 @@ struct DrainedCalls {
 }
 
 impl DrainedCalls {
+    fn new(queue: &Shared, work: Vec<(u64, Call)>) -> Self {
+        Self { queue: queue.clone(), remaining: work.into_iter(), current: None }
+    }
+
     fn next(&mut self) -> Option<(u64, Call)> {
         let next = self.remaining.next()?;
         self.current = Some(next.0);
@@ -2166,12 +2229,27 @@ pub fn run_queued(
     scratch: u32,
     reentry: Arc<AtomicBool>,
 ) -> impl std::future::Future<Output = Result<Ret, EntryError>> {
-    let work = DrainedCalls {
-        queue: queue.clone(),
-        remaining: work.into_iter(),
-        current: None,
-    };
-    run_batch(cx, queue, work, scratch, reentry)
+    let work = DrainedCalls::new(&queue, work);
+    run_batch(cx, queue, work, scratch, Some(reentry))
+}
+
+/// At zero ticks the original loop returns immediately (0x137f78). Check
+/// the same transition barrier it checks before a real tick (0x137f80),
+/// so pending map changes and cinematic transitions still hold the queue.
+/// Keep the guest memory lock and the queue lock separate.
+fn rest_calls(queue: &Shared, held: bool, ticks: u32, ready: impl FnOnce() -> bool) -> Option<DrainedCalls> {
+    if !held || ticks != 0 || !lock(queue).has_pending() {
+        return None;
+    }
+    if !ready() {
+        return None;
+    }
+    let work = lock(queue).drain();
+    (!work.is_empty()).then(|| DrainedCalls::new(queue, work))
+}
+
+fn rest_ready(m: &dyn GuestMemory) -> bool {
+    matches!(engine::sim_seats::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a)), Ok(false))
 }
 
 async fn run_batch(
@@ -2179,7 +2257,7 @@ async fn run_batch(
     queue: Shared,
     mut work: DrainedCalls,
     scratch: u32,
-    reentry: Arc<AtomicBool>,
+    reentry: Option<Arc<AtomicBool>>,
 ) -> Result<Ret, EntryError> {
     while let Some((ticket, call)) = work.next() {
         let check = lock(&queue)
@@ -2245,11 +2323,11 @@ async fn run_batch(
         }
         work.finish(ticket, out);
     }
-    reentry.store(true, Ordering::SeqCst);
-    let _reentry = TickReentry(reentry);
-    // An unmounted simulation was given this turn for the calls alone,
-    // unless a burst's frame runs its ticks.
-    if !AT_REST.load(Ordering::SeqCst) || TICKING.load(Ordering::SeqCst) {
+    // Only the tick row owes the game a tick. This decision belongs to
+    // the boundary that drained the batch, even if Play changes mid-call.
+    if let Some(reentry) = reentry {
+        reentry.store(true, Ordering::SeqCst);
+        let _reentry = TickReentry(reentry);
         cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
     }
     Ok(Ret::new(0, 0))
@@ -2363,7 +2441,7 @@ pub(crate) use activation::install_reload_recovery;
 /// The feature id (`H2_FEATURES=-agent-calls` leaves the calls out).
 pub const FEATURE: &str = "agent-calls";
 
-/// The `before` on `game_tick` that makes the queued calls (module doc).
+/// The frame and tick hooks that make the queued calls (module doc).
 pub struct CallsFeature(pub Shared);
 
 impl hooks::Feature for CallsFeature {
@@ -2384,6 +2462,18 @@ impl hooks::Feature for CallsFeature {
             lock(&q).live()
         }));
         let scratch = b.guest_alloc(SCRATCH_SIZE, runtime::guest::Permissions::RW)?;
+        // Read the final count after film pacing and sim-mount. Play and
+        // cinematic bursts keep the ordinary tick row below.
+        let q = Arc::clone(&self.0);
+        b.raw().before(&guest_layout::points::GAME_UPDATE_TICKS, "held editor calls", move |c| {
+            let Some(work) = rest_calls(&q, at_rest(), c.cpu.eax, || rest_ready(&*c.ctx.memory())) else {
+                return Ok(hooks::Flow::Continue);
+            };
+            let q = Arc::clone(&q);
+            c.answer_async(move |cx| Box::pin(run_batch(cx, q, work, scratch, None)))
+        })
+        .last()
+        .after_feature("sim-mount");
         let q = Arc::clone(&self.0);
         let reentry = Arc::new(AtomicBool::new(false));
         b.tick()

@@ -72,17 +72,21 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 
 ## A two-BSP campaign zone
 
-`crates/games/h3-convert/src/lighting/zone.rs` links the two source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Both imports must match their source structure checksums and agree on the map, exposure, exposure weights and sky sun.
+`crates/games/h3-convert/src/lighting/zone.rs` links each zone’s source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Imports must match their source structure checksums and agree on the map and exposure settings. When their sky suns differ, the starting or retained member selects the sun.
 
 | Reference in the second BSP | Offset in the zone |
 |---|---|
 | Cluster chart | First BSP's source cluster count, excluding spill sections |
 | Instance chart | First BSP's placement count, including unlit placements |
 | Page chart, shader key, mesh or water page | First BSP's page count |
-| Stream chart | First BSP's stream count |
-| Vertex-lit mesh or decal coordinate | First BSP's stream texel count, with row wrap in the shared atlas |
+| Stream chart | Stream count preceding the member in the packed order |
+| Vertex-lit mesh or decal coordinate | Stream texel count preceding the member in the packed order, with row wrap in the shared atlas |
 
-The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. The zone bundle occupies output BSP 0 and carries the composed structure checksum. Its state hash covers that checksum, both source hashes in member order, the page and stream sizes and the remapped charts.
+`lighting/zone/layout.rs` estimates the section bytes shared across a campaign route. When it improves reuse, the linker rotates the render material table and vertex lighting atlas so a recurring BSP comes first. All collision slots of the zone use the same order.
+
+The tables stay dense and the map writer shares only byte-identical sections. Cluster, instance and page indices retain scenario order.
+
+The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. Each output slot’s structure, navigation and bundle share a checksum that identifies the packing order. The bundle state hash covers that checksum, the source hashes in member order, the page and stream sizes and the remapped charts.
 
 ## The bundle
 
@@ -96,7 +100,7 @@ The linker checks each spill section against its parent cluster and updates each
 | instance lit per vertex | a `Stream` of its decoded elements and a `Chart` naming it |
 | suns | none: folded into the SH |
 
-The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings), the sky's sun and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under, and the sun the level's sky names (`sky_sun`, [dynamic-lighting.md](dynamic-lighting.md#the-sun)). `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`level_packs::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`), a file of an older layout (`BundleError::Outdated`) included.
+The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings), the sky's sun, each reflection probe’s cluster, key and position, and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under, and the sun the level's sky names (`sky_sun`, [dynamic-lighting.md](dynamic-lighting.md#the-sun)). `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`level_packs::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`), a file of an older layout (`BundleError::Outdated`) included.
 
 `h2 import halo3 --map <stem> --lightmaps-only` writes only these bundles: it opens the disc's map set, converts each structure BSP's lighting (`h3_store_import::import_lightmaps`) and touches no tag store, pack or level entry. A bundle that does not write fails its map and the exit status.
 
@@ -133,3 +137,25 @@ Rolled up in [import.md](import.md), "What's left".
 ## Related
 
 [materials.md](materials.md), [geometry.md](geometry.md) (lightmap coordinates, `Piece::lightmap_texture`), [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md).
+
+
+## Reflection probes
+
+The version 4 bundle manifest's optional `reflection_probes` list
+associates a cluster and a world-space position with a texture pack key.
+Keys use 16 hexadecimal digits so the high bit survives TOML encoding.
+A missing list means no local cubes.
+
+`h3_convert::lighting::reflections` reads each structure's
+`cubemap_bitmap_group_reference` and each cluster's
+`cubemap_position` and `cubemap_bitmap_index`. The index addresses the
+structure's own bitmap group. A composed zone rebases the cluster,
+preserving the source image key and position.
+
+`h3_convert::textures` exports each group image under `frame_key` using
+six faces per level. Interleaved cubes retain the exact mip range of the
+source image. Each cube has its own texture view, so the sampler clamps
+the requested LOD separately for each end of a blend.
+[Object materials](materials.md#object-lighting) bind the current
+structure's cubes from this pack. A lightmaps-only import writes the
+probe table and leaves the texture pack unchanged.

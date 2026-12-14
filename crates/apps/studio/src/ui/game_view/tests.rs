@@ -334,6 +334,19 @@ fn an_armed_palette_item_placed_from_the_picture_is_the_viewports() {
     let from_viewport = placed(&mut app, GizmoSurface::Viewport);
     let from_picture = placed(&mut app, GizmoSurface::Picture);
     assert_eq!(from_viewport, from_picture);
+
+    arm(&mut app);
+    let mut viewport = ViewportView::new();
+    let pointer = Pointer::at(camera, [0.4, 0.6], ASPECT);
+    for surface in [GizmoSurface::Viewport, GizmoSurface::Picture] {
+        viewport.tool_input(&mut app, surface, &pointer, Press::click(true), &BTreeSet::new(), &mut Vec::new());
+        assert!(crate::ui::forge_palette::armed(&app));
+    }
+    let cancel = Press { cancel: true, ..Default::default() };
+    viewport.tool_input(&mut app, GizmoSurface::Picture, &pointer, cancel, &BTreeSet::new(), &mut Vec::new());
+    assert!(!crate::ui::forge_palette::armed(&app));
+    let ops = &app.forge_variants.open.as_ref().unwrap().doc.ops;
+    assert_eq!(ops.len(), variant.ops.len() + 2, "two clicks and no edit on cancel");
 }
 
 #[test]

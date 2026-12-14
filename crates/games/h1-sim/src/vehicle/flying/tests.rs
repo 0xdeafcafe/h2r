@@ -175,7 +175,9 @@ fn the_thrusters_play_the_effect_where_their_rays_meet_the_ground() {
             assert!(effects.len() <= 1, "{kind:?} {:?}", t.events);
         }
         for e in effects {
-            let StepEvent::Effect { position, scale, .. } = e else { unreachable!() };
+            let StepEvent::Effect { position, forward, normal, scale } = e else { unreachable!() };
+            assert_eq!(*normal, [0.0, 0.0, 1.0]);
+            assert!(forward[2] < 0.0, "{kind:?} {e:?}");
             assert!(position[2].abs() < 1e-5 && *scale > 0.0 && *scale <= 1.0, "{kind:?} {e:?}");
         }
     }

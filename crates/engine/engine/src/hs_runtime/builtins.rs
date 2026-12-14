@@ -89,12 +89,23 @@ pub fn take_park(thread: u16) -> bool {
 /// body runs over [`GuestHost`]; its host fault comes back as the memory
 /// fault that caused it.
 pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
+    run_from(m, call, 0)
+}
+
+/// Resume cinematic_start's object iterator even when the previous header
+/// stays allocated until the end of this tick.
+pub fn after_delete(m: &mut dyn GuestMemory, call: &EngineCall<'_>, object: u32) -> Option<Outcome> {
+    run_from(m, call, (object as u16).wrapping_add(1))
+}
+
+fn run_from(m: &mut dyn GuestMemory, call: &EngineCall<'_>, cursor: u16) -> Option<Outcome> {
     let spec = sim_script::natives::lookup(call.evaluate)?;
     let arguments = match guest_strings(m, call) {
         Ok(arguments) => arguments,
         Err(fault) => return Some(Outcome::Done(Err(fault))),
     };
     let mut host = GuestHost::new(m);
+    host.object_cursor = cursor;
     // A park left by a call that faulted before the VM took it is stale.
     take_park(call.thread);
     let answer = (spec.body)(&mut host, &arguments);

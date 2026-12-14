@@ -88,14 +88,14 @@ pub struct Ready {
     /// list keys with the structure's (`native_layers_glue/frame.rs`;
     /// docs/games/h3/materials.md, "Blend modes").
     pub(super) h3_transparents: Vec<(Owner, u8)>,
-    /// The BSP's Halo 3 water, when it has any: its mirror planes
+    /// The BSP's water, including placed surfaces, and its mirror planes
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
-    /// The structure parts Halo 2's water draws (`native_water_h2`): the
-    /// level's own passes skip them (`native_layers_glue::frame`), and
-    /// `native_layers_glue::h3::H3WaterStage` draws the level's water with
-    /// Halo 2's adapter when this is not empty.
+    /// The draw must use the adapter that installed the water lighting
+    /// bindings, even on a dry map with only Studio placements.
+    pub(super) uses_h3_water_pack: bool,
+    /// Structure parts replaced by water. The sorted list skips them.
     pub(super) h2_water_parts: HashSet<(Owner, u8)>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
@@ -1510,19 +1510,15 @@ impl WorldPass {
                 None => return none(gpu, "the accumulation target is unbound"),
             },
         };
-        // The sun's block holds the view's rows, not the mirror's: the
-        // reflection keeps retail's lightmaps.
-        let lighting = match t.lighting {
-            gfx::external::Lighting::Dynamic => gfx::external::Lighting::Retail,
-            other => other,
-        };
+        // The frame graph supplies the replay's pixel-to-world rows while
+        // these packets draw, sharing the main view's light and shadow maps.
         // A debug view (`render.mode`) draws the reflection with the fixed
         // pass too, from the mirrored view's clip rows, keeping the
         // water's side of a mirror's plane (`c[2]`).
         let c = &request.constants;
         let clip = if native_render::frame_graph::mirror::turned(request) { c[2] } else { [0.0; 4] };
         gpu.write_debug_frame_rows([c[0], c[1], c[3]], self.camera.far, clip, stage_viewport(request, t.size), t.size);
-        let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, lighting, accumulation);
+        let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, t.lighting, accumulation);
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         match drawn {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
@@ -1894,6 +1890,9 @@ fn load_ready(
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
     let mut world = keep_draws(world, &accepts);
+    let reflections = h3_render::world::split_reflections(
+        &mut world, &h3_looks, h3_bundle.as_deref(), h3_pack.as_deref(),
+    );
     // Each native material's later shader levels: a batch of their own
     // over its draws, which a game view draws the parts the guest puts at
     // that level through (`GpuWorld::select_unculled_at`).
@@ -1930,6 +1929,7 @@ fn load_ready(
         .map(|t| (t.owner, t.part))
         .collect();
     let mut published: Option<native_render::cluster_light::SharedClusters> = None;
+    let uses_h3_water_pack;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -1955,14 +1955,16 @@ fn load_ready(
         }
         let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
         let bc = h3_render::world::takes_bc(&device);
-        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog);
+        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog, &reflections);
         // The level's waves are simulation state: the bodies of the last
         // level go, and this one's are registered for the sim's depth test.
         native_render::water::sim::bodies().clear();
         // The packages' placed water joins the level's own water in either
         // game's pack (`native_water_authored`, docs/engine/native-render/water.md,
         // "Placed water").
-        if let Some(mut water) = halo3_water(key, checksum) {
+        let imported_water = halo3_water(key, checksum);
+        uses_h3_water_pack = imported_water.is_some();
+        if let Some(mut water) = imported_water {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
             match maps.as_deref() {
                 Some(textures) => {
@@ -2142,6 +2144,7 @@ fn load_ready(
         part_bounds,
         h3_transparents,
         h3_water,
+        uses_h3_water_pack,
         h2_water_parts,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),

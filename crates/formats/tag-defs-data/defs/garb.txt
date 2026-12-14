@@ -4,4 +4,4 @@
 # V the disc's only retail garb is the item layer and 0xa8 zero bytes.
 group garb 0x1d4 align 4
   0x0 struct item item -- the item layer (item.txt)
-  0x12c unknown 0xa8 seen=zero
+  0x12c pad 0xa8 -- V retail garbage tail, zero on Xbox

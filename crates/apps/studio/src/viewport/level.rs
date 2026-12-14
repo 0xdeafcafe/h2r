@@ -366,10 +366,9 @@ impl SceneLayer for SkyLayer {
     }
 }
 
-/// Which map a loaded sky is the sky of: the source's file, region and
-/// in-memory length.
+/// Store levels can share the same disc anchor and have different skies.
 fn sky_key(source: &scenario_edit::MapSource) -> String {
-    format!("{:?}|{:?}|{:?}", source.path, source.region, source.bytes.as_ref().map(|b| b.len()))
+    format!("{:?}|{:?}|{:?}|{:?}", source.path, source.region, source.bytes.as_ref().map(|b| b.len()), source.store_hash())
 }
 
 /// Loads the scenario's first sky ([`scenario_edit::scene::scenario_skies`])

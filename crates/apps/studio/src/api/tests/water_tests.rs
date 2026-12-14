@@ -276,3 +276,107 @@ fn another_maps_water_state_is_dropped() {
     app.water_take_state(&game_state(&json!("some_other_map")));
     assert!(app.water.built_in.is_empty() && app.water.game_looks.is_empty());
 }
+
+#[test]
+fn a_drag_saves_its_style_and_rectangle_in_one_step() {
+    let t = Temp::new("water-new-style");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let tool = call(&mut api, &mut app, m::WATER_TOOL, json!({"new_style":"halo3"}));
+    let file = water_file(&t, &tool);
+    assert_eq!(tool["new_style"], "halo3");
+    assert!(!file.exists() && !app.water.can_undo() && !app.water.reload_outbox);
+    app.water_finish(Drag::Rect { from: [0., 0., 1.], to: [2., 2., 1.] });
+    let saved = on_disk(&file);
+    assert_eq!(saved.styles["placed:water-1"], "halo3");
+    assert_eq!(saved.surfaces.len(), 1);
+    assert!(app.water_undo_redo(true));
+    assert_eq!(on_disk(&file), Doc::default());
+    assert!(!app.water.can_undo());
+    assert!(app.water_undo_redo(false));
+    assert_eq!(on_disk(&file), saved);
+
+    let once = call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[3,0,5,2],"height":1,"style":"original"}));
+    assert_eq!(once["surface"]["style"], "original");
+    assert_eq!(on_disk(&file).styles, saved.styles);
+    let next = call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[6,0,8,2],"height":1}));
+    assert_eq!(next["surface"]["style"], "halo3");
+    let changed = call(&mut api, &mut app, m::WATER_TOOL, json!({"new_style":"halo2"}));
+    assert_eq!(changed["style"], "halo3", "the selection keeps its own style");
+    app.water = Default::default();
+    let reopened = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert_eq!(reopened["new_style"], "original");
+    assert_eq!(reopened["surfaces"][2]["style"], "halo3");
+}
+
+#[test]
+fn all_built_in_water_changes_only_the_loaded_area_in_one_step() {
+    let t = Temp::new("water-all-built-in");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let tool = call(&mut api, &mut app, m::WATER_TOOL, json!({"on":true}));
+    let file = water_file(&t, &tool);
+    let mut area = game_state(&tool["map"]);
+    let other = "bsp:1234abcd:0";
+    area["built_in"][0]["id"] = json!(other);
+    app.water_take_state(&area);
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"select":other,"style":"halo1"}));
+    let second = "bsp:000000af:4";
+    area["built_in"][0]["id"] = json!(BUILTIN);
+    let mut next = area["built_in"][0].clone();
+    next["id"] = json!(second);
+    next["style"] = json!("halo2");
+    area["built_in"].as_array_mut().unwrap().push(next);
+    app.water_take_state(&area);
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"select":second,"style":"halo2"}));
+    call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[0,0,2,2],"height":0,"style":"halo1"}));
+    let before = on_disk(&file);
+    app.water.reload_outbox = false;
+    let edited = call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
+    assert!(app.water.reload_outbox);
+    assert_eq!(edited["style"], "halo1", "the placed surface is still selected");
+    assert_eq!(edited["built_in"][1]["loaded_style"], "halo2", "game state is independent of the edit");
+    assert!(edited["built_in"].as_array().unwrap().iter().all(|b| b["style"] == "halo3"));
+    let mut expected = before.clone();
+    for id in [BUILTIN, second] {
+        expected.styles.insert(id.into(), "halo3".into());
+    }
+    assert_eq!(on_disk(&file), expected);
+    app.water.reload_outbox = false;
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
+    assert!(!app.water.reload_outbox);
+    assert!(app.water_undo_redo(true));
+    assert_eq!(on_disk(&file), before);
+    assert!(app.water_undo_redo(false));
+    assert_eq!(on_disk(&file), expected);
+
+    app.water = Default::default();
+    app.water_take_state(&area);
+    let reopened = call(&mut api, &mut app, m::WATER_LIST, json!({}));
+    assert_eq!(reopened["built_in"][0]["style"], "halo3");
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"original"}));
+    expected.styles.remove(BUILTIN);
+    expected.styles.remove(second);
+    assert_eq!(on_disk(&file), expected);
+}
+
+#[test]
+fn unlisted_or_ambiguous_water_style_targets_do_not_write() {
+    let t = Temp::new("water-style-invalid");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let tool = call(&mut api, &mut app, m::WATER_TOOL, json!({"on":true}));
+    for params in [
+        json!({"built_in_style":"halo3"}),
+        json!({"new_style":"halo4"}),
+        json!({"built_in_style":"halo3","new_style":"halo1"}),
+        json!({"built_in_style":"halo3","style":"halo2"}),
+        json!({"on":false,"new_style":"halo3"}),
+    ] {
+        assert_eq!(api.call(&mut app, m::WATER_TOOL, params).unwrap_err().code, code::INVALID_PARAMS);
+    }
+    let bad = json!({"rect":[0,0,2,2],"height":1,"style":"halo4"});
+    assert_eq!(api.call(&mut app, m::WATER_ADD, bad).unwrap_err().code, code::INVALID_PARAMS);
+    assert_eq!(app.water.new_style(), "original");
+    assert!(!water_file(&t, &tool).exists() && !app.water.can_undo() && !app.water.reload_outbox);
+}

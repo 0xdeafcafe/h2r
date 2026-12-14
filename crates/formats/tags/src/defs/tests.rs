@@ -31,6 +31,20 @@ fn defs() -> Defs {
 }
 
 #[test]
+fn a_label_distinguishes_a_numbered_field_from_an_offset_placeholder() {
+    let mut defs = Defs::default();
+    defs.parse_into("indexed", r#"group test 0x4
+  0x0 i16 node_index_0 label="Node index 0"
+  0x2 i16 value_2
+"#).unwrap();
+    let registry = crate::registry::Registry::build(&Schema::default(), &defs);
+    let layout = registry.group(FourCC(*b"test")).unwrap();
+    assert!(layout.fields[0].named);
+    assert_eq!(layout.fields[0].name, "node_index_0");
+    assert!(!layout.fields[1].named);
+}
+
+#[test]
 fn field_descriptions_keep_quoted_text_separate_from_evidence() {
     let defs = defs();
     let kind = defs.structs["base"].field("kind").unwrap();
@@ -620,6 +634,61 @@ fn builtin_definitions_round_trip_their_defaults() {
 }
 
 #[test]
+fn retail_colour_edits_preserve_neighbouring_fields_and_float_bits() {
+    let defs = Defs::builtin();
+    let scenario = defs.group(FourCC(*b"scnr")).unwrap();
+    for block in ["scenery", "bipeds", "vehicles", "weapons", "crates"] {
+        let placement = scenario.child(block).unwrap();
+        let colour = placement.field("primary_color").unwrap();
+        assert_eq!((colour.offset, colour.view), (0x3c, Some(FieldView::Xrgb8)));
+        let mut row = default_record(placement);
+        row.set("@0x38", Val::Bytes(vec![0xaa; 20])).unwrap();
+        row.set("primary_color", Val::Int(0xaa112233)).unwrap();
+        let mut expected = vec![0xaa; 20];
+        expected[4..8].copy_from_slice(&0xaa112233u32.to_le_bytes());
+        assert_eq!(row.bytes("active_change_colors", 20), Some(expected), "{block}");
+    }
+
+    // The converters copy this entire span in one write, including both
+    // colours. An edit to the lower bound must leave the other one intact.
+    let point = defs.group(FourCC(*b"cont")).unwrap().child("points").unwrap();
+    let mut row = default_record(point);
+    let mut bytes: Vec<u8> = (0..40).collect();
+    bytes[20..24].copy_from_slice(&0x7fc0_1234u32.to_le_bytes());
+    row.set("width", Val::Bytes(bytes.clone())).unwrap();
+    assert_eq!(point.field("color_lower_bound").unwrap().view, Some(FieldView::Argb));
+    let argb = [0.5_f32, 1.25, -0.25, 0.0];
+    row.set("color_lower_bound", Val::floats(&argb)).unwrap();
+    for (dst, value) in bytes[4..20].chunks_exact_mut(4).zip(argb) {
+        dst.copy_from_slice(&value.to_le_bytes());
+    }
+    assert_eq!(row.bytes("@0x18", 40), Some(bytes));
+}
+
+#[test]
+fn campaign_fields_keep_the_xbox_layout_and_unverified_bytes() {
+    let defs = Defs::builtin();
+    let character = defs.group(FourCC(*b"char")).unwrap();
+    let variant = character.child("variants").unwrap();
+    assert_eq!(variant.field("variant_name").unwrap().offset, 0);
+    assert_eq!(variant.field("variant_designator").unwrap().offset, 8);
+    let movement = character.child("movement").unwrap();
+    assert_eq!(movement.field("pathfinding_radius").unwrap().offset, 4);
+    assert_eq!(movement.field("movement_hints").unwrap().offset, 0x1c);
+    let mut row = default_record(movement);
+    row.set("@0x18", Val::Bytes(vec![0xca, 0xfe, 3, 0])).unwrap();
+    assert_eq!(row.get("jump_height"), Some(&Val::Enum(3)));
+    row.set("jump_height", Val::Enum(4)).unwrap();
+    assert_eq!(row.bytes("@0x18", 4), Some(vec![0xca, 0xfe, 4, 0]));
+
+    let model = defs.group(FourCC(*b"hlmt")).unwrap();
+    let state = model.child("variants.regions.permutations.states").unwrap();
+    assert_eq!(state.field("permutation_name").unwrap().offset, 0);
+    assert_eq!(state.field("looping_effect").unwrap().offset, 8);
+    assert_eq!(state.field("initial_probability").unwrap().offset, 0x14);
+}
+
+#[test]
 fn raw_bytes_fill_typed_fields_and_read_back() {
     let mut defs = Defs::default();
     defs.parse_into(
@@ -842,6 +911,9 @@ fn builtin_view_lines_cite_their_source() {
         "deca.colour_upper",
         "lens.reflections.tint_colour",
         "fog_a.color",
+        "fog_b.color",
+        "sky_fog.color",
+        "lights.parameters.color",
         "obje.change_colors.initial_permutations.color_lower_bound",
         "obje.change_colors.initial_permutations.color_upper_bound",
         "obje.change_colors.functions.color_lower_bound",
@@ -1358,4 +1430,20 @@ fn the_device_extensions_are_past_every_retail_byte() {
         names,
         ["pathfinding_obstacle", "but_not_when_open", "elevator", "h3_portal_blocker", "h3_not_pathfinding_mobile", "h3_default_occlusion_bounds"]
     );
+}
+
+#[test]
+fn reserved_storage_survives_a_definition_round_trip() {
+    let group = FourCC(*b"test");
+    let mut defs = Defs::default();
+    defs.parse_into("test", "group test 0x8\n  0x0 u8[8] descriptor reserved=1\n").unwrap();
+    let field = defs.group(group).unwrap().field("descriptor").unwrap();
+    assert!(field.reserved && !field.runtime && !field.typed_only());
+    let mut copy = Defs::default();
+    copy.parse_into("copy", &text_of(&defs, group)).unwrap();
+    assert_eq!(copy, defs);
+    for invalid in ["u32 value reserved=2", "datum owner reserved=1", "u32 tint view=argb8 reserved=1"] {
+        let text = format!("group test 0x4\n  0x0 {invalid}\n");
+        assert!(Defs::default().parse_into("test", &text).unwrap_err().to_string().contains("reserved"));
+    }
 }

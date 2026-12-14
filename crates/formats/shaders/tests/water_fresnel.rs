@@ -54,7 +54,8 @@ fn with_the_bit_the_mirror_is_blended_over_the_combiners_colour() {
     common::check(&m);
     assert_ne!(m, retail);
     assert!(m.contains("@group(0) @binding(3) var<uniform> xps_mirror: XpsMirror;"), "{m}");
-    // The bumped fetch is retail's: the distortion stays.
+    // Keep the bump but project the base coordinate from the drawn view.
+    assert!(m.contains("xps_mirror_uv(xps_frag.xy, (uv - i.t1.xy) * xps.tex_scale[1].xy"), "{m}");
     let fetch = "let uv = i.t1.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);";
     assert!(retail.contains(fetch) && m.contains(fetch), "{m}");
     assert!(m.contains("    xps_mirror_refl = t1;\n    xps_mirror_bump = t0.rg;\n"), "{m}");
@@ -64,6 +65,7 @@ fn with_the_bit_the_mirror_is_blended_over_the_combiners_colour() {
     let flat_def = PixelShaderDef { texture_modes: texture_modes([TEX_PROJECT2D, TEX_NONE, TEX_NONE, TEX_NONE]), ..ocean_def() };
     let flat = psh::translate(&flat_def, &PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], water_fresnel: 1, ..Default::default() }).module();
     common::check(&flat);
+    assert!(flat.contains("xps_mirror_uv(xps_frag.xy, vec2f(0.0)"));
     assert!(flat.contains("    xps_mirror_refl = t0;\n") && !flat.contains("xps_mirror_bump = "), "{flat}");
 }
 

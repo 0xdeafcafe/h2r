@@ -390,6 +390,8 @@ pub mod method {
     /// The host mixer's output level over a window, or of a host clip it
     /// starts ([`crate::audio::MeterParams`]).
     pub const AUDIO_METER: &str = "audio.meter";
+    /// Read a bounded span of the stereo game mix by frame cursor.
+    pub const AUDIO_PCM: &str = "audio.pcm";
     /// Sim mode's match (`H2_SIM`, `boot::sim_glue`): the match file, the
     /// phase (`waiting`, `playing`, `over`), ticks, game and wall seconds,
     /// the speed-up so far, frames skipped, and the end once over.

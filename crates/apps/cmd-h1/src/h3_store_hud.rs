@@ -117,7 +117,8 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         Ok(atlas) => shaders.digits = Some(atlas),
         Err(e) => step.untinted.push(format!("Conduit 18 digits: {e}")),
     }
-    let mut ramps: BTreeMap<(u32, u8, bool), TagKey> = BTreeMap::new();
+    // Keep the source sprite height even when another row reuses the ramp.
+    let mut ramps: BTreeMap<(u32, u8, bool), (TagKey, u32)> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
@@ -139,7 +140,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             // and no stats; `hud::plan_weapon` draws both kinds.
             let weapon = chud.is_weapon();
             let scoreboard = last(&name).eq_ignore_ascii_case(SCOREBOARD);
-            let plan = match (unit, weapon, scoreboard) {
+            let mut plan = match (unit, weapon, scoreboard) {
                 (true, _, _) => hud::plan_unit(&chud),
                 (_, true, _) => hud::plan_weapon(&chud),
                 (_, _, true) => hud::plan_scoreboard(&chud),
@@ -181,7 +182,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.ramps.add(&o);
-                ramps.insert((bitmap.0, p.sequence, legacy), rkey);
+                ramps.insert((bitmap.0, p.sequence, legacy), (rkey, h));
             }
             // One baked sprite a sprite and colour set (`hud::tinted`).
             let mut untinted = Vec::new();
@@ -218,16 +219,21 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 tints.insert((bitmap.0, p.sequence, tname), tkey);
             }
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
+            let ramp = |p: &hud::Piece| {
+                ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy))
+            };
+            if scoreboard {
+                hud::align_score_rows(&mut plan, |p| ramp(p).map(|(_, h)| *h));
+            }
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
-                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy)).cloned()
+                    ramp(p).map(|(key, _)| key.clone())
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
                 }
             })
             .map_err(|e| e.to_string())?;
-            let mut plan = plan;
             plan.losses.extend(skipped);
             plan.losses.extend(unshaped);
             Ok(Some((out.to_store().map_err(|e| e.to_string())?, plan, unit)))

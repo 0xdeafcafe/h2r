@@ -66,25 +66,13 @@ impl Session {
     }
 
     /// The corner flags of the hill flag `index` is one of: three or more
-    /// of one hill type and identifier, in block order.
+    /// of one hill type, in block order.
     pub fn hill_corners(&self, index: usize) -> Vec<usize> {
         let Some(s) = self.scenario() else {
             return Vec::new();
         };
-        if !s.is_hill_corner(index) {
-            return Vec::new();
-        }
-        let key = |i: usize| {
-            let flags = BlockKind::NetgameFlags;
-            (
-                s.get(flags, i, "type").ok().and_then(Value::as_int),
-                s.get(flags, i, "identifier").ok().and_then(Value::as_int),
-            )
-        };
-        let mine = key(index);
-        (0..s.block(BlockKind::NetgameFlags).len())
-            .filter(|&i| key(i) == mine)
-            .collect()
+        let corners: Vec<_> = s.hill_members(index).collect();
+        if corners.len() < 3 { Vec::new() } else { corners }
     }
 
     /// Converts the retail hill that corner `index` belongs to into one

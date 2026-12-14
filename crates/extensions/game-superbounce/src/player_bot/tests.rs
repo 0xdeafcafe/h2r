@@ -30,7 +30,7 @@ fn fake_view(_: &dyn GuestMemory) -> Result<Option<View>, String> {
             campaign: mode == 3,
             position: match X.load(Ordering::Relaxed) {
                 x if x < 0 => None,
-                x => Some([x as f32 / 100.0, 0.0, 0.0]),
+                x => Some(route::Position::test_point([x as f32 / 100.0, 0.0, 0.0])),
             },
         })),
         1 => Ok(None),
@@ -148,7 +148,8 @@ fn params_turn_it_on_or_off_or_only_read() {
         Ok(Want::On(
             Ask {
                 skill: Skill::Normal,
-                style: Style::Normal
+                style: Style::Normal,
+                engage: true,
             },
             None
         ))
@@ -160,7 +161,8 @@ fn params_turn_it_on_or_off_or_only_read() {
         Ok(Want::On(
             Ask {
                 skill: Skill::Legendary,
-                style: Style::Wild
+                style: Style::Wild,
+                engage: true,
             },
             None
         ))
@@ -181,6 +183,7 @@ fn the_status_says_what_plays_and_why_it_stopped() {
         Ask {
             skill: Skill::Heroic,
             style: Style::Calm,
+            engage: true,
         },
         STAND_IN,
         None,
@@ -326,6 +329,7 @@ fn the_brain_is_a_phantoms_with_the_personality_of_the_seats_name() {
     let ask = Ask {
         skill: Skill::Heroic,
         style: Style::Wild,
+        engage: true,
     };
     let b = brain(ask, "Chief");
     let v = b.brain_view().expect("a brain");
@@ -462,4 +466,83 @@ fn a_seat_without_a_unit_counts_a_death_and_multiplayer_is_not_alone() {
     read(&mut t, Gamepad::default());
     assert_eq!(status().route.unwrap().deaths, 1);
     turn_off("test");
+}
+
+#[test]
+fn one_destination_resolves_like_a_route_and_can_disable_combat() {
+    let params = |v: Value| serde_json::from_value::<BotParams>(v).unwrap();
+    for to in [
+        serde_json::json!([10, 0, 0]),
+        serde_json::json!({"trigger": "pass_mouth"}),
+        serde_json::json!({"flag": "bridge"}),
+    ] {
+        let p = params(serde_json::json!({"to":to, "engage":false, "wait_ticks":120}));
+        let Want::On(ask, Some(route)) = want(&p).unwrap() else {
+            panic!("destination")
+        };
+        assert!(!ask.engage);
+        assert_eq!(route.ways, [p.to.unwrap()]);
+        assert!(!route.looped);
+        assert_eq!(route.within, 0.5);
+    }
+    for bad in [
+        serde_json::json!({"to":[0,0,0], "route":[[1,0,0]]}),
+        serde_json::json!({"to":[0,0,0], "loop":true}),
+        serde_json::json!({"to":[0,0,0], "on":false}),
+        serde_json::json!({"on":true, "engage":false}),
+        serde_json::json!({"engage":true}),
+    ] {
+        assert!(want(&params(bad)).is_err());
+    }
+}
+
+#[test]
+fn destination_releases_the_pad_on_arrival_without_one_tick_of_free_play() {
+    let _g = fresh();
+    let mut t = tap();
+    MODE.store(3, Ordering::Relaxed);
+    let goal = route::Leg {
+        label: "bridge".into(),
+        goal: [10.0, 0.0, 0.0],
+        volume: None,
+    };
+    let mut route = route::Route::new(vec![goal.clone()], false, 0.5, 10);
+    route.direct = true;
+    assert!(!route.reaches(&goal, route::Position::test_point([10.0, 0.0, 2.0])));
+    turn_on_with(Ask::default(), ORDERED, Some(route));
+    assert!(pending_route().is_some());
+    assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
+    X.store(1000, Ordering::Relaxed);
+    TICK.store(101, Ordering::Relaxed);
+    assert_eq!(read(&mut t, Gamepad::default()), Gamepad::default());
+    let s = status();
+    assert!(!s.on && !s.driving && pending_route().is_none());
+    assert_eq!(s.off.as_deref(), Some("arrived"));
+    assert_eq!(s.route.unwrap().reached, 1);
+    assert_eq!(bots::coop::solo(), None);
+}
+
+#[test]
+fn a_skipped_destination_reports_stuck_instead_of_arrival() {
+    let mut route = route::Route::new(
+        vec![route::Leg {
+            label: "bridge".into(),
+            goal: [10.0, 0.0, 0.0],
+            volume: None,
+        }],
+        false,
+        0.5,
+        2,
+    );
+    route.direct = true;
+    for tick in 1..=10 {
+        route.step(
+            tick,
+            Some(route::Position::test_point([0.0; 3])),
+            false,
+            false,
+        );
+    }
+    assert_eq!(route.handback(true), Some("stuck"));
+    assert_eq!(route.status().reached, 0);
 }

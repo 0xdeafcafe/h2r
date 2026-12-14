@@ -13,12 +13,15 @@ use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
+pub(crate) mod catalogue;
 mod actions;
 pub use actions::*;
 mod list;
 pub use list::*;
 mod form;
 pub use form::*;
+mod ribbon;
+pub use ribbon::ribbon;
 mod menu_bar;
 pub use menu_bar::Bar;
 mod visual;
@@ -222,7 +225,7 @@ pub fn check_chips(chips: &[Chip]) -> Vec<String> {
         .collect()
 }
 
-fn record(kind: Kind, label: &str) {
+pub(super) fn record(kind: Kind, label: &str) {
     record_shown(kind, label, visible(label));
 }
 
@@ -425,12 +428,20 @@ pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str
 }
 
 fn verb(ui: &Ui, text: &str, id: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
-    let label = format!("{text}###{id}");
+    command(ui, &format!("{text}###{id}"), kind, off)
+}
+
+/// A command whose label already carries its stable item ID.
+pub(crate) fn label_action(ui: &Ui, label: &str, off: Option<&str>) -> bool {
+    command(ui, label, theme::ButtonKind::Secondary, off)
+}
+
+fn command(ui: &Ui, label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
     let clicked = {
         let _disabled = ui.begin_disabled_with_cond(off.is_some());
-        theme::button(ui, &label, kind)
+        theme::button(ui, label, kind)
     };
-    record(Kind::Action, &label);
+    record(if visible(label).ends_with(ELLIPSIS) { Kind::Picker } else { Kind::Action }, label);
     if let Some(why) = off
         && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
     {
@@ -463,7 +474,7 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None, || false)
+    dropdown(ui, text, id, tip, None, || false, || {})
 }
 
 /// A menu that can also open when a drag crosses its button. The caller
@@ -471,15 +482,15 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
 pub(super) fn drop_menu<'ui>(
     ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
 ) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, None, drag_over)
+    dropdown(ui, text, id, tip, None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false)
+    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -495,6 +506,9 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
+    if ui.is_popup_open(&list) {
+        prepare();
+    }
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
@@ -549,6 +563,10 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
     NEXT_POPUP_W.with(|w| w.set(min[0]));
+    next_window_bounds(min, max);
+}
+
+fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
     // SAFETY: sets the next window's constraint on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
@@ -556,20 +574,6 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
             dear_imgui_rs::sys::ImVec2_c { x: max[0], y: max[1] },
             None,
             std::ptr::null_mut(),
-        );
-    }
-}
-
-/// Put the next window in the middle of the screen (every frame, so its own size is known), so a
-/// popup that sizes itself opens centred, not against an edge.
-pub fn next_popup_centred(ui: &Ui) {
-    let size = ui.io().display_size();
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: size[0] * 0.5, y: size[1] * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
 }
@@ -1131,8 +1135,28 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
-/// A picker's dialog, up while `want` is: `body` draws its content and
-/// answers whether to close it (a pick, its Close). Escape closes it too.
+const DIALOG_MARGIN: f32 = 16.0;
+
+/// Width available to a content-sized form before its first layout.
+/// Keep a practical minimum for inputs. Narrower screens can scroll.
+pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
+    let outer = DIALOG_MARGIN + theme::DIALOG_PADDING[0];
+    (ui.main_viewport().work_size()[0] - 2.0 * outer).max(180.0).min(preferred)
+}
+
+/// Leave room for the shadow and keep the title bar reachable even
+/// when the requested minimum is larger than the work area.
+fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    for axis in 0..2 {
+        let room = (work[axis] - 2.0 * DIALOG_MARGIN).max(1.0);
+        max[axis] = max[axis].min(room);
+        min[axis] = min[axis].min(max[axis]);
+    }
+    (min, max)
+}
+
+/// A picker's dialog, up while `want` is. A pick, the title's close
+/// button and Escape all dismiss it. Only a pick runs the caller's action.
 /// `want` is the state an agent method sets (`<picker>` calls), so the
 /// window and the method open and close the same dialog. `min` and `max`
 /// bound its size.
@@ -1143,25 +1167,154 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     } else if !*want && !up {
         return;
     }
-    next_popup_size(min, max);
-    let Some(_modal) = ui.begin_modal_popup_config(id).begin() else {
+    place_dialog(ui, min, max);
+    let mut open = true;
+    let Some(modal) = theme::dialog_surface(ui, id, Some(&mut open), dear_imgui_rs::WindowFlags::empty()) else {
         *want = false;
         return;
     };
-    if !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-        *want = false;
+    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body();
+    if close {
         ui.close_current_popup();
-        return;
     }
-    if body() {
-        *want = false;
-        ui.close_current_popup();
+    drop(modal);
+    *want = open && !close;
+}
+
+/// A content-sized dialog whose caller owns its popup and close logic.
+/// Pass a flag for title-bar dismissal, or None when an explicit answer
+/// is required. Fixed-width canvases remain reachable on small screens.
+pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<theme::DialogSurface<'ui>> {
+    use dear_imgui_rs::WindowFlags;
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
+    theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
+}
+
+fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    let viewport = ui.main_viewport();
+    let [x, y] = viewport.work_pos();
+    let [w, h] = viewport.work_size();
+    let (min, max) = dialog_bounds([w, h], min, max);
+    next_window_bounds(min, max);
+    // Centre on open. Leave the title draggable while the dialog is up.
+    // SAFETY: sets only the next window on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
+            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialogs_fit_the_work_area_without_expanding_short_prompts() {
+        let picker = ([560.0, 420.0], [760.0, 760.0]);
+        assert_eq!(dialog_bounds([1280.0, 900.0], picker.0, picker.1), picker);
+        assert_eq!(dialog_bounds([500.0, 360.0], picker.0, picker.1), ([468.0, 328.0], [468.0, 328.0]));
+        assert_eq!(dialog_bounds([640.0, 360.0], [360.0, 0.0], [560.0, 400.0]), ([360.0, 0.0], [560.0, 328.0]));
+    }
+
+    #[test]
+    fn dismissing_a_nested_picker_keeps_the_decision_dialog_and_its_inset() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
+            return;
+        };
+        let outer = "Edit target###test-target";
+        let inner = "Choose###test-picker";
+        let mut frames = 0;
+        for frame in 0..3 {
+            h.draw(|ui| {
+                ui.window("Host###nested-test").build(|| {
+                    if frame == 0 {
+                        ui.open_popup(outer);
+                    }
+                    let font = ui.current_font();
+                    let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
+                    assert_eq!(ui.current_font(), font);
+                    assert_eq!(dialog_width(ui, 760.0), 436.0);
+                    assert_eq!(dialog_width(ui, 300.0), 300.0);
+                    let origin = ui.cursor_pos();
+                    assert_eq!(origin, [16.0, 54.0]);
+                    ui.dummy([310.0, 30.0]);
+                    let next = ui.cursor_pos();
+                    if frame == 0 {
+                        ui.open_popup(inner);
+                    }
+                    // ImGui closes the child when its open flag clears.
+                    let mut show_child = frame == 0;
+                    {
+                        let child = auto_dialog(ui, inner, Some(&mut show_child));
+                        assert_eq!(child.is_some(), frame == 0);
+                        if child.is_some() {
+                            assert_eq!(ui.cursor_pos(), origin);
+                            ui.dummy([200.0, 50.0]);
+                        }
+                    }
+                    assert_eq!(ui.cursor_pos(), next);
+                    assert_eq!(ui.current_font(), font);
+                    if frame == 2 {
+                        assert!(!ui.is_popup_open(inner));
+                        ui.close_current_popup();
+                    }
+                    drop(parent);
+                    assert_eq!(ui.is_popup_open(outer), frame != 2);
+                    frames += 1;
+                });
+            }).unwrap();
+        }
+        assert_eq!(frames, 3);
+    }
+
+    #[test]
+    fn dialogs_keep_the_title_above_a_scrolling_body_and_dismiss_without_a_pick() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
+            return;
+        };
+        let mut want = true;
+        let mut drawn = 0;
+        for frame in 0..4 {
+            if frame == 3 {
+                want = false;
+            }
+            h.draw(|ui| {
+                let _compact = theme::density(ui, theme::Density::Compact);
+                let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                ui.window("Host###dialog-host").build(|| {
+                    let font = ui.current_font();
+                    dialog(ui, "Choose a map###dialog-test", &mut want, [560.0, 420.0], [760.0; 2], || {
+                        drawn += 1;
+                        assert_eq!(theme::current_density(), theme::Density::Comfortable);
+                        assert_eq!(ui.current_font(), font);
+                        let [x, y] = ui.window_pos();
+                        let [px, py] = theme::DIALOG_PADDING;
+                        theme::section(ui, "Maps");
+                        assert_eq!(ui.item_rect_min(), [x + px, y + theme::DIALOG_HEADER_H + py]);
+                        ui.dummy([1.0, 800.0]);
+                        if frame == 2 {
+                            assert_eq!(ui.window_size(), [468.0, 328.0]);
+                            assert!(ui.scroll_max_y() > 0.0);
+                        }
+                        false
+                    });
+                    assert_eq!(theme::current_density(), theme::Density::Compact);
+                    assert_eq!(ui.clone_style().window_padding(), [0.0; 2]);
+                    assert_eq!(ui.current_font(), font);
+                });
+            }).unwrap();
+        }
+        assert_eq!(drawn, 3, "a dismissal must not execute dialog actions");
+        assert!(!want);
+    }
 
     /// A rect as (x, y, w, h); the right and bottom edges are the sums.
     fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {

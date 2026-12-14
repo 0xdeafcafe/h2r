@@ -9,6 +9,8 @@
 //! | a tree tag of an object group (`weap`, `proj`, `eqip`, `bipd`, `vehi`, `hlmt`, `coll`, `phmo`, `effe`, `jpt!`, particles, HUD, ...) | `halo1\<Halo 1 path>.<group>`, one file per key |
 //! | a tree tag of an asset group (`bitm`, `mode`, `jmad`, `snd!`, `lsnd`, the shaders) | not stored here: the tags naming it hold its `halo1\` key and [`Report::assets`] lists it |
 //! | a tree `bitm` no Halo 1 bitmap has the name of (a derived HUD copy: `<bitmap>_alpha_<aa>`, `<bitmap>_meter`, a zoom sprite), when a stored tag names it | `halo1\<name>.bitm`, with the tags that name it (no asset converter has its source), taking the inputs of the Halo 1 bitmap its name starts with |
+//! | a generated `shad` an object names for a native Halo 1 shader | stored with the object, since the asset pass writes the native group instead |
+//! | a `mode` selecting a texture override or per-material image | stored with the object, along with its selected `shad` instances and their single-image bitmaps |
 //! | a reference to a tree tag | `Ref(halo1\<path>.<group>)` |
 //! | a reference to a Halo 2 tag of the base | `Ref(<retail path>.<group>)`, listed in [`Report::templates`] |
 //! | a `vehi` or `bipd`'s Halo 1 movement data | `halo1\<Halo 1 path>.h1mv`, named by the converted unit's mark (`h1_contract::physics::entry`); a unit the Halo 1 step cannot run has none, and its error is recorded against that key ([`Report::movement_errors`]) |
@@ -44,7 +46,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 44;
+pub const CONVERTER: u32 = 52;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -253,16 +255,37 @@ fn put_tree_in(
     // A bitmap the converter derived (a HUD sprite with its colour's alpha,
     // a meter copy, a zoom sprite) has no Halo 1 bitmap of its name, so no
     // asset converter stores it: this stage does, once a stored tag names
-    // it, after the tags that name it.
-    let derived_bitmap = |k: usize| {
+    // it, after the tags that name it. The Elite's shield is similar:
+    // the asset pass puts a native spla, but the hlmt names the shad
+    // built with its stem and pass. A loose object has no level pass.
+    // The tree is built leaves first. Visit owners before their generated
+    // assets so each edge is known before deciding whether to store its
+    // target. In particular hlmt -> mode -> shad -> bitm must retain the
+    // matching base and change-colour images of each material.
+    let stage = |k: usize| {
         let (name, conv) = &tree.tags[k];
-        &conv.group.0 == b"bitm" && h1.find(h1_map::Group::new(b"bitm"), name).is_none()
+        let selected = tree.material_variants.contains(&crate::convert::local(k));
+        match &conv.group.0 {
+            b"mode" if selected => 1,
+            b"shad"
+                if selected
+                    || index.of(name).iter().any(|tag| {
+                        tag.name == *name
+                            && h1_convert::h1_shaders::is_native(&tag.group.0.to_be_bytes())
+                    }) =>
+            {
+                2
+            }
+            b"bitm" if h1.find(h1_map::Group::new(b"bitm"), name).is_none() => 3,
+            _ => 0,
+        }
     };
-    let (plain, derived): (Vec<usize>, Vec<usize>) = (0..tree.tags.len()).partition(|&k| !derived_bitmap(k));
-    for k in plain.into_iter().chain(derived) {
+    let mut order: Vec<_> = (0..tree.tags.len()).map(|k| (stage(k), k)).collect();
+    order.sort_unstable();
+    for (stage, k) in order {
+        let derived = stage != 0;
         let (name, conv) = &tree.tags[k];
         let me = &keys[k];
-        let derived = derived_bitmap(k);
         if derived && !report.assets.contains(me) {
             continue;
         }

@@ -115,6 +115,10 @@ pub fn program_text(program: u64) -> String {
 }
 
 impl Overrides {
+    pub(crate) fn has_drafts(&self) -> bool {
+        !self.drafts.is_empty()
+    }
+
     /// The text being edited for `key`, if it has been edited.
     pub fn draft(&self, key: &Key) -> Option<&str> {
         self.drafts.get(key).map(String::as_str)

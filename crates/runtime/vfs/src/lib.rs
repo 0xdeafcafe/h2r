@@ -399,7 +399,7 @@ impl Vfs {
                                 l.builds.clone(),
                                 l.active.clone(),
                                 l.paths.clone(),
-                            ),
+                            ).with_preview(l.preview.clone()),
                         ),
                         None => vfs.mount(device, b),
                     }

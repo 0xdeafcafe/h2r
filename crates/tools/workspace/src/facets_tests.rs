@@ -89,10 +89,12 @@ fn set() -> Resolved {
 
 fn mix(hud: &str, weapons: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: bipeds.into(),
         bipeds: bipeds.into(),
+        characters: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: hud.into(),
     }
@@ -216,14 +218,14 @@ fn rung_4_fills_a_borrowed_elite_from_the_kind_donor() {
     let s = step(&st, "unit.hud", &elite);
     assert_eq!((s.rung, s.role.as_str(), s.donor.clone()), (Rung::Donor, "player.elite", Some(k("bipd", r"b\mp"))));
     // bb's Elite under aa's HUD is at home: it is aa's own.
-    let st = steps(&mut r, Some(mix("aa", "bb", "aa")), "");
+    let st = steps(&mut r, Some(mix("aa", "bb", "bb")), "");
     assert_eq!(step(&st, "unit.hud", &elite).rung, Rung::Own);
     // Under cc's HUD: cc's own Elite.
-    let st = steps(&mut r, Some(mix("cc", "bb", "cc")), "");
+    let st = steps(&mut r, Some(mix("cc", "bb", "bb")), "");
     let s = step(&st, "unit.hud", &elite);
     assert_eq!((s.rung, s.donor.clone()), (Rung::Role, Some(k("bipd", r"c\elite"))));
     // cc's Elite under bb's HUD: bb's Elite row is borrowed, so the kind donor.
-    let st = steps(&mut r, Some(mix("bb", "cc", "bb")), "");
+    let st = steps(&mut r, Some(mix("bb", "cc", "cc")), "");
     let s = step(&st, "unit.hud", &k("bipd", r"c\elite"));
     assert_eq!((s.rung, s.donor.clone()), (Rung::Donor, Some(k("bipd", r"b\mp"))));
     // Out of multiplayer the Elite is no subject.

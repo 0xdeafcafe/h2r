@@ -27,6 +27,7 @@ use crate::light_constants::{Error, Fpu, Sse, X87};
 use crate::sim_native::Memory;
 use runtime::{CpuAbi, GuestFault};
 
+mod footprint;
 mod model_hit;
 mod ray;
 mod sky;
@@ -278,7 +279,22 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
     /// byte, the output and the direction table. EAX: 2 when no ray hit,
     /// else the last hit's `0x000d1e10` result; the loop stops at the
     /// first that is not 2.
-    pub fn directions(&mut self, entry: u32, centre: u32, args: [u32; 5]) -> Result<u32, GuestFault> {
+    pub fn directions(
+        &mut self,
+        entry: u32,
+        centre: u32,
+        args: [u32; 5],
+    ) -> Result<u32, GuestFault> {
+        self.directions_at(entry, centre, args, None)
+    }
+
+    fn directions_at(
+        &mut self,
+        entry: u32,
+        centre: u32,
+        args: [u32; 5],
+        point_override: Option<[u32; 3]>,
+    ) -> Result<u32, GuestFault> {
         let [flags, object, byte, out, table] = args;
         let mut result = 2;
         let (mut direction, count) = if flags & 1 != 0 {
@@ -302,7 +318,10 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
                 break;
             }
             let probe = self.u32(PROBE)?;
-            let c = self.vec3(centre)?;
+            let c = match point_override {
+                Some(point) => point,
+                None => self.vec3(centre)?,
+            };
             let d = self.vec3(direction)?;
             let mut p = [0; 3];
             for i in 0..3 {
@@ -340,8 +359,18 @@ pub fn sample<M: Memory, J: Collide<M>>(
     object: u32,
     args: [u32; 2],
 ) -> Result<bool, GuestFault> {
+    sample_with_offsets(r, entry, object, args, &[])
+}
+
+pub(crate) fn sample_with_offsets<M: Memory, J: Collide<M>>(
+    r: &mut Run<'_, M, J>,
+    entry: u32,
+    object: u32,
+    args: [u32; 2],
+    offsets: &[[f32; 3]],
+) -> Result<bool, GuestFault> {
     trace::begin();
-    let sampled = sample_traced(r, entry, object, args);
+    let sampled = sample_traced(r, entry, object, args, offsets);
     trace::end(object, matches!(sampled, Ok(true)));
     sampled
 }
@@ -351,6 +380,7 @@ fn sample_traced<M: Memory, J: Collide<M>>(
     entry: u32,
     object: u32,
     [byte, out]: [u32; 2],
+    offsets: &[[f32; 3]],
 ) -> Result<bool, GuestFault> {
     let mut failed = false;
     let unlit = r.unlit()?;
@@ -374,6 +404,12 @@ fn sample_traced<M: Memory, J: Collide<M>>(
     let args = |flags| [flags, object, byte, out, 0];
     push_args(r, directions, ret::DIRECTIONS, &args(flags))?;
     let first = r.directions(directions, centre, args(flags))?;
+    if flags == 0 && !offsets.is_empty() {
+        let radius = f32::from_bits(r.u32(body.wrapping_add(0x3c))?);
+        if radius.is_finite() && radius > 0.0 {
+            return footprint::sample(r, directions, centre, args(flags), first, radius, offsets);
+        }
+    }
     if !matches!(first, 1..=3) {
         return Ok(!failed);
     }

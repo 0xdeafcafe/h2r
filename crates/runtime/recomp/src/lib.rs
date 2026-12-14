@@ -633,6 +633,35 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The downloadable Windows package has no clang: `auto` then builds
+    /// the fast tier, linked by the `lld-link` beside `h2.exe`. CI runs this
+    /// with `H2_EXPECT_NO_CLANG=1`, clang off `PATH` and the MSVC
+    /// environment cleared; without it the test skips where clang exists.
+    #[cfg(all(windows, feature = "desktop-runtime"))]
+    #[test]
+    fn windows_auto_without_clang_builds_the_fast_tier() {
+        if std::env::var_os("H2_EXPECT_NO_CLANG").is_some() {
+            assert!(!emit::compile::clang_available(), "clang is still on PATH");
+        } else if emit::compile::clang_available() {
+            eprintln!("skipping: clang is on PATH");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("h2 windows no clang {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let image = synthetic_xbe(&[0xc3]);
+        let plan = tier::prepare(&image, Path::new("synthetic.xbe"), &dir, tier::Choice::Auto, 1, false).unwrap();
+        assert_eq!(plan.tier, tier::Tier::Fast);
+        // SAFETY: this test prepared the module from its synthetic image with the running host's ABI.
+        let lib = unsafe { native_load::open_module(&plan.dylib) }.unwrap();
+        assert_eq!(unsafe { install_bridge(&lib, &shim::bridge()) }.unwrap(), 3);
+        // The next start finds the fast module current and builds nothing.
+        let warm = tier::plan(&image, &dir, tier::Choice::Auto);
+        assert_eq!(warm.tier, tier::Tier::Fast);
+        assert!(!warm.build);
+        drop(lib);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// The cached analysis is keyed by the image and the analyzer, served
     /// whole when both match, recomputed (and rewritten) when the file is
     /// damaged, and bypassed entirely when there is no cache.

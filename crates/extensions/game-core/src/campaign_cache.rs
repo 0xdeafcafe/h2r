@@ -1,7 +1,7 @@
 //! The cache slots of maps larger than retail's: converted campaign levels
 //! in slots 4 and 5, and every multiplayer map in slot 3.
 //! Local raw sound chunks are streamed from the campaign's normal cache file.
-//! Retail has two independent limits. The header validator calls 0x214ed0
+//! The header validator checks an absolute ceiling before calling 0x214ed0
 //! for the per-type limit. Slot initialization at 0x2139d4 and slot selection
 //! at 0x214bd0 (and 0x214c90, 0x214cc0) read {first slot, last slot,
 //! capacity} rows from 0x448f98: main menu, shared, single-player shared,
@@ -13,7 +13,7 @@ use anyhow::{Result, ensure};
 use hooks::{BuildError, Builder, Flow, Manifest};
 use map::writer::{
     NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT,
-    NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
+    NATIVE_STORE_CAMPAIGN_FILE_LIMIT, NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
 };
 use runtime::guest::{Guest, PAGE_SIZE, Permissions};
 
@@ -46,7 +46,7 @@ const MULTIPLAYER: Row = Row {
 };
 
 /// The retail selector assigns multiplayer to slot 3 and campaigns to
-/// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a converted campaign
+/// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a registered campaign
 /// header can use the enlarged campaign table and its validator override;
 /// every multiplayer map has slot 3's capacity, which the boot sets.
 pub fn reload_limits(
@@ -66,6 +66,8 @@ pub fn reload_limits(
         }
         4 | 5 => {
             let capacity = memory.u32(CAMPAIGN_ROW + 8).map_err(|e| e.to_string())?;
+            // Editor reload accepts loose files. A registered name alone
+            // does not make the editor's replacement a store build.
             let limit = if extended_campaign.is_some_and(|names| converted_name(name.as_bytes(), names)) {
                 NATIVE_CAMPAIGN_FILE_LIMIT
             } else {
@@ -82,31 +84,30 @@ pub fn reload_limits(
 /// MiB. A store level's image is built on open, for the sandbox in force,
 /// so its size is not known here: with any in the store the slots get the
 /// native limit.
-fn slot_size(store_campaign: bool, overrides: Option<&Path>) -> u32 {
-    let installed = store_campaign.then_some(u64::from(NATIVE_CAMPAIGN_FILE_LIMIT));
-    // A loose map can have a retail filename and a converted header name.
-    let loose = overrides
-        .and_then(|dir| dir.read_dir().ok())
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|entry| entry.path()))
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")));
-    let loose_sizes = loose
-        .filter_map(|path| {
-            let meta = path.metadata().ok()?;
-            if !meta.is_file() || meta.len() <= u64::from(RETAIL) {
-                return None;
-            }
-            let file = vfs::HostFile {
-                generation: None,
-                path,
-                offset: 0,
-                len: meta.len(),
-            };
-            let name = crate::map_override::header_name(&file)?;
-            is_h1_level(name.as_bytes()).then_some(file.len)
-        });
-    capacity(installed.into_iter().chain(loose_sizes).max().unwrap_or(0))
+fn campaign_slots(installed: &[String], overrides: Option<&Path>) -> (u32, CampaignLimit) {
+    let mut large = installed.to_vec();
+    let mut size = if installed.is_empty() { RETAIL } else { NATIVE_STORE_CAMPAIGN_FILE_LIMIT };
+    // A loose override can use a retail filename and another internal
+    // name. It takes precedence over the store in the DVD mount.
+    for entry in overrides.and_then(|dir| dir.read_dir().ok()).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")) {
+            continue;
+        }
+        let Ok(meta) = path.metadata() else { continue };
+        if !meta.is_file() || meta.len() <= u64::from(RETAIL) {
+            continue;
+        }
+        let file = vfs::HostFile { generation: None, path, offset: 0, len: meta.len() };
+        let Some(name) = crate::map_override::header_name(&file) else { continue };
+        if file.len > u64::from(NATIVE_CAMPAIGN_FILE_LIMIT) {
+            large.retain(|n| !n.eq_ignore_ascii_case(&name));
+        }
+        if is_h1_level(name.as_bytes()) {
+            size = size.max(capacity(file.len));
+        }
+    }
+    (size, CampaignLimit { installed: installed.to_vec(), large })
 }
 
 fn capacity(bytes: u64) -> u32 {
@@ -127,7 +128,39 @@ fn converted_name(name: &[u8], installed: &[String]) -> bool {
     is_h1_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
 }
 
-struct CampaignLimit(Vec<String>);
+struct CampaignLimit {
+    installed: Vec<String>,
+    large: Vec<String>,
+}
+
+// At 0x12289b the validator rejects lengths above 520 MiB before its
+// per-type call. ESI still names the original header at return. Recheck
+// every remaining predicate for this one interval. An unreadable or
+// malformed header must keep its original rejection.
+fn store_header_result(memory: &Guest, header: u32, eax: u32, large: &[String]) -> u32 {
+    if eax as u8 != 0 || large.is_empty() {
+        return eax;
+    }
+    let Ok(h) = memory.read::<0x800>(header) else { return eax };
+    let size = u32::from_le_bytes(h[8..12].try_into().unwrap());
+    if size <= NATIVE_CAMPAIGN_FILE_LIMIT
+        || size > NATIVE_STORE_CAMPAIGN_FILE_LIMIT
+        || h[..4] != *b"daeh"
+        || h[0x7fc..] != *b"toof"
+        || h[4..8] != 8u32.to_le_bytes()
+        || h[0x140..0x142] != 0u16.to_le_bytes()
+        || !memory.u32(CAMPAIGN_ROW + 8).is_ok_and(|capacity| size <= capacity)
+    {
+        return eax;
+    }
+    let name = &h[0x198..0x1b8];
+    let Some(end) = name.iter().position(|&b| b == 0) else { return eax };
+    if end == 0 || !large.iter().any(|n| n.as_bytes().eq_ignore_ascii_case(&name[..end])) {
+        return eax;
+    }
+    // AL was zero. Keep the guest's remaining register bits intact.
+    eax | 1
+}
 
 /// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`]
 /// (or [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`] when the store holds a
@@ -169,7 +202,18 @@ impl hooks::Feature for CampaignLimit {
     }
 
     fn build(&self, b: &mut Builder) -> std::result::Result<(), BuildError> {
-        let installed = self.0.clone();
+        if !self.large.is_empty() {
+            let large = self.large.clone();
+            b.raw().after(
+                &guest_layout::points::CACHE_VALIDATE_HEADER,
+                "validate registered store campaign header",
+                move |c| {
+                    c.cpu.eax = store_header_result(&c.ctx.runtime().memory(), c.cpu.esi, c.cpu.eax, &large);
+                    Ok(())
+                },
+            );
+        }
+        let installed = self.installed.clone();
         b.raw().before(
             &guest_layout::points::CACHE_TYPE_LIMIT,
             "converted campaign size",
@@ -277,7 +321,7 @@ fn resize_row(memory: &mut Guest, row: Row, limit: u32) -> Result<()> {
 /// Slot 3's capacity: [`NATIVE_MULTIPLAYER_FILE_LIMIT`], grown to
 /// [`NATIVE_STORE_MULTIPLAYER_FILE_LIMIT`] only when a store multiplayer
 /// level is installed (its image is built on open, so its size is not known
-/// here, as for [`slot_size`]).
+/// here, as for [`campaign_slots`]).
 fn multiplayer_slot(store_multiplayer: bool) -> u32 {
     if store_multiplayer {
         NATIVE_STORE_MULTIPLAYER_FILE_LIMIT
@@ -302,8 +346,8 @@ pub fn configure(
         menu = NATIVE_MAINMENU_FILE_LIMIT;
     }
     let mut campaign = RETAIL;
-    let size = slot_size(!store_campaign.is_empty(), overrides);
-    if size > RETAIL && features.add(&CampaignLimit(store_campaign.to_vec())).map_err(anyhow::Error::msg)? {
+    let (size, limits) = campaign_slots(store_campaign, overrides);
+    if size > RETAIL && features.add(&limits).map_err(anyhow::Error::msg)? {
         resize_slots(&mut rt.memory(), size)?;
         campaign = size;
     }
@@ -372,8 +416,9 @@ mod tests {
             f.seek(SeekFrom::Start(0x198)).unwrap();
             f.write_all(name.as_bytes()).unwrap();
         };
-        assert_eq!(slot_size(false, None), RETAIL);
-        assert_eq!(slot_size(true, None), NATIVE_CAMPAIGN_FILE_LIMIT);
+        assert_eq!(campaign_slots(&[], None).0, RETAIL);
+        let installed = ["050_floodvoi".to_owned(), "A10".to_owned()];
+        assert_eq!(campaign_slots(&installed, None).0, NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
         let loose = dir.0.join("loose");
         write(
             loose.join("large.map"),
@@ -381,7 +426,13 @@ mod tests {
             NATIVE_CAMPAIGN_FILE_LIMIT,
         );
         write(loose.join("override.MAP"), "a10", RETAIL + (3 << 20));
-        assert_eq!(slot_size(false, Some(&loose)), RETAIL + (3 << 20));
+        assert_eq!(campaign_slots(&[], Some(&loose)).0, RETAIL + (3 << 20));
+        write(loose.join("oversize.map"), "a10", NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
+        assert_eq!(campaign_slots(&[], Some(&loose)).0, NATIVE_CAMPAIGN_FILE_LIMIT);
+        let (size, limits) = campaign_slots(&installed, Some(&loose));
+        assert_eq!(size, NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
+        assert_eq!(limits.large, ["050_floodvoi"]);
+        assert_eq!(limits.installed, installed);
     }
 
     #[test]
@@ -412,8 +463,73 @@ mod tests {
         );
         assert_eq!(reload_limits(&m, "a30", None).unwrap().1, RETAIL);
         assert_eq!(reload_limits(&m, "other", Some(&[])).unwrap().1, RETAIL);
+        m.set_u32(CAMPAIGN_ROW + 8, NATIVE_STORE_CAMPAIGN_FILE_LIMIT).unwrap();
+        let installed = ["050_floodvoi".to_owned()];
+        for slot in [4, 5] {
+            m.set_u32(crate::map_slots::CURRENT, slot).unwrap();
+            assert_eq!(
+                reload_limits(&m, "050_floodvoi", Some(&installed)).unwrap().1,
+                NATIVE_CAMPAIGN_FILE_LIMIT
+            );
+            assert_eq!(reload_limits(&m, "a10", Some(&installed)).unwrap().1, NATIVE_CAMPAIGN_FILE_LIMIT);
+            assert_eq!(reload_limits(&m, "other", Some(&installed)).unwrap().1, RETAIL);
+        }
         m.set_u32(crate::map_slots::CURRENT, 0).unwrap();
         assert!(reload_limits(&m, "a30", Some(&[])).is_err());
+    }
+
+    #[test]
+    fn only_a_registered_store_campaign_can_exceed_the_retail_header_ceiling() {
+        const HEADER: u32 = 0x1000;
+        const REJECTED: u32 = 0xfeed_ab00;
+        const OK: u32 = REJECTED | 1;
+        let limit = NATIVE_STORE_CAMPAIGN_FILE_LIMIT;
+        let old = NATIVE_CAMPAIGN_FILE_LIMIT;
+        let installed = ["050_floodvoi".to_owned()];
+        let mut m = retail_table();
+        m.map_zeroed(HEADER, PAGE_SIZE, Permissions::RW).unwrap();
+        m.write(HEADER, *b"daeh").unwrap();
+        m.write(HEADER + 0x7fc, *b"toof").unwrap();
+        m.set_u32(HEADER + 4, 8).unwrap();
+        m.set_u32(HEADER + 8, limit).unwrap();
+        m.write(HEADER + 0x198, *b"050_FLOODVOI\0").unwrap();
+        let result = |m: &Guest| store_header_result(m, HEADER, REJECTED, &installed);
+        assert_eq!(result(&m), REJECTED, "unresized slot");
+        resize_slots(&mut m, limit).unwrap();
+        assert_eq!(result(&m), OK);
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[]), REJECTED);
+        assert_eq!(store_header_result(&m, 0, REJECTED, &installed), REJECTED);
+        assert_eq!(store_header_result(&m, HEADER, 0x1234_5678, &installed), 0x1234_5678);
+        for (size, expected) in [
+            (0, REJECTED), (old, REJECTED), (old + 1, OK), (limit, OK),
+            (limit + 1, REJECTED), (1 << 30, REJECTED), (u32::MAX, REJECTED),
+        ] {
+            m.set_u32(HEADER + 8, size).unwrap();
+            assert_eq!(result(&m), expected, "{size:#x}");
+        }
+        m.set_u32(HEADER + 8, limit).unwrap();
+        for kind in [1, 2, 3, 4, 5, u16::MAX] {
+            m.set_u16(HEADER + 0x140, kind).unwrap();
+            assert_eq!(result(&m), REJECTED, "type {kind}");
+        }
+        m.set_u16(HEADER + 0x140, 0).unwrap();
+        for offset in [0, 4, 0x7fc] {
+            let original = m.u32(HEADER + offset).unwrap();
+            m.set_u32(HEADER + offset, original ^ 1).unwrap();
+            assert_eq!(result(&m), REJECTED, "header {offset:#x}");
+            m.set_u32(HEADER + offset, original).unwrap();
+        }
+        m.write(HEADER + 0x198, *b"050_floodvoix\0").unwrap();
+        assert_eq!(result(&m), REJECTED);
+        m.write(HEADER + 0x198, *b"a10\0").unwrap();
+        assert_eq!(result(&m), REJECTED, "loose campaign");
+        m.write(HEADER + 0x198, [b'x'; 32]).unwrap();
+        let name = ["x".repeat(32)];
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &name), REJECTED);
+        m.set_u8(HEADER + 0x198 + 31, 0).unwrap();
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &["x".repeat(31)]), OK);
+        m.set_u8(HEADER + 0x198, 0).unwrap();
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[String::new()]), REJECTED);
     }
 
     #[test]
@@ -437,8 +553,12 @@ mod tests {
             Some(NATIVE_CAMPAIGN_FILE_LIMIT)
         );
         assert_eq!(converted_limit(&m, 1, header, &[]).unwrap(), None);
-        let installed = [String::from("010_jungle")];
+        let installed = [String::from("010_jungle"), String::from("01b_spacestation")];
         m.write(header + 0x198, *b"010_JUNGLE\0").unwrap();
+        assert_eq!(converted_limit(&m, 0, header, &installed).unwrap(), Some(NATIVE_CAMPAIGN_FILE_LIMIT));
+        assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
+        assert_eq!(converted_limit(&m, 1, header, &installed).unwrap(), None);
+        m.write(header + 0x198, *b"01B_SPACESTATION\0").unwrap();
         assert_eq!(converted_limit(&m, 0, header, &installed).unwrap(), Some(NATIVE_CAMPAIGN_FILE_LIMIT));
         assert_eq!(converted_limit(&m, 0, header, &[]).unwrap(), None);
         assert_eq!(converted_limit(&m, 1, header, &installed).unwrap(), None);
@@ -511,13 +631,18 @@ mod tests {
         assert!(z <= PARTITION, "Z: holds shared and single-player shared");
         let r = RETAIL_MULTIPLAYER_FILE_LIMIT;
         assert_eq!(extra_cache_bytes(RETAIL, r, r), 0);
-        for campaign in [RETAIL, RETAIL + (3 << 20), NATIVE_CAMPAIGN_FILE_LIMIT] {
-            for (multiplayer, menu) in [(r, r), (NATIVE_MULTIPLAYER_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT)] {
+        for campaign in [RETAIL, RETAIL + (3 << 20), NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_STORE_CAMPAIGN_FILE_LIMIT] {
+            for (multiplayer, menu) in [
+                (r, r),
+                (NATIVE_MULTIPLAYER_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT),
+                (NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT),
+            ] {
                 let extra = extra_cache_bytes(campaign, multiplayer, menu);
                 assert!(
                     n(campaign, multiplayer, menu) <= PARTITION + u64::from(extra),
                     "N: at campaign {campaign:#x}, multiplayer {multiplayer:#x}, menu {menu:#x}"
                 );
+                assert!(PARTITION + u64::from(extra) <= i32::MAX as u64);
                 // Retail's spare room on N: is kept.
                 assert_eq!(
                     PARTITION + u64::from(extra) - n(campaign, multiplayer, menu),
@@ -534,6 +659,9 @@ mod tests {
         let path = std::env::var_os("H2_DISC").expect("set H2_DISC");
         let file = crate::read_xbe(Path::new(&path)).unwrap();
         let xbe = xbe::Xbe::parse(&file).unwrap();
+        // Absolute cmp edx, imm32 precedes the validator's type-limit call.
+        assert_eq!(xbe.read_u32(0x0012_289d).unwrap(), NATIVE_CAMPAIGN_FILE_LIMIT);
+        assert_eq!(xbe.read_u32(VALIDATOR_RETURN - 4).unwrap() + VALIDATOR_RETURN, 0x0021_4ed0);
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW).unwrap(), 4);
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW + 4).unwrap(), 5);
         assert_eq!(xbe.read_u32(CAMPAIGN_ROW + 8).unwrap(), RETAIL);

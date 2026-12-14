@@ -1,0 +1,59 @@
+# Retail sfx+ fields matched by offset and stride to the Xbox layout.
+group sfx+ 0x8 align 4
+  0x0 block sound_effects 0x38 align 4 title=name
+    0x0 string name
+    0x4 u8[8] mixbin_overrides_descriptor reserved=1 -- V empty playback mixbin list
+    0xc flags32 flags bits=use_3d_radio_hack
+    0x10 pad 0x8
+    0x18 block filter 0x48 align 4
+      0x0 enum32 filter_type values=parametric_eq|dls2|both
+      0x4 i32 filter_width
+      0x8 f32[2] left_filter_frequency_scale_bounds axes=min|max
+      0x10 f32[2] left_filter_frequency_random_base_and_variance axes=base|variance
+      0x18 f32[2] left_filter_gain_scale_bounds axes=min|max
+      0x20 f32[2] left_filter_gain_random_base_and_variance axes=base|variance
+      0x28 f32[2] right_filter_frequency_scale_bounds axes=min|max
+      0x30 f32[2] right_filter_frequency_random_base_and_variance axes=base|variance
+      0x38 f32[2] right_filter_gain_scale_bounds axes=min|max
+      0x40 f32[2] right_filter_gain_random_base_and_variance axes=base|variance
+    0x20 block pitch_lfo 0x30 align 4
+      0x0 f32[2] delay_scale_bounds axes=min|max
+      0x8 f32[2] delay_random_base_and_variance axes=base|variance
+      0x10 f32[2] frequency_scale_bounds axes=min|max
+      0x18 f32[2] frequency_random_base_and_variance axes=base|variance
+      0x20 f32[2] pitch_modulation_scale_bounds axes=min|max
+      0x28 f32[2] pitch_modulation_random_base_and_variance axes=base|variance
+    0x28 block filter_lfo 0x40 align 4
+      0x0 f32[2] delay_scale_bounds axes=min|max
+      0x8 f32[2] delay_random_base_and_variance axes=base|variance
+      0x10 f32[2] frequency_scale_bounds axes=min|max
+      0x18 f32[2] frequency_random_base_and_variance axes=base|variance
+      0x20 f32[2] cutoff_modulation_scale_bounds axes=min|max
+      0x28 f32[2] cutoff_modulation_random_base_and_variance axes=base|variance
+      0x30 f32[2] gain_modulation_scale_bounds axes=min|max
+      0x38 f32[2] gain_modulation_random_base_and_variance axes=base|variance
+    0x30 block sound_effect 0x28 align 4
+      0x0 tagref template
+      0x8 block components 0x10 align 4
+        0x0 tagref sound
+        0x8 f32 gain
+        0xc flags32 flags bits=dont_play_at_start|play_on_stop|_|play_alternate|_|sync_with_origin_looping_sound
+      0x10 u8[8] effect_overrides_descriptor reserved=1 -- V empty effect parameter overrides block
+      0x18 u8[8] effect_data_descriptor reserved=1 -- V empty data reference before the platform collection
+      0x20 block platform_effect_collections 0x14 align 4
+        0x0 block sound_effects 0x1c align 4
+          0x0 block function_inputs 0x10 align 4
+            0x0 enum16 input values=zero|time|scale|rolloff
+            0x2 enum16 range values=zero|time|scale|rolloff
+            0x4 data function align 4 view=function -- retail reference mapping function
+            0xc f32 time_period
+          0x8 block constant_inputs 0x4 align 4
+            0x0 f32 constant_value
+          0x10 data template_override_descriptors align 4
+          0x18 i32 input_overrides
+        0x8 block low_frequency_input 0x10 align 4
+          0x0 enum16 input values=zero|time|scale|rolloff
+          0x2 enum16 range values=zero|time|scale|rolloff
+          0x4 data function align 4 view=function -- retail reference mapping function
+          0xc f32 time_period
+        0x10 i32 sound_effect_overrides

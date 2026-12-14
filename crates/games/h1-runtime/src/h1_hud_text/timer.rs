@@ -135,9 +135,10 @@ pub fn register(b: &mut Builder) {
     b.raw()
         .before(&HUD_TEXT_SETUP, "apply the countdown warning colour", |c| {
             let sp = c.cpu.esp;
-            let primary = c.cpu.edi;
+            let edi = c.cpu.edi;
             let mut mem = c.ctx.memory();
             if mem.u32(sp).ok() == Some(FROM_SETUP)
+                && let Some((primary, _)) = super::setup_ink(&*mem, sp, edi)
                 && timer(&*mem)
                     .ok()
                     .flatten()

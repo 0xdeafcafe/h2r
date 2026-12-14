@@ -737,7 +737,14 @@ pub async fn open_over(cx: &Cx, d: &Registered, mask: u32) -> Result<(), EntryEr
 /// failure.
 pub async fn open_over_screen(cx: &Cx, d: &Registered, mask: u32) -> Result<u32, EntryError> {
     let at = d.page + REQUEST_AT;
-    cx.write(|m| m.write(at, &request(DIALOG_WINDOW, mask as u16, d.loader)))?;
+    let window = if d.name == super::picker::GAME_NAME
+        && super::picker::inspect(|p| p.over_dialog) == Some(true)
+    {
+        TOP_WINDOW
+    } else {
+        DIALOG_WINDOW
+    };
+    cx.write(|m| m.write(at, &request(window, mask as u16, d.loader)))?;
     Ok(cx.call(GuestCall::new(d.loader).args([at])).await?.eax)
 }
 
@@ -766,15 +773,18 @@ pub fn on_dialog_window(m: &dyn GuestMemory, screen: u32) -> Result<bool, MemFau
 /// close is held to the kit's budget
 /// ([`crate::ui_kit::lifecycle::cap_transition`]).
 pub async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
-    let (dialog, closing) = cx.read(|m| -> Result<_, MemFault> {
-        Ok((
-            on_dialog_window(m, screen)?,
-            m.u8(screen + SCREEN_STATE)? & 2 != 0,
-        ))
-    })?;
-    if !dialog {
-        crate::ui_kit::lifecycle::close(cx, screen).await?;
-    } else if !closing {
+    if cx.read(|m| on_dialog_window(m, screen))? {
+        return close_page(cx, screen).await;
+    }
+    crate::ui_kit::lifecycle::close(cx, screen).await?;
+    cap_close(cx, screen);
+    Ok(())
+}
+
+/// Send the close message to this specific page. In-game tools can be
+/// the only page on the main window, with no stack entry to pop to.
+pub async fn close_page(cx: &Cx, screen: u32) -> Result<(), EntryError> {
+    if cx.read(|m| crate::ui_kit::lifecycle::takes_close(m, screen))? {
         cx.call(
             GuestCall::new(SCREEN_MESSAGE)
                 .ecx(screen)
@@ -782,6 +792,11 @@ pub async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
         )
         .await?;
     }
+    cap_close(cx, screen);
+    Ok(())
+}
+
+fn cap_close(cx: &Cx, screen: u32) {
     let now = timeline::host_clock::Instant::now();
     cx.write(|m| {
         if m.u8(screen + SCREEN_STATE).is_ok_and(|s| s & 2 != 0) {
@@ -789,7 +804,6 @@ pub async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
             let _ = crate::ui_kit::lifecycle::cap_transition(m, screen);
         }
     });
-    Ok(())
 }
 
 /// Whether an event of `kind` and `button` on `screen` is B or Back on
@@ -1428,5 +1442,15 @@ mod tests {
         assert_eq!(run.calls, [], "already closing");
         let run = testing::run(&f, guest(MAIN_WINDOW, 0), regs, |_, _| Regs::default());
         assert_eq!(run.calls, [Gc::new(SCREEN_CLOSE).eax(4).ecx(MAIN_WINDOW)]);
+        let page = |cx| -> EntryFuture {
+            Box::pin(async move {
+                close_page(&cx, SCREEN).await?;
+                Ok(guest_layout::entry::Ret::new(0, 0))
+            })
+        };
+        let run = testing::run(&page, guest(MAIN_WINDOW, 0), regs, |_, _| Regs::default());
+        assert_eq!(run.calls, [Gc::new(SCREEN_MESSAGE).ecx(SCREEN).args([MESSAGE_CLOSE])]);
+        let run = testing::run(&page, guest(MAIN_WINDOW, 2), regs, |_, _| Regs::default());
+        assert!(run.calls.is_empty());
     }
 }

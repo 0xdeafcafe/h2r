@@ -131,6 +131,9 @@ back, left (+y), right, top.
 
 ### Porting
 
+The Model tab keeps separate form drafts for each tag in the open map.
+Changing the target animation graph clears its port mapping.
+
 **Port animations** picks a source graph and its clips, and
 `App::anim_port` runs each:
 

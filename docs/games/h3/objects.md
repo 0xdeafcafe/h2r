@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts push through their physics model's phantoms ([Man cannons and lifts](#man-cannons-and-lifts)). Device behaviour and the motion of Halo 3 crate rigid bodies are left out by name. Disc tier not run in full.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts push through their physics model's phantoms ([Man cannons and lifts](#man-cannons-and-lifts)). Control presses use Halo 2 device groups. Disc tier not run in full.
 Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
@@ -17,7 +17,7 @@ flowchart LR
   scnr[Halo 3 scnr: scenery, machines, controls, crates, skies] --> step[h3_store_level::object_step]
   step --> obj[objects::convert_object]
   step --> sky[objects::convert_sky]
-  obj --> chain[scen, mach or bloc, hlmt, coll, mode, jmad; a crate's phmo]
+  obj --> chain[scen, mach, ctrl or bloc, hlmt, coll, mode, jmad; a crate's phmo]
   sky --> skytag[sky and its strips mode]
   chain --> store[store: halo3 keys]
   skytag --> store
@@ -28,8 +28,8 @@ flowchart LR
 | Halo 3 | Halo 2 | Written |
 |---|---|---|
 | `scen` | `scen` | type 6, bounding sphere, the `hlmt`, render model as its one predicted resource (kind 2, index -1) |
-| `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects are named losses |
-| `ctrl` | `mach` and `ctrl` | the `ctrl` (type 8, the device layer, control fields, the extension) is what the scenario places; an inert machine stand-in (platform, `mach +0x11c` = 1) is written beside it and not placed |
+| `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects use the corresponding device slots |
+| `ctrl` | `ctrl` | type 8, the device layer, control fields and the extension. The control palette names this tag directly |
 | `bloc` with a collision or physics model | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
 | `bloc` with neither | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |
@@ -40,7 +40,15 @@ flowchart LR
 | `jmad` | `jmad` | the graph as a vehicle's (`characters::graph_out`, [animation.md](animation.md)); the `hlmt` names it at `+0x10` |
 | `skies` block's `scen` | `sky ` at its path | render model as strips at `<mode path>_strips`, scale 1, camera translation scale 0, authored fallback colour |
 
-Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once; a differing second conversion is a named loss and the first stays.
+Each tag goes under `halo3\<Halo 3 path>`. The first object keeps the source key. `objects::ModelLayouts` splits shared models when the destination objects require different physics.
+
+The KOTH hill and CTF respawn zone share the `mp_area_emitter` render model. The hill needs a crate body. The respawn zone needs a physics slot per collision BSP.
+
+A second collision layout gets `@bsp` with slots or `@solid` without them. A second model layout gets `@bsp`, `@body`, `@bsp_body` or `@static` according to its slots and physics reference. The object and model name these keys directly.
+
+Identical exports share a tag. Different bytes at the same key and layout remain a reported loss.
+
+On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once. The big wheel has its own position group.
 
 ### Render models
 
@@ -58,7 +66,7 @@ Vehicle and biped models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0
 | Material `k` names `halo3\<render method path>@none.rmsh` where a native family draws the method, else `halo3\<render method path>.shad` | `model::convert` |
 | A mesh's vertex colour (declaration 14) goes to its sections' colour stream: type `0x2e`, one `D3DCOLOR` a vertex, alpha 255; a part of a coloured section whose mesh has none writes alpha 0 | `model::stream_colour`, `h1_assets::models::mode::convert_model_coloured` |
 
-Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. Named losses: instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
+Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. [Actor attachments](animation.md) use model variants. Named losses include other instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
 
 ### Damage states
 
@@ -74,7 +82,7 @@ The Marine pilot’s two child objects are omitted and reported. The AI Arbiter�
 
 ### Crates
 
-A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The importer builds its physics model from the converted `coll` using the Halo 1 crate writer. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
+A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The Halo 1 crate writer builds the Halo 2 physics model from the converted `coll` or the original rigid body's solid shapes. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
 
 It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
 
@@ -82,9 +90,19 @@ It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type`
 |---|---|
 | Each region's first permutation's BSPs cut into solid convex cells | `h1_objects::physics::solid_cells` |
 | Each cell carried by the default pose of the node named as its BSP's collision node (else its index, else node 0) | `h1_assets::models::mode::world_transforms` |
-| A static crate keeps every cell: over 64 (`MAX_PIECES`, the converter's size for one body's list, not a Halo 2 limit: a list's children are a block) the cells are cut at the median of their centres along the longest side into several fixed bodies of at most 64 nearby cells, up to 4096 (`STATIC_CELL_LIMIT`; the most in Halo 3's multiplayer crates is 936); nothing is named. A moving crate is one rigid body, and over 64 cells each BSP keeps one enclosing piece (and the body one if still over), named by design (a body of many pieces passes the contact constraint's point limit, [rebuild](../h1/objects/rebuild.md)) | `objects::split_cells`, `h1_objects::physics::enclosing` |
+| A static crate keeps up to 4096 cells (`STATIC_CELL_LIMIT`), split at the median along the longest axis into fixed bodies of at most 64 nearby cells each | `objects::split_cells` |
+| A moving crate keeps one body. Above 64 collision cells, the converter uses the original single body's solid shapes when all fit within 64 pieces and convert without loss. It transforms each piece from the physics node's default pose into object space. | `objects::crate_physics_with_shapes`, `physics_shapes::Shapes::solid_compound` |
+| When the original compound cannot replace an oversized body, the converter reports the enclosing hulls it uses for each BSP or for the whole body. The 64-piece budget keeps a moving body's contacts within the [constraint solver's limit](../h1/objects/rebuild.md). | `h1_objects::physics::enclosing` |
 | One rigid body (node -1; several for a static crate over 64 cells), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path, or at the Halo 3 physics model's path when that has phantoms or moves and is not at the `coll`'s (a man cannon and its short variant share a collision and push differently, `objects::crate_phmo_key`); the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
+
+Shielded machines, scenery and crates use the same `new_damage_info` conversion as characters. Halo’s control room reads the monitor carrier’s shield directly. Cortana’s prison is scenery with 200 shield points and the `energy_shield_solid_melee` material. The reactor pylon crates have 60 shield points by default.
+
+Halo 2 clamps `object_set_shield` to a fraction of the maximum. Cortana’s Heroic and Legendary scripts supply absolute capacities of 120 and 180. The converter builds a crate and model for each of those capacities from the same source and shares the render model, physics and collision. Only the difficulty selected at runtime creates its three targets.
+
+`disc_cortana_targets_keep_collision_and_authored_shields` checks the converted collision tags, shield materials and vitality on the prison and a pylon crate.
+
+Tsavo Highway's damaged elevator uses one moving body with 18 boxes for its floor, sides and frame. A single hull around the cabin blocks all four campaign starts. `disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear` checks the exported boxes against Halo 2's standing capsule at each start, including the 0.0701-unit lift in the spawn test at `0x23bb70`.
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 
@@ -310,7 +328,6 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; by design (the solid shapes collide and carry the body); with each shape left out, rounded sphere ends (62-point polyhedra within 7% of the radius, by design: Halo 2's collision holds planes) and the convex radius of a polyhedron whose hull does not build |
 | A physics model whose solid shapes do not convert, or that holds no shape at all | `no collision: its physics model's shapes do not convert: ...` (each shape left out named) or `holds no shape, solid or push volume`, on the `phmo`; a crate is placed as scenery. A model of phantoms alone names nothing |
-| A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |

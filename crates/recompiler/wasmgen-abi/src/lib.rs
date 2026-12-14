@@ -41,10 +41,10 @@
 //! section format.
 
 /// The contract's version, which [`EXPORT_VERSION`] answers.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 6;
 /// The `h2abi.h` version the `CpuAbi` and `TransferAbi` fields follow
 /// (`H2_ABI_VERSION`), written into every `TransferAbi`.
-pub const H2ABI_VERSION: u32 = 2;
+pub const H2ABI_VERSION: u32 = 4;
 
 /// The import module of the memory and every function.
 pub const IMPORT_MODULE: &str = "h2";
@@ -171,7 +171,7 @@ pub fn import_index(name: &str) -> Option<u32> {
     IMPORTS.iter().position(|i| i.name == name).map(|i| i as u32)
 }
 
-/// `CpuAbi` (`h2abi.h` v2), at the frame's start: byte offsets.
+/// `CpuAbi` (`h2abi.h` v4), at the frame's start: byte offsets.
 pub mod cpu {
     pub const ABI_VERSION: u32 = 0;
     pub const STRUCT_SIZE: u32 = 4;
@@ -198,7 +198,7 @@ pub mod cpu {
     pub const SIZE: u32 = 288;
 }
 
-/// `TransferAbi` (`h2abi.h` v2): byte offsets from its start.
+/// `TransferAbi` (`h2abi.h` v4): byte offsets from its start.
 pub mod transfer {
     pub const ABI_VERSION: u32 = 0;
     pub const STRUCT_SIZE: u32 = 4;

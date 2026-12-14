@@ -751,7 +751,8 @@ fn a_built_copy_of_a_tag_s_root_keeps_its_blocks_once_rehomed() {
 fn packed_campaign_pose_and_shader_words_are_inline() {
     let mem = Memory { spaces: vec![(0x8000_0000, 0x8100_0000)], ..Memory::default() };
     for (group, path, at, bits) in [
-        (*b"jmad", &[0xb4][..], 4, 0x808b_0000u32),
+        (*b"jmad", &[0xb4][..], 0, 0x808b_0000u32),
+        (*b"jmad", &[0xb4][..], 4, 0x808b_0000),
         (*b"spas", &[0x1c, 0][..], 0xb0, 0x8080_0000),
         (*b"stem", &[0x58, 0][..], 0, 0x8080_3200),
     ] {
@@ -766,6 +767,41 @@ fn packed_campaign_pose_and_shader_words_are_inline() {
         let mut missing = s.clone();
         assert_eq!(missing.fields.remove(&(at as u32)), Some(Field::Word));
         assert_eq!(stray_with(&missing, &row, (0, 0), &mem, true), Some((at as u32, bits)));
+    }
+}
+
+#[test]
+fn new_mombasa_shader_constants_are_inline_in_both_layouts() {
+    let group = FourCC(*b"spas");
+    let defs = crate::defs::Defs::builtin()
+        .group(group)
+        .unwrap()
+        .schema_fields()
+        .unwrap();
+    let mem = Memory {
+        spaces: vec![(0x8000_0000, 0x8100_0000)],
+        ..Memory::default()
+    };
+    for root in [&Schema::builtin().groups[&group], &defs] {
+        let Field::Block(post) = &root.fields[&0x1c] else {
+            panic!("missing postprocess")
+        };
+        let Field::Block(imp) = &post.fields[&0] else {
+            panic!("missing implementations")
+        };
+        // 03b_newmombasa, decal_simple_double_multiply. PSConstant0[0]
+        // is zero and the next color starts two bytes into the word.
+        let mut row = vec![0; imp.size as usize];
+        let color = 6 + 0x28 + 4;
+        row[color..color + 4].copy_from_slice(&0x0080_8080u32.to_le_bytes());
+        assert_eq!(u32_at(&row, 0x30), 0x8080_0000);
+        assert_eq!(stray_with(imp, &row, (0, 0), &mem, true), None);
+        // The same bits in an unknown field must still fail extraction.
+        row[0x118..0x11c].copy_from_slice(&0x8080_0000u32.to_le_bytes());
+        assert_eq!(
+            stray_with(imp, &row, (0, 0), &mem, true),
+            Some((0x118, 0x8080_0000))
+        );
     }
 }
 
@@ -872,6 +908,22 @@ fn hud_thresholds_are_bytes_not_raw_pointers() {
     }
     super::infer::apply_engine_data(&mut inferred);
     assert_eq!(&inferred, Schema::builtin());
+}
+
+#[test]
+fn static_pose_rotations_survive_address_shaped_quaternion_pairs() {
+    let mut schema = Schema::builtin().clone();
+    let graph = schema.groups.get_mut(&FourCC(*b"jmad")).unwrap();
+    let Some(Field::Block(pose)) = graph.fields.get_mut(&(crate::anim::hdr::STATIC_POSES as u32))
+    else { panic!("missing static poses") };
+    let mem = Memory::from_regions(vec![], vec![(0x8080_0000, 0x8090_0000)]);
+    let mut bytes = [0u8; crate::anim::STATIC_POSE_SIZE];
+    bytes[4..8].copy_from_slice(&0x808b_0000u32.to_le_bytes());
+    assert_eq!(stray(pose, &bytes, (0, 0), &mem), None);
+    pose.fields.clear();
+    assert_eq!(stray(pose, &bytes, (0, 0), &mem), Some((4, 0x808b_0000)));
+    super::infer::apply_engine_data(&mut schema);
+    assert_eq!(&schema, Schema::builtin());
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! too, so the agent API sees the dialog's list.
 use crate::ui::controls;
 use ::tags::registry::{Field, Kind};
-use dear_imgui_rs::{Key, ListClipper, Ui, WindowFlags};
+use dear_imgui_rs::{Key, ListClipper, Ui};
 use map::{FourCC, TagId};
 
 use super::{PanelState, View, le, row, write_action};
@@ -50,6 +50,7 @@ pub struct Open {
     pub problem: Option<String>,
     opening: bool,
     focus_number: bool,
+    cursor: Option<usize>,
 }
 
 impl Open {
@@ -74,6 +75,7 @@ impl Open {
             problem: None,
             opening: true,
             focus_number: false,
+            cursor: None,
         }
     }
 }
@@ -205,11 +207,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     if opening {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         st.listed.clear();
         return;
     };
@@ -258,11 +257,12 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
                     .build()
                 {
                     open.kind = Some(*g);
+                    open.cursor = None;
                     open.what = What::Reference;
                 }
             }
             ui.separator();
-            if ui.button("Cancel##kind-cancel") {
+            if theme::button(ui, "Cancel##kind-cancel", theme::ButtonKind::Ghost) {
                 open.what = What::Reference;
             }
         }
@@ -274,7 +274,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
             ui.text_disabled("Kept for this field of every tag of the kind.");
             for to in list {
                 let label = format!("{}##pick-{}", to.words(), to.id());
-                if ui.selectable_config(label).selected(shown == to).build() {
+                if controls::option_row(ui, label, shown == to) {
                     let mut settings = st.settings.clone();
                     settings.show_as.insert(open.key.clone(), to);
                     st.set_settings(settings);
@@ -282,7 +282,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
                 }
             }
             ui.separator();
-            done |= ui.button("Cancel##pick-cancel");
+            done |= theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
         }
         _ => done = true,
     }
@@ -295,14 +295,58 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 }
 
 /// The search box, focused as the dialog opens.
-fn search(ui: &Ui, open: &mut Open, opening: bool) {
+fn search(ui: &Ui, open: &mut Open, opening: bool) -> SearchKeys {
     if opening {
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(if open.what == What::Reference { reference_width(ui) } else { WIDTH });
-    ui.input_text("##pick-search", &mut open.query)
-        .hint("Search")
+    ui.set_next_item_width(if open.what == What::Reference { reference_width(ui) } else { controls::dialog_width(ui, WIDTH) });
+    let enter = ui.input_text("##pick-search", &mut open.query)
+        .hint("Search · ↑ ↓ to choose · Enter to apply")
+        .enter_returns_true(true)
         .build();
+    let active = ui.is_item_active();
+    SearchKeys {
+        changed: ui.is_item_edited(),
+        up: active && ui.is_key_pressed(Key::UpArrow),
+        down: active && ui.is_key_pressed(Key::DownArrow),
+        enter,
+    }
+}
+
+#[derive(Default)]
+struct SearchKeys {
+    changed: bool,
+    up: bool,
+    down: bool,
+    enter: bool,
+}
+
+impl SearchKeys {
+    // Cursor indices refer only to results. An empty search result must
+    // never turn Enter into a request to clear a tag reference.
+    fn step(&self, cursor: &mut Option<usize>, count: usize) -> Option<usize> {
+        if count == 0 {
+            *cursor = None;
+            return None;
+        }
+        if self.changed {
+            *cursor = Some(0);
+        }
+        if self.down {
+            *cursor = Some(cursor.map_or(0, |i| i.saturating_add(1).min(count - 1)));
+        } else if self.up {
+            *cursor = Some(cursor.map_or(count - 1, |i| i.saturating_sub(1)));
+        }
+        *cursor = cursor.filter(|i| *i < count);
+        cursor.filter(|_| self.enter)
+    }
+
+    fn reveal(&self, ui: &Ui, cursor: Option<usize>, offset: usize) {
+        if self.changed || self.up || self.down {
+            let row = cursor.map_or(0, |i| i + offset);
+            ui.set_scroll_y((row as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
+        }
+    }
 }
 
 /// The write of a pick, sealed as one undo step.
@@ -331,12 +375,13 @@ fn choice(
     if !names.get(current as usize).is_some_and(|s| row::is_name(s)) {
         ui.text_disabled(format!("Now: {}", row::choice_text(names, current)));
     }
-    search(ui, open, opening);
+    let keys = search(ui, open, opening);
     let list = values(names, &open.query);
     st.listed = list.iter().map(|c| c.name.clone()).collect();
-    let mut chosen = None;
-    let height = ui.text_line_height_with_spacing();
-    theme::bounded_list(ui, "##pick-list", WIDTH, height, list.len(), ROWS, || {
+    let mut chosen = keys.step(&mut open.cursor, list.len()).map(|i| u64::from(list[i].value));
+    let height = theme::row_h();
+    theme::bounded_list(ui, "##pick-list", controls::dialog_width(ui, WIDTH), height, list.len(), ROWS, || {
+        keys.reveal(ui, open.cursor, 0);
         if list.is_empty() {
             ui.text_disabled("No named value matches.");
         }
@@ -347,18 +392,14 @@ fn choice(
         {
             let c = &list[i];
             let label = format!("{}##pick-{}", c.name, c.value);
-            if ui
-                .selectable_config(label)
-                .selected(c.value == current)
-                .build()
-            {
+            if controls::list_row(ui, &label, open.cursor.map_or(c.value == current, |at| at == i)) {
                 chosen = Some(u64::from(c.value));
             }
         }
     });
     match open.number.as_mut() {
         None => {
-            if ui.button("Enter a number...##pick-number") {
+            if theme::button(ui, "Enter a number...##pick-number", theme::ButtonKind::Secondary) {
                 open.number = Some(current.to_string());
                 open.focus_number = true;
             }
@@ -373,7 +414,7 @@ fn choice(
                 .enter_returns_true(true)
                 .build();
             ui.same_line();
-            if entered | ui.button("Set##pick-number-set") {
+            if entered | theme::button(ui, "Set##pick-number-set", theme::ButtonKind::Primary) {
                 match number(text, n) {
                     Ok(v) => chosen = Some(v),
                     Err(why) => open.problem = Some(why),
@@ -385,7 +426,7 @@ fn choice(
         ui.text_colored(theme::WARN, why);
     }
     ui.separator();
-    let cancel = ui.button("Cancel##pick-cancel");
+    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
     if let Some(v) = chosen {
         pick(open, v.to_le_bytes()[..n].to_vec(), actions);
         return true;
@@ -395,7 +436,7 @@ fn choice(
 
 /// A tag reference's dialog; true when it is done.
 fn reference_width(ui: &Ui) -> f32 {
-    (ui.main_viewport().work_size()[0] - 64.0).clamp(180.0, 760.0)
+    controls::dialog_width(ui, 760.0)
 }
 
 fn reference_name(t: &TagEntry) -> String {
@@ -444,14 +485,15 @@ fn reference(
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         ui.text_disabled(format!("Current  {current_name}"));
     }
-    search(ui, open, opening);
+    let keys = search(ui, open, opening);
     let list = tags(doc, groups, open.kind, &open.query);
     st.listed = list.iter().map(|t| t.name.clone()).collect();
-    let mut chosen: Option<(Option<FourCC>, u32)> = None;
-    let height = ui.text_line_height_with_spacing();
-    let mut pointed = None;
+    let mut chosen = keys.step(&mut open.cursor, list.len()).map(|i| (Some(list[i].group), list[i].id.0));
+    let height = theme::row_h();
+    let mut pointed = open.cursor.map(|i| reference_name(list[i]));
     theme::bounded_list(ui, "##pick-list", width, height, list.len() + 1, ROWS, || {
-        if ui.selectable_config("No tag##pick-none").selected(current == u32::MAX).build() {
+        keys.reveal(ui, open.cursor, 1);
+        if controls::list_row(ui, "No tag##pick-none", open.cursor.is_none() && current == u32::MAX) {
             chosen = Some((None, u32::MAX));
         }
         for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
@@ -465,7 +507,7 @@ fn reference(
                 let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or_default();
                 format!("{}:{}    {}", ::tags::defs::fourcc_text(t.group), leaf, t.name)
             };
-            if ui.selectable_config(format!("{label}##pick-t{i}")).selected(t.id.0 == current).build() {
+            if controls::list_row(ui, &format!("{label}##pick-t{i}"), open.cursor.map_or(t.id.0 == current, |at| at == i)) {
                 chosen = Some((Some(t.group), t.id.0));
             }
             if ui.is_item_hovered() {
@@ -475,7 +517,7 @@ fn reference(
         }
     });
     // Fixed space keeps hover from moving the popup under the pointer.
-    crate::theme::fixed_pane(ui, "##pick-full-path", [width, 3.0 * height], || {
+    crate::theme::fixed_pane(ui, "##pick-full-path", [width, 3.0 * ui.text_line_height_with_spacing()], || {
         let _wrap = ui.push_text_wrap_pos(0.0);
         if let Some(name) = pointed {
             ui.text(name);
@@ -484,7 +526,7 @@ fn reference(
         }
     });
     ui.separator();
-    let cancel = ui.button("Cancel##pick-cancel");
+    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
     let Some((g, id)) = chosen else {
         return cancel;
     };

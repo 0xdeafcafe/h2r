@@ -487,3 +487,18 @@ fn a_member_builds_the_document_through_the_installed_maps() {
     assert!(build_document(b"not a document").is_err());
     assert_eq!(builds.load(Ordering::SeqCst), 1, "an unreadable document builds nothing");
 }
+
+#[test]
+fn a_queued_kit_replaces_both_fields_only_on_the_matching_base() {
+    let slot = crate::map_select::Map {
+        path: r"t:\$C\4d53006400000201\kit_alias".into(),
+        id: 9001,
+        ..Default::default()
+    };
+    let field = kit_options(80, br"scenarios\multi\ascension\Ascension", "ascension", &slot).unwrap();
+    assert_eq!(&field[..4], &slot.id.to_le_bytes());
+    assert_eq!(&field[4..4 + slot.path.len()], slot.path.as_bytes());
+    assert!(field[4 + slot.path.len()..].iter().all(|b| *b == 0));
+    assert!(kit_options(80, b"other", "ascension", &slot).is_none());
+    assert!(kit_options(80, slot.path.as_bytes(), "ascension", &slot).is_none());
+}

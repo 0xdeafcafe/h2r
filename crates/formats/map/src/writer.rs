@@ -806,9 +806,15 @@ fn grown(n: usize) -> Result<u32> {
     u32::try_from(g).map_err(|_| Error::Limit)
 }
 
-/// Native campaign slots can stream a complete converted level up to the absolute
-/// v8 header limit at 0x12289b. The retail editing limits below still apply to retail maps.
+/// Loose campaign files stop at the retail header validator's absolute
+/// bound. Retail edits keep their separate type-specific limit below.
 pub const NATIVE_CAMPAIGN_FILE_LIMIT: u32 = 0x2080_0000;
+
+/// Campaign images assembled by the store and registered at boot. The
+/// validator extension in game_core::campaign_cache checks this ceiling
+/// and the actual capacity of slots 4 and 5. Raw offsets have 30 bits.
+pub const NATIVE_STORE_CAMPAIGN_FILE_LIMIT: u32 = 640 << 20;
+const _: () = assert!(NATIVE_STORE_CAMPAIGN_FILE_LIMIT < 1 << 30);
 
 /// Retail's multiplayer file limit: `0x214ed0`'s answer for type 1 and slot
 /// 3's capacity in the slot table at `0x448f98`.

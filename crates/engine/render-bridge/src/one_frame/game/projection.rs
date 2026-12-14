@@ -802,6 +802,29 @@ mod tests {
         window(m);
     }
 
+    #[test]
+    fn screen_fog_uses_the_world_depth_range_after_an_opaque_fog_clamp() {
+        use engine::{light_constants::Fpu, planar_fog::other::DEPTH_SCALE, view_records::record};
+
+        let mut m = image();
+        camera(&mut m, [1.0, 0.0, 0.0]);
+        put(&mut m, c(0x40), 1.0 / 64.0);
+        put(&mut m, c(0x44), 1024.0);
+        let addr = 0x0047_f0f8;
+        let mut bytes = [0; record::CAMERA_SIZE as usize];
+        m.read(CAMERA, &mut bytes).unwrap();
+        m.write(addr + record::SCRATCH, &bytes).unwrap();
+        m.write(addr + record::CAMERA, &bytes).unwrap();
+        let fpu = Fpu { mxcsr: MXCSR, x87_control: X87_CONTROL };
+        for far in [1024.0, 22.0] {
+            put(&mut m, addr + record::CAMERA + 0x44, far);
+            let (_, view) = super::super::open_view(&mut m, addr, fpu, ESP, false).unwrap();
+            assert_eq!(view.far, far);
+            assert_eq!(f(&m, DEPTH_SCALE), view.far);
+            assert_eq!(f(&m, addr + record::SCRATCH + 0x44), 1024.0);
+        }
+    }
+
     fn words(m: &FlatMemory, at: u32, n: u32) -> Vec<u32> {
         (0..n).map(|k| m.u32(at + 4 * k).unwrap()).collect()
     }
