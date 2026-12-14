@@ -9,13 +9,9 @@ use super::slots::Slots;
 use super::{Applied, Verdict};
 use crate::director::actions::{Action, Arrive, SendAt};
 
-/// The game, as the gate sees it. The loop joins this to the paired
-/// game's agent socket; a test scripts it.
-pub trait GameLink {
-    /// Whether the game lists the method (`session.methods`).
-    fn has(&self, method: &str) -> bool;
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String>;
-}
+/// The game, as the gate sees it: the observation's link, so the loop
+/// hands one connection to both. A test scripts it.
+pub use crate::director::obs::GameLink;
 
 const SUN: &str = "render.sun";
 
