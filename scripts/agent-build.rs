@@ -126,9 +126,11 @@ fn main() -> ExitCode {
         .unwrap_or_default();
     let image = program == "h2" && matches!(action, "build" | "emit");
     let cargo = program == "cargo" && matches!(action, "build" | "check" | "clippy" | "xtask");
-    if !(image || cargo) {
+    // The browser build invokes cargo rustc twice. Both inherit the same budget.
+    let browser = program == "scripts/game-web.sh" && args.is_empty();
+    if !(image || cargo || browser) {
         eprintln!(
-            "usage: scripts/agent-build --status | cargo check|build|clippy|xtask ... | h2 build|emit ..."
+            "usage: scripts/agent-build --status | cargo check|build|clippy|xtask ... | h2 build|emit ... | scripts/game-web.sh"
         );
         return ExitCode::from(2);
     }

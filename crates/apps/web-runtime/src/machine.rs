@@ -206,11 +206,11 @@ impl WebMachine {
         #[cfg(feature = "services")]
         let packages = crate::services::content_set();
         #[cfg(feature = "services")]
-        let (levels, menu) = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, &packages)
+        let (levels, menu) = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, options.level.as_deref(), &packages)
             .map(|installed| (installed.files, installed.menu))
             .unzip();
         #[cfg(all(feature = "halo1", not(feature = "services")))]
-        let _ = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store);
+        let _ = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, options.level.as_deref());
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;

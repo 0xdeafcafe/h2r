@@ -13,6 +13,17 @@ fn disc(extras: &ExtraDiscs) -> Option<DiscRef> {
     })
 }
 
+fn selected_maps(iso: &DiscRef, only: Option<&str>) -> Result<Vec<String>, String> {
+    let mut maps = playable_maps(iso).map_err(|e| format!("Halo 3: {e:#}"))?;
+    if let Some(name) = only {
+        maps.retain(|stem| stem.eq_ignore_ascii_case(name));
+        if maps.is_empty() {
+            return Err(format!("Halo 3: no playable map {name:?} on this disc"));
+        }
+    }
+    Ok(maps)
+}
+
 /// Stage only the converter's package inputs, under a private directory.
 /// Paths come from the baked manifest, never from visitor-supplied names.
 fn inputs(root: &Path) -> Result<(), String> {
@@ -38,12 +49,13 @@ pub fn convert(
     extras: &ExtraDiscs,
     halo2: &DiscRef,
     data: &Path,
+    only: Option<&str>,
     say: &mut dyn FnMut(String),
 ) -> Result<Option<String>, String> {
     let Some(iso) = disc(extras) else {
         return Ok(None);
     };
-    let maps = playable_maps(&iso).map_err(|e| format!("Halo 3: {e:#}"))?;
+    let maps = selected_maps(&iso, only)?;
     let extracted = crate::halo2_tags::extract_shared(halo2, data, say)?;
     say(extracted.line());
     let content = data.join("import-inputs/halo3");
@@ -104,6 +116,11 @@ mod tests {
             h3_import::h3_store_import::disc_maps(&source).unwrap(),
             RETAIL_MULTIPLAYER
         );
+        assert_eq!(
+            selected_maps(&source, Some("Guardian")).unwrap(),
+            ["guardian"]
+        );
+        assert!(selected_maps(&source, Some("mainmenu")).is_err());
         assert!(disc(&ExtraDiscs::none()).is_none());
     }
 

@@ -1,4 +1,4 @@
-//! The converted Halo 1 levels, listed and loaded as the native game finds
+//! The converted Halo 1 and Halo 3 levels, listed and loaded as the native game finds
 //! them (docs/apps/web-runtime/web-content.md, "Halo 1"): the map list
 //! install over the page's Halo 2 disc (`game::new_maps::install_on`, which
 //! `h2 play` runs at boot as `install_at_boot`) and the store's level
@@ -170,7 +170,7 @@ pub fn prepare(
     let overflow = install_on(data, &mut disc)?;
     let slots = disc.slots;
     let files = mirror_content(data, store).map_err(anyhow::Error::msg)?;
-    log(&format!("Halo 1: {files} map list files put on the data partition"));
+    log(&format!("Imported levels: {files} map list files put on the data partition"));
     let mut sources = game::map_select::Sources::new(data, move || Ok(slots.clone()));
     // Map Pack maps stream from the second disc. Their metadata lives in
     // Partition1, outside the imported levels' hostfs directory.
@@ -336,11 +336,16 @@ mod tests {
     #[test]
     fn campaign_and_multiplayer_start_from_the_same_qualified_dvd_routes_as_the_picker() {
         let data = temp("starts");
-        let root = content::store::tags_root(&data).join("halo1").join("levels");
-        std::fs::create_dir_all(&root).unwrap();
-        for (stem, kind) in [("a10", "campaign"), ("beavercreek", "multiplayer")] {
+        for (game, stem, kind) in [
+            ("halo1", "a10", "campaign"),
+            ("halo1", "beavercreek", "multiplayer"),
+            ("halo3", "010_jungle", "campaign"),
+            ("halo3", "guardian", "multiplayer"),
+        ] {
+            let root = content::store::tags_root(&data).join(game).join("levels");
+            std::fs::create_dir_all(&root).unwrap();
             let text = format!(
-                "stem = '{stem}'\nkind = '{kind}'\nsource = 'disc'\nsandbox = 'halo1'\nscenario = 'scnr:halo1\\levels\\{stem}\\{stem}'\n"
+                "stem = '{stem}'\nkind = '{kind}'\nsource = 'disc'\nsandbox = '{game}'\nscenario = 'scnr:{game}\\levels\\{stem}\\{stem}'\n"
             );
             std::fs::write(root.join(format!("{stem}.toml")), text).unwrap();
         }
@@ -352,8 +357,8 @@ mod tests {
         };
         let state = campaigns(&data, &disc).unwrap();
         let menu = Menu { data: data.clone(), campaigns: Arc::new(state) };
-        let ce = &menu.campaigns.built[0];
         let req = menu.request("halo1/a10").unwrap();
+        let ce = menu.campaigns.built.iter().find(|c| c.campaign_id == req.campaign).unwrap();
         assert_eq!(req.name, "halo1_a10");
         assert_eq!((req.campaign, req.map), (ce.campaign_id, ce.levels[0].map_id));
         assert_ne!(req.campaign, 1);
@@ -364,8 +369,14 @@ mod tests {
         assert_eq!(mp.name, "halo1_beavercreek");
         assert!(menu.request("halo2/beavercreek").is_err());
         assert!(menu.request("halo1/a30").is_err());
+        let mission = menu.request("halo3/010_jungle").unwrap();
+        assert_eq!(mission.name, "halo3_010_jungle");
+        assert_ne!(mission.campaign, req.campaign);
+        assert_ne!(mission.campaign, 1);
+        assert_eq!(menu.request("halo3/guardian").unwrap().name, "halo3_guardian");
+        assert!(menu.request("halo1/guardian").is_err());
         let paths = dvd_paths(&data);
-        for name in ["halo1_a10", "halo1_beavercreek"] {
+        for name in ["halo1_a10", "halo1_beavercreek", "halo3_010_jungle", "halo3_guardian"] {
             assert_eq!(paths.level(&format!("MAPS\\{name}.MAP")).as_deref(), Some(name));
         }
         for name in ["beavercreek", "a10", "mainmenu", "shared", "single_player_shared"] {

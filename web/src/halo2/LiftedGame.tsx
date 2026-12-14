@@ -224,6 +224,7 @@ export function LiftedGame(props: {
         lifter: abs(lifter.url),
         lifterSha256: lifter.sha256 ?? undefined,
         options: live,
+        level: new URLSearchParams(location.search).get("level") ?? undefined,
         liftCache: liftCacheWanted(location.search),
         canvas: offscreen,
         render: "",

@@ -45,6 +45,8 @@ export type GameRequest =
       lifter: string;
       lifterSha256?: string;
       options: string;
+      /** A qualified map requested by the local test runner, only with the dev relay. */
+      level?: string;
       liftCache?: boolean;
       canvas?: OffscreenCanvas;
       render?: string;

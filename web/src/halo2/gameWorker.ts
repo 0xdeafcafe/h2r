@@ -12,7 +12,7 @@
 // frame on the canvas. The disc is read with FileReaderSync, as worker.ts
 // reads it for h2-web, in the runtime's blocks of 64 KiB.
 
-import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
+import { agentUrl, bindAgent, bootOptions, connectAgent, type AgentRuntime } from "./agentLink";
 import { EXTRA_INFO, EXTRA_KINDS, extraCode, fileOf, type ExtraFiles } from "./extraDiscs";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
@@ -449,7 +449,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const link = await agentLink;
   const withAgent = link !== null && typeof m.h2rt_agent_serve === "function";
   if (link && !withAgent) link.socket.close();
-  const options = new TextEncoder().encode(withAgent ? `${q.options} agent=1`.trim() : q.options);
+  const options = new TextEncoder().encode(bootOptions(q.options, !!withAgent, q.level));
   const put = (b: Uint8Array) => ({ ptr: block(m, b), len: b.length });
   // What an earlier visit kept: the disc's hard disk and the settings.
   const [disk, settings] = await Promise.all([keep.saves.load(), keep.settings.load()]);

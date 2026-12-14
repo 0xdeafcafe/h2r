@@ -83,6 +83,7 @@ pub fn convert(
     extras: &ExtraDiscs,
     halo2: &DiscRef,
     data: &Path,
+    only: &[String],
     say: &mut dyn FnMut(String),
 ) -> Result<Option<Converted>, String> {
     let Some(halo1) = disc(extras) else {
@@ -102,7 +103,7 @@ pub fn convert(
         data,
         h2_disc: Path::new(""),
         force: false,
-        only: &[],
+        only,
         need_halo2: true,
         dry_run: false,
         verify_memo: false,
@@ -148,7 +149,7 @@ pub type Installed = crate::levels::Installed;
 #[cfg(not(feature = "services"))]
 pub type Installed = std::convert::Infallible;
 
-/// Everything Halo 1 needs of the machine's boot, before its VFS is made
+/// Convert the extra game discs before the machine creates its VFS
 /// (the native boot's order: the store is read, the map list installed
 /// and the levels served, then the VFS mounts, `boot::run`): the Halo 1
 /// disc converted when the page gave one ([`convert`], the outcome in
@@ -158,19 +159,27 @@ pub type Installed = std::convert::Infallible;
 /// (`crate::levels`). Nothing here stops the boot: Halo 2 runs without
 /// them, and the page says why.
 ///
+/// A local direct launch only converts the requested level. A regular
+/// visit installs the entire disc, including anything a direct launch skipped.
+///
 /// Returns the level backend's inputs, `None` with no level in the store.
 pub fn at_boot(
     data: &Path,
     extras: &ExtraDiscs,
     halo2: std::sync::Arc<dyn vfs::ReadAt + Send + Sync>,
     store: &crate::storage::Storage,
+    level: Option<&str>,
     #[cfg(feature = "services")] set: &crate::content::Packages,
 ) -> Option<Installed> {
     let halo2 = halo2_disc(halo2);
+    let selected = |game: &str| level.and_then(|s| s.split_once('/'))
+        .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(game))
+        .map(|(_, map)| map.to_owned());
     let outcomes = [
-        convert(extras, &halo2, data, &mut |l| log(&l)).map(|done| done.map(|c| c.line())),
+        convert(extras, &halo2, data, selected("halo1").as_slice(), &mut |l| log(&l))
+            .map(|done| done.map(|c| c.line())),
         #[cfg(feature = "services")]
-        crate::halo3::convert(extras, &halo2, data, &mut |l| log(&l)),
+        crate::halo3::convert(extras, &halo2, data, selected("halo3").as_deref(), &mut |l| log(&l)),
     ];
     for outcome in outcomes {
         if let Some(line) = outcome.transpose() {
@@ -219,7 +228,7 @@ mod tests {
     #[test]
     fn no_halo_1_disc_converts_nothing_and_says_nothing() {
         let mut said = Vec::new();
-        let r = convert(&ExtraDiscs::none(), &halo2(), Path::new("/data"), &mut |l| said.push(l));
+        let r = convert(&ExtraDiscs::none(), &halo2(), Path::new("/data"), &[], &mut |l| said.push(l));
         assert_eq!(r, Ok(None));
         assert!(said.is_empty());
     }
@@ -227,7 +236,7 @@ mod tests {
     #[test]
     fn a_halo_2_disc_that_is_not_one_is_a_named_error() {
         let extras = ExtraDiscs::none().with(Kind::Halo1, BytesDisc(vec![0; 16]));
-        let e = convert(&extras, &halo2(), Path::new("/no-such-data-root"), &mut |_| {}).unwrap_err();
+        let e = convert(&extras, &halo2(), Path::new("/no-such-data-root"), &[], &mut |_| {}).unwrap_err();
         assert!(e.starts_with("Halo 2 tags: not extracted: "), "{e}");
     }
 
@@ -251,7 +260,7 @@ mod boot_tests {
         let store = crate::storage::Storage::new(mappack_layout::HALO2_TITLE).unwrap();
         let data = std::env::temp_dir().join(format!("h2-web-empty-{}", std::process::id()));
         let packages = crate::services::content_set();
-        assert!(at_boot(&data, &ExtraDiscs::none(), halo2, &store, &packages).is_none());
+        assert!(at_boot(&data, &ExtraDiscs::none(), halo2, &store, None, &packages).is_none());
         assert!(take_outcome().is_none());
     }
 }

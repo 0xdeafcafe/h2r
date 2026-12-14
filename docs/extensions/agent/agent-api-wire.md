@@ -135,6 +135,28 @@ answers.
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
 | `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
 
+#### Checking a boot
+
+For a local check run `scripts/agent-build scripts/game-web.sh` from the
+repository root. From `web/`, with `puppeteer-core` installed, run
+
+```sh
+bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --extra halo1=../disc/halo1.iso --level halo1/bloodgulch --out "$RUSH_KEEP/browser-check" --seconds 400
+```
+
+The runner gives Chrome the files through the page's disc pickers.
+The worker accepts `?level=game/map` only with the local agent relay
+connected.
+
+With a Halo 1 disc, a direct Halo 1 launch converts just that map.
+Omit `--level` to import the whole disc and open the menu.
+Campaign starts use Normal difficulty.
+
+With `--level`, the runner uses `h2` from PATH or `--h2 PATH` on this tab's
+agent socket. It checks `session.methods`, waits for gameplay and at least
+30 map ticks, and records `session.status` and `render.stats` in the output
+directory. A menu frame alone fails the check.
+
 ## Wire
 
 JSON-RPC 2.0, one JSON object per line each way (`crates/extensions/agent-proto/src/lib.rs`).

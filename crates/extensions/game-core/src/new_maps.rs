@@ -117,34 +117,30 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
     static INSTALL: Mutex<()> = Mutex::new(());
     let _install = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
     let mut d = IsoDisc::new(disc);
-    install_on(data_root, &mut d)
+    install_on(data_root, &mut d).unwrap_or_else(|e| {
+        logging::warn!(target: "new_maps", "not installed: {e:#}");
+        0
+    })
 }
 
 /// [`install_at_boot`] over any [`Disc`]: a host with no disc path (the
 /// browser's, docs/apps/web-runtime/web-content.md, "Halo 1") gives its own.
-pub fn install_on(data_root: &Path, disc: &mut dyn Disc) -> usize {
-    match install(data_root, disc) {
-        Ok(r) => {
-            for n in &r.notices {
-                logging::info!(target: "new_maps", "{n}");
-            }
-            LIST_SLOTS.store(r.list_slots, std::sync::atomic::Ordering::SeqCst);
-            *HOSTED.lock().unwrap_or_else(|e| e.into_inner()) = catalogue_of(&r);
-            crate::sandbox::level_paths().replace(r.levels.iter().cloned());
-            if let Some(l) = r.line() {
-                eprintln!("{l}");
-            }
-            if let Some(names) = r.names() {
-                logging::debug!(target: "new_maps", "{names}");
-            }
-            mounted_packages().replace(r.mounts);
-            r.overflow
-        }
-        Err(e) => {
-            logging::warn!(target: "new_maps", "not installed: {e:#}");
-            0
-        }
+pub fn install_on(data_root: &Path, disc: &mut dyn Disc) -> Result<usize> {
+    let r = install(data_root, disc)?;
+    for n in &r.notices {
+        logging::info!(target: "new_maps", "{n}");
     }
+    LIST_SLOTS.store(r.list_slots, std::sync::atomic::Ordering::SeqCst);
+    *HOSTED.lock().unwrap_or_else(|e| e.into_inner()) = catalogue_of(&r);
+    crate::sandbox::level_paths().replace(r.levels.iter().cloned());
+    if let Some(l) = r.line() {
+        eprintln!("{l}");
+    }
+    if let Some(names) = r.names() {
+        logging::debug!(target: "new_maps", "{names}");
+    }
+    mounted_packages().replace(r.mounts);
+    Ok(r.overflow)
 }
 
 /// A package can update its own ID, or use a free slot. Reserve IDs of
