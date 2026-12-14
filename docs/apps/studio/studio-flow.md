@@ -190,10 +190,12 @@ document's does not take.
 **Redo** (and the command bar's text for them), `doc.undo` and `doc.redo`
 without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 (`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
-the first with a step of: the document in front (a tag tab, the bitmap on
-the Textures canvas), Water, the Environment tab, then the active tool's
-stack (the plan draft, block-out document, edit-mode target or scenario
-session). When none has a step and some editor is dirty, the stacks the
+the first with a step of: the document in front (a tag tab; a camera
+track's tab, whose step is its editor's; the Game variants tab,
+whose step is the open variant's; the bitmap on the Textures canvas),
+Water, the Environment tab, then the active tool's stack (the plan draft,
+block-out document, edit-mode target or scenario session). When none has
+a step and some editor is dirty, the stacks the
 map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
 and the other dirty tools follow. Undo is enabled exactly when an owner
 exists, and both Edit menus (the window's and the native one) title the

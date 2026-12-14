@@ -525,3 +525,21 @@ fn a_changed_variant_is_never_replaced_or_closed_without_a_choice() {
     let closed = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true, "discard": true}));
     assert!(closed["open"].is_null(), "{closed}");
 }
+
+#[test]
+fn undo_in_the_edit_menu_takes_the_variant_pages_step_while_it_is_in_front() {
+    let t = Temp::new("variants-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    let name = open["open"]["name"].clone();
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Renamed"}));
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::GameVariants));
+    assert!(app.edit_menu_text(true).starts_with("Undo in "), "{}", app.edit_menu_text(true));
+    // The same step as the page's own Undo and Redo.
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], name);
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], "Renamed");
+}

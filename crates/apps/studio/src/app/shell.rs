@@ -785,9 +785,17 @@ impl App {
             Doc::Map => (self.session.can_undo(), self.session.can_redo()),
             // The text widget keeps the script's own undo.
             Doc::Rules => (false, false),
-            Doc::SourceAsset(_) => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
+            // A camera track's is its editor's (`app::assets::camera_track`).
+            Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
+                Some(asset) => self.camera_track_can(&asset),
+                None => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
+            },
+            // The Variants page's is the open variant's.
+            Doc::GameVariants => {
+                self.game_setup.variants.editor().map_or((false, false), |e| (e.can_undo(), e.can_redo()))
+            }
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent => (false, false),
+            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -1457,13 +1465,29 @@ impl App {
         if doc == Doc::Rules {
             return self.info("the script editor keeps its own undo: use it in the text");
         }
+        if let Some(asset) = self.camera_track_tab(doc) {
+            // The same step as the editor's own Undo and Redo buttons.
+            return match self.camera_track_opened() {
+                Some(open) if open == asset => self.camera_track_step(undo),
+                _ => self.edit_nothing(undo),
+            };
+        }
         if matches!(doc, Doc::SourceAsset(_)) {
             if let Some(grip) = self.vr_grip_mut(doc) {
                 grip.undo_redo(undo);
             }
             return;
         }
-        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent) {
+        if doc == Doc::GameVariants {
+            // The same edit as the page's own Undo and Redo buttons.
+            use super::game_setup::game_variants::VariantsEdit as E;
+            let edit = if undo { E::Undo } else { E::Redo };
+            if let Err(why) = self.variants_apply(edit) {
+                self.error(why);
+            }
+            return;
+        }
+        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameContent) {
             return self.info("game setup edits have no undo: change the value back");
         }
         if doc == Doc::Voice {
@@ -1493,12 +1517,17 @@ impl App {
         }
     }
 
-    /// The document whose undo stack Undo and Redo take: the tag tab in
-    /// front while the Tags tool shows it, or the bitmap on the Textures
-    /// canvas (its tab or not); else none (the tool's own).
+    /// The document whose undo stack Undo and Redo take: the tab in front
+    /// while the Tags tool shows it (a camera track's: its editor's), the
+    /// bitmap on the Textures canvas (its tab or not), or the Game variants
+    /// tab in front (the open variant's); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {
         match self.tool {
             ToolKind::Tags => self.tabs.front().filter(|&d| self.shows(d, ToolKind::Tags)),
+            ToolKind::Playlists => self
+                .tabs
+                .front()
+                .filter(|&d| d == Doc::GameVariants),
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
