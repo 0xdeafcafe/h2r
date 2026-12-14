@@ -279,7 +279,7 @@ fn roots_and_elements_have_their_form_sizes() {
     let anims = [anim(0x20, true), anim(0x40, false)];
     let (xbox, groups) = xbox_tag(&anims, &[(0, 0), (0, 0x20)], &[0x60]);
     let pc = convert(&xbox, &groups);
-    for (t, root, element) in [(&xbox, 0xbc, 0x6c), (&pc, 0xac, 0x60)] {
+    for (t, root, element) in [(&xbox, 0xbc_u32, 0x6c_u32), (&pc, 0xac, 0x60)] {
         let n = nodes(t);
         assert_eq!((n[0].size, n[0].bytes.len()), (root, root as usize));
         assert_eq!((n[2].size, n[2].bytes.len()), (element, 2 * element as usize));
