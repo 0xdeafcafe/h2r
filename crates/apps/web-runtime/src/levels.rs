@@ -188,7 +188,15 @@ pub fn prepare(
             game::map_select::is_map_pack(&map.path).then_some(map)
         }).collect()
     });
-    let _ = game::map_select::prepare_sources(sources, overflow);
+    let selection = game::map_select::prepare_sources(sources, overflow);
+    let catalogue = selection.catalogue();
+    let categories = catalogue.categories().into_iter()
+        .map(|category| format!("{} {}", category.label(), catalogue.maps(category).len()))
+        .collect::<Vec<_>>();
+    log(&format!("Multiplayer maps: {}", categories.join(", ")));
+    for campaign in &campaigns.built {
+        log(&format!("Campaign {}: {} levels", campaign.key, campaign.levels.len()));
+    }
     Ok(Some(Installed {
         files: (serve, dvd_paths(data)),
         menu: Menu { data: data.to_owned(), campaigns },
@@ -247,7 +255,10 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
     for l in lines {
         log(&l);
     }
-    game::sandbox::set_offered(levels.offered());
+    let offered = levels.offered();
+    log(&format!("Store sandboxes: {}", offered.join(", ")));
+    game::sandbox::set_offered(offered);
+    let levels = levels.package_reports(set.strict.clone(), Default::default());
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
         let built = entry.map(|e| game::sandbox::Built {
             sandbox: e.sandbox.clone(),
@@ -261,6 +272,7 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
             }),
         });
         if let Some(e) = entry {
+            log(&format!("Store level {} served under {}", e.level, e.sandbox));
             sync_data();
             game::sandbox::record(&e.level, built.clone());
         }

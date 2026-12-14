@@ -361,6 +361,47 @@ mod tests {
         assert!(again.partitions[4].clone().stat("cache").is_err(), "the caches are not kept");
     }
 
+    #[test]
+    fn dvd_and_offer_paths_share_the_active_builder_and_leave_retail_alone() {
+        use vfs::level_map::{LevelBuilds, LevelPaths, LevelServe, SharedBuilds};
+        struct Observe(Arc<Mutex<Vec<(String, String)>>>);
+        impl LevelBuilds for Observe {
+            fn id(&mut self, _: &str, _: &str) -> std::result::Result<Option<String>, String> {
+                Ok(None)
+            }
+            fn image(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<vfs::store_map::LevelImage>, String> {
+                self.0.lock().unwrap().push((level.to_owned(), sandbox.to_owned()));
+                Ok(None)
+            }
+        }
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let dvd = LevelPaths::default();
+        dvd.register("maps\\halo1_a10.map", "halo1_a10");
+        let serve = LevelServe {
+            root: Default::default(),
+            builds: SharedBuilds(Arc::new(Mutex::new(Observe(calls.clone())))),
+            active: Default::default(),
+            paths: LevelPaths::default(),
+            preview: None,
+        };
+        let offer = "TDATA\\4D530064\\$c\\4d53006480010001\\halo1_beavercreek.map";
+        serve.paths.register(offer, "halo1/beavercreek");
+        let active = serve.active.clone();
+        let storage = Storage::new(mappack_layout::HALO2_TITLE).unwrap();
+        let disc = MemoryBackend::new("DVD", 0, 1 << 20);
+        let mut v = storage.vfs_with(disc, Some((serve, dvd))).unwrap();
+        let _ = v.query_path(&format!("{}\\maps\\beavercreek.map", vfs::CDROM_DEVICE));
+        assert!(calls.lock().unwrap().is_empty());
+        active.set("halo2");
+        let _ = v.query_path(&format!("{}\\maps\\halo1_a10.map", vfs::CDROM_DEVICE));
+        active.set("halo1");
+        let _ = v.query_path(&format!("{}\\{offer}", vfs::DATA_DEVICE));
+        assert_eq!(*calls.lock().unwrap(), [
+            ("halo1_a10".to_owned(), "halo2".to_owned()),
+            ("halo1/beavercreek".to_owned(), "halo1".to_owned()),
+        ]);
+    }
+
     #[cfg(feature = "halo1")]
     #[test]
     fn profile_saves_never_restore_an_offer_after_its_source_is_gone() {

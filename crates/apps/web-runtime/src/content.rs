@@ -52,7 +52,7 @@ pub fn set(feature_on: &dyn Fn(&str) -> bool) -> workspace::GameSet {
 /// assembly. Keeping a separate copy of all assets wastes wasm memory.
 pub struct Packages {
     pub loaded: Arc<[workspace::Loaded]>,
-    strict: BTreeSet<String>,
+    pub(crate) strict: BTreeSet<String>,
 }
 
 impl Packages {
