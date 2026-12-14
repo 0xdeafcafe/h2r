@@ -4,4 +4,4 @@ set -euo pipefail
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 source "$root/setup.sh"
 quest_setup adb
-exec python3 -I "$root/check_launch.py"
+exec "$root/quest-tools.sh" check-launch
