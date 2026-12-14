@@ -34,7 +34,7 @@ import sys
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageSequence
 
 
 FPS = 30
@@ -223,7 +223,13 @@ def make_gameplay(clips, scratch):
 
 
 def write_webp(frames, output, budget):
-    """Encode (image, ticks) pairs as a looping, opaque, lossy WebP under budget."""
+    """Encode (image, ticks) pairs as a looping, opaque, lossy WebP under budget.
+
+    A fixed or slow camera changes little from frame to frame, so these
+    clips keep img2webp's delta frames (a day at 1280x720 and 30 fps is
+    about 7 MB with them and 18 MB with every frame a keyframe). A delta
+    frame can carry alpha, so the check is that every composited frame is
+    opaque."""
     scratch = output.parent
     args_path = scratch / f"{output.stem}-args.txt"
     frame_args = []
@@ -235,7 +241,7 @@ def write_webp(frames, output, budget):
         frame_args.extend(("-d", str(duration), name))
         ticks += count
     for quality in (78, 70, 62, 54, 46):
-        options = ["-loop", "0", "-kmax", "1", "-lossy", "-q", str(quality), "-m", "4"]
+        options = ["-loop", "0", "-lossy", "-q", str(quality), "-m", "4"]
         args_path.write_text(" ".join(options + frame_args + ["-o", output.name]) + "\n")
         subprocess.run(["img2webp", args_path.name], cwd=scratch, check=True)
         size = output.stat().st_size
@@ -245,8 +251,9 @@ def write_webp(frames, output, budget):
     else:
         print(f"{output.name} exceeds the {budget:,}-byte target at quality {quality}", file=sys.stderr)
     with Image.open(output) as animation:
-        if animation.mode != "RGB":
-            raise SystemExit(f"{output.name} has an alpha channel")
+        for index, frame in enumerate(ImageSequence.Iterator(animation)):
+            if frame.convert("RGBA").getchannel("A").getextrema()[0] < 255:
+                raise SystemExit(f"{output.name}: frame {index} is not opaque")
 
 
 def make_mix(name, clip, scratch):
