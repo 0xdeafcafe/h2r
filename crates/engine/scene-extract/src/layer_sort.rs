@@ -1,6 +1,6 @@
 //! Ordering the packed world and object slots read from the game.
 
-pub use frame_scene::layer_sort::{SortKey, geometry_class, sort, transparent_order, view_depth};
+pub use frame_scene::layer_sort::{EFFECT_CLASS, SortKey, geometry_class, sort, transparent_order, view_depth};
 
 /// The dispatch order of world and object sort slots. Layer 5 compares the
 /// inherited distance word, packed model/section and source index. The other

@@ -473,6 +473,14 @@ pub trait Stage: Send {
         false
     }
 
+    /// Whether the stage is its view's place of the effects in the sorted
+    /// list ([`crate::frame_graph::EffectsPlace`]): the view's particle and
+    /// ribbon stages follow it in place of its last stage before the
+    /// sorted transparents.
+    fn effects_place(&self) -> bool {
+        false
+    }
+
     /// A mirror replay restricted to a rectangle in attachment pixels.
     /// A world stage can reject geometry outside it before making packets.
     /// The frame graph also intersects the returned draws with the scissor.

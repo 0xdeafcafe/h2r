@@ -1872,7 +1872,9 @@ pub struct TransparentDraw {
 /// The class word of a Halo 3 transparent part's sort key: the guest's
 /// normal sort layer's, 2, which a Halo 1 world transparent takes too
 /// (`h1_render::look::SortClass::guest_class`: the guest takes the class
-/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0).
+/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0). It sorts
+/// before the effects' class (`layer_sort::EFFECT_CLASS`), so every Halo 3
+/// transparent part draws before the view's particles, whatever its depth.
 pub const SORT_CLASS: i32 = 2;
 
 /// The sort key of a Halo 3 transparent part in the sorted list, as the

@@ -250,6 +250,47 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
     out
 }
 
+/// A view's place of the effects in its sorted list
+/// (docs/engine/native-render/objects/native-particles.md, "The frame
+/// graph's particle stage"): the list's maker puts it where the effects'
+/// class comes (`layer_sort::effects_place`), and the view's particle and
+/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing.
+pub struct EffectsPlace;
+
+impl Stage for EffectsPlace {
+    fn name(&self) -> &'static str {
+        "effects place"
+    }
+
+    fn effects_place(&self) -> bool {
+        true
+    }
+
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(nothing())
+    }
+}
+
+/// For each game view with a stage before its sorted transparents, the op
+/// its effects (the particles, the early ribbons) follow and the slot they
+/// take: the view's [`EffectsPlace`] in `Slot::Transparents` when its
+/// sorted list has one, else its last stage before the sorted
+/// transparents in `Slot::AfterLights`.
+pub(crate) fn effects_anchors(ops: &[FrameOp], before: impl Fn(Slot) -> bool) -> Vec<(usize, u8, Slot)> {
+    last_stages(ops, before)
+        .into_iter()
+        .map(|(last, view)| {
+            let place = ops.iter().position(
+                |op| matches!(op, FrameOp::Stage { slot, stage } if slot.view == view && stage.effects_place()),
+            );
+            match place {
+                Some(i) => (i, view, Slot::Transparents),
+                None => (last, view, Slot::AfterLights),
+            }
+        })
+        .collect()
+}
+
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
 /// [`sky_stage::before_transparents`]), so the clouds are in the scene's
