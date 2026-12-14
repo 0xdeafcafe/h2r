@@ -473,6 +473,13 @@ pub trait Stage: Send {
         false
     }
 
+    /// A mirror replay restricted to a rectangle in attachment pixels.
+    /// A world stage can reject geometry outside it before making packets.
+    /// The frame graph also intersects the returned draws with the scissor.
+    fn record_mirrored_in(&mut self, t: &ExternalAttachments, view: &ViewInputs, _rect: gfx::ScissorRect) -> StageWork {
+        self.record_mirrored(t, view)
+    }
+
     /// The stage's work for the mirror: [`Stage::record`] under the
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.

@@ -1051,6 +1051,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                 probe::bind(if ready { self.targets.probe_view(slot.view) } else { None })
             });
             match mirrored {
+                Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) => stage.record_mirrored_in(&attachments, &inputs, rect),
                 Some(_) => stage.record_mirrored(&attachments, &inputs),
                 None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
                 None => stage.record(&attachments, &inputs),

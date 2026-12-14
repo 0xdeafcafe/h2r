@@ -1271,7 +1271,13 @@ impl native_render::stage::Stage for WorldPass {
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
-        self.mirrored_draws(t, request)
+        self.mirrored_draws(t, request, None)
+    }
+
+    fn record_mirrored_in(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs, rect: gfx::ScissorRect,
+    ) -> native_render::stage::StageWork {
+        self.mirrored_draws(t, request, Some(rect))
     }
 
     /// The accumulation target when the view's selection samples it, or a
@@ -1460,9 +1466,14 @@ impl WorldPass {
     /// put back for the layers after.
     fn mirrored_draws(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+        scissor: Option<gfx::ScissorRect>,
     ) -> native_render::stage::StageWork {
         // The parts are chosen before the GPU lock, as the view's are.
-        let parts = self.mirror_parts(request);
+        let frustum = match scissor {
+            Some(rect) => native_render::frame_graph::mirror::frustum_in(request, t.size, rect),
+            None => native_render::frame_graph::mirror::frustum_of(request),
+        };
+        let parts = self.mirror_parts(&frustum);
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
@@ -1534,15 +1545,14 @@ impl WorldPass {
 
     /// The mirror's own parts, not the view's: the resident parts of every
     /// section whose bounds meet the mirrored view's volume and the water's
-    /// side of its plane (`mirror::frustum_of` of `request`, the mirrored
-    /// view's inputs, made from the camera the view is drawn with), so a
+    /// side of its plane (`mirror::frustum_in` for a scissored lake,
+    /// `mirror::frustum_of` for the complete view), so a
     /// wall above the view's own screen is in the reflection of a view that
     /// looks down. No portal flood is made: the depth buffer settles what
     /// the mirror's walls hide.
-    fn mirror_parts(&self, request: &native_render::program::ViewInputs) -> Vec<(Owner, u8)> {
-        let frustum = native_render::frame_graph::mirror::frustum_of(request);
+    fn mirror_parts(&self, frustum: &native_render::cull::Frustum) -> Vec<(Owner, u8)> {
         let bounds = self.ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
-        let mut parts = display_section_parts(self.ready.section_parts.keys().copied(), &self.ready.section_parts, &bounds, &frustum);
+        let mut parts = display_section_parts(self.ready.section_parts.keys().copied(), &self.ready.section_parts, &bounds, frustum);
         drop(bounds);
         native_render::structure_toggles::retain_drawn(3, &mut parts);
         parts

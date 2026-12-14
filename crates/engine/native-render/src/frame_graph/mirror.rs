@@ -135,6 +135,33 @@ pub fn frustum_of(view: &ViewInputs) -> crate::cull::Frustum {
     crate::cull::Frustum { planes: [add(w, x), sub(w, x), add(w, y), sub(w, y), w, c[2]] }
 }
 
+/// Tighten the four side planes to the pixels a mirror can contribute.
+/// c10 and c11 map clip coordinates to the guest viewport, including
+/// split-screen offsets. Convert the attachment scissor back to that
+/// space. One guest pixel covers raster rounding and the half-pixel shift.
+pub fn frustum_in(view: &ViewInputs, size: (u32, u32), rect: gfx::ScissorRect) -> crate::cull::Frustum {
+    let mut frustum = frustum_of(view);
+    let c = &view.constants;
+    for (axis, start, length, guest, physical) in [
+        (0, rect.x, rect.width, view.guest_size.0, size.0),
+        (1, rect.y, rect.height, view.guest_size.1, size.1),
+    ] {
+        let (scale, offset) = (c[10][axis], c[11][axis]);
+        if physical == 0 || guest == 0 || !scale.is_finite() || !offset.is_finite() || scale == 0.0 {
+            continue;
+        }
+        let ratio = guest as f32 / physical as f32;
+        let a = (start as f32 * ratio - 1.0 - offset) / scale;
+        let b = (start.saturating_add(length) as f32 * ratio + 1.0 - offset) / scale;
+        // A negative viewport scale (normally Y) exchanges the two sides.
+        let lo = a.min(b).max(-1.0);
+        let hi = a.max(b).min(1.0);
+        frustum.planes[2 * axis] = std::array::from_fn(|i| c[axis][i] - lo * c[3][i]);
+        frustum.planes[2 * axis + 1] = std::array::from_fn(|i| hi * c[3][i] - c[axis][i]);
+    }
+    frustum
+}
+
 /// The reflection about the plane `z = height`, column-major.
 fn reflection(height: f32) -> Mat4 {
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 2.0 * height, 1.0]]
@@ -446,6 +473,27 @@ mod tests {
         constants[3] = [g, 0.0, 0.0, 0.0];
         constants[2] = constants[3];
         ViewInputs { constants, guest_size: (640, 480), size: (1280, 960), z_scale: 100.0, eye_view: false, w_clip: Some(([2.0, 90.0], false)) }
+    }
+
+    #[test]
+    fn a_filtered_mirror_culls_only_outside_the_sampled_part_of_the_view() {
+        let mut view = request(1.0);
+        view.constants[0] = [1.0, 0.0, 0.0, 0.0];
+        view.constants[1] = [0.0, 1.0, 0.0, 0.0];
+        view.constants[2] = [0.0, 0.0, 1.0, 0.0];
+        view.constants[3] = [0.0, 0.0, 0.0, 1.0];
+        // Right half of the 640 x 480 guest, at half resolution.
+        view.constants[10] = [160.0, -240.0, 0.0, 0.0];
+        view.constants[11] = [480.5, 240.5, 0.0, 0.0];
+        let rect = gfx::ScissorRect { x: 240, y: 120, width: 80, height: 120 };
+        let f = frustum_in(&view, (320, 240), rect);
+        let sees = |p| f.may_see(&crate::world::Aabb { min: p, max: p });
+        assert!(sees([0.5, -0.5, 0.5]));
+        assert!(sees([0.0, 0.0, 0.5]));
+        assert!(!sees([-0.5, -0.5, 0.5]));
+        assert!(!sees([0.5, 0.5, 0.5]));
+        assert!(!sees([0.5, -0.5, -0.5]));
+        assert_eq!(frustum_in(&view, (320, 240), gfx::ScissorRect { x: 0, y: 0, width: 320, height: 240 }), frustum_of(&view));
     }
 
     fn words(w_row: [f32; 4]) -> [u32; 48] {
