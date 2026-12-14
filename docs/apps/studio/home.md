@@ -1,7 +1,7 @@
 # Studio Home
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
-Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
+Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `device_discovery.rs` (the device and content lookup), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 Home offers **Tags**, **Content Packages**, **Rules**, **Maps** and **Device builds**.
@@ -34,6 +34,16 @@ starts the job. On macOS Studio uses Homebrew to install `just` if needed.
 | Quest | Local game on a room-anchored screen | ADB serial |
 | Quest viewer | Stereo stream from the Mac, no game disc on the headset | ADB serial |
 | [Xbox](../uwp-host/xbox.md) | Full disc and the Map Pack when present | Console IP address or `H2_XBOX` |
+
+**Destination** lists the devices Studio found: paired iPhones, iPads and
+Apple TVs and simulators (`xcrun devicectl`, `xcrun simctl`), and the Xbox console
+`H2_XBOX` names. **Refresh** looks again on a worker thread, so the page
+never waits. Picking a row fills the destination. **Enter manually** is the
+folded fallback; Quest headsets are entered there. **Detected content** lists
+the Halo 2, Map Pack, Halo 1 and Halo 3 disc images in the disc folder; picking
+one fills its path. Levels already imported into the tag store and custom
+maps are listed too, but the recipe packs Halo 1 and Halo 3 from ISOs only.
+The same data is [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
 Browse for disc images or type their paths. Blank fields use the root
 recipe defaults for Halo 2 and the Map Pack, including `disc/halo2.iso`

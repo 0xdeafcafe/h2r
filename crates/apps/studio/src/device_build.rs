@@ -320,6 +320,8 @@ pub struct DeviceBuild {
     pub state: State,
     pub command: String,
     pub log: VecDeque<String>,
+    /// Devices and content to pick from, looked up on a worker.
+    pub scan: crate::device_discovery::Scan,
     child: Option<ChildJob>,
     // Drop the child before removing the Device Portal cookie jar and netrc.
     portal: Option<tempfile::TempDir>,

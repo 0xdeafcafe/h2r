@@ -54,6 +54,7 @@ pub mod camera;
 pub mod concepts;
 #[cfg(feature = "native")]
 pub mod device_build;
+pub mod device_discovery;
 #[cfg(feature = "native")]
 pub mod look;
 #[cfg(feature = "native")]

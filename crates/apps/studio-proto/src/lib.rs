@@ -98,6 +98,8 @@ pub mod method {
     pub const JOB_LOG: &str = "job.log";
     /// Preview, run, inspect or cancel a local device recipe.
     pub const DEVICE_BUILD: &str = "device.build";
+    /// The devices and game content Device builds can pick from.
+    pub const DEVICES_LIST: &str = "devices.list";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";

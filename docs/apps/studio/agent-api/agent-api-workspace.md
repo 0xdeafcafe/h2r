@@ -109,6 +109,27 @@ working directory, then in the tree that built the editor.
 | `{"op":"status"}` | The current or last job with its output. |
 | `{"op":"cancel","id":1}` | Stops that job's process group. A stale ID or a finished job is refused. |
 
+### devices.list
+
+`devices.list {refresh?, wait?}` returns what Device builds offers to pick:
+`devices` (id, name, target, kind, os, state, simulator), `content` (label, game,
+origin, path, carried_as, levels) and `notes` for a lookup that failed. The
+lookup runs on a worker (`device_discovery::Scan`): the first call, or
+`refresh`, starts it, `scanning` is true until it lands and `wait` holds the
+call up to 25 s.
+
+| Source | Lists |
+|---|---|
+| `xcrun devicectl list devices` | Paired iPhone, iPad, Apple TV and Apple Vision hardware. `id` is the UDID, the value `device=` takes. |
+| `xcrun simctl list devices --json` | Available simulators (`simulator: true`). |
+| `H2_XBOX` | The console Studio was started with. The repo has no network discovery for dev kits, and `device.build` accepts only this address. |
+| Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. |
+| Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. |
+| `<data>/maps`, `<data>/packages` | Custom maps and packages, as `origin: package`. |
+
+The recipe packs Halo 1 and Halo 3 from their ISOs only, so store levels and
+packages are listed but have no `carried_as`. Quest headsets are not listed.
+
 Targets are `ios` (iPhone and
 iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.
 Build creates an Apple app (unsigned unless `team` is supplied), a signed

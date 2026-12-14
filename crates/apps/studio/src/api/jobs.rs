@@ -20,6 +20,13 @@ impl Provider for JobApi {
                 r#"{"op":"status"}"#,
             ),
             def(
+                m::DEVICES_LIST,
+                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store, and custom maps and packages. `carried_as` is the device recipe argument a disc image fills (iso, mappack, halo1, halo3); store levels and packages are not carried by the recipe. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
+                r#"{"refresh?":"boolean","wait?":"boolean"}"#,
+                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,levels}]","notes":"[string] lookups that failed"}"#,
+                r#"{"refresh":true,"wait":true}"#,
+            ),
+            def(
                 m::JOB_LIST,
                 "The Run job forms and the jobs in this Studio session, oldest first",
                 "{}",
@@ -53,7 +60,7 @@ impl Provider for JobApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::DEVICE_BUILD | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
+            m::DEVICE_BUILD | m::DEVICES_LIST | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
         ) {
             return None;
         }
@@ -67,6 +74,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     }
     match method {
         m::DEVICE_BUILD => device(app, p),
+        m::DEVICES_LIST => devices(app, p),
         m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list()})),
         m::JOB_START => {
             let key = p.str("key")?;
@@ -94,6 +102,27 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
             .map_err(|e| err(code::REFUSED, e)),
         _ => unreachable!(),
     }
+}
+
+fn devices(app: &mut App, p: &P<'_>) -> Reply {
+    use std::time::Duration;
+    let refresh = p.bool("refresh")?;
+    let wait = p.bool("wait")?;
+    let scan = &mut app.device_build.scan;
+    scan.poll();
+    if refresh || (scan.found.is_none() && !scan.scanning()) {
+        crate::device_discovery::refresh(app);
+    }
+    if wait {
+        app.device_build.scan.wait(Duration::from_secs(25));
+    }
+    let scan = &app.device_build.scan;
+    let mut reply = scan
+        .found
+        .as_ref()
+        .map_or_else(|| json!({"devices": [], "content": [], "notes": []}), |f| f.json());
+    reply["scanning"] = json!(scan.scanning());
+    Ok(reply)
 }
 
 fn device(app: &mut App, p: &P<'_>) -> Reply {
