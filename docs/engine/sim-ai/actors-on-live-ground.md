@@ -1,0 +1,179 @@
+# Actors on live ground
+
+Status: Partly built. The sector rule is built and tested on synthetic records; no game run has shown an actor pathing over live ground, and a destination buried under it is not handled.
+Code: `crates/engine/sim-collision-bridge/src/queries/query.rs` (`beneath`, `Record::carry_keys`). Tests: `query::extra_tests`.
+Switch: none.
+
+```
+     actor
+       |  place cast, flags 0x84000d (bit 18: pathfinding)
+       v
+ ~~~~~~X~~~~~~~~~~  live ground (a terrain patch or a live hull)
+       :            the hit: its position (+8) stays here
+       :
+       :  second cast: the level alone, straight down, up to 128 wu
+       v
+ ______X__________  the level's surface
+     sector 41      its surface (+0x50) and instance (+0x3c) go into the hit
+```
+
+Live ground is ground the level's collision does not hold: the terrain
+patches and the live hulls, answered by the extra arm of the whole
+collision query ([collision-queries.md](../sim-collision/collision-queries.md),
+"Extra hulls"). The AI names an actor's sector from the surface, the
+instance or the object of the hit under it, and a live hit has none of
+them. The rule: a live hit of a cast that carries the pathfinding flag
+takes the surface and the instance placement of the level straight
+beneath it, and keeps its own position.
+
+## How it works
+
+Three routines turn a point into a sector. Each casts down with the
+whole query `0x1697c0` and hands the hit's words to the sector lookup
+`0x1fa3a0`.
+
+| Routine | Whose place | Cast | Runs as |
+|---|---|---|---|
+| `0xdfdb0`, casting in `0xdf880` | a biped's, once a tick, kept in its body (`+0x354` surface, `+0x358` sector, `+0x35c` instance, `+0x360` object) | from 0.4 back along the direction (down, or against the support normal) for 2 world units; flags `0x84000d`, or `0x800001` when `0xddf60` finds the last surface flagged | lifted |
+| `0xf1070` | a vehicle's | from 0.4 above the position, 2 down; `0x84000d` | lifted |
+| `0x26d100` | a point's: firing positions, goals, the callers of `0x26bfa0` | from 0.5 above the point, 4 down; `0x84000d` | `sim_ai::firing_positions::eval::cast_record`, and the lifted copy for retail callers |
+
+`0x1fa3a0` reads the hit's object (`+0x40`), instance placement (`+0x3c`)
+and surface (`+0x50`): an object gives its sector, else an instance the
+pathfinding data knows gives the instance's, else the surface gives the
+level's by a 2D walk under the point. With no surface it answers none.
+`0xdfdb0` and `0xf1070` do not call it at all for a hit with no surface:
+they store sector none.
+
+So the record is the one thing all three share, and the rule lives where
+the record is written (`query::plan_with`):
+
+1. `extra_hit` finds the live hit nearer than the level and the objects.
+   `Record::write_extra` writes it with no surface, and clears the liquid,
+   the instance and the object (`+0x38`, `+0x3c`, `+0x40`), which an
+   object farther along the segment may have set.
+2. When the query's flags carry bit 18 (`query::PATHFINDING`, the bit
+   that makes the instance filter `0x1689b0` pass only placements the
+   pathfinding data knows), `beneath` asks the level again: from 1/64
+   above the hit straight down for 128 world units (`beneath_ray`), with
+   the query's flags less the liquids, the objects and the relocation,
+   and the extra arm off.
+3. A hit of that cast gives its `+0x3c` and `+0x50` to the record
+   (`Record::carry_keys`). A miss, or a cast the native query declines,
+   leaves them none: a live hit over no level has no sector.
+
+The second cast's marks and floating-point state are dropped with its
+plan. Everything else in the record is the live hit's: the position, the
+plane, the default material, no leaf run (`+0x4c`).
+
+| Choice | Why |
+|---|---|
+| keyed on bit 18 | every static use of the bit is a place cast (below); a cast without it pays nothing |
+| straight down, not along the cast | `0x1fa3a0` finds the level's sector by a 2D walk under the point |
+| 128 world units | the span of a patch's samples above its base (`u16::MAX / 512`), so a patch based at the ground it covers is reached at any height |
+| objects off | the level's sector is wanted; a hit on an object would name the object's |
+| position kept | the actor, its path points and its firing positions stand on the live surface |
+
+Cost: one more walk of the level, and of its pathfinding instances, for
+each bit-18 query whose nearest hit is live. A biped standing on live
+ground makes one a tick: its Havok contact is no level surface, so the
+post update leaves its ground words none (`sim_objects::biped::post::update`)
+and `0xdfdb0` casts every tick. With no live ground published the query
+is untouched.
+
+## Interfaces
+
+| Word of the record | A live hit of a pathfinding cast | A live hit of any other cast |
+|---|---|---|
+| `+0x08` position, `+0x28` plane | the live surface's | the live surface's |
+| `+0x3c` instance placement | the level's beneath, or none | none |
+| `+0x40` object | none | none |
+| `+0x4c` leaf run | none | none |
+| `+0x50` surface | the level's beneath, or none | none |
+
+The flag word `0x84000d` is at eleven sites in eight functions. The three
+place routines read the keys; the others do not, so the rule changes
+nothing they read:
+
+| Function | Reads of the hit |
+|---|---|
+| `0xde9d0` | hit or miss |
+| `0xe30c0`, the biped's ground probe (`sim_objects::biped::post::probe`) | the height |
+| `0xe3380` | hit or miss, the plane |
+| `0xe4d90` | the material (`+0x24`) |
+| `0xeda70` | the position |
+
+`place_squad` at a point casts with `0x840005`, the same flags without
+the objects, so a squad's starts are ground this lookup stands on
+([firefight.md](../../formats/firefight/firefight.md), "A squad at a point").
+
+## Rules and limits
+
+What compares a height against a sector or a stored point, and what an
+actor 1 to 6 world units above its sector's plane meets there:
+
+| Test | Where | Compares | Above the plane |
+|---|---|---|---|
+| sector under a point, `0x1fa3a0` | guest; seam `crates/engine/sim-ai/src/x/coll.rs:118` | 2D, along the surface plane's axis | accepted |
+| mesh trace `0x26c590`, sweep `0x26ccb0`, crossing `0x26c380` | `crates/engine/sim-ai/src/x/path.rs:85`, `:173`; `firing_positions/eval.rs:172` | 2D | accepted |
+| region frame moves `0x210310`, `0x2104b0`, `0x210690`, `0x210850` | `crates/engine/sim-ai/src/path/refs.rs:330`, `:419`, `:444`, `:468` | none: a point in no region is copied | accepted |
+| path start `0x2713f0` | `crates/engine/sim-ai/src/path/build2.rs:252` | the start's height above -1000 | accepted |
+| path length budget | `crates/engine/sim-ai/src/path/head.rs:404` | 3D squared sum against a far limit | accepted; the legs count a little longer |
+| smoothed waypoints | `crates/engine/sim-ai/src/path/smooth.rs:739` | none: a waypoint keeps its leg's height, the level's | accepted; the waypoint lies under the live ground |
+| goal moved, `0x210a30` | `crates/engine/sim-ai/src/x/game.rs:133` | 3D, 0.1, between the asked goal and the stored one | accepted: both come from the same cast |
+| firing set still stands, `0x26dc90` | `crates/engine/sim-ai/src/firing_positions/sets.rs:158` | 3D, 0.05 or 0.2, between a firing position's place and the set's stored point | accepted while the ground holds still; ground that moves under a set makes it stale once |
+| object holds a position, `0x26df40` | `crates/engine/sim-ai/src/firing_positions/sets.rs:281` | 3D, 15 | accepted |
+| arrived at a destination, `0x1f8780` | lifted (callers `0x1f3100`, `0x1f3430`, `0x1f8a70`) | 3D, the actor's `+0x238` against the firing position, within the destination radius (0.5 by default) plus 0.2 | **refused past about 0.7**: an actor standing over a firing position buried deeper never arrives |
+
+None of these is changed. The last is a known gap: the zone's firing
+positions keep the level's height, so a destination under more than about
+0.7 world units of live ground is walked to and never reached.
+
+Other limits:
+
+- The sector is that of the first level surface beneath, whatever stands
+  between: a hull bridging a gap with no level within 128 world units has
+  no sector, and an object under live ground (a lift, a device machine)
+  is passed over.
+- On a slope the level's 2D walk uses the live hit's point, so near a
+  sector's edge the sector may be a neighbour of the one straight below.
+- A biped whose level surface beneath is flagged for `0xddf60` casts the
+  next tick with `0x800001`, which has no bit 18: that tick's live hit
+  has no surface and the sector is none until the tick after.
+- A computed flag word with bit 18 that is no place cast would also pay
+  the second cast; none was found among the immediates.
+- Live ground is published on the machine that edits it. A machine
+  without it gives its actors the level's sectors and the level's
+  heights.
+
+## Evidence
+
+| Fact | Label |
+|---|---|
+| the three routines, their casts and flags, `0x1fa3a0`'s three modes and its none for no surface, `0xdfdb0` and `0xf1070` skipping it | **E** `0xdfdb0`, `0xdf880`, `0xdfba0`, `0xddf60`, `0xf1070`, `0x26d100`, `0x1fa3a0` |
+| the eleven sites of the flag word and what each reads | **E** `0xdedfb`, `0xdf880` (three), `0xe30c0`, `0xe3380` (two), `0xe4fdd`, `0xedc1c`, `0xf1182`, `0x26d18c` |
+| the arrival test | **E** `0x1f8780` |
+| the rule on a record | **Test** `the_place_lookups_flags_carry_the_pathfinding_bit`, `the_cast_beneath_goes_straight_down_from_just_above_the_hit`, `a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath`, `write_extra_fills_the_words_a_hull_hit_has_always_written` |
+| the 2D rows of the table above, but for `0x1f8780` | **Code**, read once from the ports; not re-derived from the disassembly |
+
+## Not verified
+
+- That an actor walks onto live ground at all, and keeps a sector and a
+  path there: the one game run so far showed nothing either way
+  ([note](notes/2026-12-14-actors-on-live-ground.md)).
+- That the level's instance hit leaves `+0x3c` and `+0x50` as `0x1fa3a0`'s
+  instance mode reads them, through the native query.
+- That a biped on live ground casts every tick, and what a latched ground
+  contact does.
+- The arrival and off-path tests of `0x1f3190`, `0x1f4280`, `0x1f46f0`,
+  `0x1f4810`, `0x1bcfd0` and `0x1c0670`, the path search (`0x271630`, the
+  A* over sectors) and the smoothing's internals: not read for height
+  tests. A waypoint under live ground may never count as reached.
+- What an actor does at a destination it cannot arrive at (`0x1f8780`).
+
+## Related
+
+- [collision-queries.md](../sim-collision/collision-queries.md), "Extra hulls": the arm that answers live ground.
+- [terrain-patches.md](../sim-collision/terrain-patches.md): the patches.
+- [ai-boundary.md](ai-boundary.md): which AI routines run as Rust.
+- [notes/2026-12-14-actors-on-live-ground.md](notes/2026-12-14-actors-on-live-ground.md): what was read, and the probe that verifies this page.
