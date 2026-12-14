@@ -502,6 +502,15 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     for n in &imported.notes {
         say!("  note: {n}");
     }
+    // Each exported portal is a fan; neighbours on one plane come back as
+    // convex pieces, not triangle by triangle.
+    say!("level portals: {} faces in of {} portals exported", imported.portal_faces, out.portals);
+    assert!(
+        imported.portal_faces <= 2 * out.portals,
+        "{} portal faces in of {} exported",
+        imported.portal_faces,
+        out.portals
+    );
     assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
     // The rooms come back from the drawn meshes' names: one a cluster
     // section exported (`level::export` leaves out a cluster with no
