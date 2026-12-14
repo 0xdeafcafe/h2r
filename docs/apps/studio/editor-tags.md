@@ -323,6 +323,14 @@ resources, with a bitmap preview) fold below the inspector. `tag.bytes`
 and `tag.reset` are the window's bytes and its reset
 (`byte_map::bytes_json`, `tag_api::reset`).
 
+The file value, **Reset to file value** and the changed mark compare a
+field with its own element's value in the file. `TagDoc` keeps where
+each element of a list changed by an insert, a removal, a copy or a grow
+lay in the file (`TagDoc::element_origin`), and each step's undo and
+redo put that back, so an element that moved to another slot keeps its
+own file value. A new element has none: its fields show as changed and
+Reset is off with the reason.
+
 The fields' header (`tags::header_top`; `tag.view` returns its lines)
 is the kind and name (`Weapon  blaster`: the group's `title=`, else its
 code), the tag's path with the unsaved count (`objects\test\blaster ·
