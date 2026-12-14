@@ -165,7 +165,7 @@ impl H1Map {
     /// and `loc.map` are read from `resource_dir` when something needs them.
     /// An Xbox map has no resource maps and ignores `resource_dir`.
     pub fn open_ce(path: impl AsRef<Path>, resource_dir: impl AsRef<Path>) -> Result<Self> {
-        let file = std::fs::read(path)?;
+        let file = hostfs::read(path)?;
         Ok(Self::from_bytes(&file)?.with_resources(ResourceMaps::dir(resource_dir)))
     }
 

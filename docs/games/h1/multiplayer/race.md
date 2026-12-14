@@ -25,7 +25,7 @@ flowchart LR
 | Label | a type 6 flag's built-in label is `race_checkpoint`, numbered by its team field, with no team | `forge_doc::flag_label`, `flag_team` |
 | Zone | each race checkpoint is its own zone, a ball of `RACE_CHECKPOINT_RADIUS` round the flag; checkpoints sharing a number are never grouped as a hill's corners | `zones::default_area`, `Zones::new` |
 | Read | Race's `label checkpoint: zones numbered at least 3 at most 64 = "race_checkpoint"` reads the map's `hill_corner` flags when it has no race checkpoint | `rules::labels::fallback`, `reads` |
-| Variants | `h2 import halo1` (and the import before `h2 play`) writes Halo 1's race variants into `<data>/game-variants` as `Halo 1 <name>.h2variant`, each the Race script with its options; Halo 1's Race is Race's own defaults and is not written | `race_variants::write`, `h1_store_import::import` |
+| Variants | `h2 import halo1` (and the import before `h2 play`) writes Halo 1's race variants into `<data>/game-variants` as `Halo 1 <name>.h2variant`, each the Race script with its options; Halo 1's Race is Race's own defaults and is not written | `race_variants::write`, `h1_import::import::import` |
 
 Type 6 is Halo 2's race checkpoint in its public tag definitions (**S**). No retail map places one and no Halo 2 engine reads it, so a race checkpoint never clashes with a hill (11 to 18) or another flag.
 

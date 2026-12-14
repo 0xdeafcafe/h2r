@@ -235,15 +235,15 @@ impl<L: Layout> Set<L> {
     /// The set kept at `path`; `None` when there is no file or it is not
     /// a set.
     pub fn read(path: &Path) -> Option<Self> {
-        Self::from_bytes(&std::fs::read(path).ok()?)
+        Self::from_bytes(&hostfs::read(path).ok()?)
     }
 
     /// Write the set to `path`, making its directory.
     pub fn write(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            hostfs::create_dir_all(dir)?;
         }
-        std::fs::write(path, self.to_bytes())
+        hostfs::write(path, self.to_bytes())
     }
 
     /// The glyphs `font` lacks, as retail's weapon glyphs sit: the width the

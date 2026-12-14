@@ -47,9 +47,12 @@ install). A new reader of the data root calls `hostfs`, not `std::fs`.
 
 ## Not converted yet
 
-The converters (`h1-convert`, `h3-convert`, `cmd-h1`, the Map Pack
-install), `content::Library` and `content::store`. The browser import
-slices convert them with the same `use hostfs as fs` change.
+`h3-convert`, `cmd-h1`, the Map Pack install, `content::Library` and
+`content::store`. The browser import slices convert them with the same
+`use hostfs as fs` change. The Halo 1 import's crates are converted
+(`h1-import`, `h1-store`, `h1-convert`'s race variants, `h1-map`,
+`h1-campaign`, `level-store`, `weapon-glyph`; the web-runtime's
+`halo1`, [web-content.md](../../apps/web-runtime/web-content.md)).
 
 ## Limits
 

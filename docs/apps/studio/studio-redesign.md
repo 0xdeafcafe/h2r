@@ -1221,7 +1221,7 @@ describes.
 - **Stamps.** `<data>/packages/stamps/<package>.toml` holds, per item,
   the key each unit was converted with, or why it failed. A unit's key
   (`workspace::unit_key`) covers the converter's version
-  (`h1_store_import::converter_version`, the Map Pack stamp's version), the
+  (`h1_import::import::converter_version`, the Map Pack stamp's version), the
   input's identity (the disc's size and modification time), the settings
   and the unit. The stamp is written after every unit, so a run that
   stops resumes with the units it had not reached; a unit whose key moved
@@ -1882,7 +1882,7 @@ need only SH1 to open as documents.
   decoder reads its output (**Test**, `crates/games/h1-assets/src/models/tests.rs`;
   [models.md](../../games/h1/objects/models.md)).
 - Converted Halo 1 maps and Firefight's per-map builds are already map packages the
-  game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_store_import.rs`,
+  game loads by id (**Code**, `crates/games/h1-import/src/import.rs`,
   `crates/tools/firefight-kit/src/lib.rs`).
 - That one rewrite over a pinned map gives the game what the four
   separate rewrites give it is **S**: PK4, PK5 and PK12 compare the

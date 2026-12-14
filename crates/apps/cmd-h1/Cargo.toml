@@ -34,6 +34,8 @@ h1-store = { path = "../../games/h1-store", optional = true }
 # The tag store's keys (h1_store_import.rs).
 tags = { workspace = true, optional = true }
 h1-objects = { path = "../../games/h1-objects", optional = true }
+# The Halo 1 import into the tag store, shared with the browser (`h2 import halo1`, h1_store_import.rs).
+h1-import = { path = "../../games/h1-import", optional = true }
 # Halo 3 disc, bitmaps and structure BSPs (`h2 import halo3`, h3_store_import.rs).
 h3-map = { path = "../../games/h3-map", optional = true }
 h3-tags = { workspace = true, optional = true }
@@ -67,7 +69,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1-store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-campaign", "dep:h1-assets", "dep:h1-objects", "dep:h3-map", "dep:h3-tags", "dep:h3-assets", "dep:h3-convert", "dep:sky-clouds", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
+desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1-store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-campaign", "dep:h1-assets", "dep:h1-objects", "dep:h1-import", "dep:h3-map", "dep:h3-tags", "dep:h3-assets", "dep:h3-convert", "dep:sky-clouds", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

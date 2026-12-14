@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use hostfs::PathExt as _;
 use sha2::{Digest, Sha256};
 use tags::repo::store::Stored;
 use tags::repo::{Body, LooseTag, TagFormat, TagKey, TagRepo, closure};
@@ -129,16 +130,16 @@ fn corrupt(file: &str, why: impl Into<String>) -> Error {
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        hostfs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension(format!("tmp{}", timeline::process_id()));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)?;
+    hostfs::write(&tmp, bytes)?;
+    hostfs::rename(&tmp, path)?;
     Ok(())
 }
 
 fn read_opt(path: &Path) -> Result<Option<String>> {
-    match std::fs::read_to_string(path) {
+    match hostfs::read_to_string(path) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
@@ -853,7 +854,7 @@ impl Store {
             // remains readable across upgrades, including one that a previous
             // level entry still names explicitly.
             let main = self.repo.path_of(key, None);
-            let old = std::fs::read(&main)?;
+            let old = hostfs::read(&main)?;
             let variant = tags::repo::hex(&Sha256::digest(&old)[..6]);
             write_atomic(&self.repo.path_of(key, Some(&variant)), &old)?;
             for e in self.index.get_mut(key).into_iter().flatten().filter(|e| e.variant.is_none()) {
@@ -917,10 +918,10 @@ impl Store {
     /// the variant from here on.
     fn demote_main(&mut self, key: &TagKey) -> Result<()> {
         let main = self.repo.path_of(key, None);
-        let bytes = std::fs::read(&main)?;
+        let bytes = hostfs::read(&main)?;
         let v = tags::repo::hex(&Sha256::digest(&bytes)[..6]);
         let to = self.repo.path_of(key, Some(&v));
-        if !to.exists() {
+        if !to.fs_exists() {
             write_atomic(&to, &bytes)?;
         }
         let stems: Vec<String> = self
@@ -935,7 +936,7 @@ impl Store {
                 readers.push(stem);
             }
         }
-        std::fs::remove_file(&main)?;
+        hostfs::remove_file(&main)?;
         for e in self.index.get_mut(key).into_iter().flatten() {
             if e.variant.is_none() {
                 e.variant = Some(v.clone());
@@ -974,7 +975,7 @@ impl Store {
     pub fn refuse_level(&mut self, level: &str, keys: &[TagKey]) -> Result<()> {
         if self.levels.remove(level).is_some() {
             let file = self.dir().join("levels").join(format!("{level}.toml"));
-            match std::fs::remove_file(file) {
+            match hostfs::remove_file(file) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
@@ -1071,7 +1072,7 @@ impl Store {
     pub fn put_level_preview(&self, stem: &str, jpeg: &[u8]) -> Result<()> {
         let dir = level_store::level_dir(&self.dir(), stem);
         write_atomic(&dir.join("preview.jpg"), jpeg)?;
-        match std::fs::remove_file(dir.join("preview.png")) {
+        match hostfs::remove_file(dir.join("preview.png")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
         }
@@ -1084,7 +1085,7 @@ impl Store {
         let path = level_store::level_dir(&self.dir(), stem).join(level_store::CLOUDS_FILE);
         match yaml {
             Some(text) => write_atomic(&path, text.as_bytes()),
-            None => match std::fs::remove_file(&path) {
+            None => match hostfs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
                 _ => Ok(()),
             },

@@ -35,6 +35,8 @@ interface Runtime {
   h2rt_disc_xbe(disc: number): number;
   /** Another disc's file is held under `extraHandle(kind)`: before `h2rt_init`; nonzero for a kind it doesn't know. */
   h2rt_extra_disc?(kind: number): number;
+  /** After `h2rt_init`: convert the Halo 1 disc held into the tag store. 0 converted, 2 no such disc, 1 refused (the named error in the result buffer). */
+  h2rt_halo1_import?(): number;
   h2rt_init(
     disc: number,
     version: number,
@@ -426,6 +428,16 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);
   if (ok !== 0) throw new Error(`The runtime refused the boot: ${decoder.decode(result(m))}`);
   log(`Booted the machine in ${seconds(t)}; stepping as wall time comes due`);
+  if (extras?.halo1) {
+    if (!m.h2rt_halo1_import) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
+    else {
+      t = performance.now();
+      const code = m.h2rt_halo1_import();
+      const text = decoder.decode(result(m));
+      if (code === 0) log(`${text} in ${seconds(t)}`);
+      else if (code === 1) post({ kind: "notice", text });
+    }
+  }
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
   if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
