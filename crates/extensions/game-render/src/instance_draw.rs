@@ -327,8 +327,9 @@ pub fn frame() {
     // Built ground's light (`built_light`): `quick` instances and every
     // patch take the sun and the sky at each vertex's baked shares, under
     // the light that casts; `draft` stays flat.
-    let to_light = built_light::to_light();
-    let sky = built_light::Balance::for_map(running.as_deref()).light(built_light::sky());
+    let balance = built_light::Balance::for_map(running.as_deref());
+    let to_light = built_light::to_light(balance);
+    let sky = balance.light(built_light::sky());
     let (patches, patch_items, grids) = crate::terrain_draw::frame(to_light, running.as_deref());
     let mut items: Vec<Item> = out
         .iter()
@@ -341,7 +342,7 @@ pub fn frame() {
         .collect();
     let lit_groups = items.len();
     items.extend(patch_items);
-    let (lights, reported) = built_light::frame(running.as_deref(), &grids, &all, &items);
+    let (lights, reported) = built_light::frame(running.as_deref(), &grids, &all, &items, to_light);
     let mut out: Vec<InstanceGroup> = out
         .into_iter()
         .map(|(light, mut group)| {

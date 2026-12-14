@@ -411,11 +411,36 @@ pub fn set_level(level: Option<Occluders>) {
     *LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = level.map(Arc::new);
 }
 
-/// Towards the light that casts: the live light's under Lighting Dynamic,
-/// else the world's sun, else the model path's default.
-pub fn to_light() -> [f32; 3] {
-    let live = native_render::sun_world::receive_enabled().then(native_render::sun_live::noted_light).flatten().map(|l| l.to_light);
-    live.or_else(native_render::glamour::sun).unwrap_or(Lighting::DEFAULT.direction)
+/// Incursion can cull its entire static BSP (the pad). A walk clears its
+/// light notes before the world pass that would restore them. Resolve the
+/// casting light from the map's persistent tag and clock even on that walk.
+fn direction(
+    balance: Balance,
+    dynamic: bool,
+    walk: impl FnOnce() -> Option<[f32; 3]>,
+    map_light: impl FnOnce() -> [f32; 3],
+) -> [f32; 3] {
+    if dynamic && matches!(balance, Balance::Incursion) {
+        map_light()
+    } else {
+        walk().unwrap_or(Lighting::DEFAULT.direction)
+    }
+}
+
+/// Snapshot once for the patch and instance draws and their shadow rays.
+pub(crate) fn to_light(balance: Balance) -> [f32; 3] {
+    use native_render::{glamour, sky_visibility, sun_live, sun_world};
+    let dynamic = sun_world::receive_enabled();
+    direction(
+        balance,
+        dynamic,
+        || dynamic.then(sun_live::noted_light).flatten().map(|l| l.to_light).or_else(glamour::sun),
+        || {
+            // Same source and pre-tag direction as GpuWorld::sky_frame.
+            let tag = sun_live::noted_tag().unwrap_or(sky_visibility::STAND_IN_SUN);
+            sun_live::light(tag).to_light
+        },
+    )
 }
 
 /// The sky and the sun built ground draws with this frame: Lighting
@@ -487,7 +512,9 @@ pub fn changed(
 /// (a patch or an instance set or removed within [`REACH`], the level's
 /// triangles, the map, or the sun moved [`SUN_STEP_COS`]). An item with no
 /// bake that fits its vertices draws open to the whole sky and sun.
-pub fn frame(running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instances: &[Instance], items: &[Item]) -> (Vec<ModelLight>, bool) {
+pub fn frame(
+    running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instances: &[Instance], items: &[Item], sun: [f32; 3],
+) -> (Vec<ModelLight>, bool) {
     static REGISTER: std::sync::Once = std::sync::Once::new();
     REGISTER.call_once(|| engine::render::level_light::register(Box::new(BuiltGround)));
     let mut held = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -515,7 +542,6 @@ pub fn frame(running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instance
         reported = true;
     }
     let level = LEVEL.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let sun = to_light();
     let same_level = match (&state.level, &level) {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         (None, None) => true,
@@ -584,11 +610,12 @@ pub fn frame(running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instance
 /// `None` for a key no frame has lit.
 pub fn report(key: &Key, sky: &BuiltLight) -> Option<Report> {
     let held = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let entry = held.as_ref()?.entries.get(key)?;
+    let state = held.as_ref()?;
+    let entry = state.entries.get(key)?;
     let lit = entry.lit.as_ref().filter(|l| l.light.len() == entry.vertices);
     Some(Report {
         source: if lit.is_some() { "rebake" } else { "pending" },
-        sun: lit.map_or_else(to_light, |l| l.sun),
+        sun: lit.map(|l| l.sun).or(state.sun)?,
         sun_colour: sky.sun,
         sky: sky.upper,
         vertices: entry.vertices,
@@ -719,6 +746,36 @@ mod tests {
     }
 
     const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn dynamic_incursion_keeps_the_same_light_when_the_pad_leaves_the_view() {
+        let balance = Balance::for_map(Some("incursion"));
+        let tag = [-0.6, 0.0, 0.8];
+        let mut live = native_render::sun_live::Live::new();
+        let scene = Scene::new(&[], &[], None);
+        let wall = [([0.0; 3], [-1.0, 0.0, 0.0])];
+        // A pad-facing walk, a walk with no BSP, then the pad again.
+        // The model default would put this face in shadow on the middle walk.
+        for (tick, note) in [(20, Some(tag)), (21, None), (22, Some(tag))] {
+            let sun = direction(balance, true, || note, || live.direction_at(tag, tick));
+            assert_eq!(sun, tag);
+            assert_eq!(bake(&scene, &wall, None, sun).sun_seen, 1.0);
+        }
+        // An override while the pad is out of sight must still move the sun.
+        live.set_yaw(Some(0.0));
+        let sun = direction(balance, true, || None, || live.direction_at(tag, 23));
+        assert!(dot(tag, sun) < SUN_STEP_COS);
+        assert_eq!(bake(&scene, &wall, None, sun).sun_seen, 0.0);
+    }
+
+    #[test]
+    fn other_maps_and_retail_incursion_keep_the_walk_direction() {
+        for (balance, dynamic) in [(Balance::Level, true), (Balance::Level, false), (Balance::Incursion, false)] {
+            let unused = || -> [f32; 3] { panic!("should not read the map clock") };
+            assert_eq!(direction(balance, dynamic, || Some(UP), unused), UP);
+            assert_eq!(direction(balance, dynamic, || None, unused), Lighting::DEFAULT.direction);
+        }
+    }
 
     #[test]
     fn incursion_keeps_a_cool_readable_wall_in_shade_and_headroom_on_sunlit_plate() {

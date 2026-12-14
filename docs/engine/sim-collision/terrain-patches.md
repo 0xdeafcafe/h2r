@@ -100,6 +100,12 @@ Terrain, `quick` structures and objects standing on them
 share this lighting. The sun's visibility and the reported `sky_seen`
 remain the bake's ray measurements.
 
+Under Dynamic, Incursion resolves the casting light once per frame from
+the map's sky tag, clock and live overrides. The same direction drives
+the terrain, structures and shadow rays even when the launch pad leaves
+the view. With live geometry present and no visible BSP parts, the world
+stage updates the sun and moving shadows without drawing the pad.
+
 Cost. A patch is 4,225 sun rays and 1,089 x 16 sky rays, about 21,650 rays, on one background thread; `world.patches` gives the measured `ms` a patch. A change to one patch relights at most the 25 patches of the 5 x 5 cells about it. A patch holds 16.9 KiB of light on the CPU and on the GPU. The level's triangles are held once a level for the rays (`sky_view::occluders`, set at the world's load).
 
 Under Lighting Dynamic built ground also joins the live sun ([dynamic-lighting.md](../native-render/lighting/dynamic-lighting.md)):
