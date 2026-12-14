@@ -23,6 +23,7 @@
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
 //! | `weapon_icon` | (optionally) `widgets`: the text in the names of the HUD's bitmap widgets that draw the weapon's picture; a weapon of another game gets a picture drawn from its model in their bitmaps ([`crate::sandbox_weapon_icon`]); a row may say `hud_icon: donor` |
+//! | `zoom_labels` | (optionally) per weapon HUD tag path, the magnifications its baked zoom label widgets (`2x`, `5x`, `10x`) show, in zoom order; a foreign weapon whose own magnifications differ gets a copy of the HUD whose labels are a text widget drawing the held weapon's magnification ([`crate::sandbox_zoom_hud`]) |
 //! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
@@ -131,6 +132,7 @@ struct Doc {
     zoom_donors: Vec<String>,
     #[serde(default)]
     weapon_icon: Option<WeaponIconDoc>,
+    zoom_labels: BTreeMap<String, Vec<u32>>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -459,6 +461,10 @@ pub struct Sandbox {
     /// A weapon of another game under this HUD gets a picture drawn from its
     /// model in those bitmaps; a HUD with none leaves the donor's.
     pub weapon_icon: Option<String>,
+    /// Per weapon HUD tag path (`ui\hud\sniper_rifle`), the magnifications
+    /// its baked zoom label widgets show, in zoom order
+    /// ([`crate::sandbox_zoom_hud::labels`]).
+    pub zoom_labels: BTreeMap<String, Vec<u32>>,
     /// A mixed sandbox's axes, each the id of a sandbox of the set
     /// ([`Resolved::compose`]); `None` for a sandbox file.
     pub axes: Option<Mix>,
@@ -751,6 +757,14 @@ impl Sandbox {
                 return Err(row_err(&row, format!("{role:?} is not a weapon role with a tag in this file")));
             }
         }
+        for (hud, numbers) in &doc.zoom_labels {
+            if numbers.is_empty() || numbers.windows(2).any(|w| w[0] >= w[1]) || numbers.contains(&0) {
+                return Err(row_err(
+                    &format!("zoom_labels.{hud}"),
+                    "the numbers are positive and rise with the zoom level".into(),
+                ));
+            }
+        }
         Ok(Sandbox {
             file: file.into(),
             id: doc.sandbox,
@@ -789,6 +803,7 @@ impl Sandbox {
                 Some(w) => Some(w.widgets),
                 None => None,
             },
+            zoom_labels: doc.zoom_labels,
             axes: None,
         })
     }
@@ -1279,6 +1294,7 @@ impl Resolved {
             donors: BTreeMap::new(),
             zoom_donors: Vec::new(),
             weapon_icon: None,
+            zoom_labels: BTreeMap::new(),
             axes: Some(mix.clone()),
         })
     }
