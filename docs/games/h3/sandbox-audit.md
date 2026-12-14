@@ -61,11 +61,16 @@ check the command centre, delayed initial objective, Cave A and Highway A.
 The 60-tick opening probe walks for five ticks to stay clear of Cave A
 until it samples the command centre.
 
-The probe places the player in the loaded trigger boxes using navigation
-sectors 153, 231 and 27 in the first BSP
-and 121 in the second. Each placement checks terrain and instanced
-collision before and after the move, then verifies the same grounded
-player at the intended floor. A checkpoint revert invalidates the run.
+The probe places the player on navigation sectors 153 and 231, then
+sector 1537 inside the Cave A Marine wait. From there it walks across
+switch 153 to sector 1730. Direct placement inside an outgoing switch
+is refused by the game.
+
+The walk must carry the same grounded player from section 0 to 1 before
+the Highway A placement on sector 121. The verifier checks terrain and
+instanced collision before and after each move. A placement refusal or
+checkpoint revert ends the run.
+
 The probe requires the initial objective from `obj_init_set`,
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.

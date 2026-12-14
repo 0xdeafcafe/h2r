@@ -289,30 +289,53 @@ class CampaignCheckpoint(unittest.TestCase):
     def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
         def exercise(activate=True, write=True, skip=False, problem=None):
             stage = 0
+            walked = False
+            end = [-25.0, 19.04, -4.8]
             points = [[-31.074, 45.880, -4.85], [-25.484, 43.294, -7.35],
-                      [-22.810, 15.169, -4.65], [-46.792, 24.269, -6.65]]
-            names = ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig")
+                      [-25.0, 20.68, -4.65], [-46.792, 24.269, -6.65]]
+            names = ("command_center_intro_marines", "cave_a_start_trig", "cave_a_marine_1", "highway_a_start_trig")
 
             def call(method, **args):
-                nonlocal stage
+                nonlocal stage, walked
                 if method == "campaign.route":
                     return dict(route=[dict(trigger=name, index=i, centre=[0, 0, 0])
-                                       for i, name in zip((82, 8, 7), names)],
+                                       for i, name in zip((82, 8, 39, 7), names) if i != 39 or problem != "wait"],
                                 switches=[{"volume": 153, "from": 0, "to": 1, "centre": [3, 0, 0]}])
                 if method == "collision.trace":
                     self.assertEqual(args["delta"], [0, 0, -1])
                     self.assertIn(args["flags"], (1, 5))
                     bad = problem == "floor" and args["flags"] == 5 and stage == 1
+                    if walked and stage == 3 and problem == "terrain":
+                        bad = True
                     return dict(hit_type=1, fraction=0.25 if bad else 0.65)
                 if method == "sim.state.set":
+                    if "facing" in args:
+                        self.assertEqual(stage, 3)
+                        self.assertEqual(args, dict(player="player.0", facing=[0, -1, 0]))
+                        return {}
                     self.assertEqual(args, dict(player="player.0", pos=points[stage]))
+                    if stage == 2 and problem == "refused":
+                        raise RuntimeError("PLAYER_PLACE_NEAR refused")
+                    if stage == 3:
+                        self.assertTrue(walked)
                     stage += 1
+                elif method == "probe.move":
+                    self.assertEqual(stage, 3)
+                    self.assertFalse(walked)
+                    self.assertEqual(args, dict(player=0, ticks=59, steps=[
+                        dict(ticks=5), dict(left=[0, 1], ticks=24), dict(ticks=30)]))
+                    walked = True
+                    return dict(model="halo1" if problem == "model" else "halo3",
+                                initial=dict(position=[*points[2][:2], -4.8]),
+                                ticks=[dict(position=end)] * 59)
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
                     p = points[max(stage - 1, 0)]
                     player = dict(health=1, unit=17, physics=dict(airborne=problem == "airborne"),
                                   pos=[*p[:2], p[2] - 0.15] if problem != "miss" else [0, 0, 0])
+                    if walked and stage == 3:
+                        player.update(pos=end, unit=18 if problem == "unit" else 17)
                     return dict(at=dict(tick=100), player={"0": player})
                 elif method == "hs.globals":
                     control = 10 if stage < 2 else 30 if skip or stage == 4 else 20
@@ -327,8 +350,8 @@ class CampaignCheckpoint(unittest.TestCase):
                     return dict(slot=int(write and stage >= (3 if problem == "delayed" else 2)), valid=[True, True], saving=False, save_level=0,
                                 revert_requested=False, reverted_tick=57 if stage and problem == "rollback" else -1)
                 elif method == "sim.bsps":
-                    active = int(activate and stage >= 3)
-                    return dict(active=active, loaded=active)
+                    active = int(activate and (walked or stage == 3 and problem == "early"))
+                    return dict(active=active, loaded=0 if problem == "loaded" else active)
                 elif method == "hs.faults":
                     return dict(faults=[])
                 else:
@@ -342,9 +365,14 @@ class CampaignCheckpoint(unittest.TestCase):
         exercise(problem="delayed")
         for problem, message in (("floor", "expected floor"), ("airborne", "did not land"),
                                  ("miss", "did not land"), ("rollback", "reverted"),
-                                 ("objective", "missing objective")):
+                                 ("objective", "missing objective"), ("wait", "cave_a_marine_1"),
+                                 ("early", "unstable Cave A"), ("loaded", "did not activate"),
+                                 ("terrain", "expected floor"), ("unit", "crossing switch"),
+                                 ("model", "crossing switch")):
             with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, message):
                 exercise(problem=problem)
+        with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR refused"):
+            exercise(problem="refused")
         with self.assertRaisesRegex(ValueError, "did not activate"):
             exercise(activate=False)
         with self.assertRaisesRegex(ValueError, "checkpoint"):

@@ -807,7 +807,7 @@ def crows_nest_route(call, case, captures):
     """Verify the handoff and the conditioned Highway A checkpoint on the loaded map."""
     route = call("campaign.route")
     path = captures / (case.split(":")[0] + "-crows-nest-route.json")
-    evidence = dict(case=case, method="controlled placements using the loaded scenario",
+    evidence = dict(case=case, method="controlled placements and a walk through switch 153",
                     route=route, placements=[], samples=[])
 
     def sample(label):
@@ -829,27 +829,33 @@ def crows_nest_route(call, case, captures):
             raise ValueError(f"{label}: missing player or script faults")
         return row
 
-    def place(label, pos, ticks, sector=None):
-        # The command centre box spans two storeys. Its centre has no
-        # support nearby. The switch box centre is inside a solid leaf.
-        def floor(phase):
-            readings = placement[phase] = {}
-            for flags in (1, 5):
-                hit = call("collision.trace", start=[*pos[:2], pos[2] + 0.5], delta=[0, 0, -1], flags=flags)
-                readings[flags] = hit
-                path.write_text(json.dumps(evidence, indent=2) + "\n")
-                if not hit["hit_type"] or not abs(hit["fraction"] - 0.65) < 0.02:
-                    raise ValueError(f"{label}: expected floor in sector {sector} {phase} placement")
+    def floor(record, phase, pos):
+        readings = record[phase] = {}
+        for flags in (1, 5):
+            hit = call("collision.trace", start=[*pos[:2], pos[2] + 0.5], delta=[0, 0, -1], flags=flags)
+            readings[flags] = hit
+            path.write_text(json.dumps(evidence, indent=2) + "\n")
+            if not hit["hit_type"] or not abs(hit["fraction"] - 0.65) < 0.02:
+                raise ValueError(f"{record['trigger']}: expected floor in sector {record['sector']} {phase}")
 
+    def place(label, pos, ticks, sector=None):
+        placement = dict(trigger=label, sector=sector, pos=pos)
+        evidence["placements"].append(placement)
         if sector is not None:
-            placement = dict(trigger=label, sector=sector, pos=pos)
-            evidence["placements"].append(placement)
-            floor("before")
-        call("sim.state.set", player="player.0", pos=pos)
+            floor(placement, "before", pos)
+        try:
+            call("sim.state.set", player="player.0", pos=pos)
+        except RuntimeError as error:
+            if "PLAYER_PLACE_NEAR" in str(error):
+                placement["refused"] = dict(error=str(error), bsp=call("sim.bsps"),
+                                            player=call("sim.view", roots=["player"])["player"].get("0"),
+                                            faults=call("hs.faults")["faults"])
+                path.write_text(json.dumps(evidence, indent=2) + "\n")
+            raise
         if sector is not None:
             call("session.wait", until={"ticks": 15}, timeout_ms=180000)
             landed = sample(label + "_landing")["player"]
-            floor("after")
+            floor(placement, "after", pos)
             if (landed["physics"]["airborne"] or landed["unit"] != first["player"]["unit"]
                     or not math.dist(landed["pos"], [*pos[:2], pos[2] - 0.15]) < 0.18):
                 raise ValueError(f"{label}: player did not land on sector {sector}")
@@ -860,29 +866,54 @@ def crows_nest_route(call, case, captures):
     first = sample("handoff")
     if first["control"] != 10 or first["insertion"] != 1 or first["bsp"]["active"] != 0:
         raise ValueError("missing Command Center handoff")
-    for name, index in (("command_center_intro_marines", 82), ("cave_a_start_trig", 8), ("highway_a_start_trig", 7)):
+    for name, index in (("command_center_intro_marines", 82), ("cave_a_start_trig", 8),
+                        ("cave_a_marine_1", 39), ("highway_a_start_trig", 7)):
         if [v["index"] for v in route["route"] if v["trigger"] == name] != [index]:
             raise ValueError(f"missing or mismatched Crow's Nest wait {name}")
     # Source navigation sectors in 020_base BSP 0, then BSP 1 at Highway A.
-    # Start 0.15 above each floor. Sector 27 has support in both sections.
+    # Start 0.15 above each floor.
     row = place("marines", [-31.074, 45.880, -4.85], 310, sector=153)
     if not any(c.get("script") == "obj_init_set" for c in row["shown"]) or len(row["saves"]) < 2:
         raise ValueError("missing objective or title checkpoint")
     row = place("cave", [-25.484, 43.294, -7.35], 90, sector=231)
     if row["control"] != 20 or row["bsp"]["active"] != 0:
         raise ValueError("Cave A did not hold control before the section change")
-    links = [s for s in route.get("switches", []) if (s["volume"], s["from"], s["to"]) == (153, 0, 1)]
-    if len(links) != 1 or not links[0]["centre"]:
+    links = [s for s in route.get("switches", []) if s["volume"] == 153]
+    if len(links) != 1 or (links[0]["from"], links[0]["to"]) != (0, 1) or not links[0]["centre"]:
         raise ValueError("missing Highway A activation box")
-    row = place("activation", [-22.810, 15.169, -4.65], 60, sector=27)
+
+    # PLAYER_PLACE_NEAR excludes the interior of outgoing switches.
+    # Start inside Marine wait 39 and prepare 154. Walk south through
+    # volume 153 at Y 19.631, on the shared floor before the hallway door.
+    start = [-25.0, 20.68, -4.65]
+    end = [-25.0, 19.04, -4.65]
+    row = place("cave_a_marine_1", start, 30, sector=1537)
+    player = row["player"]
+    if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (0, 0) or row["control"] != 20
+            or row["insertion"] != 1 or player["unit"] != first["player"]["unit"]
+            or player["physics"]["airborne"] or not math.dist(player["pos"], [*start[:2], -4.8]) < 0.18):
+        raise ValueError("unstable Cave A approach to switch 153")
+    walk = evidence["walk"] = dict(trigger="activation", volume=153, sector=1730, start=start, end=end)
+    floor(walk, "before", end)
+    walk["movement"] = walk_transfer(call, start, end, 24)
+    call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+    row = sample("activation")
     if (row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1):
         raise ValueError("Highway A structure did not activate")
-    if row["control"] != 30:
-        row = place("highway", [-46.792, 24.269, -6.65], 90, sector=121)
+    floor(walk, "after", end)
+    player = row["player"]
+    if (walk["movement"]["model"] != case.split(":")[0] or row["control"] != 20 or row["insertion"] != 1
+            or player["unit"] != first["player"]["unit"] or player["physics"]["airborne"]
+            or not math.dist(player["pos"][:2], end[:2]) < 0.45 or not abs(player["pos"][2] + 4.8) < 0.08):
+        raise ValueError("lost player or Cave A control while crossing switch 153")
+    floor(walk, "contact", [*player["pos"][:2], end[2]])
+    row = place("highway", [-46.792, 24.269, -6.65], 90, sector=121)
     if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
         call("session.wait", until={"ticks": 215}, timeout_ms=180000)
         row = sample("highway_settled")
-    if row["control"] != 30 or len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 4:
+    if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1) or row["control"] != 30
+            or row["player"]["unit"] != first["player"]["unit"] or row["player"]["physics"]["airborne"]
+            or len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 4):
         raise ValueError("Highway A objective or save requests incomplete")
     # A save requested before a landing sample may commit after it.
     if not any(checkpoint_written(first, r) for r in evidence["samples"][1:]):
