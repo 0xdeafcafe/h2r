@@ -1,21 +1,33 @@
 //! The one list of unsaved edits that Quit, Restart, another map, Close
-//! scenario and Open all ask about (docs/apps/studio/studio-flow.md,
+//! scenario, Open and another font all ask about (docs/apps/studio/studio-flow.md,
 //! "Unsaved edits at every exit"): the dirty tools, the string drafts by
-//! map, language and package, the environment, a typed water height, the
-//! variants, scripts and other drafts.
+//! map, language and package, the open map's Firefight and Siege layouts,
+//! the environment, a typed water height, the variants, scripts and other
+//! drafts.
 //!
 //! [`App::dispatch`] holds an action while its list has edits, and the
-//! unsaved-changes dialog (`ui::pending_edits`) offers Save all, Review
-//! per row, Discard and Cancel. Save all saves what it can: a row whose
-//! save fails, or that only its own editor saves, stays with the reason,
-//! and the action waits. A list with one dirty tool alone keeps the
-//! tool's own question, which offers Save as.
+//! unsaved-changes dialog (`ui::pending_edits`) offers Save and Review per
+//! row, then Save all, Discard and Cancel. Save all saves what it can: a
+//! row whose save fails, or that only its own editor saves, stays with the
+//! reason, and the action waits. A row's Save saves that row alone; once
+//! nothing is left the action goes on. A list with one dirty tool alone
+//! keeps the tool's own question, which offers Save as.
+//!
+//! Each row keeps where its draft is edited and which draft it is
+//! ([`Draft`], the string group's map, language and package, the layout's
+//! map and mode). Review goes there ([`App::open_page`]) and cancels the
+//! held action; when it cannot (another map is open, another font or
+//! script took the draft's place) the list stays, with why under the row.
+
+use std::path::PathBuf;
 
 use serde_json::json;
 use studio_proto::method;
 
 use super::edit_owner::EditOwner;
-use super::string_drafts::DraftFilter;
+use super::game_setup::MapMode;
+use super::game_setup::game_type::Lens;
+use super::string_drafts::{DraftFilter, DraftGroup};
 use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
 
 /// What an action would drop.
@@ -24,9 +36,11 @@ pub enum Scope {
     /// Quit or Restart: every unsaved edit.
     Exit,
     /// Another map, another source, or the scenario closed: the open
-    /// map's edits and bitmaps, its strings, the environment and a typed
-    /// water height.
+    /// map's edits and bitmaps, its strings, its Firefight and Siege
+    /// layouts, the environment and a typed water height.
     Map,
+    /// Another font in the Font editor: the open font's edits.
+    Font,
     /// A tab closed that holds its own edits: a skull set, a campaign, a
     /// game variant, the game type page's script and variant.
     Doc(Doc),
@@ -37,14 +51,17 @@ pub enum Scope {
 pub enum PendingEdit {
     /// A tool's unsaved document (the map, a playlist file, the HUD).
     Tool(ToolKind),
-    /// A draft its own editor saves: pixels, a font, a pose, an animation,
-    /// shader overrides, the rules script, a Forge or game variant, a
-    /// skull set, a campaign, a Firefight or Siege layout.
-    Draft(String),
+    /// A draft one editor holds: the font, the rules script, a game
+    /// variant, an animation, pixels, a pose, shader overrides, a Forge
+    /// variant, a skull set, a campaign.
+    Draft(Draft),
     /// A HaloScript draft no map has yet.
     Script(String),
     /// The string drafts of one map, language and package.
     Strings { map: String, language: String, package: String, count: usize },
+    /// A map's Firefight or Siege layout that differs from its saved map
+    /// variant, keyed by the map and the mode.
+    MapMode { map: String, mode: MapMode },
     /// The environment's time of day differs from what is saved.
     Environment { map: String },
     /// A water height typed and not yet entered.
@@ -53,39 +70,117 @@ pub enum PendingEdit {
     Doc(Doc),
 }
 
+/// A draft row: its words, the page that edits it and which draft it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pub label: String,
+    /// The page Review opens, as [`App::open_page`] takes it; none where
+    /// no page can show it now (an animation of a map not open).
+    pub page: Option<String>,
+    pub item: Item,
+}
+
+/// Which draft a [`Draft`] row is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    /// The open font, by name.
+    Font(String),
+    /// The game type page's script: its file (none for a starter) and
+    /// title.
+    Rules { path: Option<PathBuf>, title: String },
+    /// The open game variant: its file (none until it is saved).
+    GameVariant { file: Option<PathBuf> },
+    /// An animation document of the session, and the map its graph is on.
+    Animation { doc: u64, map: Option<String> },
+    /// The edits of a tab: the skull set, the campaign, the Forge variant,
+    /// a VR pose.
+    Tab(Doc),
+    /// A draft no page opens on its own: pixels, shader overrides.
+    Other,
+}
+
 impl PendingEdit {
+    /// The open font's row.
+    pub fn font(name: &str) -> Self {
+        Self::Draft(Draft { label: format!("Font · {name}"), page: Some("fonts".into()), item: Item::Font(name.into()) })
+    }
+
     /// The row's words in the dialog and in a refusal.
     pub fn label(&self, app: &App) -> String {
         match self {
             Self::Tool(tool) => app.edit_owner_name(EditOwner::Tool(*tool)),
-            Self::Draft(name) | Self::Script(name) => name.clone(),
+            Self::Draft(draft) => draft.label.clone(),
+            Self::Script(name) => name.clone(),
             Self::Strings { map, language, package, count } => {
                 format!("{count} string{} · {map} · {language} · {package}", plural(*count))
             }
+            Self::MapMode { map, mode } => format!("{} layout · {map}", mode.label()),
             Self::Environment { map } => format!("Environment · {map}"),
             Self::WaterHeight { id } => format!("Water height · {id}"),
             Self::Doc(doc) => app.doc_title(*doc),
         }
     }
 
-    /// Save all can write it here; the rest are saved in their editors.
+    /// Save all and the row's Save can write it here; the rest are saved
+    /// in their editors.
     pub fn saves_here(&self) -> bool {
-        !matches!(self, Self::Draft(_) | Self::Script(_))
+        match self {
+            Self::Draft(draft) => matches!(
+                draft.item,
+                Item::Font(_) | Item::Rules { .. } | Item::GameVariant { .. } | Item::Tab(Doc::Skulls | Doc::Campaigns)
+            ),
+            Self::Script(_) => false,
+            _ => true,
+        }
+    }
+
+    /// Whether `other` is this row, whatever either counts: a string group
+    /// is its map, language and package, so a save that wrote some of its
+    /// drafts leaves the same row with a smaller count.
+    pub fn same_row(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Strings { map, language, package, .. },
+                Self::Strings { map: m, language: l, package: p, .. },
+            ) => map == m && language == l && package == p,
+            _ => self == other,
+        }
     }
 }
 
-/// The list a held action shows: the rows, and the reason each row that
-/// did not save gave.
+/// Why a `strings.draft.save` reply did not write everything: the first
+/// string that failed, its reason, and how many more failed. None when
+/// every draft was written.
+fn strings_failure(done: &serde_json::Value) -> Option<String> {
+    let failed = done["failed"].as_array().filter(|f| !f.is_empty())?;
+    let first = &failed[0];
+    let id = first["id"].as_str().unwrap_or("a string");
+    let why = first["error"].as_str().unwrap_or("it did not save");
+    Some(match failed.len() - 1 {
+        0 => format!("{id}: {why}"),
+        more => format!("{id}: {why} (and {more} more)"),
+    })
+}
+
+/// The list a held action shows: the rows, the reason each row that did
+/// not save gave, and why the last Review could not open its row.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PendingList {
     pub edits: Vec<PendingEdit>,
     pub failed: Vec<(PendingEdit, String)>,
+    pub review: Option<(PendingEdit, String)>,
 }
 
 impl PendingList {
-    /// Why `edit` did not save, if it did not.
+    /// Why `edit` did not save, if it did not ([`PendingEdit::same_row`]:
+    /// a string group's count may have changed since).
     pub fn failure(&self, edit: &PendingEdit) -> Option<&str> {
-        self.failed.iter().find(|(e, _)| e == edit).map(|(_, why)| why.as_str())
+        self.failed.iter().find(|(e, _)| e.same_row(edit)).map(|(_, why)| why.as_str())
+    }
+
+    /// Why Review could not open `edit`, when its last Review could not.
+    pub fn review_failure(&self, edit: &PendingEdit) -> Option<&str> {
+        self.review.as_ref().filter(|(e, _)| e.same_row(edit)).map(|(_, why)| why.as_str())
     }
 }
 
@@ -122,6 +217,7 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
 pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
     match action {
         Action::Quit | Action::RestartStudio => Some(Scope::Exit),
+        Action::OpenFont(name) if app.font_switch_drops(name) => Some(Scope::Font),
         a if leaves_map(app, a) => Some(Scope::Map),
         Action::CloseDoc(doc) if !app.doc_edits(*doc).is_empty() => Some(Scope::Doc(*doc)),
         _ => None,
@@ -131,10 +227,13 @@ pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
 impl App {
     /// Every unsaved edit `scope` would drop, in the dialog's order.
     pub fn pending_edits(&self, scope: Scope) -> Vec<PendingEdit> {
+        if scope == Scope::Font {
+            return self.font_row().into_iter().collect();
+        }
         let mut out = Vec::new();
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
-            Scope::Map => &[ToolKind::Scenario, ToolKind::Textures],
+            Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
             Scope::Doc(doc) => {
                 if !self.doc_edits(doc).is_empty() {
                     out.push(PendingEdit::Doc(doc));
@@ -150,6 +249,10 @@ impl App {
             }
             out.push(PendingEdit::Strings { map: key.map, language: key.language, package: key.package, count });
         }
+        // The layouts are the open map's (the tools key their state on the
+        // session's map): another map's tool state starts afresh.
+        let leaving = if scope == Scope::Map { self.session.map_name() } else { None };
+        out.extend(self.map_mode_rows(leaving));
         let env = &self.pairing.environment;
         if let Some(map) = &env.map
             && env.dirty()
@@ -160,10 +263,85 @@ impl App {
             out.push(PendingEdit::WaterHeight { id: id.clone() });
         }
         if scope == Scope::Exit {
-            out.extend(self.unsaved_drafts().into_iter().map(PendingEdit::Draft));
+            out.extend(self.draft_rows());
             out.extend(self.unsaved_script_drafts().into_iter().map(PendingEdit::Script));
         }
         out
+    }
+
+    /// The open font's row, while it has unsaved edits.
+    fn font_row(&self) -> Option<PendingEdit> {
+        self.font_edit.open.as_ref().filter(|f| f.unsaved()).map(|f| PendingEdit::font(&f.name))
+    }
+
+    /// The drafts editors hold, one row each, with the page that edits
+    /// each and which draft it is. Drafts outlive their tabs, the map and
+    /// the selected editor.
+    pub(super) fn draft_rows(&self) -> Vec<PendingEdit> {
+        let row = |label: String, page: Option<String>, item| PendingEdit::Draft(Draft { label, page, item });
+        let mut out: Vec<PendingEdit> =
+            self.pixels.unsaved().map(|tag| row(format!("Pixels · {tag}"), None, Item::Other)).collect();
+        out.extend(self.font_row());
+        for (i, source) in self.source_assets.iter().enumerate() {
+            let doc = Doc::SourceAsset(i);
+            if let Some(source) = source
+                && self.doc_dirty(doc)
+            {
+                out.push(row(format!("VR pose · {}", source.title()), Some(self.doc_key(doc)), Item::Tab(doc)));
+            }
+        }
+        for (doc, name, map, page) in self.unsaved_animation_docs() {
+            out.push(row(format!("Animation · {name}"), page, Item::Animation { doc, map }));
+        }
+        if self.shader_overrides.has_drafts() {
+            out.push(row("Shader overrides".into(), None, Item::Other));
+        }
+        if self.rules.dirty() {
+            let item = Item::Rules { path: self.rules.path.clone(), title: self.rules.title.clone() };
+            out.push(row(format!("Rules script · {}", self.rules.title), Some(self.doc_key(Doc::Rules)), item));
+        }
+        if self.doc_dirty(Doc::Forge) {
+            out.push(row("Forge variant".into(), Some(self.doc_key(Doc::Forge)), Item::Tab(Doc::Forge)));
+        }
+        let variants = &self.game_setup.variants;
+        if variants.dirty() {
+            let name = variants.editor().and_then(|e| e.current()).map(|v| v.name()).unwrap_or_default();
+            let label = if name.trim().is_empty() { "Game variant".to_owned() } else { format!("Game variant · {name}") };
+            // Its own tab when that is open, else the game type page's
+            // Variants lens while a game type is open.
+            let page = if !self.tabs.has(Doc::GameVariants) && self.rules.opened {
+                self.doc_key(Doc::Rules)
+            } else {
+                self.doc_key(Doc::GameVariants)
+            };
+            out.push(row(label, Some(page), Item::GameVariant { file: variants.file.clone() }));
+        }
+        if self.game_setup.skulls.dirty() {
+            out.push(row("Skull set".into(), Some(self.doc_key(Doc::Skulls)), Item::Tab(Doc::Skulls)));
+        }
+        let campaign = &self.game_setup.campaign;
+        if campaign.dirty() && campaign != &super::game_setup::campaign::CampaignEditor::default() {
+            out.push(row("Campaign".into(), Some(self.doc_key(Doc::Campaigns)), Item::Tab(Doc::Campaigns)));
+        }
+        out
+    }
+
+    /// The Firefight and Siege layouts that differ from their saved map
+    /// variants, keyed by the map each tool's state is for; only `map`'s
+    /// when one is named. A Firefight layout counts the open map's marks,
+    /// so its state is only compared on its own map.
+    pub(super) fn map_mode_rows(&self, map: Option<&str>) -> Vec<PendingEdit> {
+        let open = self.session.map_name();
+        let firefight = self.game_setup.firefight.map.as_deref().filter(|m| open == Some(*m) && self.firefight_dirty());
+        let siege = self.game_setup.siege.map.as_deref().filter(|_| self.game_setup.siege.dirty());
+        [(firefight, MapMode::Firefight), (siege, MapMode::Siege)]
+            .into_iter()
+            .filter_map(|(m, mode)| Some(PendingEdit::MapMode { map: m?.to_owned(), mode }))
+            .filter(|row| match (row, map) {
+                (PendingEdit::MapMode { map: m, .. }, Some(want)) => m == want,
+                _ => true,
+            })
+            .collect()
     }
 
     /// The list `action` would be held on: none when it drops nothing, or
@@ -172,7 +350,7 @@ impl App {
         let edits = self.pending_edits(scope_of(self, action)?);
         match edits.as_slice() {
             [] | [PendingEdit::Tool(_)] => None,
-            _ => Some(PendingList { edits, failed: Vec::new() }),
+            _ => Some(PendingList { edits, ..PendingList::default() }),
         }
     }
 
@@ -207,18 +385,50 @@ impl App {
                     self.dispatch(action);
                     return;
                 }
-                for (edit, why) in &failed {
-                    let label = edit.label(self);
-                    self.error(format!("{label} did not save: {why}"));
-                }
-                let edits = self.pending_edits(scope);
-                if edits.is_empty() {
-                    self.dispatch(action);
-                    return;
-                }
-                let failed = failed.into_iter().filter(|(e, _)| edits.contains(e)).collect();
-                self.pending = Some((action, Unsaved::List(PendingList { edits, failed })));
+                self.log_failed(&failed);
+                self.hold_after_save(action, scope, failed);
             }
+        }
+    }
+
+    /// A row's own Save: that row alone is saved and the list stays, with
+    /// the row gone or saying why it did not save. Once the list is empty
+    /// the held action goes on.
+    pub fn save_pending_row(&mut self, edit: &PendingEdit) {
+        if self.pending_list().is_none() {
+            return;
+        }
+        let Some((action, Unsaved::List(list))) = self.pending.take() else {
+            unreachable!("held on a list, checked above");
+        };
+        let scope = scope_of(self, &action).unwrap_or(Scope::Exit);
+        let mut failed: Vec<_> = list.failed.into_iter().filter(|(e, _)| !e.same_row(edit)).collect();
+        let now = self.save_pending(std::slice::from_ref(edit));
+        self.log_failed(&now);
+        failed.extend(now);
+        self.hold_after_save(action, scope, failed);
+    }
+
+    /// After a save: the action goes on once `scope` has nothing left,
+    /// else it waits on the list again, each row that did not save with
+    /// why.
+    fn hold_after_save(&mut self, action: Action, scope: Scope, failed: Vec<(PendingEdit, String)>) {
+        let edits = self.pending_edits(scope);
+        if edits.is_empty() {
+            self.dispatch(action);
+            return;
+        }
+        // A string group that saved in part is the same row with a
+        // smaller count: its reason stays with it.
+        let failed = failed.into_iter().filter(|(e, _)| edits.iter().any(|x| x.same_row(e))).collect();
+        self.pending = Some((action, Unsaved::List(PendingList { edits, failed, review: None })));
+    }
+
+    /// Each row that did not save, in the Log.
+    fn log_failed(&mut self, failed: &[(PendingEdit, String)]) {
+        for (edit, why) in failed {
+            let label = edit.label(self);
+            self.error(format!("{label} did not save: {why}"));
         }
     }
 
@@ -253,20 +463,17 @@ impl App {
     fn save_one(&mut self, edit: &PendingEdit) -> Result<(), String> {
         match edit {
             PendingEdit::Tool(tool) => self.save_tool(*tool),
-            PendingEdit::Draft(_) | PendingEdit::Script(_) => {
-                Err("its own editor saves it: Review opens it".into())
-            }
+            PendingEdit::Draft(draft) => self.save_draft(draft),
+            PendingEdit::Script(_) => Err("its own editor saves it: Review opens it".into()),
             PendingEdit::Doc(doc) => self.save_doc_edits(*doc),
             PendingEdit::Strings { map, language, package, .. } => {
                 let params = json!({"map": map, "language": language, "package": package});
                 let done = crate::api::Api::new()
                     .call(self, method::STRINGS_DRAFT_SAVE, params)
                     .map_err(|e| e.message)?;
-                match done["failed"].as_array().and_then(|f| f.first()) {
-                    Some(f) => Err(f["error"].as_str().unwrap_or("a draft did not save").to_owned()),
-                    None => Ok(()),
-                }
+                strings_failure(&done).map_or(Ok(()), Err)
             }
+            PendingEdit::MapMode { map, mode } => self.save_map_mode(map, *mode),
             PendingEdit::Environment { map } => {
                 if self.pairing.environment.map.as_deref() != Some(map.as_str()) {
                     return Err(format!("the environment open is not {map}'s"));
@@ -288,6 +495,36 @@ impl App {
                 }
             },
         }
+    }
+
+    /// A draft row's save, where the list can run it: the font to its
+    /// output file, the script and the game variant as the game type page
+    /// saves them, the skull set and the campaign as their tabs do.
+    fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
+        match &draft.item {
+            Item::Font(_) => self.save_font_draft(),
+            Item::Rules { .. } => self.game_type_save(Lens::Script).map(|_| ()),
+            Item::GameVariant { .. } => self.game_type_save(Lens::Variants).map(|_| ()),
+            Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
+            Item::Tab(_) | Item::Animation { .. } | Item::Other => {
+                Err("its own editor saves it: Review opens it".into())
+            }
+        }
+    }
+
+    /// Save `map`'s `mode` layout as its map variant in the edit target,
+    /// as the tool's Save does. Refused while another map is open: the
+    /// layout names the map's entries.
+    fn save_map_mode(&mut self, map: &str, mode: MapMode) -> Result<(), String> {
+        if self.session.map_name() != Some(map) {
+            return Err(format!("{map} is not open: its {} layout saves with it open", mode.label()));
+        }
+        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let saved = match mode {
+            MapMode::Firefight => self.firefight_save(&package),
+            MapMode::Siege => self.siege_save(&package),
+        };
+        saved.map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// A tool's save, as its own question's Save runs it. One that needs a
@@ -319,8 +556,11 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
-            // Its editor keeps it until the exit drops it.
+            // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
+            // The tool starts afresh: the next map reads its own layout.
+            PendingEdit::MapMode { mode: MapMode::Firefight, .. } => self.game_setup.firefight = Default::default(),
+            PendingEdit::MapMode { mode: MapMode::Siege, .. } => self.game_setup.siege = Default::default(),
             PendingEdit::Strings { map, language, package, .. } => {
                 self.string_drafts.discard(&DraftFilter {
                     map: Some(map.clone()),
@@ -338,21 +578,112 @@ impl App {
         }
     }
 
-    /// Review a row: the held action is cancelled and the row's editor
-    /// comes to the front.
+    /// Review a row: the held action is cancelled and the row's draft
+    /// comes to the front in its editor. When it cannot be opened the
+    /// action stays held and the list says why under the row.
     pub fn review_pending(&mut self, edit: &PendingEdit) {
-        self.pending = None;
+        let held = self.pending.take();
+        let Err(why) = self.review_go(edit) else {
+            return;
+        };
+        // A page that asked a question of its own keeps it.
+        if self.pending.is_none() {
+            self.pending = held.map(|(action, owner)| match owner {
+                Unsaved::List(list) => (action, Unsaved::List(PendingList { review: Some((edit.clone(), why)), ..list })),
+                other => (action, other),
+            });
+        }
+    }
+
+    /// Go to `edit`'s draft: its page ([`App::open_page`]) and the draft
+    /// on it. `Err` says why it cannot be shown now.
+    fn review_go(&mut self, edit: &PendingEdit) -> Result<(), String> {
         match edit {
             PendingEdit::Tool(tool) => self.bring_tool_forward(*tool),
-            PendingEdit::Strings { .. } => self.run(Action::OpenText),
+            PendingEdit::Strings { map, language, package, .. } => {
+                return self.review_strings(DraftGroup {
+                    map: map.clone(),
+                    language: language.clone(),
+                    package: package.clone(),
+                });
+            }
+            PendingEdit::MapMode { map, mode } => {
+                if self.session.map_name() != Some(map.as_str()) {
+                    return Err(format!("{map} is not open: its {} layout is edited with it open", mode.label()));
+                }
+                if !self.choose_level_tab(mode.tab()) {
+                    return Err(format!("the {} editor did not open", mode.label()));
+                }
+            }
             PendingEdit::Environment { .. } => {
-                self.choose_level_tab(super::level_tab::LevelTab::Environment);
+                if !self.choose_level_tab(super::level_tab::LevelTab::Environment) {
+                    return Err("no level is open: the environment is edited in its World".into());
+                }
             }
             PendingEdit::WaterHeight { .. } => self.bring_tool_forward(ToolKind::Scenario),
             PendingEdit::Script(_) => self.bring_tool_forward(ToolKind::Scripts),
-            PendingEdit::Draft(name) => self.info(format!("{name}: save it in its editor")),
+            PendingEdit::Draft(draft) => return self.review_draft(draft),
             PendingEdit::Doc(doc) => self.focus_tab(*doc),
         }
+        Ok(())
+    }
+
+    /// A draft row's page, with that draft in front on it. The draft must
+    /// still be the one its editor holds.
+    fn review_draft(&mut self, draft: &Draft) -> Result<(), String> {
+        let label = &draft.label;
+        let page = draft.page.as_deref();
+        match &draft.item {
+            Item::Font(name) => {
+                if self.font_edit.open.as_ref().map(|f| f.name.as_str()) != Some(name.as_str()) {
+                    return Err(format!("{name} is no longer the open font"));
+                }
+            }
+            Item::Rules { path, title } => {
+                if self.rules.path != *path || self.rules.title != *title {
+                    return Err(format!("the script open is {} now", self.rules.title));
+                }
+                self.game_setup.game_type.lens = Lens::Script;
+            }
+            Item::GameVariant { file } => {
+                if self.game_setup.variants.file != *file {
+                    return Err("another game variant is open now".into());
+                }
+                if page.is_some_and(|p| p != self.doc_key(Doc::GameVariants)) {
+                    self.game_setup.game_type.lens = Lens::Variants;
+                }
+            }
+            Item::Animation { doc, map } => {
+                let Some(page) = page else {
+                    let map = map.as_deref().unwrap_or("its map");
+                    return Err(format!("{map} is not open: open it to review the animation"));
+                };
+                self.anim_doc_tag(*doc).map_err(|e| e.to_string())?;
+                self.open_page(page)?;
+                self.anim.review = Some(*doc);
+                return Ok(());
+            }
+            Item::Tab(_) => {}
+            Item::Other => return Err(format!("{label}: no page opens it; save it where it was made")),
+        }
+        let page = page.ok_or_else(|| format!("{label}: no page opens it now"))?;
+        self.open_page(page)
+    }
+
+    /// The Strings page on `group`: its map must be the one open and its
+    /// package the write target, the listing the page shows.
+    fn review_strings(&mut self, group: DraftGroup) -> Result<(), String> {
+        let open = self.loaded_map().or_else(|| self.session.map_name());
+        if open != Some(group.map.as_str()) {
+            return Err(format!("{} is not open: the Strings page lists the open map's strings", group.map));
+        }
+        let target = self.patch_package(None);
+        if target != group.package {
+            return Err(format!("they write to {}, not the write target {target}", group.package));
+        }
+        self.open_page("strings")?;
+        self.string_drafts.show = Some(group);
+        Ok(())
     }
 
     /// Put `tool` in front: its document's tab when one is open, else the

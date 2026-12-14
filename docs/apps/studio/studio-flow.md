@@ -210,25 +210,37 @@ unsaved: ..."), since Discard drops that tool only and asks again.
 
 ### Unsaved edits at every exit
 
-Quit, Restart, another map, another source, **Close** on the scenario and
-Open all ask one list (`app/pending_edits.rs`, drawn by
+Quit, Restart, another map, another source, **Close** on the scenario,
+Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
 `ui/pending_edits.rs`) of what they would drop:
 
-| Row | Exit (Quit, Restart) | Map change, Close, Open | Save all | Discard |
-|---|---|---|---|---|
-| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document |
-| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group | drops the group |
-| Environment (the time of day differs from the saved doc) | yes | yes | Save environment | Revert |
-| A water height typed and not entered | yes | yes | enters it | drops it |
-| A variant, the rules script, a skull set, a campaign, Firefight or Siege, pixels, a font, a pose, an animation, shader overrides, a HaloScript draft | yes | no (they outlive the map) | saved in its own editor: the row says so | goes with the exit |
+| Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |
+|---|---|---|---|---|---|
+| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
+| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group | Strings on that language, while its map is open and its package is the write target |
+| The Firefight and Siege layouts (`Firefight layout · map`), one row a map and mode | yes | the open map's | `firefight.save` or `siege.save` to the edit target; with no target, or a layout the save refuses, the row says why and the map stays open | the tool starts afresh on the next map | World on that tool, while the map is open |
+| Environment (the time of day differs from the saved doc) | yes | yes | Save environment | Revert | World's Environment |
+| A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
+| The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
+| The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map) | as the game type page saves the Script or Variants lens | goes with the exit | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
+| A skull set, a campaign | yes | no | as their tab saves | goes with the exit | the tab |
+| An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
+| A Forge variant, a pose, pixels, shader overrides, a HaloScript draft | yes | no | in its own editor: the row says so | goes with the exit | the Forge or pose tab, the Scripts tool; pixels and overrides have no page |
 
-Each row has **Review**, which cancels the action and brings the row's
-editor forward. **Save all** saves what it can; a row whose save fails
-keeps its reason under it and the action waits, so Studio stays open.
-**Discard** runs only while the list is still what was shown; a new edit
-asks again. One dirty tool alone keeps that tool's own question, which
-offers Save as. `App::perform` (the agent API's actions) refuses the same
-rows beyond the tools unless the call discards.
+Each row has **Review**, and a row the list can save has **Save**. Review
+cancels the action and opens the row's draft where it is edited: each row
+keeps the page that edits it (`App::open_page`'s key) and which draft it
+is (`pending_edits::Draft`, the string group, the layout's map and mode).
+When the draft cannot be shown there (its map is not open, another font
+or script took its place) the list stays, the action still waits, and the
+row says why. A row's **Save** saves it alone; once nothing is left the
+action goes on. **Save all** saves what it can and is offered while any
+row can save here; a row whose save fails keeps its reason under it and
+the action waits, so Studio stays open (and a map change keeps the map
+open). **Discard** runs only while the list is still what was shown; a
+new edit asks again. One dirty tool alone keeps that tool's own question,
+which offers Save as. `App::perform` (the agent API's actions) refuses
+the same rows beyond the tools unless the call discards.
 
 **Revert** puts the document back to the edit target's saved state and
 is one undo step. **Export...** (a `.map`, a `.h2variant`, a WAV, a PNG)

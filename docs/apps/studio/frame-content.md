@@ -162,41 +162,58 @@ The fields are editable at once. The Bench head says which maps an edit
 reaches. Click the scope chip beside the size to change where edits go.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
-using `strings.list`. Choose a language, then click a row to edit its text
-in that language (`ui/text.rs`):
+using `strings.list`. The page is a list and a detail, built from the
+data-view kit ([design-standards.md](design-standards.md#data-views)): choose
+a language, then click a row to see and edit its text in that language
+(`ui/text.rs`). From 720 pt wide the two sit side by side; narrower, the
+detail goes under the list.
 
 ```text
-+-----------------------------------------------------------------+
-| [Find words or a string name]                              [en] |
-| 212 matches · lockout                                           |
-| Name              Text                                          |
-| a_button_prompt   Press (A) to start                            |
-| flag_taken        Taken by the enemy             edited         |
-| ...                                                             |
-|-----------------------------------------------------------------|
-| flag_taken · ui\mp_messages · edited                            |
-| [Taken by the enemy___________________________________]        |
-| Taken by the enemy                                              |
-| [Save] [Revert] [Use game text] [Icons...] [Copy]               |
-+-----------------------------------------------------------------+
+wide
++--------------------------------------------------------------------------------------+
+| 2 unsaved strings · 1 here, 1 elsewhere  Review 2 edits  [Save all]   Discard all…   |
+| [Find words or a string name]                                                   [en] |
+| 212 matches · lockout                                            1-200 of 212  < >   |
+| Name            Text                    | ▤ flag_taken   ● Unsaved content package · |
+| a_button_prompt Press (A) to start      |                 lockout  1 unsaved          |
+| flag_taken      Taken by the en… unsaved|   [Save] [Revert draft] [Use game text]    |
+| ...                                     | [string] ui\mp_messages · 0x08000001        |
+|                                         | ─────────────────────────────────────────── |
+|                                         | ▾ Text                                       |
+|                                         |   Language      English (en)                 |
+|                                         |   Game text     Taken by the enemy           |
+|                                         |   Package text  Grabbed by the enemy         |
+|                                         |   Edit          [Stolen by the enemy ‹E100›] |
+|                                         |   Preview       Stolen by the enemy (A)      |
+|                                         |   Icons         U+E100 · A button            |
+|                                         |   Length UTF-16 21 of 255                    |
+|                                         |                 Icons…  Copy                 |
+|                                         | ▾ Duplicate ids 1                            |
+|                                         |   1 other tag holds the key in English: …    |
+|                                         |   ui\mp_messages_ctf                         |
++--------------------------------------------------------------------------------------+
 ```
 
 | Part | What it does |
 |---|---|
-| Table | Name and Text. A click selects a row. An overridden row's text is in the accent colour with **edited** at its right, and its tooltip gives the game's own text |
-| Field | the selected row's text in the language shown. Icons are `‹E123›` tokens in it (its font has no glyph for them) |
-| Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
-| **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
-| **Revert** | puts the field back to the row's text. Off while nothing changed |
-| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch. A row with a draft says **unsaved** at its right. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits** (each map, language and package: **Show**, **Save**, **Discard**), **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
-| Listing identity | Save, Reset and the drafts use the map and package the listing read. Once the open map or the write target changes, the pane lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
-| **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
+| List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
+| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (named as the bar names it) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text** beside it, each off with its reason |
+| **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
+| **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
+| **Use game text** | `strings.reset`: takes the package's line out, and the draft with it; the map's own text shows again. Off where the package holds no text for the string |
+| Game text, Package text | the map's own text, and the package's line (or **None**), icons as tokens |
+| Edit | the field, icons as `‹E123›` tokens (its font has no glyph for them) |
+| Preview, Icons | the field as the game draws it, each icon as the game font's glyph picture, and the icons it holds by code and name |
+| Length | the field in UTF-16 units against the game's 255 (an icon is one, a character past U+FFFF two); over it, a red note says by how much |
+| Duplicate ids | the other `unic` tags holding the key in this language (`strings.list`'s `shared`): Save and Use game text change it there too |
 | **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
 | **Copy** | puts the field's text on the clipboard |
+| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch; a text over the limit is drafted too, and stays a draft when saved. A draft staged (`strings.set {stage: true}`) or dropped (`strings.draft.discard`) elsewhere shows in the field at once. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits**, **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Review lists each map, language and package whole with its count, and **Show**, **Save** and **Discard…**; Discard… names the group and count again and asks (**Keep** or **Discard 2 edits**). Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
+| Listing identity | Save, Use game text and the drafts use the map and package the listing read. Once the open map or the write target changes, the page lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
 
-The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
+The list draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
-no fonts the table and preview show the tokens and the picker says why.
+no fonts the list and preview show the tokens and the picker says why.
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
