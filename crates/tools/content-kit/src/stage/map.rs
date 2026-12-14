@@ -1085,6 +1085,7 @@ pub fn rebuild_over(
             key,
             brushed: Some(brushed),
             sky,
+            volume: None,
             hidden,
         },
     )
@@ -1132,6 +1133,7 @@ pub fn build_over(
             key,
             brushed,
             sky,
+            volume,
             hidden,
         },
     )
@@ -1175,6 +1177,7 @@ struct Tail {
     key: String,
     brushed: Option<Brushed>,
     sky: Option<TagKey>,
+    volume: Option<[f32; 6]>,
     hidden: HashSet<TagKey>,
 }
 
@@ -1193,6 +1196,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         key,
         brushed,
         sky,
+        volume,
         hidden,
     } = tail;
     let own = HashMap::from([
