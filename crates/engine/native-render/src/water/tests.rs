@@ -483,3 +483,21 @@ fn the_look_block_carries_no_dynamic_lights() {
     assert_eq!(off[4 * 17 + 3], 1.0);
     assert_eq!(off[4 * 17 + 2], 0.0);
 }
+
+/// Under Full a fragment at a lake mirror's height reads the mirror
+/// alone, filtered (`psh::ssr::WGSL_WATER_MIRROR`): no march hit over it
+/// (a binary outline), no glass boost on it, and no cube sun spot added
+/// to a fetch that already holds the lit scene. The sun spot stays where
+/// the cube answers, and a march's hit takes its weight off it.
+#[test]
+fn a_lake_mirror_is_read_filtered_without_march_boost_or_double_sun() {
+    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("if (near) { // The mirror"), "the mirror branch comes first");
+    assert!(flat.contains("got = xps_ssr_water_mirror(r); sun_gain = 0.0;"));
+    assert!(!flat.contains("xps_ssr_fetch_lake"), "the glass-boosted, march-first fetch is not the water's");
+    assert!(flat.contains("sun_gain = 1.0 - h.a;"));
+    assert!(flat.contains("reflection = water_from_screen(got) + sun * sun_gain;"));
+    // The fetch is bounded by what it reads: screen colour back to the
+    // exposed value, which the tone curve's inverse keeps within 0..1.
+    assert!(flat.contains("let c = clamp(s * s, vec3<f32>(0.0), vec3<f32>(1.0));"));
+}

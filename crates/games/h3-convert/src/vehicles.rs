@@ -2469,6 +2469,9 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             }
             None => DamageMaterials::default(),
         };
+        let targets = h3_map::biped::read_model_targets(&mut self.set.main, hlmt)?;
+        let target_markers: Vec<String> = targets.iter().map(|t| self.set.main.string_id(t.marker).unwrap_or("").to_owned()).collect();
+        let model_markers: Vec<String> = m.markers.iter().map(|g| g.name.clone()).collect();
         let mut damage_losses = Vec::new();
         let hlmt_root = hlmt_root_edited(
             &h1,
@@ -2482,6 +2485,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 if let Some(i) = &info {
                     damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| self.set.main.string_id(sid).unwrap_or("").to_owned())?;
                 }
+                damage_losses.extend(crate::characters::model_targets(r, &targets, &target_markers, &model_markers, section_names.len())?);
                 Ok(())
             },
         )?;

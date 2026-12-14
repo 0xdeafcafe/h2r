@@ -209,8 +209,10 @@ The stage copies the view's colour and depth into the water's own copies (made a
 | Reflections | The water reflects | Fresnel |
 |---|---|---|
 | Retail | the look's cube, as retail | `fresnel_coefficient`, 2.5 |
-| Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), else the cube's sky; the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
-| Full | the march first, then the mirror, then the live probe (campaign) or the cube's sky; the sun spot on top | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
+| Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), read filtered (below); else the cube's sky, the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
+| Full | the lake mirror where the fragment is within `MIRROR_REACH` of one, alone; elsewhere the march, then the live probe (campaign) or the cube's sky, the sun spot on top at the weight the march missed | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
+
+A fragment at a mirror's height reads the mirror through `xps_ssr_water_mirror` (`psh::ssr::WGSL_WATER_MIRROR`): the mirror is at the view's own pixels, so the lookup, moved by the bump's lean, is a bilinear tap (four loads), with no march over it and no Glamour glass boost (`1 + glass * F`, which belongs to glass and would count the water's Fresnel twice), and the cube's sun spot is not added to it (the mirror already holds the lit scene). The reflection is the screen colour taken back to the exposed value (`water_from_screen`, within 0..1), weighed by Fresnel at most 1, so it is never brighter than what it reflects. Cost: three more mirror loads and a few multiplies per water fragment at a mirror's height, and one march fewer there.
 
 The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
 

@@ -455,9 +455,17 @@ pub fn surface_atmosphere_at(shader: &Halo3Shader, fog: LevelFog, slot: u8) -> h
 /// (floats 112 to 127), which two_change_color, four_change_color and
 /// self_illum_times_diffuse read (docs/games/h3/materials.md, "Change
 /// colours").
+///
+/// `colours` are Halo 2's, the gamma-2 values its own shaders multiply into a
+/// gamma-2 frame as they are; this family's maths is linear (its maps
+/// go through `Curve::Gamma2`, [`crate::reference::degamma`]), so each
+/// channel is squared here: an unsquared red `0.8, 0.1, 0.1` would show as
+/// `0.89, 0.32, 0.32` after the frame's `sqrt`, a washed-out team colour.
+/// White stays white.
 pub fn put_change_colours(u: &mut [f32; BATCH_FLOATS], colours: &crate::reference::ChangeColours) {
     for (k, c) in colours.iter().enumerate() {
-        u[CHANGE_COLOURS + 4 * k..CHANGE_COLOURS + 4 * k + 3].copy_from_slice(c);
+        let linear = c.map(|x| x * x);
+        u[CHANGE_COLOURS + 4 * k..CHANGE_COLOURS + 4 * k + 3].copy_from_slice(&linear);
         u[CHANGE_COLOURS + 4 * k + 3] = 1.0;
     }
 }

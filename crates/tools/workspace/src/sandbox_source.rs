@@ -15,6 +15,7 @@
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms, whose donor HUD has no zoom piece, gets its own copy of that HUD with the zoom pieces of the `hud` sandbox's nearest-zoom weapon added ([`crate::sandbox_zoom_hud`]) |
+//! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! With the target's damage table sheet (`damage`), the globals' damage
@@ -61,7 +62,10 @@ use map::FourCC;
 mod first_person;
 mod rider;
 mod seat_modes;
+mod templates;
 mod weapon_modes;
+pub use templates::PinnedTemplate;
+use templates::TemplatePins;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -186,6 +190,10 @@ pub struct Applied {
     /// Weapons given a HUD of their own with zoom pieces copied in
     /// ([`crate::sandbox_zoom_hud`]).
     pub zoom_huds: Vec<ZoomHud>,
+    /// Halo 2 templates a level's copy of differs from the store's main
+    /// file, which the Halo 1 shaders are built on: the Halo 1 shaders draw
+    /// with a copy of the main file ([`templates`]).
+    pub pinned_templates: Vec<PinnedTemplate>,
     /// The ladder's fills written into a tag ([`crate::facets`]): object,
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
@@ -230,6 +238,10 @@ pub struct SandboxSource<S> {
     port_graphs: BTreeMap<TagKey, LooseTag>,
     /// Weapon HUDs made for zooming weapons ([`Self::zoom_hud`]).
     zoom_huds: BTreeMap<TagKey, LooseTag>,
+    /// The store's main Halo 2 templates, for a retail Halo 2 level
+    /// ([`Self::pin_templates_to`]); the Halo 1 copies it makes are served
+    /// from here.
+    pins: Option<TemplatePins>,
     /// The health meter's bitmaps ([`crate::sandbox_health_strip`]), and
     /// the pixels behind their raw resources by hash.
     strip_bitmaps: BTreeMap<TagKey, LooseTag>,
@@ -288,6 +300,7 @@ impl<S: TagSource> SandboxSource<S> {
             done: HashMap::new(),
             port_graphs: BTreeMap::new(),
             zoom_huds: BTreeMap::new(),
+            pins: None,
             strip_bitmaps: BTreeMap::new(),
             strip_pixels: HashMap::new(),
             held: None,
@@ -1881,12 +1894,13 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         keys.extend(self.numbers_apart.clone());
         keys.extend(self.port_graphs.keys().cloned());
         keys.extend(self.zoom_huds.keys().cloned());
+        keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
         keys.extend(self.strip_bitmaps.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.strip_bitmaps.get(key)) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key))).or_else(|| self.strip_bitmaps.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1933,6 +1947,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
+        } else if self.pins_templates(key) {
+            self.pin_shader(tag)?
         } else {
             return Ok(Some(tag));
         };

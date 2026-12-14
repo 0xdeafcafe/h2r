@@ -308,14 +308,19 @@ pub const WEAPON_FIELDS: &[(&str, &str)] = &[
     ("heat_loss_per_second", "heat_loss_per_second"),
     ("heat_illumination", "heat_illumination"),
     ("overheated_heat_loss_per_second", "overheated_heat_loss_per_second"),
-    ("magnetism_angle", "magnetism_angle"),
-    ("magnetism_range", "magnetism_range"),
     ("damage_pyramid_angles", "damage_pyramid_angles"),
     ("damage_pyramid_depth", "damage_pyramid_depth"),
     ("magnification_levels", "magnification_levels"),
     ("magnification_range", "magnification_range"),
     ("autoaim_angle", "autoaim_angle"),
     ("autoaim_range", "autoaim_range"),
+    // Halo 3's magnetism is the aim assist's pull (`magnitizes_only_when_zoomed`
+    // is its flag), Halo 2's `aim_magnetism_*` at `+0x210`. Halo 2's
+    // `magnetism_*` at `+0x19c` is the melee lunge's, which Halo 3's tag has
+    // no field for: it stays at the default. The two falloff ranges have no
+    // Halo 2 field.
+    ("aim_magnetism_angle", "magnetism_angle"),
+    ("aim_magnetism_range", "magnetism_range"),
     ("deviation_angle", "deviation_angle"),
     ("movement_penalized", "movement_penalized"),
     ("forward_movement_penalty", "forward_movement_penalty"),
