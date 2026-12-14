@@ -64,8 +64,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Store per-layer terrain highlights even on ground without an environment cube.
-pub const CONVERTER: u32 = 253;
+/// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
+pub const CONVERTER: u32 = 254;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
