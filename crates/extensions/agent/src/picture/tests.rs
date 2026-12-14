@@ -548,6 +548,14 @@ fn a_recording_takes_frames_at_its_rate_with_their_ticks() {
         p.stamp(Some(100 + i), 7 + i);
         if let Pump::Published(n) = p.pump(base + Duration::from_millis(50 * i)) {
             recorded += n;
+            // The pumps here are microseconds apart, not 100 ms: let the
+            // writer take each frame, or a busy machine fills the queue of
+            // four and the fifth frame is dropped.
+            let end = std::time::Instant::now() + Duration::from_secs(5);
+            while taken.lock().unwrap().len() < recorded {
+                assert!(std::time::Instant::now() < end, "the writer took no frame");
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
     assert_eq!(recorded, 5, "frames at 0, 100, 200, 300 and 400 ms");
