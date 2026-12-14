@@ -290,8 +290,11 @@ under `<data>/live-art-levels/` for the run and removes it after.
   surface), and decal and effect layers (`live_layers`), which keep Halo 2's
   reading. A map whose load fails or panics (a reader that assumes Halo 2's
   tags) is listed under `skipped` as `map/<stem>/geometry` with the reason;
-  the rest of the art builds. A Halo 3 level's preview is the disc's JPEG
-  (`preview.jpg`), copied as it is.
+  the rest of the art builds. A Halo 3 level's preview is the disc's wide
+  JPEG (`preview.jpg`, 463x152, Bungie's mark in its lower right corner)
+  covered to Halo 2's 220x207 and cropped to its centre, which leaves the
+  mark out, written as WebP (`live_art::halo1_preview`,
+  `content::map_list::picture_rgba`).
 - **Where.** The `--installed DATA` data root (default: the one `h2 play`
   uses); `h2 play --live-local` reads the default. Levels the store lacks
   are not drawn; run `h2 import` first.

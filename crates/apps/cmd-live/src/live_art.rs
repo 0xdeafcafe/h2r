@@ -1288,12 +1288,24 @@ pub fn write_pieces(pieces: &[Piece], dir: &Path) -> Result<BTreeMap<String, Ent
     })
 }
 
-/// Copies a level's picture (a PNG, or the JPEG of a Halo 3 level) into
-/// `dir` as `<key>.png` or `<key>.jpg`.
+/// Copies a level's picture into `dir`: a PNG (Halo 1's cards) as
+/// `<key>.png`; the JPEG of a Halo 3 level (Bungie's wide, watermarked
+/// picture) covered to Halo 2's 220x207 and cropped to its centre, which
+/// leaves the watermark in the right-hand corner out, as `<key>.webp`.
 fn halo1_preview(path: &Path, dir: &Path, key: &str) -> Result<Entry> {
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let (width, height, ext) = crate::live_halo1::picture_size(&bytes)
         .with_context(|| format!("{} is no PNG or JPEG", path.display()))?;
+    let (bytes, width, height, ext) = if ext == "jpg" {
+        use content::map_list::{PREVIEW_H, PREVIEW_W, picture_rgba};
+        let rgba = picture_rgba(&bytes).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        let (w, h) = (PREVIEW_W as u32, PREVIEW_H as u32);
+        let webp = live_server::art_pack::webp(&rgba, w, h, crate::live_looks::WEBP_QUALITY)
+            .map_err(|e| anyhow::anyhow!("encoding {}: {e}", path.display()))?;
+        (webp, w, h, "webp")
+    } else {
+        (bytes, width, height, ext)
+    };
     let file = format!("{key}.{ext}");
     let to = dir.join(&file);
     if let Some(parent) = to.parent() {
