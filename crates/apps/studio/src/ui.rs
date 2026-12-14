@@ -28,7 +28,6 @@ mod light_bake;
 mod mesh_ask;
 mod imports_panel;
 mod light_dialog;
-mod lightmaps_window;
 mod light_ab;
 mod light_inspect;
 mod physics_lab;
@@ -661,7 +660,6 @@ impl Studio {
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
             new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-            lightmaps_window::window(ui, app, &mut self.map_list, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {

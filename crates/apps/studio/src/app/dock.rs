@@ -236,10 +236,6 @@ impl Area {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Area {
         Area { x, y, w, h }
     }
-
-    pub fn contains(self, p: [f32; 2]) -> bool {
-        p[0] >= self.x && p[0] < self.x + self.w && p[1] >= self.y && p[1] < self.y + self.h
-    }
 }
 
 /// The way a divider runs between two regions.
