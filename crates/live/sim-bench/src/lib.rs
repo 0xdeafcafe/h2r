@@ -2,7 +2,7 @@
 //! tuning files ([`config`]), pacing and speed-up ([`clock`]), the metrics
 //! tally and the match report ([`metrics`]), the superbounce practice's
 //! tally ([`bounce`]), the A/B comparison of a batch ([`compare`]) and
-//! the bounce tuning sweep ([`sweep`]), the bounce site training's
+//! the bounce tuning sweep ([`sweep`]) and its bot-parameter form ([`tune`]), the bounce site training's
 //! plan and report ([`train`]), the seam drops ([`drops`]) and the forked
 //! bounce search ([`bounces`]; docs/live/bots/training/bounce-search-fork.md), a
 //! Firefight match's table, seat rule and report section ([`firefight`]),
@@ -27,6 +27,8 @@ pub mod metrics;
 pub mod spatial;
 pub mod sweep;
 pub mod train;
+pub mod tune;
+pub mod verdict;
 
 /// The environment variable that turns sim mode on: the match file's path.
 pub const ENV: &str = "H2_SIM";

@@ -62,7 +62,7 @@ fn rates<H: GuestMem + ?Sized>(h: &H, at: u32) -> [f32; 4] {
 
 /// `value` limited to `low..=high` the way retail's compare chain does it:
 /// below `low` gives `low`, otherwise above `high` gives `high`.
-fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
+pub(super) fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
     if s.above(low, value) {
         low
     } else if s.above(value, high) {
@@ -73,7 +73,7 @@ fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
 }
 
 /// `|v|` the way retail's compare does it: `0 - v` below zero (or unordered).
-fn abs_of(s: &mut Sse, v: f32) -> f32 {
+pub(super) fn abs_of(s: &mut Sse, v: f32) -> f32 {
     if s.below(v, 0.0) { s.sub(0.0, v) } else { v }
 }
 

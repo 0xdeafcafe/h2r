@@ -233,6 +233,23 @@ grunt_throw:
   pulse_release: 0.9
   pulse_ticks: 3
 
+# The middle finger: the left grip let go (at or under grip_max), the index
+# finger on the trigger (touching it, or pulled to trigger_min) and the
+# thumb on a face button or the stick (touching it, or the stick pushed to
+# stick_min), held hold_s seconds. The hand's finger pose blends in over
+# blend_in_s and out over blend_out_s. In a solo campaign the Covenant
+# within range_wu world units (3.048 m each) and view_deg degrees of where
+# the head faces react.
+middle_finger:
+  hold_s: 0.25
+  grip_max: 0.35
+  trigger_min: 0.2
+  stick_min: 0.25
+  blend_in_s: 0.12
+  blend_out_s: 0.15
+  range_wu: 20.0
+  view_deg: 50.0
+
 # The menu panel (panel: false puts the main menu back in the tracked eyes): a menu stands this far ahead of the head (distance_m), this
 # wide (width_m), drop_m below eye height; the laser comes from the right
 # controller, or the left with dominant_left, drawn ray_width_m thick with a

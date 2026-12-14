@@ -14,6 +14,13 @@ doc = ["games/h3/bipeds.md"]
 sim-objects.workspace = true
 # The format table's `TagFormat`: a definition in Halo 3's format is marked.
 sim-tags.workspace = true
+# The co-op roster seam the Halo 3 provider implements (`coop_roster`), the
+# guest memory it reads, and the loaded map's tag names it resolves bipeds by.
+game-core = { path = "../../extensions/game-core", default-features = false, features = ["rules"] }
+guest-layout = { path = "../../hooking/guest-layout" }
+sim-bridge = { path = "../../engine/sim-bridge" }
+# Each co-op seat's biped and the scenario's start binding (`h3_coop_seat_key`, `coop_start`).
+h3-convert = { path = "../h3-convert" }
 # The `Store` the `H3` section is, and its save reader and writer.
 sim-world.workspace = true
 

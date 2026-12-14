@@ -27,6 +27,7 @@ fn gun(trigger: Trigger, zoom: i16, pellets: i16, reach: f32, ammo: Ammo) -> Gun
             pull_range: reach,
             rate: 6.0,
             damage_reach: 0.0,
+            charge_time: 0.0,
         },
     }
 }

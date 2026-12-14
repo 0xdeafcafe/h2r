@@ -65,6 +65,10 @@ pub(super) enum UnsupportedRefusal {
     RectLimits,
     /// An object entry's depth `bits` (an `f32`) is not finite.
     EntryDepth { bits: u32 },
+    /// The frame path's record writer got flag `0x40` in `flags`: a
+    /// subpart mask from the view's pool, which the frame path's walk
+    /// never asks for (`records::FramePath`).
+    SubpartMask { flags: u32 },
 }
 
 /// The panic text: the check, then its values.
@@ -160,6 +164,9 @@ impl std::fmt::Debug for UnsupportedRefusal {
             Self::RectLimits => write!(f, "rectangle limits not finite"),
             Self::EntryDepth { bits } => {
                 write!(f, "entry depth {} ({bits:#x}) not finite", float(bits))
+            }
+            Self::SubpartMask { flags } => {
+                write!(f, "frame path record flags {flags:#x} ask for a subpart mask (flag 0x40)")
             }
         }
     }

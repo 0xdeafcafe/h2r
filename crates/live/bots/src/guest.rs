@@ -411,6 +411,8 @@ pub(crate) fn perception_with(
     out.observations.moving = 0;
     out.observations.firing = 0;
     out.observations.ground_grenades.clear();
+    // The grenades' flight, as the loaded map's projectile tags give it.
+    crate::grenades::set_flight(crate::grenades::read_flight(m));
     out.observations.contacts.clear();
     out.observations.supply_players.clear();
     out.observations.held_power.clear();

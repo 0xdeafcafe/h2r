@@ -1037,3 +1037,17 @@ fn control_room_monitor_uses_its_native_sentinel_team_only() {
     let wrong = defs::encode(d, key, &r, Region::Metadata).unwrap();
     assert!(spartan_biped(&wrong, &src).is_err());
 }
+
+#[test]
+fn coop_seats_play_chief_arbiter_and_two_elites() {
+    assert_eq!(h3_coop_seat_body(0), CHIEF.biped);
+    assert_eq!(h3_coop_seat_body(1), ARBITER_SEAT_BIPED);
+    assert_eq!(h3_coop_seat_body(2), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(3), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(4), ELITE.biped);
+    assert_eq!(
+        [0, 1, 4, 4].map(coop_seat_role),
+        [Some("chief"), Some("arbiter"), Some("elite"), Some("elite")]
+    );
+    assert_eq!(coop_seat_role(2), None);
+}

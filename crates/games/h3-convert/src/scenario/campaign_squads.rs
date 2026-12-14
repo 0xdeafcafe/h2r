@@ -27,6 +27,18 @@ mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic};
 pub use jungle::{combine, combine_ground};
 
+/// Whether the player count allows a placement with `players` co-op players (1 is solo).
+/// The Arbiter squad is solo only: in co-op seat 1 plays him.
+pub fn placed(condition: h3_map::campaign::squads::Condition, players: u32) -> bool {
+    use h3_map::campaign::squads::Condition;
+    match condition {
+        // Difficulty is a separate predicate in the encounter script.
+        Condition::Always | Condition::HeroicOrHigher => true,
+        Condition::Solo => players <= 1,
+        Condition::AtMostPlayers(max) => players <= max,
+    }
+}
+
 /// Original script operands to H2 block indices. The selected source rows
 /// retain the placement predicates, objectives, activities and roll that
 /// have no direct field in the H2 squad and starting location pair.

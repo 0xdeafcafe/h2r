@@ -1,14 +1,14 @@
 //! Packs the tvOS, iOS, Xbox or standalone Quest app's inputs on the Mac
 //! (ship/platform/{tvos,ios,xbox,quest}/build.sh).
 //!
-//!     cargo run --release -p h2host --example pack -- <halo2.iso> <out-dir> \
+//!     cargo run --release -p device-pack -- <halo2.iso> <out-dir> \
 //!         [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]
 //!
 //! * `<out>/disc/`: the selected disc files, copied
 //!   with their tree, keeping byte-identical copies;
 //! * `<out>/h2game.framework/`: the generated module, lifted, emitted and
 //!   compiled for the platform (`H2_EMIT_TARGET=tvos` or `ios`,
-//!   `boot::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
+//!   `recomp::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
 //!   its stamp and an Info.plist; for `xbox`, `<out>/h2game.dll` and
 //!   `<out>/h2game.dll.stamp` instead (`H2_EMIT_TARGET=windows`, which
 //!   needs `H2_XWIN`: ship/platform/windows/env.sh). Quest uses
@@ -20,10 +20,10 @@
 //!
 //! `--maps demo|all|external` (default all on Apple and Quest, demo on Xbox)
 //! chooses the disc files. `external` leaves the ISO on the Apple device.
-//! `demo` is `DISC_FILES`, `all` the whole disc (`h2host::maps`). Files an earlier
+//! `demo` is `DISC_FILES`, `all` the whole disc (`device_pack::maps`). Files an earlier
 //! pack copied that this one does not want are removed from `<out>/disc/`,
 //! so going back to `demo` shrinks the bundle again. The map pack's
-//! hard-disk seed is `build.sh`'s (`h2 import-mappack`), not this.
+//! hard-disk seed comes from `device-mappack`.
 //!
 //! The module build is the full-image emit and clang build (about 400 MB
 //! of C): run it under the emit gate on a shared machine. `--no-module`
@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use h2host::layout::Platform;
-use h2host::maps::Maps;
+use device_pack::layout::Platform;
+use device_pack::maps::Maps;
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -73,7 +73,7 @@ fn main() -> Result<()> {
     }
     let [iso, out] = pos.as_slice() else {
         bail!(
-            "usage: pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]"
+            "usage: device-pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]"
         );
     };
     let maps = maps.unwrap_or_else(|| platform.default_maps());
@@ -81,11 +81,11 @@ fn main() -> Result<()> {
     let gen_dir = gen_dir
         .unwrap_or_else(|| std::env::temp_dir().join(format!("h2{}-gen", platform.emit_target())));
     std::fs::create_dir_all(out)?;
-    if module || platform.uses_framework() {
+    if module || platform != Platform::Quest {
         prepare_module(iso, out, &gen_dir, platform, module)?;
     }
     if maps == Maps::External {
-        h2host::maps::prepare_external(out)?;
+        device_pack::maps::prepare_external(out)?;
         eprintln!("pack: external disc, copy the matching ISO to Games/halo2.iso");
     } else {
         disc(iso, &out.join("disc"), maps)?;
@@ -124,13 +124,13 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
         bytes += e.size as u64;
         let (start, size) = x.file_range(e);
         let source = xiso::FileSlice::new(&image, start, size);
-        if h2host::maps::pack_file(source, size, &to)
+        if device_pack::maps::pack_file(source, size, &to)
             .with_context(|| format!("packing {}", e.path))?
         {
             written += 1;
         }
     }
-    let (gone, gone_bytes) = h2host::maps::prune(dest, &keep)?;
+    let (gone, gone_bytes) = device_pack::maps::prune(dest, &keep)?;
     if gone > 0 {
         eprintln!(
             "pack: disc: removed {gone} files ({:.0} MB) an earlier pack left",
@@ -181,12 +181,17 @@ fn prepare_module(
         std::env::set_var("H2_EMIT_TARGET", platform.emit_target());
         std::env::set_var("H2_BOOT_CACHE", &cache);
     }
-    boot::register_image_entries();
-    let xbe = boot::read_xbe(iso)?;
+    device_pack::register_image_entries();
+    let xbe = recomp::read_xbe(iso)?;
     let module = out.join(platform.packed_module());
-    if build {
+    let analysis = recomp::analysis_cache(&xbe);
+    let check = || device_pack::layout::check_module(&module, &xbe, analysis.as_deref());
+    if let Err(stale) = check() {
+        if !build {
+            return Err(stale);
+        }
         let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let lib = boot::build(&xbe, gen_dir, jobs)?;
+        let lib = recomp::build(&xbe, gen_dir, jobs)?;
         if module.canonicalize().ok().as_ref() != Some(&lib.canonicalize()?) {
             std::fs::create_dir_all(module.parent().unwrap())?;
             let stamp = module.with_added_extension("stamp");
@@ -196,9 +201,9 @@ fn prepare_module(
             std::fs::copy(&lib, &module)?;
             std::fs::copy(lib.with_added_extension("stamp"), stamp)?;
         }
-    }
-    if platform.uses_framework() {
-        h2host::layout::check_framework(&module, &xbe, boot::analysis_cache(&xbe).as_deref())?;
+        check()?;
+    } else {
+        eprintln!("pack: reusing matching game module and boot analysis");
     }
     if let Some(plist) = platform.framework_plist() {
         let fw = module.parent().unwrap();
@@ -208,7 +213,7 @@ fn prepare_module(
     // Only this build's analysis is for the app: the unread-target sets are
     // written on the device, and an older analysis (another analyzer or
     // Cargo.lock) would only be copied over and never match.
-    let current = boot::analysis_cache(&xbe).and_then(|p| p.file_name().map(|n| n.to_owned()));
+    let current = analysis.and_then(|p| p.file_name().map(|n| n.to_owned()));
     for e in std::fs::read_dir(&cache)?.flatten() {
         if Some(e.file_name()) != current {
             let _ = std::fs::remove_file(e.path());

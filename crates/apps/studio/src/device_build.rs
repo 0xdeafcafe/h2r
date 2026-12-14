@@ -1,6 +1,8 @@
 //! A device operation runs a fixed root recipe in this checkout. The panel
 //! and the local agent API share one child and a bounded tail of its output.
 //! See docs/apps/studio/agent-api/agent-api-workspace.md.
+pub mod signing;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,6 +35,10 @@ impl Target {
         matches!(self, Self::Ios | Self::Tvos)
     }
 
+    pub fn supports_setup(self) -> bool {
+        self != Self::Xbox
+    }
+
     pub fn supports_data(self) -> bool {
         self.apple() || self == Self::Quest
     }
@@ -45,13 +51,14 @@ impl Target {
         match action {
             Action::Build | Action::Install => self != Self::QuestViewer,
             Action::Data => self.apple(),
-            Action::Run | Action::Debug | Action::Reload => false,
+            Action::Setup | Action::Run | Action::Debug | Action::Reload => false,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Setup,
     Build,
     Install,
     Run,
@@ -63,6 +70,7 @@ pub enum Action {
 impl Action {
     pub fn name(self) -> &'static str {
         match self {
+            Self::Setup => "setup",
             Self::Build => "build",
             Self::Install => "install",
             Self::Run => "run",
@@ -103,12 +111,22 @@ pub struct Options {
     pub device: String,
     pub iso: String,
     pub mappack: String,
+    pub halo1: String,
+    pub halo3: String,
+    pub team: String,
+    pub signing_dir: String,
     pub external: bool,
     pub screen: String,
 }
 
 impl Options {
     fn arguments(&self, action: Action) -> Result<Vec<String>, String> {
+        if action == Action::Setup {
+            if !self.target.supports_setup() {
+                return Err("Setup requires Apple or Quest.".into());
+            }
+            return Ok(vec![format!("{}-setup", self.target.name())]);
+        }
         if action == Action::Data && !self.target.supports_data() {
             return Err("Data requires iOS, tvOS or standalone Quest.".into());
         }
@@ -150,8 +168,33 @@ impl Options {
             option("iso", &self.iso)?;
             if self.target.apple() && self.external && action != Action::Data {
                 option("maps", "external")?;
-            } else if self.target.apple() || self.target == Target::Xbox {
+            } else {
                 option("mappack", &self.mappack)?;
+                for (key, path) in [("halo1", &self.halo1), ("halo3", &self.halo3)] {
+                    if !path.trim().is_empty() && !Path::new(path.trim()).is_absolute() {
+                        return Err(format!("Choose an absolute path for {key}."));
+                    }
+                    option(key, path)?;
+                }
+            }
+        }
+        if matches!(action, Action::Build | Action::Install) {
+            if self.target.apple() && !self.team.trim().is_empty() {
+                let team = self.team.trim();
+                if team.len() != 10
+                    || !team
+                        .bytes()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                {
+                    return Err("Use a 10-character Apple team ID (A–Z and 0–9).".into());
+                }
+                option("team", &self.team)?;
+            }
+            if self.target == Target::Xbox && !self.signing_dir.trim().is_empty() {
+                if !Path::new(self.signing_dir.trim()).is_absolute() {
+                    return Err("Choose an absolute path for the Xbox signing folder.".into());
+                }
+                option("keys", &self.signing_dir)?;
             }
         }
         if action == Action::Reload {
@@ -227,6 +270,21 @@ pub fn checkout() -> Result<PathBuf, String> {
 }
 
 fn recipe(root: &Path) -> Command {
+    // Mirror make's first-run bootstrap. User values are positional
+    // arguments only, never interpolated into the shell program.
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut run = Command::new("/bin/sh");
+        run.args(["-ec", r#"
+            if ! command -v just >/dev/null; then
+                command -v brew >/dev/null || { echo 'Install Homebrew or just, then retry.' >&2; exit 1; }
+                brew install just
+            fi
+            exec just "$@"
+        "#, "studio-devices"]);
+        run
+    };
+    #[cfg(not(target_os = "macos"))]
     let mut cmd = Command::new("just");
     cmd.current_dir(root);
     // Finder launches don't source the user's shell profile. Keep any tool
@@ -389,6 +447,45 @@ fn append(log: &mut VecDeque<String>, line: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn signing_and_content_follow_the_selected_target_and_action() {
+        let mut opts = Options {
+            target: Target::Xbox,
+            signing_dir: "/Local Identity".into(),
+            team: "ABC1234567".into(),
+            device: "TV".into(),
+            halo1: "/halo1.iso".into(),
+            halo3: "/halo3.iso".into(),
+            mappack: "off".into(),
+            external: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            opts.preview(Action::Install).unwrap(),
+            "just xbox-install ip=TV mappack=off halo1=/halo1.iso halo3=/halo3.iso 'keys=/Local Identity'"
+        );
+        assert_eq!(opts.preview(Action::Run).unwrap(), "just xbox-run ip=TV");
+        opts.signing_dir = "relative".into();
+        assert!(opts.preview(Action::Build).is_err());
+        opts.target = Target::Ios;
+        assert_eq!(
+            opts.preview(Action::Build).unwrap(),
+            "just ios maps=external team=ABC1234567"
+        );
+        assert_eq!(
+            opts.preview(Action::Data).unwrap(),
+            "just ios-data device=TV mappack=off halo1=/halo1.iso halo3=/halo3.iso"
+        );
+        assert_eq!(opts.preview(Action::Setup).unwrap(), "just ios-setup");
+        opts.target = Target::QuestViewer;
+        assert_eq!(
+            opts.preview(Action::Setup).unwrap(),
+            "just quest-viewer-setup"
+        );
+        assert_eq!(opts.preview(Action::Build).unwrap(), "just quest-viewer");
+    }
 
     #[cfg(unix)]
     #[test]

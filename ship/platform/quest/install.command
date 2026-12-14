@@ -40,4 +40,5 @@ if [[ "$viewer" = true ]]; then
 fi
 sh "$root/push-game.sh" --install "$kit/pack"
 echo "Launching H2 Standalone on the headset."
-exec adb shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity
+adb shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity
+exec python3 -I "$root/check_launch.py" --after-install

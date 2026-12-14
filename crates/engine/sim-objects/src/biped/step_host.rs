@@ -426,13 +426,64 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
     best
 }
 
+/// The rounds [`depenetrate`] takes, and the most it moves a pill in a tick
+/// (a radius of the pill, so a deep embed is walked out over ticks).
+const DEPENETRATE_ROUNDS: usize = 6;
+
+/// A pill that starts a move overlapping the level or an object is pushed out
+/// of it before the sweep, as a character proxy pushes out of penetration:
+/// each sphere that is nearer a surface than its radius is moved away from
+/// the surface's nearest point by the overlap; the pushes of one surface (both
+/// spheres overlapping a wall) count once, those of different surfaces add (a
+/// floor and a wall push up and away; two opposite walls cancel). Without it
+/// every direction that runs into a surface already touching it is blocked
+/// and the pill is stuck where it was put. Only what the pill's own spheres
+/// overlap: a centre on a surface (no side to push to) is left alone.
+pub async fn depenetrate<H: BipedHost>(host: &mut H, pill: &Pill) -> Pill {
+    if !host.step_sweeps() {
+        return *pill;
+    }
+    let mut at = *pill;
+    let mut moved = 0.0f32;
+    for _ in 0..DEPENETRATE_ROUNDS {
+        let centres = if at.bottom == at.top { vec![at.bottom] } else { vec![at.bottom, at.top] };
+        let mut pushes: Vec<[f32; 3]> = Vec::new();
+        for c in centres {
+            let Some(point) = host.step_surface_near(c, at.radius).await else { continue };
+            let off = sub(c, point);
+            let d = length(off);
+            if d <= 1e-6 || d >= at.radius - TOUCH {
+                continue;
+            }
+            let push = scale(off, (at.radius - d) / d);
+            // The same surface from the other sphere: the deeper push stands.
+            match pushes.iter_mut().find(|q| dot(**q, push) > 0.98 * length(**q) * length(push)) {
+                Some(q) if length(*q) < length(push) => *q = push,
+                Some(_) => {}
+                None => pushes.push(push),
+            }
+        }
+        let total = pushes.iter().fold([0.0; 3], |a, p| add(a, *p));
+        let l = length(total);
+        let room = at.radius - moved;
+        if l < 1e-4 || room <= 0.0 {
+            break;
+        }
+        let step = l.min(room);
+        at = at.moved(scale(total, step / l));
+        moved += step;
+    }
+    at
+}
+
 /// A move of `pill` by `delta` over the hulls and the rays: it stops
 /// [`pill::SKIN`] short of the first surface it meets, loses the part of the
 /// rest of the move into it, and goes on along it, up to [`pill::SLIDES`]
 /// surfaces.
 pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> pill::Moved {
     let hulls = host.step_hulls();
-    slide_over(host, hulls, pill, delta).await.0
+    let start = depenetrate(host, pill).await;
+    slide_over(host, hulls, &start, delta).await.0
 }
 
 /// [`slide`] over `hulls`, with the pill where each hit stopped it.
@@ -1701,6 +1752,35 @@ mod tests {
             let z = core(&f, o, ObjectCore::POSITION)[2];
             assert!(z > -1e-3, "tick {tick}: the pill went through the floor to {z}");
         }
+    }
+
+    #[test]
+    fn a_pill_that_starts_overlapping_is_pushed_out_before_it_moves() {
+        // A trough: a floor and two walls 0.5 apart, a pill 0.6 wide with
+        // its feet 0.05 into the floor and 0.05 into each wall.
+        let (mut f, _o) = standing(0.0);
+        f.boxes = Some(vec![
+            ([-5.0, -5.0, -1.0], [5.0, 5.0, 0.0]),
+            ([-1.25, -5.0, -1.0], [-0.25, 5.0, 3.0]),
+            ([0.25, -5.0, -1.0], [1.25, 5.0, 3.0]),
+        ]);
+        let pill = Pill::upright([0.0, 0.0, -0.05], 1.5, RADIUS);
+        let out = block_on(depenetrate(&mut f, &pill));
+        near(out.bottom[2], RADIUS, 1e-2);
+        assert!(out.bottom[0].abs() <= 0.06, "the walls' pushes cancel or nearly: {:?}", out.bottom);
+        // A one-sided wall pushes it along the wall's normal.
+        f.boxes = Some(vec![([-5.0, -5.0, -1.0], [5.0, 5.0, 0.0]), ([0.25, -5.0, -1.0], [1.25, 5.0, 3.0])]);
+        let out = block_on(depenetrate(&mut f, &pill));
+        near(out.bottom[0], -0.05, 1e-2);
+        near(out.bottom[2], RADIUS, 1e-2);
+        // The slide starts from the pushed-out pill, so a move away along the
+        // floor is not blocked by what the pill started in.
+        let moved = block_on(slide(&mut f, &pill, [-0.1, 0.0, 0.0]));
+        assert!(moved.pill.bottom[0] < -0.1, "{:?}", moved.pill.bottom);
+        // A pill clear of everything is left where it is (away from the
+        // wall, which a pill at x 0 still overlaps by 0.05).
+        let clear = Pill::upright([-1.0, 0.0, 0.5], 1.5, RADIUS);
+        assert_eq!(block_on(depenetrate(&mut f, &clear)), clear);
     }
 
     #[test]

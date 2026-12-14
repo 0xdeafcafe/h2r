@@ -15,7 +15,22 @@ pub fn default_dir() -> Option<PathBuf> {
 }
 
 pub(super) fn nav_path(dir: &Path, key: Sha256) -> PathBuf {
-    dir.join(format!("nav-{}-{}", cache::VERSION, cache::GENERATOR))
+    nav_path_for(dir, key, &crate::movement::active())
+}
+
+/// The entry of a mesh built for `profile`: the links depend on the jump,
+/// so a profile that is not Halo 2's has an entry of its own.
+pub(crate) fn nav_path_for(
+    dir: &Path,
+    key: Sha256,
+    profile: &crate::movement::MovementProfile,
+) -> PathBuf {
+    let movement = if profile.is_default() {
+        String::new()
+    } else {
+        format!("-p{:08x}", profile.hash())
+    };
+    dir.join(format!("nav-{}-{}{movement}", cache::VERSION, cache::GENERATOR))
         .join(key.to_string())
 }
 

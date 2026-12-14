@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Game Types**, **Maps** or [**Device builds**](home.md#device-builds).
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Rules**, **Maps** or [**Device builds**](home.md#device-builds).
 
 Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
 

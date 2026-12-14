@@ -81,8 +81,12 @@ fn chunk_copies(env: X87Env, vals: &[String], to_buffer: bool) -> String {
     out.join(" ")
 }
 
-/// The C lines for one x87 op of the instruction at `pc`.
-pub fn stmt(op: X87Op, args: &[Value], dsts: &[Temp], pc: u32, top: Option<u8>) -> Vec<String> {
+/// The C lines for one x87 op of the instruction at `pc`. With
+/// `flags_unread` ([`crate::FpForms::x87`]) arithmetic and `fsqrt` take the
+/// native forms that leave PE and C1 alone (`h2x87n_arith_nf`,
+/// `h2x87n_unary_nf`).
+pub fn stmt(op: X87Op, args: &[Value], dsts: &[Temp], pc: u32, top: Option<u8>, flags_unread: bool) -> Vec<String> {
+    let nf = if flags_unread { "_nf" } else { "" };
     let s = "&cpu->x87";
     let a = |i: usize| val(&args[i]);
     let call = |c: String| format!("H2X87({pc:#x}u, H2_PERF_X87({c}));");
@@ -147,9 +151,10 @@ pub fn stmt(op: X87Op, args: &[Value], dsts: &[Temp], pc: u32, top: Option<u8>) 
         X87Op::Arith { op, dst, src, pop } => {
             let sel = op as u32 | if pop { 0x100 } else { 0 };
             let dst = if matches!(src, X87Src::St(_)) { dst } else { 0 };
-            vec![call(native("arith", format!("{sel:#x}u, {dst}u, {}u, {}", src.kind(), src_bits(src, args))))]
+            let name = format!("arith{nf}");
+            vec![call(native(&name, format!("{sel:#x}u, {dst}u, {}u, {}", src.kind(), src_bits(src, args))))]
         }
-        X87Op::Unary(u) => vec![call(format!("h2x87n_unary({s}, {}u)", u as u32))],
+        X87Op::Unary(u) => vec![call(format!("h2x87n_unary{nf}({s}, {}u)", u as u32))],
         X87Op::Cmp {
             kind,
             src,

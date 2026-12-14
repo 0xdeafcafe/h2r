@@ -323,6 +323,7 @@ fn the_emitted_light_and_spot_params_switch_them() {
     hub.set_param("emitted.lights", None).unwrap();
     hub.set_param("flashlight.spot", None).unwrap();
     assert!(emitted_enabled() && spot_enabled());
+    assert_eq!(default("lights.budget"), native_render::glow_lights::DEFAULT_BUDGET as f32);
 }
 
 /// The no-bake path's dials (dynamic-live-gi.md, "No bake") are

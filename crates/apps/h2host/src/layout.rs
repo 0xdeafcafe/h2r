@@ -17,17 +17,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, ensure};
 
-/// The generated module's framework inside the bundle (its `-install_name`
-/// is `@rpath/h2game.framework/h2game`, emit::compile::Arch::install_name).
-pub const FRAMEWORK: &str = "Frameworks/h2game.framework/h2game";
-
-/// The generated module in the Xbox app's package (crates/apps/uwp-host,
-/// docs/apps/uwp-host/xbox.md): a DLL at the package root, its stamp beside it as
-/// `h2game.dll.stamp`.
-pub const DLL: &str = "h2game.dll";
-
-/// The Quest APK's library under lib/arm64-v8a.
-pub const ANDROID_MODULE: &str = "libh2game.so";
+pub use device_pack::layout::*;
 
 // Files exposes Documents to other apps. A package may only supply the
 // title's own offers, with no links redirecting a copy into user data.
@@ -44,138 +34,6 @@ fn offers(root: &Path) -> std::io::Result<PathBuf> {
         }
     }
     Ok(path)
-}
-
-/// Check a framework against the selected cross target, XBE and generator
-/// before Xcode signs it. The packer registers the same instruction entries
-/// as the app and points the boot cache at this bundle before calling.
-pub fn check_framework(module: &Path, xbe: &[u8], analysis: Option<&Path>) -> anyhow::Result<()> {
-    let present = |path: &Path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
-    anyhow::ensure!(
-        present(module) && boot::dylib_current(xbe, module),
-        "missing or stale framework at {} for this disc and platform. Rebuild with module=build.",
-        module.display()
-    );
-    anyhow::ensure!(
-        analysis.is_some_and(present),
-        "missing boot analysis for this disc. Unset H2_TRACE and rebuild with module=build."
-    );
-    Ok(())
-}
-
-/// Disc files for `maps=demo` (`xiso::subset_matches` patterns): the
-/// XBE, the menu, the shared maps, The Heretic (`00a_introduction`),
-/// Zanzibar, the fonts, the dashboard media and the intro movie. About
-/// 1 GB of the disc's 7 GB; the other levels and multiplayer maps are left
-/// out, and choosing one stops the game (docs/apps/h2host/tvos.md, "Known gaps").
-pub const DISC_FILES: &[&str] = &[
-    "default.xbe",
-    "maps/mainmenu.map",
-    "maps/shared.map",
-    "maps/single_player_shared.map",
-    "maps/00a_introduction.map",
-    "maps/zanzibar.map",
-    "maps/fonts/",
-    "media/",
-    "bink/intro_60.bik",
-];
-
-/// The device an app bundle is packed for (`examples/pack.rs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Tvos,
-    Ios,
-    /// The UWP app on an Xbox in Dev Mode (crates/apps/uwp-host): the module is
-    /// [`DLL`], cross-built with `H2_EMIT_TARGET=windows`.
-    Xbox,
-    /// The standalone Android app. The streamed viewer needs no disc.
-    Quest,
-}
-
-impl Platform {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "tvos" => Some(Platform::Tvos),
-            "ios" => Some(Platform::Ios),
-            "xbox" => Some(Platform::Xbox),
-            "quest" => Some(Platform::Quest),
-            _ => None,
-        }
-    }
-
-    /// `H2_EMIT_TARGET` for the module (emit::compile::Arch::target_from).
-    pub fn emit_target(self) -> &'static str {
-        match self {
-            Platform::Tvos => "tvos",
-            Platform::Ios => "ios",
-            Platform::Xbox => "windows",
-            Platform::Quest => "android",
-        }
-    }
-
-    /// Apple and Quest installs include all disc content unless the caller asks for the demo.
-    pub fn default_maps(self) -> crate::maps::Maps {
-        match self {
-            Self::Tvos | Self::Ios | Self::Quest => crate::maps::Maps::All,
-            Self::Xbox => crate::maps::Maps::Demo,
-        }
-    }
-
-    /// The generated module's path in the packer's output.
-    pub fn packed_module(self) -> &'static str {
-        match self {
-            Self::Tvos | Self::Ios => "h2game.framework/h2game",
-            Self::Xbox => DLL,
-            Self::Quest => ANDROID_MODULE,
-        }
-    }
-
-    /// Whether the module goes in an Apple framework.
-    pub fn uses_framework(self) -> bool {
-        matches!(self, Self::Tvos | Self::Ios)
-    }
-
-    /// The module framework's `Info.plist`. Its minimum OS matches
-    /// emit's `TVOS_DEPLOYMENT_TARGET` / `IOS_DEPLOYMENT_TARGET`. `None`
-    /// for Xbox and Quest.
-    pub fn framework_plist(self) -> Option<String> {
-        let (platform, min) = match self {
-            Platform::Tvos => ("AppleTVOS", "17.0"),
-            Platform::Ios => ("iPhoneOS", "17.0"),
-            Platform::Xbox | Platform::Quest => return None,
-        };
-        Some(format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
-	<key>CFBundleExecutable</key>
-	<string>h2game</string>
-	<key>CFBundleIdentifier</key>
-	<string>red.forbes.h2recomp.h2game</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>h2game</string>
-	<key>CFBundlePackageType</key>
-	<string>FMWK</string>
-	<key>CFBundleShortVersionString</key>
-	<string>0.1</string>
-	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>CFBundleSupportedPlatforms</key>
-	<array>
-		<string>{platform}</string>
-	</array>
-	<key>MinimumOSVersion</key>
-	<string>{min}</string>
-</dict>
-</plist>
-"#
-        ))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,19 +157,20 @@ impl Layout {
             file.len()
         );
         let xbe = Self::external_xbe(&iso)?;
-        boot::register_image_entries();
+        device_pack::register_image_entries();
         ensure!(
             boot::dylib_current(&xbe, &self.module),
             "This ISO does not match the installed game build."
         );
-        // Move only offer files. No large copies on UIKit, and an interrupted
-        // rename sequence resumes from the remaining files on the next start.
+        // Move only offers here. The guest worker reads imported levels
+        // from this transfer only once the installed ISO has passed checks.
+        // The sender replaces Incoming as a unit before each transfer.
         crate::maps::move_offers(
             &offers(&incoming.join(crate::maps::SEED_DIR))?,
             &offers(&games.join(crate::maps::SEED_DIR))?,
         )?;
         std::fs::rename(&iso, &self.disc)?;
-        std::fs::remove_file(marker)?;
+        std::fs::rename(marker, incoming.join("accepted"))?;
         Ok(())
     }
 
@@ -399,10 +258,9 @@ impl Layout {
         Ok(copied)
     }
 
-    /// Install bundled offers before mounting the hard disk. This runs on
-    /// the guest worker so a fresh install or a tvOS cache purge never waits
-    /// for a large map copy on UIKit's main thread. Never import user data,
-    /// settings or a Mac's tag store from a seed.
+    /// Install title offers and explicitly marked, converted game data
+    /// before mounting the hard disk. The guest worker handles large copies
+    /// so the UIKit main thread never scans a tag repository.
     pub fn install_content(&self) -> std::io::Result<usize> {
         let source = self.bundled_cache.join(crate::maps::SEED_DIR);
         let dest = offers(&self.data)?;
@@ -410,6 +268,16 @@ impl Layout {
         if let Some(games) = &self.external_games {
             let external = offers(&games.join(crate::maps::SEED_DIR))?;
             copied += crate::maps::seed(&external, &dest)?;
+            let incoming = games.join("Incoming");
+            if !games.is_symlink()
+                && !incoming.is_symlink()
+                && !incoming.join("ready").try_exists()?
+                && std::fs::symlink_metadata(incoming.join("accepted")).is_ok_and(|m| m.is_file())
+            {
+                copied += crate::maps::imports::install(&incoming.join(crate::maps::SEED_DIR), &self.data)?;
+            }
+        } else {
+            copied += crate::maps::imports::install(&source, &self.data)?;
         }
         Ok(copied)
     }
@@ -427,83 +295,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
-    }
-
-    #[test]
-    fn the_bundled_disc_holds_the_menu_the_shared_maps_and_two_levels() {
-        let picked = |p: &str| xiso::subset_matches(p, false, DISC_FILES);
-        for p in [
-            "/default.xbe",
-            "/maps/mainmenu.map",
-            "/maps/shared.map",
-            "/maps/single_player_shared.map",
-            "/maps/00a_introduction.map",
-            "/maps/zanzibar.map",
-            "/maps/fonts/font_table.txt",
-            "/media/Sound.xsb",
-        ] {
-            assert!(picked(p), "{p}");
-        }
-        for p in [
-            "/maps/01a_tutorial.map",
-            "/maps/ascension.map",
-            "/bink/credits_60.bik",
-            "/bink/attract_60.bik",
-        ] {
-            assert!(!picked(p), "{p}");
-        }
-        assert!(xiso::subset_matches("/maps", true, DISC_FILES));
-    }
-
-    #[test]
-    fn each_platform_packs_its_own_target_and_framework_plist() {
-        assert_eq!(Platform::parse("tvos"), Some(Platform::Tvos));
-        assert_eq!(Platform::parse("ios"), Some(Platform::Ios));
-        assert_eq!(Platform::parse("xbox"), Some(Platform::Xbox));
-        assert_eq!(Platform::parse("quest"), Some(Platform::Quest));
-        assert_eq!(Platform::parse("macos"), None);
-        assert_eq!(Platform::Xbox.emit_target(), "windows");
-        assert!(!Platform::Xbox.uses_framework());
-        assert!(Platform::Tvos.uses_framework() && Platform::Ios.uses_framework());
-        assert_eq!(Platform::Tvos.emit_target(), "tvos");
-        assert_eq!(Platform::Ios.emit_target(), "ios");
-        let tv = Platform::Tvos.framework_plist().unwrap();
-        let ios = Platform::Ios.framework_plist().unwrap();
-        assert_eq!(Platform::Xbox.framework_plist(), None);
-        assert_eq!(Platform::Quest.framework_plist(), None);
-        assert_eq!(Platform::Quest.emit_target(), "android");
-        assert!(!Platform::Quest.uses_framework());
-        for p in [Platform::Tvos, Platform::Ios, Platform::Quest] {
-            assert_eq!(p.default_maps(), crate::maps::Maps::All);
-        }
-        assert_eq!(Platform::Xbox.default_maps(), crate::maps::Maps::Demo);
-        assert_eq!(Platform::Xbox.packed_module(), DLL);
-        assert_eq!(Platform::Ios.packed_module(), "h2game.framework/h2game");
-        assert!(tv.contains("<string>AppleTVOS</string>") && !tv.contains("iPhoneOS"));
-        assert!(ios.contains("<string>iPhoneOS</string>") && !ios.contains("AppleTVOS"));
-        for p in [&tv, &ios] {
-            assert!(p.contains("<string>FMWK</string>") && p.contains("<string>h2game</string>"));
-            assert!(p.contains("<key>MinimumOSVersion</key>\n\t<string>17.0</string>"));
-        }
-    }
-
-    #[test]
-    fn a_cached_framework_needs_the_same_disc_and_a_bundled_analysis() {
-        let b = temp("framework");
-        let module = b.join("h2game");
-        let stamp = module.with_added_extension("stamp");
-        let cache = b.join("analysis.h2a");
-        let xbe = b"XBEH synthetic";
-        boot::register_image_entries();
-        std::fs::write(&module, b"library").unwrap();
-        std::fs::write(&stamp, boot::build_stamp(xbe)).unwrap();
-        assert!(check_framework(&module, xbe, Some(&cache)).is_err());
-        std::fs::write(&cache, b"analysis").unwrap();
-        check_framework(&module, xbe, Some(&cache)).unwrap();
-        assert!(check_framework(&module, b"XBEH different", Some(&cache)).is_err());
-        std::fs::write(&stamp, b"other target").unwrap();
-        assert!(check_framework(&module, xbe, Some(&cache)).is_err());
-        std::fs::remove_dir_all(b).unwrap();
     }
 
     #[test]
@@ -630,7 +421,7 @@ mod tests {
         let incoming = games.join("Incoming");
         let l = Layout::new(&b, &b.join("caches"), Some(&docs));
         let xbe = b"XBEH test";
-        boot::register_image_entries();
+        device_pack::register_image_entries();
         fs::create_dir_all(l.module.parent().unwrap()).unwrap();
         fs::write(&l.module, b"framework").unwrap();
         fs::write(&l.stamp, boot::build_stamp(xbe)).unwrap();
@@ -644,6 +435,7 @@ mod tests {
         fs::create_dir_all(incoming.join(offer).parent().unwrap()).unwrap();
         fs::write(incoming.join(offer), b"offer").unwrap();
         fs::write(incoming.join("h2data/settings.toml"), b"ignored").unwrap();
+        crate::maps::imports::tests::fixture(&incoming.join("h2data"), "halo1");
         let iso = test_iso(xbe);
         fs::write(&staged, &iso).unwrap();
         l.prepare_import().unwrap();
@@ -661,13 +453,17 @@ mod tests {
         l.prepare_import().unwrap();
         assert_eq!(fs::read(&l.disc).unwrap(), b"previous");
         assert!(!games.join(offer).exists());
+        assert_eq!(l.install_content().unwrap(), 0, "failed disc did not activate levels");
         fs::write(&staged, &iso).unwrap();
         l.prepare_import().unwrap();
         assert!(!staged.exists() && !marker.exists());
         assert_eq!(fs::read(games.join(offer)).unwrap(), b"offer");
         assert!(!games.join("h2data/settings.toml").exists());
         assert!(!docs.join(offer).exists());
-        assert_eq!(l.install_content().unwrap(), 1);
+        assert!(!l.data.join("tags").exists(), "no level copy on UIKit");
+        assert!(l.install_content().unwrap() > 1);
+        assert!(l.data.join("tags/halo1/levels/test.toml").is_file());
+        assert!(!l.data.join("settings.toml").exists());
         assert_eq!(fs::read(docs.join(offer)).unwrap(), b"offer");
         assert_eq!(l.read_xbe().unwrap(), xbe);
         fs::write(&l.disc, &iso[..iso.len() - 1]).unwrap();

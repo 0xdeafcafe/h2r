@@ -651,6 +651,81 @@ pub const TINT_ELEVATIONS: [f32; 3] = [1.5, 6.0, 16.0];
 /// lobe.
 pub const GLOW_OFFSET_DEGREES: f32 = 3.0;
 
+/// The tint ratio (live over authored radiance) under which the eye's
+/// adaptation lifts it ([`twilight_lift`]): the model's radiance is linear,
+/// and a sky a tenth as bright as noon's reads as a dimmer blue sky, not a
+/// tenth of the pixel value.
+pub const TWILIGHT_KNEE: f32 = 0.3;
+/// The exponent of the lift under the knee in the twilight (the sun between
+/// -10 degrees and the horizon and above): a ratio of 0.011 (the model's
+/// zenith at -4 degrees) shows as 0.11.
+pub const TWILIGHT_EXPONENT: f32 = 0.3;
+/// The sun elevations, degrees, between which the lift is let go: whole from
+/// the second, none (the exponent 1, the model's own ratio) at the first, so
+/// the night under -18 degrees is the night's floor as it was.
+pub const TWILIGHT_LIFT_DEGREES: [f32; 2] = [-18.0, -10.0];
+
+/// The lift's exponent for the sun at `elevation_deg`: [`TWILIGHT_EXPONENT`]
+/// from -10 degrees up, 1 under -18, smooth between.
+pub fn twilight_exponent(elevation_deg: f32) -> f32 {
+    let [lo, hi] = TWILIGHT_LIFT_DEGREES;
+    let t = ((elevation_deg - lo) / (hi - lo)).clamp(0.0, 1.0);
+    1.0 - (1.0 - TWILIGHT_EXPONENT) * t * t * (3.0 - 2.0 * t)
+}
+
+/// A tint ratio `r` (live over authored radiance, a channel) as the eye
+/// takes it with the sun at `elevation_deg`: a ratio at or over
+/// [`TWILIGHT_KNEE`] (and so every sky at the authored sun, and the glow's
+/// over-bright ratios) as it is, under it `KNEE (r / KNEE)^p` with `p` the
+/// [`twilight_exponent`], so the sky dims smoothly through twilight, and
+/// where the exponent is 1 (under -18 degrees) as it is.
+pub fn twilight_lift(r: f32, elevation_deg: f32) -> f32 {
+    if r >= TWILIGHT_KNEE || r <= 0.0 {
+        return r;
+    }
+    TWILIGHT_KNEE * (r / TWILIGHT_KNEE).powf(twilight_exponent(elevation_deg))
+}
+
+/// The sun elevations, degrees, between which the zenith's tint takes the
+/// twilight's blue ([`blue_zenith`]): none from the second up, whole from
+/// the first down.
+pub const TWILIGHT_BLUE_DEGREES: [f32; 2] = [-2.0, 4.0];
+/// The twilight zenith's hue at unit luminance (the blue hour's: the model's
+/// own zenith hue at -10 degrees, about 0.81, 0.97, 1.87 over the low sky's
+/// luminance, kept a little less saturated).
+pub const TWILIGHT_BLUE: [f32; 3] = [0.76, 0.99, 1.78];
+
+fn smooth01(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How far the zenith's tint takes [`TWILIGHT_BLUE`] with the sun at
+/// `elevation_deg`: 0 from 4 degrees up (the day's tint, as it is), 1 from
+/// -2 down to -12, smooth between, and let go again from -12 to -18 (the
+/// night's floor and the dome's share are the night's by then).
+pub fn twilight_blue_share(elevation_deg: f32) -> f32 {
+    let [lo, hi] = TWILIGHT_BLUE_DEGREES;
+    (1.0 - smooth01(lo, hi, elevation_deg)) * smooth01(TWILIGHT_LIFT_DEGREES[0], -12.0, elevation_deg)
+}
+
+/// The zenith's tint `z` (a ratio, a channel) with the sun at
+/// `elevation_deg` and a blue hour's hue: its luminance as it is, its hue
+/// taken to [`TWILIGHT_BLUE`] by [`twilight_blue_share`]. The tint is a
+/// multiplier on the painted dome, and a dome whose zenith is grey or mauve
+/// (Coagulation's) shows the tint's hue over its own: a per-channel ratio
+/// of the model's live zenith over the noon one keeps the red the noon's
+/// blue was against (0.13, 0.10, 0.09 at -4 degrees), and the pixel turns
+/// mauve. Whole at the authored sun and at every day's sun.
+pub fn blue_zenith(z: [f32; 3], elevation_deg: f32) -> [f32; 3] {
+    let (l, s) = (lum(z), twilight_blue_share(elevation_deg));
+    if l <= 1e-9 || s <= 0.0 {
+        return z;
+    }
+    let blue = lum(TWILIGHT_BLUE);
+    std::array::from_fn(|c| l * ((1.0 - s) * z[c] / l + s * TWILIGHT_BLUE[c] / blue))
+}
+
 /// What the live sun does to the painted sky
 /// (docs/engine/native-render/lighting/day-night.md, "Sunrise and
 /// sunset"): the model's radiance at the live sun over that at the
@@ -804,10 +879,20 @@ impl SkyTint {
         sum.map(|v| v / n)
     }
 
-    /// Brightness whole, colour at the repaint's share, over the floor.
+    /// The share of the model's colour the painted sky takes: the repaint's
+    /// by day, all of it through the blue hour ([`twilight_blue_share`]), so
+    /// a map's own dusk paint (Coagulation's mauve) gives way to the blue
+    /// sky from -2 degrees to -12 (`sky_draw.wgsl`'s `sky_tint`,
+    /// `block.sky_sun.w`).
+    pub fn colour_share(&self) -> f32 {
+        let elevation = crate::day_cycle::angles(self.to_sun).1.to_degrees();
+        self.repaint.clamp(0.0, 1.0).max(twilight_blue_share(elevation))
+    }
+
+    /// Brightness whole, colour at [`Self::colour_share`], over the floor.
     fn finish(&self, t: [f32; 3]) -> [f32; 3] {
         let l = lum(t);
-        let k = self.repaint.clamp(0.0, 1.0);
+        let k = self.colour_share();
         std::array::from_fn(|c| {
             let colour = if l > 1e-6 { t[c] / l } else { 1.0 };
             ((1.0 + (colour - 1.0) * k) * l).max(self.floor[c])
@@ -955,15 +1040,17 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
         let (se, ce) = e_deg.to_radians().sin_cos();
         [s * sun[0] * ce, s * sun[1] * ce, se]
     };
+    let elevation = crate::day_cycle::angles(to_sun).1.to_degrees();
     let ratio = |d: [f32; 3], cap: f32| -> [f32; 3] {
         let (live, reference) = (tables.radiance(d, to_sun), tables.radiance(d, authored));
-        let raw: [f32; 3] = std::array::from_fn(|c| if reference[c] > 1e-9 { (live[c] / reference[c]).max(0.0) } else { 1.0 });
+        let raw: [f32; 3] = std::array::from_fn(|c| {
+            if reference[c] > 1e-9 { twilight_lift((live[c] / reference[c]).max(0.0), elevation) } else { 1.0 }
+        });
         // Held to the cap as a whole, so a bright glow keeps its hue.
         let top = raw[0].max(raw[1]).max(raw[2]);
         if top > cap { raw.map(|v| v * cap / top) } else { raw }
     };
     let row = |s: f32| TINT_ELEVATIONS.map(|e| ratio(toward_at(s, e), TINT_MAX));
-    let elevation = crate::day_cycle::angles(to_sun).1.to_degrees();
     let glow = ratio(toward_at(1.0, elevation.max(0.0) + GLOW_OFFSET_DEGREES), GLOW_MAX);
     // The zenith's brightness now over the authored one gives the dome's
     // share; the low sky's hue is the model's, over the night's air.
@@ -974,12 +1061,18 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
     let air: [f32; 3] = std::array::from_fn(|c| low[c] * scale + crate::sky_compose::NIGHT_AIR * floor[c]);
     let hue = if lum(air) > 1e-9 { air.map(|v| v / lum(air)) } else { [1.0; 3] };
     let mut t = SkyTint {
-        dome: crate::sky_compose::dome_weight(day),
+        dome: crate::sky_compose::dome_weight(day).max(crate::sky_compose::twilight_dome(elevation)),
         hue,
         zenith_lum: [lum(zenith_now), lum(zenith_ref)],
-        zenith: ratio([0.0, 0.0, 1.0], TINT_MAX),
+        zenith: blue_zenith(ratio([0.0, 0.0, 1.0], TINT_MAX), elevation),
         toward: row(1.0),
-        away: row(-1.0),
+        // The top row away from the sun takes the blue hour's hue too, so the
+        // sky between it and the zenith is blue; the sun's side keeps its glow.
+        away: {
+            let mut away = row(-1.0);
+            away[2] = blue_zenith(away[2], elevation);
+            away
+        },
         glow,
         to_sun,
         authored,
@@ -1722,6 +1815,83 @@ mod tests {
         assert!(low[0] > low[1] && low[1] > low[2], "orange to red at the horizon: {low:?}");
         assert!(lum(low) < 0.2, "and dim: {low:?}");
         assert_eq!(sun_ratio(&t, at(-6.0), authored), [0.0; 3], "set");
+    }
+
+    /// The sky dims smoothly through twilight and is the night's under -18
+    /// degrees: the lift leaves a bright ratio and the night's own alone, the
+    /// dome stays whole to -2 degrees and is the night's at -12.
+    #[test]
+    fn the_twilight_keeps_a_blue_sky_to_minus_twelve() {
+        for e in [6.0f32, -4.0, -10.0, -18.0] {
+            assert_eq!(twilight_lift(0.5, e), 0.5, "a bright ratio is as it is at {e}");
+        }
+        // The model's zenith at -4 degrees, a hundredth of noon's.
+        let r = 0.011;
+        assert!((twilight_lift(r, 6.0) - 0.111).abs() < 5e-3, "{}", twilight_lift(r, 6.0));
+        assert!((twilight_lift(r, -4.0) - 0.111).abs() < 5e-3, "{}", twilight_lift(r, -4.0));
+        assert!(twilight_lift(r, -10.0) > 0.1);
+        assert_eq!(twilight_lift(r, -18.0), r, "the night's own");
+        assert_eq!(twilight_lift(r, -30.0), r);
+        assert!(twilight_lift(r, -14.0) < twilight_lift(r, -10.0) && twilight_lift(r, -14.0) > r);
+        assert_eq!(twilight_exponent(-18.0), 1.0);
+        assert!((twilight_exponent(-10.0) - TWILIGHT_EXPONENT).abs() < 1e-6);
+        // The tint's dome through the sun's descent: whole, then given up.
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let dome = |e: f32| sky_tint(&t, at(e), authored, 1.0, [0.0; 3]).dome;
+        assert_eq!(dome(6.0), 1.0);
+        assert!(dome(-4.0) >= 0.89, "the sky is still the day's at -4: {}", dome(-4.0));
+        assert!(dome(-10.0) <= dome(-4.0) && dome(-10.0) >= 0.1 - 1e-3);
+        assert_eq!(dome(-18.0), 0.0);
+        // The composed zenith pixel, as the shader makes it
+        // (`sky_compose::dome_pixel`: the painted dome times its tint, the
+        // night's gain through the air, the air's in-scatter), over two
+        // painted zeniths (a blue one and Coagulation's grey-mauve one):
+        // blue from -2 to -12 degrees and dimming all the way from 6.
+        let tv = [0.95, 0.9, 0.8];
+        let pixel = |paint: [f32; 3], e: f32| {
+            let tint = sky_tint(&t, at(e), authored, 1.0, [0.0; 3]);
+            let scale = lut_light(&t, authored);
+            let inscatter = t.radiance([0.0, 0.0, 1.0], at(e)).map(|v| v * scale);
+            crate::sky_compose::dome_pixel(paint, tint.at([0.0, 0.0, 1.0]), tv, inscatter, [0.0; 3], tint.dome, true, 0.35)
+        };
+        // At the default repaint (0.5) the blue hour's colour is taken whole:
+        // Coagulation's mauve zenith is a clear blue from -2 to -8, and the
+        // day's sky keeps the repaint's share.
+        let lavender = [65.0f32, 63.0, 77.0].map(|v| v / 255.0);
+        for e in [-2.0f32, -4.0, -6.0] {
+            let tint = sky_tint(&t, at(e), authored, 0.5, [0.0; 3]);
+            assert_eq!(tint.colour_share(), 1.0, "whole at {e}");
+            let scale = lut_light(&t, authored);
+            let inscatter = t.radiance([0.0, 0.0, 1.0], at(e)).map(|v| v * scale);
+            let p = crate::sky_compose::dome_pixel(lavender, tint.at([0.0, 0.0, 1.0]), tv, inscatter, [0.0; 3], tint.dome, true, 0.35);
+            assert!(p[2] > 1.3 * p[0] && p[2] > 1.3 * p[1], "a clear blue at {e}: {p:?}");
+        }
+        assert_eq!(sky_tint(&t, at(28.0), authored, 0.5, [0.0; 3]).colour_share(), 0.5);
+        for paint in [[65.0, 96.0, 171.0], [65.0, 63.0, 77.0]].map(|p| p.map(|v| v / 255.0)) {
+            let mut last = f32::MAX;
+            for e in [6.0f32, -2.0, -3.0, -4.0, -6.0, -8.0, -10.0, -11.0, -12.0] {
+                let p = pixel(paint, e);
+                // The grey paint's texels are under the star cut by -8: only
+                // the blue one is judged where the dome has given way.
+                if e < 0.0 && (paint[2] > 0.5 || e >= -6.0) {
+                    assert!(p[2] > p[0] && p[2] > p[1], "blue at {e}: {p:?} over {paint:?}");
+                }
+                if [6.0, -4.0, -10.0, -12.0].contains(&e) {
+                    assert!(lum(p) < last, "dimmer at {e}: {} after {last}", lum(p));
+                    last = lum(p);
+                }
+            }
+        }
+        // The day's tint is as it was: no hue change from 4 degrees up.
+        assert_eq!(twilight_blue_share(28.0), 0.0);
+        assert_eq!(twilight_blue_share(4.0), 0.0);
+        assert_eq!(twilight_blue_share(-4.0), 1.0);
+        assert_eq!(twilight_blue_share(-18.0), 0.0);
+        let day = [0.7, 0.5, 0.4];
+        assert_eq!(blue_zenith(day, 28.0), day);
+        let dusk = blue_zenith([0.134, 0.0955, 0.094], -4.0);
+        assert!((lum(dusk) - lum([0.134, 0.0955, 0.094])).abs() < 1e-5 && dusk[2] > dusk[0], "{dusk:?}");
     }
 
     /// The ozone's Chappuis band takes red and green out of the twilight's

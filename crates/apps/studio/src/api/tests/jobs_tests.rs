@@ -204,6 +204,20 @@ fn device_build_preview_selects_only_fixed_recipes_without_launching() {
     for params in [
         json!({}),
         json!({"op":"preview","target":"ios"}),
+        json!({"op":"open"}),
+        json!({"op":"open","target":"ios","action":"install"}),
+        json!({"op":"preview","target":"xbox","action":"setup"}),
+        json!({"op":"preview","target":"quest","action":"setup","device":"usb"}),
+        json!({"op":"preview","target":"ios","action":"build","team":"BAD"}),
+        json!({"op":"preview","target":"ios","action":"build","team":"012345678?"}),
+        json!({"op":"preview","target":"tvos","action":"run","team":"ABC1234567"}),
+        json!({"op":"preview","target":"quest","action":"build","team":"ABC1234567"}),
+        json!({"op":"preview","target":"xbox","action":"build","signing_dir":"/unsafe"}),
+        json!({"op":"start","target":"xbox","action":"build","signing_dir":"/unsafe"}),
+        json!({"op":"start","target":"xbox","action":"build","keys":"/unsafe"}),
+        json!({"op":"preview","target":"ios","action":"install","external":true,"halo3":"/h3.iso"}),
+        json!({"op":"preview","target":"tvos","action":"build","halo1":"relative.iso"}),
+        json!({"op":"preview","target":"quest","action":"data","halo1":"/h1.iso"}),
         json!({"op":"start","target":"ios","action":"shell"}),
         json!({"op":"start","target":"other","action":"install"}),
         json!({"op":"start","target":"quest-viewer","action":"build","iso":"disc.iso"}),
@@ -241,6 +255,51 @@ fn device_build_preview_selects_only_fixed_recipes_without_launching() {
     assert_eq!(status["state"], "idle");
     assert_eq!(status["id"], 0);
     assert_eq!(status["log"], json!([]));
+}
+
+#[test]
+fn device_build_opens_without_running_and_keeps_setup_local() {
+    let mut app = App::new();
+    let temp = Temp::new("device-setup");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    for target in ["ios", "tvos", "quest", "quest-viewer"] {
+        let reply = call(
+            &mut api,
+            &mut app,
+            method,
+            json!({"op":"open","target":target}),
+        );
+        assert_eq!(reply["opened"], target);
+        assert_eq!(app.device_build.open_target.take().unwrap().name(), target);
+        let mut params = json!({"op":"preview","target":target,"action":"setup"});
+        let preview = call(&mut api, &mut app, method, params.clone());
+        assert_eq!(preview["command"], format!("just {target}-setup"));
+        params["op"] = json!("start");
+        assert_eq!(code_of(api.call(&mut app, method, params)), code::REFUSED);
+    }
+    let signed = call(
+        &mut api,
+        &mut app,
+        method,
+        json!({"op":"preview","target":"tvos","action":"install","team":"ABC1234567"}),
+    );
+    assert_eq!(signed["command"], "just tvos-install team=ABC1234567");
+    #[cfg(unix)]
+    for target in ["ios", "tvos", "quest", "xbox"] {
+        let preview = call(
+            &mut api,
+            &mut app,
+            method,
+            json!({"op":"preview","target":target,"action":"build","mappack":"off","halo1":"/h1.iso","halo3":"/h3.iso"}),
+        );
+        assert_eq!(
+            preview["command"],
+            format!("just {target} mappack=off halo1=/h1.iso halo3=/h3.iso")
+        );
+    }
+    assert_eq!(app.device_build.id, 0);
 }
 
 #[test]

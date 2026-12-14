@@ -25,8 +25,6 @@ pub struct MenuMusic {
 
 impl MenuMusic {
     pub fn read(m: &dyn GuestMemory) -> Result<Option<Self>, MemFault> {
-        use bink_hle::addr::{ST_ACTIVE, ST_BINK};
-
         let Some(scenario) = SCENARIO.pointer(m)? else {
             return Ok(None);
         };
@@ -51,7 +49,7 @@ impl MenuMusic {
             music_active: m.u32(UI_MUSIC_STATE.base)? == 1,
             music_requested: m.u32(UI_MUSIC_STATE.base + 4)? == 1,
             attract_reset_ui_ms: reset,
-            movie_active: m.u32(ST_BINK)? != 0 && m.u8(ST_ACTIVE)? != 0,
+            movie_active: crate::movies_glue::playing(m)?,
         }))
     }
 

@@ -710,6 +710,20 @@ pub enum BotThreads {
     Word(String),
 }
 
+/// The sandbox ids a match or batch file may name.
+pub const SANDBOXES: [&str; 4] = ["native", "halo1", "halo2", "halo3"];
+
+/// `s` as a sandbox id (case and edge spaces ignored), or the error that
+/// names the choices.
+pub fn parse_sandbox(s: &str) -> Result<&'static str, String> {
+    let t = s.trim().to_ascii_lowercase();
+    SANDBOXES
+        .iter()
+        .copied()
+        .find(|id| *id == t)
+        .ok_or_else(|| format!("unknown sandbox {s:?} (native, halo1, halo2, halo3)"))
+}
+
 impl MatchConfig {
     /// The `detail` key, `Full` when unset or invalid ([`resolve`] refuses
     /// an invalid one).
@@ -754,6 +768,12 @@ pub struct MatchConfig {
     pub team_play: Option<bool>,
     #[serde(default)]
     pub seed: u64,
+    /// The sandbox the level loads in (`native`, `halo1`, `halo2` or
+    /// `halo3`): written as `game.sandbox` into the run's data before it
+    /// boots (docs/live/sim-bench/sim-match-setup.md, "Sandbox"). Unset:
+    /// the data's own setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
     /// Stop after this many game ticks (30 a second).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_ticks: Option<u64>,
@@ -1050,6 +1070,11 @@ pub fn resolve(
     }
     if config.map.trim().is_empty() {
         problems.push("map: empty".to_string());
+    }
+    if let Some(s) = &config.sandbox
+        && let Err(e) = parse_sandbox(s)
+    {
+        problems.push(format!("sandbox: {e}"));
     }
     // Firefight is a Slayer game with team play on and no time limit
     // unless the file sets one (docs/live/sim-bench/sim.md, "Firefight").
@@ -1349,6 +1374,23 @@ impl Mode {
     }
 }
 
+/// The `maps` entry that stands for every multiplayer map there is.
+pub const ALL_MP: &str = "all-mp";
+
+/// A list, or one string standing for a list of one.
+fn string_or_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Form {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Form::deserialize(d)? {
+        Form::One(s) => vec![s],
+        Form::Many(v) => v,
+    })
+}
+
 /// A batch file (docs/live/sim-bench/sim.md §7).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1361,15 +1403,26 @@ pub struct BatchConfig {
     /// The match file every run starts from, relative to the batch file.
     #[serde(rename = "match")]
     pub match_file: PathBuf,
-    /// One run per map (default: the match's).
-    #[serde(default)]
+    /// One run per map (default: the match's). `"all-mp"`, alone or in the
+    /// list, is every multiplayer map there is: the disc's and the imported
+    /// store's ([`ALL_MP`], expanded by [`load_batch_with`]).
+    #[serde(default, deserialize_with = "string_or_list")]
     pub maps: Vec<String>,
     /// One run per game type (default: the match's).
     #[serde(default)]
     pub game_types: Vec<String>,
+    /// One run per sandbox (`native`, `halo1`, `halo2`, `halo3`; default:
+    /// the match's own). The run ids carry it when this is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sandboxes: Vec<String>,
     /// Write a coverage report per child and one merged report.
     #[serde(default)]
     pub audit: bool,
+    /// Judge every run by the acceptance verdict (`crate::verdict::judge_acceptance`:
+    /// roster, end condition, nav, travel, combat, sandbox); a flagged or
+    /// missing report fails the batch (`h2 sim batch` exits non-zero).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acceptance: bool,
     /// One run per seed (default: the match's).
     #[serde(default)]
     pub seeds: Vec<u64>,
@@ -1424,7 +1477,16 @@ pub struct Batch {
 /// Reads a batch file, its match file and its arms' tuning files, and plans
 /// its runs.
 pub fn load_batch(path: &Path) -> Result<Batch, String> {
-    let config: BatchConfig = parse_file(path)?;
+    load_batch_with(path, &|| Err(format!("maps = {ALL_MP:?} lists the maps of the disc and the store: run it with `h2 sim batch`")))
+}
+
+/// [`load_batch`], with `discover` listing every multiplayer map for a
+/// `maps` entry of [`ALL_MP`] (called once, only when there is one). The
+/// list replaces the entry where it stood; a name already listed is kept
+/// once.
+pub fn load_batch_with(path: &Path, discover: &dyn Fn() -> Result<Vec<String>, String>) -> Result<Batch, String> {
+    let mut config: BatchConfig = parse_file(path)?;
+    expand_maps(&mut config.maps, discover)?;
     let base = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let match_path = base.join(&config.match_file);
     let base_match: MatchConfig = parse_file(&match_path)?;
@@ -1434,7 +1496,29 @@ pub fn load_batch(path: &Path) -> Result<Batch, String> {
     plan(config, base_match, &read_arm, &read_bot, &base)
 }
 
-/// Plans a batch's runs: maps × game types × skills × seeds (× arms in
+/// Replaces an [`ALL_MP`] entry of `maps` with `discover`'s list.
+fn expand_maps(maps: &mut Vec<String>, discover: &dyn Fn() -> Result<Vec<String>, String>) -> Result<(), String> {
+    if !maps.iter().any(|m| m.eq_ignore_ascii_case(ALL_MP)) {
+        return Ok(());
+    }
+    let found = discover()?;
+    if found.is_empty() {
+        return Err(format!("maps = {ALL_MP:?}: no multiplayer map found on the disc or in the store"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for m in std::mem::take(maps) {
+        let list = if m.eq_ignore_ascii_case(ALL_MP) { found.clone() } else { vec![m] };
+        for name in list {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+    *maps = out;
+    Ok(())
+}
+
+/// Plans a batch's runs: maps × game types × sandboxes × skills × seeds (× arms in
 /// separate mode, × two legs in the swap modes). Every run's match file
 /// has its bots' tunings inline, the arm's over the bot's own, so a run
 /// directory is self-contained.
@@ -1528,6 +1612,11 @@ pub fn plan(
             None => file,
         });
     }
+    if config.maps.iter().any(|m| m.eq_ignore_ascii_case(ALL_MP)) {
+        problems.push(format!(
+            "maps = {ALL_MP:?} was not expanded: only `h2 sim batch` lists the disc's and the store's maps"
+        ));
+    }
     let maps = if config.maps.is_empty() {
         vec![base_match.map.clone()]
     } else {
@@ -1555,6 +1644,21 @@ pub fn plan(
                 }
                 Err(e) => {
                     problems.push(e);
+                    None
+                }
+            })
+            .collect()
+    };
+    let sandboxes: Vec<Option<String>> = if config.sandboxes.is_empty() {
+        vec![base_match.sandbox.clone()]
+    } else {
+        config
+            .sandboxes
+            .iter()
+            .map(|s| match parse_sandbox(s) {
+                Ok(id) => Some(id.to_string()),
+                Err(e) => {
+                    problems.push(format!("sandboxes: {e}"));
                     None
                 }
             })
@@ -1606,7 +1710,12 @@ pub fn plan(
             } else {
                 format!("{}-{game_type}", safe(map))
             };
+            for sandbox in &sandboxes {
             for skill in &skills {
+                let name = match sandbox.as_deref().filter(|_| !config.sandboxes.is_empty()) {
+                    Some(sb) => format!("{name}-{sb}"),
+                    None => name.clone(),
+                };
                 let name = match skill {
                     Some(s) => format!("{name}-{s}"),
                     None => name.clone(),
@@ -1622,6 +1731,7 @@ pub fn plan(
                         c.game_type = game_type.clone();
                         c.team_play = *team_play;
                         c.seed = seed;
+                        c.sandbox = sandbox.clone();
                         if config.detail.is_some() {
                             c.detail = config.detail.clone();
                         }
@@ -1661,6 +1771,7 @@ pub fn plan(
                         runs.extend(swapped_run);
                     }
                 }
+            }
             }
         }
     }

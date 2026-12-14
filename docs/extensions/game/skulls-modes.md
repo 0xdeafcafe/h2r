@@ -13,7 +13,7 @@ main menu (mode 3), whatever the array holds.
 
 | n | Skull | Read at (function) | What it gates | Scope |
 |---|---|---|---|---|
-| 0 | Envy | `0xc50fd` (`0xc50a0`, campaign-only as a whole), `0xc579d` | the player's flashlight becomes active camo | simulation (player unit) |
+| 0 | Envy | `0xc50fd` (`0xc50a0`; the swap is the campaign's, the flashlight runs in every mode), `0xc579d` | the player's flashlight becomes active camo | simulation (player unit) |
 | 1 | GBP | `0xca13f` (`0xca0b0`) | an effect spawn (community: confetti on a headshot) | simulation, effect only |
 | 2 | Assassins | `0xc6841` | AI units get the camo flag | AI |
 | 3 | Thunderstorm | `0x203759` (`0x2036c0`) | AI characters take the next rank's variant | AI |

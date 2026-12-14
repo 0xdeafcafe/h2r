@@ -78,6 +78,53 @@ pub(super) fn model(m: &dyn GuestMemory, vehi: u32) -> R<Option<u32>> {
     reference(m, hlmt + 4, *b"mode")
 }
 
+/// coll.txt: the collision model's regions (`+0x1c`), each permutation's
+/// BSP physics boxes (`+0xc` of a permutation, `+0x10` centre and `+0x20`
+/// half extents of an element, 0x70 apart): their union is what the
+/// vehicle collides as. The half-width is the box's lateral reach (the
+/// model's Y, left) and the height its full vertical span. `None` when
+/// the vehicle has no readable collision model or the box is not a
+/// believable one.
+pub(super) fn collision_hull(m: &dyn GuestMemory, vehi: u32) -> R<Option<[f32; 2]>> {
+    let Some(hlmt) = reference(m, vehi + 0x38, *b"hlmt")? else {
+        return Ok(None);
+    };
+    let Some(coll) = reference(m, hlmt + 0xc, *b"coll")? else {
+        return Ok(None);
+    };
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    let regions = m.i32(coll + 0x1c)?.clamp(0, 16) as u32;
+    let region_base = m.u32(coll + 0x20)?;
+    for r in 0..if region_base == 0 { 0 } else { regions } {
+        let region = region_base + r * 0xc;
+        let perms = m.i32(region + 4)?.clamp(0, 64) as u32;
+        let perm_base = m.u32(region + 8)?;
+        for p in 0..if perm_base == 0 { 0 } else { perms } {
+            let perm = perm_base + p * 0x14;
+            let boxes = m.i32(perm + 0xc)?.clamp(0, 16) as u32;
+            let box_base = m.u32(perm + 0x10)?;
+            for b in 0..if box_base == 0 { 0 } else { boxes } {
+                let at = box_base + b * 0x70;
+                for axis in 0..3u32 {
+                    let centre = m.f32(at + 0x10 + 4 * axis)?;
+                    let half = m.f32(at + 0x20 + 4 * axis)?.abs();
+                    if !(centre.is_finite() && half.is_finite()) {
+                        return Ok(None);
+                    }
+                    lo[axis as usize] = lo[axis as usize].min(centre - half);
+                    hi[axis as usize] = hi[axis as usize].max(centre + half);
+                }
+            }
+        }
+    }
+    if lo[1] > hi[1] {
+        return Ok(None);
+    }
+    let width = lo[1].abs().max(hi[1].abs());
+    let height = hi[2] - lo[2];
+    Ok(((0.15..=7.0).contains(&width) && (0.2..=8.0).contains(&height)).then_some([width, height]))
+}
+
 /// mode.txt: the compression block at +0x14 has one element with
 /// position bounds. Measure the side and the full vertical span.
 pub(super) fn hull(m: &dyn GuestMemory, mode: u32) -> R<Option<[f32; 2]>> {

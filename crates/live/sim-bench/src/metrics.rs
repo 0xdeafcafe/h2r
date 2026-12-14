@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::clock::SpeedMeter;
 use crate::config::Detail;
 
+/// The most a unit moves in one tick, in world units (a vehicle at speed is
+/// well under it): a longer step is a teleport and adds no distance.
+const MAX_STEP: f64 = 5.0;
+
 /// The report's format tag.
 pub const FORMAT: &str = "h2-sim-report/1";
 
@@ -25,6 +29,8 @@ pub struct PlayerSample {
     /// Their unit is alive.
     pub alive: bool,
     pub in_vehicle: bool,
+    /// Where their unit is, in world units, when known.
+    pub pos: Option<[f64; 3]>,
     /// Grenades carried, when known.
     pub grenades: Option<u32>,
     pub score: i32,
@@ -686,6 +692,11 @@ pub struct PlayerReport {
     /// Grenades thrown: the carried count falling within a life.
     pub grenades: u64,
     pub stuck_ticks: u64,
+    /// World units the unit travelled while alive (the sum of its per-tick
+    /// moves; a respawn's jump is not counted). The acceptance verdict
+    /// asks every bot to have moved ([`crate::verdict`]).
+    #[serde(default)]
+    pub distance: f64,
     pub repaths: u64,
     /// Ticks in an objective activity (carry, keep, play).
     pub objective_ticks: u64,
@@ -924,6 +935,10 @@ pub struct BotInfo {
 
 #[derive(Clone, Debug, Default)]
 struct Acc {
+    /// World units moved while alive ([`PlayerReport::distance`]).
+    distance: f64,
+    /// Where the unit was last tick, while alive.
+    last_pos: Option<[f64; 3]>,
     shots: u64,
     hits: u64,
     damage_dealt: f64,
@@ -1134,6 +1149,23 @@ impl Tally {
         self.last_tick = Some(s.tick);
         for p in &s.players {
             let a = self.acc.entry(p.index).or_default();
+            match (p.alive, p.pos) {
+                (true, Some(pos)) => {
+                    if let Some(from) = a.last_pos {
+                        let step = ((pos[0] - from[0]).powi(2)
+                            + (pos[1] - from[1]).powi(2)
+                            + (pos[2] - from[2]).powi(2))
+                        .sqrt();
+                        // A step no unit walks in a tick is a teleport
+                        // (a respawn, a snapshot load), not travel.
+                        if step <= MAX_STEP {
+                            a.distance += step;
+                        }
+                    }
+                    a.last_pos = Some(pos);
+                }
+                _ => a.last_pos = None,
+            }
             if p.alive {
                 a.alive_ticks += 1;
                 if p.in_vehicle {
@@ -1424,6 +1456,7 @@ impl Tally {
                 vehicle_ticks: a.vehicle_ticks,
                 grenades: a.grenades,
                 stuck_ticks: a.stuck_ticks,
+                distance: a.distance,
                 repaths: a.repaths,
                 objective_ticks: a.objective_ticks,
                 doing: a.doing.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
@@ -2244,6 +2277,21 @@ mod tests {
         assert_eq!(b.objective_ticks, 1);
         assert_eq!(b.doing.get("roam"), Some(&2));
         assert_eq!(b.doing.get("fight"), Some(&1));
+    }
+
+    #[test]
+    fn distance_sums_a_living_units_steps_and_skips_teleports() {
+        let mut t = Tally::new();
+        t.start(0);
+        let at = |x: f64, alive: bool| PlayerSample { pos: Some([x, 0.0, 0.0]), alive, ..p(1, 0) };
+        // Walks 1 then 2 units, is killed, respawns far away (not travel),
+        // then walks 3 more.
+        for (tick, x, alive) in [(0, 0.0, true), (1, 1.0, true), (2, 3.0, true), (3, 3.0, false), (4, 500.0, true), (5, 503.0, true)] {
+            t.tick(&sample(tick, vec![at(x, alive)]));
+        }
+        let r = t.report(Finish::bare(End::Stopped));
+        let d = r.player(1).unwrap().distance;
+        assert!((d - 6.0).abs() < 1e-9, "{d}");
     }
 
     #[test]
