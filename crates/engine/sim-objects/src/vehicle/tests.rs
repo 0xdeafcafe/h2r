@@ -387,8 +387,9 @@ impl VehicleHost for Fake {
         direction: [f32; 3],
         scale: f32,
         metal: bool,
+        rolling: bool,
     ) {
-        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal}"));
+        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal} {rolling}"));
     }
     async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
         self.log(format!("step_effect {position:?} {forward:?} {normal:?} {scale}"));
@@ -931,6 +932,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             direction: [0.0, 0.0, 1.0],
             scale: 0.75,
             metal: false,
+            rolling: true,
         },
         StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], normal: [-1.0, 0.0, 0.0], scale: 0.125 },
     ];
@@ -941,7 +943,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Suspension 0.25",
             "step_sound Crash 1",
             "step_collision_damage 0.5",
-            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false",
+            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false true",
             "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"
@@ -1051,4 +1053,14 @@ fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     assert_eq!(body.part_field(VehiclePart::HOLD), 0);
     assert_eq!(&body.body[0x368..0x370], [0.75f32.to_le_bytes(), 1.5f32.to_le_bytes()].concat());
     assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
+}
+
+#[test]
+fn the_mover_is_the_last_engine_noted_for_the_object() {
+    use crate::movement::MovementModel;
+    let object = 0xe7b2_0c41;
+    assert_eq!(mover(object), None);
+    note_mover(object, 40, MovementModel::Halo1);
+    note_mover(object, 41, MovementModel::Halo2);
+    assert_eq!(mover(object), Some((41, MovementModel::Halo2)));
 }

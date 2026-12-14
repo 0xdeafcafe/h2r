@@ -580,10 +580,19 @@ pub enum StepEvent {
     RiderDamage,
     /// The globals' vehicle collision damage to the object, at `scale`.
     CollisionDamage { scale: f32 },
-    /// A surface effect where a mass point slides: the material's name
-    /// (`None` for none), the point, the direction, the scale, and whether
-    /// the point is a metal one (a tread's or a hull's, not a tyre's).
-    MaterialEffect { material: Option<&'static str>, position: [f32; 3], direction: [f32; 3], scale: f32, metal: bool },
+    /// A surface effect where a mass point moves along the ground: the
+    /// material's name (`None` for none), the point, the direction, the
+    /// scale, whether the point is a metal one (a tread's or a hull's, not
+    /// a tyre's), and whether it rolls (a tyre moving along its forward,
+    /// not sliding across it).
+    MaterialEffect {
+        material: Option<&'static str>,
+        position: [f32; 3],
+        direction: [f32; 3],
+        scale: f32,
+        metal: bool,
+        rolling: bool,
+    },
     /// The definition's effect (thrusters) where the incident ray
     /// (`forward`) meets the surface facing `normal`, at `scale`.
     Effect { position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32 },
