@@ -449,6 +449,8 @@ mod tests {
         assert_eq!(name("halo3_zanzibar", Some("h3"), None), Some("h3_last_resort"));
         for map in ["070_waste", "halo3_070_waste"] {
             assert_eq!(name(map, Some("h3"), Some(0)), Some("h3_ark"));
+            let plan = crate::sky_selection::plan(&p, map, Some("h3_ark"), &[]).unwrap().unwrap();
+            assert!(plan.own && plan.preset.bodies.is_empty());
         }
         assert_eq!(name("zanzibar", None, None), Some("earth_coast"));
         // A level cut between skies: the slot named wins, the map's own default is the rest.

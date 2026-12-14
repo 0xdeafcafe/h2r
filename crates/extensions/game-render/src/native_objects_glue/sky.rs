@@ -117,9 +117,10 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// map load).
 fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)], family: &mut [h3_render::objects::PartInput], generation: Option<u64>) -> bool {
     let vertices = &loaded.vertices;
-    for (index, part) in loaded.geometry.parts.iter().enumerate().filter(|(_, p)| sky_part(p)) {
+    for (index, part) in loaded.geometry.parts.iter().enumerate() {
         let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
         let mesh = family.iter_mut().find(|p| p.section == section && usize::from(p.part) == index);
+        if !survey_part(part, mesh.is_some()) { continue; }
         let is_drawn = mesh.is_some() || drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index);
         // What became of each part looked at, kept for `render.environment
         // {parts: true}` (`sky_paint::note_part`).
@@ -387,6 +388,12 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
     p.kind == SKY_PART_KIND && p.material != u16::MAX && p.index_count != 0
 }
 
+/// Stored parts come from the family's actual draw list. The layer-15
+/// walk's transparent-only filter would discard opaque sky meshes.
+fn survey_part(p: &tags::geometry::Part, stored: bool) -> bool {
+    stored || sky_part(p)
+}
+
 /// The parts of `section` that fade by elevation this frame, by their
 /// section and part (`PlannedDraw::key`), each with its band: those whose
 /// shader `band` gives one for (a painted cloud layer crossfading with
@@ -464,11 +471,10 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, de
     }
     let models = lit.get_or_insert_with(|| LitObjects::new(device));
     if sections.iter().all(|s| s.parts.is_empty()) {
-        // `0x0004c690` walks the same parts and draws none of them.
-        logging::info!(
-            target: "native_objects", "sky model {:#010x} has no part with a layer-15 pass; it draws nothing, as on the Xbox",
-            mode.0
-        );
+        // The stored mesh has its own stage outside the layer-15 walk.
+        if sections.is_empty() {
+            logging::info!(target: "native_objects", "sky model {:#010x} has no drawable parts", mode.0);
+        }
         return Ok(sections);
     }
     if !models.has(mode.0) {
@@ -1117,6 +1123,11 @@ mod tests {
         };
         let walked: Vec<u16> = (0..8).filter(|&kind| sky_part(&part(kind, 0, 6))).collect();
         assert_eq!(walked, [4]);
+        for kind in 0..=5 {
+            let p = part(kind, 0, 6);
+            assert!(survey_part(&p, true), "stored kind {kind} has a family draw");
+            assert_eq!(survey_part(&p, false), kind == 4);
+        }
         assert!(!sky_part(&part(4, u16::MAX, 6)), "no material");
         assert!(!sky_part(&part(4, 0, 0)), "no indices");
     }

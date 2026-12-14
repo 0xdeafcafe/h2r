@@ -7,3 +7,4 @@ about: The installation's outer arms, desert terrain and galaxy under the sky mo
 seed: 'halo3\levels\solo\070_waste\sky\sky_00\sky_waste_00'
 atmosphere:
   eye: ground
+  mie: 1.0
