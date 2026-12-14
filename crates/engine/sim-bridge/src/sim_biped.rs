@@ -1218,8 +1218,14 @@ pub async fn post_update(cx: Cx) -> EntryResult {
     Ok(Ret::new(0, 4))
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(CALLS);
     b.raw()
         .implement_async(&points::UNIT_ACTIONS_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(actions_update(cx)) })
         .replaces_guest();

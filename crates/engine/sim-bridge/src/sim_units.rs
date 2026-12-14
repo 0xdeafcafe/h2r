@@ -1027,10 +1027,16 @@ pub const GUEST_CALLS: &[u32] = &[
     UNIT_ADD_WEAPON,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED), (leaves::LABEL, &leaves::REPLACED), (after_root::LABEL, &after_root::REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 /// Both entries run no guest body, whatever a case: [`REPLACED`]'s guest
 /// code is left out of the lift (docs/recompiler/emit/lift-pruning.md).
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

@@ -65,38 +65,10 @@ pub fn table() -> &'static Table {
 }
 
 /// The label of the typed entry that replaces the body at `entry`, if one
-/// does: typed Rust over typed guest callouts (`crate::sim_projectile`,
-/// `crate::sim_units`, `crate::sim_biped_leaves`, `crate::sim_biped`,
-/// `crate::sim_creature`, `crate::sim_vehicle`, `crate::sim_item`,
-/// `crate::sim_weapon`).
+/// does: typed Rust over typed guest callouts, one row per module in
+/// [`crate::typed_entries::ALL`].
 pub fn typed(entry: u32) -> Option<&'static str> {
-    let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
-    let vehicle = crate::sim_vehicle::REPLACED.iter().map(|p| (p.base, crate::sim_vehicle::LABEL));
-    let item = crate::sim_item::REPLACED.iter().map(|p| (p.base, crate::sim_item::LABEL));
-    let weapon = crate::sim_weapon::REPLACED.iter().map(|p| (p.base, crate::sim_weapon::LABEL));
-    let scenery = crate::sim_scenery::REPLACED.iter().map(|p| (p.base, crate::sim_scenery::LABEL));
-    let device = crate::sim_device::REPLACED.iter().map(|p| (p.base, crate::sim_device::LABEL));
-    let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
-    let slots = crate::sim_device_slots::REPLACED.iter().map(|p| (p.base, crate::sim_device_slots::LABEL));
-    let device_use = crate::sim_device_use::REPLACED.iter().map(|p| (p.base, crate::sim_device_use::LABEL));
-    let grenade = crate::sim_grenade::REPLACED.iter().map(|p| (p.base, crate::sim_grenade::LABEL));
-    let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
-    let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
-    let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
-    let after_root = crate::sim_units::after_root::REPLACED.iter().map(|p| (p.base, crate::sim_units::after_root::LABEL));
-    let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
-    let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
-    let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
-    let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
-    let weapon_leaves = crate::sim_weapon_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_leaves::LABEL));
-    let damage_leaves = crate::sim_damage_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_damage_leaves::LABEL));
-    let walks = crate::sim_walks::REPLACED.iter().map(|p| (p.base, crate::sim_walks::LABEL));
-    let weapon_writers = crate::sim_weapon_writers::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_writers::LABEL));
-    let damage_appliers = crate::sim_damage_appliers::REPLACED.iter().map(|p| (p.base, crate::sim_damage_appliers::LABEL));
-    let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
-    let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
-    let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(slots).chain(device_use).chain(grenade).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    crate::typed_entries::label(entry)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -112,33 +84,7 @@ pub(crate) fn install(b: &mut Builder) {
         b.calls_guest_slice(calls);
     }
     install_bodies(b, table());
-    crate::sim_projectile::install(b);
-    crate::sim_units::install(b);
-    crate::sim_biped_leaves::install(b);
-    crate::sim_biped::install(b);
-    crate::sim_creature::install(b);
-    crate::sim_vehicle::install(b);
-    crate::sim_item::install(b);
-    crate::sim_weapon::install(b);
-    crate::sim_scenery::install(b);
-    crate::sim_device::install(b);
-    crate::sim_machine::install(b);
-    crate::sim_device_slots::install(b);
-    crate::sim_device_use::install(b);
-    crate::sim_grenade::install(b);
-    crate::sim_equipment::install(b);
-    crate::sim_ai_entries::install(b);
-    crate::sim_mover_record::install(b);
-    crate::sim_damage_update::install(b);
-    crate::sim_weapon_leaves::install(b);
-    crate::sim_weapon_writers::install(b);
-    crate::sim_damage_leaves::install(b);
-    crate::sim_walks::install(b);
-    crate::sim_damage_appliers::install(b);
-    crate::sim_projectile_leaves::install(b);
-    crate::sim_projectile_tree::install(b);
-    crate::sim_weapon_fire::install(b);
-    crate::sim_melee::install(b);
+    crate::typed_entries::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -579,38 +525,11 @@ mod tests {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS, "{}", point.name);
         }
-        // The projectile update, the unit, biped, creature, vehicle, item, weapon, scenery,
-        // device, machine and mover-record entries are the
-        // typed entries.
-        for point in crate::sim_projectile::REPLACED
-            .iter()
-            .chain(&crate::sim_units::REPLACED)
-            .chain(&crate::sim_units::leaves::REPLACED)
-            .chain(&crate::sim_units::after_root::REPLACED)
-            .chain(&crate::sim_biped_leaves::REPLACED)
-            .chain(&crate::sim_biped::REPLACED)
-            .chain(&crate::sim_creature::REPLACED)
-            .chain(&crate::sim_vehicle::REPLACED)
-            .chain(&crate::sim_item::REPLACED)
-            .chain(&crate::sim_weapon::REPLACED)
-            .chain(&crate::sim_scenery::REPLACED)
-            .chain(&crate::sim_device::REPLACED)
-            .chain(&crate::sim_machine::REPLACED)
-            .chain(&crate::sim_device_slots::REPLACED)
-            .chain(&crate::sim_device_use::REPLACED)
-            .chain(&crate::sim_grenade::REPLACED)
-            .chain(&crate::sim_mover_record::REPLACED)
-            .chain(&crate::sim_damage_update::REPLACED)
-            .chain(&crate::sim_weapon_leaves::REPLACED)
-            .chain(&crate::sim_weapon_writers::REPLACED)
-            .chain(&crate::sim_damage_leaves::REPLACED)
-            .chain(&crate::sim_walks::REPLACED)
-            .chain(&crate::sim_damage_appliers::REPLACED)
-            .chain(&crate::sim_projectile_leaves::REPLACED)
-            .chain(&crate::sim_projectile_tree::REPLACED)
-            .chain(&crate::sim_weapon_fire::REPLACED)
-        {
+        // Every point a registry row replaces is that row's typed entry,
+        // under the row's label.
+        for (label, point) in crate::typed_entries::replaced() {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(implement.label, label, "{}", point.name);
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
             assert!(!owns(point.base), "{}", point.name);
         }
