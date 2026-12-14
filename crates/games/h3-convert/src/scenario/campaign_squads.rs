@@ -41,7 +41,7 @@ pub fn placed(condition: h3_map::campaign::squads::Condition, players: u32) -> b
     use h3_map::campaign::squads::Condition;
     match condition {
         // Difficulty is a separate predicate in the encounter script.
-        Condition::Always | Condition::HeroicOrHigher => true,
+        Condition::Always | Condition::HeroicOrHigher | Condition::NormalOrLower => true,
         Condition::Solo => players <= 1,
         Condition::AtMostPlayers(max) => players <= max,
     }
