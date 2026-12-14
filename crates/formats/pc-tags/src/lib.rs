@@ -27,6 +27,11 @@ mod disc_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;
+/// An Xbox-layout tag set exported as a Vista or MCC map
+/// ([`export::to_pc_map`]).
+pub mod export;
+#[cfg(test)]
+mod export_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]
