@@ -123,7 +123,9 @@ guest's remaining readers take from it. The tests' seam does neither.
 The Havok shell can share one callout seam over its declared stores. The
 shell and its callees operate directly on the arena throughout the step.
 Nested object writers refresh their inputs there and flush each edit there
-(`sim_objects::writers`). With grouping enabled the bridge scatters objects
+(`sim_objects::writers`).
+
+With grouping enabled the bridge scatters objects
 before the shell and refreshes them on return, including an error return.
 The ledger counts each call. Other rows retain their per-call seams.
 
@@ -345,7 +347,9 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 
 Seat callouts scatter the player datums and globals while retaining the live
 first-person block in the arena. Row 26 captures the block on exit so later
-scatters carry its final writes. The effects walk can publish this block
+scatters carry its final writes.
+
+The effects walk can publish this block
 once at the first update. Its callees only read the block. The player
 scatter can reuse a comparison buffer while still reading every byte on
 each crossing. The light walk can retain the image constants until the
@@ -411,7 +415,9 @@ reserved) has no bytes, and a length or size word other than retail's is
 each row that imports physics. A physical write watch covers the header
 and heap, including writes through aliases. The reader copies adjacent
 dirty pages together and reads the whole heap after a restore, relocation,
-watch epoch change or missing coverage. `Heap::scatter` gives the writes that put it back. A checkpoint is
+watch epoch change or missing coverage.
+
+`Heap::scatter` gives the writes that put it back. A checkpoint is
 the section plus the machine snapshot, as for the objects. Tests:
 `the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
 `a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,

@@ -138,6 +138,7 @@ struct State {
     /// The running cost totals when counting began, for
     /// `wall.bots_ms_per_tick`, `wall.phantom_*` and `flat.fixups_per_tick`.
     costs_start: Option<Costs>,
+    arena_probe: Option<sim_bench::diff::ArenaProbe>,
     /// The initial RNG seed has been written for this match.
     set_up: bool,
     /// The game options' spawn words have been written for this game.
@@ -654,6 +655,7 @@ impl Sim {
                 dispatch_start: None,
                 dispatch_end: None,
                 costs_start: None,
+                arena_probe: None,
                 set_up: false,
                 spawn_seeded: false,
                 fired: Vec::new(),
@@ -1302,6 +1304,9 @@ fn build_report(inner: &Inner, s: &State) -> Report {
                 .collect(),
         );
     }
+    if let Some(components) = &mut report.state_components_v1 {
+        components.arena_probe.clone_from(&s.arena_probe);
+    }
     if let Some(start) = &s.costs_start {
         let now = costs_now();
         report.set_costs(
@@ -1450,6 +1455,19 @@ fn kit_map_named<'a>(
             m.name.eq_ignore_ascii_case(name) || dir_base.is_some_and(|d| crate::lobby_start::same_map(base, d))
         })
     })
+}
+
+/// Reuse the raw hash's existing capture once per match. No guest reads,
+/// no raw bytes in the report and no changes to the equality comparison.
+fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {
+    let block = bytes.get(..sim_bench::diff::ARENA_BLOCK as usize)?;
+    let digest = |b: &[u8]| format!("{:016x}", lockstep::hash_arena(b, None));
+    let rows = block.chunks_exact(256).map(digest).collect();
+    let columns = (0..256).map(|i| {
+        let column: [u8; 256] = std::array::from_fn(|j| block[j * 256 + i]);
+        digest(&column)
+    }).collect();
+    Some(sim_bench::diff::ArenaProbe { tick, rows, columns })
 }
 
 /// The tick driver's time per phase between two ledger reads: the report's
@@ -1706,6 +1724,7 @@ impl hooks::Feature for SimMetrics {
             s.dispatch_start = None;
             s.dispatch_end = None;
             s.costs_start = None;
+            s.arena_probe = None;
             s.setup.enter(SetupStage::Bind, Instant::now());
             s.pages.base = None;
             s.pages.wanted = false;
@@ -1828,6 +1847,15 @@ impl hooks::Feature for SimMetrics {
                     // `detail = "training"` or "spatial" leaves it out too,
                     // with all but a sparse few of the digests.
                     if full_detail && me.matched.config.components != Some(false) {
+                        if s.tally.resets() != resets {
+                            s.arena_probe = None;
+                        }
+                        if arena.is_some() && s.arena_probe.is_none()
+                            && let Some(buffer) = &arena_buffer
+                        {
+                            let bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
+                            s.arena_probe = arena_probe(tick, &bytes);
+                        }
                         let mut components = state_hash::components(&snap, rng);
                         if let Some(events) = voice_events {
                             components.push(("sound.voices".into(), events));
@@ -2262,6 +2290,22 @@ fn write_seed(g: &mut runtime::Guest, seed: u64) -> std::result::Result<u32, run
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_block_probe_isolates_an_arena_byte_without_masking_it() {
+        let mut bytes = vec![0; 0x10001];
+        let before = arena_probe(1, &bytes).unwrap();
+        bytes[0x10000] = 1;
+        assert_eq!(arena_probe(1, &bytes).unwrap(), before);
+        bytes[0x28e0] = 1;
+        let after = arena_probe(1, &bytes).unwrap();
+        let changed = |a: &[String], b: &[String]| {
+            a.iter().zip(b).enumerate().filter_map(|(i, (x, y))| (x != y).then_some(i)).collect::<Vec<_>>()
+        };
+        assert_eq!(changed(&before.rows, &after.rows), [0x28]);
+        assert_eq!(changed(&before.columns, &after.columns), [0xe0]);
+        assert!(arena_probe(1, &bytes[..0xffff]).is_none());
+    }
 
     #[test]
     fn spawn_words_follow_the_match_seed_alone() {

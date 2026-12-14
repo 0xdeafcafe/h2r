@@ -134,6 +134,12 @@ so a wrong pointer is left out, never counted. An array never read is
 absent. The reads are three pointers, five headers and 64 bytes a tick.
 A report has no `guest_census` before its first counted tick.
 
+With arena verification and component reporting, `state_components_v1.arena_probe`
+holds row and column digests of the first captured `arena.00`, a 256 by 256
+byte grid. At the same tick in two reports, differing rows and columns
+give candidate byte offsets `row * 256 + column`. A single differing row
+or column pins down the offsets. The probe leaves the raw hash intact.
+
 The `tick_phases` block (`sim_bench::metrics::TickPhases`) is the tick
 driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `loop_ms_per_tick` (tick entry to the next entry, sound included) and
@@ -143,10 +149,12 @@ driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `tick_phases.breakdown` lists inclusive `ms_per_tick` and `calls_per_tick`
 over the same match window, largest first. `tick/open` covers entry through
 record build and apply. `tick/close` covers the last phase boundary through
-tick exit. Together with `phases` these account for the tick body. The
-other timings overlap. The three object walks exclude their surrounding
+tick exit. Together with `phases` these account for the tick body.
+
+The other timings overlap. The three object walks exclude their surrounding
 store copies. `call/` includes per-object callbacks, type slots by target
 and the named callees of the Havok, effects, lights and player rows.
+
 Store rows include per-tick item traffic where available, including heap
 bytes read and kept. Store timings inside a callout sample one crossing
 in 16. Counts include every crossing. The counters are process-wide
@@ -175,7 +183,9 @@ so accuracy can exceed 1.
 
 Each phantom's `weapon_accuracy` rows count shots the multiplayer weapon
 stats register and shots the game credits with a hostile hit. The reporting
-code identifies the fired weapon. The decision range to the bot's visible
+code identifies the fired weapon.
+
+The decision range to the bot's visible
 target at fire is close (under 3 world units), mid (3 to under 12), long
 (12 and above) or unknown. A delayed projectile keeps its firing range.
 Pellets and splash from one registered shot can earn one hit.
@@ -183,7 +193,9 @@ Pellets and splash from one registered shot can earn one hit.
 `crates/extensions/game-core/src/bot_accuracy.rs` observes `WEAPON_STAT_BUCKET`.
 The shot registration at `0x15cca0` stores a 16-bit shot ID, reporting code
 and tick in one of eight entries per shooter. It looks up the weapon bucket
-at `0x15cd65` before incrementing weapon statistic 4. The hit path at
+at `0x15cd65` before incrementing weapon statistic 4.
+
+The hit path at
 `0x15cd90` checks hostility and matches a pending shot ID before its lookup
 at `0x15ce40`, increments statistic 5 and invalidates the entry. The rows
 follow these same slots across weapon switches and report hits divided by
@@ -301,6 +313,7 @@ The store file (`<map>.h2store`) contains a 24-byte header, a sorted
 range index and the recorded bytes. Version 1 of the index pads bulk
 ranges to the same offset within a 4 KiB page as their logical map
 offset. The reader also accepts packed version 0 indexes.
+
 `vfs::SimStoreBackend` maps the file read-only. The configured editor
 and server map layers take precedence. The guest sees the original
 logical file length, and an unreadable store fails its reads.
@@ -310,12 +323,14 @@ or contiguous store range can supply whole pages directly to guest RAM.
 On macOS, boot selects a dedicated paged RAM mapping when this read path
 is enabled. Ordinary play and the light profile's copy control use the
 usual heap backing. Flat RAM keeps its separate aliasable mapping.
+
 The kernel attempts one mapping for the full NtReadFile request, before
 dividing a copied read into 64 KiB chunks. At least 16 whole host pages
 must fit. The physical destination and file offset must have the same
 remainder modulo the host page size. Partial edge pages are copied,
-and guest writes to a mapped page are private to that process. Flat
-RAM aliases, access traps, HLE write capture, mutable files and composed
+and guest writes to a mapped page are private to that process.
+
+Flat RAM aliases, access traps, HLE write capture, mutable files and composed
 map streams take the ordinary copy path. The host reports the first
 refusal for each reason on stderr. See [the switch registry](../../runtime/switches.md)
 for the copy control.
@@ -350,7 +365,9 @@ batches.
 `ttk_kills` and `ttk_ticks` are the time to kill. A fight is a player's
 hits with damage on one opponent, none more than 150 ticks after the
 last. When the player kills that opponent, the ticks from the fight's
-first hit to the kill are one sample. `ttk_ticks` is the mean over
+first hit to the kill are one sample.
+
+`ttk_ticks` is the mean over
 `ttk_kills`. A kill in one hit counts as 0 ticks. A kill with no damage
 report from the killer on the victim (a fall the killer caused) has no
 sample.
