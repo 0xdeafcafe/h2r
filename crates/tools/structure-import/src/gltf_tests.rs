@@ -318,7 +318,9 @@ fn a_mesh_without_primitives_or_positions_is_left_out() {
     assert!(scene.notes.contains(&"mesh 1 (absent): no primitives, no triangles: left out".to_owned()));
     let scene = quad_with(vec![json!({ "name": "bare", "primitives": [{ "attributes": {} }] })]).unwrap();
     assert!(scene.notes.contains(&"mesh 1 (bare): no positions, no triangles: left out".to_owned()));
-    assert_eq!(scene.meshes.len(), 1);
+    // The quad's two nodes, and nothing of the bare mesh.
+    assert_eq!(scene.meshes.len(), 2);
+    assert_eq!(scene.triangles(), 4);
 }
 
 #[test]
@@ -327,6 +329,28 @@ fn a_curve_beside_a_mesh_imports_the_mesh() {
     assert_eq!(scene.meshes.len(), 2);
     assert_eq!(scene.triangles(), 4);
     assert_eq!(scene.notes.iter().filter(|n| n.contains("curve")).count(), 1);
+}
+
+#[test]
+fn a_node_with_no_mesh_beside_a_mesh_is_named_in_one_note() {
+    // What Blender writes for a curve with no surface: a node, no mesh.
+    let (mut doc, bin) = quad(None);
+    for name in ["BezierCurve", "Empty"] {
+        let node = doc["nodes"].as_array().unwrap().len();
+        doc["nodes"].as_array_mut().unwrap().push(json!({ "name": name }));
+        doc["scenes"][0]["nodes"].as_array_mut().unwrap().push(json!(node));
+    }
+    let scene = read(&glb(&doc, &bin), None).unwrap();
+    assert_eq!(scene.meshes.len(), 2);
+    assert_eq!(scene.triangles(), 4);
+    assert!(
+        scene.notes.contains(
+            &"2 objects with no mesh left out (a curve with no surface, an empty, a camera or a light): BezierCurve, Empty"
+                .to_owned()
+        ),
+        "{:?}",
+        scene.notes
+    );
 }
 
 #[test]

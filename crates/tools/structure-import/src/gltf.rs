@@ -63,16 +63,19 @@ pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
     };
     let materials = doc.materials(&mut notes);
     let mut meshes = Vec::new();
-    let mut left_out = 0;
+    let mut left = Left::default();
     for root in doc.roots() {
-        doc.walk(root, &IDENTITY, 0, &mut meshes, &mut notes, &mut left_out)?;
+        doc.walk(root, &IDENTITY, 0, &mut meshes, &mut notes, &mut left)?;
     }
-    if left_out > 0 && meshes.iter().all(|m| m.triangles.is_empty()) {
+    if left.count > 0 && meshes.iter().all(|m| m.triangles.is_empty()) {
         return Err(Error::NoTriangles {
             file: "the file".to_owned(),
-            left_out,
+            left_out: left.count,
             unit: "objects",
         });
+    }
+    if let Some(note) = left.note() {
+        notes.push(note);
     }
     let scene = Scene {
         up: Up::Y,
@@ -223,6 +226,36 @@ struct Prim {
     material: Option<u32>,
 }
 
+/// The objects of a file that give no mesh.
+#[derive(Default)]
+struct Left {
+    /// Every one: a mesh without triangles, and a leaf node without a mesh.
+    count: usize,
+    /// The names of the leaf nodes without a mesh, in the file's order.
+    bare: Vec<String>,
+}
+
+impl Left {
+    /// The names the note spells out.
+    const NAMED: usize = 5;
+
+    /// One line for the leaf nodes without a mesh: Blender writes a curve
+    /// with no surface, and an empty, as such a node.
+    fn note(&self) -> Option<String> {
+        if self.bare.is_empty() {
+            return None;
+        }
+        let mut names = self.bare.iter().take(Self::NAMED).cloned().collect::<Vec<_>>().join(", ");
+        if self.bare.len() > Self::NAMED {
+            names.push_str(&format!(" and {} more", self.bare.len() - Self::NAMED));
+        }
+        Some(format!(
+            "{} objects with no mesh left out (a curve with no surface, an empty, a camera or a light): {names}",
+            self.bare.len()
+        ))
+    }
+}
+
 /// What a primitive gives: triangles, or the reason it gives none.
 enum Read {
     Prim(Prim),
@@ -280,9 +313,9 @@ impl Doc<'_> {
         (0..nodes.len()).filter(|i| !children.contains(i)).collect()
     }
 
-    /// Walks node `index` and its children. `left_out` counts the objects
-    /// that give no mesh: a mesh without triangles, and a leaf without a
-    /// mesh (an empty, a camera, a light).
+    /// Walks node `index` and its children. `left` takes the objects that
+    /// give no mesh: a mesh without triangles, and a leaf without a mesh
+    /// (a curve with no surface, an empty, a camera, a light).
     fn walk(
         &self,
         index: usize,
@@ -290,7 +323,7 @@ impl Doc<'_> {
         depth: usize,
         out: &mut Vec<Mesh>,
         notes: &mut Vec<String>,
-        left_out: &mut usize,
+        left: &mut Left,
     ) -> Result<()> {
         if depth > MAX_DEPTH {
             return Err(read_err("the node tree is too deep (a cycle?)"));
@@ -314,13 +347,15 @@ impl Doc<'_> {
                 .to_owned();
             match self.mesh(mesh, &world, name, notes)? {
                 Some(mesh) => out.push(mesh),
-                None => *left_out += 1,
+                None => left.count += 1,
             }
         } else if nodes_of_children(node).is_empty() {
-            *left_out += 1;
+            left.count += 1;
+            let name = node.get("name").and_then(Value::as_str).filter(|n| !n.is_empty());
+            left.bare.push(name.map_or_else(|| format!("node {index}"), str::to_owned));
         }
         for child in nodes_of_children(node) {
-            self.walk(child, &world, depth + 1, out, notes, left_out)?;
+            self.walk(child, &world, depth + 1, out, notes, left)?;
         }
         Ok(())
     }

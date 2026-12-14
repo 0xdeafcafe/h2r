@@ -50,7 +50,8 @@ A scene may hold things that are not triangle meshes: Blender exports curves, lo
 
 | Object or statement | The import | The note |
 |---|---|---|
-| glTF node with no mesh (empty, camera, light) | Passed over; its children are walked with its transform | none |
+| glTF node with no mesh and no children (a curve with no surface, an empty, a camera, a light) | Left out, one note for the file naming the first 5 | `N objects with no mesh left out (a curve with no surface, an empty, a camera or a light): names` |
+| glTF node with no mesh and children | Passed over; its children are walked with its transform | none |
 | glTF mesh whose primitives are all points (`mode` 0) | Left out | `mesh N (name): points, no triangles: left out` |
 | glTF mesh whose primitives are all lines (`mode` 1 to 3; a curve or loose edges) | Left out, one note per mesh | `mesh N (name): lines, no triangles: left out` |
 | glTF mesh with no or an empty `primitives` array | Left out | `mesh N (name): no primitives, no triangles: left out` |
