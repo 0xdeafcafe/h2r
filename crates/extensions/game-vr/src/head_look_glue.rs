@@ -420,7 +420,7 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
             Some(out) => std::path::PathBuf::from(out),
             None => agent_proto::cache_dir()
                 .join("frames")
-                .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
+                .join(format!("vr-{}-{}.png", timeline::process_id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
         if let Some(shot) = wide {
             return vr_wide_arm(shot, path, ctx);
@@ -492,7 +492,7 @@ fn vr_stream_status() -> VrStreamStatus {
         stereo: false,
         pose_held: crate::head_pose_server::immersive_pose().is_some(),
         since_ms: service.map(|s| s.since.as_millis() as u64),
-        pid: std::process::id(),
+        pid: timeline::process_id(),
         stream,
         timing,
         perf,

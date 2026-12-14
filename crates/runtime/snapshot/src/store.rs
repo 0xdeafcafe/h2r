@@ -76,7 +76,7 @@ impl Store {
     pub fn save(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, Error> {
         let path = self.path(name)?;
         std::fs::create_dir_all(&self.dir).map_err(Error::Io)?;
-        let tmp = self.dir.join(format!(".{name}.{}.tmp", std::process::id()));
+        let tmp = self.dir.join(format!(".{name}.{}.tmp", timeline::process_id()));
         std::fs::write(&tmp, bytes).map_err(Error::Io)?;
         std::fs::rename(&tmp, &path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);

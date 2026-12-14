@@ -134,7 +134,7 @@ fn instance_id() -> u64 {
     let nanos = timeline::host_clock::since_unix_epoch().as_nanos() as u64;
     // A page has no process id (std's panics there); its one VFS needs none.
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    let pid = std::process::id();
+    let pid = timeline::process_id();
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     let pid = 0u32;
     mix(nanos ^ (u64::from(pid) << 40) ^ count.rotate_left(20)) | 1

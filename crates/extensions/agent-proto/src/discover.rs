@@ -33,7 +33,7 @@ pub fn socket_in(dir: &Path, pid: u32) -> PathBuf {
 
 /// The socket this process opens by default.
 pub fn process_socket() -> PathBuf {
-    socket_in(&dir(), std::process::id())
+    socket_in(&dir(), timeline::process_id())
 }
 
 /// The process id a socket's file name carries (`<pid>.sock`).

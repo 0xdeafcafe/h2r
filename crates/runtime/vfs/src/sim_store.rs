@@ -544,7 +544,7 @@ pub fn build(
         data += end - start;
     }
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
-    let tmp = out.with_extension(format!("tmp-{}", std::process::id()));
+    let tmp = out.with_extension(format!("tmp-{}", timeline::process_id()));
     let buffer_len = 1 << 20;
     let written = (|| -> std::result::Result<(), BuildError> {
         {

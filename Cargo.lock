@@ -3391,6 +3391,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "timeline",
 ]
 
 [[package]]
@@ -4590,6 +4591,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -9884,6 +9886,7 @@ dependencies = [
  "mopp",
  "sha2 0.10.9",
  "sim-core",
+ "timeline",
 ]
 
 [[package]]
@@ -10151,6 +10154,7 @@ dependencies = [
  "lockstep",
  "runtime",
  "thiserror 2.0.21",
+ "timeline",
  "zstd",
 ]
 

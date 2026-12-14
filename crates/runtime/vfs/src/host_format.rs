@@ -104,7 +104,7 @@ impl FormatRoot {
         let mut name = self.companion_prefix();
         name.push(format!(
             "{kind}-{}-{}",
-            std::process::id(),
+            timeline::process_id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         name

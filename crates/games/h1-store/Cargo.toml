@@ -7,6 +7,8 @@ license.workspace = true
 autotests = false
 
 [dependencies]
+# The host clock and process number (`timeline::host_clock`, `process_id`): std's panic in the browser.
+timeline = { path = "../../runtime/timeline" }
 h1-map = { path = "../h1-map" }
 # The finder's registry (`finder`).
 level-sources = { path = "../../tools/level-sources" }
