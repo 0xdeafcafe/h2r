@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use collision_build::from_render::{FromRender, from_render};
-use collision_build::{Polygon, Zoned};
+use collision_build::{Idle, Polygon, Zoned};
 use content_kit::stage::brushed::{self, Brushed, Lighting, Material, MaterialProps, ZonePortal as RoomPortal, Zones};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use content_kit::stage::texture::Image;
@@ -168,6 +168,8 @@ pub struct Report {
     pub portal_faces: usize,
     /// Input portal polygons that join no two rooms.
     pub idle_portals: usize,
+    /// Why each idle portal joins nothing, in portal order.
+    pub idle_leaks: Vec<IdleNote>,
     /// Portal planes the build added to cut rooms under the caps.
     pub auto_portals: usize,
     /// Faces cut where they cross from one room to another.
@@ -195,6 +197,25 @@ pub struct Report {
     pub timings: Vec<Timing>,
 }
 
+/// Why an input portal joins no two rooms (`collision_build::Zoned::idle_why`),
+/// in the file's units and axes.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct IdleNote {
+    /// The portal's index among the `+portal` polygons.
+    pub portal: usize,
+    /// It lies in solid: no part of it is between two open leaves and
+    /// wide enough to count.
+    pub solid: bool,
+    /// Open links on the fewest-links route from one side of it to the
+    /// other (0 when `solid`).
+    pub links: usize,
+    /// The least area over perimeter of a link on the route, about half
+    /// the narrowest gap's width (0 when `solid`).
+    pub narrowest: f32,
+    /// The middle of that link; the portal's centroid when `solid`.
+    pub at: [f32; 3],
+}
+
 /// The file's axes and units to the game's.
 struct Space {
     y_up: bool,
@@ -220,6 +241,12 @@ impl Space {
 
     fn point(&self, p: [f32; 3]) -> [f32; 3] {
         self.turn(p).map(|c| c * self.scale)
+    }
+
+    /// A point in the game's axes and units back in the file's.
+    fn back(&self, p: [f32; 3]) -> [f32; 3] {
+        let p = p.map(|c| c / self.scale);
+        if self.y_up { [p[0], p[2], -p[1]] } else { p }
     }
 }
 
@@ -1918,6 +1945,8 @@ struct Zoning {
     portals: usize,
     /// Input portals that join no two rooms.
     idle: Vec<usize>,
+    /// Why each of `idle` joins nothing, when the tracer says.
+    why: Vec<(usize, Idle)>,
     auto: usize,
     cut: usize,
     unplaced: usize,
@@ -2029,6 +2058,7 @@ fn zone(
                 })
                 .collect();
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
+            let why: Vec<(usize, Idle)> = z.idle_whys().into_iter().filter(|(s, _)| *s < inputs.len()).collect();
             let count = portals.len();
             return Ok(Zoning {
                 collision: timing::timed(t, "finish", || collider.finish(z.compiled.bsp, materials)),
@@ -2042,6 +2072,7 @@ fn zone(
                 faces: placed.faces,
                 portals: count,
                 idle,
+                why,
                 auto: auto.len(),
                 cut: placed.cut,
                 unplaced: placed.unplaced,
@@ -2217,6 +2248,44 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, 
     notes
 }
 
+/// The report's note and the problem's words for idle portal `portal`,
+/// whose centroid is `at` in the file's units and axes.
+fn idle_words(portal: usize, at: [f32; 3], why: Option<&Idle>, space: &Space) -> (Option<IdleNote>, String) {
+    match why {
+        Some(Idle::Solid) => (
+            Some(IdleNote {
+                portal,
+                solid: true,
+                links: 0,
+                narrowest: 0.0,
+                at,
+            }),
+            "it lies in solid, or every part of it between open space is too thin to count".into(),
+        ),
+        Some(Idle::Leak(l)) => {
+            let gap = space.back(l.at);
+            let narrowest = l.narrowest / space.scale;
+            let note = IdleNote {
+                portal,
+                solid: false,
+                links: l.links,
+                narrowest,
+                at: gap,
+            };
+            let words = format!(
+                "the space meets round it through a gap about {:.3} wide at ({:.2}, {:.2}, {:.2}), {} open links from one side to the other",
+                2.0 * narrowest,
+                gap[0],
+                gap[1],
+                gap[2],
+                l.links
+            );
+            (Some(note), words)
+        }
+        None => (None, "it does not close its opening, or the level is open around it".into()),
+    }
+}
+
 /// What the rooms of the build came to, for the report.
 #[derive(Default)]
 struct RoomCounts {
@@ -2224,6 +2293,7 @@ struct RoomCounts {
     portals: usize,
     portal_faces: usize,
     idle: usize,
+    leaks: Vec<IdleNote>,
     auto: usize,
     cut: usize,
     unplaced: usize,
@@ -2272,11 +2342,24 @@ pub fn build(
         (timing::timed(&mut t, "finish", || collider.finish(z.compiled.bsp, materials)), faces, None, rc)
     } else {
         let z = zone(&tris, &resolved, materials, &faces, &inputs, &mut t)?;
+        let mut coll = z.collision;
+        let mut leaks = Vec::new();
+        for &s in &z.idle {
+            let at = space.back(centroid(&inputs[s].points));
+            let why = z.why.iter().find(|(w, _)| *w == s).map(|(_, w)| w);
+            let (note, words) = idle_words(s, at, why, &space);
+            coll.problems.push(format!(
+                "portal at ({:.2}, {:.2}, {:.2}) joins no two rooms: {words}",
+                at[0], at[1], at[2]
+            ));
+            leaks.extend(note);
+        }
         let rc = RoomCounts {
             clusters: z.zones.clusters,
             portals: z.portals,
             portal_faces: inputs.len(),
             idle: z.idle.len(),
+            leaks,
             auto: z.auto,
             cut: z.cut,
             unplaced: z.unplaced,
@@ -2285,14 +2368,6 @@ pub fn build(
             joins: z.joins,
             facts: Some(z.facts),
         };
-        let mut coll = z.collision;
-        for &s in &z.idle {
-            let at = centroid(&inputs[s].points);
-            coll.problems.push(format!(
-                "portal at ({:.2}, {:.2}, {:.2}) joins no two rooms: it does not close its opening, or the level is open around it",
-                at[0], at[1], at[2]
-            ));
-        }
         (coll, z.faces, Some(z.zones), rc)
     };
     let tail = std::time::Instant::now();
@@ -2349,6 +2424,7 @@ pub fn build(
         portals: rc.portals,
         portal_faces: rc.portal_faces,
         idle_portals: rc.idle,
+        idle_leaks: rc.leaks,
         auto_portals: rc.auto,
         faces_cut: rc.cut,
         faces_unplaced: rc.unplaced,
