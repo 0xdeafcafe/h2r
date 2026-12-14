@@ -6,6 +6,8 @@
 //! there with its cause.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use map::{Map, TagId};
 
@@ -44,6 +46,15 @@ pub fn layered_dimension<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, bitmap: TagId, index: u32,
     images: &mut LayeredImages,
 ) -> Result<crate::light_gpu::TextureDim, String> {
+    layered_dimension_in(None, map, files, bitmap, index, images)
+}
+
+/// [`layered_dimension`], its decode made once across the threads sharing
+/// `shared` (`None`: decoded here).
+pub fn layered_dimension_in<R: std::io::Read + std::io::Seek>(
+    shared: Option<&SharedDecodes>, map: &mut Map<R>, files: &mut assets::ResourceFiles, bitmap: TagId, index: u32,
+    images: &mut LayeredImages,
+) -> Result<crate::light_gpu::TextureDim, String> {
     let tags::TagData::Bitmap(tag) = tags::DecodedTag::read(map, bitmap).map_err(|e| e.to_string())?.data else {
         return Err("stage datum is not a bitmap".into());
     };
@@ -57,15 +68,140 @@ pub fn layered_dimension<R: std::io::Read + std::io::Seek>(
     if matches!(image.format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
         return Err("layered bitmap requires a stage palette".into());
     }
-    let decoded = assets::bitmap::decode_image(image, files).map_err(|e| e.to_string())?;
-    if decoded.desc.format.layout() == gfx::format::Layout::Linear {
-        return Err("layered bitmap uses linear addressing".into());
-    }
-    let pixels = crate::light_gpu::layered(decoded.levels, dim)
-        .ok_or("incomplete layered bitmap")?;
+    let decode = || -> LayeredDecode {
+        let decoded = assets::bitmap::decode_image(image, files).map_err(|e| e.to_string())?;
+        if decoded.desc.format.layout() == gfx::format::Layout::Linear {
+            return Err("layered bitmap uses linear addressing".into());
+        }
+        crate::light_gpu::layered(decoded.levels, dim).ok_or_else(|| "incomplete layered bitmap".to_owned())
+    };
+    let pixels = match shared {
+        Some(shared) => (*shared.layered.get_or_decode((bitmap, index), decode).0).clone(),
+        None => decode(),
+    }?;
     images.insert((bitmap, index), pixels);
     Ok(dim)
 }
+
+/// A decode the loads' threads make once between them: the table's slot
+/// for a key is claimed by the first thread that asks, which decodes it
+/// with no table lock held; the others take the same `Arc` once it is made.
+pub struct OnceTable<K, V> {
+    slots: Mutex<HashMap<K, Arc<OnceLock<Arc<V>>>>>,
+}
+
+impl<K, V> Default for OnceTable<K, V> {
+    fn default() -> Self {
+        Self { slots: Mutex::new(HashMap::new()) }
+    }
+}
+
+/// How a [`OnceTable::get_or_decode`] ask was answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// This asker decoded it.
+    Decoded,
+    /// Another asker had decoded it.
+    Shared,
+    /// Another asker was decoding it: this one waited for the result.
+    Waited,
+}
+
+static DECODED: AtomicU64 = AtomicU64::new(0);
+static SHARED: AtomicU64 = AtomicU64::new(0);
+static WAITED: AtomicU64 = AtomicU64::new(0);
+
+/// The counters, named as `render.scene` lists them: images and layered
+/// bitmaps the object load's threads decoded, those they took from another
+/// thread's decode instead of decoding again, and, of those, the asks that
+/// waited for a decode still running. A bitmap decoded twice by the load
+/// would show as more decodes than the load has distinct images.
+pub fn shared_counters() -> impl Iterator<Item = (&'static str, u64)> {
+    [
+        ("native_stage_image_decoded", DECODED.load(Ordering::Relaxed)),
+        ("native_stage_image_shared", SHARED.load(Ordering::Relaxed)),
+        ("native_stage_image_waited", WAITED.load(Ordering::Relaxed)),
+    ]
+    .into_iter()
+}
+
+impl<K: std::hash::Hash + Eq, V> OnceTable<K, V> {
+    /// The value for `key`, from `decode` when this is the first ask. The
+    /// table's lock is held only to find or add the slot, never across
+    /// `decode`; a second asker of a key being decoded blocks on that slot
+    /// alone.
+    pub fn get_or_decode(&self, key: K, decode: impl FnOnce() -> V) -> (Arc<V>, Claim) {
+        let slot = {
+            let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+            Arc::clone(slots.entry(key).or_default())
+        };
+        let pending = slot.get().is_none();
+        let mut ran = false;
+        let value = slot.get_or_init(|| {
+            ran = true;
+            Arc::new(decode())
+        });
+        let claim = match (ran, pending) {
+            (true, _) => Claim::Decoded,
+            (false, true) => Claim::Waited,
+            (false, false) => Claim::Shared,
+        };
+        match claim {
+            Claim::Decoded => DECODED.fetch_add(1, Ordering::Relaxed),
+            Claim::Shared => SHARED.fetch_add(1, Ordering::Relaxed),
+            Claim::Waited => {
+                WAITED.fetch_add(1, Ordering::Relaxed);
+                SHARED.fetch_add(1, Ordering::Relaxed)
+            }
+        };
+        (Arc::clone(value), claim)
+    }
+
+    /// Forgets every slot (askers holding one keep theirs).
+    pub fn clear(&self) {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
+type StageDecode = Result<(Image, bool, gfx::format::Layout), StageRefusal>;
+type LayeredDecode = Result<crate::light_gpu::LayeredImage, String>;
+
+/// What the readers of one object load decode once between them: a 2D
+/// stage image by (bitmap, image) and, for a palettized one, the first
+/// stage holding its palette; a cube or volume by (bitmap, image). Each
+/// reader's [`StageDecoder`] still keeps its own records and image map;
+/// only the decode behind them is shared.
+#[derive(Default)]
+pub struct SharedDecodes {
+    stage: OnceTable<(TagId, u32, Option<usize>), StageDecode>,
+    layered: OnceTable<(TagId, u32), LayeredDecode>,
+}
+
+impl SharedDecodes {
+    /// Forgets every decode (the images were uploaded).
+    pub fn clear(&self) {
+        self.stage.clear();
+        self.layered.clear();
+    }
+
+    /// [`decode_stage`], made once per (bitmap, image, palette) across the
+    /// askers. `canonical`: the first stage holding `stage`'s palette.
+    fn stage<R: std::io::Read + std::io::Seek>(
+        &self, map: &mut Map<R>, files: &mut assets::ResourceFiles, id: TagId, index: usize, stage: usize,
+        palette: &Option<Vec<u32>>, canonical: usize,
+    ) -> StageDecode {
+        let palettized = match tags::DecodedTag::read(map, id).map(|tag| tag.data) {
+            Ok(tags::TagData::Bitmap(b)) => b.images.get(index)
+                .is_some_and(|i| matches!(i.format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump)),
+            // Not readable here: the plain decode names why.
+            _ => return decode_stage(map, files, id, index, stage, palette),
+        };
+        let key = (id, index as u32, palettized.then_some(canonical));
+        let (made, _) = self.stage.get_or_decode(key, || decode_stage(map, files, id, index, stage, palette));
+        (*made).clone()
+    }
+}
+
 
 
 /// Where an object program's stage images come from
@@ -127,7 +263,7 @@ impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
         if self.decoder.flat.contains(&key) {
             return Ok(crate::light_gpu::TextureDim::D2);
         }
-        let dim = layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)?;
+        let dim = layered_dimension_in(self.decoder.shared().map(|s| &**s), &mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)?;
         if dim == crate::light_gpu::TextureDim::D2 {
             self.decoder.flat.insert(key);
         }
@@ -139,7 +275,7 @@ impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
     /// without [`Self::dimension`] being asked again.
     fn layered(&mut self, bitmap: TagId, image: u32) -> Option<crate::light_gpu::LayeredImage> {
         if !self.layered.contains_key(&(bitmap, image)) {
-            let _ = layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered);
+            let _ = layered_dimension_in(self.decoder.shared().map(|s| &**s), &mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered);
         }
         self.layered.get(&(bitmap, image)).cloned()
     }
@@ -148,7 +284,7 @@ impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
         if let Some(why) = self.decoder.last_refusal() {
             return Some(why.to_owned());
         }
-        layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered).err()
+        layered_dimension_in(self.decoder.shared().map(|s| &**s), &mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered).err()
     }
 }
 
@@ -181,6 +317,9 @@ pub struct StageDecoder {
     /// Why the last [`Self::decode`] gave no image, `None` after one that
     /// did.
     last: Option<String>,
+    /// Decodes made once across the readers of one load
+    /// ([`SharedDecodes`]); `None`: this decoder decodes alone.
+    shared: Option<Arc<SharedDecodes>>,
 }
 
 /// The image index a palettized image's expansion through the palette at
@@ -230,6 +369,17 @@ impl StageDecoder {
         }
     }
 
+    /// Decodes through `shared`, so a bitmap another decoder sharing it
+    /// decoded is not decoded again.
+    pub fn share(&mut self, shared: Arc<SharedDecodes>) {
+        self.shared = Some(shared);
+    }
+
+    /// The decodes this one shares with others, if it does.
+    pub fn shared(&self) -> Option<&Arc<SharedDecodes>> {
+        self.shared.as_ref()
+    }
+
     /// Why the last [`Self::decode`] gave no image.
     pub fn last_refusal(&self) -> Option<&str> {
         self.last.as_deref()
@@ -261,9 +411,13 @@ impl StageDecoder {
             return Err(format!("stage {stage} bitmap is a linear texture"));
         }
         let mut linear = false;
+        let shared = self.shared.clone();
+        let canonical = self.palettes.get(stage).and_then(|p| self.palettes.iter().position(|q| q == p)).unwrap_or(stage);
         let decoded = self.take(images, key, stage, &mut |palette| {
-            let (image, expanded, layout) =
-                decode_stage(map, files, bitmap, image as usize, stage, palette)?;
+            let (image, expanded, layout) = match &shared {
+                Some(shared) => shared.stage(map, files, bitmap, image as usize, stage, palette, canonical)?,
+                None => decode_stage(map, files, bitmap, image as usize, stage, palette)?,
+            };
             linear = layout == gfx::format::Layout::Linear;
             if refuse_linear && linear {
                 return Err(StageRefusal::Here("is a linear texture"));
@@ -356,7 +510,7 @@ impl StageDecoder {
 
 /// Why a stage cannot have a bitmap's image: the image itself, or only
 /// here (this stage's palette, or a linear texture this pass refuses).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StageRefusal {
     Image(String),
     Here(&'static str),
@@ -622,4 +776,53 @@ mod tests {
         assert_eq!(decodes.get(), 2);
         assert_eq!(d.expanded[&key].len(), 1);
     }
+    #[test]
+    fn concurrent_claims_of_one_key_decode_once_and_share_one_arc() {
+        use std::sync::atomic::AtomicUsize;
+        let table = OnceTable::<(u32, u32), Vec<u8>>::default();
+        let decodes = AtomicUsize::new(0);
+        let barrier = std::sync::Barrier::new(8);
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        table.get_or_decode((1, 0), || {
+                            decodes.fetch_add(1, Ordering::SeqCst);
+                            std::thread::sleep(std::time::Duration::from_millis(30));
+                            vec![7; 16]
+                        })
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(decodes.load(Ordering::SeqCst), 1);
+        assert!(results.iter().all(|(value, _)| Arc::ptr_eq(value, &results[0].0)));
+        assert_eq!(results.iter().filter(|(_, claim)| *claim == Claim::Decoded).count(), 1);
+        // The ones that came during the decode waited for it.
+        assert!(results.iter().any(|(_, claim)| *claim == Claim::Waited));
+        // Another key is its own decode; a later ask of the first shares.
+        let (other, claim) = table.get_or_decode((1, 1), || vec![1]);
+        assert_eq!((claim, other.len()), (Claim::Decoded, 1));
+        assert_eq!(table.get_or_decode((1, 0), || unreachable!()).1, Claim::Shared);
+    }
+
+    #[test]
+    fn the_table_lock_is_not_held_across_a_decode() {
+        let table = OnceTable::<u32, u32>::default();
+        // A decode that asks for another key of the same table.
+        let (outer, _) = table.get_or_decode(1, || *table.get_or_decode(2, || 20).0 + 1);
+        assert_eq!(*outer, 21);
+    }
+
+    #[test]
+    fn a_cleared_table_decodes_again_while_askers_keep_what_they_took() {
+        let table = OnceTable::<u32, u32>::default();
+        let (first, _) = table.get_or_decode(1, || 10);
+        table.clear();
+        let (second, claim) = table.get_or_decode(1, || 11);
+        assert_eq!((*first, *second, claim), (10, 11, Claim::Decoded));
+    }
+
 }

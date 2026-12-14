@@ -1797,6 +1797,10 @@ fn load_objects(
             return;
         }
     };
+    // The model readers and this loader decode each bitmap once between
+    // them (`native_render::stage_images::SharedDecodes`).
+    let shared = Arc::new(native_render::stage_images::SharedDecodes::default());
+    opened.decoder.share(Arc::clone(&shared));
     let definitions = definition_order(name, &opened, Some(palette));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
     // In one order for the reader and the loader ([`LoadAhead`]).
@@ -1921,6 +1925,7 @@ fn load_objects(
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
     opened.release_decoded();
+    shared.clear();
     let loaded = index.len();
     if lit.is_some() {
         // Flush queued texture writes before offering the models for draws.
@@ -2593,6 +2598,25 @@ fn needs_object_program(part: &tags::geometry::Part) -> bool {
 /// models held (geometry; the images are shared) stay small.
 const LOAD_AHEAD: usize = 4;
 
+/// The most model readers a load starts.
+const MAX_READERS: usize = 4;
+
+/// How many model readers a load of `definitions` starts on `cpus` cores:
+/// half the cores, at most [`MAX_READERS`], one for a load no larger than
+/// the queue.
+fn reader_count(cpus: usize, definitions: usize) -> usize {
+    if definitions <= LOAD_AHEAD {
+        return 1;
+    }
+    (cpus / 2).clamp(1, MAX_READERS)
+}
+
+/// The slots reserved at once: [`LOAD_AHEAD`], and two for each reader so
+/// every reader has a model to read while the loader waits on the oldest.
+fn queue_depth(readers: usize) -> usize {
+    LOAD_AHEAD.max(readers * 2)
+}
+
 /// A model read by [`load_model`], or why not.
 type ReadModel = Result<(CpuModel, ModelCoverage, RenderModelGeometry), String>;
 
@@ -2656,7 +2680,18 @@ impl LoadAhead {
         if threads == 0 {
             return Self::without_reader();
         }
-        let (slots, receive) = mpsc::sync_channel(LOAD_AHEAD);
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // While Studio boots there is no simulation competing for cores; in
+        // a game the readers take half the cores, at most four. One
+        // prewarm pool, one bounded upload queue and one decode table.
+        let count = if definitions.len() <= LOAD_AHEAD || threads < 4 {
+            1
+        } else if generation.is_none() {
+            threads.min(LOAD_AHEAD)
+        } else {
+            reader_count(cpus, definitions.len())
+        };
+        let (slots, receive) = mpsc::sync_channel(queue_depth(count));
         let items = definitions.iter().copied().map(ReadItem::Definition)
             .chain(skies.iter().copied().map(ReadItem::Model)).collect::<Vec<_>>();
         let plan = Arc::new(Mutex::new(ReadPlan {
@@ -2666,21 +2701,13 @@ impl LoadAhead {
             device, "native object program", threads,
         )));
         let mut readers = Vec::new();
-        // While Studio boots there is no simulation competing for cores.
-        // Keep the same bounded queue and one prewarm pool.
-        let count = if definitions.len() <= LOAD_AHEAD || threads < 4 {
-            1
-        } else if generation.is_none() {
-            threads.min(LOAD_AHEAD)
-        } else {
-            2
-        };
         for _ in 0..count {
             let reader = Reader {
                 name: name.to_owned(), ctx: opened.ctx.clone(),
                 palettes: opened.decoder.palettes().clone(), formats: opened.formats.clone(),
                 live_cubes: opened.live_cubes, generation, device: device.clone(),
                 plan: Arc::clone(&plan), prewarm: Arc::clone(&prewarm),
+                shared: opened.decoder.shared().cloned(),
             };
             match background::spawn_load("native-objects read", move || reader.run()) {
                 Ok(job) => readers.push(job),
@@ -2769,6 +2796,7 @@ struct Reader {
     generation: Option<u64>,
     device: wgpu::Device,
     prewarm: Arc<Mutex<native_render::shader_cache::Prewarm>>,
+    shared: Option<Arc<native_render::stage_images::SharedDecodes>>,
 }
 
 impl Reader {
@@ -2784,6 +2812,9 @@ impl Reader {
                 return StagePalettes::default();
             }
         };
+        if let Some(shared) = self.shared.clone() {
+            opened.decoder.share(shared);
+        }
         loop {
             let mut plan = self.plan.lock().unwrap_or_else(|e| e.into_inner());
             if self.generation.is_some_and(|g| native_map_work::generation() != g) {
@@ -2803,6 +2834,11 @@ impl Reader {
             // Decide who owns a shared model in definition order, then
             // decode its geometry, materials and images independently.
             drop(plan);
+            // The map moved on while the plan was taken: stop before the
+            // decode, the loader is gone with it.
+            if native_map_work::generation() != self.generation {
+                break;
+            }
             let read = mode.map(|mode| {
                 let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
                 if let Ok((cpu, _, geo)) = &read {
@@ -3984,6 +4020,38 @@ mod tests {
         first.send(Ahead { definition: Some(Err("first".into())), model: None }).unwrap();
         assert!(matches!(ahead.wait_for(0), Some(Err(e)) if e == "first"));
         assert!(matches!(ahead.wait_for(1), Some(Err(e)) if e == "second"));
+    }
+
+    /// Several readers finish their slots in reverse order, each in its own
+    /// thread: the loader still takes them in the definitions' order, and a
+    /// reader reserving past a closed channel ends.
+    #[test]
+    fn many_readers_finishing_out_of_order_are_taken_in_order() {
+        let (mut ahead, mut plan) = fed(4);
+        let slots: Vec<_> = (0..4).map(|_| plan.reserve().unwrap().1).collect();
+        std::thread::scope(|scope| {
+            for (n, slot) in slots.into_iter().enumerate().rev() {
+                scope.spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(10 * (4 - n) as u64));
+                    slot.send(Ahead { definition: Some(Err(format!("d{n}"))), model: None }).unwrap();
+                });
+            }
+            for n in 0..4 {
+                assert!(matches!(ahead.wait_for(n), Some(Err(e)) if e == format!("d{n}")));
+            }
+        });
+        ahead.finish();
+        assert!(plan.reserve().is_none(), "a reader past the closed channel stops");
+    }
+
+    #[test]
+    fn readers_scale_with_the_cores_and_the_load() {
+        assert_eq!(reader_count(2, 1000), 1);
+        assert_eq!(reader_count(4, 1000), 2);
+        assert_eq!(reader_count(10, 1000), 4);
+        assert_eq!(reader_count(64, 1000), MAX_READERS);
+        assert_eq!(reader_count(10, LOAD_AHEAD), 1);
+        assert!(queue_depth(4) >= 4 && queue_depth(1) == LOAD_AHEAD);
     }
 
     #[test]
