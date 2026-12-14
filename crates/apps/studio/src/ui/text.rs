@@ -1,6 +1,6 @@
 //! Map annotations and localized text: the strings searched through
 //! `strings.list` and edited through `strings.set` and `strings.reset`
-//! (docs/apps/studio/frame-content.md, "Text").
+//! (docs/apps/studio/frame-content.md, "Content").
 //!
 //! The Strings page is a list and a detail, built from the data-view kit
 //! (`controls::page_header`, `page_section`, the rows and `view_state`;
