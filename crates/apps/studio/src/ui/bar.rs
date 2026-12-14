@@ -352,7 +352,7 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     match picked {
         // Pages of the strip, one of each, opening with nothing to show
         // (no headset, screen, HUD or game) and saying so on the page.
-        Some(id) if id.starts_with("engine-") && id != "engine-patches" => {
+        Some(id @ ("engine-ui" | "engine-hud" | "engine-vr" | "engine-session" | "engine-rendering" | "engine-objects")) => {
             actions.push(Action::OpenPage(id.trim_start_matches("engine-").into()));
         }
         Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
