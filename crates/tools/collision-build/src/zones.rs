@@ -15,6 +15,12 @@
 //!    kept are a portal link, and what is left after the splitters is an
 //!    open link. A part counts only when it is wide ([`MIN_AREA`],
 //!    [`MIN_WIDTH`]), so a hairline gap joins nothing.
+//!
+//!    Each piece with an open leaf on at least one side also adds, per
+//!    one-sided surface fragment the node kept, the area of the piece
+//!    under it: to `facing` of the leaf on the side it faces and to
+//!    `behind` of the leaf on the other side. A leaf sees a surface's back
+//!    only inside a solid, so a cluster mostly `behind` is a pocket.
 //! 2. **Clusters.** Leaves joined by open links are one cluster; clusters
 //!    are numbered by their lowest leaf.
 //! 3. **Portals.** Each input portal gives one [`ZonePortal`] per distinct
@@ -31,7 +37,7 @@ use tags::collision::{Bsp, Child};
 use crate::disjoint::{self, Shape};
 use crate::geom::{self, V3};
 use crate::prep::Prepared;
-use crate::tree::Kept;
+use crate::tree::{Facing, Kept};
 use crate::tree2d;
 use crate::{Compiled, Error, Options, Polygon, Result, compile, query};
 
@@ -65,6 +71,12 @@ pub struct Zoned {
     pub portals: Vec<ZonePortal>,
     /// Input portals that join no two clusters.
     pub idle: Vec<usize>,
+    /// Per cluster, the area of one-sided surfaces its leaves see the
+    /// front of on their cross-section pieces (empty with no portals).
+    pub facing: Vec<f64>,
+    /// Per cluster, the area of one-sided surfaces its leaves see the back
+    /// of: open space seen from behind, inside a solid.
+    pub behind: Vec<f64>,
 }
 
 impl Zoned {
@@ -138,6 +150,8 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
             clusters: usize::from(leaves > 0),
             portals: Vec::new(),
             idle: Vec::new(),
+            facing: Vec::new(),
+            behind: Vec::new(),
         });
     }
 
@@ -166,6 +180,12 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
         });
     }
     let leaf_cluster: Vec<u16> = leaf_cluster.into_iter().map(|c| c as u16).collect();
+    let mut facing = vec![0.0; clusters];
+    let mut behind = vec![0.0; clusters];
+    for (leaf, &c) in leaf_cluster.iter().enumerate() {
+        facing[usize::from(c)] += found.facing[leaf];
+        behind[usize::from(c)] += found.behind[leaf];
+    }
 
     // Per input portal, its distinct (behind, in front) pairs and planes.
     let mut pairs: Vec<Vec<([u16; 2], u32)>> = vec![Vec::new(); portals.len()];
@@ -200,6 +220,8 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
         clusters,
         portals: out,
         idle,
+        facing,
+        behind,
     })
 }
 
@@ -210,16 +232,26 @@ struct PortalLink {
     source: usize,
 }
 
-#[derive(Default)]
 struct Links {
     /// Leaves joined by open space.
     open: Vec<(usize, usize)>,
     portal: Vec<PortalLink>,
+    /// Per leaf, the area of one-sided surfaces it sees the front of.
+    facing: Vec<f64>,
+    /// Per leaf, the area of one-sided surfaces it sees the back of.
+    behind: Vec<f64>,
 }
 
-/// Every link between two open leaves, by node.
+/// Every link between two open leaves, by node, and what each open leaf
+/// sees of the one-sided surfaces on its cross-section pieces.
 fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
-    let mut out = Links::default();
+    let leaves = bsp.leaves.len();
+    let mut out = Links {
+        open: Vec::new(),
+        portal: Vec::new(),
+        facing: vec![0.0; leaves],
+        behind: vec![0.0; leaves],
+    };
     if bsp.nodes.is_empty() {
         return out;
     }
@@ -265,16 +297,42 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
             d,
             two_sided: false,
         };
-        let surfaces: Vec<Shape> = here.surfaces.iter().map(shape).collect();
+        let surfaces: Vec<(Shape, Facing)> = here.surfaces.iter().map(|(pts, f)| (shape(pts), *f)).collect();
         let splitters: Vec<(usize, Shape)> = here
             .splitters
             .iter()
             .map(|(piece, pts)| (prep.portals[*piece as usize].source, shape(pts)))
             .collect();
+        let sided = surfaces.iter().any(|(_, f)| *f != Facing::Both);
         for (piece, front) in descend(bsp, prep, rec.front, w) {
+            if front.is_none() && !sided {
+                continue;
+            }
             for (part, back) in descend(bsp, prep, rec.back, piece) {
+                // Who sees each one-sided fragment's front and who its back.
+                for (k, f) in &surfaces {
+                    let (seen, behind) = match f {
+                        Facing::Front => (front, back),
+                        Facing::Back => (back, front),
+                        Facing::Both => continue,
+                    };
+                    if seen.is_none() && behind.is_none() {
+                        continue;
+                    }
+                    let a = geom::area(&inside(&part, k));
+                    if a <= geom::AREA_EPS {
+                        continue;
+                    }
+                    if let Some(l) = seen {
+                        out.facing[l] += a;
+                    }
+                    if let Some(l) = behind {
+                        out.behind[l] += a;
+                    }
+                }
+                let (Some(front), Some(back)) = (front, back) else { continue };
                 let mut rest = vec![part];
-                for k in &surfaces {
+                for (k, _) in &surfaces {
                     rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
                     if rest.is_empty() {
                         break;
@@ -347,16 +405,15 @@ fn quad(n: V3, d: f64, c: V3, r: f64) -> Vec<V3> {
         .collect()
 }
 
-/// `poly` sent down the tree from `root`: each piece with its open leaf.
-/// Pieces in solid are dropped; a piece on a node's plane goes to both
-/// sides.
-fn descend(bsp: &Bsp, prep: &Prepared, root: Child, poly: Vec<V3>) -> Vec<(Vec<V3>, usize)> {
+/// `poly` sent down the tree from `root`: each piece with its open leaf,
+/// `None` in solid. A piece on a node's plane goes to both sides.
+fn descend(bsp: &Bsp, prep: &Prepared, root: Child, poly: Vec<V3>) -> Vec<(Vec<V3>, Option<usize>)> {
     let mut out = Vec::new();
     let mut stack = vec![(root, poly)];
     while let Some((c, poly)) = stack.pop() {
         match c {
-            Child::None => {}
-            Child::Leaf(l) => out.push((poly, l as usize)),
+            Child::None => out.push((poly, None)),
+            Child::Leaf(l) => out.push((poly, Some(l as usize))),
             Child::Node(k) => {
                 let node = bsp.nodes[k as usize];
                 let (n, d) = prep.plane64(usize::from(node.plane));

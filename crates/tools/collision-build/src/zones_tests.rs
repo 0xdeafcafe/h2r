@@ -242,3 +242,46 @@ fn a_portal_larger_than_an_open_level_still_cuts_it() {
     assert_eq!(z.portals.len(), 1);
     assert_ne!(at(&z, [2.0, 5.0, 1.0]), at(&z, [8.0, 5.0, 1.0]));
 }
+
+/// Cluster `c`'s `behind` share of the one-sided area its leaves see.
+fn behind_share(z: &Zoned, c: u16) -> f64 {
+    let (f, b) = (z.facing[usize::from(c)], z.behind[usize::from(c)]);
+    assert!(f + b > 0.0, "cluster {c} sees no one-sided surface");
+    b / (f + b)
+}
+
+#[test]
+fn rooms_see_their_walls_from_the_front() {
+    let z = zone(&rooms(2), &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!((z.facing.len(), z.behind.len()), (z.clusters, z.clusters));
+    for i in 0..2 {
+        let c = at(&z, centre(i));
+        assert!(behind_share(&z, c) < 0.01, "room {i}: {} {}", z.facing[usize::from(c)], z.behind[usize::from(c)]);
+    }
+}
+
+#[test]
+fn no_portals_measure_nothing() {
+    let z = zone(&rooms(2), &[]);
+    assert!(z.facing.is_empty() && z.behind.is_empty());
+}
+
+#[test]
+fn under_the_floor_inside_a_box_is_seen_from_behind() {
+    // A closed two-sided box through room 0's one-sided floor: under the
+    // floor, inside the box, is open and sees only the floor's back.
+    let mut polys = rooms(2);
+    let (lo, hi) = ([0.5f32, 0.5, -0.5], [1.5f32, 1.5, 1.0]);
+    for a in 0..3 {
+        polys.push(face(a, lo[a], true, lo, hi).two_sided());
+        polys.push(face(a, hi[a], false, lo, hi).two_sided());
+    }
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    let pocket = at(&z, [1.0, 1.0, -0.25]);
+    assert!(behind_share(&z, pocket) > 0.9, "{} {}", z.facing[usize::from(pocket)], z.behind[usize::from(pocket)]);
+    for i in 0..2 {
+        let c = at(&z, centre(i));
+        assert_ne!(c, pocket);
+        assert!(behind_share(&z, c) < 0.01, "room {i}");
+    }
+}

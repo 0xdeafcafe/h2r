@@ -93,9 +93,9 @@ workspace_test(
 )
 
 workspace_test(
-    name = "structure_disc",
-    crate = "structure_disc",
-    crate_root = "crates/tools/starter-map/tests/structure_disc.rs",
+    name = "disc",
+    crate = "disc",
+    crate_root = "crates/tools/starter-map/tests/disc.rs",
     description = "File > New map: a playable starter map built from a template (content/new-map), block-out pieces and the content stage's fresh build",
     features = [],
     manifest = "crates/tools/starter-map",
