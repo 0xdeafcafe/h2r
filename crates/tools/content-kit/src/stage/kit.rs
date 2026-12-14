@@ -472,23 +472,62 @@ fn checksum(sections: &[structure::Section]) -> u32 {
     h
 }
 
+/// How far the structure's world box stands off the drawn faces, world
+/// units.
+pub const WORLD_MARGIN: f32 = 1.0;
+
+/// The structure's world box (`sbsp +0x34` and `+0x1ec`), `[x min, x max,
+/// y min, y max, z min, z max]`: the drawn faces' box `mesh` grown by
+/// [`WORLD_MARGIN`], joined with `volume` when the map has a play volume
+/// wider than its faces.
+///
+/// Havok's world is this box grown by 64 on every side, and a body that
+/// leaves it is deleted (docs/games/h3/geometry.md, "World bounds"), so the
+/// box says where a biped, a vehicle or a crate can be, whatever the
+/// collision BSP's open leaves reach. A `volume` that is not a finite box
+/// with a size on every axis is refused.
+pub fn world_box(mesh: [f32; 6], volume: Option<[f32; 6]>) -> Result<[f32; 6]> {
+    let mut bounds = mesh;
+    for a in 0..3 {
+        bounds[2 * a] -= WORLD_MARGIN;
+        bounds[2 * a + 1] += WORLD_MARGIN;
+    }
+    let Some(v) = volume else {
+        return Ok(bounds);
+    };
+    let ordered = (0..3).all(|a| v[2 * a] < v[2 * a + 1]);
+    if !v.iter().all(|x| x.is_finite()) || !ordered {
+        return Err(Error::Build(format!(
+            "the play volume {v:?} is not a finite box with a size on every axis"
+        )));
+    }
+    for a in 0..3 {
+        bounds[2 * a] = bounds[2 * a].min(v[2 * a]);
+        bounds[2 * a + 1] = bounds[2 * a + 1].max(v[2 * a + 1]);
+    }
+    Ok(bounds)
+}
+
 /// Adds the stage's own tags to `set` (module docs). `set` holds the
 /// base's tags, the scenario and placeholders for `keys.sbsp` and
 /// `keys.ltmp`.
 pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) -> Result<Installed> {
-    install_with(set, layout, facts, keys, None)
+    install_with(set, layout, facts, keys, None, None)
 }
 
 /// [`install`] with the structure made of `brushed` when given: its faces
 /// are the render mesh and its compiled collision the level's, each
 /// material a shader of the stage's or of the base's (`stage::brushed`).
 /// The stage's own bitmaps, shaders and sky are added either way.
+/// `volume` is the map's play volume ([`world_box`]); `None` keeps the
+/// world box on the faces.
 pub fn install_with(
     set: &mut TagSet,
     layout: &Layout,
     facts: &Facts,
     keys: &Keys,
     brushed: Option<&Brushed>,
+    volume: Option<[f32; 6]>,
 ) -> Result<Installed> {
     let find = |set: &TagSet, k: &TagKey| {
         set.find(k.group, &k.path)
@@ -626,11 +665,7 @@ pub fn install_with(
         templates.collision_materials.push(row);
     }
     let materials: Vec<usize> = (0..shader_ids.len()).collect();
-    let mut bounds = mesh.bounds();
-    for a in 0..3 {
-        bounds[2 * a] -= 1.0;
-        bounds[2 * a + 1] += 1.0;
-    }
+    let bounds = world_box(mesh.bounds(), volume)?;
     let sound = Sound::default();
     let visibility = Visibility::default();
     let structure = Structure {

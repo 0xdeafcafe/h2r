@@ -809,6 +809,7 @@ pub fn build(src: &mut dyn TagSource, base: &Base, project: &Project) -> Result<
             key,
             brushed: None,
             sky: None,
+            volume: None,
         },
     )
 }
@@ -868,6 +869,10 @@ pub struct Over {
     /// dome (a block-out's `mood.sky`, docs/apps/studio/blockout.md,
     /// "Mood"); a root like `roots`. `None`: the stage's dome.
     pub sky: Option<TagKey>,
+    /// The play volume, `[x min, x max, y min, y max, z min, z max]`: the
+    /// structure's world box reaches it ([`kit::world_box`]), so bodies
+    /// live on ground far from the built faces. `None`: the faces' box.
+    pub volume: Option<[f32; 6]>,
 }
 
 /// Steps 3 to 5 of the module docs over a prepared scenario ([`Over`]).
@@ -887,6 +892,7 @@ pub fn build_over(
         key,
         brushed,
         sky,
+        volume,
     } = over;
     if let Some(b) = &brushed {
         b.check()?;
@@ -992,7 +998,7 @@ pub fn build_over(
         )));
     }
 
-    let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref())?;
+    let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref(), volume)?;
     if let Some(k) = &sky {
         name_base_sky(&mut set, &keys, k)?;
     }

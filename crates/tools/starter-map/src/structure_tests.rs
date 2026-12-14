@@ -17,8 +17,9 @@ fn the_templates_are_named_and_start_the_modes_they_claim() {
         let t = Template::named(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(t.name, name);
         assert!(t.structure.is_some(), "{name} has a structure");
-        // The range claims Slayer alone; the others, every retail mode.
-        let modes = if name == "range" { vec![Mode::Slayer] } else { Mode::ALL.to_vec() };
+        // The range and Incursion claim Slayer alone; the others, every
+        // retail mode.
+        let modes = if matches!(name, "range" | "incursion") { vec![Mode::Slayer] } else { Mode::ALL.to_vec() };
         assert_eq!(t.multiplayer.modes, modes, "{name}");
         Census::of_template(&t.multiplayer)
             .unwrap()
