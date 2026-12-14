@@ -54,8 +54,10 @@ fn placement_flags(
     group: FourCC,
     losses: &mut Vec<String>,
 ) -> u32 {
-    // Both games use not-automatically, never-placed and create-at-rest.
-    const SHARED: u32 = 1 | (1 << 6) | (1 << 8);
+    // Both scnr layouts use bits 0..=3 for not-automatically and the
+    // Easy, Normal and Hard exclusions. Never-placed and create-at-rest
+    // also agree. The environment locks have no target binding here.
+    const SHARED: u32 = 0xf | (1 << 6) | (1 << 8);
     let omitted = flags & !SHARED;
     if omitted != 0 {
         let mut names = Vec::new();
@@ -304,6 +306,21 @@ mod tests {
             panic!()
         };
         child
+    }
+
+    #[test]
+    fn campaign_placements_keep_difficulty_exclusions_independently() {
+        // Sierra's turbines and turbine room use not_on_hard on sound scenery.
+        let group = FourCC(*b"ssce");
+        for mask in 0..8 {
+            let mut losses = Vec::new();
+            let flags = mask << 1;
+            assert_eq!(placement_flags(flags, None, group, &mut losses), flags);
+            assert!(losses.is_empty());
+        }
+        let mut losses = Vec::new();
+        assert_eq!(placement_flags(0x559, None, group, &mut losses), 0x149);
+        assert_eq!(losses, ["campaign placement flags 0x410 on ssce"]);
     }
 
     #[test]
