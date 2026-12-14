@@ -839,6 +839,34 @@ impl App {
         Ok(true)
     }
 
+    /// One step of the open track's history (`undo`, else redo): what the
+    /// editor's Undo and Redo buttons run, and the Edit menu's Undo and
+    /// Redo while its tab is in front (`App::undo_redo_doc`). A refusal is
+    /// said in the log and the editor.
+    pub fn camera_track_step(&mut self, undo: bool) {
+        if let Err(e) = self.camera_track_undo(!undo) {
+            let why = refusal_text(&e);
+            self.error(format!("Camera track: {why}"));
+            with(|s| s.said = Some(why));
+        }
+    }
+
+    /// The camera track tab `doc` shows: its package item, when `doc` is a
+    /// camera track's source tab.
+    pub fn camera_track_tab(&self, doc: crate::app::Doc) -> Option<String> {
+        let source = self.source_asset(doc)?;
+        source.key.as_ref().is_some_and(|k| k.group == TRAK).then(|| source.id.clone())
+    }
+
+    /// Whether the track `asset` can undo, and redo: its history while it
+    /// is the open one, else none.
+    pub fn camera_track_can(&self, asset: &str) -> (bool, bool) {
+        with(|e| match &e.open {
+            Some((open, _)) if open == asset => (!e.undo.is_empty(), !e.redo.is_empty()),
+            _ => (false, false),
+        })
+    }
+
     /// With live preview on, the open track written onto the paired
     /// game's loaded track (`camera_track.preview`); what it said is kept.
     fn camera_track_follow(&mut self) {

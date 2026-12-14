@@ -65,21 +65,26 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    from it and the view's fit; only past 4 points of travel
    (`DRAG_START`, `side_hold`) does the held point follow, in that fit
    until release (`side_release`). A click alone writes nothing.
-5. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
+5. **Undo.** The editor's **Undo** and **Redo** buttons and the Edit
+   menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
+   front take the same step (`App::camera_track_step`; the tab's
+   `doc_can` is the open track's history), and the menu names the track
+   ("Undo in camera\test").
+6. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
    (or `from`) and conjugates every orientation when its pitch falls
    (`jma::camera_track::falls`, `flip`). New tag seeds a `trak` the same
    way (`creation.rs`, `new_tag_text`) and says so when no default is
    found.
-6. **Check.** `jma::camera_track::check`: errors for non-finite values,
+7. **Check.** `jma::camera_track::check`: errors for non-finite values,
    non-unit quaternions and a pitch that does not rise; warnings outside
    9 to 13 points, a quaternion with more than pitch in it, ends short of
    -90 or +90, and a first point that does not look down from above.
-7. **Assign.** `camera_track_assign` refuses a track with check errors,
+8. **Assign.** `camera_track_assign` refuses a track with check errors,
    then writes an edit line (`mods::fork`'s `edits/<map>.yaml`) setting
    `unit.camera_tracks[slot].track` (bipd, vehi) or
    `seats[seat].camera_tracks[slot].track` (a vehicle seat). With the map
    open, a missing slot is refused.
-8. **Preview.** `api::camera_track::preview_track` checks the paired
+9. **Preview.** `api::camera_track::preview_track` checks the paired
    game's loaded track has as many points (`tune.plan` probes `n-1` and
    `n`), then writes every point in one `tune.apply` (`edit.batch`).
 

@@ -85,14 +85,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, asset: &str) {
 
 /// Undo, redo, flip, deselect, ride on the selection, live preview.
 fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&str>, key: &str) {
+    // The same step as the Edit menu's Undo and Redo while this tab is in front.
     if theme::button(ui, "Undo##ct", theme::ButtonKind::Secondary) {
-        let r = app.camera_track_undo(false).map(drop);
-        report(app, r);
+        app.camera_track_step(true);
     }
     ui.same_line();
     if theme::button(ui, "Redo##ct", theme::ButtonKind::Secondary) {
-        let r = app.camera_track_undo(true).map(drop);
-        report(app, r);
+        app.camera_track_step(false);
     }
     ui.same_line();
     if theme::button(ui, "Flip##ct", theme::ButtonKind::Secondary) {

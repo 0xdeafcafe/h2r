@@ -331,3 +331,26 @@ fn another_track_opens_with_its_own_live_preview_and_anchor() {
     assert_eq!(v["anchor"]["position"], json!([1.0, 2.0, 3.0]));
     assert_eq!(v["said"], Value::Null);
 }
+
+#[test]
+fn undo_in_the_edit_menu_takes_the_camera_editors_step_while_its_tab_is_in_front() {
+    let (_t, mut app, mut api) = setup("ct-undo");
+    assert!(app.open_source_asset(ITEM, true));
+    call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
+    let before = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}))["points"][1]["position"].clone();
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"point": {"index": 1, "position": [-0.6, 0.0, 2.1]}}));
+    assert_eq!(app.edit_menu_text(true), "Undo in camera\\test");
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], before);
+    assert_eq!((read["editor"]["undo"].clone(), read["editor"]["redo"].clone()), (json!(0), json!(1)));
+    assert_eq!(app.edit_menu_text(false), "Redo in camera\\test");
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
+    // The editor's own button takes the same step.
+    app.camera_track_step(true);
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(read["points"][1]["position"], before);
+}
