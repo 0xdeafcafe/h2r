@@ -269,6 +269,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [map-builder.md](formats/map/map-builder.md): writing whole maps from a tag set (`map::build`): layout, fixups, retail round trips
 - [cache-targets.md](formats/map/cache-targets.md): exporting a map as a cache file for retail Xbox, this engine or MCC (`h2 cache export`): what this engine adds to a map, what the export takes out, each target's bounds
 - [pc-container.md](formats/map/pc-container.md): the Halo 2 Vista and MCC cache containers (`map-pc`): both headers, the index and its addresses, the shared map's slots, MCC's compression, the checksum
+- [pc-layouts.md](formats/tags/pc-layouts.md): Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts (`pc-tags`): the PC schemas, element conversion either way, the evidence per edit
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage
 - [tag-definitions.md](formats/tags/tag-definitions.md): typed tag definitions (`tags::defs`): every field named or an explicit unknown span; decode, encode, defaults, diff; disc round trip and coverage per group; scenery rebuilt with no template bytes
 - [source-formats.md](formats/tags/source-formats.md): a converted tag's source format marker (`TagFormat`: `bipd·h1`, `bipd·h3`): the tag file's flags, the store, the image's format table, the simulation's lookup
