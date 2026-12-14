@@ -264,3 +264,182 @@ fn switching_fonts_checks_changes_after_save_and_keeps_history() {
     assert!(fe.save_path.is_empty());
     assert_eq!(fe.open.as_ref().unwrap().name, "two-8");
 }
+
+/// A Studio over a folder of the invented fonts `names`, its origin pinned.
+fn app_over(t: &Temp, names: &[&str]) -> crate::app::App {
+    for name in names {
+        std::fs::write(t.0.join(name), invented()).unwrap();
+    }
+    let mut app = crate::app::App::new();
+    app.set_data_root(t.0.join("data"));
+    app.font_edit.set_origin(Some(Origin::Folder(t.0.clone())));
+    app.font_edit.pinned = true;
+    app
+}
+
+fn open_name(app: &crate::app::App) -> Option<&str> {
+    app.font_edit.open.as_ref().map(|o| o.name.as_str())
+}
+
+#[test]
+fn a_missing_font_says_where_and_leaves_the_open_one() {
+    // No source: nothing to list, nothing to open.
+    let mut fe = FontEdit::default();
+    assert!(fe.list.is_err());
+    assert!(fe.open_font("conduit-8", false).unwrap_err().contains("no fonts are open"));
+    // A folder that is gone lists as an error naming it.
+    let t = Temp::new("missing");
+    fe.set_origin(Some(Origin::Folder(t.0.join("gone"))));
+    assert!(fe.list.as_ref().unwrap_err().contains("gone"));
+    // A listed font whose file went since: the read names the path, and the
+    // font that was open stays open.
+    let mut app = app_over(&t, &["one-8", "two-8"]);
+    app.dispatch(crate::app::Action::OpenFont("one-8".into()));
+    assert_eq!(open_name(&app), Some("one-8"));
+    std::fs::remove_file(t.0.join("two-8")).unwrap();
+    app.dispatch(crate::app::Action::OpenFont("two-8".into()));
+    assert_eq!(open_name(&app), Some("one-8"));
+    let why = app.font_edit.status.clone().unwrap().unwrap_err();
+    assert!(why.contains("two-8"), "{why}");
+    // A name the folder never had.
+    assert!(app.font_edit.open_font("nope", false).unwrap_err().contains("no font \"nope\""));
+}
+
+#[test]
+fn an_empty_glyph_opens_paints_and_counts_as_a_change() {
+    let mut fe = FontEdit { open: Some(open()), unit: Some(0x20), ..FontEdit::default() };
+    let o = fe.open.as_ref().unwrap();
+    // The space has no pixels: no bitmap, a clear cell, a box the pen wide.
+    assert_eq!(o.glyph_rgba(0x20), None);
+    assert!(o.sheet(&[0x20], 12, 16).rgba.chunks_exact(4).all(|p| p[3] == 0));
+    let bx = EditBox::of(&o.font(), 0x20).unwrap();
+    assert!(bx.rgba.chunks_exact(4).all(|p| p[3] == 0));
+    let r = bx.replacement(&bx.rgba);
+    assert_eq!((r.width, r.height, r.advance), (1, 1, 3), "unpainted: a clear pixel that keeps the pen");
+    // A unit the font lacks is an empty box too, and no grid cell.
+    assert!(EditBox::of(&o.font(), u16::from(b'C')).is_ok());
+    assert!(search_units(&o.rows, "C").is_empty());
+    assert_eq!(o.changes, 0);
+    let brush = Brush { size: 1.0, hardness: 1.0, ..Brush::default() };
+    {
+        let p = fe.painting().unwrap();
+        let (x, y) = ((-p.bx.left) as f32 + 0.5, (-1 - p.bx.top) as f32 + 0.5);
+        p.stroke.get_or_insert_with(Stroke::new).to(&mut p.canvas, &brush, x, y);
+    }
+    fe.end_stroke().unwrap();
+    let o = fe.open.as_ref().unwrap();
+    assert!(o.glyph_rgba(0x20).is_some(), "the space has ink now");
+    assert_eq!(o.font().glyph(0x20).unwrap().record.x_offset + o.font().glyph(0x20).unwrap().record.advance, 3);
+    assert_eq!(o.changes, 1);
+}
+
+#[test]
+fn the_glyph_search_takes_ranges_characters_and_codes() {
+    let o = open();
+    assert_eq!(search_units(&o.rows, ""), [0x20, A, B]);
+    assert_eq!(search_units(&o.rows, "B"), [B]);
+    assert_eq!(search_units(&o.rows, "A-Z"), [A, B]);
+    assert_eq!(search_units(&o.rows, "U+0041"), [A]);
+    assert_eq!(search_units(&o.rows, "u+004"), [A, B], "a label's part, case aside");
+    assert!(search_units(&o.rows, "zz").is_empty());
+}
+
+#[test]
+fn the_write_chip_counts_what_differs_from_the_file() {
+    let mut o = open();
+    o.set_metrics(A, Some(6), None, None).unwrap();
+    assert_eq!(o.changes, 1);
+    o.set_metrics(A, Some(7), None, None).unwrap();
+    assert_eq!(o.changes, 1, "one glyph, however many steps");
+    o.set_kerning(&[]).unwrap();
+    assert_eq!(o.changes, 2);
+    o.step(false);
+    o.step(false);
+    o.step(false);
+    assert_eq!(o.changes, 0, "undone back to the file");
+    assert_eq!(count_changes(&o.bytes, &invented()), 0);
+}
+
+#[test]
+fn switching_fonts_with_unsaved_edits_waits_on_the_one_list() {
+    use crate::app::pending_edits::PendingEdit;
+    use crate::app::{Action, Answer};
+    let t = Temp::new("switch-list");
+    let mut app = app_over(&t, &["one-8", "two-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
+    let row = PendingEdit::Font("Font · one-8".into());
+
+    // Cancel keeps the font and its edits.
+    app.dispatch(Action::OpenFont("two-8".into()));
+    assert_eq!(app.pending(), Some(&Action::OpenFont("two-8".into())));
+    assert_eq!(app.pending_list().unwrap().edits, [row.clone()]);
+    app.resolve(Answer::Cancel);
+    assert!(app.pending().is_none());
+    assert_eq!(open_name(&app), Some("one-8"));
+    assert!(app.font_edit.open.as_ref().unwrap().unsaved());
+
+    // Save all with no output file: the row stays and says why.
+    app.dispatch(Action::OpenFont("two-8".into()));
+    app.resolve(Answer::Save);
+    let why = app.pending_list().unwrap().failure(&row).unwrap().to_owned();
+    assert!(why.contains("output file"), "{why}");
+    assert_eq!(open_name(&app), Some("one-8"));
+    app.resolve(Answer::Cancel);
+
+    // Save all with one writes it, then opens the other font.
+    let out = t.0.join("out").join("one-8");
+    app.font_edit.save_path = out.display().to_string();
+    let edited = app.font_edit.open.as_ref().unwrap().bytes.clone();
+    app.dispatch(Action::OpenFont("two-8".into()));
+    app.resolve(Answer::Save);
+    assert!(app.pending().is_none());
+    assert_eq!(open_name(&app), Some("two-8"));
+    assert_eq!(std::fs::read(&out).unwrap(), edited);
+
+    // Discard drops the edits and opens the other font.
+    app.font_edit.open.as_mut().unwrap().set_metrics(B, Some(5), None, None).unwrap();
+    app.dispatch(Action::OpenFont("one-8".into()));
+    assert_eq!(app.pending_list().unwrap().edits, [PendingEdit::Font("Font · two-8".into())]);
+    app.resolve(Answer::Discard);
+    assert_eq!(open_name(&app), Some("one-8"));
+    assert!(!app.font_edit.open.as_ref().unwrap().unsaved());
+    assert_eq!(std::fs::read(t.0.join("two-8")).unwrap(), invented(), "the source was never written");
+
+    // Nothing unsaved: it opens at once.
+    app.dispatch(Action::OpenFont("two-8".into()));
+    assert!(app.pending().is_none());
+    assert_eq!(open_name(&app), Some("two-8"));
+}
+
+#[test]
+fn a_saved_font_reopens_as_it_was_saved() {
+    use crate::app::Action;
+    let t = Temp::new("save-reopen");
+    let mut app = app_over(&t, &["one-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    let o = app.font_edit.open.as_mut().unwrap();
+    o.set_metrics(A, Some(6), None, Some(7)).unwrap();
+    o.set_kerning(&[KernPair { first: b'B', second: b'A', amount: 2 }]).unwrap();
+    assert_eq!(o.changes, 2);
+    let out_dir = t.0.join("out");
+    app.font_edit.save_path = out_dir.join("one-8").display().to_string();
+    app.save_font_draft().unwrap();
+    let o = app.font_edit.open.as_ref().unwrap();
+    assert_eq!((o.changes, o.unsaved(), o.edited()), (0, false, true));
+    let saved = o.bytes.clone();
+    assert!(app.font_draft().is_none(), "nothing for the list to ask about");
+
+    // The saved folder, opened as the origin: the same font, clean.
+    app.font_edit.set_origin(Some(Origin::Folder(out_dir.clone())));
+    app.dispatch(Action::OpenFont("one-8".into()));
+    assert!(app.pending().is_none());
+    let o = app.font_edit.open.as_ref().unwrap();
+    assert_eq!(o.origin, Origin::Folder(out_dir));
+    assert_eq!(o.bytes, saved);
+    assert_eq!((o.changes, o.unsaved(), o.edited()), (0, false, false));
+    let r = o.font().glyph(A).unwrap().record;
+    assert_eq!((r.advance, r.y_offset), (6, 7));
+    assert_eq!(o.font().kerning(B, A), 2);
+    assert_eq!(count_changes(&o.bytes, &invented()), 2, "against the original: A and the kerning");
+}

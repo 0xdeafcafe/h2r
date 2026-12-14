@@ -543,6 +543,9 @@ pub enum Action {
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Open this font of the Font editor's origin. With the open font's
+    /// edits unsaved it waits on the one unsaved-edits list.
+    OpenFont(String),
     /// Content > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -1441,9 +1444,7 @@ impl App {
     /// documents outside the current map or the selected editor.
     fn unsaved_drafts(&self) -> Vec<String> {
         let mut names: Vec<_> = self.pixels.unsaved().map(|tag| format!("Pixels · {tag}")).collect();
-        if let Some(font) = &self.font_edit.open && font.unsaved() {
-            names.push(format!("Font · {}", font.name));
-        }
+        names.extend(self.font_draft());
         for (i, source) in self.source_assets.iter().enumerate() {
             if let Some(source) = source && self.doc_dirty(Doc::SourceAsset(i)) {
                 names.push(format!("VR pose · {}", source.title()));
@@ -2142,6 +2143,7 @@ impl App {
             // (`App::open_page`) until each caller names the page.
             Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
+            Action::OpenFont(name) => self.font_open(&name),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
