@@ -1271,6 +1271,7 @@ fn test_page() {
     let page = vec3f(0.125, 0.25, 0.75);
     result[0] = xps_dl_daylight(page, n, fixed.y);
     result[1] = xps_dl_daylight(page, n, moving.y);
+    result[2] = xps_dl_daylight(vec3f(0.5), n, fixed.y);
 }
 
 @compute @workgroup_size(1)
@@ -1294,18 +1295,25 @@ fn test_bounce() {
     let run = |data: &[f32], missing: f32| {
         let mut draw = [0u8; 16];
         draw[8..12].copy_from_slice(&missing.to_le_bytes());
-        gpu.run(&source, "test_page", 0, &draw, data, 8, 1)
+        gpu.run(&source, "test_page", 0, &draw, data, 12, 1)
     };
-    assert_eq!(run(&records, 0.0), [0.125, 0.25, 0.75, 1.0, 0.0625, 0.125, 0.375, 1.0]);
-    assert_eq!(run(&records, 1.0), [0.0; 8], "white stand-in has no influence");
+    assert_eq!(run(&records, 0.0), [0.125, 0.25, 0.75, 1.0, 0.0625, 0.125, 0.375, 1.0, 0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(run(&records, 1.0), [0.0; 12], "white stand-in has no influence");
     records[header + 12] = 1.0;
     assert_eq!(run(&records, 0.0)[3], 0.0, "turned sun relights open ground");
     records[3] = 0.0;
     records[header + 8..header + 11].fill(0.03);
-    assert_eq!(run(&records, 0.0)[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
+    let room = run(&records, 0.0);
+    assert_eq!(room[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
+    assert!(common::close(room[8], 0.403, 1e-5), "a white lamp still lights a closed room");
+    records[3] = 0.15;
+    let doorway = run(&records, 0.0);
+    assert!(doorway[8] < room[8] && doorway[8] > 0.015, "the opening admits some sky");
+    records[3] = 0.4;
+    assert!(common::close(run(&records, 0.0)[8], 0.015, 1e-5), "outside the sky controls neutral light");
 
     let dim = wgpu::TextureViewDimension::D3;
-    let view = gpu.texture(dim, (1, 1, 1), &[[0; 4]]);
+    let view = gpu.texture(dim, [1, 1, 1], &[[0; 4]]);
     let atlas = common::GpuTexture { binding: psh::DYNAMIC_GI_BINDINGS[0], view, dim };
     records[4..7].fill(0.125); // ambient
     records[8..11].copy_from_slice(&[0.5, 0.25, 0.125]); // warm bounce

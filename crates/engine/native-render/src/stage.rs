@@ -412,6 +412,25 @@ pub trait Stage: Send {
         false
     }
 
+    /// An opaque world material in this view reads the live probe. The
+    /// frame graph shares a scheduled cube or budgets one face per frame.
+    fn live_probe(&self) -> bool {
+        false
+    }
+
+    /// The material family owns probe selection. A shared conversion
+    /// format can mark its lightmaps for a different reflection path.
+    fn material_probes_only(&self) -> bool {
+        false
+    }
+
+    /// This view's opaque objects can draw into a Full world-material
+    /// probe. Implementations must exclude the player's body and first
+    /// person and cull to the face with [`crate::frame_graph::probe::ObjectCull`].
+    fn probe_objects(&self) -> bool {
+        false
+    }
+
     /// Whether the stage draws the view's own sky, which the 3D sky's
     /// bodies follow (`crate::frame_graph::sky_stage::body_stages`) so the fog
     /// the view lays after its sky lies over them as it lies over the

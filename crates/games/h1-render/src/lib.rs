@@ -154,6 +154,13 @@ pub fn register() {
         live_cubes::register(Box::new(ConvertedLevel));
         engine::render::level_light::register_footprint(scenery_footprint);
         native_render::cluster_light::register(Box::new(ConvertedClusters));
+        // The converter's animated Chicago stream, fall and shoreline
+        // passes encode their own colour and opacity, with no lightmap.
+        native_render::layers_load::register_sky_layers(&[
+            r"h1\transparent\masked_stream",
+            r"h1\transparent\masked_fall",
+            r"h1\transparent\masked_waves",
+        ]);
     });
 }
 

@@ -467,6 +467,11 @@ fn the_facts_come_from_the_base() {
     };
     assert_eq!(facts.player, want);
     assert_eq!(facts.material, 1);
+    assert_eq!(
+        facts.material_names.get(1).map(String::as_str),
+        Some(crate::stage::kit::floor_material())
+    );
+    assert!(facts.shaders.is_empty());
     assert_eq!(facts.fixed.len(), crate::stage::kit::FIXED.len());
     // A base without the floor's material is refused by name.
     let (mut src, base) = base::make();
@@ -1143,8 +1148,10 @@ mod brushed_parts {
             material: vec![0; mesh.faces.len()],
             mesh,
             materials,
+            props: Vec::new(),
             normals: Vec::new(),
             collision: Bsp::default(),
+            zones: None,
         }
     }
 
@@ -1161,6 +1168,18 @@ mod brushed_parts {
         let n = b.mesh.faces[1].points.len();
         b.normals[1] = vec![[0.0, 0.0, 1.0]; n];
         assert!(b.check().is_ok());
+    }
+
+    #[test]
+    fn check_takes_properties_for_every_material_or_none() {
+        use crate::stage::brushed::MaterialProps;
+        let mut b = brushed(2, vec![Material::Stage(Surface::ALL[0])]);
+        b.props = vec![MaterialProps { no_shadow: true }];
+        assert!(b.check().is_ok());
+        assert!(b.props_of(0).no_shadow);
+        assert!(!b.props_of(1).no_shadow);
+        b.props = vec![MaterialProps::default(); 2];
+        assert!(refused(&b));
     }
 
     #[test]
@@ -1261,5 +1280,112 @@ mod brushed_parts {
                 .collect::<Vec<_>>(),
             frames(&flat)[n..].to_vec()
         );
+    }
+
+    use crate::stage::brushed::{ZonePortal, Zones};
+
+    /// The stage's own faces and collision as a brushed structure, one
+    /// material per surface, with two clusters of alternate faces and
+    /// leaves joined by one portal.
+    fn zoned() -> Brushed {
+        let mesh = Mesh::build(&super::layout());
+        let collision = mesh.collision().unwrap().bsp;
+        let mut b = Brushed {
+            material: mesh.faces.iter().map(|f| f.surface.index()).collect(),
+            materials: Surface::ALL.iter().map(|s| Material::Stage(*s)).collect(),
+            props: Vec::new(),
+            normals: Vec::new(),
+            zones: Some(Zones {
+                clusters: 2,
+                face: (0..mesh.faces.len()).map(|i| (i % 2) as u16).collect(),
+                leaves: (0..collision.leaves.len()).map(|i| (i % 2) as u16).collect(),
+                portals: vec![ZonePortal {
+                    clusters: [0, 1],
+                    plane: 0,
+                    points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
+                    flags: 0,
+                }],
+                sky: Vec::new(),
+            }),
+            collision,
+            mesh,
+        };
+        for f in &mut b.mesh.faces {
+            f.bay = 0;
+        }
+        b
+    }
+
+    /// The report of building the stage over the invented base with `b`.
+    fn built(b: Brushed) -> crate::stage::map::Report {
+        use crate::stage::kit::Facts;
+        use crate::stage::map::{Over, build_key, build_over, edit_scenario, keys_free};
+        use tags::repo::TagSource;
+        let (mut src, base) = super::base::make();
+        let p = super::project();
+        let facts = Facts::read(&mut src, &base.globals).unwrap();
+        let layout = super::Layout::builtin(facts.player).unwrap();
+        let keys = Keys::new(&p.scenario);
+        keys_free(&base, &keys).unwrap();
+        let scnr = src.read(&base.scenario).unwrap().unwrap();
+        let (scenario, scenario_edit) = edit_scenario(scnr, &base, &keys, &layout).unwrap();
+        let key = build_key(&base, &p);
+        let over = Over {
+            layout,
+            facts,
+            keys,
+            scenario,
+            scenario_edit,
+            roots: Vec::new(),
+            key,
+            brushed: Some(b),
+            sky: None,
+        };
+        build_over(&mut src, &base, &p, over).unwrap().report
+    }
+
+    #[test]
+    fn zones_install_as_clusters_and_portals() {
+        let r = built(zoned());
+        assert_eq!((r.clusters, r.portals), (2, 1));
+    }
+
+    #[test]
+    fn no_zones_is_one_cluster_and_no_portals() {
+        let mut b = zoned();
+        b.zones = None;
+        let r = built(b);
+        assert_eq!((r.clusters, r.portals), (1, 0));
+    }
+
+    #[test]
+    fn check_refuses_bad_zones() {
+        assert!(zoned().check().is_ok());
+        let with = |f: &dyn Fn(&mut Zones)| {
+            let mut b = zoned();
+            f(b.zones.as_mut().unwrap());
+            b
+        };
+        assert!(refused(&with(&|z| z.clusters = 0)));
+        assert!(refused(&with(&|z| z.clusters = 513)));
+        assert!(refused(&with(&|z| {
+            z.face.pop();
+        })));
+        assert!(refused(&with(&|z| z.face[0] = 2)));
+        assert!(refused(&with(&|z| {
+            z.leaves.pop();
+        })));
+        assert!(refused(&with(&|z| z.leaves[0] = 2)));
+        assert!(refused(&with(&|z| {
+            let p = z.portals[0].clone();
+            z.portals = vec![p; 513];
+        })));
+        assert!(refused(&with(&|z| z.portals[0].clusters = [1, 1])));
+        assert!(refused(&with(&|z| z.portals[0].clusters = [0, 2])));
+        assert!(refused(&with(&|z| z.portals[0].plane = u32::MAX)));
+        assert!(refused(&with(&|z| z.portals[0].points.truncate(2))));
+        assert!(refused(&with(&|z| z.portals[0].points = vec![[0.0; 3]; 65])));
+        assert!(refused(&with(&|z| z.sky = vec![true])));
+        assert!(!refused(&with(&|z| z.sky = vec![true, false])));
     }
 }

@@ -2,8 +2,9 @@ use super::*;
 
 #[test]
 fn a_plain_name_is_its_base() {
-    let n = parse("Concrete Floor");
-    assert_eq!(n.base, "concrete floor");
+    let n = parse("Concrete_Floor");
+    assert_eq!(n.base, "concrete_floor");
+    assert_eq!(n.collection, None);
     assert_eq!(n.special, None);
     assert!(n.symbols.is_empty() && n.lightmap.is_empty());
     assert!(n.drawn() && n.collides() && !n.two_sided());
@@ -25,7 +26,7 @@ fn lightmap_parameters_are_taken_off_either_end() {
     assert_eq!(n.base, "floor");
     assert_eq!(n.lightmap.len(), 3);
     assert_eq!(n.lightmap[2], ("lp".to_string(), 0.5));
-    assert_eq!(parse("lm:x floor").base, "lm:x floor");
+    assert_eq!(parse("lm:x floor").full(), "lm:x floor");
 }
 
 #[test]
@@ -79,9 +80,11 @@ fn at_draws_nothing_and_bang_collides_nothing() {
 
 #[test]
 fn inert_symbols_are_listed() {
-    assert_eq!(parse("a#^").inert(), vec!['#', '^']);
+    assert_eq!(parse("a#)>").inert(), vec!['#', ')', '>']);
+    assert_eq!(parse("a({[").inert(), vec!['(', '{', '[']);
     assert_eq!(parse("a%!@").inert(), Vec::<char>::new());
-    assert_eq!(parse("a*").inert(), vec!['*']);
+    assert_eq!(parse("a*^=&").inert(), Vec::<char>::new());
+    assert_eq!(parse("a-").inert(), vec!['-']);
 }
 
 #[test]
@@ -90,4 +93,38 @@ fn the_suffix_comes_off_before_the_symbols() {
     assert_eq!(n.base, "glass");
     assert_eq!(n.symbols, vec!['%']);
     assert_eq!(n.lightmap.len(), 1);
+}
+
+#[test]
+fn a_collection_prefix_is_dropped() {
+    let n = parse("City Metal_Roof%");
+    assert_eq!(n.collection.as_deref(), Some("city"));
+    assert_eq!(n.base, "metal_roof");
+    assert_eq!(n.full(), "city metal_roof");
+    assert!(n.two_sided());
+    let plain = parse("metal_roof");
+    assert_eq!((plain.collection, plain.base), (None, "metal_roof".to_string()));
+    let special = parse("+portal");
+    assert_eq!(special.collection, None);
+    assert_eq!(parse("+sky lm:2").collection, None);
+}
+
+#[test]
+fn collision_symbols() {
+    assert!(parse("clip@").invisible() && parse("ball*").invisible());
+    assert!(!parse("wall").invisible() && !parse("wall!").invisible());
+    assert!(parse("ladder^").climbable() && !parse("ladder").climbable());
+    let b = parse("glass-");
+    assert!(b.breakable() && b.two_sided() && b.drawn() && b.collides());
+    assert!(!parse("glass%").breakable());
+}
+
+#[test]
+fn shadow_and_portal_symbols() {
+    assert!(parse("wall=").no_shadow() && !parse("wall").no_shadow());
+    assert!(parse("+portal<").one_way() && !parse("+portal").one_way());
+    assert!(parse("+portal|").door() && !parse("+portal<").door());
+    assert!(parse("+portal~").blocks_sight() && !parse("+portal").blocks_sight());
+    assert!(parse("+portal}").blocks_sound() && parse("+portal&").blocks_sound());
+    assert!(!parse("+portal").blocks_sound());
 }

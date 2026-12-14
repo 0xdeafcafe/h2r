@@ -168,7 +168,8 @@ impl Converter for Halo3 {
 }
 
 impl Halo3 {
-    fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
+    /// Convert the selected maps without marking the whole disc as current.
+    pub fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
         crate::safe_out::protect(h3);
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");

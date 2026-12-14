@@ -994,6 +994,7 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
         for &part in &section.h3 {
             // The sky is no object: its change colours are white.
             draws.push(h3_render::objects::Draw {
+                sphere: None,
                 key: (mode.0, section.index, part),
                 palette: rows.clone(),
                 probe,

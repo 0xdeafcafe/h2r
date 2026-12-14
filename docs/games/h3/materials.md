@@ -55,6 +55,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
 | Maps | The active BSP's pack wins. For missing maps and on Halo 1 or 2 levels, `h3_render::objects::textures` resolves the exact bitmap key in the sandbox's exported packs. A material's group is made at its first draw in a level. |
 | Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
+| Full reflections | On world material probe faces, `ObjectStage` reuses the displayed poses of opaque world objects. It tests each imported object sphere against the face before uploading any palettes. First-person and unsized parts stay out of the cube. |
 | First-person depth | `native_first_person_glue::h3_draws` groups parts by the Halo 2 record's bit 11. The arms and held model use the view's auxiliary rows and clip range through `object_program_gpu::aux_for_display`. `ObjectStage::set_aux_depth` follows the blended camera. The look-down body keeps world depth. |
 | First-person lens | `h3_render::objects::first_person` uses 0.88 times the displayed vertical field of view for the arms and held model. The pitch places their forward axis at the active HUD aim point. Tracked hands, eye views, split layouts, aspect ratios above 1.8 and views without a projected aim retain the host lens. |
 | Per-draw constants | a draw's palette (storage), probe and atmosphere (uniforms) are one blob in the submission's upload ring (`ExternalAttachments::uploads`, `SubmissionUploads::stage_aligned`), each part on the device's offset alignment; the draw group (group 2) has three dynamic offsets and is made once for a ring buffer and a palette class (`draw_slots::Groups`). A palette is padded to 64, 128, ... 4096 rows (at most twice its size; more is cut and named once). A settled scene creates no buffer or bind group per draw; per view it makes the frame block's buffers and group (`h3 object frame`, about five objects). A transparent view's block copy reads the same ring (`Transparents::encode`) |
@@ -209,17 +210,25 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 ### Two-lobe highlights on structure panels
 
+Halo 3 uses the Halo 1 structure writer. Its lightmap marker describes
+the storage layout. The installed Halo 3 material family owns reflection
+demand through `WorldPass::material_probes_only`, so the marker cannot
+schedule a second or unused probe when a level has no reflective panels
+in view.
+
 For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
-Under [Dynamic lighting](dynamic-lighting.md), the analytical Phong and Cook–Torrance terms evaluate the remaining dominant light at its original angle and the visible sun at the live angle. The green-channel energy test applies only to the remaining dominant light. Phong area and environment lighting exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses the diffuse irradiance along its reflection vector, while Cook–Torrance keeps the captured cubemap radiance.
+Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torrance evaluate the residual dominant at its original angle and the visible sun at the live angle, with the green-channel energy test limited to the residual. Phong area and imported environment terms exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses diffuse irradiance along the reflection vector. Cook–Torrance scales blended HDR cubemap radiance by the area light’s sky tint, preserving the original reflection at the authored sun and dimming it at night without repeating the direct shadow.
 
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
 
-This selection approximates the retail probe selector. A missing probe set leaves the analytical and area terms intact. The terrain reflection and object Cook–Torrance paths keep their own uniforms.
+With Dynamic lighting and Planar or Full reflections, a visible panel with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
+
+The live path samples once at `(R.x, R.y, −R.z)` and caps blur at the last mip supplied by the local pair. It reverses the display transfer and camera exposure before applying the environment tint, Phong lobe tint, material weights and diffuse alpha. The captured scene already carries the moving light and shadows. With no local pair the live path can use all mips and the fallback keeps the analytical and area terms. Terrain and object Cook–Torrance keep their own uniforms.
 
 | What the family leaves out | Drawn instead |
 |---|---|

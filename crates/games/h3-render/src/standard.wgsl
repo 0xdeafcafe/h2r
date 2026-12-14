@@ -144,7 +144,7 @@ struct Batch {
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
-// position.
+// position. Negative w selects the live cube for eligible world panels.
 struct H3Eye {
     eye: vec4<f32>,
 };
@@ -906,7 +906,7 @@ fn fs_main(v: V) -> Out {
             let a = vec4<f32>(h3_degamma(raw_a.rgb, batch.env_k[1].x), raw_a.a);
             let b = vec4<f32>(h3_degamma(raw_b.rgb, batch.env_k[1].y), raw_b.a);
             lit += h3_cook_environment(batch.cook, albedo, albedo_alpha, dot(n, to_eye),
-                batch.env_k[0].rgb, a, b, v.sh3.w);
+                batch.env_k[0].rgb, a, b, v.sh3.w, sun);
         }
     }
     if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {

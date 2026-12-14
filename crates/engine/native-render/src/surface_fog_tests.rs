@@ -3,6 +3,54 @@
 use super::*;
 
 #[test]
+fn scene_lighting_scales_body_and_reflection_but_keeps_unlit_passes_and_camera_fog() {
+    use crate::lighting::Lighting;
+    use crate::look::Stage;
+    use shaders::psh::TextureDim;
+
+    let mut air = [[0.25; 4]; 7];
+    air[6][1..].fill(0.0);
+    assert!(scene_scale(Lighting::Retail, None).is_none());
+    assert_eq!(scene_scale(Lighting::Retail, Some(air)), Some(air));
+    assert_eq!(with_sky(Some(air), [1.0; 3]), Some(air), "authored daylight");
+    let night = crate::cluster_light::NightShare {
+        night: 1.0,
+        moon: [0.0; 3],
+        sky_hemi: [crate::sky_visibility::OPEN_SKY.map(|c| c * 0.125), [0.0; 3]],
+        fog_tint: [0.0; 3],
+    };
+    let tint = sky_scale([1.0; 3], Some(night));
+    assert_eq!(tint, [0.125; 3]);
+    let scene = with_sky(None, tint).unwrap();
+    let fogged = with_sky(Some(air), tint).unwrap();
+    assert_eq!(fogged[6], [0.25, -0.875, -0.875, -0.875]);
+    assert!(!for_projection(&scene, true));
+    let mut pass = crate::object_program::tests::frame_pass(3);
+    assert_eq!(for_material(scene, &pass, false), Some(scene));
+    assert_eq!(for_material(fogged, &pass, false), Some(fogged));
+    assert_eq!(for_material(fogged, &pass, true), Some(air), "live probe already fitted");
+    assert!(for_material(scene, &pass, true).is_none());
+    // A change colour or object function alone is not a light input.
+    pass.implementation.vector_bindings.retain(|b| b.source == 40);
+    pass.implementation.scalar_bindings.clear();
+    assert!(for_material(scene, &pass, false).is_none());
+    assert_eq!(for_material(fogged, &pass, false), Some(air));
+    pass.program.pixel_options.sun_receive = false;
+    pass.program.dims[0] = Some(TextureDim::Cube);
+    pass.program.stages[0] = Stage::Empty;
+    assert!(for_material(scene, &pass, false).is_none(), "engine normalisation cube");
+    assert!(!uses_transfer(15, &pass));
+    pass.program.stages[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 0 };
+    assert_eq!(for_material(fogged, &pass, false), Some(fogged), "environment reflection");
+    assert!(uses_transfer(15, &pass), "reflective glass");
+    assert!(!uses_transfer(1, &pass), "intermediate target");
+    assert_eq!(for_blend(scene, Some(wgpu::BlendState::ALPHA_BLENDING)), Some(scene));
+    assert!(for_blend(fogged, Some(wgpu::BlendState::ALPHA_BLENDING)).is_none());
+    pass.scene_copy[1] = true;
+    assert!(!uses_transfer(15, &pass), "refraction samples the lit scene");
+}
+
+#[test]
 fn opaque_atmosphere_matches_the_same_world_points_at_near_and_far_depths() {
     let source = [
         WGSL,
@@ -32,12 +80,14 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
     a.rows[5] = vec4f(0.1, 0.1, 0.1, 10);
     if (id.x == 2u) { a.rows[1].w = -1.0; }
     if (id.x == 3u) { a.rows[1].w = -2.0; a.rows[0] = vec4f(0.125, 0.25, 0.5, 0.0); }
+    if (id.x == 4u) { a.rows[6] = vec4f(0.0, -0.875, -0.75, -0.5); }
     let d = select(24.0, 2.0, id.x == 0u);
     let eye = vec3f(10, -2, 3);
     let world = eye + vec3f(d, d/4.0, d/6.0);
     let actual = object_scatter(a, vec4f(960, 180, 0, d));
     var expected = surface_scatter(a, world, eye);
     if (id.x == 3u) { expected = SurfaceScatter(vec3f(0.125, 0.25, 0.5), vec3f(0.0)); }
+    if (id.x == 4u) { expected.extinction *= vec3f(0.125, 0.25, 0.5); }
     let delta = abs(actual.extinction - expected.extinction) + abs(actual.inscatter - expected.inscatter);
     textureStore(results, vec2u(id.x, 0), vec4f(delta, actual.extinction.r));
 }
@@ -64,7 +114,7 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
-            width: 4,
+            width: 5,
             height: 1,
             depth_or_array_layers: 1,
         },
@@ -89,10 +139,10 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(4, 1, 1);
+        pass.dispatch_workgroups(5, 1, 1);
     }
     ctx.queue.submit([encoder.finish()]);
-    let bytes = gfx::readback::read_texture(&ctx, &texture, wgpu::TextureAspect::All, 16, (4, 1));
+    let bytes = gfx::readback::read_texture(&ctx, &texture, wgpu::TextureAspect::All, 16, (5, 1));
     let values: Vec<_> = bytes
         .chunks_exact(4)
         .map(|x| f32::from_le_bytes(x.try_into().unwrap()))

@@ -219,6 +219,12 @@ The second multiplies RGB by the detail texture, leaving alpha intact.
 `b30_waves_install_four_uvs_and_a_transparent_pass` checks the material and
 `waves_mask_and_foam_control_opacity_independently_of_detail` checks the combiner output.
 
+Under Dynamic lighting the masked stream, waterfall and shoreline templates
+multiply their final RGB by the live sky’s mean tint. The animated masks
+retain their opacity. `h1-render::register` identifies the templates and
+`native_render::layers_load` reserves the final combiner’s C0 for the tint.
+The authored sun and Retail lighting use a multiplier of one.
+
 ### `spla`, plasma
 
 **E** `0x6d4a0` (case 10): vertex program `0x0f`, four combiners stored at `0x6d8e6` to `0x6d996`; reference maths `h1/reference/plasma.rs`, WGSL `h1/plasma.wgsl`, draws on objects. Blend source alpha, one, add (`Blend::AlphaMultiplyAdd`); depth test less-equal, no write; two wrapped volume maps. The noise is `p = sat(4 * p * p)` over the two volumes, the glow `(2 * p - 1)^2` above 0.5. Test: `native-render` `tests/h1_plasma.rs`. Draw constants, vertex stage and combiner formulas: [reference](notes/2026-12-05-h1-shaders-reference.md#spla-plasma).

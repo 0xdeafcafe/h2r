@@ -10,8 +10,12 @@ keeps its alpha. At the authored sun, `dynamic.detail` sets the page's
 share (default 0.94), including the material's bump combiner. Moving
 casters subtract only the additional shade beyond the static shadow map.
 
-The page follows the sky's change in light, with saturated spill in
-sheltered rooms less affected. As the true sun turns through 45 degrees
+The page follows the sky's change in light. A fully enclosed room keeps
+80% of its baked lighting independent of the sky, including white lamp
+light. This share fades smoothly to zero at 0.3 openness. Saturated local
+spill can retain more of its colour in shelter.
+
+As the true sun turns through 45 degrees
 or night falls, surfaces open to the sky shift to the live calculation.
 The measured sky view or portal openness determines how much changes.
 

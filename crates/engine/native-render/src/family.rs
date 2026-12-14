@@ -71,6 +71,12 @@ pub trait ShaderFamily: Send + Sync + 'static {
     /// no program state.
     fn has(&self, material: u16) -> bool;
 
+    /// Whether a selected opaque material reads the live environment cube
+    /// ([`crate::frame_graph::probe::current`]) at Planar and Full.
+    fn live_probe(&self, _material: u16) -> bool {
+        false
+    }
+
     /// Whether batch `index` of the world is bound as the family's.
     fn has_batch(&self, index: usize) -> bool;
 
@@ -109,6 +115,13 @@ pub trait ShaderFamily: Send + Sync + 'static {
     /// The writes that bring the family's view groups up to date for
     /// `view`, made each frame ahead of the world's packets.
     fn frame_write(&self, view: &ViewInputs) -> Vec<Write>;
+
+    /// A mirror or probe replays the view after its opaque pass. Families
+    /// that keep lighting or exposure in separate buffers can leave those
+    /// untouched and write just the replay's projection and eye.
+    fn replay_write(&self, view: &ViewInputs) -> Vec<Write> {
+        self.frame_write(view)
+    }
 
     /// The unit vector towards the sun the family's level names, when it
     /// names one: the sun the Dynamic lighting row casts on the level.

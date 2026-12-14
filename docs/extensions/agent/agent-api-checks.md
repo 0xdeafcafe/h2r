@@ -118,6 +118,11 @@ the world's lights store). Code: `crates/extensions/game-render/src/lights_agent
 | `store_only` | handles the table holds and the guest's array does not |
 | `glow_count`, `glow` | the lights the renderer made in the last frames, each view's, under Lighting Dynamic; empty under Retail. First the glow lights of glowing objects ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md); none with `glow.lights` 0), each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `region` (which of its model's glowing regions), `position` (the region's centre on its node's pose), `radius`, `area` (the region's glowing area, world units squared), `colour` (linear, full weight), `strength`, `weight` (its fade). Then the emitted lights ([emitted-lights.md](../../engine/native-render/lighting/emitted-lights.md); none with `emitted.lights` 0), each: `source` (`plasma` for a bolt in flight, `shield_hit`, `shield_pop`), `view`, `object` (the bolt or the shielded unit), `definition`, `position`, `radius`, `colour`, `weight` |
 
+A glow row with `source: "structure"` identifies a compact emissive patch
+by its `bsp` and `shader` tag handles and its BSP-local `region` index.
+Its position, colour, radius, area, strength and fade weight use the same
+units as object glow.
+
 Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the
 definition's lifetime), `definition` (the `ligh` datum), `created_tick`,

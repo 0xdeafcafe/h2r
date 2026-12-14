@@ -31,6 +31,8 @@ flowchart LR
 
 Each BSP installation starts with empty light lists. A view’s world and object passes share its list until another offer replaces it. Finishing a gather for an old BSP cannot overwrite the next BSP’s lights.
 
+Water mirrors and probe faces share the opaque pass's light list, shadow slots, exposure and animation time. `WorldPass::mirror_selection` marks the replay so `H3World::replay_write` updates only the projection and eye. The sorted transparent pass writes the main eye again before drawing.
+
 Imported objects on a level without a Halo 3 BSP read the host’s [object lighting](materials.md#object-lighting) and receive no local light list from a previous level.
 
 ### The response (`dynamic_light`)

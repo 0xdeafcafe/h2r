@@ -34,6 +34,9 @@ content.workspace = true
 
 [dev-dependencies]
 tag-defs-data.workspace = true
+# The flood over a structure's portals, and the leaf a point is in.
+h1-convert = { path = "../../games/h1-convert" }
+collision-build = { path = "../collision-build" }
 # The disc test reads the ISO's maps and writes a package to a temporary
 # directory.
 xiso.workspace = true

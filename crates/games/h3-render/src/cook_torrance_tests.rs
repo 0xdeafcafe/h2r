@@ -165,9 +165,11 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
     let up = vec3<f32>(0.0, 0.0, 1.0);
     let i = 3u + 4u * id.x;
     let value = h3_cook(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, up, up, up, rows[i], rows[i+1u], rows[i+2u], rows[i+3u], h3_no_sun());
+    var sky = h3_no_sun();
+    if (id.x != 0u) { sky.ambient = vec3f(0.04, 0.08, 0.16); }
     let env = h3_cook_environment(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, 0.8,
         vec3<f32>(0.31, 0.35, 0.45), vec4<f32>(0.5, 0.2, 0.1, 0.125),
-        vec4<f32>(0.25, 0.1, 0.25, 0.75), f32(id.x) * 0.5);
+        vec4<f32>(0.25, 0.1, 0.25, 0.75), f32(id.x) * 0.5, sky);
     samples[id.x] = vec4<f32>(value, env[id.x]);
 }
 "#
@@ -242,10 +244,8 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
     for (k, (sh, gpu)) in PROBES.into_iter().zip(samples).enumerate() {
         let env =
             crate::reference::cook_environment(DYNAMIC, ALBEDO, MASK, 0.8, CUBES, k as f32 * 0.5);
-        assert!(
-            (gpu[3] - env[k]).abs() < 1e-5,
-            "HDR cube pair {gpu:?} vs {env:?}"
-        );
+        let expected = env[k] * [1.0, 0.08, 0.16][k];
+        assert!((gpu[3] - expected).abs() < 1e-5, "HDR cube pair {gpu:?} vs {expected}");
         let cpu = cook_torrance(COOK, ALBEDO, MASK, UP, UP, UP, sh);
         for i in 0..3 {
             assert!(

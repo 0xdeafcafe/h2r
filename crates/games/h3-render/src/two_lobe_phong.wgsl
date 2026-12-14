@@ -5,7 +5,7 @@ struct H3Phong {
     strength: vec4<f32>, // coefficient, area, analytical, environment
     normal: vec4<f32>,   // normal tint and power
     glancing: vec4<f32>, // glancing tint and power
-    options: vec4<f32>,  // Fresnel exponent, albedo blend, anti-shadow, reserved
+    options: vec4<f32>,  // Fresnel exponent, albedo blend, anti-shadow, live probe eligible
 };
 
 fn h3_phong(phong: H3Phong, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: vec3<f32>,
@@ -62,9 +62,17 @@ fn h3_phong(phong: H3Phong, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometri
     let response = tint * h3_phong_bands(sun, r, s0.r, band);
     let area = max(zero, response * phong.strength.y);
     var environment = zero;
-    if (batch.env_k[1].z > 0.5 && phong.strength.w > 0.0) {
+    let lod = 4.0 * max(0.01, 1.01 - 0.005 * power) * batch.env_k[0].w;
+    if (h3_eye.eye.w < 0.0 && phong.options.w > 0.5) {
+        // The frame graph flips world Z for its face cameras. Recover
+        // radiance from the displayed scene before applying the panel's
+        // tint and mask. The scene already contains the sun and shadows.
+        let direction = r * vec3<f32>(1.0, 1.0, -1.0);
+        let captured = textureSampleLevel(env_cube, clamped, direction, min(lod, batch.env_k[1].w)).rgb;
+        let radiance = decode(captured) / max(h3_camera.x, 1e-6);
+        environment = radiance * batch.env_k[0].rgb * tint * phong.strength.w;
+    } else if (batch.env_k[1].z > 0.5 && phong.strength.w > 0.0) {
         let direction = r * vec3<f32>(1.0, -1.0, 1.0);
-        let lod = 4.0 * max(0.01, 1.01 - 0.005 * power) * batch.env_k[0].w;
         let a = textureSampleLevel(env_cube, clamped, direction, lod);
         let b = textureSampleLevel(env_cube_second, clamped, direction, lod);
         let hdr_a = h3_degamma(a.rgb, batch.env_k[1].x) * a.a;

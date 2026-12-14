@@ -1,0 +1,448 @@
+//! **Zones**: clusters (rooms) from portal polygons
+//! (docs/tools/mesh-edit/modeling.md, "The collision compiler").
+//!
+//! [`build_zoned`] compiles polygons with portal polygons as splitters
+//! (`prep.rs`, `tree.rs`), so no open leaf has portal area inside it, then:
+//!
+//! 1. **Links.** The box is the bounds of the surface points grown by 10% plus
+//!    1.0. For each node, a quad on its plane covering the box, clipped
+//!    by every ancestor's plane to the node's side (its cross-section),
+//!    goes down the front subtree, splitting at each plane, then each
+//!    piece down the back subtree, so each piece has a front and a back
+//!    leaf. A piece on a descendant's plane goes to both sides. Of a piece
+//!    between two open leaves, what the node's surface fragments do not
+//!    cover is open; the parts of it under a splitter fragment the node
+//!    kept are a portal link, and what is left after the splitters is an
+//!    open link. A part counts only when it is wide ([`MIN_AREA`],
+//!    [`MIN_WIDTH`]), so a hairline gap joins nothing.
+//! 2. **Clusters.** Leaves joined by open links are one cluster; clusters
+//!    are numbered by their lowest leaf.
+//! 3. **Portals.** Each input portal gives one [`ZonePortal`] per distinct
+//!    pair (cluster behind the node's plane, cluster in front) its portal
+//!    links join with two different clusters; one that joins none is idle.
+//!
+//! With no portals every leaf is in cluster 0. Everything is in input
+//! order, so the result depends only on the input.
+
+use std::collections::BTreeMap;
+
+use tags::collision::{Bsp, Child};
+
+use crate::disjoint::{self, Shape};
+use crate::geom::{self, V3};
+use crate::prep::Prepared;
+use crate::tree::Kept;
+use crate::tree2d;
+use crate::{Compiled, Error, Options, Polygon, Result, compile, query};
+
+/// Least area of a part that links two leaves (square world units).
+pub const MIN_AREA: f64 = 1e-4;
+/// Least area over perimeter of a part that links two leaves: about half
+/// its width (world units).
+pub const MIN_WIDTH: f64 = 5e-3;
+
+/// One input portal between two clusters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ZonePortal {
+    /// The input portal.
+    pub source: usize,
+    /// Index into `compiled.bsp.planes`: the plane of the node that kept
+    /// the portal.
+    pub plane: u32,
+    /// The cluster behind that plane, then the one in front of it.
+    pub clusters: [u16; 2],
+    /// The input polygon, welded.
+    pub points: Vec<[f32; 3]>,
+}
+
+/// A compiled BSP with its clusters and portals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zoned {
+    pub compiled: Compiled,
+    /// Per BSP leaf, its cluster.
+    pub leaf_cluster: Vec<u16>,
+    pub clusters: usize,
+    pub portals: Vec<ZonePortal>,
+    /// Input portals that join no two clusters.
+    pub idle: Vec<usize>,
+}
+
+impl Zoned {
+    /// The cluster of the leaf `p` is in; `None` in solid.
+    pub fn cluster_at(&self, p: [f32; 3]) -> Option<u16> {
+        query::locate(&self.compiled.bsp, p).and_then(|l| self.leaf_cluster.get(l).copied())
+    }
+
+    /// The area of the convex polygon `points` in each cluster, in cluster
+    /// order: the polygon goes down the BSP as `descend` sends it, a
+    /// piece on a node's plane to the side `normal` points to. Pieces in
+    /// solid are dropped.
+    pub fn areas(&self, points: &[[f32; 3]], normal: [f32; 3]) -> Vec<(u16, f64)> {
+        let bsp = &self.compiled.bsp;
+        let normal = geom::wide(normal);
+        let root = if !bsp.nodes.is_empty() {
+            Child::Node(0)
+        } else if !bsp.leaves.is_empty() {
+            Child::Leaf(0)
+        } else {
+            Child::None
+        };
+        let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
+        let mut stack = vec![(root, points.iter().map(|p| geom::wide(*p)).collect::<Vec<V3>>())];
+        while let Some((c, poly)) = stack.pop() {
+            match c {
+                Child::None => {}
+                Child::Leaf(l) => {
+                    if let Some(&k) = self.leaf_cluster.get(l as usize) {
+                        *sum.entry(k).or_insert(0.0) += geom::area(&poly);
+                    }
+                }
+                Child::Node(k) => {
+                    let Some(node) = bsp.nodes.get(k as usize) else { continue };
+                    let Some(p) = bsp.planes.get(usize::from(node.plane)) else { continue };
+                    let [x, y, z, d] = p.0;
+                    let (n, d) = (geom::wide([x, y, z]), f64::from(d));
+                    let (lo, hi) = geom::extent(&poly, n, d);
+                    if lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS {
+                        let side = if geom::dot(normal, n) >= 0.0 { node.front } else { node.back };
+                        stack.push((side, poly));
+                    } else if lo >= -geom::PLANE_EPS {
+                        stack.push((node.front, poly));
+                    } else if hi <= geom::PLANE_EPS {
+                        stack.push((node.back, poly));
+                    } else {
+                        let (a, b) = geom::split(&poly, n, d);
+                        if geom::area(&b) > geom::AREA_EPS {
+                            stack.push((node.back, b));
+                        }
+                        if geom::area(&a) > geom::AREA_EPS {
+                            stack.push((node.front, a));
+                        }
+                    }
+                }
+            }
+        }
+        sum.into_iter().filter(|(_, a)| *a > 0.0).collect()
+    }
+}
+
+/// Compiles `polygons` with `portals` as splitters and finds each leaf's
+/// cluster and the clusters each portal joins.
+pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Options) -> Result<Zoned> {
+    let (compiled, prep, kept) = compile(polygons, portals, opts)?;
+    let leaves = compiled.bsp.leaves.len();
+    if portals.is_empty() {
+        return Ok(Zoned {
+            compiled,
+            leaf_cluster: vec![0; leaves],
+            clusters: usize::from(leaves > 0),
+            portals: Vec::new(),
+            idle: Vec::new(),
+        });
+    }
+
+    let found = links(&compiled.bsp, &prep, &kept);
+
+    let mut sets = Sets::new(leaves);
+    for &(a, b) in &found.open {
+        sets.union(a, b);
+    }
+    let mut label = vec![u32::MAX; leaves];
+    let mut leaf_cluster = Vec::with_capacity(leaves);
+    let mut clusters = 0usize;
+    for leaf in 0..leaves {
+        let root = sets.find(leaf);
+        if label[root] == u32::MAX {
+            label[root] = clusters as u32;
+            clusters += 1;
+        }
+        leaf_cluster.push(label[root]);
+    }
+    if clusters > 0x1_0000 {
+        return Err(Error::TooBig {
+            what: "cluster",
+            value: clusters,
+            max: 0x1_0000,
+        });
+    }
+    let leaf_cluster: Vec<u16> = leaf_cluster.into_iter().map(|c| c as u16).collect();
+
+    // Per input portal, its distinct (behind, in front) pairs and planes.
+    let mut pairs: Vec<Vec<([u16; 2], u32)>> = vec![Vec::new(); portals.len()];
+    for link in &found.portal {
+        let pair = [leaf_cluster[link.back], leaf_cluster[link.front]];
+        if pair[0] == pair[1] {
+            continue;
+        }
+        let list = &mut pairs[link.source];
+        if !list.iter().any(|(p, _)| *p == pair) {
+            list.push((pair, link.plane));
+        }
+    }
+    let mut out = Vec::new();
+    let mut idle = Vec::new();
+    for (source, list) in pairs.into_iter().enumerate() {
+        if list.is_empty() {
+            idle.push(source);
+        }
+        for (pair, plane) in list {
+            out.push(ZonePortal {
+                source,
+                plane,
+                clusters: pair,
+                points: prep.portal_points[source].clone(),
+            });
+        }
+    }
+    Ok(Zoned {
+        compiled,
+        leaf_cluster,
+        clusters,
+        portals: out,
+        idle,
+    })
+}
+
+struct PortalLink {
+    plane: u32,
+    front: usize,
+    back: usize,
+    source: usize,
+}
+
+#[derive(Default)]
+struct Links {
+    /// Leaves joined by open space.
+    open: Vec<(usize, usize)>,
+    portal: Vec<PortalLink>,
+}
+
+/// Every link between two open leaves, by node.
+fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
+    let mut out = Links::default();
+    if bsp.nodes.is_empty() {
+        return out;
+    }
+    let (centre, radius) = bounds(prep);
+
+    // Each node's ancestors: (node, front side).
+    let mut paths: Vec<Option<Vec<(usize, bool)>>> = vec![None; bsp.nodes.len()];
+    let mut stack = vec![(0usize, Vec::new())];
+    while let Some((node, path)) = stack.pop() {
+        if paths[node].is_some() {
+            continue;
+        }
+        let n = bsp.nodes[node];
+        for (front, c) in [(false, n.back), (true, n.front)] {
+            if let Child::Node(k) = c {
+                let mut p = path.clone();
+                p.push((node, front));
+                stack.push((k as usize, p));
+            }
+        }
+        paths[node] = Some(path);
+    }
+
+    for (node, path) in paths.iter().enumerate() {
+        let Some(path) = path else { continue };
+        let rec = bsp.nodes[node];
+        let (n, d) = prep.plane64(usize::from(rec.plane));
+        let mut w = quad(n, d, centre, radius);
+        for &(a, side) in path {
+            let (an, ad) = prep.plane64(usize::from(bsp.nodes[a].plane));
+            w = geom::clip(&w, an, ad, side);
+            if w.is_empty() {
+                break;
+            }
+        }
+        if geom::area(&w) <= geom::AREA_EPS {
+            continue;
+        }
+        let here = &kept[node];
+        let shape = |pts: &Vec<V3>| Shape {
+            points: pts.clone(),
+            n,
+            d,
+            two_sided: false,
+        };
+        let surfaces: Vec<Shape> = here.surfaces.iter().map(shape).collect();
+        let splitters: Vec<(usize, Shape)> = here
+            .splitters
+            .iter()
+            .map(|(piece, pts)| (prep.portals[*piece as usize].source, shape(pts)))
+            .collect();
+        for (piece, front) in descend(bsp, prep, rec.front, w) {
+            for (part, back) in descend(bsp, prep, rec.back, piece) {
+                let mut rest = vec![part];
+                for k in &surfaces {
+                    rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
+                    if rest.is_empty() {
+                        break;
+                    }
+                }
+                for (source, k) in &splitters {
+                    if rest.is_empty() {
+                        break;
+                    }
+                    if rest.iter().any(|r| wide(&inside(r, k))) {
+                        out.portal.push(PortalLink {
+                            plane: u32::from(rec.plane),
+                            front,
+                            back,
+                            source: *source,
+                        });
+                    }
+                    rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
+                }
+                if rest.iter().any(|r| wide(r)) {
+                    out.open.push((front, back));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The box's centre and half diagonal: the bounds of the surface points
+/// (not the portals', so a portal larger than the level covers a node's
+/// whole cross-section), grown by 10% plus 1.0 on each side.
+fn bounds(prep: &Prepared) -> (V3, f64) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in &prep.points {
+        let p = geom::wide(*p);
+        for a in 0..3 {
+            lo[a] = lo[a].min(p[a]);
+            hi[a] = hi[a].max(p[a]);
+        }
+    }
+    for a in 0..3 {
+        let grow = (hi[a] - lo[a]) * 0.1 + 1.0;
+        lo[a] -= grow;
+        hi[a] += grow;
+    }
+    let centre = std::array::from_fn(|a| (lo[a] + hi[a]) / 2.0);
+    (centre, geom::len(geom::sub(hi, lo)) / 2.0)
+}
+
+/// A square on `n . p = d` of half side `r` about the point nearest `c`.
+fn quad(n: V3, d: f64, c: V3, r: f64) -> Vec<V3> {
+    let off = geom::dot(n, c) - d;
+    let o: V3 = std::array::from_fn(|k| c[k] - n[k] * off);
+    let m = n.map(f64::abs);
+    let a = if m[0] <= m[1] && m[0] <= m[2] {
+        [1.0, 0.0, 0.0]
+    } else if m[1] <= m[2] {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let u = geom::cross(n, a);
+    let ul = geom::len(u);
+    let u = u.map(|k| k / ul);
+    let v = geom::cross(n, u);
+    [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+        .iter()
+        .map(|&(su, sv)| std::array::from_fn(|k| o[k] + r * (su * u[k] + sv * v[k])))
+        .collect()
+}
+
+/// `poly` sent down the tree from `root`: each piece with its open leaf.
+/// Pieces in solid are dropped; a piece on a node's plane goes to both
+/// sides.
+fn descend(bsp: &Bsp, prep: &Prepared, root: Child, poly: Vec<V3>) -> Vec<(Vec<V3>, usize)> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root, poly)];
+    while let Some((c, poly)) = stack.pop() {
+        match c {
+            Child::None => {}
+            Child::Leaf(l) => out.push((poly, l as usize)),
+            Child::Node(k) => {
+                let node = bsp.nodes[k as usize];
+                let (n, d) = prep.plane64(usize::from(node.plane));
+                let (lo, hi) = geom::extent(&poly, n, d);
+                if lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS {
+                    stack.push((node.back, poly.clone()));
+                    stack.push((node.front, poly));
+                } else if lo >= -geom::PLANE_EPS {
+                    stack.push((node.front, poly));
+                } else if hi <= geom::PLANE_EPS {
+                    stack.push((node.back, poly));
+                } else {
+                    let (a, b) = geom::split(&poly, n, d);
+                    if geom::area(&b) > geom::AREA_EPS {
+                        stack.push((node.back, b));
+                    }
+                    if geom::area(&a) > geom::AREA_EPS {
+                        stack.push((node.front, a));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The part of `p` under `k` (both on `k`'s plane), cut by `k`'s edge
+/// lines in the plane's projection as `disjoint::cut` cuts.
+fn inside(p: &[V3], k: &Shape) -> Vec<V3> {
+    let m = k.n.map(f64::abs);
+    let w = if m[0] >= m[1] && m[0] >= m[2] {
+        0
+    } else if m[1] >= m[2] {
+        1
+    } else {
+        2
+    };
+    let (u, v) = ((w + 1) % 3, (w + 2) % 3);
+    let polys = [(0u32, k.points.iter().map(|q| [q[u], q[v]]).collect::<Vec<_>>())];
+    let mut rest = p.to_vec();
+    for line in tree2d::candidates(&polys, &[0]) {
+        let mut plane = [0.0; 3];
+        plane[u] = line.n[0];
+        plane[v] = line.n[1];
+        rest = geom::clip(&rest, plane, line.d, false);
+        if rest.is_empty() {
+            break;
+        }
+    }
+    rest
+}
+
+/// Whether a part is wide enough to link two leaves.
+fn wide(p: &[V3]) -> bool {
+    let area = geom::area(p);
+    if area <= MIN_AREA {
+        return false;
+    }
+    let perimeter: f64 = (0..p.len())
+        .map(|i| geom::len(geom::sub(p[(i + 1) % p.len()], p[i])))
+        .sum();
+    perimeter > 0.0 && area / perimeter > MIN_WIDTH
+}
+
+/// Disjoint sets over leaves.
+struct Sets(Vec<usize>);
+
+impl Sets {
+    fn new(n: usize) -> Self {
+        Self((0..n).collect())
+    }
+
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.0[x] != x {
+            self.0[x] = self.0[self.0[x]];
+            x = self.0[x];
+        }
+        x
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.find(a), self.find(b));
+        if a != b {
+            // The lower root stays, so a set's root is its lowest leaf.
+            let (lo, hi) = (a.min(b), a.max(b));
+            self.0[hi] = lo;
+        }
+    }
+}

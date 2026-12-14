@@ -7,7 +7,8 @@ Measured 2026-12-14 on the development Mac. Base `fd14990760`. The design is
 
 ```sh
 H2_DISC=disc/halo2.iso H2_STRUCTURE_OUT=/some/folder \
-  cargo xtask test -p starter-map --disc -E 'binary(structure_disc)'
+  cargo xtask test -p starter-map -p content-kit -p collision-build -p structure-import \
+  --disc -E 'binary(structure_disc)'
 ```
 
 `crates/tools/starter-map/tests/structure_disc.rs` holds both tests.
