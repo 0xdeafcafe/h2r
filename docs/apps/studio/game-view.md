@@ -767,7 +767,10 @@ first failure of an episode is kept with the log's tail from that
 moment: a retry, the game's own restart and a second crash leave it, and
 the Log prints `first failure of this start: <run>`. A live game or another
 map forgets it. `game.status`' `world.run` and `world.first_failure` report
-both.
+both. Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
+`studio::ui::play::recovery::tests` and `studio::play::feedback::tests`
+(`the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast`,
+`a_deliberate_stop_stays_stopped_and_retry_ends_it`).
 
 ### Play and the warm game
 
