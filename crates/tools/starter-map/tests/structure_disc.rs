@@ -409,7 +409,11 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let address = map.tag(id)?.location.ok_or("the structure has no payload")?.address;
     let surfaces = scenario_edit::collision_view::structure_collision(&map.read_tag_bytes(id)?, address)?
         .map_or(0, |b| b.surfaces.len());
-    say!("level collision: {surfaces} surfaces; {} portals", out.portals);
+    say!(
+        "level collision: {surfaces} surfaces of its own, {} of placed instances; {} portals",
+        out.instance_collision_surfaces,
+        out.portals
+    );
     for n in &out.notes {
         say!("  note: {n}");
     }
@@ -460,7 +464,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         say!("  note: {n}");
     }
     assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
-    assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
+    // Only the base's own level finds its shaders in the base.
+    if level == template.common(Kind::Multiplayer).base {
+        assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
+    }
 
     // 3. The new map's structure reads back with the same triangles.
     let source = built.session.source().cloned().ok_or("the built map is not open")?;

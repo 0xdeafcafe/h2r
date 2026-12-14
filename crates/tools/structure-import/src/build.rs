@@ -1707,16 +1707,23 @@ fn rows(scene: &Scene, resolved: &[Resolved], counts: &Counts) -> Vec<MaterialRo
     rows
 }
 
-/// The problems of materials the build could not resolve and used.
-fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette) -> Vec<String> {
+/// The problems of materials the build could not resolve and used. A
+/// material no drawn face uses only collides.
+fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette, tris: &[Tri]) -> Vec<String> {
+    let mut drawn = vec![false; resolved.len()];
+    for t in tris.iter().filter(|t| t.drawn) {
+        drawn[t.res] = true;
+    }
     let mut out = Vec::new();
     for (i, m) in scene.materials.iter().enumerate() {
-        if matches!(resolved[i].class, Class::Dev) && palette.slots[i].is_some() {
-            out.push(format!(
-                "material {}: no shader of that name in the base and no picture; drawn with the dev ruler",
-                m.name
-            ));
+        if !matches!(resolved[i].class, Class::Dev) || palette.slots[i].is_none() {
+            continue;
         }
+        out.push(if drawn[i] {
+            format!("material {}: no shader of that name in the base and no picture; drawn with the dev ruler", m.name)
+        } else {
+            format!("material {}: no shader of that name in the base; its collision is the default material", m.name)
+        });
     }
     let none = resolved.len() - 1;
     if palette.slots[none].is_some() {
@@ -1726,7 +1733,7 @@ fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette) ->
 }
 
 /// The notes of the build, after the scene's own.
-fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts) -> Vec<String> {
+fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, tris: &[Tri]) -> Vec<String> {
     let mut notes = scene.notes.clone();
     if scene.metres.is_none() && opts.scale.is_none() {
         notes.push("the file has no unit: read as metres".into());
@@ -1738,8 +1745,9 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts) 
         ));
     }
     for (mi, m) in scene.meshes.iter().enumerate() {
-        // A collision mesh is not drawn: its coordinates do not matter.
-        if m.uvs.is_empty() && !m.triangles.is_empty() && !is_collision_mesh(&m.name) {
+        // Coordinates matter only to a mesh with a drawn face (not a
+        // collision or portal mesh).
+        if m.uvs.is_empty() && tris.iter().any(|t| t.mesh == mi && t.drawn) {
             notes.push(format!(
                 "mesh {} ({}): no texture coordinates; projected from the world",
                 mi, m.name
@@ -1836,9 +1844,9 @@ pub fn build(
         (coll, z.faces, Some(z.zones), rc)
     };
     let surfaces = coll.bsp.surfaces.len();
-    let mut found = material_problems(scene, &resolved, &palette);
+    let mut found = material_problems(scene, &resolved, &palette, &tris);
     found.append(&mut coll.problems);
-    let mut notes = notes(scene, opts, &resolved, &counts);
+    let mut notes = notes(scene, opts, &resolved, &counts, &tris);
     notes.extend(overlap_note(coll.cut, coll.covered));
     if rc.auto > 0 {
         notes.push(format!(
