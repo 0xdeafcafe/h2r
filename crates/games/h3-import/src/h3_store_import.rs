@@ -63,8 +63,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// The scoreboard shows the variant's name in every multiplayer game.
-pub const CONVERTER: u32 = 253;
+/// Score rows draw Halo 3's unfilled meter as a backing under the fill.
+pub const CONVERTER: u32 = 254;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same

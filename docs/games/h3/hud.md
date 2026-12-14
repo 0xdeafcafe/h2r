@@ -156,7 +156,7 @@ Where the shape lives depends on the shader (`ramp::Shader`).
 
 Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim.
 
-Both score rows use this split too, but their shader is `widget_meter_custom`, and an empty converted row draws no backing through it (the owner's Epitaph frame at score 0). Halo 2's own `score_meter` shows a dark empty bar through the same shader, from texels this ramp does not copy. The bomb arming meter uses `Shader::LegacyFilledOnly` with all coverage in green and zero alpha, stored as `<bitmap path>_ramp<sequence>_filled`. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
+Both score rows use this split too, but their shader is `widget_meter_custom`, and an empty converted row drew no backing through it (the owner's Epitaph frame at score 0). Each row's unfilled side is its own piece, the backing ([The scoreboard](#the-scoreboard)). The bomb arming meter uses `Shader::LegacyFilledOnly` with all coverage in green and zero alpha, stored as `<bitmap path>_ramp<sequence>_filled`. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
 
 | Halo 3 external input | Halo 2 input |
 |---|---|
@@ -209,8 +209,10 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 
 | Halo 3 widget | Halo 2 counterpart | Fed |
 |---|---|---|
+| `friendly_area` / `friendly_score` meter, its unfilled side | `player_score`'s words, a backing | inputs 64, 66; special 3; `widget_simple_custom`; bitmap `<art>_backing<seq>_<percent>`; drawn first |
 | `friendly_area` / `friendly_score` meter | `player_score` | inputs 64, 66; special 3; `widget_meter_custom`; show D `0x30` |
 | `friendly_area` / `friendly_score` text | `player_score` text | `scoreboard_playerscore`; `text_flash` |
+| `enemy_area` / `enemy_score` meter, its unfilled side | `other_player_score`'s words, a backing | inputs 65, 66; special 4; as the viewer's |
 | `enemy_area` / `enemy_score` meter | `other_player_score` | inputs 65, 66; special 4; show D `0x130`, hide D `0x200` |
 | `enemy_area` / `enemy_score` text | `other_player_score` text | `scoreboard_otherplayerscore` |
 | `variant_name` text | `scoreboard_variantname` | show D `0x30` (every multiplayer game) |
@@ -219,6 +221,16 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 | `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
 
 A Halo 3 row is its meter and its score text, nothing else (**V** `ui\chud\scoreboard` of `lockout.map`; Epitaph's import report names the same widgets). `friendly_area` holds the meter (`meter_single_color`, `scoreboard_meter`) and the score at (-140, 4). `enemy_area` holds the same and three possession icons. Neither row has a track, a frame or an emblem, so the converted plate has none: Halo 2's `player_emblem` and its team icon have no Halo 3 piece to take a place from.
+
+What Halo 3 shows of an empty row is the meter itself (E: `rasterizer\shaders\chud_meter_single_color`, [notes](notes/2026-12-14-scoreboard-meter-evidence.md)). The shader draws the whole sprite in the row's colour `cA` (`scoreboard_friendly`, `scoreboard_enemy`), shaded by green. A texel is unfilled past `sa / sb` across the sprite (`sa` the row's score, `sb` the most points, `chud_texture_bounds`). An unfilled texel keeps `A * (1 - B + B * sd)` of its alpha: blue 0 marks the frame, which shows at any fill, and the inside fades to `sd`. The rows' `sd` is `custom_scalar_b`: 0.4 for the viewer's row, 0.5 for the other.
+
+| `scoreboard_meter` sequence 0 (144 × 31) | Green | Blue | Alpha | Unfilled (viewer's row) |
+|---|---|---|---|---|
+| top and left edge | 0.87 | 0 | 1 | 1 |
+| inside | 0.49 .. 0.68 | 1 | 0.70 | 0.28 |
+| shadow rows below | 0.16 | 0.30 | 1 | 0.82, dimmed to 0.26 |
+
+Halo 2's `widget_meter_custom` takes its unfilled colour from a constant, not the texels, so the converted row draws that side as its own piece under the meter. `hud::backing_texels` bakes Halo 3's unfilled alpha into a white copy of the sprite, also dimmed by `min(2 G, 1)`, the part of the green shading a flat colour can carry. The piece draws through `widget_simple_custom`, which draws a texel's alpha in the widget's first colour: special 3 or 4 sets that colour to the row's (`hud_kit_core::walk::bitmap_widget`). It takes the meter's inputs and words, and the meter draws its fill over it. A row whose `scalar_output_d` is not a custom scalar has no fixed unfilled alpha, and its backing is a named loss.
 
 | Halo 3 collection | Gate (`game_engine_state`) | Widgets |
 |---|---|---|
@@ -278,7 +290,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |
-| Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard under Halo 3's gates, texts at Halo 3's font size ([The scoreboard](#the-scoreboard)); a piece gated on a state Halo 2 lacks is a loss |
+| Scoreboard: both rows' meters, backings and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard under Halo 3's gates, texts at Halo 3's font size ([The scoreboard](#the-scoreboard)); a piece gated on a state Halo 2 lacks is a loss |
 | Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |
 | Messages, training, navpoints, medals, kudos counts | not planned |
 | Other views (720p, split screen) | the 480i full-screen view only |
@@ -298,4 +310,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).
 - That Halo 3's and Halo 2's nominal Conduit sizes (18, 13) measure alike: the text scale takes their ratio.
 - When Halo 3 clears `variant_name_available`: the plan reads it as every multiplayer game.
-- What `widget_meter_custom` draws of a texel on the unfilled side, and so how an empty row could show a backing.
+- What `widget_meter_custom` draws of a texel on the unfilled side: the backing lies under it, so the converted row shows both.
+- That `widget_simple_custom`'s first colour reaches the shader at full alpha: the backing's alpha is all in its texels.
+- Halo 3's green shading above the row colour (up to 1.74 `cA` on the frame) and the glow at the fill's edge: the backing and the meter draw neither.
+- Whether Halo 3 shows the other row with one player: `enemy_area` follows `enemy_score_available`, whose producer is not found, and the plan keeps Halo 2's gate (hidden on D `0x200`).
