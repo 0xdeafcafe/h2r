@@ -978,6 +978,7 @@ pub fn build(
         },
         collision: coll.bsp,
         normals: if flat { Vec::new() } else { faces.normals },
+        zones: None,
     };
     brushed.check().map_err(|e| Error::Build(e.to_string()))?;
     Ok(Built { brushed, report })

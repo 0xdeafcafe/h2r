@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use h1_convert::clusters::Visibility;
+use h1_convert::clusters::{self, Portal, Visibility};
 use h1_convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP};
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
@@ -30,7 +30,7 @@ use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
-use crate::stage::brushed::{Brushed, Material as BrushMaterial};
+use crate::stage::brushed::{Brushed, Material as BrushMaterial, Zones};
 use crate::stage::layout::{Layout, Player};
 use crate::stage::light::{self, Baked};
 use crate::stage::mesh::{Mesh, Surface, V3};
@@ -372,6 +372,9 @@ pub struct Installed {
     pub triangles: usize,
     pub vertices: usize,
     pub surfaces: usize,
+    /// Clusters (BSP sections, at least 1) and portals written.
+    pub clusters: usize,
+    pub portals: usize,
 }
 
 fn fail(what: &str, e: impl std::fmt::Display) -> Error {
@@ -506,6 +509,77 @@ pub fn render_brushed(
 ) -> Vec<Part> {
     let names = (0..count).map(|i| format!("material_{i}")).collect();
     render_by(mesh, baked, normals, &|i, _| usize::from(material[i]), names)
+}
+
+/// The render meshes of a brushed structure with rooms: one a (cluster,
+/// material) that has faces, in cluster then material order, each with its
+/// cluster set, and its material index beside it.
+fn render_zoned(
+    mesh: &Mesh,
+    baked: &Baked,
+    material: &[u16],
+    normals: &[Vec<[f32; 3]>],
+    count: usize,
+    zones: &Zones,
+) -> (Vec<Part>, Vec<u16>) {
+    let names = (0..zones.clusters * count)
+        .map(|g| format!("material_{}", g % count))
+        .collect();
+    let group = |i: usize, _: &crate::stage::mesh::Face| {
+        usize::from(zones.face[i]) * count + usize::from(material[i])
+    };
+    let all = render_by(mesh, baked, normals, &group, names);
+    let mut parts = Vec::new();
+    let mut of = Vec::new();
+    for (g, mut p) in all.into_iter().enumerate() {
+        if p.triangles.is_empty() {
+            continue;
+        }
+        p.cluster = (g / count) as u16;
+        of.push((g % count) as u16);
+        parts.push(p);
+    }
+    (parts, of)
+}
+
+/// The visibility of zones: each portal with its centre and radius, each
+/// cluster's portal list and the sky it shows.
+fn zoned_visibility(zones: &Zones) -> Visibility {
+    let portals: Vec<Portal> = zones
+        .portals
+        .iter()
+        .map(|p| {
+            let n = p.points.len() as f32;
+            let mut c = [0.0f32; 3];
+            for q in &p.points {
+                for a in 0..3 {
+                    c[a] += q[a] / n;
+                }
+            }
+            let radius = p
+                .points
+                .iter()
+                .map(|q| ((q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2) + (q[2] - c[2]).powi(2)).sqrt())
+                .fold(0.0, f32::max);
+            Portal {
+                clusters: p.clusters,
+                plane: p.plane,
+                centroid: c,
+                radius,
+                flags: p.flags,
+                vertices: p.points.clone(),
+            }
+        })
+        .collect();
+    let mut lists = vec![Vec::new(); zones.clusters];
+    for (i, p) in portals.iter().enumerate() {
+        for c in p.clusters {
+            lists[usize::from(c)].push(i as u16);
+        }
+    }
+    let own: Vec<i8> = zones.sky.iter().map(|&s| if s { 0 } else { -1 }).collect();
+    let skies = clusters::spread_skies(own, &portals, zones.clusters);
+    Visibility { portals, clusters: lists, skies, pvs: Vec::new() }
 }
 
 /// One part a name: the faces `group` puts in it, in face order.
@@ -730,6 +804,8 @@ pub fn install_with(
         .map_err(|e| fail("the collision's MOPP", e))?;
     // Per material: the shader it is drawn and collides with, and the
     // name its part carries.
+    let zones = brushed.and_then(|b| b.zones.as_ref());
+    let mut part_material: Option<Vec<u16>> = None;
     let (parts, shader_ids): (Vec<Part>, Vec<TagId>) = match brushed {
         None => (render_meshes(&mesh, &baked), shaders.to_vec()),
         Some(b) => {
@@ -746,11 +822,24 @@ pub fn install_with(
                     }
                 });
             }
-            (render_brushed(&mesh, &baked, &b.material, &b.normals, b.materials.len()), ids)
+            let parts = match zones {
+                Some(z) => {
+                    let (parts, of) =
+                        render_zoned(&mesh, &baked, &b.material, &b.normals, b.materials.len(), z);
+                    part_material = Some(of);
+                    parts
+                }
+                None => render_brushed(&mesh, &baked, &b.material, &b.normals, b.materials.len()),
+            };
+            (parts, ids)
         }
     };
-    let material: Vec<u16> = (0..shader_ids.len() as u16).collect();
-    let sections = structure::pack(&parts, &material);
+    let material: Vec<u16> = part_material.unwrap_or_else(|| (0..shader_ids.len() as u16).collect());
+    let sections = match zones {
+        Some(z) => clusters::pack_clusters(&parts, &material, z.clusters)
+            .map_err(|e| fail("the clusters", e))?,
+        None => structure::pack(&parts, &material),
+    };
 
     let mut templates = Templates::default();
     for (i, id) in shader_ids.iter().enumerate() {
@@ -786,8 +875,11 @@ pub fn install_with(
         bounds[2 * a] -= 1.0;
         bounds[2 * a + 1] += 1.0;
     }
-    let sound = Sound::default();
-    let visibility = Visibility::default();
+    let sound = match zones {
+        Some(z) => Sound { leaves: z.leaves.clone(), ..Default::default() },
+        None => Sound::default(),
+    };
+    let visibility = zones.map_or_else(Visibility::default, zoned_visibility);
     let structure = Structure {
         collision: &bsp,
         collision_materials: shader_ids.len(),
@@ -824,5 +916,7 @@ pub fn install_with(
         triangles: parts.iter().map(|p| p.triangles.len()).sum(),
         vertices: parts.iter().map(|p| p.vertices.len()).sum(),
         surfaces: bsp.surfaces.len(),
+        clusters: sections.len().max(1),
+        portals: visibility.portals.len(),
     })
 }

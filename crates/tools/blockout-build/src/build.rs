@@ -418,6 +418,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         props: Vec::new(),
         normals: Vec::new(),
         collision: level,
+        zones: None,
     };
     Ok(Built { brushed, report, owners })
 }
