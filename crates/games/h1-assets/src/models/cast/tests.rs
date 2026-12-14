@@ -80,3 +80,57 @@ fn brute_prefers_broad_plates_and_fewer_hair_cards_but_keeps_face_and_hands() {
         .collect::<Vec<_>>();
     assert_eq!(picks, [3, 2, 4, 3, 3, 4]);
 }
+
+#[test]
+fn compact_guard_keeps_rank_slots_and_captain_has_one_two_sided_flag() {
+    let mut m = model();
+    let mut helmet = region("helmet", [3; 5]);
+    for (name, id) in [("honor_on", 4), ("tartarus", 7)] {
+        helmet.permutations.push(h1::Permutation {
+            name: name.into(),
+            flags: 0,
+            lods: [id; 5],
+        });
+    }
+    m.regions.push(helmet);
+    let flag = &mut m.regions[4].permutations[0];
+    flag.name = "captain".into();
+    flag.lods = [8; 5];
+    let tip = h1::Vertex {
+        position: [0., 0., 1.],
+        normal: [1., 0., 0.],
+        tangent: [0., 1., 0.],
+        binormal: [0., 0., 1.],
+        texcoord: [0.; 2],
+        nodes: [7, -1],
+        weights: [1., 0.],
+    };
+    m.geometries[8].parts.push(h1::Part {
+        flags: 0,
+        shader: 0,
+        centroid_nodes: tip.nodes,
+        centroid_weights: tip.weights,
+        centroid: tip.position,
+        vertices: vec![tip],
+        strip: vec![],
+    });
+    adapt("brute", &mut m).unwrap();
+    let picks = &m.regions[5].permutations;
+    assert_eq!(picks[0].lods, picks[1].lods);
+    assert_ne!(picks[1].lods, picks[2].lods);
+    let parts = &m.geometries[m.regions[4].permutations[0].lods[4] as usize].parts;
+    assert_eq!(parts.len(), 2);
+    let cloth = &parts[1];
+    assert!(
+        cloth
+            .vertices
+            .iter()
+            .all(|v| v.nodes == [7, -1] && v.weights == [1., 0.])
+    );
+    for panel in cloth.vertices.chunks_exact(8) {
+        for i in 0..4 {
+            assert_eq!(panel[i].position, panel[i + 4].position);
+            assert_eq!(panel[i].normal, panel[i + 4].normal.map(|x| -x));
+        }
+    }
+}

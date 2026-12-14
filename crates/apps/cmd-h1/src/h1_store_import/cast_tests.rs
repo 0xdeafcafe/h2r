@@ -196,8 +196,8 @@ fn gameplay_cast_reuses_rigs_and_variants_at_ce_detail_without_levels() -> Resul
         file: None,
     };
     let first = install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?;
-    // Two body chains, fifteen shaders and twelve distinct atlases.
-    let generated = 6 + 15 + 12;
+    // Two body chains, sixteen shaders and thirteen distinct atlases.
+    let generated = 6 + 16 + 13;
     assert_eq!(first.new + first.reused, generated);
     store.commit()?;
     let mut store = Store::open(&root)?;
@@ -233,7 +233,7 @@ fn gameplay_cast_reuses_rigs_and_variants_at_ce_detail_without_levels() -> Resul
             .into_iter()
             .filter(|k| k.group == SHAD)
             .collect::<BTreeSet<_>>();
-        assert_eq!(shaders.len(), if role == "brute" { 10 } else { 5 });
+        assert_eq!(shaders.len(), if role == "brute" { 11 } else { 5 });
         for key in shaders {
             assert!(key::is_halo1(&key));
             let shader = store.repo().read(&key)?.unwrap();

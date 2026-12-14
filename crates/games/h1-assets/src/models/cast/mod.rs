@@ -6,6 +6,7 @@ use super::{Converted, h1, mode};
 use std::io::{Error, Result};
 use tags::repo::{LooseTag, TagSource};
 
+mod ranks;
 pub mod source;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,9 @@ fn ceiling(role: &str, region: &str) -> Result<usize> {
 }
 
 fn adapt(role: &str, model: &mut h1::Model) -> Result<()> {
+    if role == "brute" {
+        ranks::apply(model)?;
+    }
     // Reindex only referenced sections, once per distinct section.
     // A -1 identifies an absent piece, not a request to draw section 0.
     let mut remap = vec![None; model.geometries.len()];

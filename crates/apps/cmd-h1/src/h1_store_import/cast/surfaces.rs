@@ -270,7 +270,60 @@ pub(super) fn materials(
         let root = library.build(layout, &bound)?;
         assets.push(Built::new(dst, &root, &[], None, &refs, None)?);
     }
+    if role == "brute" {
+        let atlas = key::key(BITM, r"characters\brute\bitmaps\pennant")?;
+        let dst = key::key(SHAD, r"characters\brute\shaders\pennant")?;
+        let (img, px) = pennant();
+        let base = Bound {
+            id: refs.id(&atlas),
+            scale: [1.; 2],
+            lod_offset: shad::lod_offset(img.width, img.height),
+        };
+        assets.push(bitmap(atlas, img, px, &refs)?);
+        let root = library.build(&shad::TEX_BUMP, &HashMap::from([(Role::Base, base)]))?;
+        assets.push(Built::new(dst.clone(), &root, &[], None, &refs, None)?);
+        keys.push(dst);
+    }
     Ok((assets, keys))
+}
+
+// Rust cloth with a single pale chevron. Mips below the stripe width
+// resolve to the field colour to avoid sparkle at distance.
+fn pennant() -> (Image, Vec<u8>) {
+    let mut px = Vec::new();
+    for n in [16u32, 8, 4, 2, 1] {
+        let mut rgba = Vec::new();
+        for y in 0..n {
+            for x in 0..n {
+                let ridge = n * 3 / 4 - y.abs_diff(n / 2);
+                let rgb = if n >= 8 && x.abs_diff(ridge) <= n / 12 {
+                    [238, 191, 123, 255]
+                } else if n >= 8 && (x == 0 || y == 0 || y == n - 1) {
+                    [72, 31, 27, 255]
+                } else {
+                    [174, 51, 29, 255]
+                };
+                rgba.extend(rgb);
+            }
+        }
+        px.extend(mask::encode_dxt5(n, n, &rgba, &vec![255; (n * n) as usize]));
+    }
+    (
+        Image {
+            width: 16,
+            height: 16,
+            depth: 1,
+            kind: ImageKind::D2,
+            format: PixelFormat::Dxt5,
+            flags: bitmap::FLAG_POWER_OF_TWO | bitmap::FLAG_COMPRESSED,
+            registration: [0; 2],
+            mip_count: 4,
+            pixel_offset: 0,
+            pixel_size: px.len() as u32,
+            raw: [0; bitmap::IMAGE_LEN],
+        },
+        px,
+    )
 }
 
 #[cfg(test)]
@@ -351,7 +404,7 @@ mod tests {
         let data = std::path::PathBuf::from(std::env::var_os("H2_DATA").context("set H2_DATA")?);
         let mut repo =
             TagRepo::gameplay(content::store::tags_root(&data), map::CacheType::Campaign)?;
-        for (role, count, unique, textures) in [("brute", 14, 10, 9), ("bugger", 5, 5, 3)] {
+        for (role, count, unique, textures) in [("brute", 15, 11, 10), ("bugger", 5, 5, 3)] {
             let src = TagKey::new(
                 FourCC(*b"mode"),
                 format!(r"objects\characters\{role}\{role}"),
