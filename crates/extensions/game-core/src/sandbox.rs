@@ -387,6 +387,9 @@ pub struct Built {
     /// `sim_objects::movement`), empty for Halo 2's.
     /// [`crate::loaded_map::republish`] starts the match with it.
     pub movement: String,
+    /// The game the level is of when imported (`halo1`, `halo3`), empty
+    /// for a Halo 2 level: what its nav key carries ([`nav_key`]).
+    pub game: String,
     /// The image's format table: each tag in Halo 1's or Halo 3's format,
     /// by datum. [`crate::loaded_map::republish`] installs it for the native
     /// simulation (`sim_tags::formats`) at each start.
@@ -418,6 +421,21 @@ pub fn game_word(name: &str) -> &'static str {
         Some(b) if b.movement == "halo1" || b.halo1_health => "h1",
         _ => "h2",
     }
+}
+
+/// The folder of the imported game the map file `name` is a level of
+/// (`halo1_beavercreek` is `halo1`), empty for any other name.
+pub fn store_game_of(name: &str) -> String {
+    level_store::key::split_map_name(name.trim()).map(|(game, _)| game.dir().to_owned()).unwrap_or_default()
+}
+
+/// The nav key of the loaded map `name` (the cache header's name): the
+/// name every nav, visibility and spots file of the map is keyed by, with
+/// the game of an imported level in it (`bots::cache::nav_key`), so a
+/// Halo 1 level and a Halo 2 map of one name keep separate files.
+pub fn nav_key(name: &str) -> String {
+    let game = loaded(name).map(|b| b.game).unwrap_or_default();
+    bots::cache::nav_key(&game, name)
 }
 
 /// What the level `name` (the loaded map's name) was built for, when it is

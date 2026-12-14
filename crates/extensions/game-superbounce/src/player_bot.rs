@@ -203,7 +203,7 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             } else {
                 name
             };
-            let map = crate::health::loaded_map_name(m)
+            let map = crate::health::loaded_nav_key(m)
                 .ok()
                 .filter(|n| !n.is_empty());
             let position = agent::sim::state::unit(m, player)

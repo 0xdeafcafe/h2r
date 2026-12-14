@@ -554,7 +554,7 @@ impl Job {
         }
         // A batch is about one map: a new one (or none) ends it.
         let map = ctx
-            .read_guest(|m| crate::health::loaded_map_name(m).ok())
+            .read_guest(|m| crate::health::loaded_nav_key(m).ok())
             .ok()
             .flatten();
         if map.as_deref() != Some(self.map.as_str()) {
@@ -917,7 +917,7 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
         )));
     }
     let loaded = ctx
-        .read_guest(|m| crate::health::loaded_map_name(m).ok())?
+        .read_guest(|m| crate::health::loaded_nav_key(m).ok())?
         .filter(|n| !n.is_empty())
         .ok_or_else(|| unavailable("no map is loaded"))?;
     let scanned = if p.points.is_some() {
