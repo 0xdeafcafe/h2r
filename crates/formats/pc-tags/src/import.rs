@@ -12,6 +12,7 @@
 //!
 //! See `docs/formats/map/vista-import.md`.
 use crate::convert::{self, MCSR};
+use crate::import_sounds::{SND, Settled, settle};
 use crate::raws;
 use crate::source::PcSource;
 use map::{FourCC, ResourceFile, TagId};
@@ -28,7 +29,8 @@ pub const FROM_BASE: [&[u8; 4]; 3] = [b"spas", b"vrtx", b"stem"];
 /// compiled for it ([`ImportReport::vista_shaders`]).
 pub const SHAD: FourCC = FourCC(*b"shad");
 
-/// The sound gestalt group: a root of the build, as `from_repo` makes it.
+/// The sound gestalt group: the base's is a root of the build; the map's own
+/// is settled into it ([`crate::import_sounds::settle`]).
 pub const UGH: FourCC = FourCC(*b"ugh!");
 
 /// Whether `group`'s tags always come from the base.
@@ -50,6 +52,9 @@ pub struct ImportReport {
     pub vista_shaders: Vec<TagKey>,
     /// Tags that do not import, with the reason.
     pub refused: Vec<(TagKey, String)>,
+    /// Own sounds settled into the map's gestalt ([`crate::import_sounds::settle`]);
+    /// 0 from [`VistaImport::report`], which builds nothing.
+    pub sounds: usize,
 }
 
 /// What [`VistaImport::closure`] reached.
@@ -127,6 +132,7 @@ impl<'a> VistaImport<'a> {
                 .into_iter()
                 .collect(),
             refused: self.refused.iter().map(|(k, why)| (k.clone(), why.clone())).collect(),
+            sounds: 0,
         }
     }
 
@@ -165,8 +171,9 @@ impl<'a> VistaImport<'a> {
         Ok(tag)
     }
 
-    /// The roots of the map's build, as `from_repo` picks them: the
-    /// globals, the scenario and every sound gestalt the map owns or names.
+    /// The roots of the map's build: the globals, the scenario and every
+    /// sound gestalt the map names in the shared map (the base's). The map's
+    /// own gestalt is not a root: [`crate::import_sounds::settle`] merges it.
     pub fn roots(&self) -> Result<Vec<TagKey>> {
         let map = self.src.map();
         let key_of = |id: TagId, what: &str| -> Result<TagKey> {
@@ -178,10 +185,10 @@ impl<'a> VistaImport<'a> {
         let mut roots = vec![key_of(map.globals(), "globals")?, key_of(map.scenario(), "scenario")?];
         let gestalts: BTreeSet<TagKey> = self
             .src
-            .keys()
-            .into_iter()
-            .chain(self.src.shared_keys().iter().cloned())
-            .filter(|k| k.group == UGH)
+            .shared_keys()
+            .iter()
+            .filter(|k| k.group == UGH && !self.own.contains(*k))
+            .cloned()
             .collect();
         roots.extend(gestalts);
         Ok(roots)
@@ -304,8 +311,9 @@ impl TagSource for VistaImport<'_> {
 }
 
 /// `map`, a Vista map, as an Xbox map: the closure of its globals, its
-/// scenario and its sound gestalts through [`VistaImport`] over `base`,
-/// laid out by `tag_repo_build::build::from_source` and built. `caches`
+/// scenario and the shared map's sound gestalt through [`VistaImport`] over
+/// `base`, laid out by `tag_repo_build::build::from_source`, its own sounds
+/// settled into that gestalt ([`crate::import_sounds::settle`]), and built. `caches`
 /// are the Vista shared caches its raw pointers name. The name, cache
 /// type, scenario and globals are the Vista header's; the rest of
 /// `template` is kept. A tag that does not import fails the call, which
@@ -366,7 +374,33 @@ pub fn to_xbox_map_from(
             lines.join("\n")
         )));
     }
-    let (set, _, _) = from_source(&mut import, &roots, &opts)?;
+    let (mut set, _, _) = from_source(&mut import, &roots, &opts)?;
+    let settled = settle_own_sounds(&mut set, &mut import)?;
     let (bytes, _) = set.build()?;
-    Ok((bytes, import.report()))
+    let mut report = import.report();
+    report.sounds = settled.sounds;
+    Ok((bytes, report))
+}
+
+/// The map's own sounds the set holds, settled into its gestalt from the
+/// map's own one ([`crate::import_sounds::settle`]).
+fn settle_own_sounds(set: &mut map::build::TagSet, import: &mut VistaImport<'_>) -> Result<Settled> {
+    let own = import.keys();
+    let sounds: Vec<TagKey> = own
+        .iter()
+        .filter(|k| k.group == SND && set.find(k.group, &k.path).is_some())
+        .cloned()
+        .collect();
+    if sounds.is_empty() {
+        return Ok(Settled::default());
+    }
+    let gestalts: Vec<&TagKey> = own.iter().filter(|k| k.group == UGH).collect();
+    match gestalts[..] {
+        [gestalt] => settle(set, import, gestalt, &sounds),
+        _ => Err(Error::Invalid(format!(
+            "{} own sounds and {} own sound gestalts; settling needs exactly one gestalt",
+            sounds.len(),
+            gestalts.len()
+        ))),
+    }
 }

@@ -33,6 +33,11 @@ mod disc_tests;
 pub mod import;
 #[cfg(test)]
 mod import_tests;
+/// The own sounds of an imported Vista map settled into the map's sound
+/// gestalt ([`import_sounds::settle`]).
+pub mod import_sounds;
+#[cfg(test)]
+mod import_sounds_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;
