@@ -24,7 +24,8 @@
 //!   progress and last level are kept here instead ([`Progress`],
 //!   `<data>/campaigns/progress.toml`) and the profile is left as retail.
 //!
-//! With no campaign installed nothing is hooked and nothing is written.
+//! The picker always includes Halo 2. Its level lists need no extension
+//! until the store supplies a campaign mission.
 
 pub mod legacy_checkpoint;
 mod run;
@@ -1095,23 +1096,22 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
 }
 
 fn has_installed_store_campaign(data_root: &Path) -> bool {
-    // The initial scan needs no disc. Disc-only manifests cannot turn
-    // on the campaign picker by themselves.
+    // The initial scan needs no disc. Only store missions require us to
+    // allocate campaign IDs against the disc's lists.
     !installed(data_root, &|_| false).0.is_empty()
 }
 
-/// Only inspect the disc and enable the menus once a store mission is installed.
-pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
+fn imported_campaigns(data_root: &Path, disc: &Path) -> Vec<Built> {
     if !has_installed_store_campaign(data_root) {
-        return None;
+        return Vec::new();
     }
     let (names, retail_campaigns, retail_maps) = match read_disc(disc) {
         Ok(v) => v,
         Err(e) => {
             logging::warn!(
-                target: "campaigns", "the disc's level lists are unreadable ({e:#}); one campaign, as retail"
+                target: "campaigns", "the disc's level lists are unreadable ({e:#}), skipping imported campaigns"
             );
-            return None;
+            return Vec::new();
         }
     };
     let (ms, lines) = installed(data_root, &|m| names.iter().any(|n| n == m));
@@ -1119,15 +1119,24 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
         eprintln!("{l}");
     }
     if ms.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let built = match build_installed(data_root, &ms, &retail_campaigns, &retail_maps) {
+    match build_installed(data_root, &ms, &retail_campaigns, &retail_maps) {
         Ok(b) => b,
         Err(e) => {
-            logging::info!(target: "campaigns", "{e}; one campaign, as retail");
-            return None;
+            logging::warn!(target: "campaigns", "{e}, skipping imported campaigns");
+            Vec::new()
         }
-    };
+    }
+}
+
+/// Halo 2 supplies the menu and saved runs even when every import failed.
+/// A host without menus needs hooks only for imported campaign records.
+pub fn boot_state(data_root: &Path, disc: &Path, has_menu: bool) -> Option<State> {
+    let built = imported_campaigns(data_root, disc);
+    if !has_menu && built.is_empty() {
+        return None;
+    }
     let (mut progress, why) = Progress::load(data_root.join("campaigns").join(PROGRESS_FILE));
     progress.index_levels(&built);
     if let Some(w) = why {

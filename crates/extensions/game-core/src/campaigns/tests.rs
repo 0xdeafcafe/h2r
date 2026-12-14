@@ -984,6 +984,50 @@ fn saved_runs_keep_unknowns_distinct_from_empty_choices_across_reloads() {
 }
 
 #[test]
+fn retail_only_picker_survives_missing_imports_and_leaves_the_disc_lists_alone() {
+    use crate::campaign_menu::Home;
+    use crate::list_class::Rows;
+    use crate::new_maps::tests::store_level_in;
+
+    let dir = std::env::temp_dir().join(format!("campaign-retail-only-{}", std::process::id()));
+    let disc = dir.join("no-disc.iso");
+    let check = || {
+        assert!(boot_state(&dir, &disc, false).is_none());
+        let state = std::sync::Arc::new(boot_state(&dir, &disc, true).unwrap());
+        assert!(state.built.is_empty());
+        assert_eq!(
+            Picker::new(&state.built).rows,
+            [(RETAIL_CAMPAIGN, "Halo 2".to_owned())]
+        );
+        let home = Home::new(state.clone()).content_spec().unwrap();
+        let labels: Vec<_> = home.rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, ["New Campaign", "Co-op"]);
+
+        let mut g = globals(4, 2, true);
+        let lists = |g: &G| (start_list(g), ui_campaigns(g), ui_levels(g));
+        let before = lists(&g);
+        assert!(extend(&mut g, &state.built, &REGION).unwrap().already);
+        assert_eq!(lists(&g), before);
+    };
+    check();
+    // A campaign manifest with no registered missions and a multiplayer
+    // import must neither hide the home screen nor add a game to it.
+    let ce = dir.join("campaigns/halo1");
+    std::fs::create_dir_all(&ce).unwrap();
+    std::fs::write(ce.join(cl::MANIFEST_FILE), HALO1).unwrap();
+    store_level_in(
+        &dir,
+        "halo3",
+        "guardian",
+        "multiplayer",
+        "disc",
+        r"halo3\levels\multi\guardian\guardian",
+    );
+    check();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn campaign_store_without_a_manifest_lists_only_installed_missions() {
     let dir = std::env::temp_dir().join(format!("campaign-store-only-{}", std::process::id()));
     crate::new_maps::tests::store_level(&dir, "b30", "campaign", r"levels\b30\b30");

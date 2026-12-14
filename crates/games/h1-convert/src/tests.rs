@@ -56,6 +56,28 @@ fn points_and_segments_agree_between_the_source_and_the_conversion() {
 }
 
 #[test]
+fn a_floor_hit_keeps_its_normal_through_a_wall_partition() {
+    use crate::query::{Kid, SolidTree, first_hit_normal};
+    struct Floor;
+    impl SolidTree for Floor {
+        fn node_count(&self) -> usize {
+            2
+        }
+        fn node(&self, i: usize) -> Option<([f32; 4], Kid, Kid)> {
+            match i {
+                0 => Some(([0., 0., 1., 0.], Kid::Node(1), Kid::Leaf(0))),
+                1 => Some(([1., 0., 0., 0.], Kid::Solid, Kid::Leaf(1))),
+                _ => None,
+            }
+        }
+    }
+    let from = [-1., 0., 1.];
+    let to = [-1., 0., -1.];
+    assert_eq!(first_hit_normal(&Floor, from, to), Some((0.5, [0., 0., 1.])));
+    assert_eq!(first_hit_normal(&Floor, to, from), Some((0., [1., 0., 0.])));
+}
+
+#[test]
 fn an_index_past_halo_2s_fields_is_refused() {
     let mut src = room();
     src.surfaces[0].plane = 0x8000;

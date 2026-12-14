@@ -4,12 +4,16 @@ Status: **Built.** Level lists, level select and progress are confirmed in a
 game run. The picker flow and checkpoint isolation are covered by tests and
 not yet run in the game.
 Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,campaign_info,hires}.rs`, `crates/formats/campaign-cards/src/lib.rs`, `crates/formats/content/src/campaign_list.rs`.
-Feature: `campaigns` (with it off, or with no installed store mission, Campaign takes the retail path and installs no hook or artwork rewrite).
+Feature: `campaigns` (off keeps the retail menu and skips the campaign hooks and artwork rewrite).
 Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 
-With a store campaign mission installed, Campaign lists the active profile's saved
-runs followed by New Campaign and Co-op. Each saved run names its game.
-The game list updates its picture, caption and statistics when focus moves.
+Campaign lists the active profile's saved runs by game, followed by New
+Campaign and Co-op. The game list updates its picture, caption and
+statistics when focus moves.
+
+Halo 2 is always available in the picker, including when an import fails or
+only multiplayer maps are installed. Other games appear once a campaign
+mission is available.
 
 At `OPTIONS_QUEUE`, Campaign releases an unmatched Resume before the map
 cache checks the active sandbox. Skulls applies the selection last.
@@ -104,8 +108,11 @@ at least one level is available. Each level uses its explicit `game` or
 the campaign key's store. The `halo1` and `halo3` sources require a campaign
 entry in that game's store. Other campaign keys default to the disc.
 
-`campaigns::boot_state` reads the Halo 2 disc once a manifest names a
-stored mission. Missing levels are counted in the log. The start record
+`campaigns::boot_state` reads the disc's level lists only to assign IDs to
+imported missions. With Halo 2 alone, those lists stay untouched. Hosts
+without menus need the campaign hooks only for imported missions.
+
+Missing levels are counted in the log. The start record
 uses the source game's qualified filename even when another sandbox
 supplies the player. A direct start resolves the same campaign and map IDs
 by that filename.
