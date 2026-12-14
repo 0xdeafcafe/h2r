@@ -104,6 +104,15 @@ hit.
 A wide BSP has no breakable surfaces: the breakable mask and its `u8`
 index are the guest's.
 
+Three lifted readers do not take such a hit as it is
+([geometry id sinks](notes/2026-12-14-geometry-id-sinks.md)), and W3 answers each in Rust:
+
+| Reader | Does with no surface word | Wide map |
+|---|---|---|
+| The item impulse `0x10cf80`, from the rest record `0x10b850` copies out of a hit | reads the surface table's row -1 and fetches that plane | replaced: the plane is `WideHit`'s |
+| The pathfinding sector of a hit `0x1fa3a0` | returns no sector, so an actor stores none | replaced: the sector is found from `WideHit`'s surface |
+| The face record `0x245850`, under the volume query | never sees the hit: it takes surfaces from the guest BSP's volume search | the volume query's wide arm writes the face records |
+
 ### Admission
 
 A wide map loads only when every reader its blocks need is Rust.
@@ -118,7 +127,7 @@ load. No slice can ship a map that half works.
 | **W0** census and baseline | no engine code. `h2 graph build` on the tree, then the lifted callers of each Rust entry that turns an id into geometry; `profile.entries` over those ranges, `render.frame` and `sim.ledger` on one retail map and one Halo 3 map | none | a dated note under `docs/engine/notes/` |
 | **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; `sim_lightmap`'s surface ray reads `LevelGeo` | the section's guest cache residency (`touch` in `render_loop/world_walk.rs`) on wide maps | render twin |
 | **W2** typed ids | the id newtypes and boundary functions through `sim-collision`, `sim-collision-bridge`, `scene-extract` and `sim-havok::structure`; no behaviour change | none | the existing differentials, unchanged |
-| **W3** wide collision | `Bsp` with `u32` ids, the `wgeo` collision block as a decode source, `WideHit` | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin |
+| **W3** wide collision | `Bsp` with `u32` ids, the `wgeo` collision block as a decode source, `WideHit`, the three readers of "Ids at the guest boundary" | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin |
 | **W4** physics on wide surfaces | `StructureGeo`; type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`), the polygon written as `sim_havok::structure::build_live` writes one; then the level-mesh agents (`0x2ea410`, `0x2eb990`, `0x2fa2f0`, `0x2faa60`, `0x2fb150`) and the builder `0x1edd00` as a full replacement | on a wide map the lifted key filter and getter are never reached; the five agents and the builder's decline path leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
 | **W5** decals | the `Decals` store and the builder over `LevelGeo` ([Decals](#decals)) | the island under `0x17ee20` (18 functions), the pool allocator | decal differential |
 | **W6** clusters past 512 | visible-set rows and flood pools sized from the map; object marks in Rust | the guest's 512-entry mark array | left out until a map needs it |
@@ -213,19 +222,17 @@ shared edge.
 - The lifted Havok agents carry a key of a type retail never emits: live
   hull faces and terrain patches stand under bodies through type 6 keys
   ([havok-structure.md](sim-havok/havok-structure.md), "Live hull faces"). **Code**
-- The sites that decode a key's type are listed in
-  [physics.md](../retail/engine-map/physics.md#readers-of-a-level-key); none has an
-  arm for type 7. **S**: two of them are found by search and not read.
+- The sites that decode a key's type
+  ([physics.md](../retail/engine-map/physics.md#readers-of-a-level-key)) pass a type 7 key
+  through unchanged, and the lifted callers of entries C and D read neither
+  R's surface nor its plane word:
+  [geometry id sinks](notes/2026-12-14-geometry-id-sinks.md). **E**
 
 ## Not verified
 
-- Which lifted functions call entries C and D directly and read R's
-  surface or plane word, beyond the sound transmission `0x221e30`.
-- What a lifted reader loses when a wide hit has no surface word: the
-  cases a live hull's hit already shows (no decal, no lit-surface lookup)
-  are covered by `WideHit`; others are W0's to list.
-- What the two key-type sites found by search (`0x1ee86c`, `0x1eea9c`) do
-  with a type 7 key.
+- What 37 of the 40 lifted direct callers of the whole query read of a
+  hit's leaf, surface and plane word; the census read the decal, item,
+  pathfinding and lighting paths.
 - Whether anything lifted reads a cluster section's vertices beyond the
   cache `touch` and draws of materials the native renderer refuses.
 - Frame time, collision cost and memory on a Halo 3 level at run time.
