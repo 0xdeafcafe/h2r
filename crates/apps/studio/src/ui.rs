@@ -1215,6 +1215,7 @@ impl Studio {
             ) {
                 actions.extend(save);
             }
+            self.window_menu_item(ui, app, CloseScenario, actions);
             self.window_menu_item(ui, app, OpenPackage, actions);
             self.window_menu_item(ui, app, DeviceBuilds, actions);
             ui.separator();

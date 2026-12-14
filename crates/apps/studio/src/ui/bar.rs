@@ -529,7 +529,8 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
     };
     let index = super::frame::panel_index(app);
     match picked {
-        Pane::Home => app.frame.home = !app.frame.home,
+        // Home shows Home: Workspace > Home is not a toggle that leaves it.
+        Pane::Home => app.dispatch(Action::ShowHome),
         Pane::ReturnToMap => {
             app.frame.home = false;
             app.frame.repository = false;
