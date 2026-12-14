@@ -27,8 +27,13 @@ const NOTHING: &str = r#"{"error":"nothing happened in 30s"}"#;
 /// `session info --json`: `detail` is the reply's first line (probe row 7).
 const INFO: &str = r#"{"id":"c4d2269b","state":"idle","detail":"wait: pace is on target"}"#;
 
+/// `session read --last 1 --json`, as the live probe printed it.
+const READ: &str = r#"{"agent":"claude","entries":[{"at":"2026-12-14T06:35:43.713Z","text":"pace is low, adding grunts","who":"assistant","turn":2},{"at":"2026-12-14T06:35:44.100Z","text":"running a command","tool":"Bash","turn":2,"who":"tool"}],"name":"Director","session":"c4d2269b"}"#;
+
 #[derive(Default)]
 struct Script {
+    /// What `session read` answers; a failure when none.
+    read: Option<(bool, String)>,
     log: Vec<Invocation>,
     waits: VecDeque<(bool, String)>,
     /// Make a send fail.
@@ -53,6 +58,7 @@ fn runner(script: Shared) -> Runner {
                 .pop_front()
                 .unwrap_or((false, NOTHING.to_owned())),
             ("session", "info") => (true, INFO.into()),
+            ("session", "read") => s.read.clone().unwrap_or((true, READ.into())),
             ("session", "send") if s.fail_send => (false, "rush: no such session".into()),
             ("session", "send") => (true, "sent to c4d2269b".into()),
             _ => (true, String::new()),
@@ -247,7 +253,10 @@ fn rush_brain_a_failed_send_comes_back_at_the_next_push() {
 #[test]
 fn rush_brain_exit_0_is_a_turn_end_with_the_replys_first_line() {
     let (mut brain, script, _) = start(Harness::Codex, "turn", &[(true, TURN_1), (true, TURN_2)]);
-    let ev = poll_events(&mut brain, 2);
+    let ev: Vec<BrainEvent> = poll_events(&mut brain, 4)
+        .into_iter()
+        .filter(|e| matches!(e, BrainEvent::TurnEnded { .. }))
+        .collect();
     until(|| count(&script, "wait") >= 3);
     assert_eq!(
         ev,
@@ -527,4 +536,51 @@ fn text_plan_push_carries_the_plans_fields() {
         json!({"id": "calm", "note": "quiet", "pace_target": [0.2, 0.3, 0.4, 0.5, 0.6],
                "skulls": [], "threat_points": 40, "verbs": ["spawn_squad"]})
     );
+}
+
+#[test]
+fn rush_brain_reads_the_turn_before_it_reports_the_turn_ended() {
+    let (mut brain, script, _) = start(Harness::Codex, "words", &[(true, TURN_1)]);
+    let ev = poll_events(&mut brain, 2);
+    let BrainEvent::Words(Ok(words)) = &ev[0] else {
+        panic!("words first: {ev:?}");
+    };
+    assert!(matches!(ev[1], BrainEvent::TurnEnded { .. }));
+    assert_eq!(words.len(), 2);
+    assert_eq!(words[0].role, "assistant");
+    assert_eq!(words[0].text.as_deref(), Some("pace is low, adding grunts"));
+    assert_eq!(words[1].tool.as_deref(), Some("Bash"));
+    assert_eq!(words[0].at_unix_ms, Some(1_797_230_143_713));
+    let read = script
+        .lock()
+        .unwrap()
+        .log
+        .iter()
+        .find(|i| i.args[1] == "read")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        read.args,
+        ["session", "read", sid(&script).as_str(), "--last", "1", "--json"].map(str::to_owned)
+    );
+    brain.stop();
+}
+
+#[test]
+fn rush_brain_a_failed_read_is_an_error_and_the_turn_still_ends() {
+    let (mut brain, script, _) = start(Harness::Codex, "readfail", &[]);
+    script.lock().unwrap().read = Some((false, "rush: no such session".into()));
+    script.lock().unwrap().waits.push_back((true, TURN_1.to_owned()));
+    let ev = poll_events(&mut brain, 2);
+    assert!(matches!(&ev[0], BrainEvent::Words(Err(e)) if e.contains("no such session")));
+    assert!(matches!(ev[1], BrainEvent::TurnEnded { .. }));
+    brain.stop();
+}
+
+#[test]
+fn iso_times_become_unix_milliseconds() {
+    use super::rush::iso_unix_ms;
+    assert_eq!(iso_unix_ms("1970-01-01T00:00:01.5Z"), Some(1500));
+    assert_eq!(iso_unix_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
+    assert_eq!(iso_unix_ms("nonsense"), None);
 }

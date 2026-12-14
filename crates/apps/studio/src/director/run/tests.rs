@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::app::rush_run::Runner;
 use crate::director::actions::Arrive;
-use crate::director::brain::Scripted;
+use crate::director::brain::{Scripted, Word};
 use crate::director::policy;
 use crate::director::trace::read_rows;
 
@@ -978,4 +978,64 @@ fn the_account_check_runs_on_a_thread_and_is_kept() {
     h.check_account_with(run, || Ok(PathBuf::from("/x/rush")));
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(calls.load(Ordering::SeqCst), after);
+}
+
+#[test]
+fn the_session_and_each_turns_words_are_in_the_trace() {
+    let fake = Fake::new();
+    let mut h = Handle::default();
+    let seat = Seat::Make(Box::new(|_: &BrainCtx| {
+        let mut turns = 0;
+        Ok(Made {
+            brain: Box::new(Scripted::new(move |_| {
+                turns += 1;
+                let words = if turns == 1 {
+                    Ok(vec![
+                        Word {
+                            at_unix_ms: None,
+                            role: "assistant".into(),
+                            text: Some("x".repeat(5000)),
+                            tool: None,
+                            args: None,
+                            result: None,
+                        },
+                        Word {
+                            at_unix_ms: None,
+                            role: "tool".into(),
+                            text: None,
+                            tool: Some("director.act".into()),
+                            args: Some(json!({"why": "go"})),
+                            result: Some(json!({"ok": true})),
+                        },
+                    ])
+                } else {
+                    Err("rush session read: gone".to_owned())
+                };
+                vec![
+                    BrainEvent::Words(words),
+                    BrainEvent::TurnEnded { reply: "done".into() },
+                ]
+            })),
+            session: Some("abc12345".into()),
+        })
+    }));
+    let started = h
+        .start_link(Box::new(fake.clone()), opts(Mode::Scripted), Some(seat), tmp("words"))
+        .unwrap();
+    wait_for("two turns never ended", || {
+        h.status()["meter"]["turns"].as_u64().unwrap_or(0) >= 2
+    });
+    h.stop().unwrap();
+    let rows = read_rows(&PathBuf::from(started["trace"].as_str().unwrap())).unwrap();
+    assert!(rows.iter().any(|r| matches!(r, Row::Session(s) if s.session == "abc12345")));
+    let words: Vec<&WordsRow> = rows
+        .iter()
+        .filter_map(|r| if let Row::Words(w) = r { Some(w) } else { None })
+        .collect();
+    assert!(words.len() >= 2);
+    let items = words[0].items.as_ref().unwrap();
+    assert_eq!(items[0].text.as_ref().unwrap().chars().count(), 4000);
+    assert_eq!(items[1].tool.as_deref(), Some("director.act"));
+    assert_eq!(words[1].error.as_deref(), Some("rush session read: gone"));
+    assert!(words[1].items.is_none());
 }

@@ -45,7 +45,7 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 One session a run, started by `director.start` and stopped by `director.stop` (`rush session stop`). The conversation is the game's memory: a kept session would carry the last game's zones and grow without end.
 
-On start Studio stops any session an earlier Studio left running with the mark `studio=director` (`rush session list --meta studio=director`). The model acts by a shell command the first message gives it; the verdict comes back as the command's result, so it learns from a refusal in the same turn. Studio parses no reply: the turn's last words go in the trace (`turn` row) only.
+On start Studio stops any session an earlier Studio left running with the mark `studio=director` (`rush session list --meta studio=director`). The model acts by a shell command the first message gives it; the verdict comes back as the command's result, so it learns from a refusal in the same turn. Studio parses no reply: the turn's last words go in the trace (`turn` row) only, and the turn's whole content, the model's words and calls, goes in a `words` row, since Rush cannot read a session after it stops.
 
 ### The session
 
@@ -136,15 +136,39 @@ Each run writes `director/runs/<run>.jsonl` under the data root, one JSON row a 
 | `run` | Run id, start time, source, agent, model, effort, session, first message hash, cadence, `max_turns`, tuning, players |
 | `obs` | One `obs/1` observation |
 | `plan` | The plan in force and why (`start`, `round 2`, `named`) |
+| `session` | The Rush session's id, written once the session has started (the `run` row's `session` is null: that row is written first) |
 | `push` | A message to the model: trigger, mid-turn or not, bytes, hash |
 | `decision` | Source, trigger (`cadence`, `death`, `wave`, `idle`, `pace`, `rule:<n>`, `manual`), the push it answers, latency, the reply (actions and `why`) |
 | `gate` | The verdicts of a decision |
 | `apply` | The game call sent, with the command's tick and `seq` |
 | `turn` | One model turn: its push, length, calls and last words |
+| `words` | What the model said and called in a turn, read at its end (below) |
 | `outcome` | Pace, vitals, deaths and kills 5, 15 and 60 s after an applied action |
 | `reaction` | What the player did after a spawn: looked, moved toward or away, died, idled |
 | `fallback` | Why the model's turn was not used (`turn_timeout`, `opening_timeout`, `skipped`, `send_failed`, `session_gone`, `out_of_turns`, `no_account`) |
 | `score` | `flow`, `close_calls`, `deaths`, `cheap_deaths`, `idle_s`, counts, `total`, `rating?` |
+
+### The `session` and `words` rows
+
+`{"kind":"session","session":"<id>"}` is written once, at the first second after the brain's thread has made the session. A run with no Rush session (policy, scripted) has none.
+
+At each turn end the brain's watcher reads the turn with `rush session read <id> --last 1 --json` through the shared runner, and the loop writes one `words` row after that turn's `turn` row (the opening turn has none, since no push answers it):
+
+```json
+{"kind":"words","push":3,"items":[
+  {"at_ms":41250,"role":"assistant","text":"pace is low, adding grunts"},
+  {"at_ms":41890,"role":"tool","tool":"Bash","text":"running a command"}]}
+{"kind":"words","push":4,"error":"rush session read: no such session"}
+```
+
+| Field | Holds |
+|---|---|
+| `push` | The push whose turn this is |
+| `items[].at_ms` | Run milliseconds (the `push` row's `sent_ms` clock), made from the entry's own time and clamped to the turn |
+| `items[].role` | Rush's `who`: `assistant`, `tool` |
+| `items[].text` | The entry's text, at most 4000 characters |
+| `items[].tool`, `args`, `result` | A tool call; `args` and `result` are kept when Rush gives them, which `rush session read --json` does not yet (it gives a one-line `text` such as `running a command`) |
+| `error` | In place of `items`: why the read failed. A failed read never fails the run |
 
 `director.decisions {since?, limit?}` reads the live run's decisions with their gate rows, applies and outcomes. `director.runs {limit?}` lists the files, newest first. `director.obs` answers the latest observation, or `REFUSED` when idle.
 
@@ -183,9 +207,32 @@ The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, s
 
 Params and examples: `h2 studio methods`, and [the methods page](agent-api/agent-api-methods.md).
 
+## Replay
+
+`scripts/director-replay.py` makes one self-contained HTML page from a trace (Python standard library only):
+
+```sh
+scripts/director-replay.py director/runs/<run>.jsonl --video run.mp4 \
+    --frames frames.jsonl -o replay.html
+```
+
+| Option | Meaning |
+|---|---|
+| `--video FILE` | The game's video, referenced by a path relative to the page; without it the page shows a scrubber and a Play button in its place |
+| `--frames FILE` | One `{"frame":i,"tick":n}` line a video frame; it wins over the two options below |
+| `--video-start-tick N`, `--video-fps F` | Without `--frames`: video frame `i` is game tick `N + i`, and the video plays `F` frames a second (default 30, with `N` the first `obs` tick) |
+
+The trace and the page's data are embedded as JSON; the page loads nothing from a network. The game's tick is the one time axis: a row's milliseconds (`ended_ms`, `replied_ms`, `at_ms`) become ticks through the `obs` rows' `t` and `tick`.
+
+The video is on the left with a bar under it: the pace now against the target over the run, one marker per decision (solid for the model, dashed for the rules; green applied, red refused, amber mixed) and the playhead. The right column is cards in time order: the plan, each push with a line of what it showed, the model's words and tool calls (`words` row), each decision's verbs with their parameters and `why`, the gate's verdicts (applied green, refused red with the check and the reason), the turn's end, the outcome and reaction windows, fallbacks and the final score. The card for the current time is highlighted and scrolled into view (the **follow** box turns that off); clicking a card or a marker, or the bar, seeks. The header holds the run id, model, effort, seconds, turns, applied and refused counts and the median push to decision latency.
+
+A trace from before the `words` row shows the cards without the model's words.
+
 ## Not verified
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
+- The replay page in a browser with a video: the script's output was read as HTML and its page script run against a stub of the page, with no video element.
+- `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.
 - The Console view's layout at both densities.
 

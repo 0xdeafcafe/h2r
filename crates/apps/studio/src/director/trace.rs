@@ -33,6 +33,8 @@ pub enum Row {
     Gate(GateRow),
     Apply(ApplyRow),
     Turn(TurnRow),
+    Session(SessionRow),
+    Words(WordsRow),
     Outcome(WindowRow),
     Reaction(ReactionRow),
     Fallback(FallbackRow),
@@ -134,6 +136,41 @@ pub struct TurnRow {
     /// The turn's last words, at most 300 bytes.
     pub reply: String,
     pub interrupted: bool,
+}
+
+/// The Rush session of the run, written once it has started; the `Run`
+/// row is written before it does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRow {
+    pub session: String,
+}
+
+/// One entry of a turn, as `rush session read --json` gave it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordItem {
+    /// Run milliseconds, clamped to the turn.
+    pub at_ms: u64,
+    /// Rush's `who`: "assistant", "tool", "user".
+    pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+}
+
+/// What the model said and called in the turn that answered `push`: the
+/// items, or why the read failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordsRow {
+    pub push: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<WordItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::actions::{Action, Reply, Source};
 use super::brain::text::{Mine, event_text, first_message, plan_text, push_text};
-use super::brain::{Brain, BrainError, BrainEvent, Push, PushKind};
+use super::brain::{Brain, BrainError, BrainEvent, Push, PushKind, Word};
 use super::gate::apply::confirm;
 use super::gate::slots::SLOTS;
 use super::gate::{Applied, Catalogue as GateCatalogue, Gate, GateTuning, Verdict, VerdictKind};
@@ -36,8 +36,8 @@ use super::policy::{Policy, Triggers};
 use crate::app::rush_run::{Probe, Runner};
 
 use super::trace::{
-    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PushRow, Row, RunRow, TurnRow, WindowRow,
-    Windows, Writer, run_id, score_of,
+    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PushRow, Row, RunRow, SessionRow, TurnRow,
+    WindowRow, Windows, WordItem, WordsRow, Writer, run_id, score_of,
 };
 
 #[cfg(test)]
@@ -50,6 +50,8 @@ const TURN_TIMEOUT_S: u32 = 30;
 const OPENING_TIMEOUT_S: u32 = 60;
 /// The most a turn's last words keep in its `TurnRow`.
 const TURN_REPLY_BYTES: usize = 300;
+/// The most characters of one entry's text a `WordsRow` keeps.
+const WORDS_TEXT_CHARS: usize = 4000;
 /// The most of an empty turn's reply a `Wait` decision keeps.
 const WAIT_REASON_BYTES: usize = 160;
 /// Seconds a finished account check stays good.
@@ -438,6 +440,12 @@ impl Drop for Handle {
             w.shut_down();
         }
     }
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -908,6 +916,9 @@ fn prepare(
         last_push: None,
         opening: opts.mode == Mode::Rush,
         opening_since: None,
+        words: None,
+        wall0_ms: 0,
+        session_noted: false,
         pending_plan: false,
         prev_pushed: None,
         closed: Vec::new(),
@@ -987,6 +998,13 @@ struct Core {
     /// pushed until that turn ends.
     opening: bool,
     opening_since: Option<u32>,
+    /// What the brain read of the turn that just ended, until its
+    /// `TurnEnded` comes.
+    words: Option<Result<Vec<Word>, String>>,
+    /// Unix milliseconds at the loop clock's zero, as of the last step.
+    wall0_ms: u64,
+    /// The `Session` row is written.
+    session_noted: bool,
     /// A new round changed the plan: the next push carries it.
     pending_plan: bool,
     /// The observation of the last obs push, for `push_text`'s changes.
@@ -1052,6 +1070,8 @@ impl Core {
     /// One second of the run at `now_ms` on the loop's clock.
     pub(crate) fn step(&mut self, now_ms: u64) -> Result<(), String> {
         self.clock_ms = now_ms;
+        self.wall0_ms = unix_ms().saturating_sub(now_ms);
+        self.note_session();
         let plan = self.plan().plan.clone();
         let next_t = self.obs.as_ref().map_or(0, |o| o.t + 1);
         self.applied_ts.retain(|t| t + 10 > next_t);
@@ -1311,12 +1331,18 @@ impl Core {
                 Ok(events) => {
                     for event in events {
                         match event {
+                            BrainEvent::Words(w) => self.words = Some(w),
                             BrainEvent::TurnEnded { reply } => {
+                                let words = self.words.take();
                                 if self.opening {
                                     // The session's first message was answered.
                                     self.opening = false;
                                 } else {
+                                    let turn = self.in_flight.as_ref().map(|t| (t.push, t.sent_ms));
                                     self.end_turn(obs, reply, false);
+                                    if let (Some((push, sent_ms)), Some(w)) = (turn, words) {
+                                        self.put_words(push, sent_ms, w);
+                                    }
                                 }
                             }
                             BrainEvent::Gone => self.session_lost(obs, "session_gone"),
@@ -1357,6 +1383,51 @@ impl Core {
             self.asks = None;
         }
         self.fallback(&e.why(), push, obs.tick);
+    }
+
+    /// The `Session` row, once the brain's thread has made the session.
+    fn note_session(&mut self) {
+        if self.session_noted {
+            return;
+        }
+        let session = lock(&self.shared).session.clone();
+        if let Some(session) = session {
+            self.session_noted = true;
+            self.put(Row::Session(SessionRow { session }));
+        }
+    }
+
+    /// The `Words` row of the turn that answered `push`, sent at `sent_ms`.
+    /// An entry's time is clamped between the push and now.
+    fn put_words(&mut self, push: u32, sent_ms: u64, words: Result<Vec<Word>, String>) {
+        let row = match words {
+            Err(error) => WordsRow {
+                push,
+                items: None,
+                error: Some(error),
+            },
+            Ok(words) => WordsRow {
+                push,
+                items: Some(
+                    words
+                        .into_iter()
+                        .map(|w| WordItem {
+                            at_ms: w
+                                .at_unix_ms
+                                .map_or(self.clock_ms, |u| u.saturating_sub(self.wall0_ms))
+                                .clamp(sent_ms, self.clock_ms.max(sent_ms)),
+                            role: w.role,
+                            text: w.text.map(|t| t.chars().take(WORDS_TEXT_CHARS).collect()),
+                            tool: w.tool,
+                            args: w.args,
+                            result: w.result,
+                        })
+                        .collect(),
+                ),
+                error: None,
+            },
+        };
+        self.put(Row::Words(row));
     }
 
     /// The turn under way ended: one `Turn` row, and, when it made no

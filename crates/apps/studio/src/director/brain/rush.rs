@@ -17,10 +17,10 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::text::first_message;
-use super::{Brain, BrainError, BrainEvent, Push};
+use super::{Brain, BrainError, BrainEvent, Push, Word};
 use crate::app::chat_session::{self, Harness, new_session_id, send_args, short_id};
 use crate::app::rush_run::{
-    Invocation, Runner, SessionSpec, interrupt_args, path_env, stop_args, wait_args,
+    Invocation, Runner, SessionSpec, interrupt_args, path_env, read_args, stop_args, wait_args,
 };
 
 /// The seconds one `rush session wait` waits before it reports nothing.
@@ -194,6 +194,7 @@ fn watch(run: &Runner, shared: &Shared, rush: &Path, env: &[(String, String)], i
                     since += 1;
                 }
                 let reply = reply_of(run, rush, env, id);
+                shared.emit(BrainEvent::Words(words_of(run, rush, env, id)));
                 shared.emit(BrainEvent::TurnEnded { reply });
             }
             Ok((false, out)) if is_timeout(&out) => thread::sleep(IDLE_PAUSE),
@@ -230,6 +231,68 @@ fn reply_of(run: &Runner, rush: &Path, env: &[(String, String)], id: &str) -> St
         .and_then(|v| v.get("detail")?.as_str().map(str::to_owned))
         .and_then(|d| d.lines().next().map(|l| l.trim().to_owned()))
         .unwrap_or_default()
+}
+
+/// `rush session read <id> --last 1 --json`: `{"entries":[{"at","who",
+/// "text","tool","turn"}]}`. A failed read is the text of why.
+fn words_of(
+    run: &Runner,
+    rush: &Path,
+    env: &[(String, String)],
+    id: &str,
+) -> Result<Vec<Word>, String> {
+    let inv = Invocation::new(rush, read_args(id, 1), env);
+    let out = match run(&inv) {
+        Ok((true, out)) => out,
+        Ok((false, out)) => return Err(format!("rush session read: {}", out.trim())),
+        Err(e) => return Err(format!("rush session read: {e}")),
+    };
+    parse_words(&out)
+}
+
+/// The entries of a `session read --json` answer.
+pub fn parse_words(out: &str) -> Result<Vec<Word>, String> {
+    let v: Value = serde_json::from_str(out).map_err(|e| format!("rush session read: {e}"))?;
+    let entries = v
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or("rush session read: no entries")?;
+    let str_of = |e: &Value, k: &str| e.get(k).and_then(Value::as_str).map(str::to_owned);
+    let first = |e: &Value, ks: &[&str]| ks.iter().find_map(|k| e.get(*k).cloned());
+    Ok(entries
+        .iter()
+        .map(|e| Word {
+            at_unix_ms: str_of(e, "at").and_then(|a| iso_unix_ms(&a)),
+            role: str_of(e, "who").unwrap_or_default(),
+            text: str_of(e, "text"),
+            tool: str_of(e, "tool"),
+            args: first(e, &["args", "input"]),
+            result: first(e, &["result", "output"]),
+        })
+        .collect())
+}
+
+/// "2026-12-14T06:35:43.713Z" as Unix milliseconds.
+pub fn iso_unix_ms(s: &str) -> Option<u64> {
+    let (date, time) = s.trim_end_matches('Z').split_once('T')?;
+    let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, day) = (d.next()??, d.next()??, d.next()??);
+    let mut t = time.split(':');
+    let h = t.next()?.parse::<u64>().ok()?;
+    let mi = t.next()?.parse::<u64>().ok()?;
+    let sec = t.next()?;
+    let (whole, frac) = sec.split_once('.').unwrap_or((sec, ""));
+    let whole = whole.parse::<u64>().ok()?;
+    let ms = format!("{frac:0<3}")[..3].parse::<u64>().ok()?;
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let days = u64::try_from(days).ok()?;
+    Some(((days * 24 + h) * 60 + mi) * 60_000 + whole * 1000 + ms)
 }
 
 fn start_error(out: &str) -> BrainError {

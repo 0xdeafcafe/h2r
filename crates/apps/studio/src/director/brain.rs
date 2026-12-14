@@ -34,10 +34,25 @@ pub struct Push {
 /// What a brain reports back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrainEvent {
+    /// What the turn just over held (`rush session read --last 1`), sent
+    /// just before its `TurnEnded`; the text of a failed read when it failed.
+    Words(Result<Vec<Word>, String>),
     /// The turn is over; `reply` is the model's last words.
     TurnEnded { reply: String },
     /// The session is gone.
     Gone,
+}
+
+/// One entry of a turn read back from the session. `at_unix_ms` is the
+/// entry's own time, when Rush gave one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word {
+    pub at_unix_ms: Option<u64>,
+    pub role: String,
+    pub text: Option<String>,
+    pub tool: Option<String>,
+    pub args: Option<serde_json::Value>,
+    pub result: Option<serde_json::Value>,
 }
 
 /// Why a push did not go. Never holds a key; Studio has none.
