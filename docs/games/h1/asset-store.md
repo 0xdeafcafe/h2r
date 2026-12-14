@@ -398,15 +398,16 @@ Both pages use **All**, **Gameplay**, **HUD**, **Weapons**, **Vehicles**,
 | Multiplayer and Firefight | Game Setup → **Sandbox Options** (`game_core::h1_options_row`, `content/ui/screens/h1-options.yaml`) |
 | Campaign | Skulls → **Sandbox** (`skulls.sandbox`, `h1_options::CampaignPage`). **Review Mission** precedes the seven settings. |
 
-A opens a picker with **Native** and the installed games
-(`game_core::sandbox::offers`). A saved choice remains visible until
-the player changes it. The lobby shows "Sandbox: Other Game" when
-any multiplayer option differs from `native`.
+A opens a picker with **Native** and the installed games. **All** and **Player** list games that supply a player for the current mode.
+The other five rows also list games installed for the other mode. A saved choice remains visible until the player changes it.
+
+The lobby shows "Sandbox: Other Game" when any multiplayer option differs from `native`.
 
 | Step | Where |
 |---|---|
-| the boot resolves the set against the store and puts its ids, none when no store level is served | `SandboxLevels::offered`, `boot::store_status::level_serve`, `game_core::sandbox::set_offered` |
-| each level's build checks every axis against the same ids | `Resolved::compose` |
+| the native and browser boots pass each game's player availability to the picker | `SandboxLevels::offered`, `vfs::level_map::SandboxOffer`, `game_core::sandbox::set_offered` |
+| the picker and sideways steps filter both modes by row | `h1_options::player_mode`, `game_core::sandbox::offers_for` |
+| the build checks the selected sources against the mode's player requirements | `Resolved::compose` |
 | a held choice outside them stays listed until changed away from | `h1_options::listed`, `Bindings::offer` |
 
 `game_core::sandbox` holds the id in force; the vfs level backend reads it

@@ -61,7 +61,7 @@ use crate::builders::BUILDERS_VERSION;
 use crate::level::{Image, image_paths, open_image, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
-use vfs::level_map::Mix;
+use vfs::level_map::{Mix, SandboxOffer};
 
 pub use vfs::level_map::NATIVE;
 
@@ -1380,8 +1380,13 @@ impl SandboxLevels {
 
     /// All installed sources for the game's sandbox rows. A mode's
     /// player and full preset still require its own representation.
-    pub fn offered(&self) -> Vec<String> {
-        self.sandboxes.sources().map(|s| s.id.clone()).collect()
+    pub fn offered(&self) -> Vec<SandboxOffer> {
+        let campaign = self.sandboxes.for_cache(CacheType::Campaign);
+        self.sandboxes.sources().map(|s| SandboxOffer {
+            id: s.id.clone(),
+            campaign_player: campaign.get(&s.id).is_some(),
+            multiplayer_player: self.sandboxes.get(&s.id).is_some(),
+        }).collect()
     }
 
     /// Shared, as the backend takes it.

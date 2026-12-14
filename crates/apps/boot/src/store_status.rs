@@ -49,9 +49,8 @@ pub(crate) fn campaign_headers(store: &Path) -> Vec<String> {
 /// (`game::sandbox::record`). `None` when the data root has no store
 /// or its sandboxes do not resolve, which the log names.
 ///
-/// It also tells the game which sandboxes the set offers
-/// (`game::sandbox::set_offered`), so the Sandbox rows list no sandbox a
-/// level's build would refuse; none when no store level is served.
+/// The picker receives installed sources and each mode's player availability
+/// through `game::sandbox::set_offered`. An empty store offers only Native.
 pub fn level_serve(
     data_root: &Path,
     packages: &crate::packages::BootSet,
@@ -65,7 +64,7 @@ pub fn level_serve(
 fn serve_levels(
     data_root: &Path,
     packages: &crate::packages::BootSet,
-    offered: &mut Vec<String>,
+    offered: &mut Vec<vfs::level_map::SandboxOffer>,
 ) -> Option<vfs::level_map::LevelServe> {
     let store = root(data_root);
     if !store.is_dir() {
