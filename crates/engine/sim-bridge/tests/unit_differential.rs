@@ -2015,3 +2015,6 @@ mod creature {
 
 #[path = "unit_differential/jump.rs"]
 mod jump;
+
+#[path = "unit_differential/movement_block.rs"]
+mod movement_block;

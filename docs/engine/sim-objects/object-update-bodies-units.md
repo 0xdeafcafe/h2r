@@ -630,6 +630,23 @@ step `e24f0` is `biped::movement_step`. They use the retail frame.
 The input's six movement states select five finishes, with states 4 and 5
 sharing a finish. An out-of-range state is a named gap.
 
+#### The movement block
+
+The input builds its out block in Rust (`biped::movement_block`): the prepare
+`1e5bb0` and the finishers `1e6120`, `1e6360`, `1e67a0`, `1e67f0` and
+`1e6850`. The one guest callee under them is the animation's root motion
+`1cd6c0`, asked by the prepare when the animation part plays and, under the
+debug byte `46fcc4`, by `1e6360`. When its yaw rate is at least `[45dbdc]`
+the prepare turns the velocity `+f4` about the up vector `+100` by the rate
+times the tick, on the x87 model's `fsin` and `fcos`; a turn across the
+body's `+150` takes `+150` itself and sets flag `20` at `+14`. The kernels
+leave `xmm3..xmm7` as retail does. The creature update calls the same guest
+functions as lifted code.
+
+`unit_differential`'s `movement_block` runs the typed input against the
+lifted `dc5c0` with these builders lifted, and compares all of RAM but the
+dead stack.
+
 The movement kernels read the live body for forced crouch `e0dc0`
 (`post::crouch_at`) and the landing test `e4050` (`post::landing_at`).
 The crouch walk receives all three shifted flag bits. The held test
