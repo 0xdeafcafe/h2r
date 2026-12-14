@@ -225,6 +225,41 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         r#"{"builtin":"boolean","entry":"boolean"}"#,
         r#"{"which":"builtin","open":true}"#,
     ),
+    (
+        m::GAME_CONTENT_LIST,
+        "Game content: one list of the game types, rules scripts (built-ins, examples and the packages' rules items), saved game variants, map variants (packages' and the game's saves) and films. Each row has a stable `id`, its kind, title, source, settings, checks (`ok` false when they fail), usage, the game type it belongs to (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, kind, source or settings; `kind` keeps one kind. Answers whether the page is shown, its selected row and the map mode it was opened for",
+        r#"{"search?":"string","kind?":"game-type|script|variant|map-variant|film"}"#,
+        r#"{"shown":"boolean","pick":"string|null","focus":"string|null","rows":"[{id,kind,title,source,settings,checks,ok,usage,game_type,map_mode,actions}]"}"#,
+        r#"{"search":"fire"}"#,
+    ),
+    (
+        m::GAME_CONTENT_OPEN,
+        "With no `id`, show Game content in the Game setup document. With `id` (a row of game_content.list), run `action` on it (default: its first): edit-script, edit-variants or map-setup open the game type page on that lens (edit-variants on a variant also opens its file there), playtest starts it (a map mode's own test, else Launch on the open level), open hands a map variant to Forge and a film to the player. UNSAVED when it would replace a script or variant with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
+        r#"{"id?":"string","action?":"edit-script|edit-variants|map-setup|playtest|open","discard?":"boolean"}"#,
+        r#"{"said":"string","front":"string|null","game_type":"string|null","lens":"string"}"#,
+        r#"{"id":"firefight","action":"edit-script"}"#,
+    ),
+    (
+        m::GAME_TYPE_STATUS,
+        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state and why its Save would be refused, the saved variants that play this game type, and a replacement waiting on Save, Discard or Cancel",
+        "{}",
+        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,dirty,save_refused}]","variants":"[{name,file,type}]","pending_replace":"string|null"}"#,
+        "null",
+    ),
+    (
+        m::GAME_TYPE_LENS,
+        "Show a lens of the game type page: script (the rules editor), variants (this game type's game variants) or map-setup (the open map's Firefight or Siege layout). Answers what game_type.status does",
+        r#"{"lens":"script|variants|map-setup"}"#,
+        r#"{"key":"string|null","lens":"string"}"#,
+        r#"{"lens":"variants"}"#,
+    ),
+    (
+        m::GAME_TYPE_SAVE,
+        "Save one lens of the game type page, and nothing else: script to `package` or the edit target as a rules item, variants to the game-variants folder (a different variant saved under the same file is kept and this one saved as a copy under a free name, unless `replace` is true), map-setup to `package` or the edit target as the open map's map variant. REFUSED with the lens's reason (game_type.status's save_refused). Answers {lens, path} and, for script and map-setup, the package",
+        r#"{"lens":"script|variants|map-setup","package?":"string","replace?":"boolean"}"#,
+        r#"{"lens":"string","path":"string","package?":"string"}"#,
+        r#"{"lens":"variants"}"#,
+    ),
 ];
 
 impl Provider for GameSetup {
@@ -263,10 +298,19 @@ impl Provider for GameSetup {
             m::VARIANTS_LIST => Ok(app.variants_json()),
             m::VARIANTS_OPEN => variants_open(app, p),
             m::VARIANTS_SET => variants_set(app, p),
-            m::VARIANTS_SAVE => variants_save(app),
+            m::VARIANTS_SAVE => variants_save(app, p),
             m::VARIANTS_USE => variants_use(app, p),
             m::VARIANTS_TARGET => variants_target(app, p),
             m::VARIANTS_PICKER => variants_picker(app, p),
+            m::GAME_CONTENT_LIST => game_content_list(app, p),
+            m::GAME_CONTENT_OPEN => game_content_open(app, p),
+            m::GAME_TYPE_STATUS => Ok(app.game_type_json()),
+            m::GAME_TYPE_LENS => {
+                let lens = lens_of(p)?;
+                app.game_type_lens(lens);
+                Ok(app.game_type_json())
+            }
+            m::GAME_TYPE_SAVE => game_type_save(app, p),
             _ => return None,
         })
     }
@@ -398,7 +442,14 @@ fn variants_open(app: &mut App, p: &P) -> Reply {
     } else {
         VariantsEdit::Close
     };
-    app.variants_apply(edit).map_err(refused)?;
+    // A changed variant is never dropped quietly: UNSAVED unless `discard`.
+    if p.bool("discard")? {
+        app.variants_apply_now(edit).map_err(refused)?;
+    } else if app.game_setup.variants.dirty() {
+        return Err(err(code::UNSAVED, "the open game variant has unsaved edits: variants.save it, or pass discard: true"));
+    } else {
+        app.variants_apply(edit).map_err(refused)?;
+    }
     let mut shown = variants_shown(app)?;
     if p.bool("brief")? {
         shown["open"] = brief_variant(&shown["open"]);
@@ -484,8 +535,10 @@ fn variants_set(app: &mut App, p: &P) -> Reply {
     variants_shown(app)
 }
 
-fn variants_save(app: &mut App) -> Reply {
-    let path = app.variants_save().map_err(refused)?;
+fn variants_save(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::SaveAs;
+    let how = if p.bool("replace")? { SaveAs::Replace } else { SaveAs::Copy };
+    let path = app.variants_save_as(how).map_err(refused)?;
     let name = app.variants_editor().current().map(|v| v.name()).unwrap_or_default();
     Ok(json!({"path": path.display().to_string(), "name": name}))
 }
@@ -860,4 +913,81 @@ fn siege_set(app: &mut App, p: &P) -> Reply {
         }
     }
     Ok(app.siege_json())
+}
+
+// ---- game content and the game type page ----
+
+fn lens_of(p: &P) -> Result<crate::app::game_setup::game_type::Lens, agent_proto::RpcError> {
+    use crate::app::game_setup::game_type::Lens;
+    let word = p.str("lens")?;
+    Lens::of(word).ok_or_else(|| invalid(format!("no lens {word:?}: script, variants or map-setup")))
+}
+
+fn game_content_list(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_content::RowKind;
+    let kind = match p.opt_str("kind")? {
+        Some(word) => Some(
+            RowKind::of(word).ok_or_else(|| invalid(format!("no kind {word:?}: game-type, script, variant, map-variant or film")))?,
+        ),
+        None => None,
+    };
+    let search = p.opt_str("search")?.unwrap_or("").to_owned();
+    Ok(app.game_content_json(&search, kind))
+}
+
+fn game_content_open(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::SetupAction;
+    use crate::app::game_setup::game_content::RowAction;
+    let Some(id) = p.opt_str("id")? else {
+        app.dispatch(Action::GameSetup(SetupAction::Hub(true)));
+        return Ok(json!({"said": "Game content is shown", "front": app.front_doc().map(|d| app.doc_id(d)), "game_type": app.game_type_key(), "lens": app.game_setup.game_type.lens.word()}));
+    };
+    let id = id.to_owned();
+    let row = app
+        .game_content_rows()
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| invalid(format!("no row {id:?}: game_content.list lists them")))?;
+    let act = match p.opt_str("action")? {
+        Some(word) => RowAction::of(word)
+            .ok_or_else(|| invalid(format!("no action {word:?}: edit-script, edit-variants, map-setup, playtest or open")))?,
+        None => *row.actions.first().ok_or_else(|| refused(format!("{} has no action", row.title)))?,
+    };
+    let discard = p.bool("discard")?;
+    if !discard && let Some(what) = app.game_content_replaces(&row, act) {
+        return Err(err(code::UNSAVED, format!("{what}: save it, or pass discard: true")));
+    }
+    let said = app.game_content_open(&id, act, discard).map_err(refused)?;
+    Ok(json!({
+        "said": said,
+        "front": app.front_doc().map(|d| app.doc_id(d)),
+        "game_type": app.game_type_key(),
+        "lens": app.game_setup.game_type.lens.word(),
+    }))
+}
+
+fn game_type_save(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_type::Lens;
+    use crate::app::game_setup::game_variants::SaveAs;
+    use crate::app::game_setup::MapMode;
+    let lens = lens_of(p)?;
+    if let Some(why) = app.game_type_save_refusal(lens) {
+        return Err(refused(why));
+    }
+    let mut out = match lens {
+        Lens::Script => save(app, p, |app, target| app.save_rules_item(target).map(|path| path.display().to_string()))?,
+        Lens::Variants => {
+            let how = if p.bool("replace")? { SaveAs::Replace } else { SaveAs::Copy };
+            let path = app.variants_save_as(how).map_err(refused)?;
+            json!({"path": path.display().to_string()})
+        }
+        Lens::MapSetup => match app.game_type_info().map_mode {
+            Some(MapMode::Firefight) => save(app, p, |app, target| app.firefight_save(target))?,
+            Some(MapMode::Siege) => save(app, p, |app, target| app.siege_save(target))?,
+            None => unreachable!("refused above: no map setup"),
+        },
+    };
+    out["lens"] = json!(lens.word());
+    app.game_setup.rows = None;
+    Ok(out)
 }

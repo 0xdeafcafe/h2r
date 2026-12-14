@@ -559,6 +559,13 @@ pub mod method {
     pub const VARIANTS_USE: &str = "variants.use";
     pub const VARIANTS_TARGET: &str = "variants.target";
     pub const VARIANTS_PICKER: &str = "variants.picker";
+    // Game content and the game type page (docs/apps/studio/game-setup.md;
+    // api/game_setup.rs).
+    pub const GAME_CONTENT_LIST: &str = "game_content.list";
+    pub const GAME_CONTENT_OPEN: &str = "game_content.open";
+    pub const GAME_TYPE_STATUS: &str = "game_type.status";
+    pub const GAME_TYPE_LENS: &str = "game_type.lens";
+    pub const GAME_TYPE_SAVE: &str = "game_type.save";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
