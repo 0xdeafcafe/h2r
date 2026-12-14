@@ -1,8 +1,8 @@
 # The phantoms' action build: what it costs and how it gets cheap
 
-Status: Option 1, the alias and its journal (lane P1), is built and on by default. On the laptop it is 22% faster per match than the view with identical state hashes ([notes](notes/sim-10x.md#2026-11-22-the-phantom-alias-against-the-view-on-the-laptop)); its film runs are pending. The input stage in Rust (lane P2) is built and on by default; its check-mode and differential runs are pending. The builder's body in Rust (lanes P3 and P4) is built and on by default; its disc differentials and check-mode runs are pending. Lane P0 is design.
-Code: `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`gather`, `Builder::sample_checked`, `Builder::alias`, `Builder::view`, `Builder::rust`, `Builder::action`), `crates/engine/engine/src/sim_seats/input.rs`, `crates/engine/engine/src/sim_seats/builder.rs`, `crates/engine/engine/src/sim_seats/interaction.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs`, `crates/runtime/runtime/src/executor.rs` (`SecondExecutor::alias`, `Alias`), `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/view.rs`. Tests: named per lane.
-Switch: `impl.sim.phantom-alias` (on; `-impl.sim.phantom-alias` builds in the view) and `H2_PHANTOM_BUILD_CHECK=1`, both in [switches.md](../../runtime/switches.md). The input stage and the builder body always run in Rust, with no switch; a piece or segment that declines is counted and runs its guest entry.
+Status: Option 1, the alias and its journal (lane P1), is built and on by default. On the laptop it is 22% faster per match than the view with identical state hashes ([notes](notes/sim-10x.md#2026-11-22-the-phantom-alias-against-the-view-on-the-laptop)); its film runs are pending. The input stage in Rust (lane P2) is built and on by default; its check-mode and differential runs are pending. The builder's body in Rust (lanes P3 and P4) is built and on by default; its disc differentials and check-mode runs are pending. The kernels in place of hand-offs are built and on by default, each behind its own switch; their differentials and a sim run are pending. Lane P0 is design.
+Code: `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`gather`, `Builder::sample_checked`, `Builder::alias`, `Builder::view`, `Builder::rust`, `Builder::action`), `crates/engine/engine/src/sim_seats/input.rs`, `crates/engine/engine/src/sim_seats/builder.rs`, `crates/engine/engine/src/sim_seats/interaction.rs`, `crates/engine/engine/src/sim_seats/kernels.rs`, `crates/engine/engine/src/sim_seats/probe.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs`, `crates/runtime/runtime/src/executor.rs` (`SecondExecutor::alias`, `Alias`), `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/view.rs`. Tests: named per lane.
+Switch: `impl.sim.phantom-alias` (on; `-impl.sim.phantom-alias` builds in the view) and `H2_PHANTOM_BUILD_CHECK=1`, both in [switches.md](../../runtime/switches.md). Each kernel in place of a hand-off has its own switch, listed in [its section](#kernels-in-place-of-hand-offs). The input stage and the builder body always run in Rust, with no switch; a piece or segment that declines is counted and runs its guest entry.
 
 Each tick a sim host turns every phantom's pad into a retail action by
 running the title's own local action builder in a private view of guest
@@ -310,10 +310,11 @@ flowchart LR
   callee that is a seat too enters its own Rust through the entry table.
   Where the runtime leaves a call to the runner (`Fallback`), the runner
   makes it and enters the seat again at the site through its resume
-  registration, so the answer is the same either way. The stack probe
-  `0x320560` under the target search returns below its call slot, so it
-  is always left to the runner (**Code**: the plain-return test in
-  `try_inline`).
+  registration, so the answer is the same either way. A callee that
+  returns anywhere but plainly to its site, or that is a Rust body making
+  calls of its own, is left, and so is every seat above it in the build
+  (**Code**: the plain-return test in `try_inline`). The kernels below
+  answer such callees in Rust.
 - **Floats.** The facing's `fpatan`, `fsqrt` and the zoom hold's
   `fabs`/`fcomip` run on the x87 crate from the call's x87 state, with
   the last instruction and operand pointers retail leaves; `fmod` is the
@@ -349,6 +350,26 @@ every byte of RAM; callees stubbed) and
 with the body on (it declines and the stand-in answers); then the check
 mode over the eight Lockout seeds, whose reference arm is the guest
 builder.
+
+### Kernels in place of hand-offs
+
+A build hands about eight calls a seat to the runner
+(`wall.phantom_handoffs_per_tick` 32.4 for four seats on Midship, lab
+job 0142 at `a055415dd7`; **Run**). One left call costs a hand-off at
+every seat above it: a probe under the target search leaves the search,
+the target update, the control update and the builder. Each kernel below
+answers one such callee in Rust with the bytes the guest leaves, behind
+its own switch ([switches.md](../../runtime/switches.md)), read once at
+install into `engine::sim_seats::kernels`. Off, the call goes to the
+guest as before (**Code**).
+
+| Kernel | Answers | Where | Switch | Proof |
+|---|---|---|---|---|
+| `sim_seats::probe` | `_chkstk` `0x320560`, the target search's 0x1808-byte frame: the return address at the call's slot and the frame's bottom, `ecx`'s save, the pages read, the flags of the last `test` | in the search's entry segment, which goes on to the BSP leaf call | `impl.sim.seat-probe` | `aim_search_probe` (the seat from its entry against the original through the probe, every byte of RAM); `probe::tests` |
+| `sim_seats::kernels::spatial_visit` | the object spatial visit `0xbb050`, whole: the flood, the clusters' and objects' marks, the handles, `eax` and `ret 0x1c`, over `sim_collision::WORLD`; a decline runs the generated visit (`body::VISIT_DECLINED`) | an override in the phantom executor's dispatch, main arm only (`body::install_visit`); the live game keeps `sim_objects`' body | `impl.sim.phantom-visit` | `object_visit_matches_the_guest` in `sim_collision_differential.rs` (the typed visit against the lifted one, 800 cases); `the_phantom_body_holds_the_builder_its_search_and_the_seats_under_it` |
+
+Measured savings are pending: the next sim run on the fixture gives
+`phantom_handoffs_per_tick` and `phantom_build_ms_per_tick` against 0142.
 
 ### The other options
 
