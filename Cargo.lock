@@ -3898,6 +3898,7 @@ dependencies = [
  "settings",
  "shaders",
  "sim-bridge",
+ "sim-collision",
  "sim-state",
  "sky-clouds",
  "sky-light",

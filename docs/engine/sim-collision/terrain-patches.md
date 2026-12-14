@@ -1,6 +1,6 @@
 # Terrain patches
 
-Status: Partly built. The grid, the set and the point, ray, box and track queries are built; the wire, the query's extra arm, the Havok keys and the draw are separate slices.
+Status: Partly built. The grid, the set and the point, ray, box and track queries are built; the wire, the query's extra arm and the Havok keys are separate slices; the draw is built (`game-render` `terrain_draw`, [native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)).
 Code: `crates/engine/sim-collision/src/patches.rs` (`Grid`, `Set`, `publish`, `height`, `segment`, `in_box`, `along`, `face`). Tests: `crates/engine/sim-collision/src/patches/tests.rs`.
 Switch: none.
 

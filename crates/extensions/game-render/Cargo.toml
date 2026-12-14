@@ -64,6 +64,8 @@ timeline = { path = "../../runtime/timeline" }
 # The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+# The terrain patch grids the patch draw reads (terrain_draw.rs).
+sim-collision.workspace = true
 # The render.* and profile.gpu methods' types and names, which this crate
 # answers (render_agent.rs, render_gpu_profile.rs; docs/extensions/agent/agent-api.md,
 # "Protocol crates").

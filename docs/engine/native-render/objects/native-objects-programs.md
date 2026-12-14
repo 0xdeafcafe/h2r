@@ -62,6 +62,13 @@ The convex solids an editor puts in the level without a map build (`world.instan
 
 The bodies' stage draws a base map only: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's detail and bump maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The group draws with a polygon offset (`instance_models::DEPTH_OFFSET`, `GpuModels::depth_offset`, `models.wgsl`: units plus slope times the fragment's slope in view distance, added to the W depth as the structure's passes add `pass_state::DepthOffset`), so a face coplanar with the structure draws in front of it. A group is culled by its sphere, then draw by draw by the box of the part's vertices (`instances::part_boxes`, `cull_parts`, `GpuModels::set_part_boxes`; a part is one instance's faces of one material). Tests: `instance_models::tests`, `instances::tests`, `model_gpu::tests`, `game::instance_draw::tests`.
 
+## Terrain patches
+
+The live terrain patches (`world.patch.*`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live terrain patches") draw through the same bodies' stage as one more group. `game::terrain_draw::frame` runs from `instance_draw::frame`, which appends its group to the instances' before the one `bodies::publish_instances` call, and sets the patches' `drawn` switch. A patch is one model and one body: 4,225 shared vertices, a part a material holding the cells that material has the most weight in, the two triangles a cell that collision reads (`Grid::triangles`, [terrain-patches.md](../../sim-collision/terrain-patches.md)), no hole cell, one LOD. Normals are central differences of the patch's own heights, one-sided at its edge, so they do not cross a seam. Texture coordinates are world position over the instances' 2.56 tile. Materials and base maps are the instances' (`instance_draw::request`, `image_of`); lighting is `instance_draw::lighting("quick", ..)`, the world's sun and the objects' ambient. The group takes no depth offset.
+
+The meshes are built again when the set's mesh change count or the base map loads move, and the group's `rev` takes both, so the device uploads every patch again. A `reveal` under 1 lowers the body by the patch's height range plus half a world unit times the missing share: it changes no mesh and uploads nothing. The pass draws after the world's post stages over its colour and depth, so a patch has no fog, shadow or water reflection.
+
+
 ## Object programs
 
 ```mermaid

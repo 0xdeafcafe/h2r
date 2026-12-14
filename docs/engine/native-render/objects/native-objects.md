@@ -535,6 +535,10 @@ See [the object program inputs](native-objects-programs.md#object-lighting).
 
 See [the object program inputs](native-objects-programs.md#live-instances).
 
+### Terrain patches
+
+See [the object program inputs](native-objects-programs.md#terrain-patches).
+
 ### Object programs
 
 The map worker compiles each material's base and scene-layer passes. A planned item reserves on every copy before the skip is kept. The program, the state field by field, the streams, the node rows, the decompression, the lightmap stage and the draw are in [native-objects-programs.md](native-objects-programs.md).
