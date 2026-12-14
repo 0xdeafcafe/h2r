@@ -1496,9 +1496,12 @@ pub fn install(
                     let lo: [u8; 4] = cpu.xmm[0][..4].try_into().unwrap_or_default();
                     let result = f32::from_bits(u32::from_le_bytes(lo));
                     let mut mem = ctx.runtime().memory();
+                    // The zoom the camera uses, for the HUD's magnification
+                    // input (`hud_kit_core::walk::ZOOM_INPUT`) and, for
+                    // player one, direct touch look.
+                    let z = fov_row::magnification(result, fov_row::unzoomed_fov(&*mem, user));
+                    sim_objects::hud_aux::publish_zoom(user, z);
                     if user == 0 {
-                        // Player one's zoom, for direct touch look.
-                        let z = fov_row::magnification(result, fov_row::unzoomed_fov(&*mem, user));
                         input::touch_look::set_zoom(z);
                     }
                     let out = fov_row::apply(&mut *mem, user, result, target);

@@ -413,9 +413,20 @@ Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row
 
 Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` unzoomed, `0x80` level 0, `0x100` level 1. A zoom piece is a bitmap widget, text widget or screen effect (`nhdt +0x20`) shown on `0x80` or `0x100` and not shown unzoomed. A zooming weapon whose donor HUD has no zoom piece draws a copy of it, `<weapon path>_zoom_hud`, with the pieces of one weapon of the `hud` sandbox added. That weapon is the one with the fewest zoom levels apart, then the nearest magnification range, then the first in the `hud` sandbox's `zoom_donors` (Halo 2's lists the battle rifle first, so one level near 2x takes its scope).
 
-A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is, labels included.
+A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is while the weapon's zoom matches its labels.
 
-The zoom label is baked art, not text: the sniper's `5x` and `10x` and the rocket launcher's and battle rifle's `2x` are bitmap widgets (`nhdt` `bitmap_widgets`, named by string id, sprites of `ui\hud\bitmaps\new_hud\crosshairs\hud_reticles`) gated on the zoom state words. A text widget draws only a string row of the HUD globals' `unic` or a HUD input as a number, and no input carries the weapon's magnification (`hud_kit_core::walk::inputs`). So the only numbers a Halo 2 HUD can show are 2x, 5x and 10x, and a weapon whose zoom differs (Halo 1's sniper rifle at 2x then 8x under the sniper's HUD) draws the donor's number. Showing any other number needs new label art or a new HUD input; the build does not choose a near number. A zooming weapon with no weapon to take from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy.
+**The label.** The zoom label of a Halo 2 HUD is baked art: the sniper's `5x` and `10x` and the rocket launcher's and battle rifle's `2x` are bitmap widgets (`nhdt` `bitmap_widgets`, named for their number, sprites of `ui\hud\bitmaps\new_hud\crosshairs\hud_reticles`) gated on the zoom state words. A text widget draws a string row or a HUD input as a whole number, and no Halo 2 input carries the weapon's magnification. A foreign weapon shares its role donor's HUD, so Halo 1's sniper rifle (2x, then 8x) would draw "5x" and "10x".
+
+| Part | Where |
+|---|---|
+| The input | `hud_kit_core::walk::ZOOM_INPUT` (`0x2b`): `Session::zoom`, the magnification the camera uses for the player at the unit's current zoom level, 1 unzoomed. The camera hook (`0x00187130`, `game_core::layout_glue`) publishes it per local player (`sim_objects::hud_aux::publish_zoom`) as the unit's zoomed field of view over the unzoomed one, and the walk's session reads it (`scene_extract::hud::session`) |
+| The string | `render_bridge::native_hud::zoom`: a text widget whose first input byte is `0x2b` draws `walk::zoom_text` of it ("5x", "8x", "2.5x") in the engine font its own font byte names, in the HUD's colour |
+| The table | the `hud` sandbox's `zoom_labels` (`halo2.sandbox.yaml`): per weapon HUD tag path, the numbers its label widgets show, in zoom order |
+| The copy | `sandbox_zoom_hud::replace_labels`: for a weapon whose magnifications (`sandbox_zoom_hud::magnifications`, level `l` of `n` is `min * (max / min) ^ (l / (n - 1))`, the form the camera and aim assist use) are not the HUD's numbers to the tenth, each label widget is removed and a text widget on `0x2b` takes its place: its anchor, offsets and show and hide words, justification by the label's registration point, and the font, scale and shader of the HUD's own number text widget |
+
+A weapon whose magnifications are its donor HUD's numbers (every Halo 2 weapon) keeps the donor HUD. A HUD with a label that `zoom_labels` does not list, or lists as other numbers, fails the build, naming the weapon and the HUD. A zooming weapon with no weapon to take pieces from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy: the weapon, the donor HUD, the weapon the pieces came from, the pieces added and the labels replaced.
+
+Each replaced label becomes its own text widget with the label's gates, so the text shows on exactly the zoom levels its label did.
 
 ### Weapon icons
 

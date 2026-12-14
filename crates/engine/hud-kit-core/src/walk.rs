@@ -125,6 +125,10 @@ pub struct Session {
     pub player_value: f32,
     /// The player's UI record value (`[0x00510c4c] + player * 0x6c + 0x28`).
     pub user_value: f32,
+    /// The magnification the camera uses for the player at the unit's
+    /// current zoom level (`0x0018_7130` over `0x000c8880`'s level value;
+    /// `sim_objects::hud_aux::zoom_of`): 1 unzoomed or with no unit.
+    pub zoom: f32,
 }
 
 /// The four state words and the weapon record `0x0013a050` gives.
@@ -228,7 +232,16 @@ pub fn gate(state: &[u8], words: &Words, record: &[u8]) -> bool {
     any(0) && !any(8)
 }
 
-/// `0x0013ad48`: a widget's four inputs from its four input bytes.
+/// The input byte of the held weapon's current zoom magnification
+/// ([`Session::zoom`]): free in Halo 2's table (past the charge, `0x2a`).
+/// Halo 2's own definitions never use it; a text widget on it shows the
+/// number ([`zoom_text`]).
+pub const ZOOM_INPUT: u8 = 0x2b;
+
+/// `0x0013ad48`: a widget's four inputs from its four input bytes. The
+/// bytes `0x28` to `0x2a` are answered at the HUD's override seam
+/// (`render_bridge::native_hud`: grenade slots, charge), [`ZOOM_INPUT`]
+/// here.
 pub fn inputs(bytes: &[u8], record: &[u8], weapon: Option<usize>, session: &Session) -> [f32; 4] {
     let clock = || session.clock.0 as f32 * session.clock.1;
     let with = |f: &dyn Fn(usize) -> f32| weapon.map_or(0.0, f);
@@ -268,6 +281,7 @@ pub fn inputs(bytes: &[u8], record: &[u8], weapon: Option<usize>, session: &Sess
         0x41 => f32_at(record, 0x218),
         0x42 => session.user_value,
         0x43 => f32_at(record, 0x220),
+        ZOOM_INPUT => session.zoom,
         _ => 0.0,
     })
 }
@@ -906,6 +920,13 @@ pub fn number_text(flags: u16, value: i32) -> String {
     } else {
         value.to_string()
     }
+}
+
+/// The label of a zoom magnification: "2x", "8x", or one decimal ("2.5x")
+/// when it is not a whole number to the tenth.
+pub fn zoom_text(zoom: f32) -> String {
+    let tenths = (zoom * 10.0).round() as i64;
+    if tenths % 10 == 0 { format!("{}x", tenths / 10) } else { format!("{}.{}x", tenths / 10, tenths % 10) }
 }
 
 /// `cvttss2si` to a short: the low word of the truncated value, or of
