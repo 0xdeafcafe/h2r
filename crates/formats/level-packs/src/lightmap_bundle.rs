@@ -19,7 +19,7 @@
 //!
 //! A [`Basis::Halo2`] page may carry a `shade<n>` layer (`Rg8Unorm`) a sun
 //! after its base mips, `p<page>.m<mip>.shade<n>` with mips of its own
-//! (docs/rewrites/native-render/lighting/lighting-tiers.md, "Retail: the
+//! (docs/engine/native-render/lighting/lighting-tiers.md, "Retail: the
 //! shade layer"): the sun's edge as a signed distance and a penumbra
 //! width, over the page's crop at the page's shade density ([`Shade`],
 //! [`ShadeShape`]).

@@ -1883,7 +1883,7 @@ fn load_ready(
     // decoded. A part with no native program (unowned) or in a section
     // that did not read draws nothing under any source, so it holds none
     // of them back: it is the gap `draw_scene` names
-    // (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
+    // (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
     let unread_pages = (!rejected_pages.is_empty()).then(|| format!("{} lightmap pages did not decode", rejected_pages.len()));
     let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {

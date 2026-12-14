@@ -1,4 +1,4 @@
-//! The `shade` layer (docs/rewrites/native-render/lighting/lighting-tiers.md,
+//! The `shade` layer (docs/engine/native-render/lighting/lighting-tiers.md,
 //! "Retail: the shade layer"): per sun, the sun's edge on a page as a
 //! signed distance and a penumbra width, at the page's shade density over
 //! its crop, so the arm rebuilds the edge at the screen's resolution.

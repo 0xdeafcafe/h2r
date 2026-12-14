@@ -576,7 +576,7 @@ impl Docs {
                 let doc = &m[1];
                 let section = m.get(2).map(|s| s.as_str());
                 let title = m.get(3).map(|s| s.as_str());
-                if CODE_REF_EXAMPLES.contains(&doc) {
+                if CODE_REF_EXAMPLES.contains(&doc) || in_external_url(text, m.get(1).unwrap().start()) {
                     continue;
                 }
                 if !self.exists(doc) {
@@ -798,6 +798,13 @@ pub fn evaluate(root: &Path, strict: bool, wanted: &[String], print: bool) -> Ou
     Outcome { failed, counts }
 }
 
+// A dependency notice may link to another project's docs in the same
+// line as a local reference. Only skip the path inside the URL.
+fn in_external_url(text: &str, start: usize) -> bool {
+    let prefix = text[..start].rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | '(' | ')')).next().unwrap_or("");
+    prefix.contains("https://") || prefix.contains("http://")
+}
+
 /// Runs `docs-check <args>` from the repository `root`; the exit code.
 pub fn run(root: &Path, args: &[String]) -> Result<i32> {
     let strict = args.iter().any(|a| a == "--strict");
@@ -808,6 +815,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_document_paths_do_not_hide_local_references() {
+        let line = "https://example.org/pkg/docs/remote.md and `docs/local.md` (../docs/relative.md)";
+        let refs: Vec<_> = CODE_REF.captures_iter(line).map(|m| in_external_url(line, m.get(1).unwrap().start())).collect();
+        assert_eq!(refs, [true, false, false]);
+    }
 
     #[test]
     fn posix_paths_behave_like_python() {

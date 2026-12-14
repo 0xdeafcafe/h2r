@@ -19,5 +19,5 @@ these files.
 
 ## Docs
 
-- [GPU lightmaps](../../docs/engine/native-render/lighting/gpu-lightmaps.md)
-- [Halo 3 materials](../../docs/games/h3/materials.md)
+- [GPU lightmaps](../../../docs/engine/native-render/lighting/gpu-lightmaps.md)
+- [Halo 3 materials](../../../docs/games/h3/materials.md)

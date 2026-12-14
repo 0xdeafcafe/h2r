@@ -630,7 +630,7 @@ fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
 /// program writes as `0.5 + 0.5 * normalize(eye - p).xy` (`c[7]` the eye,
 /// `c[5].w` one half; both classifications, world and rigid). Its `oT1`,
 /// the stage the cube is bound to, is the screen position, not a direction
-/// (docs/rewrites/native-render/post/graphics-options.md, "The lake
+/// (docs/engine/native-render/post/graphics-options.md, "The lake
 /// mirrors").
 pub const POOL_VIEW_COORD: usize = 3;
 

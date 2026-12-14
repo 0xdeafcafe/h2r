@@ -23,7 +23,7 @@ variants = { path = "../../formats/variants" }
 # prefix (docs/formats/firefight/firefight.md, "Live"). Pure Rust, no I/O.
 firefight = { path = "../../formats/firefight" }
 # Published Forge map variants: the document's validator and tier check
-# (docs/live/live-server/api/live-api.md "Map variants"). Pure Rust, no I/O.
+# (docs/live/live-server/api/live-api-rules.md "Map variants"). Pure Rust, no I/O.
 forge-doc.workspace = true
 anyhow.workspace = true
 serde = { workspace = true, features = ["rc"] }

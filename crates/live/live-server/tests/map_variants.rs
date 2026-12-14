@@ -1,4 +1,4 @@
-//! Published Forge map variants (docs/live/live-server/api/live-api.md "Map variants"):
+//! Published Forge map variants (docs/live/live-server/api/live-api-rules.md "Map variants"):
 //! an account publishes a document, anyone reads it by id, by base map and
 //! in the author's list, and a preview picture is a content blob the
 //! variant names. Run on the native server; the parity suite runs the same
