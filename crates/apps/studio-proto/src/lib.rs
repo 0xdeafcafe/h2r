@@ -753,6 +753,9 @@ pub mod method {
     pub const BLOCKOUT_MEASURE: &str = "blockout.measure";
     pub const BLOCKOUT_GET: &str = "blockout.get";
     pub const BLOCKOUT_BUILD: &str = "blockout.build";
+    pub const STRUCTURE_IMPORT: &str = "structure.import";
+    pub const STRUCTURE_GET: &str = "structure.get";
+    pub const STRUCTURE_EXPORT: &str = "structure.export";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";

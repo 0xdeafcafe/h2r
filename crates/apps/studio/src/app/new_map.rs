@@ -74,6 +74,19 @@ impl App {
         replace: bool,
         template: Template,
     ) -> Result<(), String> {
+        self.start_new_map_mesh(title, kind, replace, template, None)
+    }
+
+    /// [`Self::start_new_map_with`] over an imported mesh as the level's
+    /// structure (`structure.import`), or none.
+    pub fn start_new_map_mesh(
+        &mut self,
+        title: &str,
+        kind: Kind,
+        replace: bool,
+        template: Template,
+        mesh: Option<starter_map::Mesh>,
+    ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
@@ -108,7 +121,7 @@ impl App {
                     .read_base()
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
-            let r = starter_map::build(&template, &req, &disc)
+            let r = starter_map::build_with(&template, &req, &disc, mesh.as_ref())
                 .and_then(|built| starter_map::write(&built, &data, replace))
                 .map_err(|e| e.to_string());
             let _ = tx.send(r);
