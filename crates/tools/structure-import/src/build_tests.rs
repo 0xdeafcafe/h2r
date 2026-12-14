@@ -1479,3 +1479,72 @@ fn more_room_names_than_a_structure_holds_are_refused() {
     };
     assert!(text.starts_with("513 rooms are named by `cluster_<n>` meshes, more than the 512"), "{text}");
 }
+
+// Portal triangles regrouped into polygons. Corners are on the plane
+// `z = 0`, wound counter-clockwise seen from `+z`.
+
+/// The fan of the convex polygon `corners` as portal triangles of material
+/// `res`, from its first corner.
+fn portal_fan(res: usize, corners: &[[f32; 2]]) -> Vec<PortalTri> {
+    let p = |c: [f32; 2]| [c[0], c[1], 0.0];
+    (1..corners.len() - 1).map(|k| (res, [p(corners[0]), p(corners[k]), p(corners[k + 1])])).collect()
+}
+
+/// The area of a flat polygon.
+fn flat_area(points: &[[f32; 3]]) -> f32 {
+    let mut sum = [0.0f32; 3];
+    for k in 1..points.len().saturating_sub(1) {
+        let c = cross(sub(points[k], points[0]), sub(points[k + 1], points[0]));
+        sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2]];
+    }
+    0.5 * dot(sum, sum).sqrt()
+}
+
+fn corner_counts(polygons: &[InPortal]) -> Vec<usize> {
+    polygons.iter().map(|p| p.points.len()).collect()
+}
+
+#[test]
+fn a_single_convex_portal_fan_is_one_polygon() {
+    let hexagon = [[0.0, 0.0], [2.0, 0.0], [3.0, 1.0], [2.0, 2.0], [0.0, 2.0], [-1.0, 1.0]];
+    let polygons = portal_polygons(&portal_fan(1, &hexagon));
+    assert_eq!(corner_counts(&polygons), [6]);
+    assert_eq!(polygons[0].res, 1);
+}
+
+#[test]
+fn two_portal_fans_in_an_l_come_back_as_two_quads() {
+    // A square and a quad sharing the edge (1, 0) to (1, 1): their union
+    // turns back in at (1, 1).
+    let mut tris = portal_fan(1, &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+    tris.extend(portal_fan(1, &[[1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [1.0, 1.0]]));
+    let polygons = portal_polygons(&tris);
+    assert_eq!(corner_counts(&polygons), [4, 4]);
+    assert!((flat_area(&polygons[0].points) - 1.0).abs() < 1e-5);
+    assert!((flat_area(&polygons[1].points) - 1.5).abs() < 1e-5);
+}
+
+#[test]
+fn a_hexagon_fan_and_a_quad_fan_sharing_an_edge_stay_two_polygons() {
+    // The quad sits on the hexagon's edge (3, 1) to (2, 2); their union
+    // turns back in at (2, 2).
+    let mut tris = portal_fan(1, &[[0.0, 0.0], [2.0, 0.0], [3.0, 1.0], [2.0, 2.0], [0.0, 2.0], [-1.0, 1.0]]);
+    tris.extend(portal_fan(1, &[[3.0, 1.0], [4.0, 2.0], [3.0, 3.0], [2.0, 2.0]]));
+    let polygons = portal_polygons(&tris);
+    assert_eq!(corner_counts(&polygons), [6, 4]);
+}
+
+#[test]
+fn a_non_convex_portal_outline_comes_back_as_convex_pieces() {
+    // An L of area 3 as one fan of 4 triangles from its outer corner.
+    let l = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 2.0], [0.0, 2.0]];
+    let tris = portal_fan(1, &l);
+    assert_eq!(tris.len(), 4);
+    let polygons = portal_polygons(&tris);
+    assert!(polygons.len() > 1 && polygons.len() < tris.len(), "{:?}", corner_counts(&polygons));
+    let whole: f32 = tris.iter().map(|(_, t)| area(t)).sum();
+    let pieces: f32 = polygons.iter().map(|p| flat_area(&p.points)).sum();
+    assert!((whole - 3.0).abs() < 1e-5, "{whole}");
+    assert!((pieces - whole).abs() < 1e-5, "{pieces} of {whole}");
+    assert!(polygons.iter().all(|p| p.res == 1));
+}
