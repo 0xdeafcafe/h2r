@@ -407,8 +407,8 @@ impl App {
             return;
         };
         let link = link.clone();
-        match self.tabs.links.iter_mut().find(|(p, _)| *p == page) {
-            Some(kept) => kept.1 = link,
+        match self.tabs.links.iter().position(|(p, _)| *p == page) {
+            Some(i) => self.tabs.links[i].1 = link,
             None => self.tabs.links.push((page, link)),
         }
     }
