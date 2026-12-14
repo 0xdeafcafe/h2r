@@ -1,7 +1,7 @@
 # The Font editor
 
 Status: Built. Not yet seen in a running window or on a disc's fonts; the tests use invented fonts.
-Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`), `crates/apps/studio/src/ui/font_edit.rs` (`draw`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
+Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/ui/font_edit.rs` (`draw`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
 Switch: none.
 
 Halo 2 (Xbox) fonts are not tags. They are packed files under `maps/fonts`
@@ -40,30 +40,44 @@ flowchart LR
 
 ## The bench
 
+The bench is a data view on the kit
+([design-standards.md](design-standards.md), "Data views"):
+
 ```text
- [conduit-13 v]  (undo)(redo)   ascent 12  descent 4  leading 2  ...   [Edited]
- Glyphs  (<)(>) page 1 of 2        U+0041  A
- +--------------------------------+  +-------------------------------------+
- | a grid of glyph cells, 16 wide |  |  the glyph, 10x up                  |
- | (the selected one outlined)    |  |  |  ....##....                      |
- |                                |  |  |  ...#..#...   <- drag the blue    |
- |                                |  |  |  ..######..      baseline         |
- +--------------------------------+  |  :  ..#....#..   <- drag a grey      |
-                                     |  origin line   pen line: bearing,    |
-                                     |  advance                             |
-                                     |  [Brush ####..  3.0 px]  Left paints |
-                                     +-------------------------------------+
- Sample  [text .......................]  (1x|2x)   the text as the game lays it out
- > Kerning        ab [### 0 px] (x)   bc [## -1 px] (x)   ...   [Add pair]
- > Import and italic   TTF [path]  [Size ###]  Units [..]  [Slant ##]  [Import] [Slant these units]
- Save  [path .........................]  [Save font]
+ ✎ conduit-13          ● /tmp/out/conduit-13 · This font  3 unsaved  [Save] [Undo] [Redo]
+ [font] /Volumes/disc.iso/maps/fonts/conduit-13
+ ─────────────────────────────────────────────────────────────────────────────────────
+ conduit-13 · font 1, 3 | ▾ Glyphs 224                     ▾ U+0041 'A'
+ conduit-18 · font 2    | [⌕ A-Z, U+0041, 0x41 ......]    +-----------------------------+
+ fixedsys-9             | (<)(>) page 1 of 2               |  the glyph, as large as fits |
+                        | +------------------------------+ |  ....##....  <- blue baseline|
+                        | | glyph cells, up to 16 across | |  ...#..#...  <- grey origin, |
+                        | | (the selected one outlined)  | |  ..######..     pen lines    |
+                        | +------------------------------+ +-----------------------------+
+                        |                                  Brush  ━━━━━━━━━━━━━  3.0 px
+                        |                                  ▾ Metrics
+                        |                                    Advance    px [ 9 ]
+                        |                                    Bearing X  px [ 0 ]
+                        |                                    Bearing Y  px [ 12 ]
+                        |                                    Size       px 8 by 12
+                        |                                    Record        41
+                        | ▾ Sample  [text ...........]  (1x|2x)   the text as the game lays it out
+                        | ▸ Font  ▸ Kerning 12  ▸ Import and italic
+                        | ▾ Output  File [path .................]
 ```
 
+| Part | What it does |
+|---|---|
+| Header | The open font, the type chip and where it is read from. The write chip names the output file and counts the changes not yet written to it (`OpenFont::changes`, `count_changes`: one a glyph that differs, one for the kerning table, one for the line metrics, against the last save or the source). **Save** writes to the output file; **Undo** and **Redo** step the font's 64 steps |
+| Font list | The origin's fonts with the `font_table.txt` lines (engine font ids) that name each, at the left; a fold above the bench when the pane is narrower than the list plus 420 points. A pick runs `Action::OpenFont` |
+| Glyph grid | A search (`search_units`: a range or a character as **Units** takes it, else part of a unit's label such as `0041`), 256 units a page, up to 16 cells across, fewer on a narrow pane |
+| Glyph | The selected unit large, a whole number of points a pixel from 6 to 16 (`canvas_zoom`). Left paints, right erases. The three guide lines drag the metrics, one undo step per drag (`moved_metrics`). A glyph with no pixels says so |
+| Metrics | Advance, bearing X and bearing Y as number fields, entered as one undo step (`entered_metrics`); size and record as facts. A unit on record 0 (the space, a missing unit) has its fields off until it is painted |
+| Font | Ascent, descent, leading, records, drawn units, kerning pairs, `font_table.txt` lines |
+| Sample, Kerning, Import and italic, Output | The game's layout at 1x or 2x; the pairs as bars with a remove tool and **Add pair after this glyph**; a TTF or OTF, size, units, slant, **Import** and **Slant these units**; the output file |
+
 The grid and the glyph stand side by side when the pane is wide enough
-(`GRID_W` plus 276 points), one over the other when it is not. The glyph is
-the subject: its three metrics are guide lines on its canvas, dragged
-there and written as one undo step when the drag ends
-(`moved_metrics`).
+(`GRID_W` plus 276 points), one over the other when it is not.
 
 | Guide | Dragging it | Sets |
 |---|---|---|
@@ -71,19 +85,28 @@ there and written as one undo step when the drag ends
 | origin (grey, vertical, left) | right one pixel | bearing X, one pixel less |
 | pen (grey, vertical, right) | right one pixel | advance, one pixel more |
 
-| Value | Control |
+| State | What shows |
 |---|---|
-| Brush size | one bar, 0.5 to 32 px |
-| A kerning pair | a bar, -16 to 16 pixels, and a remove tool; Add pair stays a verb |
-| Import size, italic slant | bars, 4 to 64 px and 0 to 1 |
-| Undo, Redo, page steps | icon tools |
-| Picture paths, sample text | text fields |
+| No source | `NoSource`: open a disc image or a maps folder, with the read's cause |
+| A folder with no fonts | `Empty` |
+| No font open | `Empty`: pick one in the list |
+| A search that hides every glyph | `NoMatches`, with **Clear search** |
+| A font that draws no glyphs | `Empty`: import some |
+| A command that failed (a font that no longer reads, a refused save) | a `Failed` band with the cause and **Dismiss**; the open font stays |
 
-Switching fonts with unsaved edits offers **Cancel**, **Discard and open**
-or **Save and open** with an output path. The output path clears when a
-different font opens. Studio compares the current bytes with the last successful
-save, including after undo and redo. The API’s `edited` field compares
-the open font with its original source.
+### Another font over unsaved edits
+
+Opening another font while the open one has unsaved edits holds
+`Action::OpenFont` on the one unsaved-edits list
+([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"), as a
+map change or Quit does. Its row is **Font · name**. **Save all** or the
+row's **Save** writes the font to the output field's file (or its last
+save) and opens the other; with no output file the row stays and says
+so. **Review** brings the Fonts page forward on the edited font.
+**Discard** opens the other font without the edits; **Cancel** keeps
+them. The output field clears when a different font opens. Studio compares the current bytes
+with the last successful save, including after undo and redo. The API's
+`edited` field compares the open font with its original source.
 
 ## Italic
 

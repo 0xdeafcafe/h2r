@@ -1,8 +1,11 @@
-//! Create a package-authored tag using the context of the opening editor.
+//! New tag (docs/apps/studio/new-asset.md, "New tag"): the one dialog every
+//! entry point opens, prefilled from where it was opened
+//! ([`crate::app::assets::NewTagContext`]). It creates a package-authored
+//! tag and opens it through `App::go`.
 use crate::theme;
 use dear_imgui_rs::{Key, Ui};
 
-use crate::app::assets::{CreateAsset, NewTagDraft, NewTagScope, new_tag_path};
+use crate::app::assets::{NewTagContext, NewTagScope, new_tag_path};
 use crate::app::new_asset::keep_words;
 use crate::app::{Action, App, kinds};
 
@@ -11,21 +14,21 @@ use super::controls;
 pub(super) const POPUP: &str = "New tag###create-tag";
 const GROUP_POPUP: &str = "Tag type###create-tag-type";
 
-pub(super) fn open(app: &mut App, scope: NewTagScope) {
-    let (group, prefix) = match &scope {
-        NewTagScope::Repository | NewTagScope::Map(_) => (b"ligh", ""),
-        NewTagScope::Screens => (b"wgit", "ui\\screens\\"),
-        NewTagScope::Hud(_) => (b"nhdt", "ui\\hud\\"),
-    };
-    app.edits.new_tag = Some(NewTagDraft {
-        scope,
-        group: map::FourCC(*group),
-        path: prefix.to_owned(),
-        package: String::new(),
-        destination: Default::default(),
-        query: String::new(),
-        checked: None,
-    });
+/// Open New tag for `scope` with the page in front's context: the package
+/// it writes to, and the folder and type of the tag it shows. A header's
+/// New button opens it here.
+pub(in crate::ui) fn open(app: &mut App, scope: NewTagScope) {
+    let context = app.new_tag_context();
+    open_with(app, scope, context);
+}
+
+/// Open New tag for `scope` with an entry point's own `context` (the Tags
+/// home's selected tag), the package in front filling what it leaves out.
+pub(in crate::ui) fn open_with(app: &mut App, scope: NewTagScope, mut context: NewTagContext) {
+    if context.package.is_none() {
+        context.package = app.new_tag_context().package;
+    }
+    app.open_new_tag(scope, context);
 }
 
 pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
@@ -39,18 +42,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let mut shown = true;
     let Some(_popup) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
         if !shown {
-            app.edits.new_tag = None;
+            app.cancel_new_tag();
         }
         return;
     };
     let mut draft = app.edits.new_tag.take().expect("the new tag dialog is open");
-    let scope: &str = match &draft.scope {
-        NewTagScope::Repository => "All scenarios",
-        NewTagScope::Map(map) | NewTagScope::Hud(map) => map,
-        NewTagScope::Screens => "Main menu",
-    };
     let width = controls::dialog_width(ui, 360.0);
-    controls::note(ui, &format!("Applies to {scope}"), None);
+    controls::note(ui, &format!("Applies to {}", draft.scope.label()), None);
     theme::section(ui, "Tag type and path");
     // The tag types are many: a button that opens a searchable list.
     if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
@@ -103,7 +101,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if blocked.is_some() || path.is_err() {
         draft.checked = None;
     } else if draft.checked.as_ref().is_none_or(|(last, _)| *last != asked) {
-        let why = app.new_tag_check(Some(&draft.package), draft.group, &draft.path).err().map(|e| keep_words(&e));
+        let why = app.new_tag_ready(&draft.scope, &draft.package, draft.group, &draft.path).err().map(|e| keep_words(&e));
         draft.checked = Some((asked.clone(), why));
     }
     let refusal = draft.checked.as_ref().and_then(|(_, why)| why.as_deref());
@@ -125,11 +123,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     });
     if cancel || (!choosing && ui.is_key_pressed(Key::Escape)) {
         ui.close_current_popup();
+        app.cancel_new_tag();
         return;
     }
-    if (create || enter) && off.is_none() && let Ok(path) = path {
-        let request = CreateAsset::Tag { group: draft.group, path, maps: draft.scope.maps() };
-        match app.create_asset(request, &draft.package) {
+    if (create || enter) && off.is_none() {
+        match app.submit_new_tag(&draft.scope, &draft.package, draft.group, &draft.path) {
+            // Written: the dialog closes, opened or not. A tag that did not
+            // open is in its package, and the log says why.
             Ok(_) => {
                 ui.close_current_popup();
                 return;

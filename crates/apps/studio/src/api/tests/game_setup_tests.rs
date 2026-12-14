@@ -328,11 +328,12 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_rules_lists_game_variants() {
+fn the_content_menu_lists_forge_and_game_content() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, menu) in [("menu:forge", "Forge", "Content"), ("menu:game-variants", "Game variants", "Rules")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-content", "Game content", "Content › Game content · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
-        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, menu));
+        assert_eq!(row.label, label);
+        assert!(row.detail.starts_with(place), "{id}: {}", row.detail);
     }
 }
 
@@ -523,4 +524,22 @@ fn a_changed_variant_is_never_replaced_or_closed_without_a_choice() {
     call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Second"}));
     let closed = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true, "discard": true}));
     assert!(closed["open"].is_null(), "{closed}");
+}
+
+#[test]
+fn undo_in_the_edit_menu_takes_the_variant_pages_step_while_it_is_in_front() {
+    let t = Temp::new("variants-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    let name = open["open"]["name"].clone();
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Renamed"}));
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::GameVariants));
+    assert!(app.edit_menu_text(true).starts_with("Undo in "), "{}", app.edit_menu_text(true));
+    // The same step as the page's own Undo and Redo.
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], name);
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], "Renamed");
 }

@@ -83,14 +83,39 @@ separate step.
 
 ## New tag
 
-Choose a type, path and destination in New tag (`src/ui/new_tag.rs`).
-**Create tag** writes the defaults and opens the tag in the editor. A camera
-track (`trak`) starts from `globals\default_unit_camera_track`, its pitch
-turned to rise ([camera-tracks.md](camera-tracks.md)); without it, the
-empty defaults, and the log says so.
-`App::new_tag_check` (`src/app/assets/creation.rs`) checks the path, open
-maps, tag repository and selected package as the inputs change. A refusal
-keeps the dialog open with the reason and the draft intact.
+Every entry point opens one New tag flow (`App::open_new_tag`,
+`src/app/assets/creation.rs`; the dialog is `src/ui/new_tag.rs`):
+
+| Entry point | Scope | Prefill |
+|---|---|---|
+| Tags home **New tag…** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
+| Viewport **More > New scenario tag…** and its key | the open map | the page in front |
+| UI Screens **New screen tag…** | Main menu | the page in front |
+| HUD **New HUD tag…** | the HUD's map | the page in front |
+| `shell.dialog {id:"new-tag"}` | All scenarios | the page in front |
+
+The page in front gives the context (`App::new_tag_context`): the folder
+and type of the tag it shows, and its package (a package item's own, the
+open package document's, else the edit target). A type the scope does not
+offer falls back to the scope's start (`ligh`, `wgit`, `nhdt`); a folder
+outside the scope's own (`ui\screens\`, `ui\hud\`) does too; a package that
+is not local leaves the destination to the edit target.
+
+`App::new_tag_ready` checks, as the inputs change and again on **Create
+tag**: a local package is chosen, the scope offers the type, then
+`App::new_tag_check`'s path, open maps, tag repository and package. A tag
+whose data is its imported payload (`bitm`, `snd!`, `ugh!`, `mode`, `hlmt`,
+`coll`, `phmo`, `jmad`) is refused by name: import it or make it with an
+[asset maker](asset-makers.md). New tag never writes one blank. A refusal
+keeps the dialog open with the reason and the draft intact; **Cancel**
+writes nothing.
+
+**Create tag** (`App::submit_new_tag`) writes the defaults into the
+package and opens the item through `App::go`, as any link to it opens it.
+A camera track (`trak`) starts from `globals\default_unit_camera_track`,
+its pitch turned to rise ([camera-tracks.md](camera-tracks.md)); without
+it, the empty defaults, and the log says so. A tag written that then does
+not open stays in its package; the dialog closes and the log says why.
 
 ## Methods
 

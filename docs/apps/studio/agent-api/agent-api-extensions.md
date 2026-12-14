@@ -59,7 +59,10 @@ the window and the API stay one path.
   target's overrides are laid over the rows: `package` names the write
   target, `texts` hold what the game will show, `overridden` lists the
   languages of a row that are the package's, and `originals` the map's own
-  text of each.
+  text of each. `shared` lists the other `unic` tags that hold the row's key
+  in the languages shown, `[{tag, tag_name}]` (empty for a key one tag
+  holds alone), whatever the query or page: `strings.set` changes it in
+  each.
   `strings.set {id, language, text, package?, map?}` overrides one string of the
   open map in one language. A `map` (the listing's) that is not the open
   map is `REFUSED`: the row was another map's. It writes a line of `strings/<map>.yaml` in the
@@ -86,7 +89,9 @@ the window and the API stay one path.
   `{count, drafts: [{map, language, id, package, file, text}]}`.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or
   `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
-  draft to its own package as `strings.set` would and answers
+  draft to its own package as `strings.set` would (a text over 255 UTF-16
+  units, which the Text pane drafts as it is typed, fails with the
+  `strings.set` reason) and answers
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
   draft typed in the Text pane is in the same store, so `strings.draft.list`

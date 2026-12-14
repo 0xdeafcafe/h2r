@@ -11,7 +11,8 @@
 //! start failed, no game             ─> Failed     {why}
 //! link reconnecting                 ─> Reconnecting {why, elapsed, gives_up_in}
 //! link lost for good                ─> Lost       {why}
-//! retry asked, no game spawned yet  ─> Retrying   {why of the last attempt, elapsed}
+//! retry asked, no game spawned yet  ─> Retrying   {why of the last attempt, elapsed, slow}
+//!   (after SLOW with no process it is stalled: Phase::Stalled, Try again on)
 //! own game up, no picture yet       ─> Starting   {steps, elapsed, slow after SLOW}
 //! otherwise                         ─> None
 //! ```
@@ -267,6 +268,9 @@ impl Recovery {
             Recovery::None => Phase::Idle,
             Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => Phase::WaitingForMap,
             Recovery::Starting(_) => Phase::Starting,
+            // A retry that spawned nothing after [`SLOW`] is no start under
+            // way: nothing runs, and it may be asked again.
+            Recovery::Retrying { slow: true, .. } => Phase::Stalled,
             Recovery::Retrying { .. } => Phase::Starting,
             Recovery::LoadFailed { .. } => Phase::LoadFailed,
             Recovery::Restarting { .. } => Phase::RetryDue,
@@ -350,6 +354,9 @@ pub enum Phase {
     Idle,
     /// The process is starting or its socket is not answering yet.
     Starting,
+    /// A retry was asked and, after [`SLOW`], no game process has started
+    /// for it: nothing runs. Try again and Stop are on.
+    Stalled,
     /// Connected, the level is not in yet.
     WaitingForMap,
     /// The level's picture shows.
@@ -374,6 +381,7 @@ impl Phase {
         match self {
             Phase::Idle => "idle",
             Phase::Starting => "starting",
+            Phase::Stalled => "stalled",
             Phase::WaitingForMap => "waiting_for_map",
             Phase::Live => "live",
             Phase::Reconnecting => "reconnecting",
@@ -389,6 +397,7 @@ impl Phase {
         match self {
             Phase::Idle => "No game",
             Phase::Starting => "Starting",
+            Phase::Stalled => "Nothing started",
             Phase::WaitingForMap => "Waiting for the map",
             Phase::Live => "Live",
             Phase::Reconnecting => "Reconnecting",
@@ -631,6 +640,9 @@ mod tests {
         assert_eq!(state(&i).reason().as_deref(), Some("Ascension did not open"));
         i.retrying = Some(("x", SLOW));
         assert_eq!(state(&i).json(), json!({"state": "retrying", "why": "x", "elapsed_ms": 8000, "slow": true}));
+        // Stalled with no process: no start under way, so not `starting`.
+        assert_eq!(phase_of(&i), Phase::Stalled);
+        assert_eq!(phase_of(&i).id(), "stalled");
         // A new failure replaces it; a spawned game walks its steps.
         i.start_failure = Some("h2 not found");
         assert_eq!(state(&i), Recovery::Failed { why: "h2 not found".into() });

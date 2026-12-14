@@ -1,6 +1,6 @@
 # Asset makers: make one like this, make with code
 
-Status: Built (pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/asset_maker.rs`. Tests: in-source and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_PYTHON`.
+Status: Built (the capability table; pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/asset_maker.rs`. Tests: in-source and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_PYTHON`.
 
 New in-game assets in the style of existing ones, by two routes. A picture from words alone, with no existing asset to match, is [New picture](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
 
@@ -17,6 +17,55 @@ flowchart LR
   O -->|owner Keep| P2[(package item + script + params)]
 ```
 
+## What each kind is made with (`make.kinds`)
+
+The Make window opens on this table, and `make.kinds` answers it
+(`App::make_capabilities`, `src/app/asset_maker.rs`). Each kind has a
+Classic maker (by hand or from a file) and an AI maker (a generator from
+words). The bitmap leads: both of its makers are built.
+
+| Kind | Classic | AI maker |
+|---|---|---|
+| Bitmap | Import a PNG (`import.bitmap`), or Make with code (`make.code.*`) | Make one like this (`make.like`), or [New picture](new-asset.md) (`asset.new`) |
+| Sound | Import a WAV (`import.sound`), or Make with code (a WAV script) | None: `ai.generate`'s `sfx` kind has no provider. A dialogue line is New line's (`voice.newline.*`) |
+| Model | Import a model source (`import.model`: a `model.yaml` and its PNG atlas) | None: `ai.generate`'s `model` kind has no provider |
+| Shader | New tag (`shad`), then the shader editor (`shader.set`) | None |
+| Material | Block-out materials by role (`blockout.set`) | Material look from the key concept (`concept.generate`, then `look.*`: [concepts.md](concepts.md#material-look)) |
+| Effect | New tag (`effe`), then its fields | None |
+
+Each cell's prerequisites are checked when the table is drawn or asked:
+
+| Prerequisite | Checked by | Cells |
+|---|---|---|
+| A local package to keep into | `App::local_packages` | Bitmap, Sound, Model, Shader, Effect |
+| The image source ready | Codex installed and signed in (`codex_link::Status::ready`); any other source counts as ready | Bitmap AI, Material AI |
+| The macOS sandbox and `python3` | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
+| An image open in the Image editor | the window's `like`; for Make one like this only, as New picture needs none | Bitmap AI |
+| A block-out map open | `blockout.doc()` | Material |
+| An accepted key concept | `concepts/chosen.yaml` beside the block-out; for the look only | Material AI |
+| New tag offers the group | `assets::new_tag_offers` | Shader, Effect Classic |
+
+A cell's `state` is `ready`, `needs` (with `missing`) or `none` (with why).
+`make.kinds` asks Codex for its sign-in when the last answer is a minute
+old; the window reads the last answer only, so drawing it starts no
+process.
+
+**Choice, then preview, then Keep.** Nothing generates until a maker is
+chosen and asked: the window shows only the table until a cell is picked
+(`App::make_choose`, which refuses a `none` cell), and the chosen maker
+runs on its own button (**Make three like it**, **Run**). Keep writes only
+what was previewed: `make.like.keep` refuses a set until
+`make.like.result` has built its sheet of the original beside the
+candidates, and `make.code.keep` takes only a finished run's output with
+the exact values shown. Shader and Effect open New tag on their group
+([new-asset.md](new-asset.md#new-tag)).
+
+**Image source.** Codex is the default (`imagegen::source_with`).
+`H2_IMAGEGEN` picks another (`fake`, `openai`, `claude`); with it unset,
+an OpenAI key in the Keychain picks OpenAI. Each AI cell names the source
+in use. No AI maker takes a retail picture: a briefed job carries words
+and measured numbers only (below).
+
 ## Traits
 
 `asset_maker::traits::measure` reads the source dimensions, pixel format,
@@ -32,7 +81,7 @@ measured features. Keep records the source and result in the package.
 | Prompt | The brief's text (if any), the style-source line, the traits as sentences, then the caller's `notes` (`asset_maker::like_prompt`). |
 | Generate | `n` (1 to 4, default 3) `image.generate`-style jobs at the original's size with **no references** and the brief stamp in their provenance. The source is the image source in use (Codex by default, `H2_IMAGEGEN`). |
 | Show | `make.like.result` builds `sheet.png`: original, then each candidate, at `scale` times game size over a checkerboard. |
-| Keep | `make.like.keep` (owner's): `import.bitmap` of the candidate, plus `<name>.provenance.json` naming the traits, the source and cards (`brief <sha> (index <rev>): cards ...` or `no card: <why>`), the prompt and the generator. |
+| Keep | `make.like.keep` (owner's), refused until `make.like.result` has built the sheet: `import.bitmap` of the candidate, plus `<name>.provenance.json` naming the traits, the source and cards (`brief <sha> (index <rev>): cards ...` or `no card: <why>`), the prompt and the generator. |
 
 The original's pixels never reach a generator: the job has no reference, the brief is words and numbers, and the original's PNG and the sheet live under `<data>/reference/make/<set>/`, where a briefed job refuses any file (`ai.disc_upload`). The sheet is for the owner's eyes.
 
@@ -63,8 +112,11 @@ until it finishes. With all slots running, a new request returns `busy`.
 
 | Part | Does |
 |---|---|
+| What each kind is made with | the table above; a row is a choice, a `none` row is off with why in its tooltip. It folds away once a maker is chosen |
+| The chosen maker | what it still needs, the image source it uses, then its panel. Bitmap by AI maker: Make one like this. Bitmap or Sound by Classic: Make with code. Shader or Effect by Classic: **New shader tag** or **New effect tag**. Others: their input and methods |
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
+| From the Image editor | its **Make one like this** and **Make with code** buttons open the window with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |
 | Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
 
@@ -79,6 +131,8 @@ until it finishes. With all slots running, a new request returns `busy`.
 | **Test**. Traits of a bar, an opaque picture. | `asset_maker::traits::tests` |
 | **Test**. Params, ranges, profile, WAV info; a sandboxed script writes only its output; failures say why. | `asset_maker::code::tests` |
 | **Test**. No reference and no pixels sent; sheet size; reference-data path; Halo 3 takes no card; Keep and provenance; busy and bad params; ask carries the contract; script run, edit seen, Keep. | `api/tests/asset_maker_tests.rs` |
+| **Test**. Every kind has both routes, the bitmap first; only built makers are ready; a partial need does not block. | `app::asset_maker::tests` |
+| **Test**. `make.kinds` states, sources and refusals, and it makes nothing; no maker chosen, none refused; Keep waits for the preview. | `api/tests/asset_maker_tests.rs` |
 
 ## Not verified
 
