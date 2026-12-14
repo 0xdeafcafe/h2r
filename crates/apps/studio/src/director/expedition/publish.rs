@@ -185,6 +185,7 @@ mod tests {
         commits: Vec<Value>,
         missing: Option<&'static str>,
         short: bool,
+        removal: Option<Result<Value, String>>,
     }
 
     impl GameLink for Link {
@@ -207,7 +208,11 @@ mod tests {
                     Ok(json!({"stage":42, "len":len}))
                 }
                 WORLD_REGION_SET => {
+                    let inline = params.get("stage").is_none();
                     self.commits.push(params);
+                    if inline {
+                        return self.removal.take().expect("unexpected inline edit");
+                    }
                     Ok(json!({"patches":32,"instances":1}))
                 }
                 _ => panic!("unexpected game call {method}"),
@@ -253,10 +258,75 @@ mod tests {
         assert_eq!(link.commits, [json!({"epoch":9, "stage":42})]);
         let body: Value = serde_json::from_slice(&link.bytes).unwrap();
         assert!(body.get("epoch").is_none());
+        assert!(body.get("walk").is_none());
         assert_eq!(body["patches"][31], patches[31].wire());
         assert_eq!(body["instances"], json!([site]));
         assert_eq!(body["remove_patches"], json!(["old"]));
         assert_eq!(body["remove_instances"], json!(["shed"]));
+    }
+
+    #[test]
+    fn only_a_matching_native_walk_is_staged_with_the_destination() {
+        let walk = json!({"index":2,"y":-34});
+        let report = json!({"checks":{"native_corridor":{"walk":walk}}});
+        for native in [None, Some((2, -34., &report))] {
+            let mut link = Link::default();
+            let gate = ["live.1.door.left:0".into(), "live.1.door.right:0".into()];
+            publish_destination(&mut link, 17, &[], &[], &gate, native, || true)
+                .unwrap()
+                .unwrap();
+            let body: Value = serde_json::from_slice(&link.bytes).unwrap();
+            assert_eq!(body.get("walk"), native.map(|_| &walk));
+            assert_eq!(body["remove_instances"], json!(gate));
+            assert_eq!(link.commits, [json!({"epoch":17,"stage":42})]);
+        }
+        for invalid in [
+            Value::Null,
+            json!({"index":3,"y":-34}),
+            json!({"index":2,"y":34}),
+            json!({"index":2,"y":-34.5}),
+            json!({"index":2,"y":-34,"generation":1}),
+        ] {
+            let mut link = Link::default();
+            let report = json!({"checks":{"native_corridor":{"walk":invalid}}});
+            let result = publish_destination(
+                &mut link,
+                17,
+                &[],
+                &[],
+                &[],
+                Some((2, -34., &report)),
+                || true,
+            );
+            assert!(result.unwrap_err().contains("walk"));
+            assert!(link.bytes.is_empty() && link.commits.is_empty());
+        }
+    }
+
+    #[test]
+    fn cuts_are_single_inline_removals_with_distinct_receipts_and_no_replay() {
+        let mut link = Link::default();
+        for i in 0..3 {
+            let id = format!("live.1.web.{i}:0");
+            let receipt = json!({"removed_instances":1,"commit":42+i,"at":{"map_ticks":73+i}});
+            link.removal = Some(Ok(receipt.clone()));
+            assert_eq!(remove_web(&mut link, 17, &id).unwrap(), receipt);
+            assert_eq!(link.commits[i], json!({"epoch":17,"remove_instances":[id]}));
+        }
+        assert!(link.bytes.is_empty());
+        for reply in [
+            Err("lost acknowledgement".into()),
+            Ok(json!({"removed_instances":0,"at":{"map_ticks":74}})),
+            Ok(json!({"removed_instances":1})),
+        ] {
+            let mut link = Link {
+                removal: Some(reply),
+                ..Default::default()
+            };
+            assert!(remove_web(&mut link, 17, "live.0.web.1:0").is_err());
+            assert_eq!(link.commits.len(), 1);
+            assert!(link.bytes.is_empty());
+        }
     }
 
     #[test]

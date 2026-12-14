@@ -637,6 +637,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_web_seals_the_bore_independently_of_the_other_layers() {
+        let mut place = canyon().unwrap();
+        assert_eq!(place.reveal_x, 200.);
+        assert_eq!(place.report["checks"]["portal_webs"], 3);
+        for i in 0..3 {
+            let id = format!("live.0.web.{i}:0");
+            assert_eq!(place.webs[i], id);
+            assert!(!place.gate.contains(&id));
+            let n = place.instances.iter().position(|v| v.id == id).unwrap();
+            let backing = place.instances[n].hulls.remove(0);
+            let err = verify(&place, &place.alternative).unwrap_err();
+            assert!(err.contains(&id), "{err}");
+            place.instances[n].hulls.insert(0, backing);
+        }
+        place.webs.swap(0, 1);
+        assert!(
+            verify(&place, &place.alternative)
+                .unwrap_err()
+                .contains("portal web")
+        );
+    }
+
+    #[test]
+    fn open_passage_keeps_the_same_ground_and_a_clear_return_through_both_bends() {
+        for side in [Side::North, Side::South] {
+            let place = build(
+                3,
+                &Design {
+                    side,
+                    ..Design::default()
+                },
+            )
+            .unwrap();
+            let mut world = World {
+                cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+                solids: place
+                    .instances
+                    .iter()
+                    .filter(|i| !place.gate.contains(&i.id) && !place.webs.contains(&i.id))
+                    .flat_map(|i| &i.hulls)
+                    .collect(),
+                gate: vec![],
+            };
+            let return_path: Vec<_> = place.waypoints.iter().rev().take(7).copied().collect();
+            assert_eq!(return_path.last().unwrap()[0], place.reveal_x);
+            world.path(&return_path, true).unwrap();
+            for id in place.webs.iter().rev() {
+                let web = place.instances.iter().find(|i| &i.id == id).unwrap();
+                world.solids.extend(&web.hulls);
+                assert!(
+                    world
+                        .path(&return_path, true)
+                        .unwrap_err()
+                        .contains("blocked route")
+                );
+                world.solids.truncate(world.solids.len() - web.hulls.len());
+            }
+        }
+        let terminal = build(MAX_INDEX, &Design::default()).unwrap();
+        assert!(terminal.gate.is_empty() && terminal.webs.is_empty());
+        assert!(!terminal.instances.iter().any(|i| i.id.contains(".web.")));
+    }
+
+    #[test]
     fn crown_walk_follows_the_mesh_from_ridge_to_wash() {
         let mut place = canyon().unwrap();
         let alt: Vec<Point> = serde_json::from_value(place.report["alternative"].clone()).unwrap();

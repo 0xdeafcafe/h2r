@@ -203,11 +203,13 @@ impl Layout {
             .collect::<Vec<_>>();
         let mut result = Place {
             patches,
-            webs: instances
-                .iter()
-                .filter(|i| i.id.contains(".web."))
-                .map(|i| i.id.clone())
-                .collect(),
+            webs: if terminal {
+                Vec::new()
+            } else {
+                (0..WEB_OFFSETS.len())
+                    .map(|i| format!("live.{}.web.{i}:0", self.index))
+                    .collect()
+            },
             instances,
             gate,
             reveal_x: if terminal {

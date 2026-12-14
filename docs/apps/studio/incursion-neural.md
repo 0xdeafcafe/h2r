@@ -64,6 +64,33 @@ credit. The solver checks the selected proposal and can reject it.
 The policy favours physical variety without guaranteeing unique layouts.
 The [offline scorer](incursion-scorer.md) is a separate model.
 
+## How the passage opens
+
+The canyon and destinations 1–3 have two front leaves and three solid
+panels called webs. The trigger sits past the bend, 24 world units before
+the join and 12 before the leaves. Studio checks the sightline from the
+road centre, each web's full span from wall to wall and floor to roof,
+and the open drive on the permanent ground. Slot 4 ends in a turning court.
+
+| Step | What changes |
+|---|---|
+| Reach an eligible exit | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
+| See the new ground | The renderer starts a single cyan sweep across the webs and into the new place. It crosses the join in about 0.2 seconds from first observation. Frame timing can skip intermediate cuts. |
+| Clear the passage | After the host advances three gameplay ticks, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each inline edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
+
+`report.webs` lists the release order. The `reveal` trace records the
+destination once, before the frame wait. Each acknowledged removal adds a
+`portal` row with its own receipt.
+
+Live `counts` keeps the destination
+totals and walk binding while `at`, `commit` and `live_instances` advance
+with each cut. Native start uses the final commit.
+
+Before publication the leaves protect the existing route. After publication,
+Stop or an unconfirmed cut halts further removals and encounter startup.
+Studio keeps the committed history and never replaces the destination or
+rebuilds a removed panel.
+
 ## Check the result
 
 | Evidence | What it establishes |
@@ -73,8 +100,7 @@ The [offline scorer](incursion-scorer.md) is a separate model.
 | Live `reveal` trace row | Names the actual published plan and source. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |
 
 Offline `compose` returns top-level `counts`. Live status and `reveal` rows
-use `journey_counts` for the same cumulative totals. Live `counts` holds
-the latest host publication receipt.
+use `journey_counts` for the same cumulative totals.
 
 The route can use up to 256 `patches` and 1,024 `instances`. Studio adds
 the canyon and each accepted destination, including gates even after
