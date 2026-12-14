@@ -29,6 +29,7 @@ use crate::director::places;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
+use crate::director::site;
 use crate::director::terrain::{self, Fail, Spec};
 use crate::director::trace;
 
@@ -148,6 +149,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"report":"{min,max,steepest_deg,steep_cells,cells,seams_ok}","patches":"[{id,at,z0,min,max}]","applied?":"integer","ground?":"boolean","game?":"[world.patch.set replies]"}"#,
         r#"{"spec":{"seed":7,"cells":[[0,0],[1,0]],"base":2,"features":[{"kind":"hill","at":[32,16],"radius":10,"height":4}]},"prefix":"den"}"#,
     ),
+    def(
+        m::DIRECTOR_SITE,
+        "Owner and the Director's session. Build live structures (rooms, cover, walls, ramps, towers, rocks) from a small spec: {spec, prefix? (default site), apply?}. The spec is {seed?, at? [x, y], yaw_deg?, parts: [wall {from, to, height, thick?} | cover {at, yaw_deg?, length, height, thick?} | slab {at, size, z, thick?} | room {at, yaw_deg?, size, height, wall?, doors?: [{side n|e|s|w, offset?, width, height?}], roof?, floor?} | ramp {from: [x, y, z], to: [x, y, z], width} | tower {at, size, height, legs?} | rocks {at, radius, count, size: [min, max]}] (1 to 32; part positions are local to the site, x right, y forward), materials?: {wall, floor, trim, rock}, sink? (wu, default 0.3)}. Each part becomes convex hulls. Without apply it only builds and answers; with it the paired game gets the instances (`world.instance.set`, ids <prefix>:<part>, 16 a call) after `edit.map` gives the epoch, the instances it holds under <prefix>: are removed and, when the game lists `world.ground`, the live ground is read so each part sits `sink` wu under the lowest ground of its footprint. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"report":"{parts,instances,hulls,faces,bounds}","instances":"[{id,hulls,faces}]","applied?":"integer","removed?":"integer","ground?":"boolean","game?":"[world.instance.set replies]"}"#,
+        r#"{"spec":{"seed":3,"parts":[{"kind":"room","at":[0,0],"size":[12,8],"height":3.2,"doors":[{"side":"s","width":2.4}]},{"kind":"cover","at":[8,-6],"length":3,"height":1.1}]},"prefix":"outpost"}"#,
+    ),
 ];
 
 impl Provider for DirectorApi {
@@ -180,6 +188,7 @@ impl Provider for DirectorApi {
             }
             m::DIRECTOR_REPLAY => replay(params),
             m::DIRECTOR_TERRAIN => build_terrain(app, params),
+            m::DIRECTOR_SITE => build_site(app, params),
             _ => return None,
         })
     }
@@ -323,6 +332,38 @@ fn build_terrain(app: &App, p: &Value) -> Reply {
     let (endpoint, _paused) = super::preview::paired(app)?;
     let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
     terrain::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// `director.site`: builds the spec; with `apply` it asks the paired game
+/// for its epoch and ground and sends the instances (`director/site.rs`).
+fn build_site(app: &App, p: &Value) -> Reply {
+    let spec: site::Spec = serde_json::from_value(
+        p.get("spec")
+            .cloned()
+            .ok_or_else(|| invalid("spec: the site to build"))?,
+    )
+    .map_err(|e| invalid(format!("spec: {e}")))?;
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => "site".to_owned(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err(invalid("prefix: a string")),
+    };
+    let apply = match p.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("apply: true or false"))?,
+    };
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+    if !apply {
+        return site::run(None, &spec, &prefix).map_err(fail);
+    }
+    // A spec that cannot be built is refused before any game is asked.
+    site::validate(&spec, &prefix).map_err(invalid)?;
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
+    site::run(Some(&mut link), &spec, &prefix).map_err(fail)
 }
 
 /// A frames file: one `{frame, tick}` line a video frame, sorted.

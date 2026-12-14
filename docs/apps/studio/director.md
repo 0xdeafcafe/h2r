@@ -1,7 +1,7 @@
 # The Director
 
 Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
-Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the place banks, `places.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
+Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the site builder, `site.rs`; the place banks, `places.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
 The game type the Director runs is called Incursion: that is the name on menus, variants and player-facing pages, and "the Director" names this tool and its `director.*` methods.
@@ -75,7 +75,7 @@ Console, Director shows the session's first eight characters in the account row.
 
 | Fence | Holds |
 |---|---|
-| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain` and `director.places` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain`, `director.site` and `director.places` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
 | The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
 
 The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
@@ -210,6 +210,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.runs` | no | `{runs: [{run, started, seconds, source, agent, turns, total, rating}]}`, newest first |
 | `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
 | `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain); also the Director's own socket, where `apply` is judged as an `open_place` is |
+| `director.site` | yes | `{report, instances}`, with `apply` also `{applied, removed, ground, game}`: builds live structures (rooms, cover, ramps, towers, rocks) from a spec (see Sites) |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -314,9 +315,54 @@ h2 studio director.terrain '{"prefix":"valley","spec":{
 
 The Director's session calls it on its own socket. There `apply` needs a run that is on and meets the checks of an `open_place` against the run's latest observation (a live player within `place_clear_wu` of the cells, or over `place_cells` open) and is refused with the same reason; the call writes one `place` row, and the terrain's cells count against `place_cells`. The owner's call is unchanged.
 
+## Sites
+
+`director.site {spec, prefix?, apply?}` (`director/site.rs`, `director/site/parts.rs`, `api/director.rs`) turns a small spec into live structures, rooms, cover and obstacles, as convex hulls sent to the paired game ([`world.instance.set`](../../extensions/agent/agent-api-edit.md#live-instances)). It is the sibling of `director.terrain`, the owner's and the Director's session's (`scope::OWNER_ONLY`, `scope::DIRECTOR_ADMITTED`). Without `apply` it builds and answers `{report: {parts, instances, hulls, faces, bounds}, instances: [{id, hulls, faces}]}` with every ground height 0 and touches no game. With `apply: true` it needs the paired game: it reads the epoch from `edit.map`; removes the instances the game holds whose id starts `<prefix>:` (when it lists `world.instances` and `world.instance.remove`), so a second apply replaces the first and is not read as ground; reads the live ground (`world.ground` with `live: true`, so placed terrain patches count) over the bounding rectangle of the parts at 1 wu, in tiles of 65 x 65 samples (at most 262,144 samples); builds; sends the instances 16 a call; and answers also `{applied, removed, ground, game: [replies]}`. A game that lists no `world.ground` gets the site at ground 0.
+
+An instance id is `<prefix>:<part index>` (default prefix `site`); a part of over 16 hulls (a big room, over 16 rocks) is split into `<prefix>:<part index>.<k>`, 16 hulls to an instance. Every hull is closed and convex, its faces rings wound counter-clockwise seen from outside, its planes outward and unit, one material a hull by role. The geometry is the same on every host: rocks take their shape from `forge_shapes::noise` (a stream from the seed, the part index and the rock index), so a rock does not change when another is added.
+
+| Spec field | Default | Meaning |
+|---|---|---|
+| `seed` | 0 | seeds the rocks |
+| `at` | `[0, 0]` | the site's origin in the world, wu |
+| `yaw_deg` | 0 | turns the whole site about its origin |
+| `parts` | required | 1 to 32 parts, below; a part's `at` is local to the site (x right, y forward, before `yaw_deg`), in wu |
+| `materials` | all `"dev"` | `{wall, floor, trim, rock}`, each `starter/<name>`, `dev` or `shad:<tag path>` |
+| `sink` | 0.3 | wu a part's base goes under the lowest ground of its footprint, 0 to 3 |
+
+A part's ground is the lowest ground the footprint (a part's outer rectangle, a rock's own) meets, read at about 1 wu; a part over no ground is refused, naming it. Heights are above that ground (`g`), a part's base `g - sink`. Unknown fields are refused, and every number must be finite.
+
+| Part (`kind`) | Fields (limits) | Makes |
+|---|---|---|
+| `wall` | `from`, `to` (at least 0.2 wu apart), `height` 0.5 to 12, `thick` 0.2 to 2 (0.4) | one box from `g - sink` to `g + height` |
+| `cover` | `at`, `yaw_deg` (0), `length` 1 to 8, `height` 0.6 to 1.6, `thick` 0.2 to 2 (0.4) | one box, a chest-high barrier |
+| `slab` | `at`, `size: [w, d]` 1 to 40, `z` 0 to 30, `thick` 0.1 to 2 (0.3) | one box whose top is `z` above the ground at its centre; a floor or roof |
+| `room` | `at`, `yaw_deg` (0), `size: [w, d]` 4 to 40, `height` 2.5 to 8, `wall` 0.2 to 2 and at most a quarter of the smaller side (0.4), `doors` (up to 8), `roof` (true), `floor` (true) | a floor slab (top `g + 0.1`), four walls cut into boxes around the doors, a trim lintel over each door, a roof slab 0.3 thick on top; 2 to about 30 hulls |
+| `ramp` | `from: [x, y, z]`, `to: [x, y, z]` (z -5 to 30, above the ground at `from`; 1 to 80 wu apart in x and y), `width` 1.5 to 10 | one hull: a box under the plane through both ends, walkable; its low end must clear its base by 0.1 wu |
+| `tower` | `at`, `size: [w, d]` 3 to 20, `height` 3 to 14, `legs` (true) | a 0.3 wu platform slab with its top `height` over `g`, on four 0.5 wu legs (or one solid block with `legs: false`), a 1 wu parapet of four boxes 0.2 wu thick, open at the south-east corner |
+| `rocks` | `at`, `radius` 2 to 40, `count` 1 to 24, `size: [min, max]` 0.5 to 6 | `count` boulders at seeded places in the disc, each one hull of 8 to 14 faces (a box cut at its top by seeded planes), sunk 20 to 40 percent of its height under the lowest ground of its own footprint, material `rock` |
+
+A door is `{side: "n" | "e" | "s" | "w", offset, width, height}`: `n` is the room's +y side, `e` its +x side; `offset` is along the side from its middle as a part of its length, -0.5 to 0.5 (0); `width` 1.5 to 8; `height` 1.8 wu to the room's height less 0.3 (2.4, or the most it can be). A door sits 0.3 wu or more inside its wall, between the corners (the `e` and `w` walls run between the `n` and `s` ones), and 0.3 wu or more from the next on its side. The opening is clear from the floor's top to the lintel; with `floor: false` it reaches the ground.
+
+An outpost: a room with two doors, two covers, a tower and rocks.
+
+```sh
+h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
+  "seed":7,"at":[40,-12],"yaw_deg":20,
+  "materials":{"wall":"starter/human_floor","trim":"dev","rock":"starter/covenant_rock"},
+  "parts":[
+    {"kind":"room","at":[0,0],"size":[12,8],"height":3.2,
+     "doors":[{"side":"s","offset":-0.25,"width":2.4},{"side":"e","width":2.4}]},
+    {"kind":"cover","at":[-9,-8],"yaw_deg":20,"length":3,"height":1.1},
+    {"kind":"cover","at":[9,-9],"yaw_deg":-30,"length":3,"height":1.1},
+    {"kind":"tower","at":[-16,6],"size":[5,5],"height":6},
+    {"kind":"rocks","at":[16,-10],"radius":6,"count":5,"size":[1,3]}]}}'
+```
+
 ## Not verified
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
+- `director.site` with `apply` against a real game: it is tested on a scripted game link; the live ground and `world.instances` replies are assumed from the docs.
 - `director.terrain` with `apply` against a real game: it is tested on a scripted game link, and the game side of `world.ground` (its params and the reply `{at, step, size, z}`) is assumed from the builder's reader.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.

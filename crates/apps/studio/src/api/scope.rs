@@ -109,11 +109,12 @@ pub enum Actor {
 }
 
 /// The methods the Director's session may call: its acts, its terrain and its reads of
-/// the observation and the map's places and the map's places. Every other method is refused.
+/// the observation, the builders and the map's places. Every other method is refused.
 pub const DIRECTOR_ADMITTED: &[&str] = &[
     m::DIRECTOR_ACT,
     m::DIRECTOR_OBS,
     m::DIRECTOR_TERRAIN,
+    m::DIRECTOR_SITE,
     m::DIRECTOR_PLACES,
 ];
 
@@ -153,6 +154,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::DIRECTOR_START,
     m::DIRECTOR_ACT,
     m::DIRECTOR_TERRAIN,
+    m::DIRECTOR_SITE,
     m::DIRECTOR_RATE,
 ];
 
