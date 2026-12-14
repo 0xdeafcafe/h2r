@@ -171,11 +171,27 @@ without the observers. Keep the same observer setting across arms.
 A guest scope pauses during another thread's slice and the host pumps.
 No report work after the last tick or before the first counts.
 
-For [lab sim](../../apps/cli/lab-runs.md) arms named `base` and `fast`,
-run `python3 scripts/sim-attribution/loop.py DIR` on the fetched directory.
-The default is three repeats of 5,400 ticks. Use `--repeat` and `--ticks`
-for other sizes. The check requires loaded nav, matching complete gameplay
-and component series, and reconciled outside times for every run.
+For a four-phantom 2v2 [lab sim](../../apps/cli/lab-runs.md), run
+`python3 scripts/sim-attribution/loop.py DIR` on one fetched job. The
+default is three repeats of 5,400 ticks. Use `--repeat` and `--ticks` for
+other sizes. The verifier reads the completed steps and explicit arm
+settings from `sim-summary.json` and only uses reports from that job.
+
+```sh
+h2 lab sim --host "$host" --branch "$branch" --build-env H2_OPT=2 --repeat 3 \
+    --env H2_BOT_THREADS=0 --env H2_BOT_PIPELINE=0 \
+    --arm base=-impl.sim.phantom-journal,-impl.sim.null-scene,-impl.sim.bot-edges \
+    --arm fast=impl.sim.phantom-journal,impl.sim.null-scene,impl.sim.bot-edges \
+    --wait --to "$dir" docs/runtime/sim-examples/tune-bots-match.toml
+```
+
+The [loop item observers](../../runtime/switches.md) can be enabled on both
+arms together. The verifier requires loaded nav and reconciled outside
+times.
+
+It checks each gameplay hash and the initial tick, seed, world,
+Havok, team and player values. Later rows carry changes only, including
+the tick counter every time. Both full series must agree across runs.
 
 The table shows each row's median in ms. Only indented rows belong to
 the gap. Their individual medians need not sum to the median gap.
