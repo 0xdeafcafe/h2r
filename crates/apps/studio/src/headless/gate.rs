@@ -16,9 +16,35 @@ use crate::play::testing::{Temp, fake};
 use crate::ui::states::window_id;
 use agent_proto::sim::SessionKind;
 
+/// Set on a machine with no GPU adapter to let the gate stop without
+/// drawing; it then prints that it did not run. Unset, a gate that cannot
+/// draw fails (docs/apps/studio/ui-quality-gate.md, "No renderer").
+const NO_RENDERER: &str = "H2_STUDIO_NO_GPU";
+
+/// The headless window the gate and the frame's screens draw in. With no
+/// renderer the test fails, unless [`NO_RENDERER`] says this machine has
+/// none: a gate that returns early passes without having looked.
+pub(super) fn renderer(size: [f32; 2], scale: f32) -> Option<Headless> {
+    match Headless::new(size, scale) {
+        Ok(h) => Some(h),
+        Err(e) if std::env::var_os(NO_RENDERER).is_some() => {
+            eprintln!(
+                "UI QUALITY GATE NOT RUN: no renderer at {}x{} @{scale}x ({e}); {NO_RENDERER} is set",
+                size[0], size[1]
+            );
+            None
+        }
+        Err(e) => panic!(
+            "the UI quality gate cannot draw at {}x{} @{scale}x: {e}. \
+             On a machine with no GPU adapter set {NO_RENDERER}=1 to record that it did not run",
+            size[0], size[1]
+        ),
+    }
+}
+
 fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    Headless::new([1280.0, 800.0], 1.0).ok().map(|h| (turn, h))
+    renderer([1280.0, 800.0], 1.0).map(|h| (turn, h))
 }
 
 /// A map file named past every column, so the document tab has to fit it.
@@ -275,7 +301,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
     for (size_name, size) in SIZES {
         for scale in SCALES {
             let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-            let Ok(mut h) = Headless::new(size, scale) else {
+            let Some(mut h) = renderer(size, scale) else {
                 return;
             };
             for scenario in SCENARIOS {
