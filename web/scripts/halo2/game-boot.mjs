@@ -14,7 +14,7 @@
 // otherwise. While it runs, the game answers `h2 agent` (agent-api-wire.md,
 // "The browser game").
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -38,6 +38,7 @@ try {
   throw new Error("puppeteer-core is not installed: bun add --no-save puppeteer-core");
 }
 mkdirSync(out, { recursive: true });
+for (const f of readdirSync(out)) if (/^shot-.*\.png$/.test(f)) rmSync(join(out, f));
 const logPath = join(out, "console.log");
 writeFileSync(logPath, "");
 const started = Date.now();
