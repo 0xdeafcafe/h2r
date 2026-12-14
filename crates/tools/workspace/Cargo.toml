@@ -15,6 +15,8 @@ status = "in progress"
 timeline = { path = "../../runtime/timeline" }
 # The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::patch::Patcher`), and the invented fonts its tests patch.
 font = { path = "../../formats/font" }
+# The silhouette a foreign weapon's HUD panel picture is drawn from (`sandbox_weapon_icon`), and the glyph sets the kit tests patch in.
+weapon-glyph.workspace = true
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content-hash.workspace = true
 level-packs.workspace = true
@@ -105,7 +107,6 @@ game-facade = { package = "game", path = "../../extensions/game", default-featur
 content-kit = { path = "../content-kit", features = ["fixture"] }
 # The Halo 1 weapon glyph set the glyphs kit test patches in, and the shared sets the two-game test builds.
 h1-tags.workspace = true
-weapon-glyph.workspace = true
 
 [lints]
 workspace = true

@@ -102,6 +102,7 @@ workspace_library(
         "//crates/tools/bitmap-edit:bitmap-edit",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/weapon-glyph:weapon-glyph",
     ],
     named_deps = {
         "game": "//crates/extensions/game-core:game-core",
