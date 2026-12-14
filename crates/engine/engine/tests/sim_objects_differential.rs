@@ -856,6 +856,9 @@ impl Harness<'_> {
 }
 
 fn image() -> Option<(&'static lifted::image::Image, &'static ir::interp::FlatMemory)> {
+    // The fixtures answer `bd090`'s animation callees as guest calls; their
+    // leaf ports are held to the guest in `sim_native_differential.rs`.
+    engine::sim_native::pose_callees::set_enabled(false);
     static RAM_IMAGE: std::sync::OnceLock<ir::interp::FlatMemory> = std::sync::OnceLock::new();
     let image = lifted::image::Image::get()?;
     let ram = RAM_IMAGE.get_or_init(|| {
