@@ -53,7 +53,9 @@ flowchart LR
 At the default focus of 1.2, the illuminated circle on a wall is about
 five sixths of the authored diameter. The gel keeps its soft edge. The
 projection along the lamp axis, colour, sway, distance falloff and cutoff
-stay fixed. A focus of 1 preserves the original projection. The range is
+stay fixed.
+
+A focus of 1 preserves the original projection. The range is
 1 to 2 to keep the beam inside the geometry selected for the light.
 
 [Halo 3 surfaces](../../../games/h3/dynamic-lighting.md#the-response-dynamic_light)
