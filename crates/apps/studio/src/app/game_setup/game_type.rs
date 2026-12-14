@@ -11,7 +11,7 @@
 //! No toolkit here: `ui::game_script::game_type_page` draws it and
 //! `game_type.*` (`api::game_setup`) reads, switches and saves it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use variants::GameType;
@@ -63,6 +63,22 @@ impl Lens {
 #[derive(Default)]
 pub struct GameTypePage {
     pub lens: Lens,
+    /// A request for another game type waiting on the open script's Save,
+    /// Discard or Cancel ([`App::rules_resolve`]).
+    pub held: Option<Held>,
+}
+
+/// A game type request held whole while the script it replaces asks
+/// first: what it opens once the replacement goes through (its lens, a
+/// variant file), and the page and lens Cancel puts back. Nothing of it
+/// shows until then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub lens: Lens,
+    pub variant: Option<PathBuf>,
+    /// The page in front when it was asked for (`App::page_key`).
+    pub back: String,
+    pub back_lens: Lens,
 }
 
 /// What the page knows of its game type.
@@ -153,25 +169,53 @@ impl App {
     /// edits it waits on Save, Discard or Cancel
     /// ([`App::rules_replace`]) unless `discard`. Answers whether the game
     /// type is open now.
+    ///
+    /// A request that waits is held whole ([`Held`]): the lens stays, and
+    /// the edited script comes forward (reopened when its tab was closed)
+    /// to ask. Save or Discard then opens the request
+    /// ([`Self::game_type_settle`]); Cancel puts back the page and lens.
     pub fn game_type_open(&mut self, key: &str, file: Option<&Path>, lens: Lens, discard: bool) -> Result<bool, String> {
-        self.game_setup.game_type.lens = lens;
-        let open = if self.game_type_key().as_deref() == Some(key) {
-            true
-        } else {
+        if self.game_type_key().as_deref() != Some(key) {
             let next = match (key.starts_with("item:"), file) {
                 (true, Some(file)) => Replacement::Path(file.to_path_buf()),
                 (true, None) => return Err(format!("{key}: the script item has no file to open")),
                 (false, _) => Replacement::Starter(key.to_owned()),
             };
-            if discard {
+            let back = self.page_key(self.front_page());
+            let open = if discard {
                 self.rules.replace_with(&next)?;
                 true
             } else {
                 self.rules_replace(next)?
+            };
+            if !open {
+                let back_lens = self.game_setup.game_type.lens;
+                self.game_setup.game_type.held = Some(Held { lens, variant: None, back, back_lens });
+                self.open_page("rules")?;
+                return Ok(false);
             }
-        };
+        }
+        self.game_setup.game_type.lens = lens;
         self.open_doc(Doc::Rules);
-        Ok(open)
+        Ok(true)
+    }
+
+    /// The script's answer reached a held request ([`Held`]): a
+    /// replacement that went through opens what was asked for (its lens,
+    /// its variant file); Cancel, or a replacement that failed, puts back
+    /// the page and lens it came from.
+    pub(crate) fn game_type_settle(&mut self, opened: bool) -> Result<(), String> {
+        let Some(held) = self.game_setup.game_type.held.take() else { return Ok(()) };
+        if !opened {
+            self.game_setup.game_type.lens = held.back_lens;
+            return self.open_page(&held.back);
+        }
+        self.game_setup.game_type.lens = held.lens;
+        self.open_doc(Doc::Rules);
+        match held.variant {
+            Some(path) => self.variants_apply(super::game_variants::VariantsEdit::File(path)),
+            None => Ok(()),
+        }
     }
 
     /// Show `lens` of the page.

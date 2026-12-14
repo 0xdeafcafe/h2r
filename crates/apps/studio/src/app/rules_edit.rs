@@ -461,9 +461,21 @@ impl crate::app::App {
         Ok(true)
     }
 
-    /// Answers the waiting replacement ([`Resolve`]).
+    /// Answers the waiting replacement ([`Resolve`]), and the game type
+    /// request held on it ([`crate::app::App::game_type_settle`]): opened
+    /// when the replacement went through, put back on Cancel or a
+    /// replacement that failed. A save that fails keeps both waiting.
     pub fn rules_resolve(&mut self, choice: Resolve) -> Result<(), String> {
         let Some(next) = self.rules.replacing.take() else { return Ok(()) };
+        let done = self.rules_replace_now(choice, next);
+        if self.rules.replacing.is_none() {
+            let opened = choice != Resolve::Cancel && done.is_ok();
+            self.game_type_settle(opened)?;
+        }
+        done
+    }
+
+    fn rules_replace_now(&mut self, choice: Resolve, next: Replacement) -> Result<(), String> {
         match choice {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.rules.replace_with(&next),

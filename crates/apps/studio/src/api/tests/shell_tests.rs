@@ -722,7 +722,45 @@ fn the_game_type_page_is_keyed_by_its_game_type() {
     assert!(app.game_type_dirty(Lens::Script) && app.doc_dirty(Doc::Rules));
     app.open_page("game-type:Firefight (built in)").unwrap();
     assert_eq!(app.doc_key(Doc::Rules), key, "waits on Save, Discard or Cancel");
-    assert!(app.rules.pending.is_some());
+    assert!(app.rules.replacing.is_some());
+}
+
+/// A request for another game type over an edited script is held whole:
+/// the lens and the page stay until the script's question is answered.
+/// Cancel puts back the page and lens; Discard opens the request on the
+/// lens it asked for. A closed edited script reopens to ask.
+#[test]
+fn a_game_type_request_waits_whole_on_the_scripts_question() {
+    use crate::app::game_setup::game_type::Lens;
+    use crate::app::rules_edit::Resolve;
+    let t = Temp::new("shell-game-type-held");
+    let mut app = app(&t);
+    let first = crate::app::rules_edit::starters()[0].0.clone();
+    app.open_page(&format!("game-type:{first}")).unwrap();
+    let text = format!("{}\n", app.rules.text);
+    app.rules.set_text(text);
+    app.open_page("skulls").unwrap();
+    // The edited script's tab was closed: its text stays.
+    app.rules.opened = false;
+
+    let open = app.game_type_open("Firefight (built in)", None, Lens::Variants, false).unwrap();
+    assert!(!open, "waits on Save, Discard or Cancel");
+    assert_eq!(app.front_doc(), Some(Doc::Rules), "the edited script reopens to ask");
+    assert!(app.rules.opened && app.rules.replacing.is_some());
+    assert_eq!(app.game_setup.game_type.lens, Lens::Script, "the lens waits with the request");
+    assert_eq!(app.rules.title, first);
+
+    app.rules_resolve(Resolve::Cancel).unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Skulls), "Cancel puts back the page");
+    assert_eq!((app.game_setup.game_type.lens, app.rules.title.clone()), (Lens::Script, first.clone()));
+    assert!(app.game_setup.game_type.held.is_none() && app.rules.dirty());
+
+    app.game_type_open("Firefight (built in)", None, Lens::Variants, false).unwrap();
+    app.rules_resolve(Resolve::Discard).unwrap();
+    assert_eq!(app.rules.title, "Firefight (built in)");
+    assert_eq!(app.game_setup.game_type.lens, Lens::Variants, "the request opens on its lens");
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    assert!(app.game_setup.game_type.held.is_none());
 }
 
 /// A tab that holds its own edits closes through the one unsaved-edits

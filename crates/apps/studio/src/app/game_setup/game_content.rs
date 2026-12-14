@@ -625,11 +625,15 @@ impl App {
                     // the Game variants page edits it on its own.
                     None => self.show_variants_page(),
                 }
-                if act == RowAction::EditVariants
-                    && row.kind == RowKind::Variant
-                    && let Some(path) = &row.path
-                {
-                    let edit = VariantsEdit::File(path.clone());
+                let variant = (act == RowAction::EditVariants && row.kind == RowKind::Variant)
+                    .then(|| row.path.clone())
+                    .flatten();
+                if waits && let Some(held) = &mut self.game_setup.game_type.held {
+                    // The script asks first: the variant waits with the
+                    // rest of the request, and opens once it goes through.
+                    held.variant = variant;
+                } else if let Some(path) = variant {
+                    let edit = VariantsEdit::File(path);
                     if discard {
                         self.variants_apply_now(edit)?;
                     } else {
