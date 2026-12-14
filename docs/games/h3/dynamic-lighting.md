@@ -55,6 +55,13 @@ The lights are Halo 2 `ligh` records, so the converter has no Halo 3 constants. 
 
 `k` is `SPHERE_FALLOFF` (1): A is 1 at the centre and 0 at R. The colour is the light's unshadowed colour A with its scale mode undone (`colour_of`); a host light's is its colour times intensity.
 
+The [Dynamic flashlight](../../engine/native-render/lighting/flashlight-spot.md#focus)
+uses the same cone with an exponent of `flashlight.focus²` while
+`flashlight.spot` is enabled. The angular falloff varies with the square of
+the angle near the axis, so this narrows the core while retaining light
+up to the cone edge. `lights::bytes` applies focus at upload for the world,
+objects and water. Retail keeps exponent 1 on the same light list.
+
 ### Units
 
 Halo 3's pass multiplies by `g_exposure.x` and writes HDR. The h3 family writes after its own exposure and tone curve, so the lights' sum, which is display-referred like the game's Halo 2 lights, is divided by `h3_camera.x` (the view's exposure) before it is added. A light then has the brightness on a Halo 3 wall it has on a Halo 2 one.

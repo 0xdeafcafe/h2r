@@ -51,13 +51,44 @@ pub struct LakeMirror {
     pub filtered: bool,
 }
 
-/// Halve each filtered axis down to a 640 by 360 floor. A smaller scene
+/// Halve each filtered axis even below 720p. A smaller scene
 /// never allocates a larger mirror. Pixel-addressed passes stay 1:1.
 pub(super) fn target_size((w, h): (u32, u32), filtered: bool) -> (u32, u32) {
     if filtered {
-        (w.div_ceil(2).max(640).min(w), h.div_ceil(2).max(360).min(h))
+        (w.div_ceil(2), h.div_ceil(2))
     } else {
         (w, h)
+    }
+}
+
+/// A filtered mirror can serve one more display frame at the same
+/// projection. The water still samples it with the current wave field.
+/// Alternate the two heights so both never skip on the same draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Image {
+    pub epoch: u64,
+    pub view: u8,
+    pub height: f32,
+    pub words: [u32; 48],
+    pub scissor: Option<gfx::ScissorRect>,
+    pub options: RenderOptions,
+    pub clear: [f32; 4],
+}
+
+#[derive(Default)]
+pub(super) struct History([Option<(u64, Image)>; PER_VIEW]);
+
+impl History {
+    /// Record only an image that was actually drawn. Even identical
+    /// cameras refresh objects, lighting and sky every other frame.
+    pub fn reuse(&mut self, draw: u64, slot: usize, image: Option<Image>) -> bool {
+        let previous = self.0[slot].take();
+        let Some(image) = image else { return false };
+        if draw % 2 != slot as u64 && previous.is_some_and(|(at, key)| at + 1 == draw && key == image) {
+            return true;
+        }
+        self.0[slot] = Some((draw, image));
+        false
     }
 }
 
@@ -103,6 +134,23 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -
         }
     }
     out
+}
+
+/// Clip only for a single filtered reader. An additional reader could
+/// sample another part of the mirror, even from a sloped patch of water.
+pub(super) fn scissor(ops: &[FrameOp], cameras: &Cameras, lake: &LakeMirror, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+    if !lake.filtered {
+        return None;
+    }
+    let mut readers = ops.iter().filter_map(|op| match op {
+        FrameOp::Stage { slot, stage } if slot.view == lake.view && slot.slot.in_game_view() && stage.filtered_water_mirrors() => Some(stage),
+        _ => None,
+    });
+    let stage = readers.next()?;
+    if readers.next().is_some() {
+        return None;
+    }
+    stage.water_mirror_scissor(&cameras.get(lake.view)?, lake.height, size)
 }
 
 /// Whether op `i` of `ops` is where game view `view`'s mirrors and copy go
@@ -192,6 +240,24 @@ pub(crate) mod tests {
     use crate::stage::{Stage, StageWork};
     use frame_types::{Slot, SlotAt};
     use gfx::external::ExternalAttachments;
+
+    #[test]
+    fn stationary_filtered_mirrors_rotate_and_invalidate_on_changes() {
+        let image = Image { epoch: 1, view: 0, height: 2.0, words: [0; 48], scissor: None, options: RenderOptions::default(), clear: [0.0; 4] };
+        let mut history = History::default();
+        for draw in 0..8 {
+            let reused = [0, 1].map(|slot| history.reuse(draw, slot, Some(image)));
+            assert_eq!(reused, [draw % 2 == 1, draw != 0 && draw % 2 == 0]);
+        }
+        let mut moved = image;
+        moved.words[7] = 1;
+        for next in [None, Some(moved), Some(Image { view: 1, ..image }), Some(Image { epoch: 2, ..image }),
+            Some(Image { height: 0.5, ..image }), Some(Image { scissor: Some(gfx::ScissorRect::default()), ..image })] {
+            assert!(!history.reuse(8, 0, Some(image)));
+            assert!(!history.reuse(9, 0, next));
+        }
+        assert!(!history.reuse(13, 0, Some(image)));
+    }
 
     /// The invented scene: the camera 10 units above the water at z 0,
     /// looking down at 45 degrees along +x with a 1.2 radian lens, so the
@@ -340,9 +406,9 @@ pub(crate) mod tests {
         assert_eq!(target_size((2560, 1662), mirrors[0].filtered), (1280, 831));
         assert_eq!(target_size((1921, 1081), true), (961, 541));
         assert_eq!(target_size((1280, 720), true), (640, 360));
-        assert_eq!(target_size((960, 540), true), (640, 360));
-        assert_eq!(target_size((512, 288), true), (512, 288));
-        assert_eq!(target_size((1920, 540), true), (960, 360));
+        assert_eq!(target_size((960, 540), true), (480, 270));
+        assert_eq!(target_size((512, 288), true), (256, 144));
+        assert_eq!(target_size((1920, 540), true), (960, 270));
         ops.push(stage(1, Some(8), vec![lake([0.0, 60.0], [-40.0, 40.0], 0.0)]));
         let mixed = plan(&ops, &cameras(), full);
         assert_eq!(mixed.len(), 2);

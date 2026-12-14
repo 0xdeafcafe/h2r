@@ -421,7 +421,7 @@ fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
 const RECORD: u32 = 0x0100_0000;
 
 /// A Halo 1 step for the vehicles whose definition carries its record,
-/// as `h1-sim`'s claims: it hands the body a velocity.
+/// pinning Halo 1's format as `h1-sim`'s does: it hands the body a velocity.
 struct LiftHalo1;
 
 impl crate::steps::MovementStep for LiftHalo1 {
@@ -436,6 +436,9 @@ impl crate::steps::MovementStep for LiftHalo1 {
     }
     fn claims_vehicle(&self, definition: u32, _: &mut dyn crate::steps::StepHost) -> bool {
         definition & RECORD != 0
+    }
+    fn pins_vehicles(&self) -> bool {
+        true
     }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         let Some(mut b) = host.body(object) else {
@@ -514,12 +517,13 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
     let (_, mut host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
-    for (flags, state, expected) in [(1 << 22, 0, true), (0, HOVER, true), (1 << 23, 0, false)] {
+    // A pinned Halo 1 vehicle runs Halo 1's step with or without them.
+    for (flags, state) in [(1 << 22, 0), (0, HOVER), (1 << 23, 0)] {
         body.set_unit_field(crate::UnitPart::FLAGS, flags);
         body.set_part_field(VehiclePart::STATE, state);
         host.handed = None;
         run(&mut host, &mut body);
-        assert_eq!(host.handed.is_some(), expected, "flags {flags:#x}, state {state}");
+        assert!(host.handed.is_some(), "flags {flags:#x}, state {state}");
     }
     // Changing the vehicle data changes which step owns the recording.
     host.format = TagFormat::Halo2;
@@ -529,15 +533,16 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
 }
 
 #[test]
-fn gameplay_halo_2_runs_halo_2s_update_on_every_vehicle() {
+fn gameplay_halo_2_keeps_halo_1_vehicles_on_halo_1s_step_and_the_rest_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
-    // A Halo 1 vehicle drives on the Halo 2 drive the level build refit.
+    // A Halo 1 vehicle is pinned: its refit Halo 2 drive does not drive yet.
     let datum = RECORD | 0x00f1_0001;
-    let (_, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
-    assert!(host.handed.is_none(), "Halo 1's step does not run");
-    assert_eq!(host.behaviour, Some(Halo2));
-    assert!(!listed(datum), "a refit drive is no gap");
+    let (eax, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
+    assert_eq!(eax, 1, "Halo 1's step ran");
+    assert!(host.handed.is_some() && host.behaviour.is_none());
+    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
+    assert!(!listed(datum));
     for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
         let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
@@ -550,15 +555,21 @@ fn gameplay_halo_2_runs_halo_2s_update_on_every_vehicle() {
 fn a_vehicle_with_another_games_record_and_no_halo_2_drive_is_a_named_gap() {
     use crate::movement::MovementModel::{Halo2, Halo3};
     use sim_tags::formats::TagFormat;
+    // A vehicle of an unpinned format with another game's record reaches
+    // Halo 2's update.
     for (model, datum) in [(Halo2, RECORD | 0x00fc_0001), (Halo3, RECORD | 0x00fc_0002)] {
-        let (_, host) = under(model, false, TagFormat::Halo1, datum);
+        let (_, host) = under_def(model, false, TagFormat::Halo2, datum, definition(1, 0));
         assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
         assert_eq!(noted(datum), 1, "{model}: no friction or hover points");
         assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == Halo2));
     }
     // Hover points are a Halo 2 drive too.
     let datum = RECORD | 0x00fc_0003;
-    under_def(Halo2, false, TagFormat::Halo1, datum, Definition { contacts: 2, ..definition(2, 0) });
+    under_def(Halo2, false, TagFormat::Halo2, datum, Definition { contacts: 2, ..definition(1, 0) });
+    assert!(!listed(datum));
+    // A type that has no points in Halo 2's own definitions (type 2) is no gap.
+    let datum = RECORD | 0x00fc_0004;
+    under(Halo2, false, TagFormat::Halo2, datum);
     assert!(!listed(datum));
 }
 
@@ -586,9 +597,9 @@ fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo3;
     use sim_tags::formats::TagFormat;
     let datum = RECORD | 0x00f7_0001;
-    let (_, host) = under_def(Halo3, false, TagFormat::Halo1, datum, refit());
-    assert!(host.handed.is_none(), "a Halo 1 vehicle runs Halo 2's update");
-    assert_eq!(host.behaviour, Some(Halo3));
+    let (eax, host) = under_def(Halo3, false, TagFormat::Halo1, datum, refit());
+    assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
+    assert!(host.handed.is_some() && host.behaviour.is_none());
     assert!(!listed(datum));
     for (format, datum) in [(TagFormat::Halo3, 0x00f8_0001), (TagFormat::Halo2, 0x00f8_0002)] {
         let (_, host) = under(Halo3, false, format, datum);

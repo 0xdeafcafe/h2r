@@ -743,6 +743,28 @@ fn want_plain(bd: [f32; 3]) -> [f32; 3] {
 }
 
 #[test]
+fn simple_cutouts_match_the_general_entry_either_side_of_the_alpha_reference() {
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Srgb, Curve::Gamma2]);
+    for alpha in [127, 128] {
+        m.insert(80, ([0, 0, 0, alpha], Curve::Linear));
+        let mut leaf = Halo3Shader {
+            page: Some(0),
+            layers: vec![standard(false, 0.73, KEYS.map(Some))],
+            alpha_test: Some(Some(80)),
+            albedo_color: [0.3, 0.8, 0.4, 1.0],
+            ..Default::default()
+        };
+        let Some(fast) = draw(leaf.clone(), Some(&b), &m) else { return };
+        // A stationary scrolling row selects the general entry.
+        leaf.scroll = Some([[0.0; 3]; 6]);
+        let full = draw(leaf, Some(&b), &m).unwrap();
+        assert_eq!(fast == [0, 0, 0, 255], alpha == 127);
+        close(fast, [full[0], full[1], full[2]], "simple cutout");
+    }
+}
+
+#[test]
 fn h3_world_an_alpha_tested_part_is_cut_where_the_map_is_clear() {
     let mut m = maps([Curve::Gamma2; 2]);
     m.insert(80, ([255, 255, 255, 0], Curve::Linear));

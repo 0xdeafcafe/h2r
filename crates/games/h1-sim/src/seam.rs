@@ -138,6 +138,14 @@ impl MovementStep for Halo1Movement {
         true
     }
 
+    /// A converted Halo 1 vehicle runs Halo 1's step under every gameplay
+    /// model: the Halo 2 drive the level build refits onto it (its Havok
+    /// body included) does not drive it yet (docs/games/h1/physics.md,
+    /// "Which objects").
+    fn pins_vehicles(&self) -> bool {
+        true
+    }
+
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
         let tick = match kind {
             Kind::Biped => biped_tick(object, host),
