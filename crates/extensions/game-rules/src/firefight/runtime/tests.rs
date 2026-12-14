@@ -552,6 +552,7 @@ fn every_wire_command_is_the_directors_own() {
                 count: 3,
                 zone: 0,
                 weapon_tier: 2,
+                at: None,
             },
         ),
         (
@@ -650,6 +651,48 @@ fn every_wire_command_is_the_directors_own() {
         let wire: wire::Command = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(command(wire).unwrap(), want, "{value}");
         assert_eq!(serde_json::to_value(&want).unwrap(), value);
+    }
+}
+
+/// `place_squad_at` is `place_squad` with a point: the wire's world units
+/// become the log's fixed point, and a point, a radius or a count the
+/// spot cannot hold is refused before the log.
+#[test]
+fn a_wire_squad_at_a_point_is_a_place_squad_with_the_point_in_fixed_point() {
+    let squad = |at: serde_json::Value, more: serde_json::Value| {
+        let mut body = json!({"slot": 1, "class": "elite", "count": 3, "zone": 0, "weapon_tier": 2, "at": at});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        command(serde_json::from_value(json!({"place_squad_at": body})).unwrap())
+    };
+    let want = Command::PlaceSquad {
+        slot: 1,
+        class: "elite".into(),
+        count: 3,
+        zone: 0,
+        weapon_tier: 2,
+        at: Some(::firefight::Spot { point: [768, -1152, 51200], radius: 1536, facing: Some(16384) }),
+    };
+    assert_eq!(squad(json!([1.5, -2.25, 100.0]), json!({"facing": 1.5707964})).unwrap(), want);
+    // The log's entry holds integers alone, so it hashes.
+    assert_eq!(
+        serde_json::to_value(&want).unwrap(),
+        json!({"place_squad": {"slot": 1, "class": "elite", "count": 3, "zone": 0, "weapon_tier": 2,
+            "at": {"point": [768, -1152, 51200], "radius": 1536, "facing": 16384}}})
+    );
+    for (at, more, why) in [
+        (
+            json!([2.0e5, 0.0, 0.0]),
+            json!({}),
+            "place_squad: at[0] is 200000: a coordinate is finite and within 100000 world units",
+        ),
+        (json!([0.0, 0.0, 0.0]), json!({"radius": 40.0}), "place_squad: radius is 40: it is 0 to 32 world units"),
+        (
+            json!([0.0, 0.0, 0.0]),
+            json!({"radius": 0.5}),
+            "place_squad: 3 actors do not fit within 0.5 world units of the point, which holds 1",
+        ),
+    ] {
+        assert_eq!(squad(at, more), Err(Refused::Invalid(why.into())), "{why}");
     }
 }
 

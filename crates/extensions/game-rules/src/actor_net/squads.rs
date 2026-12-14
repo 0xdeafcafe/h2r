@@ -25,6 +25,9 @@ pub struct Placement {
     pub team: u8,
     /// The kit's weapon tier, 0 to 3.
     pub weapon_tier: u8,
+    /// Where the squad starts in place of the zone's firing positions
+    /// (`firefight::Command::PlaceSquad`'s `at`). Forge places none.
+    pub at: Option<::firefight::Spot>,
 }
 
 /// What the entry is asked to do with one squad.
@@ -130,6 +133,7 @@ mod tests {
             zone: 0,
             team: 3,
             weapon_tier: 0,
+            at: None,
         })
     }
 

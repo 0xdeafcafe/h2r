@@ -77,6 +77,8 @@ pub mod scenario {
     /// Starting location: position, then the reference frame `i16`.
     pub const START_POSITION: u32 = 0x04;
     pub const START_REFERENCE_FRAME: u32 = 0x10;
+    /// Starting location: facing, yaw then pitch, `f32` radians.
+    pub const START_FACING: u32 = 0x14;
     /// Zone: flags, `u32`; the kit's roles are above the engine's bits.
     pub const ZONE_FLAGS: u32 = 0x20;
     /// Zone: firing positions and areas.
@@ -112,6 +114,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::PLAYER_ENTITY_DIRTY.base,
     points::GAME_END.base,
     points::AI_LINE_OF_SIGHT.base,
+    points::SIM_COLLISION_QUERY.base,
     AI_SEE_OBJECT,
 ];
 
@@ -684,15 +687,9 @@ fn squad_actors(cx: &Cx, squad: u16) -> anyhow::Result<usize> {
     })
 }
 
-/// Place a squad: set the slot squad's character, zone and starts in the
-/// scenario, place `count` actors through the engine's squad placement as
-/// the counted `ai_place` does, then set their team: the class's faction's
-/// ([`KitLayout::placement_team`]). The scenario writes
-/// are the same on every machine that applies the entry. The placement's
-/// weapon tier is not applied: the stage-one kit authors one weapon. A
-/// placement that adds no actor to the squad is an error naming the slot,
-/// the class row and the zone, so a wave is never silently empty.
-pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Result<()> {
+/// What a placement resolves to in the kit and the map: the scenario
+/// squad, the team its actors join and the kit zone.
+fn placement_parts<'a>(cx: &Cx, kit: &'a KitLayout, p: &Placement) -> anyhow::Result<(u16, u8, &'a KitZone)> {
     let squad = squad_index(kit, p.slot)?;
     let team = kit.placement_team(p.character, p.team)?;
     let zone = kit
@@ -711,26 +708,51 @@ pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Resu
         kit.characters
     );
     cx.read(|m| character_ready(m, p.character))?;
+    Ok((squad, team, zone))
+}
+
+/// The scenario squad's record.
+fn squad_record(m: &dyn GuestMemory, squad: u16) -> Result<u32, MemFault> {
+    let scnr = m.u32(points::SCENARIO.base)?;
+    block(m, scnr, scenario::SQUADS)?
+        .get(usize::from(squad))
+        .copied()
+        .ok_or(MemFault {
+            addr: scnr + scenario::SQUADS.0,
+            len: 4,
+            write: false,
+        })
+}
+
+/// Set the squad's character, zone and starts in the scenario, place
+/// `p.count` actors through the engine's squad placement as the counted
+/// `ai_place` does, then set their team. The squad's start records take
+/// `starts` (a position and its reference frame) in turn, and `yaw` as
+/// their facing when it is given.
+async fn place_at_starts(
+    cx: &Cx,
+    p: Placement,
+    (squad, team, zone): (u16, u8, &KitZone),
+    starts: &[([f32; 3], u16)],
+    yaw: Option<f32>,
+) -> anyhow::Result<()> {
     cx.write(|m| {
-        let scnr = m.u32(points::SCENARIO.base)?;
-        let at = *block(m, scnr, scenario::SQUADS)?
-            .get(usize::from(squad))
-            .ok_or(MemFault {
-                addr: scnr + scenario::SQUADS.0,
-                len: 4,
-                write: false,
-            })?;
+        let at = squad_record(m, squad)?;
         m.set_u16(at + scenario::SQUAD_CHARACTER, p.character)?;
         m.set_u16(at + scenario::SQUAD_ZONE, zone.index)?;
         for (i, start) in block(m, at, scenario::SQUAD_STARTS)?
             .into_iter()
             .enumerate()
         {
-            let (position, frame) = zone.starts[i % zone.starts.len()];
+            let (position, frame) = starts[i % starts.len()];
             for (k, v) in position.into_iter().enumerate() {
                 m.set_f32(start + scenario::START_POSITION + 4 * k as u32, v)?;
             }
             m.set_u16(start + scenario::START_REFERENCE_FRAME, frame)?;
+            if let Some(yaw) = yaw {
+                m.set_f32(start + scenario::START_FACING, yaw)?;
+                m.set_f32(start + scenario::START_FACING + 4, 0.0)?;
+            }
         }
         Ok::<_, MemFault>(())
     })
@@ -760,6 +782,135 @@ pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Resu
     )
     .await?;
     Ok(())
+}
+
+/// Place a squad: set the slot squad's character, zone and starts in the
+/// scenario, place `count` actors through the engine's squad placement as
+/// the counted `ai_place` does, then set their team: the class's faction's
+/// ([`KitLayout::placement_team`]). The scenario writes
+/// are the same on every machine that applies the entry. The placement's
+/// weapon tier is not applied: the stage-one kit authors one weapon. A
+/// placement that adds no actor to the squad is an error naming the slot,
+/// the class row and the zone, so a wave is never silently empty. The
+/// starts are the zone's firing positions; [`place_squad_at`] places a
+/// squad around a point.
+pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Result<()> {
+    let parts = placement_parts(cx, kit, &p)?;
+    place_at_starts(cx, p, parts, &parts.2.starts, None).await
+}
+
+/// The flags of a start's ground cast: the structure and the instances the
+/// pathfinding data knows (`0x40000`), front sides (`0x800000`). They are
+/// the place lookup's (`0x84000d` at `0xdf880`, `0xf1182` and `0x26d18c`)
+/// without the objects, so a start's ground is ground the placed actor's
+/// own lookup stands on, live ground included
+/// (docs/engine/sim-ai/actors-on-live-ground.md).
+pub const GROUND_FLAGS: u32 = 0x0084_0005;
+/// The most ground casts one placement makes.
+pub const GROUND_CASTS: usize = 256;
+/// The guest memory a ground cast uses: the start at `+0`, the vector at
+/// `+0x10` and the query's `0x5c`-byte record at `+0x20`.
+pub const GROUND_SCRATCH: u32 = 0x80;
+const GROUND_VECTOR: u32 = 0x10;
+const GROUND_RECORD: u32 = 0x20;
+/// The record's hit position (`+8`).
+const RECORD_POSITION: u32 = 0x08;
+/// The record's material word (`+0x24`), none before the cast as the
+/// AI's own casts set it.
+const RECORD_MATERIAL: u32 = 0x24;
+
+/// The height of the ground under `[x, y]` between `top` and `bottom`:
+/// one cast of the collision query (`0x1697c0`) straight down with
+/// [`GROUND_FLAGS`]. None when the cast meets nothing. `scratch` is
+/// [`GROUND_SCRATCH`] bytes of guest memory the entry owns.
+pub async fn ground(cx: &Cx, scratch: u32, [x, y]: [f32; 2], top: f32, bottom: f32) -> anyhow::Result<Option<f32>> {
+    let record = scratch + GROUND_RECORD;
+    cx.write(|m| {
+        for (k, v) in [x, y, top].into_iter().enumerate() {
+            m.set_f32(scratch + 4 * k as u32, v)?;
+        }
+        for (k, v) in [0.0, 0.0, bottom - top].into_iter().enumerate() {
+            m.set_f32(scratch + GROUND_VECTOR + 4 * k as u32, v)?;
+        }
+        for at in (0..0x5c).step_by(4) {
+            m.set_u32(record + at, 0)?;
+        }
+        m.set_u32(record + RECORD_MATERIAL, 0xffff)?;
+        Ok::<_, MemFault>(())
+    })
+    .map_err(guest)?;
+    let r = call(
+        cx,
+        GuestCall::new(points::SIM_COLLISION_QUERY.base).args([
+            GROUND_FLAGS,
+            scratch,
+            scratch + GROUND_VECTOR,
+            u32::MAX,
+            u32::MAX,
+            record,
+        ]),
+    )
+    .await?;
+    if r.eax as u8 == 0 {
+        return Ok(None);
+    }
+    let z = cx.read(|m| m.f32(record + RECORD_POSITION + 8)).map_err(guest)?;
+    Ok(z.is_finite().then_some(z))
+}
+
+/// [`place_squad`] around a point (`firefight::Command::PlaceSquad`'s
+/// `at`): the squad's starts are `spot`'s lattice cells in its seeded
+/// order, each at the height of the ground under it, live ground included
+/// ([`ground`]), in world space, facing `spot`'s yaw when it has one. The
+/// zone still becomes the squad's, for its firing positions and orders.
+///
+/// A start's ground is looked for from `GROUND_ABOVE` above the point to
+/// `GROUND_BELOW` below it; a cell with none is passed over. The placement
+/// is an error, with nothing written and the engine not asked, when the
+/// point itself has no ground in that range or when fewer than `count`
+/// cells have ground within [`GROUND_CASTS`] casts. The casts read the
+/// world this machine holds, so the entry places the same starts on every
+/// machine that holds the same ground.
+pub async fn place_squad_at(
+    cx: &Cx,
+    kit: &KitLayout,
+    p: Placement,
+    spot: ::firefight::Spot,
+    scratch: u32,
+) -> anyhow::Result<()> {
+    use ::firefight::spot::{GROUND_ABOVE, GROUND_BELOW, seed};
+    let parts = placement_parts(cx, kit, &p)?;
+    spot.check_count(p.count)?;
+    let records = cx
+        .read(|m| Ok::<_, MemFault>(block(m, squad_record(m, parts.0)?, scenario::SQUAD_STARTS)?.len()))
+        .map_err(guest)?;
+    let wanted = usize::from(p.count).max(records);
+    let [px, py, pz] = spot.point();
+    let (top, bottom) = (pz + GROUND_ABOVE, pz - GROUND_BELOW);
+    let cells: Vec<[f32; 2]> = spot.offsets(seed(p.slot, &spot)).take(GROUND_CASTS).collect();
+    let mut starts = Vec::with_capacity(wanted);
+    for (i, [x, y]) in cells.into_iter().enumerate() {
+        match ground(cx, scratch, [x, y], top, bottom).await? {
+            Some(z) => starts.push(([x, y, z], u16::MAX)),
+            None if i == 0 => anyhow::bail!(
+                "no ground within {GROUND_BELOW} world units below [{px}, {py}, {pz}] for slot {}",
+                p.slot
+            ),
+            None => {}
+        }
+        if starts.len() == wanted {
+            break;
+        }
+    }
+    anyhow::ensure!(
+        starts.len() >= usize::from(p.count),
+        "only {} of the {} actors of slot {} have ground within {} world units of [{px}, {py}, {pz}]",
+        starts.len(),
+        p.count,
+        p.slot,
+        spot.radius()
+    );
+    place_at_starts(cx, p, parts, &starts, spot.facing()).await
 }
 
 /// The unit of every living player, bots included: the players array's

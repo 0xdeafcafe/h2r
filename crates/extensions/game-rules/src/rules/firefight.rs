@@ -627,6 +627,7 @@ fn command(call: &Call) -> Option<Command> {
             count: narrow_u16(*count)?,
             zone: narrow_u8(*zone)?,
             weapon_tier: narrow_u8(*tier)?,
+            at: None,
         },
         (
             id::FF_DROP_SQUAD,
