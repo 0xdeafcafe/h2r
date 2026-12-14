@@ -265,6 +265,13 @@ fn a_custom_map_says_what_goes_with_it_and_stale_or_missing_picks_are_refused() 
     assert!(picks(&["stale"]).unwrap_err().contains("Stale"));
     assert!(picks(&["hollow"]).unwrap_err().contains("Missing hollow.map"));
 
+    // The picks the panel offers to remove: whatever the look found, even
+    // nothing; before any look, none.
+    let names: Vec<String> = ["courtyard", "gone", "stale"].iter().map(|n| n.to_string()).collect();
+    assert_eq!(missing_picks(Some(&look), &names), ["gone", "stale"]);
+    assert_eq!(missing_picks(Some(&found(Vec::new())), &names), names, "an empty look offers none");
+    assert!(missing_picks(None, &names).is_empty());
+
     // The picks with retail content make the recipe's arguments.
     let mut opts = crate::device_build::Options {
         target: Target::Quest,

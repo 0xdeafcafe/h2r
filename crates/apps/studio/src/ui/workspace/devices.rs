@@ -576,7 +576,9 @@ impl Panel {
                 .or_else(|| destination.as_ref().err().map(String::as_str))
                 .or_else(|| custom.as_ref().err().map(String::as_str))
                 .or_else(|| command.as_ref().err().map(String::as_str)),
-        };
+        }
+        .map(str::to_owned);
+        let reason = reason.as_deref();
         if let Some(why) = reason {
             if action == Action::Reload
                 && self.screen.trim().is_empty()
@@ -586,6 +588,11 @@ impl Panel {
             } else {
                 states::failed(ui, "Device command unavailable", why);
             }
+        }
+        // A custom map pick the last look does not offer: the refusal's
+        // way out, beside it.
+        if custom.is_err() {
+            self.remove_missing(ui, app, "device-custom-remove-refused");
         }
         if controls::primary_action_off(ui, label, "device-start", reason) && reason.is_none() {
             self.error = app.device_build.start(options, action).err();

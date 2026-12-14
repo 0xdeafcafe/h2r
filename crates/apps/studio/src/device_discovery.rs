@@ -695,6 +695,22 @@ pub fn custom_picks(found: Option<&Found>, names: &[String]) -> Result<Option<Pa
     Ok(Some(found.data.clone()))
 }
 
+/// The custom map picks the last look does not offer as a map the device
+/// can take: gone from `<data>/maps`, or listed with why (stale,
+/// incomplete), which [`custom_picks`] refuses. The Devices panel lists
+/// them whatever the look found, even nothing, with **Remove missing
+/// map**. Before any look, none: Refresh is what is asked for then.
+pub fn missing_picks(found: Option<&Found>, names: &[String]) -> Vec<String> {
+    let Some(found) = found else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .filter(|n| !found.custom_maps().any(|c| &c.name == *n))
+        .cloned()
+        .collect()
+}
+
 /// The Apple side, empty off macOS. True with it when devicectl answered.
 fn apple_devices(notes: &mut Vec<String>) -> (Vec<Device>, bool) {
     #[cfg(target_os = "macos")]

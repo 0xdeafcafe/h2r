@@ -139,7 +139,12 @@ The picks go to the recipe as `custom=` (package names) and `customdata=`
 |---|---|
 | Listed, every named file there and matching its manifest's hash | Sent. |
 | Listed with why: stale (a file changed since its manifest was written), a named file missing, no `manifest.toml`, a manifest that does not read | Refused with that why. Build or save the map again in Studio, then Refresh. |
-| Not in the last look | Refused as missing. Its row stays, selected, until clicked to drop it. |
+| Not in the last look | Refused as missing. |
+
+The picks the last look does not offer, listed with why or not at all
+(`device_discovery::missing_picks`), are named above the content list
+whatever the look found, even nothing. **Remove missing map** drops them,
+there and beside the refusal, and **Clear selection** drops every pick.
 
 The pack step and the device check the same again, so a map changed after
 the look still stops the build. Levels whose disc image is not in the disc
