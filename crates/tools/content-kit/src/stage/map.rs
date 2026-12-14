@@ -955,15 +955,29 @@ pub fn rebuild_free(base: &Base, hidden: &HashSet<TagKey>, pictures: &[TagKey]) 
 /// A map's own scenario made ready for [`rebuild_over`]: its one BSP
 /// descriptor must name `keys.sbsp` and `keys.ltmp`, and loses its section
 /// words (`Value::Bsp`, which [`attach_bsp`] writes again); its skies block
-/// is emptied (`kit::install_with` names the dome again). Returns the
-/// scenario and the sky the skies block named that is not `keys.sky`.
-pub fn own_scenario(mut tag: LooseTag, keys: &Keys) -> Result<(LooseTag, Option<TagKey>)> {
+/// is emptied (`kit::install_with` names the dome again). What extraction
+/// lost that is no block (bytes no array of the tag reaches: a removed
+/// placement's old elements) comes out as the gaps a fresh build records
+/// ([`ScenarioEdit::gaps`]); a lost block stays a loss, and stops the build.
+/// Returns the scenario, the sky the skies block named that is not
+/// `keys.sky`, and the gaps.
+pub fn own_scenario(
+    mut tag: LooseTag,
+    keys: &Keys,
+) -> Result<(LooseTag, Option<TagKey>, Vec<String>)> {
     let name = tag.key.to_string();
     let Body::Tree(tree) = &mut tag.body else {
         return Err(Error::Base(format!("{name} is an alias")));
     };
     let skies = crate::stage::sky::SKIES;
-    tree.losses.retain(|line| lost_block(line) != Some(skies));
+    let mut gaps = Vec::new();
+    for line in std::mem::take(&mut tree.losses) {
+        match lost_block(&line) {
+            Some(o) if o == skies => {}
+            Some(_) => tree.losses.push(line),
+            None => gaps.push(line),
+        }
+    }
     let desc = child(tree, 0, BSPS)
         .ok_or_else(|| Error::Base(format!("{name}: no BSP descriptor (+{BSPS:#x})")))?;
     {
@@ -1003,7 +1017,7 @@ pub fn own_scenario(mut tag: LooseTag, keys: &Keys) -> Result<(LooseTag, Option<
     if tree.nodes[0].bytes.len() >= skies as usize + 8 {
         empty_block(tree, 0, skies);
     }
-    Ok((tag, sky))
+    Ok((tag, sky, gaps))
 }
 
 /// Replaces the structure of a map this build made (`src` and `base` the
@@ -1036,7 +1050,7 @@ pub fn rebuild_over(
     let scnr = src
         .read(&base.scenario)?
         .ok_or_else(|| Error::Base(format!("{}: no {}", base.map, base.scenario)))?;
-    let (scenario, named) = own_scenario(scnr, &keys)?;
+    let (scenario, named, gaps) = own_scenario(scnr, &keys)?;
     let sky = sky.or(named);
     let roots = extra_roots(base, &keys, Some(&brushed), sky.as_ref(), Vec::new(), |p| {
         rebuild_free(base, &hidden, p)
@@ -1050,7 +1064,10 @@ pub fn rebuild_over(
             facts,
             keys,
             scenario,
-            scenario_edit: ScenarioEdit::default(),
+            scenario_edit: ScenarioEdit {
+                gaps,
+                ..ScenarioEdit::default()
+            },
             roots,
             key,
             brushed: Some(brushed),

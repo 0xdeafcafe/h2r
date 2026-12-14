@@ -140,7 +140,8 @@ fn tree(t: &LooseTag) -> &Tree {
 #[test]
 fn the_stage_dome_is_named_again_and_a_base_sky_kept() {
     let keys = Keys::new(SCENARIO);
-    let (tag, sky) = own_scenario(scenario(&keys, &keys.sky), &keys).expect("ready");
+    let (tag, sky, gaps) = own_scenario(scenario(&keys, &keys.sky), &keys).expect("ready");
+    assert!(gaps.is_empty());
     assert_eq!(sky, None);
     let t = tree(&tag);
     assert!(!t.nodes[0].fields.iter().any(|(o, _)| *o == SKIES));
@@ -156,7 +157,7 @@ fn the_stage_dome_is_named_again_and_a_base_sky_kept() {
     assert_eq!(tag.key, keys.scenario);
 
     let day = key(SKY, "sky\\day\\day");
-    let (tag, sky) = own_scenario(scenario(&keys, &day), &keys).expect("ready");
+    let (tag, sky, _) = own_scenario(scenario(&keys, &day), &keys).expect("ready");
     assert_eq!(sky, Some(day));
     assert!(!tree(&tag).nodes[0].fields.iter().any(|(o, _)| *o == SKIES));
 }
@@ -175,4 +176,25 @@ fn a_scenario_naming_another_level_is_refused() {
         t.nodes[2].count = 2;
     }
     assert!(own_scenario(tag, &keys).is_err());
+}
+
+#[test]
+fn dead_bytes_are_gaps_and_a_lost_block_stays_a_loss() {
+    let keys = Keys::new(SCENARIO);
+    let dead = "62 nonzero bytes in 1 ranges no array covers";
+    let lost = "block +0x50 (scenery) left empty: 3 elements";
+    let mut tag = scenario(&keys, &keys.sky);
+    if let Body::Tree(t) = &mut tag.body {
+        t.losses = vec![
+            format!("block +{SKIES:#x} (skies) left empty: 1 elements"),
+            dead.to_owned(),
+            lost.to_owned(),
+        ];
+    }
+    let (tag, _, gaps) = own_scenario(tag, &keys).expect("ready");
+    // Bytes nothing reaches (a removed placement's old elements) are
+    // recorded; the skies block is rebuilt anyway; a block that could not
+    // be read stays a loss, which stops the build.
+    assert_eq!(gaps, [dead]);
+    assert_eq!(tree(&tag).losses, [lost]);
 }
