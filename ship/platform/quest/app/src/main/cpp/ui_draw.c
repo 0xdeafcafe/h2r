@@ -104,7 +104,7 @@ void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_
         uint8_t col[4];
         with_alpha(col, hover ? UI_H2_WHITE : UI_H2_PALE, hover ? 255 : enabled ? UNFOCUSED_ALPHA : 70);
         // label at the skin's [23 10 0 255]: 10 units in from the item
-        ui_text_shadow(c, MX(-254 + 10), y + (UI_ROW_STEP - ui_text_height(BODY)) / 2 - 2 * U, BODY, col, label);
+        ui_text_shadow(c, MX(-254 + 10), y + (UI_ROW_STEP - ui_text_height(BODY)) / 2 - 4 * U, BODY, col, label);
     }
     ui_h2_legend(c, MENU_LEGEND_X, MENU_LEGEND_Y, BODY,
                  (struct ui_h2_prompt[]){{'A', "Select"}, {'B', "Back"}}, 2);

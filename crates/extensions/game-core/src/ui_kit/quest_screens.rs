@@ -261,6 +261,12 @@ mod tests {
         Some(Disc::open(&iso).expect("the disc opens"))
     }
 
+    /// Row 0's bar in the panel's units from its top: the list is anchored at
+    /// y 87 and the bar (`hilite`, 26 high) at (-12, -4) from it, so it spans
+    /// y 83 to 109 and the panel starts at y 205: 205 - 109 = 96. Row i is
+    /// 26 units lower.
+    const BAR0: usize = 205 - (87 + 22);
+
     fn row(l: &str, v: Option<&str>) -> Row {
         Row { label: l.into(), value: v.map(String::from), disabled: false }
     }
@@ -287,7 +293,7 @@ mod tests {
             ]
             .into_iter()
             .enumerate()
-            // offline: only Recenter, Reconnect, Stats and Quit can be used
+            // offline, as `ui_row_enabled` (ui_state.h) has it: only Recenter (1), Reconnect (2), Stats (3) and Quit (7) can be used
             .map(|(i, r)| Row { disabled: offline && matches!(i, 0 | 4 | 5 | 6), ..r })
             .collect(),
             focus,
@@ -349,7 +355,7 @@ mod tests {
         }
         // the rows stay where they are: row i's bar is 26 units from row i-1's
         // (the bar's left edge, a column of pixels left of the label)
-        let bar = |buf: &[u8], i: usize, y: usize| px(buf, w, 20, (118 - 4 + 26 * i) * SCALE + y);
+        let bar = |buf: &[u8], i: usize, y: usize| px(buf, w, 20, (BAR0 + 26 * i) * SCALE + y);
         for y in 0..(22 * SCALE) {
             // the offline menu's disabled Resume row (0) against its enabled,
             // unlit Recenter (1): the same bar
@@ -365,7 +371,7 @@ mod tests {
         let (all, _) = draw(&disc, &enabled).unwrap();
         let disabled = [0usize, 4, 5, 6];
         for i in 0..8 {
-            let top = (118 - 4 + 26 * i) * SCALE;
+            let top = (BAR0 + 26 * i) * SCALE;
             let differs = (top..top + 26 * SCALE)
                 .any(|y| (0..w).any(|x| px(&off, w, x, y) != px(&all, w, x, y)));
             assert_eq!(differs, disabled.contains(&i), "row {i}: only a disabled row's text changes");
@@ -377,7 +383,7 @@ mod tests {
             }
         }
         // and nothing outside the rows moves: above the first row and below the last
-        for y in (0..(114 * SCALE)).chain((114 + 26 * 8) * SCALE..h) {
+        for y in (0..(BAR0 * SCALE)).chain((BAR0 + 26 * 8) * SCALE..h) {
             for x in 0..w {
                 assert_eq!(px(&off, w, x, y), px(&all, w, x, y), "outside the rows at {x},{y}");
             }

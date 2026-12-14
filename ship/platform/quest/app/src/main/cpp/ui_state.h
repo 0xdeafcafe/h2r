@@ -48,7 +48,9 @@ enum ui_row {
 /// y 205 (so a unit's x is 273 more, its y 205 less).
 #define UI_ROW_X ((273 - 254 - 12) * UI_U)
 #define UI_ROW_W ((604 - 2 * (273 - 254 - 12)) * UI_U)
-#define UI_ROW_TOP ((205 - 87) * UI_U)
+// The anchor is the row's bottom left (y up), so the bar spans y 83 to 109 and
+// its top is 205 - 109 = 96 units down; the item top is 4 units under that.
+#define UI_ROW_TOP ((205 - (87 + 22) + 4) * UI_U)
 #define UI_ROW_H (26 * UI_U - 2)
 #define UI_ROW_STEP (26 * UI_U)
 
