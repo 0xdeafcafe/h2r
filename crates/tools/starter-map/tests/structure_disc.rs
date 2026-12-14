@@ -359,3 +359,89 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     assert_eq!(twice.scene.triangles(), back.triangles());
     Ok(())
 }
+
+/// A level of the disc goes out as a GLB and comes back as a new map's
+/// structure: a level sent to Blender and returned as it left.
+/// `H2_STRUCTURE_LEVEL` names the map's file stem (default: the base map of
+/// the `empty` template).
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let template = Template::named("empty")?;
+    let level = std::env::var("H2_STRUCTURE_LEVEL")
+        .unwrap_or_else(|_| template.common(Kind::Multiplayer).base.to_owned());
+    let (_, base, size) = maps
+        .iter()
+        .find(|(s, _, _)| *s == level)
+        .ok_or_else(|| format!("no {level}.map on the disc"))?;
+    let iso = std::path::PathBuf::from(std::env::var_os("H2_DISC").ok_or("set H2_DISC")?);
+
+    // 1. Out: the level's first structure as a scene and a GLB.
+    let mut source = scenario_edit::MapSource::region(iso.clone(), Some((*base, *size)));
+    source.shared = Some(iso);
+    let mut map = source.open()?;
+    let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
+    let mut files = scenario_edit::scene::resource_files(&source);
+    let out = level::export(&mut map, &mut raw, &mut files, 0)?;
+    let pictured = out.scene.materials.iter().filter(|m| m.picture.is_some()).count();
+    say!(
+        "level out: {} meshes, {} triangles, {} materials ({} with a picture), {} notes",
+        out.scene.meshes.len(),
+        out.scene.triangles(),
+        out.scene.materials.len(),
+        pictured,
+        out.notes.len()
+    );
+    for n in &out.notes {
+        say!("  note: {n}");
+    }
+    assert!(out.scene.triangles() > 1000, "{} triangles", out.scene.triangles());
+    assert!(pictured * 2 >= out.scene.materials.len(), "{pictured} pictures");
+    let glb = glb::write(&out.scene)?;
+    keep("level.glb", &glb);
+    let scene = gltf::read(&glb, None)?;
+    say!("level glb: {} bytes, {} triangles", glb.len(), scene.triangles());
+    assert_eq!(scene.triangles(), out.scene.triangles());
+
+    // 2. Back in: a new map over the same base, so each material finds the
+    // shader it was named for.
+    let mesh = Mesh { scene, options: Options::default(), origin: "level.glb".into() };
+    let built = build_with(
+        &template,
+        &Request::new("Level Back", Kind::Multiplayer)?,
+        &disc,
+        Some(&mesh),
+    )?;
+    let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    let count = |kind: &str| imported.materials.iter().filter(|m| m.kind == kind).count();
+    say!(
+        "level in: {} drawn triangles, {} drawn vertices, {} collision surfaces; materials: {} shader, {} picture, {} dev, {} special",
+        imported.drawn_triangles,
+        imported.drawn_vertices,
+        imported.collision_surfaces,
+        count("shader"),
+        count("picture"),
+        count("dev"),
+        count("special")
+    );
+    for p in &imported.problems {
+        say!("  problem: {p}");
+    }
+    for n in &imported.notes {
+        say!("  note: {n}");
+    }
+    assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
+
+    // 3. The new map's structure reads back with the same triangles.
+    let source = built.session.source().cloned().ok_or("the built map is not open")?;
+    let mut map = source.open()?;
+    let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
+    let mut files = scenario_edit::scene::resource_files(&source);
+    let back = level::export(&mut map, &mut raw, &mut files, 0)?;
+    say!("level back out: {} triangles, {} materials", back.scene.triangles(), back.scene.materials.len());
+    keep("level-back.glb", &glb::write(&back.scene)?);
+    assert_eq!(back.scene.triangles(), imported.drawn_triangles);
+    Ok(())
+}
