@@ -257,8 +257,11 @@ fn node(size: usize, fields: Vec<(u32, Value)>) -> Node {
     Node { bytes: vec![0; size], count: 1, size: size as u32, align: 4, fields }
 }
 
-const MONGOOSE_DRIVER: &str = "Hold \u{e000} to drive Mongoose";
-const MONGOOSE_FLIP: &str = "Hold \u{e000} to flip Mongoose";
+/// The rows as the Halo 3 import stores them (`h3_store_strings`): the
+/// string id's name and its text, Halo 3's interaction code U+E445 as
+/// Halo 2's action U+E448.
+const MONGOOSE_DRIVER: &str = "Hold \u{e448} to drive Mongoose";
+const MONGOOSE_FLIP: &str = "Hold \u{e448} to flip Mongoose";
 
 /// The HUD's string list, Halo 2's: four rows from row 0 of the table.
 fn hud_list() -> TagKey {
@@ -278,7 +281,7 @@ fn mixed_store() -> (Store, Vec<Sandbox>) {
     let hudg = k(b"hudg", r"ui\hud\default");
     let mut list = node(0x34, Vec::new());
     list.bytes[0x12..0x14].copy_from_slice(&4i16.to_le_bytes());
-    let rows = tags_rows(&[("mongoose_driver", MONGOOSE_DRIVER), ("mongoose_flip", MONGOOSE_FLIP)]);
+    let rows = tags_rows(&[("mongoose_enter_driver", MONGOOSE_DRIVER), ("mongoose_flip", MONGOOSE_FLIP)]);
     let res = RawRes { origin: tags::repo::Origin::Local, len: rows.len() as u32, hash: tags::repo::sha256(&rows) };
     let mut store = Store::default();
     store.raws.insert(res.hash, rows);
@@ -286,7 +289,7 @@ fn mixed_store() -> (Store, Vec<Sandbox>) {
     store.tags = vec![
         vehicle(&h2, "flip_warthog", &[(DRIVER, "enter_driver"), (0, "enter_passenger"), (GUNNER, "enter_gunner")]),
         vehicle(&h3, "warthog_flip", &[(DRIVER, "warthog_driver"), (0, "warthog_passenger")]),
-        vehicle(&mongoose, "mongoose_flip", &[(DRIVER, "mongoose_driver"), (0, "mongoose_passenger")]),
+        vehicle(&mongoose, "mongoose_flip", &[(DRIVER, "mongoose_enter_driver"), (0, "mongoose_enter_passenger")]),
         // Halo 1's vehicles name Halo 2's prompts (h1-objects `rebuild`).
         vehicle(&h1, "flip_warthog", &[(DRIVER, "enter_driver"), (0, "enter_passenger")]),
         LooseTag {
@@ -298,7 +301,7 @@ fn mixed_store() -> (Store, Vec<Sandbox>) {
         },
         LooseTag { key: hudg, body: tree(vec![node(0x488, vec![(0x3fc, Value::Ref(hud_list()))])], Vec::new()) },
         LooseTag { key: hud_list(), body: tree(vec![list], Vec::new()) },
-        LooseTag { key: k(b"unic", r"halo3\ui\strings"), body: tree(vec![node(0x34, Vec::new())], vec![res]) },
+        LooseTag { key: k(b"unic", r"halo3\ui\hud\hud_messages"), body: tree(vec![node(0x34, Vec::new())], vec![res]) },
         LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
         LooseTag { key: k(b"bipd", r"halo3\unit"), body: Body::Tree(Default::default()) },
         LooseTag { key: k(b"bipd", r"halo1\unit"), body: Body::Tree(Default::default()) },
@@ -351,7 +354,7 @@ fn a_halo3_mongooses_prompts_are_its_own_text_under_every_hud() {
         assert_eq!(text_of(&name(&seats[0])), Some(MONGOOSE_DRIVER), "{hud}: driver {seats:?}");
         assert_eq!(text_of(&name(&flip)), Some(MONGOOSE_FLIP), "{hud}: flip {flip:?}");
         // The carried names are the Mongoose's own under its prefix.
-        assert_eq!(name(&seats[0]), r"halo3\mongoose_driver", "{hud}");
+        assert_eq!(name(&seats[0]), r"halo3\mongoose_enter_driver", "{hud}");
         assert!(rows.iter().all(|(n, _)| n.starts_with(r"halo3\")), "{hud}: {rows:?}");
         assert_eq!(src.applied().carried_prompts, 2, "{hud}");
         // Its prompts are its own: not a fill.
@@ -400,14 +403,14 @@ fn a_prompt_with_no_text_is_a_named_gap() {
     let warthog = prompts_of(&src.read(&h3).unwrap().unwrap());
     assert_eq!(warthog, (text("flip_warthog"), vec![text("enter_driver"), text("enter_passenger")]));
     let (_, seats) = prompts_of(&src.read(&mongoose).unwrap().unwrap());
-    assert_eq!(seats[1], text("mongoose_passenger"));
+    assert_eq!(seats[1], text("mongoose_enter_passenger"));
     let mut gaps: Vec<(TagKey, String)> =
         src.applied().prompt_gaps.iter().map(|g| (g.vehicle.clone(), g.name.clone())).collect();
     gaps.sort();
     assert_eq!(
         gaps,
         vec![
-            (mongoose.clone(), "mongoose_passenger".to_owned()),
+            (mongoose.clone(), "mongoose_enter_passenger".to_owned()),
             (h3.clone(), "warthog_driver".to_owned()),
             (h3.clone(), "warthog_flip".to_owned()),
             (h3.clone(), "warthog_passenger".to_owned()),

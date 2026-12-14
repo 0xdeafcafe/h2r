@@ -63,8 +63,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Draw each instance triangle in every cluster it lies in.
-pub const CONVERTER: u32 = 249;
+/// Store every string list with its English rows (`h3_store_strings`).
+pub const CONVERTER: u32 = 250;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
@@ -171,6 +171,8 @@ pub struct MapReport {
     pub cast_error_count: usize,
     /// The HUD step (`h3_store_hud`).
     pub hud: crate::h3_store_hud::HudStep,
+    /// The strings step (`h3_store_strings`).
+    pub strings: crate::h3_store_strings::StringStep,
     /// The level step: the scenario, its unmapped entries, the entry.
     pub level: LevelStep,
     /// Every named loss of the map (the structures', the HUD's, the
@@ -1282,6 +1284,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     });
     crate::h3_store_hud::hud(store, &source, &mut set, &mut report, &mut variants, digits.as_ref().map_err(String::as_str));
     run.timings.add("hud", t.elapsed());
+    let t = Instant::now();
+    crate::h3_store_strings::strings(store, &source, &mut set, &mut report, &mut variants);
+    run.timings.add("strings", t.elapsed());
     // A level whose content authors no [fog] takes Halo 3's own
     // atmosphere: its clusters name no Halo 2 fog. Content that does not
     // read keeps the fog's element; the level step names the error.

@@ -319,6 +319,21 @@ impl<R: Read + Seek> H3Map<R> {
         read_resource(&mut self.reader, self.len, section, offset, len)
     }
 
+    /// `len` bytes at an address in the locale section (the globals'
+    /// language tables name them, [`crate::locale`]).
+    pub fn read_locale(&mut self, addr: u32, len: usize) -> Result<Vec<u8>> {
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let section = *self.header.section(SectionKind::Locale);
+        let bounds = || Error::Bounds { what: "locale range", offset: addr as u64, size: len as u64, limit: section.size as u64 };
+        let rel = addr.checked_sub(section.vaddr).ok_or_else(bounds)? as u64;
+        if rel + len as u64 > section.size as u64 {
+            return Err(bounds());
+        }
+        self.read_file(section.file_start() + rel, len, "locale data")
+    }
+
     /// Drop all tag tables. The header bounds lazy reads of individual
     /// model layouts and the raw resource stream.
     pub(crate) fn into_resources(self) -> Resources<R> {
