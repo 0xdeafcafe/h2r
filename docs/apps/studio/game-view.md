@@ -719,8 +719,8 @@ The screen is a pane of exactly the World's rectangle that scrolls when it holds
 [ primary action ]  [ Stop ]  [ More ▾ ]
                                ├ the other way out (a dropped link: Restart game)
                                ├ Copy details
-                               ├ Open log
-                               └ Open crash report
+                               ├ Open log · Copy log path
+                               └ Open crash report · Copy crash report path
 ```
 
 Each phase has one primary action (`primary`), **Stop** while something runs, and **More** for the rest (`alternatives`):
@@ -739,8 +739,11 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 |---|---|---|
 | **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
 | More → **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |
-| More → **Open log** | a run has a log | the run's or the crash's log |
-| More → **Open crash report** | a crash with a report | the `.ips` file |
+| More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
+| More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
+| More → **Copy log path**, **Copy crash report path** | the file is known, on any platform | its path on the clipboard |
+
+An open that fails (the file gone since the menu drew, an opener that does not run, or one that refuses) says why under the actions while that file is the one the screen shows: `Could not open <path>: <why>`, with **Copy file path** and **Dismiss** (`open_failed`). An open that works drops it.
 
 A retry keeps the last attempt's reason: `Play::retry_rest` moves `start_failure` (else the exit's reason) to `Play::retrying`, the screen reads `retrying` with it until `run_prepared` spawns a game, and a new failure replaces it (`drive_rest` drops `retrying` when one arrives).
 

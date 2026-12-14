@@ -3,13 +3,16 @@
 //! status screen"): the phase, the map, the attempt, the host and the
 //! reason, the start's steps, one primary action for the phase, **Stop**
 //! and a **More** menu with the other way out, **Copy details**, **Open
-//! log** and **Open crash report**. The log's tail and the crash report's
+//! log** and **Open crash report**, and each file's path to copy. An
+//! open that fails says why beside the actions, with **Copy file path**.
+//! The log's tail and the crash report's
 //! frames fold under **Technical details**. The whole screen is a pane of
 //! the World's own rectangle that scrolls, so nothing falls outside it at
 //! any size. Only the level's own picture ever shows after it: nothing of
 //! an earlier map is held behind it.
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 
 use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
 
@@ -370,6 +373,23 @@ enum More {
     Copy,
     OpenLog,
     OpenReport,
+    CopyLogPath,
+    CopyReportPath,
+}
+
+/// An **Open log** or **Open crash report** that did not open: the file
+/// and why. The screen says so beside the actions, with **Copy file
+/// path**, while that file is the one it shows; a later open that works,
+/// or **Dismiss**, drops it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OpenFailed {
+    path: PathBuf,
+    why: String,
+}
+
+thread_local! {
+    /// The screen's last failed open (view state of the screen alone).
+    static OPEN_FAILED: RefCell<Option<OpenFailed>> = const { RefCell::new(None) };
 }
 
 /// The primary action, **Stop** while something runs, and **More**,
@@ -387,11 +407,14 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End Studio's game and start the level again").off(offer_off(s, o)).row())
         .collect();
     rows.push(MenuItem::new(More::Copy, "world-recovery-copy-details", icon::COPY, "Copy details", "The phase, the reason, the run, the first failure and the log's last lines").row());
+    // Each file can be opened, and its path copied wherever it cannot.
     if let Some(log) = log {
         rows.push(MenuItem::new(More::OpenLog, "world-recovery-open-log", icon::LOG, "Open log", log.display().to_string()).off(open_off(log)).row());
+        rows.push(MenuItem::new(More::CopyLogPath, "world-recovery-copy-log-path", icon::COPY, "Copy log path", log.display().to_string()).row());
     }
     if let Some(report) = report {
         rows.push(MenuItem::new(More::OpenReport, "world-recovery-open-report", icon::FILE, "Open crash report", report.path.display().to_string()).off(open_off(&report.path)).row());
+        rows.push(MenuItem::new(More::CopyReportPath, "world-recovery-copy-report-path", icon::COPY, "Copy crash report path", report.path.display().to_string()).row());
     }
     action_group(ui, |g| {
         if let Some(o) = primary(s.recovery, s.phase)
@@ -415,17 +438,67 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         }
         Some(More::OpenLog) => {
             if let Some(log) = log {
-                open(log);
+                open_noting(log);
             }
         }
         Some(More::OpenReport) => {
             if let Some(report) = report {
-                open(&report.path);
+                open_noting(&report.path);
+            }
+        }
+        Some(More::CopyLogPath) => {
+            if let Some(log) = log {
+                copy_path(ui, log);
+            }
+        }
+        Some(More::CopyReportPath) => {
+            if let Some(report) = report {
+                copy_path(ui, &report.path);
             }
         }
         None => {}
     }
+    open_failed(ui, &[log, report.map(|r| r.path.as_path())]);
     act
+}
+
+fn copy_path(ui: &Ui, path: &Path) {
+    crate::ui::console::copy_text(ui, &path.display().to_string());
+    crate::ui::toast::push("Copied file path");
+}
+
+/// Open `path`; a failure is kept to show beside the actions, a success
+/// drops the last one.
+fn open_noting(path: &Path) {
+    let failed = open(path).err().map(|why| OpenFailed { path: path.to_path_buf(), why });
+    OPEN_FAILED.with(|f| *f.borrow_mut() = failed);
+}
+
+/// The last failed open, under the actions, while its file is one of
+/// `shown` (the screen's log and crash report): what did not open and why,
+/// **Copy file path** and **Dismiss**.
+fn open_failed(ui: &Ui, shown: &[Option<&Path>]) {
+    let Some(f) = OPEN_FAILED.with(|f| f.borrow().clone()) else {
+        return;
+    };
+    if !shown.iter().flatten().any(|p| *p == f.path.as_path()) {
+        return;
+    }
+    crate::ui::message::line(ui, "world-recovery-open-failed", &open_failed_line(&f.path, &f.why), theme::ERROR);
+    let (copy, dismiss) = action_group(ui, |g| {
+        (g.action_off("Copy file path", "world-recovery-copy-path", None), g.ghost("Dismiss", "world-recovery-open-dismiss"))
+    });
+    if copy {
+        copy_path(ui, &f.path);
+    }
+    if dismiss {
+        OPEN_FAILED.with(|f| *f.borrow_mut() = None);
+    }
+}
+
+/// What the screen says when a file did not open.
+fn open_failed_line(path: &Path, why: &str) -> String {
+    format!("Could not open {}: {why}", path.display())
 }
 
 fn crashed_head(ui: &Ui, c: &Crashed, compact: bool, width: f32) {
@@ -493,8 +566,33 @@ fn open_off(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn open(path: &Path) {
-    let _ = std::process::Command::new("open").arg(path).spawn();
+/// Open `path` with the system's opener and wait for its answer: a file
+/// gone since the menu drew, an opener that does not run or one that
+/// refuses (no app for the file) says why.
+fn open(path: &Path) -> Result<(), String> {
+    if let Some(why) = open_off(path) {
+        return Err(why.to_owned());
+    }
+    let out = std::process::Command::new("open")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("the opener did not run: {e}"))?;
+    opener_answer(out.status.success(), out.status.code(), &String::from_utf8_lossy(&out.stderr))
+}
+
+/// What the opener's exit means: nothing when it succeeded, else its own
+/// first line, else its status.
+fn opener_answer(success: bool, code: Option<i32>, stderr: &str) -> Result<(), String> {
+    if success {
+        return Ok(());
+    }
+    match stderr.lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some(line) => Err(line.to_owned()),
+        None => Err(match code {
+            Some(c) => format!("the opener exited with status {c}"),
+            None => "the opener was stopped by a signal".to_owned(),
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -730,5 +828,23 @@ mod tests {
                 assert!(y0 >= rect[1] && y1 <= rect[1] + ht, "{w}x{ht}: {id} y {y0}..{y1}");
             }
         }
+    }
+
+    #[test]
+    fn a_failed_open_says_why_from_the_openers_answer() {
+        assert_eq!(opener_answer(true, Some(0), ""), Ok(()));
+        assert_eq!(
+            opener_answer(false, Some(1), "\nThe file /tmp/x.ips does not exist.\nmore"),
+            Err("The file /tmp/x.ips does not exist.".into())
+        );
+        assert_eq!(opener_answer(false, Some(1), "  "), Err("the opener exited with status 1".into()));
+        assert_eq!(opener_answer(false, None, ""), Err("the opener was stopped by a signal".into()));
+        // A file gone since the menu drew is refused before the opener runs.
+        let gone = Path::new("/nonexistent/h2-recovery/play-9.log");
+        assert!(open(gone).is_err());
+        assert_eq!(
+            open_failed_line(gone, "The file is gone"),
+            "Could not open /nonexistent/h2-recovery/play-9.log: The file is gone"
+        );
     }
 }
