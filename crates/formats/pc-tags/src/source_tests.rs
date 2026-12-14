@@ -314,6 +314,65 @@ fn a_group_with_no_layout_is_an_error() {
     assert_eq!(err, "invented\\other.othr: root: no layout for the group");
 }
 
+/// Layouts for a length the element states but the schema does not pair:
+/// a bitmap image element as the root (`0x74` bytes, LOD 0 at `+0x1c`, its
+/// length at `+0x34`), and a tag whose raw pointer lands inside that LOD.
+const STATED: &str = "\
+group bitm 0x74 align 4
+  0x1c raw
+group othr 0x8 align 4
+  0x4 raw
+";
+
+const LOD: &[u8] = b"an invented stream standing in for zlib";
+
+/// A level with the image in slot 0 and, in slot 1, a raw pointer `inside`.
+fn stated_level(inside: u32) -> PcMap {
+    let mut image = Block::zeroed(0x74);
+    put(&mut image.bytes, 0x34, LOD.len() as u32);
+    image.raw(0x1c, RawRef::Local(RawId(0)));
+    let mut other = Block::zeroed(8);
+    put(&mut other.bytes, 4, inside);
+    let built = |slot: usize, class: &str, name: &str, root: Block| {
+        Some(PcSlot {
+            group: four(class),
+            id: id(slot),
+            name: Some(name.into()),
+            payload: PcPayload::Built(root),
+        })
+    };
+    let set = PcSet {
+        kind: PcKind::Vista,
+        cache_type: CacheType::Multiplayer,
+        name: "level".into(),
+        scenario_path: "invented\\image".into(),
+        created: 0,
+        mask: MASK,
+        groups: vec![group("bitm"), group("othr")],
+        strings: vec![Some(String::new())],
+        slots: vec![
+            built(0, "bitm", "invented\\image", image),
+            built(1, "othr", "invented\\other", other),
+        ],
+        scenario: TagId::NULL,
+        globals: TagId::NULL,
+        raws: vec![LOD.to_vec()],
+        header: Vec::new(),
+    };
+    PcMap::parse(set.build().unwrap()).unwrap()
+}
+
+#[test]
+fn a_bitmap_lod_reads_its_stated_length_past_a_start_inside_it() {
+    let at = stated_level(0).header().raw_table.0;
+    let map = stated_level(at + 4);
+    let mut src = PcSource::with_schema(&map, Schema::parse(STATED).unwrap()).unwrap();
+    let tag = src.read(&key("bitm", "invented\\image")).unwrap().unwrap();
+    let raw = &tag.tree().unwrap().raws[0];
+    assert_eq!(raw.len, LOD.len() as u32);
+    assert_eq!(src.raw(raw).unwrap(), LOD);
+}
+
 /// Groups whose tags the owner's maps are known not to read yet. Filled
 /// from the first run of the test below.
 const KNOWN_UNREAD: &[&str] = &[];

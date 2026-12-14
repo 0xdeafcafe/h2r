@@ -47,7 +47,7 @@ The **S** rows rest on bitmaps of the same name changing format between the Xbox
 
 | Form | Layout | Evidence |
 |---|---|---|
-| Vista | one zlib stream per LOD, starting `78 DA` (`pack_vista`, `unpack_vista`) | **V** |
+| Vista | one zlib stream per LOD, starting `78 DA` (`pack_vista`, `unpack_vista`); the stream is exactly the image element's LOD size (`+0x34` for LOD 0), which `PcSource` reads it by (`STATED_SIZES`): the inferred schema pairs no size with LOD 0, and read to the next raw start a stream can be cut short | **V**: 1859 of 1859 LODs of the owner's three maps inflate at that length ([note](notes/2026-12-15-vista-inline-streams.md#bitmap-lods)) |
 | MCC | `u32 n`, `i32 size[n]`, the chunks; a size above zero is a zlib stream, below zero raw; each chunk holds 0x40000 bytes of the LOD, the last the rest (`pack_mcc`, `unpack_mcc`) | **S** from the community converter's description; **Test** `mcc_pack_round_trips_with_a_raw_chunk` |
 
 `unpack_mcc` refuses a chunk other than the last that is not 0x40000 bytes, a zero size and bytes after the last chunk. Both unpackers stop at 256 MiB (`MAX_LOD_BYTES`).

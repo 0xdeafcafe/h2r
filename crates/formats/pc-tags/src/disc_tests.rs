@@ -350,10 +350,14 @@ fn the_owners_maps_against_the_xbox_tag_store() {
     }
 }
 
+/// Groups whose every own tag must take its resources to the Xbox form.
+const GEOMETRY_GROUPS: [&str; 4] = ["sbsp", "ltmp", "mode", "PRTM"];
+
 /// Every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM` and `DECR` to the Xbox
 /// layout (`convert::to_xbox`), then its resources to the Xbox form
-/// (`raws::to_xbox`). A measurement: refusals are printed per group with
-/// the first reason; only a panic fails it.
+/// (`raws::to_xbox`). Prints per group the tags, the converted, the
+/// resources made and the refused with the first reason; fails when a tag
+/// of [`GEOMETRY_GROUPS`] is refused.
 #[test]
 #[ignore = "needs H2_PC_MAPS, a folder of Halo 2 Vista maps"]
 fn the_owners_resources_convert_to_xbox() {
@@ -392,4 +396,10 @@ fn the_owners_resources_convert_to_xbox() {
             reason.as_deref().unwrap_or("")
         );
     }
+    let refused: Vec<String> = groups
+        .iter()
+        .filter(|(g, v)| GEOMETRY_GROUPS.contains(&g.as_str()) && v.3 > 0)
+        .map(|(g, v)| format!("{g}: {} of {} ({})", v.3, v.0, v.4.as_deref().unwrap_or("")))
+        .collect();
+    assert!(refused.is_empty(), "geometry the Xbox form refused:\n{}", refused.join("\n"));
 }
