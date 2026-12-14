@@ -25,9 +25,10 @@
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
 //! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
 //! "Global materials"): with the target's materials sheet (`materials`),
-//! with their own values; for a Halo 3 level in a sandbox with none, each
-//! as a copy of its Halo 2 alias, so the indices the level's collision and
-//! models hold resolve. A Halo 3 level whose store lacks the sheet is an
+//! with their own values; for a Halo 3 level, or a build that reads Halo 3
+//! tags (Halo 3 weapons on a Halo 2 level), in a sandbox with none, each
+//! as a copy of its Halo 2 alias, so the indices the level's collision,
+//! models and projectile material responses hold resolve. A Halo 3 level whose store lacks the sheet is an
 //! error naming it.
 //!
 //! With the target's player globals sheet (`player_globals`), the globals
@@ -1174,12 +1175,22 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
+    /// Whether the globals take Halo 3's global materials: the target
+    /// names a materials sheet, the level is Halo 3's, or the build reads
+    /// Halo 3 tags (a mix with Halo 3 weapons on a Halo 2 level). Those
+    /// tags index the materials past Halo 2's; without the appended
+    /// materials a projectile's response rows and a `foot`'s effects name
+    /// no material of the level, and no impact effect plays.
+    fn halo3_materials(&self) -> bool {
+        let target = self.resolved.get(&self.target);
+        target.is_some_and(|s| s.materials.is_some() || self.resolved.takes_halo3_tags(s))
+            || level_store::key::Game::Halo3.owns(&self.scenario)
+    }
+
     /// Establish the material indices before the closure can read an
     /// object, even when its key precedes the globals in the roots.
     pub(crate) fn prepare_materials(&mut self, store: &std::path::Path) -> Result<()> {
-        if self.resolved.get(&self.target).is_none_or(|s| s.materials.is_none())
-            && !level_store::key::Game::Halo3.owns(&self.scenario)
-        {
+        if !self.halo3_materials() {
             return Ok(());
         }
         let key = self.globals.clone();
@@ -1215,7 +1226,9 @@ impl<S: TagSource> SandboxSource<S> {
     /// collision and models index past Halo 2's materials.
     fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
-        let halo3 = level_store::key::Game::Halo3.owns(&self.scenario);
+        // A Halo 3 level, or a build that reads Halo 3 tags (Halo 3 weapons
+        // on a Halo 2 level), whose sandbox has no sheet takes the aliases.
+        let halo3 = self.halo3_materials();
         let (key, port) = match named {
             Some(k) => (k, true),
             None if halo3 => (TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH.to_owned()), false),
