@@ -19,7 +19,7 @@
 //! it would change and writes them on **Write**.
 use dear_imgui_rs::{Key, Ui};
 
-use super::controls::{self, Mark, ToolItem};
+use super::controls::{self, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::{clouds, sky_tags, world_tag};
 use crate::play::engine::Lighting;
@@ -135,8 +135,11 @@ pub struct LightUi {
     /// The save shown for review: which, and its plan or why there is none.
     plan: Option<(Saving, Result<SavePlan, String>)>,
     opening: bool,
-    /// The last save's outcome, under the button.
+    /// What the last add, remove or sky change said, at the foot.
     said: Option<String>,
+    /// What the last Write of the clouds, the world or the sky light did,
+    /// under its Save ([`wrote_line`]).
+    wrote: Option<Wrote>,
     /// The Quick row, A/B and term views (`ui::light_ab`).
     ab: super::light_ab::AbUi,
     /// The clouds' and the world's rows (`ui::light_sky`).
@@ -512,8 +515,101 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
     }
 }
 
+/// What the last Write of a section's save did, shown under its Save.
+#[derive(Clone, Debug, PartialEq)]
+enum Wrote {
+    /// Written: the package and file it went to (`package_file`), the
+    /// map that reads it, and what the save covered (the sky light's set
+    /// dials), so a later edit takes the line away.
+    Saved { which: Saving, to: String, map: String, covered: serde_json::Value },
+    /// Not written, and why.
+    Failed { which: Saving, why: String },
+}
+
+impl Saving {
+    /// What the save writes, as its lines name it.
+    const fn noun(self) -> &'static str {
+        match self {
+            Saving::Clouds => "The clouds",
+            Saving::World => "The world",
+            Saving::SkyLight => "The sky light",
+        }
+    }
+}
+
+/// `path` as `<package>/<path in it>`, the package being the folder above
+/// it that holds a manifest (`content/sky`'s `package.toml`); its file name
+/// where none does.
+fn package_file(path: &std::path::Path) -> String {
+    let root = path.ancestors().skip(1).find(|d| d.join(content::package::MANIFEST_FILE).is_file());
+    let named = root.and_then(|r| Some((r.file_name()?.to_string_lossy().into_owned(), path.strip_prefix(r).ok()?)));
+    match named {
+        Some((package, inner)) => format!("{package}/{}", inner.to_string_lossy().replace('\\', "/")),
+        None => file_name(&path.to_string_lossy()).to_owned(),
+    }
+}
+
+/// What a sky light save covers now: the dials set over its item.
+fn sky_light_covered(app: &App) -> serde_json::Value {
+    app.pairing.engine.cloud_layer.as_ref().map_or(serde_json::Value::Null, |l| l["sky_light"]["overrides"].clone())
+}
+
+/// Whether what `which` wrote still stands: nothing changed since.
+fn still_saved(app: &mut App, which: Saving, covered: &serde_json::Value) -> bool {
+    match which {
+        Saving::Clouds => clouds::pending(app).is_err(),
+        Saving::World => world_tag::pending(app).is_err(),
+        Saving::SkyLight => sky_light_covered(app) == *covered,
+    }
+}
+
+/// The plan of `which`'s save, for the review.
+fn plan_of(app: &mut App, which: Saving) -> Option<Result<SavePlan, String>> {
+    match which {
+        Saving::Clouds => Some(clouds::plan_save(app)),
+        Saving::World => Some(world_tag::plan_save(app)),
+        Saving::SkyLight => {
+            let e = &app.pairing.engine;
+            e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()))
+        }
+    }
+}
+
+/// Opens the review of `which`'s save.
+fn review(app: &mut App, st: &mut LightUi, which: Saving) {
+    st.plan = plan_of(app, which).map(|p| (which, p));
+    st.opening = true;
+    st.wrote = None;
+}
+
+/// Under a section's Save, what its last Write did: **Saved to
+/// <package>/<file>** while nothing has changed since (an edit takes the
+/// line away, so a draft never reads as saved), or a Failed band with the
+/// reason and **Review again**.
+fn wrote_line(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
+    let again = match &st.wrote {
+        Some(Wrote::Saved { which: w, to, map, covered }) if *w == which => {
+            if still_saved(app, which, covered) {
+                controls::note(ui, &format!("Saved to {to}. The next load of {map} reads it."), Some(theme::DIM));
+            } else {
+                st.wrote = None;
+            }
+            false
+        }
+        Some(Wrote::Failed { which: w, why }) if *w == which => {
+            let title = format!("{} was not saved", which.noun());
+            controls::view_state(ui, ViewState::Failed, &title, why, Some(("Review again", "light-save-again")))
+        }
+        _ => false,
+    };
+    if again {
+        review(app, st, which);
+    }
+}
+
 /// **Save clouds** or **Save world**: the review of the save into the
-/// tag's source, off with its reason (nothing changed, no item).
+/// tag's source, off with its reason (nothing changed, no item); under
+/// it what the last Write did.
 fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
     let (label, id, pending) = match which {
         Saving::Clouds => ("Save clouds", "light-save-clouds", clouds::pending(app)),
@@ -525,42 +621,43 @@ fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
         ui.set_item_tooltip(format!("Write {} into {}; shows the change first", fields.join(", "), file.display()));
     }
     if clicked && off.is_none() {
-        let plan = match which {
-            Saving::Clouds => clouds::plan_save(app),
-            _ => world_tag::plan_save(app),
-        };
-        st.plan = Some((which, plan));
-        st.opening = true;
-        st.said = None;
+        review(app, st, which);
     }
+    wrote_line(ui, app, st, which);
 }
 
-/// **Save to map…** for the sky light as an icon, off with its reason,
-/// beside the item it writes.
-fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
+/// **Save to scenario…** for the sky light as an icon, off with its
+/// reason, beside the item it would write; under it what the last Write
+/// did.
+fn save_row(ui: &Ui, app: &mut App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
     let tip = "Save to scenario\u{2026} Writes the sky and atmosphere fields to this scenario's content/sky item; shows the change first";
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
     if controls::icon_tool(ui, &save) {
-        let e = &app.pairing.engine;
-        st.plan = e.cloud_layer.as_ref().map(|layer| (Saving::SkyLight, look::plan_save_all(layer, e.sky_dir().as_deref())));
-        st.opening = true;
-        st.said = None;
+        review(app, st, Saving::SkyLight);
     }
     if let Some(layer) = app.pairing.engine.cloud_layer.as_ref() {
         let map = layer["map"].as_str().unwrap_or("no map");
-        let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-            (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
-            (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-            _ => "no item yet: the save adds one".to_owned(),
+        let to = match (layer["source"].as_str(), layer["path"].as_str()) {
+            (Some("package"), Some(p)) => format!("writes {map}'s content/sky/{}", file_name(p)),
+            (Some("level"), Some(p)) => format!("writes over the level's {}", file_name(p)),
+            _ => format!("adds {map} an item of its own in content/sky"),
         };
         ui.same_line();
-        controls::note(ui, &format!("{map} \u{b7} {from}"), None);
+        let line = format!("Save {to}");
+        let room = ui.content_region_avail()[0].max(1.0);
+        controls::note(ui, &controls::fit_text(ui, &line, room), None);
+        ui.set_item_tooltip(&line);
     }
+    wrote_line(ui, app, st, Saving::SkyLight);
 }
 
+/// The widest a file's path grows in the review before it is cut in the
+/// middle (whole on hover).
+const PATH_MAX: f32 = 460.0;
+
 /// The save's review: each file and the fields it changes, Write and
-/// Cancel.
+/// Cancel. A Write's outcome is the section's [`wrote_line`].
 fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
     if std::mem::take(&mut st.opening) {
         ui.open_popup(SAVE_TITLE);
@@ -583,7 +680,10 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
-                controls::note(ui, &format!("{}  ({what})", f.path.display()), None);
+                let path = f.path.display().to_string();
+                let room = (PATH_MAX - ui.calc_text_size(&format!("  ({what})"))[0]).max(80.0);
+                controls::note(ui, &format!("{}  ({what})", theme::fit_middle(ui, &path, room)), None);
+                ui.set_item_tooltip(&path);
             }
             if plan.new_item {
                 ui.text_wrapped(format!(
@@ -602,18 +702,20 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             close |= controls::ghost(ui, "Cancel", "light-save-cancel");
             ui.same_line();
             if controls::primary_action_off(ui, "Write", "light-save-write", None) && !close {
+                let which = *which;
                 let written = match which {
                     Saving::SkyLight => look::write(plan),
                     Saving::Clouds => sky_tags::write(plan).map(|()| clouds::wrote(app)),
                     Saving::World => sky_tags::write(plan).map(|()| world_tag::wrote(app)),
                 };
-                st.said = Some(match written {
-                    Ok(()) => format!(
-                        "Saved to {}. The next load of {} reads it.",
-                        file_name(&plan.file.to_string_lossy()),
-                        plan.map
-                    ),
-                    Err(why) => why,
+                st.wrote = Some(match written {
+                    Ok(()) => Wrote::Saved {
+                        which,
+                        to: package_file(&plan.file),
+                        map: plan.map.clone(),
+                        covered: if which == Saving::SkyLight { sky_light_covered(app) } else { serde_json::Value::Null },
+                    },
+                    Err(why) => Wrote::Failed { which, why },
                 });
                 close = true;
             }
@@ -705,5 +807,28 @@ mod tests {
             assert!(line.starts_with(&format!("{}: ", l.label())), "{line}");
             assert!(line.contains(&format!("Compared against {}: {}", other.label(), lighting_words(other))), "{line}");
         }
+    }
+
+    /// A Write names where it went as `<package>/<file in it>`, the package
+    /// the folder above that holds a manifest; a file in none by its name.
+    #[test]
+    fn a_save_names_its_package_and_file() {
+        let root = std::env::temp_dir().join(format!("c8-package-file-{}", std::process::id()));
+        let sky = root.join("content").join("sky");
+        std::fs::create_dir_all(sky.join("tags")).unwrap();
+        std::fs::write(sky.join(content::package::MANIFEST_FILE), "").unwrap();
+        assert_eq!(package_file(&sky.join("tags").join("ascension.clds.yaml")), "sky/tags/ascension.clds.yaml");
+        assert_eq!(package_file(&sky.join("ascension.light.yaml")), "sky/ascension.light.yaml");
+        assert_eq!(package_file(&root.join("loose.yaml")), "loose.yaml");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Each save names what it writes in its outcome lines.
+    #[test]
+    fn each_save_names_what_it_writes() {
+        let nouns = [Saving::Clouds, Saving::World, Saving::SkyLight].map(Saving::noun);
+        assert!(nouns.iter().all(|n| n.starts_with("The ")));
+        assert_ne!(nouns[0], nouns[1]);
+        assert_ne!(nouns[1], nouns[2]);
     }
 }

@@ -387,7 +387,7 @@ pub(super) fn unsaved(draft: &EnvDoc, saved: Option<&EnvDoc>) -> usize {
 }
 
 /// The last two parts of `place`: `environment/<map>.json`.
-fn short_file(place: &str) -> String {
+pub(super) fn short_file(place: &str) -> String {
     let parts: Vec<&str> = place.rsplit(['/', '\\']).take(2).collect();
     parts.into_iter().rev().collect::<Vec<_>>().join("/")
 }
