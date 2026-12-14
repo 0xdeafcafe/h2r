@@ -24,6 +24,7 @@
 
 pub mod edges;
 pub mod gpu;
+mod mirror;
 pub mod reference;
 pub mod ripple;
 pub mod sim;

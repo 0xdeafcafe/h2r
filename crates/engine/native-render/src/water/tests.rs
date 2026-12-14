@@ -309,6 +309,23 @@ fn a_cube_reflecting_look_makes_no_mirror_plane() {
     assert_eq!(planes[0].height, 1.0);
 }
 
+#[test]
+fn mirror_bounds_include_chop_ripples_and_sloped_triangles() {
+    let mut l = look();
+    l.maps[level_packs::water_pack::map::DISPLACEMENT].layout = level_packs::water_pack::Layout::Array;
+    l.params[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 2].fill(1.0);
+    l.params[param::DISPLACEMENT_RANGE..param::DISPLACEMENT_RANGE + 3].copy_from_slice(&[0.2, 0.1, 0.3]);
+    l.params[param::WAVE_HEIGHT] = 1.0;
+    l.params[param::CHOPPINESS..param::CHOPPINESS + 3].copy_from_slice(&[1.0, 2.0, 1.0]);
+    let mut pack = Pack { looks: vec![l], surfaces: vec![quad([1.0, 1.2, 1.3, 1.5])], ..Default::default() };
+    assert!(planes(&pack).is_empty());
+    let b = mirror::bounds(&pack)[0];
+    let reach = (0.2 + 0.1 * 2.0 + 0.3) * 0.5 * 3.0 + ripple::DISPLACEMENT;
+    assert!((b.min[0] + reach).abs() < 1e-5 && (b.max[2] - 1.5 - reach).abs() < 1e-5);
+    pack.looks[0].options.cube_reflection = true;
+    assert!(mirror::bounds(&pack).is_empty());
+}
+
 /// The block carries the slope layers: weights in row 19, each layer's
 /// transform in rows 20 to 23 with its offset scrolled and wrapped (a
 /// layer of weight 0 neutral), the cube-reflection flag in row 24; Full

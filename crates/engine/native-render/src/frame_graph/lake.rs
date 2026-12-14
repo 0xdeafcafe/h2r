@@ -105,6 +105,23 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -
     out
 }
 
+/// Clip only for a single filtered reader. An additional reader could
+/// sample another part of the mirror, even from a sloped patch of water.
+pub(super) fn scissor(ops: &[FrameOp], cameras: &Cameras, lake: &LakeMirror, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+    if !lake.filtered {
+        return None;
+    }
+    let mut readers = ops.iter().filter_map(|op| match op {
+        FrameOp::Stage { slot, stage } if slot.view == lake.view && slot.slot.in_game_view() && stage.filtered_water_mirrors() => Some(stage),
+        _ => None,
+    });
+    let stage = readers.next()?;
+    if readers.next().is_some() {
+        return None;
+    }
+    stage.water_mirror_scissor(&cameras.get(lake.view)?, lake.height, size)
+}
+
 /// Whether op `i` of `ops` is where game view `view`'s mirrors and copy go
 /// before: the view's first stage that is layer 8 or draws water
 /// ([`crate::stage::Stage::water_planes`]), as [`plan`] anchors them.
