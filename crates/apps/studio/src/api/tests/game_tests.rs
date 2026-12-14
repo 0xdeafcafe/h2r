@@ -160,6 +160,13 @@ fn status_names_the_launched_game_and_the_session() {
     let t = Temp::new("game-own-status");
     let mut app = app(&t);
     let mut api = Api::new();
+    for args in [
+        json!({"mode":"play", "here":true, "free_camera":true}),
+        json!({"mode":"edit", "free_camera":true}),
+        json!({"mode":"play", "free_camera":"yes"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, "game.mode", args)), code::INVALID_PARAMS);
+    }
     // The panel follows the one session: `game.mode` is the Edit/Play switch,
     // and an old panel mode is refused as a bad parameter.
     assert_eq!(
