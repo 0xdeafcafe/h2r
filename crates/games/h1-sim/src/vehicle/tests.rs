@@ -310,7 +310,8 @@ fn an_attached_vehicle_stops_and_wakes() {
     let tail = ran(step(&mut o, &words(Type::Turret), &graph, Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
     // `0x39c64`: the pose words and the animation, as the end of every
     // path.
-    let posed = StepEvent::Pose { steering: 0.0, speed: 0.0, thrust: 0.0, brake: 0.0, suspension: vec![] };
+    let posed =
+        StepEvent::Pose { steering: 0.0, speed: 0.0, thrust: 0.0, brake: 0.0, treads: [0.0; 2], suspension: vec![] };
     assert_eq!(tail, Tail { events: vec![posed, StepEvent::Animate], physics: false });
     let pose = o.pose.unwrap();
     assert_eq!((pose.velocity, pose.angular, o.flags), ([0.0; 3], [0.0; 3], 0));
@@ -373,8 +374,9 @@ fn unposed(events: Vec<StepEvent>) -> Vec<StepEvent> {
 
 #[test]
 fn pose_words_follow_halo_1s_vehicle_pose() {
-    // `0x36500`: the turn, the speed and the wheels' travel; the brake
-    // word has no Halo 1 slot. The suspension keeps the graph's entries:
+    // `0x36500`: the turn, the speed and the wheels' travel, the back
+    // wheels' (the brake word, no Halo 1 slot) the front's; the treads'
+    // travel for Halo 2's tread words. The suspension keeps the graph's entries:
     // entry 1 has no animation and entry 2's mass point is not powered,
     // so the converted graph holds entries 0 and 3, in that order.
     let mut o = object(0, 1.0);
@@ -399,7 +401,14 @@ fn pose_words_follow_halo_1s_vehicle_pose() {
     let input = Input { attached: true, ..Input::default() };
     let tail = ran(step(&mut o, &words(Type::Turret), &t, Some(&p), &[], &input, &mut Plane::ground(0.0)));
     // The speed a second's: 0.5 a tick is 15.
-    let posed = StepEvent::Pose { steering: 0.25, speed: 15.0, thrust: 0.75, brake: 0.0, suspension: vec![10, 40] };
+    let posed = StepEvent::Pose {
+        steering: 0.25,
+        speed: 15.0,
+        thrust: 0.75,
+        brake: 0.75,
+        treads: [0.5, 0.125],
+        suspension: vec![10, 40],
+    };
     assert_eq!(tail.events, vec![posed, StepEvent::Animate]);
 
     // No graph, no pose and no animation.

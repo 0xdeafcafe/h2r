@@ -78,6 +78,9 @@ pub enum PcPayload {
     /// A tag of the shared map: address 0, size 0, in a slot at or past
     /// [`PcKind::shared_base`].
     Shared,
+    /// The bytes of another tag of this map: that tag's address and no
+    /// size, as the retail compiler writes a tag it shares whole.
+    Alias(TagId),
 }
 
 fn put(b: &mut [u8], at: usize, v: u32) {
@@ -154,7 +157,14 @@ impl PcSet {
             }
             match (&s.payload, i >= base) {
                 (PcPayload::Shared, false) => return Err(Error::Invalid("a shared map's tag below the shared base")),
-                (PcPayload::Built(_), true) => return Err(Error::Invalid("a tag of this map in the shared map's slots")),
+                (PcPayload::Built(_) | PcPayload::Alias(_), true) => {
+                    return Err(Error::Invalid("a tag of this map in the shared map's slots"));
+                }
+                (PcPayload::Alias(owner), false) => {
+                    if !matches!(self.slot(*owner), Some(PcSlot { payload: PcPayload::Built(_), .. })) {
+                        return Err(Error::Invalid("an alias names no built tag of this map"));
+                    }
+                }
                 _ => {}
             }
         }
@@ -363,7 +373,13 @@ impl<'a> Layout<'a> {
             let at = tags_at + 16 * i;
             let (group, id, (address, size)) = match slot {
                 None => (u32::MAX, u32::MAX, (0, 0)),
-                Some(s) => (s.group.as_u32(), s.id.0, roots[i].unwrap_or((0, 0))),
+                Some(s) => {
+                    let root = match s.payload {
+                        PcPayload::Alias(owner) => roots[owner.index()].map(|(address, _)| (address, 0)),
+                        _ => roots[i],
+                    };
+                    (s.group.as_u32(), s.id.0, root.unwrap_or((0, 0)))
+                }
             };
             put(m, at, group);
             put(m, at + 4, id);
@@ -499,7 +515,15 @@ impl<'a> Layout<'a> {
                 if offset >= 1 << 30 {
                     return Err(Error::Limit);
                 }
-                Ok(offset)
+                // A shared cache names its own resources as every other
+                // map does: with its file's selector.
+                let own = match self.set.cache_type {
+                    CacheType::MainMenu => 1,
+                    CacheType::Shared => 2,
+                    CacheType::SinglePlayerShared => 3,
+                    _ => 0,
+                };
+                Ok((own << 30) | offset)
             }
             RawRef::External { file, offset } => {
                 if offset >= 1 << 30 {

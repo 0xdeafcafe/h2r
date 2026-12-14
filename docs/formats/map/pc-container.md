@@ -129,6 +129,7 @@ plus the offset from the index header.
 |---|---|---|
 | `PcPayload::Built(block)` | root address; size from the root to the end of its tree | group and datum |
 | `PcPayload::Shared`, at or past `shared_base` | address 0, size 0 | group and datum |
+| `PcPayload::Alias(owner)` | the owner's root address, size 0 | group and datum |
 | `None` | group and datum `-1` | refused |
 
 | Fixup | Writes |
@@ -136,7 +137,7 @@ plus the offset from the index header.
 | `Block`, `Data`, `Pointer` | count or length, then the child's address; 0 for an empty child |
 | `TagRef`, `TagId` | group and datum, or the datum; null is `-1` |
 | `StringId` | `index \| length << 24`, the string interned: an existing one keeps its index, a new one is appended |
-| `Raw` | `Local`: the file offset; `External`: the selector (0 this map, 1 main menu, 2 shared, 3 campaign shared) in bits 31 to 30, the offset below; `Null`: `-1` |
+| `Raw` | `Local`: the file offset, with the cache's own selector when the set is a main menu, shared or campaign shared cache (the retail main menu names its own resources with selector 1); `External`: the selector (0 this map, 1 main menu, 2 shared, 3 campaign shared) in bits 31 to 30, the offset below; `Null`: `-1` |
 | `TagOffset` | count, then the tag's root address plus the offset, once every tag is placed |
 | `Bsp` | refused (`Error::Invalid`): PC BSPs are ordinary tags |
 

@@ -1,0 +1,32 @@
+# wgeo: a structure's wide geometry, one per structure BSP, named by the
+# scenario's structure slot. Our own group (no retail tag has it): the root
+# is `level_geo::wgeo::Root` (crates/engine/level-geo/src/wgeo.rs `LAYOUT`
+# and `RAW`, checked by `the_definition_is_the_layout`); the spec is
+# docs/engine/wide-geometry.md, "The `wgeo` tag". The root is small: the
+# limits inline, then one raw resource per block kind (offset and size, as
+# a structure section's `block_raw` and `block_size` name its geometry
+# block). Only `render` is defined; the four reserved references stay none
+# (offset -1, size 0) until their blocks are.
+group wgeo 0x58 align 4 title="Wide geometry"
+  0x0 u32 version default=1 doc="The format of the root and its blocks; 1." -- D
+  0x4 u32 section_vertices doc="Vertices in one render section, at most." -- D GeoLimits::section_vertices
+  0x8 u32 section_indices doc="Largest first index or index count a part or subpart of one render section names." -- D GeoLimits::section_indices
+  0xc u32 section_parts doc="Parts in one render section, at most." -- D GeoLimits::section_parts
+  0x10 u32 surfaces doc="Collision surfaces in one BSP, at most." -- D GeoLimits::surfaces
+  0x14 u32 planes doc="Collision planes in one BSP, at most." -- D GeoLimits::planes
+  0x18 u32 edges doc="Collision edges in one BSP, at most." -- D GeoLimits::edges
+  0x1c u32 vertices doc="Collision vertices in one BSP, at most." -- D GeoLimits::vertices
+  0x20 u32 clusters doc="Clusters in one structure, at most; at or under 32767." -- D GeoLimits::clusters
+  0x24 u32 portals doc="Portals in one structure, at most." -- D GeoLimits::portals
+  0x28 u32 visible_clusters doc="Clusters one view's portal flood reaches, at most." -- D GeoLimits::visible_clusters
+  0x2c u32 section_count doc="Render sections the render block holds." -- D
+  0x30 raw render_raw doc="Locates the render block: the section table, then each section's parts, subparts, indices and vertex streams." -- D level_geo::wgeo::encode_render
+  0x34 rawsize render_size of=0x30 doc="Length in bytes of the render block." -- D
+  0x38 raw reserved_1_raw doc="Reserved for a later block; none." -- D
+  0x3c rawsize reserved_1_size of=0x38 doc="Reserved; 0." -- D
+  0x40 raw reserved_2_raw doc="Reserved for a later block; none." -- D
+  0x44 rawsize reserved_2_size of=0x40 doc="Reserved; 0." -- D
+  0x48 raw reserved_3_raw doc="Reserved for a later block; none." -- D
+  0x4c rawsize reserved_3_size of=0x48 doc="Reserved; 0." -- D
+  0x50 raw reserved_4_raw doc="Reserved for a later block; none." -- D
+  0x54 rawsize reserved_4_size of=0x50 doc="Reserved; 0." -- D

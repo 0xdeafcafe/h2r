@@ -10,18 +10,18 @@ fn fs_sky_colour(v: V) -> Out {
     var albedo = batch.albedo_color;
     if (option != 1.0 || mode > 0.5) {
         let b = textureSample(base_0, wrap, h3_xform(v.uv, batch.xforms[0]));
-        let d = textureSample(detail_0, wrap, h3_xform(v.uv, batch.xforms[1]));
+        let d = textureSample(detail_0, wrap, h3_xform(v.uv, h3_scroll_xform(batch.xforms[1], 0u)));
         let base = vec4f(h3_degamma(b.rgb, batch.base_curve.x), b.a);
         let detail = vec4f(h3_degamma(d.rgb, batch.detail_curve.x), d.a);
         albedo.a = b.a * d.a * batch.albedo_color.a;
         if (option == 0.0) {
             albedo = vec4f(base.rgb * detail.rgb * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb, albedo.a);
         } else if (option >= 5.0) {
-            let s = textureSample(base_2, wrap, h3_xform(v.uv, batch.xforms[6]));
+            let s = textureSample(base_2, wrap, h3_xform(v.uv, h3_scroll_xform(batch.xforms[6], 1u)));
             let second = vec4f(h3_degamma(s.rgb, batch.base_curve.z), s.a);
             var third = vec4f(0.0);
             if (option == 6.0 || option == 8.0) {
-                let t = textureSample(bump_1, wrap, h3_xform(v.uv, batch.xforms[5]));
+                let t = textureSample(bump_1, wrap, h3_xform(v.uv, h3_scroll_xform(batch.xforms[5], 2u)));
                 third = vec4f(h3_degamma(t.rgb, batch.base_curve.w), t.a);
             }
             albedo = h3_detail_albedo(option, base, detail, second, third);

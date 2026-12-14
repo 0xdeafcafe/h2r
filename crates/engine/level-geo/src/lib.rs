@@ -11,11 +11,18 @@
 //! - [`limits`]: [`GeoLimits`], the counts a level may reach, and
 //!   [`GeoLimits::RETAIL`].
 //! - [`render`]: render sections with `u32` indices and ranges.
+//! - [`wgeo`]: the `wgeo` tag's root and its `render` block.
 
 pub mod ids;
 pub mod limits;
 #[cfg(feature = "sections")]
 pub mod render;
+#[cfg(feature = "sections")]
+pub mod wgeo;
+
+// The tag definitions for `wgeo`'s test of the `wgeo` file.
+#[cfg(all(test, feature = "sections"))]
+tag_defs_data::install_for_tests!();
 
 pub use ids::{
     ClusterId, EdgeId, LeafId, Narrow, PlacementId, PlaneId, SectionId, SurfaceId, VertexId,

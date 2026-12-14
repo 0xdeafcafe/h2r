@@ -13,6 +13,20 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// A set of PC-layout tags laid out as a PC map ([`lay::to_pc_set`]).
+pub mod lay;
+#[cfg(test)]
+mod lay_tests;
+/// A whole tag between the Xbox and PC layouts ([`convert::to_pc`],
+/// [`convert::to_xbox`]).
+pub mod convert;
+#[cfg(test)]
+mod convert_tests;
+#[cfg(test)]
+mod disc_tests;
+/// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
+/// [`raws::to_pc`]).
+pub mod raws;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]

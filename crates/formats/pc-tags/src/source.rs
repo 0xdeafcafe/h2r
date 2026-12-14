@@ -467,7 +467,7 @@ impl Walker<'_, '_> {
                             continue;
                         }
                         let elem = bytes[e as usize..(e + s.size) as usize].to_vec();
-                        let raw = match self.raw(s, &elem, o, v) {
+                        let raw = match self.raw(s, &elem, o, v, path.is_empty()) {
                             Ok(r) => r,
                             Err(RawError::Failed(why)) => return Err(failed(path, i, o, why)),
                             Err(RawError::Fatal(err)) => return Err(Walk::Fatal(err)),
@@ -535,6 +535,7 @@ impl Walker<'_, '_> {
         elem: &[u8],
         o: u32,
         v: u32,
+        root: bool,
     ) -> std::result::Result<Option<u32>, RawError> {
         let p = RawPointer::decode(v).expect("not null");
         let Some(map) = self.src.file_map(p.file) else {
@@ -559,7 +560,16 @@ impl Walker<'_, '_> {
             )));
         }
         let starts = self.src.starts(p.file).map_err(RawError::Fatal)?;
-        let len = extent(starts, file_len, p.offset, size, exact, &siblings);
+        // The globals' locale tables say their own lengths (the index is
+        // eight bytes a string, the text a byte count beside it).
+        let locale = (root && self.group == FourCC(*b"matg"))
+            .then(|| tags::localization::matg_locale_raw_len(elem, o))
+            .flatten()
+            .and_then(|n| u32::try_from(n).ok());
+        let len = match locale {
+            Some(n) => n.min(u32::try_from(file_len - p.offset as usize).unwrap_or(u32::MAX)),
+            None => extent(starts, file_len, p.offset, size, exact, &siblings),
+        };
         let bytes = map
             .file_range(p.offset, len)
             .map_err(|e| RawError::Failed(format!("raw pointer {v:#010x}: {e}")))?;
