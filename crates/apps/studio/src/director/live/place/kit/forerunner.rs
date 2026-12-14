@@ -5,6 +5,8 @@
 use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, site};
 use site::{Face, Hull};
 
+mod approach;
+
 const MASS: &str = "starter/forerunner_wall";
 const PANEL: &str = "starter/forerunner_panel";
 const EDGE: &str = "starter/forerunner_trim";
@@ -95,18 +97,7 @@ impl Section {
 impl Layout {
     pub(super) fn monuments(&self, kit: &mut Kit) -> Result<Vec<String>, String> {
         if self.index == 0 {
-            // A broken crown on the ridge between the two canyon roads.
-            self.spire(kit, "crown", 89., 0., 1., 32.);
-            for side in [-1., 1.] {
-                self.spire(
-                    kit,
-                    if side > 0. { "east-fin" } else { "west-fin" },
-                    26.,
-                    side * 22.,
-                    0.56,
-                    17.,
-                );
-            }
+            self.approach(kit);
         } else {
             let (a, b) = (self.line(43., false), self.line(43., true));
             let y = (a[1] + b[1]) * 0.5;

@@ -1,6 +1,70 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[test]
+fn launch_plate_covers_the_grid_without_burying_spawns_or_adding_an_edge() {
+    let p = canyon().unwrap();
+    // The static pad spans ±6.4. Check every vertex out to ±6.5 across
+    // the four patch seams, including the cells at the negative edges.
+    let sample = |x: i32, y: i32| {
+        let at = [x.div_euclid(64), y.div_euclid(64)];
+        let patch = p.patches.iter().find(|patch| patch.at == at).unwrap();
+        let c = x.rem_euclid(64) as usize;
+        let r = y.rem_euclid(64) as usize;
+        if x.abs().max(y.abs()) <= 13 {
+            let cell = r * 64 + c;
+            assert_eq!(patch.holes[cell / 8] & (1 << (cell % 8)), 0);
+            assert_eq!(patch.materials[3], "starter/forerunner_floor");
+            assert_eq!(patch.weights[4 * cell + 3], 255);
+        }
+        patch.z(c, r)
+    };
+    for x in -15i32..=15 {
+        for y in -15i32..=15 {
+            let z = sample(x, y);
+            if x.abs().max(y.abs()) <= 13 {
+                // A resting biped's origin is only 0.01 above the BSP.
+                assert_eq!(z, 4. / crate::director::terrain::Z_UNITS);
+                assert!(z < 0.01);
+            }
+            if x < 15 {
+                assert!((sample(x + 1, y) - z).abs() <= 0.10);
+            }
+            if y < 15 {
+                assert!((sample(x, y + 1) - z).abs() <= 0.10);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_launch_ribs_frame_both_roads_and_leave_a_clear_view_of_the_crown() {
+    let p = canyon().unwrap();
+    for name in ["apron", "wash", "ridge", "plinth"] {
+        let item = p
+            .instances
+            .iter()
+            .find(|i| i.id == format!("live.0.{name}:0"))
+            .unwrap();
+        let mut flanks = [false; 2];
+        for h in &item.hulls {
+            for (face, &[a, b, c, d]) in h.faces.iter().zip(&h.planes) {
+                for &[x, y, z] in &face.ring {
+                    assert!((a * x + b * y + c * z - d).abs() < 0.002);
+                    if name == "apron" {
+                        flanks[usize::from(y > 0.)] = true;
+                        assert!(x > 12. && y.abs() >= 4.);
+                        assert!(z > 3.5 || y.abs() >= 6.);
+                    }
+                }
+            }
+        }
+        if name == "apron" {
+            assert!(flanks[0] && flanks[1]);
+        }
+    }
+}
+
 fn shared_port(a: &Place, b: &Place) {
     let col = (a.exit[0] / 32.) as i32;
     let edge = |p: &Place, c: i32, r: i32| -> Vec<f32> {
