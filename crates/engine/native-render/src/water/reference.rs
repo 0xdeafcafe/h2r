@@ -57,13 +57,14 @@ pub fn bank(depth: f32, influence: f32) -> f32 {
     (depth / influence.max(1e-6)).clamp(0.0, 1.0)
 }
 
-/// The foam by wave height: `saturate((h - foam_height) / (top -
-/// foam_height))^foam_pow`, `h` the vertex's rise times 10 and `top` the
-/// most it can rise times 10.
+/// Height foam uses ten times the damped rise and the undamped crest
+/// bound. Both the available range and the resulting ratio saturate.
 pub fn auto_foam(h: f32, top: f32, height: f32, pow: f32) -> f32 {
-    let d = top - height;
-    let x = if d.abs() < 1e-6 { 0.0 } else { ((h - height) / d).clamp(0.0, 1.0) };
-    x.powf(pow)
+    let span = (top - height).clamp(0.0, 1.0);
+    if span == 0.0 {
+        return 0.0;
+    }
+    ((h - height) / span).clamp(0.0, 1.0).powf(pow)
 }
 
 /// The cube's reflection weight: `min(a, cut) + saturate(a - cut) *
@@ -113,9 +114,10 @@ pub fn with_lamps(fogged: [f32; 3], lamps: [f32; 3], bank: f32, foam_amount: f32
     std::array::from_fn(|i| fogged[i] + lamps[i] * w)
 }
 
-/// A light as the water's dynamic loop reads it: a position, a unit axis,
+/// A light as the water's dynamic loop reads it: a position, a unit axis pointing
+/// from the lamp into the cone,
 /// a colour, the distance falloff `max(scale / (d^2 + offset) + bias, 0)`
-/// and the cone term `max((l . axis) cone_scale + cone_bias, 0)^exponent +
+/// and the cone term `max((-l . axis) cone_scale + cone_bias, 0)^exponent +
 /// cone_add` (the power taken only where the base is positive).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
@@ -143,7 +145,8 @@ pub fn lamp(l: &Lamp, point: [f32; 3], n: [f32; 3]) -> [f32; 3] {
     }
     let dir = to.map(|c| c / d2.sqrt());
     let reach = (l.scale / (d2 + l.offset) + l.bias).max(0.0);
-    let c = (dot(dir, l.axis) * l.cone_scale + l.cone_bias).max(0.0);
+    // The cone uses lamp to surface. Lambert uses surface to lamp.
+    let c = (-dot(dir, l.axis) * l.cone_scale + l.cone_bias).max(0.0);
     let cone = l.cone_add + if c > 0.0 { c.powf(l.exponent) } else { 0.0 };
     l.colour.map(|k| (k * (reach * cone * dot(n, dir))).max(0.0))
 }

@@ -411,6 +411,25 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
     moves_the_game(&mut play, &mut app, &views, [10.0, 11.0, 12.0]);
 }
 
+#[test]
+fn simulate_keeps_the_free_camera_and_runs_the_held_level_in_place() {
+    let (_t, game, mut app, mut play, views) = at_rest_with_views("simulate-free");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Warm;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Simulate);
+    until(&mut play, &mut app, "mounted", |_, _| !game.calls(SIM_MOUNT).is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": true})]);
+    assert!(play.is_playing(&app));
+    assert!(!app.pairing.held);
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+    moves_the_game(&mut play, &mut app, &views, [3.0, 4.0, 5.0]);
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "held again", |p, _| p.sim_paused() && game.agent.is_unmounted());
+    assert!(game.calls("sim.state.set").is_empty());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+}
+
 /// **Walk here** mounts the game at rest in place and stands the Spartan
 /// at the point, facing the camera, on his own camera; Stop unmounts it
 /// and gives the World back to the editor camera.

@@ -127,6 +127,8 @@ fn by_design_differences_are_told_from_losses_that_drop_content() {
     for why in [
         "not placed (x2): an effect scenery placement: Halo 3's effects are not converted",
         "game_engine_flags 0x10: placed in every game",
+        "placed without (x15): campaign placement flags 0x400 (pvs_bound) on scen",
+        "placed without: node_orientations on scen (record count 1)",
         "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery",
         "not placed (x2): a multiplayer object with no Halo 2 netgame flag",
     ] {

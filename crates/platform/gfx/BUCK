@@ -150,6 +150,47 @@ workspace_test(
 )
 
 workspace_test(
+    name = "headless_frame",
+    crate = "headless_frame",
+    crate_root = "crates/platform/gfx/tests/headless_frame.rs",
+    description = "The wgpu layer under the native renderer: retail texture decoding, pass state, pipelines, upload rings, presenter",
+    features = [
+        "default",
+        "gpu",
+    ],
+    manifest = "crates/platform/gfx",
+    package = "gfx",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:bytemuck",
+        "//build/third-party/rust:hashbrown",
+        "//build/third-party/rust:pollster",
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:smallvec",
+        "//build/third-party/rust:thiserror",
+        "//build/third-party/rust:wgpu",
+        "//crates/formats/host-dirs:host-dirs",
+        "//crates/platform/canvas-fit:canvas-fit",
+        "//crates/platform/frame-types:frame-types",
+        "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        ":gfx",
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
     name = "pass_cost",
     crate = "pass_cost",
     crate_root = "crates/platform/gfx/tests/pass_cost.rs",

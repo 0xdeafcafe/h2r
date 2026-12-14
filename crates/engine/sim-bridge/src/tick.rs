@@ -99,7 +99,10 @@ pub async fn run_hosted(
     // never builds them, so each frame until the next tick would refuse the
     // object (`native-objects: ... until a tick builds its pose`): build
     // what the rows left, as the body's own phase does.
-    build_poses(&cx, &crate::world::objects()).await?;
+    {
+        let _t = engine::frame_ledger::time(engine::frame_ledger::Step::TickPoses);
+        build_poses(&cx, &crate::world::objects()).await?;
+    }
     if let Some(flow) = end {
         return answer(cx, flow).await;
     }
@@ -130,9 +133,19 @@ async fn body(
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     crate::parity::exit(&cx, &sound);
     // Floating objects on the level's waves, before the poses are built.
-    crate::sim_vehicle::water::phase(&cx).await?;
-    build_poses(&cx, &crate::world::objects()).await?;
-    crate::sim_sound::entries::phase(&cx, &sound).await?;
+    use engine::frame_ledger::{Step, time};
+    {
+        let _t = time(Step::Buoyancy);
+        crate::sim_vehicle::water::phase(&cx).await?;
+    }
+    {
+        let _t = time(Step::TickPoses);
+        build_poses(&cx, &crate::world::objects()).await?;
+    }
+    {
+        let _t = time(Step::TickSound);
+        crate::sim_sound::entries::phase(&cx, &sound).await?;
+    }
     Ok(ret)
 }
 

@@ -87,6 +87,7 @@ pub struct Loaded {
     base_name: String,
     author: String,
     free_slots: usize,
+    cache_capacity: u32,
 }
 
 impl Loaded {
@@ -121,6 +122,7 @@ impl Loaded {
             base_name,
             author: crate::skulls::profile_or_default(&ReadGm(m), 0),
             free_slots: (pool.limit - pool.used) as usize,
+            cache_capacity: crate::campaign_cache::multiplayer_capacity(&ReadGm(m))?,
         })
     }
 
@@ -182,12 +184,19 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
     };
     let mut file = crate::bots_nav_auto::VfsFile::open(Arc::clone(vfs), &loaded.path)?;
     let len = file.seek(SeekFrom::End(0))?;
-    ensure!(len <= map::writer::cache_size_limit(CacheType::Multiplayer)?,
-        "The map exceeds the multiplayer cache size limit.");
+    check_size(len, loaded.cache_capacity)?;
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = vec![0; usize::try_from(len)?];
     file.read_exact(&mut bytes)?;
     decode(&bytes, &source, base)
+}
+
+fn check_size(len: u64, capacity: u32) -> anyhow::Result<()> {
+    ensure!(
+        len <= u64::from(capacity),
+        "The map is {len} bytes and exceeds the multiplayer slot capacity of {capacity} bytes."
+    );
+    Ok(())
 }
 
 /// `base` is the hash of the installed map a kit package was built on;

@@ -284,18 +284,47 @@ pub fn convert(
             s.name, s.codec.compression
         )));
     }
+    let channels = s.codec.channels()?;
+    let rate = s.codec.hz()?;
+    // The disc's 22.05 kHz mono XMA2 stores half-rate audio on the
+    // 44.1 kHz scale-factor grid. The grid affects the bitstream parse.
+    // Playback still consumes one decoded sample per 22.05 kHz tick.
+    let half_rate = channels == 1 && rate == 22_050;
     let format = xma::Format {
-        channels: s.codec.channels()?,
-        sample_rate: s.codec.hz()?,
+        channels,
+        sample_rate: if half_rate { 2 * rate } else { rate },
     };
     let mut pcm = Vec::with_capacity(s.ranges.len());
     for r in &s.ranges {
         let mut perms = Vec::with_capacity(r.permutations.len());
         for p in &r.permutations {
             let bytes = bytes_of(p)?;
-            let decoded = xma::decode(&bytes, &format).map_err(|e| {
-                Error::Invalid(format!("{} permutation {:?}: XMA2: {e}", s.name, p.name))
-            })?;
+            let invalid = |why: &str| {
+                Error::Invalid(format!("{} permutation {:?}: XMA2: {why}", s.name, p.name))
+            };
+            let start = if half_rate {
+                let [chunk] = p.chunks.as_slice() else {
+                    return Err(invalid("expected one half-rate chunk"));
+                };
+                let start = u16::try_from(chunk.buffer_start)
+                    .map_err(|_| invalid("invalid half-rate buffer start"))?;
+                if p.sample_size == 0
+                    || i64::from(chunk.buffer_end) - i64::from(start) != i64::from(p.sample_size)
+                {
+                    return Err(invalid("inconsistent half-rate sample range"));
+                }
+                Some(start)
+            } else {
+                None
+            };
+            let mut decoded = xma::decode_with_start(&bytes, &format, start)
+                .map_err(|e| invalid(&e.to_string()))?;
+            if half_rate && decoded.frames() != p.sample_size as usize {
+                return Err(invalid(
+                    "decoded length disagrees with half-rate sample range",
+                ));
+            }
+            decoded.sample_rate = rate;
             perms.push(decoded);
         }
         pcm.push(perms);

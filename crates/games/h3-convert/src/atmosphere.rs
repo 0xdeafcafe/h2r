@@ -249,8 +249,8 @@ pub struct Drawn {
     /// the camera table's slot 0 for a camera selection with a table.
     pub atmosphere: Option<Atmosphere>,
     /// The camera selection's slots
-    /// ([`h3_tags::shader::Halo3Shader::camera_atmospheres`]), empty unless
-    /// the palettes name more than the default setting.
+    /// ([`h3_tags::shader::Halo3Shader::camera_atmospheres`]), including
+    /// a single default slot. Custom settings and opt-outs have no table.
     pub camera: Vec<Atmosphere>,
     /// Why part of it is not read (a loss), when part is not.
     pub lost: Option<String>,
@@ -290,7 +290,8 @@ pub fn drawn<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<Drawn> {
     let tag = m.read_typed(id)?;
     let flags = tag.root.int("shader_flags").unwrap_or(0);
     let index = tag.root.int("custom_fog_setting_index").unwrap_or(-1);
-    let (slots, table_lost) = match selection(flags, index) {
+    let selected = selection(flags, index);
+    let (slots, table_lost) = match selected {
         Selection::Off => return Ok(Drawn::default()),
         Selection::Custom(i) => (vec![i], None),
         Selection::Camera => camera_table(&palettes(m)?),
@@ -311,7 +312,9 @@ pub fn drawn<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<Drawn> {
     let settings: Vec<Setting> = t.root.block("atmosphere_settings").unwrap_or(&[]).iter().map(Setting::read).collect();
     let each: Vec<_> = slots.iter().map(|&i| of_setting(&settings, i)).collect();
     let lost = table_lost.or_else(|| each.iter().find_map(|(_, why)| why.clone()));
-    let camera = if slots.len() > 1 {
+    // A one-slot camera selection must stay distinct from a fixed sky or
+    // effect setting when another material family draws on this level.
+    let camera = if selected == Selection::Camera {
         each.iter().map(|(a, _)| a.unwrap_or(ATMOSPHERE_OFF)).collect()
     } else {
         Vec::new()

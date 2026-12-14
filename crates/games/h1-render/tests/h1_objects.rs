@@ -92,6 +92,16 @@ fn constant_params() -> Params {
 /// recorded and the parts refused. `None` without an adapter.
 #[allow(clippy::type_complexity)]
 fn run(parts: Vec<PartInput>, images: &mut dyn StageSource, draws: &[Draw]) -> Option<([u8; 4], f32, usize, Vec<String>)> {
+    run_in(parts, images, draws, native_render::surface_fog::OFF)
+}
+
+#[allow(clippy::type_complexity)]
+fn run_in(
+    parts: Vec<PartInput>,
+    images: &mut dyn StageSource,
+    draws: &[Draw],
+    atmosphere: native_render::surface_fog::Atmosphere,
+) -> Option<([u8; 4], f32, usize, Vec<String>)> {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no wgpu adapter; skipping");
         return None;
@@ -133,7 +143,9 @@ fn run(parts: Vec<PartInput>, images: &mut dyn StageSource, draws: &[Draw]) -> O
         occlusion_query_set: None,
         multiview_mask: None,
     });
-    let encoded = objects.encode(&ctx.queue, &color_view, &depth_view, (color_format, depth_format), &view(), draws);
+    let encoded = objects.encode_with_atmosphere(
+        &ctx.queue, &color_view, &depth_view, (color_format, depth_format), &view(), draws, atmosphere,
+    );
     (encoded.commands)(&mut encoder);
     ctx.queue.submit([encoder.finish()]);
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
@@ -166,6 +178,39 @@ fn h1_objects_an_opaque_part_draws_through_the_placeholder_skinned_and_writes_de
     // as it was.
     let Some((pixel, depth, _, _)) = run(vec![part(0, soso)], &mut none, &[draw(0, palette(10.0))]) else { return };
     assert_eq!((pixel, depth), ([0, 0, 0, 255], 1.0));
+}
+
+#[test]
+fn h1_objects_the_skinned_world_position_and_eye_fog_only_opaque_parts() {
+    // White, with no inscatter and both points below sea level. The eye at
+    // z=5 and the palette moving z=0 to 1 give distances sqrt(18) at the
+    // first vertex and sqrt(26) at both others. The centre pixel weighs
+    // those distances equally, after applying extinction at each vertex.
+    let mut air = [[0.0; 4]; 7];
+    air[1][3] = 10.0;
+    air[2][3] = 1.0;
+    air[3] = [0.25, 0.5, 0.0, 10.0];
+    air[4][3] = 1.0;
+    air[5][3] = 1.0;
+    let mut rows = palette(0.0);
+    rows[2][3] = 1.0;
+    let sample = |group| {
+        let look = look::look(group, TagId(5), Origin::Object, false);
+        run_in(vec![part(0, look)], &mut Volumes(Vec::new()), &[draw(0, rows.clone())], air)
+    };
+    let Some(([r, g, b, a], depth, draws, refused)) = sample(H1Group::Soso) else { return };
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!((draws, b, a), (1, 255, 255));
+    let expected = |k: f32| {
+        let transmission = |d: f32| (-k * d.sqrt()).exp2();
+        let x = 0.5 * (transmission(18.0) + transmission(26.0));
+        (255.0 * (1.5 * x - 0.5 * x.powi(3)).sqrt()).round() as u8
+    };
+    assert!(r.abs_diff(expected(0.25)) <= 1 && g.abs_diff(expected(0.5)) <= 1, "red {r}, green {g}");
+    assert!(depth < 1.0);
+    let Some((colour, depth, draws, refused)) = sample(H1Group::Sgla) else { return };
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!((colour, depth, draws), ([255; 4], 1.0, 1));
 }
 
 #[test]
@@ -211,10 +256,12 @@ fn h1_objects_parts_that_cannot_draw_are_refused_by_name() {
 
 #[test]
 fn h1_objects_the_placeholder_object_stage_validates() {
-    let source = h1_render::source(h1_render::PLACEHOLDER);
+    let source = h1_render::objects::source();
     let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-    assert!(module.entry_points.iter().any(|e| e.name == "vs_object"));
+    for entry in ["vs_object", "fs_main", "vs_opaque_object", "fs_opaque_object"] {
+        assert!(module.entry_points.iter().any(|e| e.name == entry), "missing {entry}");
+    }
 }

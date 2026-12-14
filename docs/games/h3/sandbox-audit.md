@@ -32,6 +32,16 @@ Use `python3 -I scripts/h3-mp-check.py --gate SOCKET` to check Last Resort in ea
 
 The one-use `gate` group drives `house_gate` and `zan_barricade`. Both live machines must travel from zero to one and the switch must stop offering the action. The check reads the animated device positions through `world.query`. It does not test vehicle clearance through the opening.
 
+The same two readings check Last Resort’s independent turbine.
+Machine 0 (`big_wheel`) takes 25 seconds per turn at full power.
+The check compares travel with elapsed map ticks across a wrap and checks
+the root node against the five keys in its `device:position` overlay.
+
+Use Play to see this motion and its collision in Studio. In
+[Edit](../../apps/studio/game-view.md#the-game-at-rest) the game holds
+the device, its collision and any occupants at the same simulation tick.
+The time-of-day bar controls the environment.
+
 With `--captures DIR`, the probe saves the switch view and `<sandbox>-last-resort-gate.json` with the interaction, input and machine readings. A failed check keeps the readings collected so far.
 
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
@@ -48,29 +58,78 @@ Use `--captures DIR` to record the first-person load state, camera pose, player 
 
 The `arm_colours` record comes from `player.appearance`. Compare its configured and live primary and secondary colours before evaluating the lighting on the arms. A missing live look is recorded as `null`.
 
+Campaign checks set both the base and campaign sandboxes to the requested
+game. They reset all six campaign overrides to Follow Sandbox so a prior
+mixed case cannot change which map the verifier builds.
+
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
 
 A spawn check covers the opening only.
 
 Use `--crows-nest-route --captures DIR SOCKET halo3:halo3/020_base` to
-check the command centre, delayed initial objective, Cave A and Highway A.
-The probe places the player in the loaded trigger boxes. It requires
+check the command centre, delayed initial objective, Cave A, Highway A and Hangar A.
+The 60-tick opening probe walks for five ticks to stay clear of Cave A
+until it samples the command centre.
+
+The probe places the player on navigation sectors 153 and 231, then
+sector 1537 inside the Cave A Marine wait. From there it walks across
+switch 153 to sector 1730. Direct placement inside an outgoing switch
+is refused by the game.
+
+The walk must carry the same grounded player from section 0 to 1 before
+the Highway A placement on sector 121. The verifier checks terrain and
+instanced collision before and after each move. A placement refusal or
+checkpoint revert ends the run.
+
+The probe requires the initial objective from `obj_init_set`,
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 
+For Hangar A, the probe checks both outgoing switch rows and walks from
+sector 245 into start volume 2 and switch 155. Section 2 must be active
+and loaded with control 40 before the entrance. The entrance requires a
+fresh checkpoint and the ordered save, regroup and door calls.
+
+Further placements check positions 1, 2 and 3 and capture the final frame.
+If the Phantom attack globals are linked, the probe checks initial squad
+and command dispatch, and records vehicle load and unload calls. These
+calls alone cannot establish a successful drop, combat clearance or return.
+
 Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
 
-The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
+The co-op placement routine rejects positions inside an outgoing switch
+box. The probe approaches volumes 1, 2 and 4 from navigation sectors
+1388, 445 and 1112. It walks across each boundary with forward pad input
+and verifies the automatic switch before placing the player farther inside.
+The first walk enters `bc` before the seventh cavern objective.
+
+The route JSON records the walk, both cluster switches, floor samples,
+player contact, script faults and any refused placement. The same unit must
+remain grounded at both ends of each walk. A refused placement stops the run.
 
 Continuous driving, combat and onward progression are separate checks.
 
-Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
+Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. The check exercises 14 volume waits, 13 objective updates and five save requests. It requires a newly valid checkpoint. Most gates use controlled placements.
+
+The player walks from gate 9 through Warehouse switch 4 into gate 10. The check requires the same live unit to reach the retained floor in section 1, matching floor rays in both sections and no script faults. The route file records movement and collision results. This checks one physical crossing.
+
+A failed walk stops the route and records the error under
+`warehouse_switch.failure`. If the connection responds, the verifier
+adds the player, sections, objective, script faults and checkpoint with
+a short deadline per read. These observations cannot replace a missing
+movement trace.
 
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-The verifier uses the automatic switch boxes from `campaign.route`. Where the centre is obstructed or over a drop, the verifier checks the floor below a navigation sector inside the trigger with `collision.trace`. The Warehouse route file records the requested landings and collision hits.
+The verifier checks the automatic switch boxes from `campaign.route`.
+At Warehouse 11, Transition A 4, Lakebed B 10, Factory Arm B 5 and Lakebed A 6,
+it places the player outside the outgoing switch and walks across with
+`probe.move`. Floor rays include instances so they can see the Warehouse
+catwalk. The same unit must land on the retained floor in the next section.
 
-Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
+The route file records the movement model, samples, collision hits and
+refusals. The landing in section 4 can trigger the first Factory save.
+The verifier compares it with the checkpoint before the walk.
 
 Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 
@@ -99,8 +158,10 @@ point. The AI sector can still be empty until a navigation query runs.
 
 On the Halo 3 sandbox the Jungle Walk 03 sample resolves the live Brute’s
 `world.ai` character through `edit.tags`. Both difficulty branches require
-one Captain Major from the source encounter. The character table and
-actor data stay in the route capture even if the rank check fails.
+one Captain Major from the source encounter. The probe reads the same
+unit through `object.markers` and checks armor, body and helmet against
+the source model’s permutations (1, 0, 1). It saves the character table,
+actor data and model readings before checking each result.
 
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.

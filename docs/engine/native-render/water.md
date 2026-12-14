@@ -39,7 +39,11 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
-The importer reads only the constants selected by each water option. Painted foam uses the global shape map's blue channel and both foam textures with their own transforms and scroll. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll.
+
+A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+
+Sierra 117's `water_river_010` and `water_river_060` use separate shape maps. Each binds `wave_foam` for both foam samples with independent transforms. The disc test `disc_sierra_river_surfaces_round_trip_with_their_painted_maps` in `crates/games/h3-convert/src/water_tests.rs` checks the five river BSPs, reads the three texture resources and compares the stored geometry with the converted surfaces.
 
 For `waveshape=bump` the importer keeps the two wrapping normal maps, their transforms and their independent scrolls. Both wave slots hold `Layout::Flat` maps, which selects `Look::paired_normals`.
 
@@ -136,7 +140,7 @@ Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo
 |---|---|---|---|
 | `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
-| `halo3` | `h3_render::water::style::make` | amplitude 0.05 over the displacement array: crests rise about 0.12 units, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+| `halo3` | `h3_render::water::style::make` | normalized amplitude `sqrt(2) / 10` over the displacement array with crests about 0.12 units high, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
 
 For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
 uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
@@ -176,7 +180,7 @@ Vertex (`static_per_pixel`'s vertex shader):
 1. The frame: tangent `T`, side `B' = -binormal`, normal `cross(T, B')`.
 2. The global shape at the water's coordinates (values 6, 7): painted, the shape map's red (height) and green (choppiness); by depth, `saturate(depth / globalshape_infuence_depth)`; none, 1.
 3. Two fetches of the displacement array: the main at the uv through its transform, slice `time_warp`; the aux through the slope array's transform, slice `time_warp_aux`. Each texel is `(g, r, b) * range - range / 2` (forward, side, up).
-4. `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(max scale)`; forward times `choppiness_backward` where it leans back, `choppiness_forward` ahead; side times `choppiness_side`; both times the shape's choppiness; up times the shape's height.
+4. The shared displacement in `water.wgsl` and `sim_core::water::displace` is `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(abs(scale.x * scale.y))`. A zero scale on either axis gives no displacement. Forward uses `choppiness_backward` where it leans back and `choppiness_forward` ahead. Side uses `choppiness_side`. The shape scales both horizontal components by its choppiness and the vertical component by its height.
 
 With paired normals, the vertex stage skips array displacement and retains ripple lift. The pixel stage reads signed XY from each normal map and limits each vector to unit length. It adds the vectors and divides by the base normal's reconstructed Z, clamped to at least 0.01 (`water.wgsl` and `water::reference::paired_slope`).
 
@@ -190,7 +194,7 @@ Pixel:
 4. Reflection: the cube along `reflect(-V, N)` times `reflection_coefficient`, weighed by `min(a, sunspot_cut) + saturate(a - cut) * saturate(light - shadow_intensity_mark)^2`.
 5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient` (Halo 2's option 2: `0.72 (1 - Ng.V)`, `Ng` the surface's own normal).
 6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`, or with painted bank alpha (option 2) the colour map's alpha at the colour uv.
-7. Foam: by height `saturate((rise - foam_height) / (top - foam_height))^foam_pow`, painted the shape map's blue, or the larger; times the foam maps' alphas.
+7. Height foam uses ten times the damped rise and ten times the crest bound before damping. With `span = saturate(top - foam_height)`, the amount is `saturate((rise - foam_height) / span)^foam_pow` for positive spans and zero otherwise. Painted foam reads blue at the shape coordinates. The combined mode takes the larger amount. Both foam maps' alphas modulate the result.
 8. `lit = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`.
 9. The atmosphere, last (`reference::fogged`): `lit * extinction + inscatter * exposure`, the extinction and inscatter from the adapter's `water_fog` at the vertex (the displaced position and the eye). Then the dynamic lights (`reference::with_lamps`, `lit_by`): `water colour * watercolor_coefficient * water_dynamic(world, N)` weighted by `bank * (1 - foam amount)`, so they light the water where it is the surface drawn and not the scene it shows through. Then to the screen as the level families take it (`h3_to_screen`).
 
@@ -201,6 +205,14 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 `H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `native_water_h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
 
 The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+
+Both adapters read `water::Daylight` once per view. The static path uses the sky mean on the water body, diffuse term and foam. Its cube glint uses the original lightmap threshold and the casting light's colour and strength. At the authored sun or without a live atmospheric tint the three multipliers are one.
+
+With a live sun and an imported sky light, Halo 3 water uses the [same sun sample](../../games/h3/dynamic-lighting.md) as the level surfaces even at the authored hour. The bent wave normal sets the diffuse cosine, while the displaced position and geometric normal determine visibility. The atmosphere tints only the remaining indirect irradiance. The body, diffuse term and foam share the result.
+
+The glint threshold uses the surface irradiance with an unoccluded ray at the live angle. The glint takes the live shadow, strength and colour once. The sun spot’s lookup rotates into the authored cube while the sky reflection stays in place. A held editor view with no live cascades keeps the static path.
+
+The stage leaves local lamps, the refracted scene, the bank background, live probes, mirrors and screen hits in their existing lighting. The atmosphere adapter applies inscatter once, including in a held view without cascades. The underside and the fullscreen underwater pass share the same fog colour from `atmosphere::fog_colour`.
 
 ### Reflections
 
@@ -223,9 +235,11 @@ The stage reports its flat stretches as mirror planes (`water::planes`: triangle
 | `H3WaterStage::record` | `h3_render::water::draw`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
 | `Water::encode` | `frame_graph::reflections::group_for` for group 2 |
 
-Groups: 0 the view block and the adapter's view block (`VIEW_BINDING`, a read-only storage buffer of `Light::view_bytes`, written each draw from `Water::encode`'s `view` bytes); 1 the look block, the seven maps, two samplers, the light (`LIGHT_BINDING` on); 2 the reflections; 3 the scene copies.
+Group 0 holds the frame, the adapter's read-only view block at `VIEW_BINDING`, ripple resources and optional sun bindings 5 through 7. Group 1 holds the look, material maps and adapter resources starting at `LIGHT_BINDING`. Group 2 holds reflections and group 3 the scene copies.
 
-A game's adapter gives a `water::Light` (`water/mod.rs`): WGSL defining `water_light(lightmap, n)` (irradiance over pi), `water_dynamic(world, n)` (the dynamic lights' irradiance before the albedo) and `water_fog(world, eye)` (a `WaterFog`: extinction and inscatter, `1` and `0` for none), its group 1 bindings, and the size of the view block it fills each draw.
+`Water::frame_group` tracks the shared sun's generation so the cascade texture follows lighting-mode changes. Water already uses 16 fragment textures, so sampling both shadow layers per fragment requires a seventeenth slot. At the 16-slot limit each displaced vertex samples them and the fragment interpolates visibility. Small shadows can soften on coarse triangles.
+
+A game's `water::Light` adapter supplies `water_vertex_shadow(clip_w, world, geo)`, `water_light(v, n, r)` for diffuse irradiance over π and the glint, `water_dynamic(world, n)` for local lights and `water_fog(world, eye)` for extinction and inscatter. It specifies the page bindings, view block size and optional sun.
 
 Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap page through `xps_lightmap_halo3`; `water_dynamic` is the family's light list (`lights_core.wgsl`: `H3Light`, `h3_light`, `h3_lights_plain`) at the water's view block, each light through `h3_light` as the family's loop runs it, none shadowed; `water_fog` is the family's `h3_scatter` (`atmosphere.wgsl`) over an atmosphere uniform in group 1 (`level_atmosphere`: the level's materials' atmosphere, off under Halo 2's authored fog). The light list is `lights::bytes` over `lights::for_water`'s lights (the view's, culled and capped as under Rules and limits), nearest the eye first, with the day's words (the atmosphere's sun turns with the true sun as the family's does).
 
@@ -234,7 +248,7 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water). A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
+- The local lights draw unshadowed. The sun uses separate cascades. A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
 - The light list is bounded: `h3_render::lights::for_water` keeps the lights whose falloff reaches the nearest drawn (visible, lit) surface box (`Falloff::reach_squared`) and at most `WATER_MAX_LIGHTS` (8, **S**) of them, nearest a box first, once per frame in `h3_render::water::draw`. The water shades every pixel of a large surface, so the loop is a per-pixel cost: a cave with dozens of lights draws the same eight at most. `h3_light` returns at once when its distance term is 0, before the cone's `exp2`/`log2`. `h3_render::water::stats::last()` gives (lights offered, lights kept) of the last draw.
 - Surfaces draw when their bounds pass the view's `visible` test (`Water::encode`).
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
@@ -293,6 +307,13 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 | A look's wave values and a displacement array read on the CPU (`WaveLook`, `Texels`: bilinear within a slice, two slices mixed, as `water_array`) | `sim-core/src/water.rs` |
 | The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
 | The seam: `sim_core::water::bodies()`, the level's bodies; a game's loader registers, a map change clears | `native_render::water::sim::register` builds a body from a water pack and its texture pack; `native_world_glue` calls it beside `h3_render::water::install` |
+
+Registration consumes the body through `WaveBody::indexed`. Large sheets
+keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
+A cell excludes a triangle only when a barycentric weight cannot meet the
+query's edge tolerance anywhere in the cell. The centre and each normal tap
+look up their own cell. Small sheets, heavily overlapping sheets and queries
+outside the index range use the full walk.
 
 The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
 

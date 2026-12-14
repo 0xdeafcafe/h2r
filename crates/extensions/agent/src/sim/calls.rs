@@ -914,36 +914,34 @@ pub struct MapTags {
     pub guest: crate::hot::WithGuest,
 }
 
-impl Tags for MapTags {
-    fn string_id(&mut self, name: &str) -> Option<u32> {
-        let mut out = None;
+impl MapTags {
+    // Unlike edit.*, these readers have no edit request to advance the
+    // editor's epoch. Two builds of a level can reuse the scenario datum
+    // and assign the very same tag datum to different objects.
+    fn read<T>(&mut self, mut f: impl FnMut(&mut hot_tags::Editor, &runtime::Guest) -> T) -> Result<T, String> {
+        let mut out = Err("no guest memory".to_owned());
         let ed = &mut self.editor;
         (self.guest)(&mut |g| {
-            out = ed
-                .loaded_names(g)
-                .ok()
-                .and_then(|n| n.string_id(name))
+            let generation = render_bridge::native_map_work::generation();
+            out = ed.at_epoch(g, generation, generation)
+                .map_err(|e| e.message)
+                .map(|()| f(ed, g));
         });
         out
     }
+}
+
+impl Tags for MapTags {
+    fn string_id(&mut self, name: &str) -> Option<u32> {
+        self.read(|ed, g| ed.loaded_names(g).ok()?.string_id(name)).ok()?
+    }
+
     fn string(&mut self, id: u32) -> Option<String> {
-        let mut out = None;
-        let ed = &mut self.editor;
-        (self.guest)(&mut |g| {
-            out = ed
-                .loaded_names(g)
-                .ok()
-                .and_then(|n| n.string(id))
-                .map(str::to_owned)
-        });
-        out
+        self.read(|ed, g| ed.loaded_names(g).ok()?.string(id).map(str::to_owned)).ok()?
     }
 
     fn find(&mut self, tag: &str, among: &[&str]) -> Result<TagRef, String> {
-        let mut out = None;
-        let ed = &mut self.editor;
-        (self.guest)(&mut |g| out = Some(ed.find_tag_in(g, tag, among)));
-        let (e, name) = out.ok_or("no guest memory")?.map_err(|e| e.message)?;
+        let (e, name) = self.read(|ed, g| ed.find_tag_in(g, tag, among))?.map_err(|e| e.message)?;
         Ok(TagRef {
             datum: e.datum,
             group: e.group.to_string(),
@@ -955,10 +953,7 @@ impl Tags for MapTags {
 /// `world.*`'s tag names, from the same editor.
 impl crate::TagNames for MapTags {
     fn names(&mut self, datums: &[u32]) -> Vec<Option<String>> {
-        let mut out = vec![None; datums.len()];
-        let ed = &mut self.editor;
-        (self.guest)(&mut |g| out = ed.names_of(g, datums));
-        out
+        self.read(|ed, g| ed.names_of(g, datums)).unwrap_or_else(|_| vec![None; datums.len()])
     }
 }
 

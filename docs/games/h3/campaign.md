@@ -18,11 +18,23 @@ Scripted teleports use the named flags. Vehicle arrivals retain the pre-boarding
 
 The importer links the Arbiter and the two distance-scene squads, then the roof and alley groups, Marine reinforcements and infection swarm as their character graphs permit. Each selection checks the source predicates and exported keys before replacing the squad and script tables together. The loss report identifies any omitted waves.
 
-Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. The distance-scene command scripts, AI tasks and dialogue still need bindings.
+Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. At objective two, the Marines arrive first and the distance Flood follow after 240 ticks.
+
+After ten more ticks, the script polls each tick until at most two of those Flood remain. It requests four more from that squad only if Marines in the distance scene survive. `squads_distance.rs` verifies that both tasks select isolated groups with one squad each. `campaign_workertown_waves.rs` uses their live Halo 2 counts. The fire effect, movement commands and dialogue remain unlinked.
+
+The final Workertown infection wave wakes `sc_wt_disperse`. The exit prompt waits for five or fewer members of the main Flood group, polling every five ticks. If Warehouse control stays at zero for 600 more ticks, Halo 2 shows its default team marker 0.55 units above `nav_workertown_end` until a player comes within one unit or Warehouse starts.
+
+The surviving Workertown Flood keep their squads. `campaign/warehouse_order.rs` projects the seven common areas of the normal and assault Room A tasks into one Halo 2 order. It repacks 143 firing positions against the joined navigation graph.
+
+After waking the marker, the script waits for the Warehouse structure. It issues `ai_set_orders` once to the original group only in section 1 while Warehouse control is at most 3. A missing sector span omits the order and records a loss. Individual task priorities, goal preferences and reassignment to later rooms remain unlinked.
+
+The Workertown corridor uses the activation commands from `gs_door_positions` for `door_sm_wt01` and `door_sm_wh01` alongside the shared door in `gs_lock_doors`. The [navigation graph](geometry.md#active-campaign-zones) keeps these crossings in the joined section. The lock thread closes the shared door on retirement.
 
 A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
 
 The mission wakes the Warehouse thread on its own encounter trigger. Warehouse sets control values 1 through 13, with either `tv_wh_13a` or `tv_wh_13b` satisfying the final wait. It requests saves at 1, 3, 5, 7, 9, 11, 12 and 13.
+
+The independent `gs_disposable_ai` thread marks the Workertown Flood and Marines disposable after Warehouse control becomes positive. The first positive controls in Lakebed B, Factory Arm B, Lakebed A and Floodship mark the preceding Flood groups in turn. Factory targets `gr_lb_flood`, distinct from `gr_lb_flood_init`. `squads_disposal.rs` verifies the source bindings and `warehouse_actors.rs` emits Halo 2 `ai_disposable` calls for the installed sections.
 
 At `tv_enc_warehouse`, `campaign/warehouse_actors.rs` wakes the first Room A placement thread independently of the objective waits. It shares Workertown’s character and equipment palettes, using the Marines’ default teams and explicit Flood team 4. The source places nine squads over four ticks on Heroic and Legendary. The other difficulties omit two infection swarms.
 
@@ -62,9 +74,7 @@ At Factory control 4, two squads arrive once at most four Flood remain. Three mo
 
 Lakebed A entry transfers the surviving Flood into its objective. Controls 1, 2 and 4 each release a squad once the combat form count drops to six or fewer.
 
-`squads_combat.rs` checks the task filters, uncapped paths, group ancestry and placement order. `campaign/flood_combat.rs` records which single-placement Halo 2 combat squads have survivors at the transfer in checkpointed script globals. Both counters use current living counts. Casualties reduce the count, and squads arriving in Factory after the transfer stay there.
-
-The transfer affects population tests and preserves squad identity.
+`squads_combat.rs` checks the task filters, uncapped paths, group ancestry and placement order. `campaign/flood_combat.rs` records which single-placement Halo 2 combat squads have survivors at the transfer in checkpointed script globals. Both counters use current living counts. Casualties reduce the count, and squads arriving in Factory after the transfer stay there with their original identity.
 
 The remaining task gates, placement command scripts, Marine infection, swarm commands, elite insertion pods, Phantom flights, tactical orders, dialogue, music, navigation prompts and later insertion points remain unlinked.
 
@@ -87,19 +97,19 @@ The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, te
 
 ## Crow's Nest campaign opening
 
-`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero from `mission_base` to the command centre. `h3-convert/src/scenario/campaign/crows_nest.rs` uses the four authored player flags. The mission waits for a player, clears objective state, closes the cinematic door and runs the camera handoff. The title and initial objective have independent threads.
+`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. `crows_nest/attack.rs` requires three sections and the local actor and vehicle tags to arm the return. It omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.
 
 | Trigger | Halo 2 script action |
 |---|---|
-| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save |
-| Title waits finish | Request the separate `020_title1` checkpoint |
-| Player enters `command_center_intro_marines` | Wait 270 ticks and show objective slot 0 |
+| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save. `020_title1` separately requests its checkpoint after the title waits. Entry into `command_center_intro_marines` starts a 270-tick delay before objective slot 0 appears |
 | Player enters `cave_a_start_trig` | Request a save, set control to 20 and wait for `cave_a_marine_1` on the Cave A thread |
-| Section 1 is active and a player enters `highway_a_start_trig` | Request a save and set control to 30 |
-
-The Highway A thread requires the complete `020_00_01_encounter` destination and its switch row. Source volume 154 prepares the zone and volume 153 activates it. The mission checks the active section separately from the Cave A encounter.
-
-The objective slot follows the player-volume branch. Miranda's dialogue branch, localized objective text, cutscene and encounter AI are outside this conversion. `disc_campaign_source_scenarios` runs the serialized script tables in the Halo 2 VM with controlled player, volume and active-section inputs and restores a save taken in Cave A.
+| Section 1 active and player enters `highway_a_start_trig` | Request a save and set control to 30. Volume 154 prepares `020_00_01_encounter` and 153 activates it |
+| Player enters `hangar_a_start_trig` (one-tick poll) | Wake `020_04_hangar_a`, poll section 2 every five ticks, set control to 40 and sleep one tick. Volume 156 prepares `020_01_03_encounter` and either 155 or 207 activates it |
+| `hangar_a_entrance_trig`, then `hangar_a_door_entrance_trig`, `hangar_a_var02`, `hangar_a_var03` at five-tick polls | Request a save, regroup partners at `hangar_a_coop_flag` and close `020_03_d2` at the entrance. The next three volumes set `var_hangar_a_pos` to 1, 2 and 3 |
+| After the pilot signals, either the assault group is empty or position exceeds 1 | Phantom 01_5 drops a captain with three Grunts, then two Jackals. Pilot 01 follows with a captain and three Grunts |
+| Pilot 01 ready and fewer than six reinforcements remain | Pilot 02 drops the 02 squads through Normal. Heroic and Legendary save and use the 03 squads |
+| Pilot 02 signals `covenant_losing` and fewer than four Hangar A Covenant remain | Save and set position 4. On Heroic and Legendary, wait for pilot 03 to drop squads A, C and B and signal departure |
+| Hangar A Covenant cleared | Set `hangar_a_done`, open `020_03_d2` and arm crossing 196 to retained section 1. Independently, `loop01_return_start_trig` sets control to 50. Wait for `cortana_exit_run_trig`, one tick and `cave_a_hwy_marines00_trig` before saving |
 
 ## Tsavo Highway campaign opening
 
@@ -119,10 +129,7 @@ The direct route skips the cinematic input lock, explosion, dialogue and AI vehi
 
 ### Highway crossings
 
-`campaign::transition::opening_switches` binds the forward route from
-`ab` through `de`. The source prepares the next zone before committing
-it. The Halo 2 scenario already holds its descriptors. Only commit
-volumes change the active structure.
+`campaign::transition::opening_switches` binds the forward route from `ab` through `de`. The source prepares the next zone before committing it. The Halo 2 scenario already holds its descriptors. Only commit volumes change the active structure.
 
 | Crossing | Prepare volume | Commit volumes | Shared source BSP | Halo 2 slots |
 |---|---|---|---|---|
@@ -130,10 +137,12 @@ volumes change the active structure.
 | `bc` → `cd` | 98 | 2, 3 | 2 | 1 or 2 → 3 |
 | `cd` → `de` | 99 | 4 | 3 | 3 or 4 → 5 |
 
-Each destination has two collision slots. Cluster switches connect
-the pair in both directions. Entering `cd` retires the origin of the
-`bc` rows, in line with the source disabling those boxes. The automatic
-route excludes the reverse `ab` box, onward `ef` and the final `f` change.
+Each destination has two collision slots. Generated switches use cluster membership alone.
+Their extents and radius are zero because Halo 2 treats every outgoing switch box as
+a placement exclusion at `0x14e61c`.
+
+Entering `cd` retires the origin of the `bc` rows, as the source disables those boxes.
+The automatic route excludes the reverse `ab` box, onward `ef` and the final `f` change.
 
 The source requests vehicle transfer at every crossing. The two zones
 share the same collision member, so the switch preserves world coordinates.
@@ -234,11 +243,17 @@ The rear route sets `b_b1_combat_started`, waits for control 40, then checks the
 
 The alternative before rear control requires live membership of `obj_b1_cov/front` and placement of `cov_b1_wave_1`. It remains unlinked, as do patrols, wake and hold commands, turret boarding, allied migration and objective orders.
 
-The mission independently polls `vol_b2_cave_0` each tick. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and wakes its player thread even with surviving Bowl 1 defenders.
+The mission polls `vol_b2_cave_0` each tick, even with surviving Bowl 1 defenders. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and polls its three caves, middle, ramp base and ramps every ten ticks, setting `s_b2_progression` to 10, 20, 25, 26, 27, 30 and 40. The first ramp also satisfies middle and ramp base.
 
-The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks. Bowl 2 combat, music and onward dispatch remain unlinked.
+`h3-map/src/campaign/squads_ark_second.rs` binds three snipers at the cave save, four Grunts from nine starts and their Captain at tick three, then two Jackals at tick four. At tick one the Phantom boards three Grunts and a Captain in front, two Brutes from three starts in back and two more Brutes on Heroic or Legendary. After control 20 or reduced passenger strength, its pilot checks control 25 and player sight within 30 degrees every 30 ticks for up to 300 ticks. Rear passengers unload first and front passengers follow 15 ticks later.
 
-The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
+At tick five the encounter protects `b2_bfg` and blinds the Jackals and passengers until combat, control 26, primary input or grenade input. Either pack fireteam reaching active status, both fireteams dying or control 40 starts combat. `h3-map/src/campaign/squads_ark_transport.rs` checks the entire `gr_cov_b2_initial` group before linking the ten-tick poll for seven or fewer survivors, then a second wait for six or fewer or both named Captains dead. Control 27 satisfies either wait and completing both sets `b_b2_elites_charge`.
+
+`h3-map/src/campaign/squads_ark_hunters.rs` binds the Hunter transport after the charge. It protects the carrier and pilot, requests a save after a safe window or 450 ticks, and waits for the hover point or a lost carrier. At the hover point the pilot waits 30 ticks, then boards and unloads each Hunter separately through the four centre seats. All three Phantom departures check the four players in `vol_b2_kill_players` after p1 and erase only their own squad after p3.
+
+At tick two the cargo Phantom creates `b2_bfg_neck`, attaches it at `large_cargo` and `gun_joint`, and flies p7 and p8 at speed 0.3 until control 20 and combat release it to drop the crate at p6 at full speed. After the tick-five wake the reinforcement thread polls for zone one every ten ticks before placing four of six Grunts with a Captain and three separate Grunts. Each squad holds until it takes damage, control reaches 27 or both Hunters die.
+
+After 300 ticks the encounter waits for at most one Hunter, then none, before requesting a save with a 150-tick safety limit. `h3-map/src/campaign/squads_ark_clear.rs` checks the whole `gr_cov_b2` subtree before linking the unbounded wait for at most two survivors. Only the zero-survivor wait has a 28,800-tick limit, polling every 30 ticks before setting `b_b2_finished`. An absent cargo crate or zone commit leaves the Hunter orders intact. Remaining gaps include turret orders, allied migration, music, the Legendary crystal puzzle, onward dispatch and the Pelican pilots, passengers, seat transfers, shunts, passenger cleanup, dialogue and localised chapter artwork.
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
 
@@ -362,7 +377,13 @@ The carrier moves through three position checks. Players must approach Johnson o
 
 The carrier must have a charged shield before each of three depletions below 0.2. A negative read means the carrier is missing. Neither a missing carrier nor a timeout advances the fight.
 
-After two resets and the third hit, the activation handoff restores `post_spark_fight` at the exit flags. The next Arbiter branch and escape are unlinked. The conversion omits cinematics, localised objective text, dialogue audio, character poses, scripted targeting, player damage effects and meteor events. Johnson’s scripted damage uses the H2 kill command. `disc_control_room_requires_three_real_depletions_and_both_recharges` checks two players, a missing carrier, an uncharged shield, both recharges and the exit handoff in the VM.
+After two resets and the third hit, the activation handoff restores `post_spark_fight` at the exit flags. `squads_escape.rs` checks the activation branch and mission dispatch. `campaign/halo/control/escape.rs` restores the team allegiances and closes the control room. Solo places the protected Arbiter at `arbiter_trench/actor` in BSP 3. The other start in BSP 7 belongs to the trench. Co-op powers door 03 immediately.
+
+After 120 ticks the revival thread runs alongside the mission wait. Solo powers door 03 after the fixed waits of 120, 10 and 10 ticks. The activation tail supplies `cin_johnson_dead` for the opening route. The live count checks squad 218 (`343_spark_combat`) independently of boss squad 260, without spawning a second Monitor.
+
+When the count reaches zero, the escape requests a save and sets `halo_obj_control` to 70. It waits for the room door to close before opening and locking doors 01 and 02, scheduling the objective change from one to two after 30 ticks and commanding door 03 to open. Power cuts only at full travel. The next zone triggers, hallway encounters and Arbiter orders are unlinked.
+
+The conversion omits cinematics, localised objective text, dialogue audio and its durations, character poses, scripted targeting, player damage effects and meteor events. Johnson’s scripted damage uses the H2 kill command. `disc_control_room_requires_three_real_depletions_and_both_recharges` checks solo and co-op, a missing carrier, an uncharged shield, both recharges, the exit handoff and VM restoration during the escape waits.
 
 ## The Covenant campaign opening
 
@@ -464,15 +485,23 @@ Substation wakes independently on `tv_enc_substation`. Its ten triggers from `tv
 
 Before the airlift, the objective has an exclusive Phantom task and an unrestricted infantry root. The latter includes the live Covenant ground squads and nested Jackals. The first ground reinforcements wait for control 2, then for at most six infantry or control 4.
 
-The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
+Path B starts at `tv_enc_path_b` in the retained seventh zone set. Entry saves and wakes two Jackal pools. Seven triggers advance `g_pb_obj_control`, saving after 1, 3, 5 and 7. The Grunt Camp shuffle in `campaign_squads_path_b.rs` uses separate checkpointed counters for each pool.
 
-Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
-The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
-The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
+The first pool draws 1, 1, 3 or 5 times from Easy through Legendary and skips 02–04 below Heroic. The second draws 4, 4, 5 or 6 times. Jackals 06, 07 and 13 use separate lower and upper difficulty starts. Jackal 14 spends one attempt when drawn at any difficulty, but starts only on Heroic and Legendary.
+
+The mission thread wakes Brute Ambush at `tv_enc_brute_ambush` independently of Path B’s control. Five groups of overlapping volumes each request a save before assigning the next Ambush objective. The four Transition B gates on the same thread save after assignments two and four.
+
+`campaign_squads_ambush.rs` places the first captain and its Grunts, two more squads on Heroic and Legendary, and a Grunt squad with another on Easy and Normal. The fixed high-difficulty Jackal sits outside the eight-way draw of 2, 2, 4 or 6 other Jackals.
+
+Brute Ambush omits the Johnson vignette, `sq_ba_cov_02`, the four-from-three `sq_ba_grunt_03` placement, Phantom and task-based reinforcements. The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
+
+Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
 The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
 
 Add `--grunt-camp` to check the initial three Grunt squads and both objective forks on the way. The check records the live actors, save calls and checkpoint state after each placement.
+
+Use `--path-b` to include Substation and both Jackal pools. The route checks for surviving members of each pool at entry, follows the first six controls before volume 17, then checks the seventh on the far side.
 
 Use `--substation` with either dam route to include Grunt Camp, both Path A waves and the Substation ground squads. The final two pairs of Substation volumes overlap on walkable ground. Each pair must reach its second control in one placement.
 
@@ -492,7 +521,8 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 | `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
 
 `campaign_objects.rs` checks the placement policy and BSP mask. Both scripted weapon placements belong to the zone despite an origin of −1.
-The converter preserves the flag that prevents automatic placement.
+
+The converter preserves placement restrictions, including `never_placed`, `create_at_rest` and the difficulty flags. Seven turbine and turbine room sounds keep `not_on_hard`.
 The opening has no netgame flags, collections or synthesized respawn points.
 
 `convert_composed` accepts both original references and the geometry built by `structure::zone::compose`.

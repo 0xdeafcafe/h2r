@@ -143,6 +143,21 @@ fn map_bytes() -> (Vec<u8>, TagId) {
 }
 
 #[test]
+fn forge_requires_the_larger_slot_for_large_store_maps() {
+    use map::writer::{NATIVE_MULTIPLAYER_FILE_LIMIT, NATIVE_STORE_MULTIPLAYER_FILE_LIMIT};
+    let plain = NATIVE_MULTIPLAYER_FILE_LIMIT;
+    let store = NATIVE_STORE_MULTIPLAYER_FILE_LIMIT;
+
+    assert!(check_size(u64::from(plain), plain).is_ok());
+    for len in [211_835_904, 229_239_808, u64::from(store)] {
+        assert!(check_size(len, plain).is_err());
+        assert!(check_size(len, store).is_ok());
+    }
+    assert!(check_size(u64::from(store) + 1, store).is_err());
+    assert!(check_size(u64::MAX, store).is_err());
+}
+
+#[test]
 fn opening_binds_the_selected_files_hash_palette_and_budget() {
     let (bytes, item) = map_bytes();
     let checksum = Map::from_reader(Cursor::new(&bytes))
@@ -157,6 +172,7 @@ fn opening_binds_the_selected_files_hash_palette_and_budget() {
         path: "invented".into(),
         scenario: 1,
         free_slots: 17,
+        cache_capacity: map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT,
     };
     let opened = decode(&bytes, &loaded, None).unwrap();
     assert_eq!(opened.tags, [item.0]);
@@ -218,6 +234,7 @@ fn a_forge_kit_opens_with_relocated_palette_and_teleporters() {
         path: "invented".into(),
         scenario: 1,
         free_slots: 17,
+        cache_capacity: map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT,
     };
     let opened = decode(&bytes, &loaded, Some(Sha256::of(b"workshop"))).unwrap();
     assert_eq!(opened.tags, [item.0]);

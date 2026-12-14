@@ -291,6 +291,11 @@ Edge is SMAA 1x (edge detection on luma, blend weights, neighbourhood blend): th
 
 The stage is `native_render::smaa`, drawn by `frame_graph::walk` after the last game view's last op. It runs on the internal raster before the present's downsample, so it adds to the Resolution row's supersampling rather than replacing it. No motion vectors are needed, and a blended display frame is filtered like any other.
 
+When Edge and Glamour run at the same point, Edge samples the scene and
+writes the blend into a separate RGBA8 target. Glamour reads that result
+and writes the scene. With Edge alone, the same target holds a copy of
+the input and Edge writes the scene directly.
+
 ### Texture Filtering
 
 The view-only override high-resolution.md designs ("Filtering, anisotropy and MSAA"): `SamplerKey::from_stage` takes the row's clamp and raises `max_anisotropy` only where the guest's min and mag filters filter (linear, or anisotropic as Halo 2's world bump maps are, at 4) with a linear mip filter, the texture is an ordinary uploaded image, the format is not depth, palette index or `HILO`, the stage has no `COLORSIGN`, and the fetch is a plain projective one. Bump-environment, normalisation, attenuation and dependent reads keep their filter, since they are data; a normal map fetched plainly, which the guest already filters anisotropically, takes the row's clamp. A guest clamp above the row's is kept.

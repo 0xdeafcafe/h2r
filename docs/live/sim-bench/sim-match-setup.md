@@ -142,8 +142,9 @@ environment). It is held in the process only
 (`game::sandbox::set_run_override`, called by `apply_sandbox` in
 `sim_cmd.rs`) and never written to a settings file; the boot reads it
 through `game::sandbox::boot_id`, and `game::sandbox::install` carries it
-to every axis. Unset, the run plays native, each level's own game. The
-report's `match` records both the `sandbox` asked for and the
+to every axis. Unset, the run plays native, each level's own game.
+
+The report's `match` records both the `sandbox` asked for and the
 `effective_sandbox` in force when the match ended. A batch's `sandboxes`
 axis sets it per run ([parallel runs](sim-parallel.md)).
 
@@ -156,12 +157,14 @@ qualified choices. `h2 sim run` makes sure the map's nav mesh is in the run's
 data first (`bots_nav::ensure`, which takes the sandbox and checks it), and a
 name the store does not hold stops the run with the map named.
 
-An imported multiplayer level is hosted by the installed map list's entry
-for it (`game::new_maps::hosted_level`: its list map id and
-`scenarios\multi\<map>\<map>`), which the boot's map list install records;
-`Sim::select_map` puts them on the request
-(`level_boot::with_hosted_catalogue`), so the phantom lobby accepts it. A
-level the list lacks stops the run with the map named. A batch's children link
+For an imported multiplayer level, `Sim::select_map` uses the installed map
+ID and load path from `game_core::new_maps::hosted_level` via
+`level_boot::with_hosted_catalogue`. The lobby selects the ID. Seat binding
+starts when the game activates `t:\$C\<offer>\<map>`. The patch record names
+`scenarios\multi\<map>\<map>` and supplies the basename for that path. A
+level the list lacks stops the run with the map named.
+
+A batch's children link
 `bots/`, `tags/` and `campaigns/` of the shared data into their own
 (`SHARED_DATA` in `sim_cmd.rs`), so a child finds the store's levels and the
 sandbox stores their builds read.

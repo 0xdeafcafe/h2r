@@ -295,8 +295,10 @@ pub(super) fn append(
             scripts_out.push((management, 0, retire));
             if let Some(scene) = encounter {
                 let index = scripts.bytes.len() / 0x28 + scripts_out.len();
-                let objectives = scene.emit(n, opened, next.name, index as u32, names)?;
-                scripts_out.push((control::OBJECTIVES, 1, objectives));
+                let roots = scene.emit(n, opened, next.name, index as u32, names)?;
+                for (name, root) in control::THREADS_OUT.into_iter().zip(roots) {
+                    scripts_out.push((name, 1, root));
+                }
             }
         }
     }
@@ -342,6 +344,20 @@ pub(super) fn check<R: Read + Seek>(
     assert_eq!(summit.actors.squads.len(), 45);
     assert_eq!(summit.disable, [247, 248]);
     assert_eq!(summit.losses.len(), 8);
+    let room = h3_map::campaign::squads::ControlRoom::read(map, mission, program).unwrap();
+    let actors = squads::merge(&summit.actors, &room.actors).unwrap();
+    let arbiter = &actors.squads[47];
+    assert_eq!(arbiter.name, "arbiter_trench");
+    assert_eq!(arbiter.condition, h3_map::campaign::squads::Condition::Solo);
+    let starts = &arbiter.fireteams[0].starts;
+    assert_eq!(starts.len(), 1);
+    assert_eq!((starts[0].index, starts[0].bsp, starts[0].name.as_str()), (1, 3, "actor"));
+    assert_eq!(actors.squads[48].name, "343_spark_combat");
+    let mut destination = converted.clone();
+    let keys = squads::required(&actors).unwrap();
+    let rows = squads::write_summit(&mut destination, &actors, &keys).unwrap();
+    assert_eq!(rows.squads[&96], 47);
+    assert_eq!(rows.squads[&218], 48);
     let keys = squads::required(&summit.actors).unwrap();
     let mut candidate = converted.clone();
     let before = candidate.root.clone();
@@ -403,6 +419,14 @@ pub(super) fn check<R: Read + Seek>(
     let bytes = crate::tests::disc_halo2_executable();
     verify(&linked, &bytes, false);
     verify(&linked, &bytes, true);
+
+    // A tempting substitution for the live operand is the boss that
+    // was just destroyed. That is a different Monitor and a different row.
+    let mut wrong = summit.program;
+    let wait = &mut wrong.scripts[166].root.args[44];
+    let count = &mut wait.args[0].args[0].args[1].args[0];
+    count.args[0].kind = h3_map::campaign::scripts::Kind::Literal(0x2000_0104);
+    assert!(h3_map::campaign::squads::ControlRoom::read(map, mission, &wrong).is_err());
 }
 
 #[cfg(test)]
