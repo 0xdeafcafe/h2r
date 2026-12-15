@@ -330,9 +330,11 @@ impl App {
         }
         let path = match (dest.copy, how) {
             (Some((path, name)), SaveAs::Copy) => {
-                // The name too, so the game's list tells the two apart; a
-                // name the record cannot hold keeps the old one.
-                let _ = e.set_name(&name);
+                // The name too, so the game's list tells the two apart and
+                // the next Save finds this file as the open one's. A name
+                // the record refuses writes nothing.
+                portable::check_name(&name).map_err(|why| format!("not saved: the copy {name:?}: {why}"))?;
+                e.set_name(&name).map_err(|why| format!("not saved: the copy {name:?}: {why}"))?;
                 path
             }
             _ => dest.named,
@@ -597,13 +599,32 @@ impl Destination {
     }
 }
 
-/// The first `<name> 2`, `<name> 3`, ... whose file is free in `dir`.
+/// The first `<name> 2`, `<name> 3`, ... whose file is free in `dir`. The
+/// name is shortened, on a character boundary, to leave the number room in
+/// the record's 31 UTF-16 units: a copy of a name at the limit is still a
+/// name the record holds, so the copy is told apart from the original.
 fn free_name(dir: &Path, name: &str) -> (PathBuf, String) {
     (2..)
-        .map(|n| format!("{} {n}", name.trim()))
+        .map(|n| numbered(name, n))
         .map(|name| (dir.join(portable::file_name(&name)), name))
         .find(|(path, _)| !path.exists())
         .expect("some number is free")
+}
+
+/// `<name> <n>` within [`variants::record::MAX_NAME_UNITS`].
+fn numbered(name: &str, n: u32) -> String {
+    let suffix = format!(" {n}");
+    let room = variants::record::MAX_NAME_UNITS.saturating_sub(suffix.len());
+    let mut base = String::new();
+    let mut units = 0;
+    for c in name.trim().chars() {
+        units += c.len_utf16();
+        if units > room {
+            break;
+        }
+        base.push(c);
+    }
+    format!("{}{suffix}", base.trim_end())
 }
 
 /// `a` and `b` are one file: the same inode where both exist (a

@@ -175,7 +175,10 @@ The file name comes from the variant's name, so two names can share one
 (`A:B` and `A?B` both give `A_B.h2variant`). When that file exists and is
 not the open one, the inspector warns, and **Save** (and **Save and
 launch**, which saves first) writes a copy under a free name instead
-(`Slayer Pro 2`, renaming the variant to match). **Replace it** is the
+(`Slayer Pro 2`, renaming the variant to match). A name at the 31-unit
+limit is shortened on a character boundary to leave the number room, and
+a copy name the record refuses writes nothing; the open variant is then
+the copy, so the next Save rewrites it. **Replace it** is the
 only way to overwrite the other file (`SaveAs::Replace`).
 
 New, Open, a built-in, a saved row, another game type or Close never

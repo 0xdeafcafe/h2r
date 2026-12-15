@@ -834,6 +834,31 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Blind review #8: a different variant saved under a name at the
+    /// 31-unit limit: Save writes one copy whose name the record holds and
+    /// differs from the original, and saving again rewrites that copy
+    /// rather than making a third file.
+    #[test]
+    fn a_copy_of_a_full_length_name_is_one_file_and_renamed() {
+        let (mut app, dir) = with_package("dupname");
+        let full = "1234567890123456789012345678901";
+        assert_eq!(full.encode_utf16().count(), variants::record::MAX_NAME_UNITS);
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
+        let first = app.variants_save().unwrap();
+        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
+        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
+        let copy = app.variants_save().unwrap();
+        assert_ne!(copy, first);
+        let name = app.variants_editor().current().unwrap().name();
+        assert_ne!(name, full, "the copy is told apart by name");
+        assert!(name.ends_with(" 2") && name.encode_utf16().count() <= variants::record::MAX_NAME_UNITS, "{name}");
+        let again = app.variants_save().unwrap();
+        assert_eq!(again, copy, "the second Save rewrites the copy");
+        assert_eq!(app.variants_files_typed().len(), 2, "two files, not three");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Review #10: with the Game variants form in front, Edit > Undo is the
     /// form's Undo whatever tool is behind, and is off when the form has
     /// no step, never a background document's.
