@@ -83,6 +83,20 @@ text for the next open.
   a problem has a dot in its severity's colour, and the cursor's line
   has a faint band. Long lines scroll sideways, and the view follows the
   cursor.
+- **Hints and lenses.** After a line's text, faint, the editor reads out
+  what the line does without changing it (`rules::ide::inlay_hints`,
+  `code_lenses`; `rules_edit::line_notes`, `draw_notes` in
+  `ui/game_script.rs`):
+
+  | Line | Note after it |
+  |---|---|
+  | The `rules` header | **Check** (opens the Check pane) and **Run in game** (as **Reload in game**), as links |
+  | A call to a `fn`, or to an API entry of two or more parameters | the parameter names in brackets, `(who, amount)`; an argument already called what its parameter is gets none |
+  | A `settings { }` value | its row read out: `Respawn Time: 3 s`, a choice's name, `on` or `off` |
+  | An `on` handler | `worst case 12 ops, 0.0% of the 100000 op tick budget`, while the script builds |
+
+  The notes sit at the line's end rather than between its words, so the
+  text stays where the cursor puts it.
 - Under the text, a segmented control switches the pane: **Issues** (the
   script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
