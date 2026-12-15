@@ -354,6 +354,7 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
         stubs.push(stub(a::ANIMATE, 3, 0));
     } else {
         stubs.extend(animate_stubs(&mut r));
+        stubs.push(stub(POSE_SLOT, 4, 0));
     }
     if mode != Pose::Ports {
         stubs.extend([

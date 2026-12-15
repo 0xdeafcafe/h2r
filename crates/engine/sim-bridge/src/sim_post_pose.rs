@@ -354,8 +354,8 @@ impl Calls {
     /// is on: the element `1daea0` and the preload `1dd9d0` (with `1dafc0`
     /// and `1dd840`) in Rust, each cache request `1236f0` a guest call at
     /// retail's `ESP` (`entry - 0x24`, below `1daea0`'s and `1dd9d0`'s pushes)
-    /// with retail's `eax`, `ecx`, `ebx`, `esi`, `edi` (and `edx` on the
-    /// first). A dry pass reads everything first: a fault there is a gap,
+    /// with retail's `eax`, `ecx`, `ebx`, `esi`, `edi` (and `edx`, the graph,
+    /// until a request returns). A dry pass reads everything first: a fault there is a gap,
     /// `None`, and the call goes to the guest. `eax` the element.
     async fn graph_element(&self, entry: u32, channel: u32) -> Option<u32> {
         let plan = match self.cx.read(|m| graph_plan(m, channel)) {
