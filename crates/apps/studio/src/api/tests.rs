@@ -481,9 +481,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, collection_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM | m::TAG_TABLE => {
+        m::TAG_BLOCK_INSERT
+        | m::TAG_BLOCK_CLEAR
+        | m::TAG_BLOCK_MOVE
+        | m::TAG_REFERENCE
+        | m::TAG_FORM
+        | m::TAG_TABLE
+        | m::TAG_OUTLINE => {
             // The invented weapon with two parts in a full block
-            // (app/tag_tests.rs); an insert needs room made first.
+            // (app/tag_tests.rs); an insert needs room made first. The
+            // outline example opens its `parts` block.
             let map = t.path("weapon.map");
             std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
             app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
