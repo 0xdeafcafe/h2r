@@ -2,8 +2,8 @@
 //! "The tag sheet"): under 1100 points the form alone with a drawer over
 //! its right edge; from 1100 the outline, the form and the aside; from
 //! 1700 a second pane between the form and the aside. Controls never grow
-//! with the window: extra width goes to the aside, then the second pane,
-//! then the form's margin. Pure: the page draws what [`panes`] answers.
+//! with the window and the aside keeps one width: extra width goes to the
+//! second pane, then the form's margin. Pure: the page draws what [`panes`] answers.
 
 use crate::app::tag_view::PaneWidths;
 
@@ -18,8 +18,9 @@ pub const GRIP: f32 = 8.0;
 /// a drag keeps it in.
 pub const OUTLINE: (f32, f32) = (200.0, 240.0);
 pub const OUTLINE_RANGE: (f32, f32) = (160.0, 320.0);
-/// The aside: as the outline.
-pub const ASIDE: (f32, f32) = (320.0, 400.0);
+/// The aside: one fixed width on a medium and a wide page alike (a drag
+/// keeps it in its range).
+pub const ASIDE: (f32, f32) = (320.0, 320.0);
 pub const ASIDE_RANGE: (f32, f32) = (240.0, 400.0);
 /// The form's least and its rows' most.
 pub const FORM: (f32, f32) = (560.0, 760.0);
@@ -131,12 +132,6 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
         outline -= give;
         form += give;
     }
-    // Room to spare: an aside left at its default grows first.
-    if form > FORM.1 && aside > 0.0 && ask.widths.aside.is_none() {
-        let take = (form - FORM.1).min(ASIDE_RANGE.1 - aside).max(0.0);
-        aside += take;
-        form -= take;
-    }
     let outline_span = Span { x: 0.0, w: outline };
     let form_x = outline + GRIP;
     // The second pane takes what is past the form's most, beside it.
@@ -201,7 +196,7 @@ mod tests {
         let wide = panes(1880.0, Ask { second: true, ..open });
         assert_eq!(wide.outline.unwrap().w, 240.0);
         assert_eq!(wide.form.w, 760.0);
-        assert_eq!(wide.aside.unwrap().w, 400.0);
+        assert_eq!(wide.aside.unwrap().w, ASIDE.1, "the aside keeps its one width");
         let second = wide.second.expect("the second pane");
         assert!(second.w >= 400.0, "about 440: {second:?}");
     }

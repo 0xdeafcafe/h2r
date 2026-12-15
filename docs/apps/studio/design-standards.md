@@ -175,21 +175,62 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 `Cx::tail`):
 
 ```
-▌ │ Label .............. ? │ control  S 96 · M 208 · L fill │ unit 48 │ ⋯ 24
+▌ │ Label ......... ? │ value: the room up to 280 │ unit 48 │ ⋯ 24
+▌ │ Label ......... ? │ wide: the room up to 560            │ ⋯ 24
 ```
 
 | Part | Rule |
 |---|---|
-| Change bar | 2 pt at the row's left, its full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
-| Label | A fixed column: 200 pt on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
+| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
+| Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
-| Control | One x for every control of a width class: S (96: a number), M (208: a choice, a name, a colour, a vector's three 64 pt boxes, a range), L (the rest of the row: a reference, a switches well, a curve). A row with less than an S beside its label puts its control under the label, and a side panel always puts an L there; the label then wraps |
-| Unit | A column of its own after the control (48 pt, 32 in a side panel), faint, so numbers align whatever their unit. An HDR colour's multiplier sits there |
+| Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
+| Unit | A column of its own right after the value column (48 pt, 32 in a side panel), faint, so numbers align whatever their unit and each unit reads beside its value. An HDR colour's multiplier sits there |
 | `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
 | Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
 
 A section head is one centre line: the title in the medium font, a
 hairline, the faint count and `⋯` (**Copy section**) at the right.
+
+Values in a data view's rows draw quietly (`theme::quiet_fields`,
+`Face::Field`): the input fill and no border at rest, the border under
+the pointer. A value that cannot change draws read only
+([Control states](#control-states)).
+
+### The tag document grid
+
+Every part of a tag document stands on one grid (`ui/tags/grid.rs`, its
+constants public for a tab's own content to fit to): one left edge, one
+row height, one gap scale, the Sheet row's label and value rules, and
+the aside's one width.
+
+```text
+EDGE (the document's content x: `grid::INSET`, 8 pt, in from the window for the head and the body alike)
+│
+│◆ sound_name  snd! › sounddialog…sound_name ⎘   [chip · Save · Live] ‹ › Tag actions  Ask   head, 34
+│Fields  Wave  Bytes                                     [Search fields][Filter]      ⟩   view row, 34
+│Sound › Flags                                                                         ⎘   path bar, 28
+├─ outline 200 ─┬8┬───────────────── form ─────────────────────┬8┬─── aside 320 ───┐   one top edge
+│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │     ⋯ │ │ preview          │
+│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │     ⋯ │ │ Links            │
+│  › Parts    2 │ │                                            │ │                  │
+└───────────────┴─┴────────────────────────────────────────────┴─┴──────────────────┘
+ rows 22 (compact), gaps 8 in a row, 2 between rows, 8 above a section
+```
+
+| Part | Rule |
+|---|---|
+| Edge | `grid::EDGE`. The head's type mark, the first tab's text, the first crumb's text, the outline's text and the field labels stand on it; hover fills and the tab underline hang into the inset left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt) |
+| Head | One row, every part on its centre line: the type mark, the title, the group code and the path (cut in its middle, whole on hover) with Copy, then the write chip, Save and how edits reach a game, then Back, Forward, **Tag actions** and Ask. Where the row has under 320 pt for the destination it takes a row of its own from the edge; a dock too narrow for the title beside the commands gives them one too |
+| View row | The lenses from the edge, segmented; the one search and the aside's fold at the right |
+| Path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
+| Body | Panes with no inset, a grip of 8 between two, each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 at every width |
+| Rows | `grid::row()`: a control's height at the density drawn, 22 in the field sheet. Sheet rows ([The Sheet row](#the-sheet-row)); section heads are one centre line |
+| Gaps | `grid::GAP` 8 between the parts of a row, `ROW_GAP` 2 between rows, `SECTION_GAP` 8 above a section (the compact density's) |
+
+No hint, count or selection stands anywhere the grid does not put one:
+a count belongs to its section head or outline node, and a row or node
+is selected only when the author selected it.
 
 ### The write chip
 
@@ -391,10 +432,10 @@ Every tool and editor page is built from the controls below
 **Exception: the Fields page.** A tag's raw **Fields** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
-rows ([The Sheet row](#the-sheet-row)): a fixed label column with `?`,
-the control at its width class (a number 96 pt), the unit in its own
-column and the row menu at the right edge, so the controls of a width
-class start at one x on any page; an empty list is one quiet line, and three or more
+rows ([The Sheet row](#the-sheet-row)): a label column as wide as the section needs with `?`,
+every value at one width (the room up to 280 pt), the unit in its own
+column after it and the row menu at the right edge, so every control
+starts at one x on any page; an empty list is one quiet line, and three or more
 fold behind **Show empty (n)**; an open list has a strip of element
 chips whose menu inserts, copies, pastes, moves and deletes
 ([editor-tags.md](editor-tags.md), "The form").
@@ -612,9 +653,21 @@ shows the hand.
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
 | Primary (one per pane, Medium text) | `#2B5E94` and the drop edge | `#3169A5` | `#234D7B` | as rest | `#4A83BB`, accent under the pointer |
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
+| Field (a value in a data view's rows, `theme::quiet_fields`) | `#1D1D1D` | `#2D2D2D` | `#272727` | as rest | none at rest, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#A0A0A0` held | as rest |
 
 Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and
 number fields keep the well and take the ring while editing.
+
+A number field is a text box (`theme::number_box`): one click puts the
+caret in with the value selected, ready to type. Enter, Tab or a click
+away commits; Escape puts the value back; Up and Down step it by one,
+ten with Shift. Only its handle, the 14 pt `‹›` at its right end, scrubs
+the value by a drag; the text never does.
+
+A value that cannot change is read only (`theme::read_only`), never an
+input that refuses: its text faint, no frame and no hover, no scrub
+handle, and the not-allowed cursor over it. A field button in the scope
+draws no face and no chevron.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)

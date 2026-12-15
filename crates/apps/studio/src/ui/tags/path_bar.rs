@@ -1,8 +1,10 @@
 //! The path bar (docs/apps/studio/tag-editing.md, "The path bar"): pinned
-//! under the head, it names where the form is: the section and the
+//! under the head, it names where the form is: the selected field with its
+//! section, blocks and elements, or, with nothing selected, the section,
 //! blocks and elements of the topmost visible row
 //! (`Item › Predicted resources 23 › 4 battle_rifle_lod`), so the form
-//! never loses its ancestry when it scrolls. A block's crumb goes to the
+//! never loses its ancestry when it scrolls. The last crumb is plain
+//! emphasised text, never a tab's underline. A block's crumb goes to the
 //! block; an element's opens that level's element picker; `⎘` copies the
 //! path. Too long, the middle crumbs fold to `… ▾`; the first and the last
 //! two always show. On a narrow page, where there is no outline column,
@@ -114,21 +116,47 @@ pub fn fold(widths: &[f32], fold_w: f32, room: f32) -> Vec<usize> {
     keep
 }
 
-/// The bar, `width` wide: **Sections ▾** on a narrow page, the crumbs of
-/// the form's top row, and `⎘`.
+/// The path the bar names, and whether the author selected it: the
+/// selected field's path, else the form's top row (whose crumbs stop
+/// before the field, [`trail`]).
+pub fn shown_path(app: &App, st: &super::TagsUi, id: TagId) -> (String, bool) {
+    match st.panel.selected.as_ref().filter(|s| s.tag == id) {
+        Some(s) => (s.path.clone(), true),
+        None => (app.tag_views.live.top_row.clone().unwrap_or_default(), false),
+    }
+}
+
+/// The crumbs the bar shows for `path`: every one for a field the author
+/// selected, else the place alone (the section, and the lists and
+/// elements the form's top row is in), never a field nobody picked.
+pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb> {
+    let mut list = crumbs(doc, tag, path);
+    if !selected {
+        list.retain(|c| c.kind != CrumbKind::Field);
+    }
+    list
+}
+
+/// The bar, `width` wide, from the document grid's edge (`grid::EDGE`):
+/// **Sections ▾** on a narrow page, the crumbs of the selected field or of
+/// the form's place, and `⎘`. The last crumb, where the form is, reads in
+/// plain emphasised text; no crumb carries a tab's underline.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: bool, actions: &mut Vec<Action>) {
-    let [x0, _] = ui.cursor_pos();
+    let [x0, y0] = ui.cursor_pos();
     let width = ui.content_region_avail()[0];
     if narrow {
         sections_menu(ui, app, st, id, actions);
         ui.same_line();
+    } else {
+        // The first crumb's text, not its hover fill, stands on the edge.
+        ui.set_cursor_pos([x0 - theme::space().bar_control_pad, y0]);
     }
-    let path = app.tag_views.live.top_row.clone().unwrap_or_default();
-    let list = crumbs(app.shown_tags(), id, &path);
+    let (path, selected) = shown_path(app, st, id);
+    let list = trail(app.shown_tags(), id, &path, selected);
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
     let copy_w = theme::control_h();
     let sep = 13.0;
-    let widths: Vec<f32> = list.iter().map(|c| ui.calc_text_size(&c.text)[0] + 2.0 * theme::BADGE_PAD + sep).collect();
+    let widths: Vec<f32> = list.iter().map(|c| theme::tab_width(ui, &c.text, None) + sep).collect();
     let fold_w = ui.calc_text_size("\u{2026}")[0] + 2.0 * theme::BADGE_PAD + 16.0 + sep;
     let room = (x0 + width - ui.cursor_pos()[0] - copy_w - 8.0).max(0.0);
     let shown = fold(&widths, fold_w, room);
@@ -155,7 +183,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
         match &c.kind {
             CrumbKind::Element { list: block, index, count } => {
                 let popup = format!("##tag-path-pick-{i}");
-                if controls::breadcrumb(ui, &c.text, &format!("tag-path-{i}"), i + 1 == list.len()) {
+                if crumb(ui, &c.text, i, i + 1 == list.len()) {
                     ui.open_popup(&popup);
                 }
                 ui.set_item_tooltip("Pick another element of this list");
@@ -167,7 +195,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
                 }
             }
             _ => {
-                if controls::breadcrumb(ui, &c.text, &format!("tag-path-{i}"), i + 1 == list.len()) {
+                if crumb(ui, &c.text, i, i + 1 == list.len()) {
                     go = Some(i);
                 }
             }
@@ -189,6 +217,13 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
             }
         }
     }
+}
+
+/// One crumb: the one where the form is in plain emphasised text, the ones
+/// above it dim; each a button with the hover fill, none underlined.
+fn crumb(ui: &Ui, text: &str, i: usize, here: bool) -> bool {
+    let id = format!("tag-path-{i}");
+    if here { controls::crumb_here(ui, text, &id) } else { controls::breadcrumb(ui, text, &id, false) }
 }
 
 /// The elements of the list at `list` to pick from, the one shown marked.

@@ -383,16 +383,19 @@ Choose **No tag** explicitly to clear it.
 
 ### Number runs
 
-A number is an S box (96 points), scrubbed by a drag or typed after a
-double-click. A whole number refuses a fraction: `2.75` stays in the box,
+A number is a value-width box (the room up to 280 points, as a choice),
+typed after one click, stepped with Up and Down (Shift: ten) and
+scrubbed only on its `‹›` handle (design-standards.md, "Control
+states"). A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
 too. Its range is the storage type's (`row::int_range`, shown in `?`).
+
 An angle is stored in radians and shown in degrees with the `°` unit;
 `tag.fields` answers `value` in degrees and `raw` in radians, and
-`tag.set` takes degrees unless `raw: true`. A run of two or three is an M
-control of 64 point boxes, each with its axis letter inside; a longer run
-takes the row. A range whose min is above its max is saved as it is,
+`tag.set` takes degrees unless `raw: true`. A run of two or three shares
+the value width, its boxes equal with the axis letter inside; a longer
+run takes the wide width. A range whose min is above its max is saved as it is,
 with an amber note under it.
 
 ### View as and the math popover
@@ -571,7 +574,7 @@ window (`headless/tag_page.rs`).
 
 | Zone | Height | Holds |
 |---|---|---|
-| Head | 2 to 3 rows | The tag's mark, name and path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Fields`), **Tag actions**; the write chip, **Save**, and how edits reach a game |
+| Head | 1 row (2 or 3 on a narrow dock) | The tag's mark, name and path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Fields`), **Tag actions**; the write chip, **Save**, and how edits reach a game |
 | View row | 34 | The lenses at the left; the one search; at the right the drawer's buttons (narrow) or the aside's fold `⟩` |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
@@ -582,7 +585,12 @@ The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
 |---|---|---|---|---|
 | under 1100 (a 900 window) | **Sections ▾** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
 | 1100 to 1700 (1280) | 200, dragged 160 to 320 | the rest, at least 560 | none | 320, dragged 240 to 400 |
-| 1700 and up (1920) | 240 | 760 | what is left, when a pane holds something | 400 |
+| 1700 and up (1920) | 240 | 760 | what is left, when a pane holds something | 320 |
+
+A tag with fewer than two places to go among its sections and lists (a
+sound: one section, no list) has no outline: the form takes its column
+(`outline::navigable`). The panes have no inset and stand on the
+document grid ([design-standards.md](design-standards.md#the-tag-document-grid)).
 
 ```text
  900   [Fields] Bytes Changes Live      [Search][Filter]  Preview  Links 67  Changes 2
@@ -595,17 +603,17 @@ The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
        | v Item  22 |                                     | USED BY 7          |
 ```
 
-Controls never grow with the window: extra width goes to the aside, then
-the second pane, then the form's margin.
+Controls never grow with the window and the aside keeps one width: extra
+width goes to the second pane, then the form's margin.
 
 | Part | What it holds |
 |---|---|
-| Identity | A coloured type mark spans the path row and the title. The group code and the selectable path sit above the name. Long paths wrap at a separator, then scroll within the second line. **Copy** takes the entire path |
+| Identity | One row from the grid's edge: a coloured type mark, the name, the group code and the selectable path, all on the row's centre line. The name keeps its whole text while the path keeps 80 points; a path that does not fit is cut in its middle, whole on hover. **Copy** takes the entire path |
 | Commands | Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right of the name, or below it in narrow panes. A right-click on Back or Forward lists the chain's links, newest first (`tag_header::history_menu`) |
-| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count (the tag's [Changes](#changes) its draft holds that no package does); **Read only** for a tag this map may not write or a map browsed, the whole reason its tooltip. **Save** follows the chip of a tag edits reach, off while nothing is unsaved (`Action::Save`). Beside them, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits at the right of the path row when that row has 320 points to spare, else on a row of its own, and cuts its words in the middle before it is ever left out |
+| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count (the tag's [Changes](#changes) its draft holds that no package does); **Read only** for a tag this map may not write or a map browsed, the whole reason its tooltip. **Save** follows the chip of a tag edits reach, off while nothing is unsaved (`Action::Save`). Beside them, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits on the identity's row, before the commands, when that row has 320 points to spare, else on a row of its own from the edge, and cuts its words in the middle before it is ever left out |
 | View row | The view switch at the left: the lenses (Fields, Bytes, Live, Changes, and a type's own editor), segmented while they fit, else one picker. A group with tag views (`fields::rich`) shows them in place of its Fields lens: **Fields**, then each view as its editor (a shader's is **Program**). While the form shows, its one **Search fields** and **Filter** sit at the right, then the aside's fold, or on a narrow page the drawer's buttons. Too narrow for the search, the sheet draws it above the rows |
-| Tag actions | The size and BSP (the datum, the address and the layout's coverage on hover) and a shared map's note; where edits reach, **This scenario only** or **All scenarios** (`TagsUi::set_scope`, the link's `Scope`; the tag keeps the choice while the map is open and the document tab reflects it); **Open scenario** for a scenario's tag lenses; [World beside](frame.md#docking), return to the map or the link before, **New from this** and **Bring into**; favourite, **Export...** with its two options and **Import over this tag...**. The menu keeps its chevron on narrow panes |
-| Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does; then **Edit in a map**, which lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope. A map browsed read-only has no band: the chip names it |
+| Tag actions | **Edit in a map** for a tag this sheet may not write (see the band); the size and BSP (the datum, the address and the layout's coverage on hover) and a shared map's note; where edits reach, **This scenario only** or **All scenarios** (`TagsUi::set_scope`, the link's `Scope`; the tag keeps the choice while the map is open and the document tab reflects it); **Open scenario** for a scenario's tag lenses; [World beside](frame.md#docking), return to the map or the link before, **New from this** and **Bring into**; favourite, **Export...** with its two options and **Import over this tag...**. The menu keeps its chevron on narrow panes |
+| Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. **Tag actions › Edit in a map** lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope. It is an action, so it is never in the path bar. A map browsed read-only has no band: the chip names it |
 | Path bar | See [The path bar](#the-path-bar) |
 | Outline | See [The outline](#the-outline). While a search or **Changed** is on, the column holds the search's results (`outline::results`, [Finding a field](#finding-a-field)); a page with no outline column shows them in the form's place |
 | Form | The rows, editable as soon as the tag opens. It scrolls on its own |
@@ -643,19 +651,28 @@ a time.
 | Counts | Fields on a section, elements on a block |
 | Marks | An amber dot: unsaved changes inside |
 | Click | Opens or folds the node and takes the form there (`NavAction::Go`); a list's node opens or folds the form's list with it; an element shows that element |
-| Place | The node holding the selected field is selected: the deepest list or element shown that holds it, else its section (`outline::holding`) |
+| Head | **Outline** as a section head, `⋯` at its right opening the outline's menu |
+| Place | Only while the author has selected a field: the node holding it is selected, the deepest list or element shown that holds it, else its section (`outline::holding`). With nothing selected no node is |
+| Shown | Only where the tag has two places to go among its sections and lists (`outline::navigable`); folding a node never folds the form |
 | Unnamed | One **Unnamed (n)** node per section; a click opens every Unnamed fields group |
 | Empty lists | Three or more empty blocks fold to **Empty lists (n)** |
 | Foot | `n unsaved changes` and **Show**, which filters the form to the changed rows |
 
 ### The path bar
 
-Pinned under the view row, it names where the form is: the section, then
-each list and element of the topmost visible row, then the row
-(`Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`). A list's
-crumb goes to the list; an element's opens that list's element picker.
-Too long, the middle crumbs fold to `… ▾`; the first and the last two
-always show. `⎘` copies the row's path. On a narrow page **Sections ▾**
+Pinned under the view row, from the grid's edge, it names where the form
+is (`path_bar::trail`). With a field selected: its section, each list and
+element it is in, then the field
+(`Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`). With
+nothing selected it stops at the place of the topmost visible row (its
+section, lists and elements), never naming a field nobody picked.
+
+The last crumb is plain emphasised text, the ones above it dim; none
+carries a tab's underline. A list's crumb goes to the list; an element's
+opens that list's element picker. Too long, the middle crumbs fold to
+`… ▾`; the first and the last two always show.
+
+`⎘` copies the field's path. On a narrow page **Sections ▾**
 leads it, the outline's sections and lists as a menu.
 
 ### The designed panel

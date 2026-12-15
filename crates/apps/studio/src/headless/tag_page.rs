@@ -104,14 +104,31 @@ fn the_tag_page_lays_out_at_each_reference_window() {
             }
         }
 
-        // A wheel over the form: the path bar names the topmost visible row.
+        // A wheel over the form: with nothing selected, the path bar names
+        // the topmost visible row's place and never a field nobody picked.
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-6.0)).unwrap();
         h.frames(&mut app, 3).unwrap();
         let view = &app.tag_views.live;
         let top = view.top_row.clone().expect("a top row");
-        let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == top).expect("the top row is drawn");
-        assert_eq!(view.path_bar.last(), Some(&row.label), "{size:?}: the path bar ends at the top row: {:?}", view.path_bar);
+        assert!(h.studio.tags.panel.drawn.iter().any(|d| d.path == top), "the top row is drawn");
+        let place: Vec<String> = crate::ui::tags::path_bar_trail(app.shown_tags(), crate::app::tag_tests::weap_id(), &top, false);
+        assert_eq!(view.path_bar, place, "{size:?}: the path bar names the top row's place");
+        assert!(h.studio.tags.panel.selected.is_none(), "{size:?}: nothing is selected until the author picks");
+
+        // One left edge: the head's first tab and the path bar's first
+        // crumb put their text on it (each control's hover fill hangs left
+        // of it by its own padding).
+        let tab = h.scene.find("###lens-0").map(|(r, _)| r);
+        let crumb = h.scene.find("###tag-path-0").map(|(r, _)| r);
+        if let (Ok(tab), Ok(crumb)) = (tab, crumb) {
+            let comfortable = crate::theme::Density::Comfortable.space().bar_control_pad;
+            let compact = crate::theme::Density::Compact.space().bar_control_pad;
+            assert!(
+                ((tab[0] + comfortable) - (crumb[0] + compact)).abs() < 0.5,
+                "{size:?}: the tabs and the crumbs share one edge: {tab:?} {crumb:?}"
+            );
+        }
 
         // The gate's geometry checks, on the page's own windows.
         let items = h.scene.items.clone();
@@ -206,5 +223,59 @@ fn back_restores_the_tag_lens_selection_and_scroll() {
     assert_eq!(app.frame.chain.current().map(|l| l.lens.clone()), lens, "the lens");
     assert_eq!(h.studio.tags.panel.selected.as_ref().map(|s| s.path.clone()), selected, "the selection");
     assert!((app.tag_views.live.scroll.form - scroll).abs() <= 1.0, "the scroll: {} then {scroll}", app.tag_views.live.scroll.form);
+    drop(turn);
+}
+
+/// The weapon of `app/tag_tests.rs` with no named list: one section and
+/// nothing else, a sound's shape.
+fn flat_registry() -> &'static ::tags::registry::Registry {
+    static R: std::sync::OnceLock<::tags::registry::Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = ::tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n    0x0 tagref\n",
+        )
+        .unwrap();
+        let mut defs = ::tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 speed\n  0x4 flags16 flags bits=loud|quiet\n  0x6 enum16 mode values=off|on|auto\n")
+            .unwrap();
+        ::tags::registry::Registry::build(&schema, &defs)
+    })
+}
+
+/// A tag with nowhere to go (one section, no list) has no outline: the
+/// form takes its column, its labels on the path bar's edge, and the path
+/// bar names the section alone. One PNG each for it and the weapon in
+/// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
+#[test]
+fn a_tag_with_one_section_has_no_outline_and_one_edge() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let size = [1280.0, 800.0];
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let dir = temp("flat");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), flat_registry());
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    h.screenshot(&mut app, 4, &shots.join("tag-page-flat-1280x800.png")).unwrap();
+    let view = app.tag_views.live.clone();
+    assert!(view.drawn.outline.is_none(), "no outline for one section: {:?}", view.drawn);
+    assert_eq!(view.path_bar.len(), 1, "the section alone: {:?}", view.path_bar);
+    let rect = |label: &str| h.scene.find(label).map(|(r, _)| r).unwrap_or_else(|_| panic!("{label} is drawn"));
+    let (speed, mode, crumb) = (rect("Speed##label"), rect("Mode##label"), rect("###tag-path-0"));
+    let compact = crate::theme::Density::Compact.space();
+    // A selectable's rectangle may take half the item spacing each side.
+    let half = compact.item_spacing[0] * 0.5;
+    let edge = crumb[0] + compact.bar_control_pad;
+    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels stand on the edge: {speed:?} {crumb:?}");
+    assert!((speed[0] - mode[0]).abs() < 0.5);
+    // A number is as wide as a choice.
+    let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
+    assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
+    assert!(((number[2] - number[0]) - (choice[2] - choice[0])).abs() < 0.5, "one value width: {number:?} {choice:?}");
+    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

@@ -3,15 +3,17 @@
 //! form first.
 //!
 //! ```text
-//! ▌ │ Label ............... ? │ control S 96 · M 208 · L fill │ unit 48 │ ⋯ 24
+//! ▌ │ Label ......... ? │ value: room up to 280 · wide: room up to 560 │ unit 48 │ ⋯ 24
 //! ```
 //!
-//! A row leads with a 2 pt bar in its change mark's colour ([`Mark`]), its
-//! label in a fixed column (200 pt, 180 on a page under 1100 pt, 132 in a
-//! side panel) with `?` at the column's right edge, the control at one of
-//! three widths ([`Size`]) that always starts at the same x, the unit in a
-//! column of its own so numbers align whatever the unit, and `⋯` (the
-//! row's menu) at the right edge on hover or focus. [`Grid`] is the
+//! A row leads with a 2 pt bar in its change mark's colour ([`Mark`]) in
+//! the gutter left of the grid's edge, its label in the section's column
+//! (as wide as its widest label needs, from 96 pt up to 200, 180 on a page
+//! under 1100 pt, 132 in a side panel) with `?` at the column's right
+//! edge, the control at one x and one width rule ([`Size`]: every value
+//! the room up to [`VALUE`], a reference, curve or data the room up to
+//! [`WIDE`]), the unit in a column of its own so numbers align whatever
+//! the unit, and `⋯` (the row's menu) at the right edge on hover or focus. [`Grid`] is the
 //! geometry, pure; the draw helpers here paint its parts. A row that does
 //! not fit beside its label puts its control under the label (and in a
 //! side panel an L control always goes under), so nothing is cut but the
@@ -26,7 +28,9 @@ use crate::theme;
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.
 pub const BAR: f32 = 2.0;
-/// The label column on a page.
+/// The label column's least: a section of short labels.
+pub const LABEL_MIN: f32 = 96.0;
+/// The label column's most on a page.
 pub const LABEL: f32 = 200.0;
 /// The label column on a page under [`SMALL_PAGE`] (a 900 window).
 pub const LABEL_SMALL: f32 = 180.0;
@@ -34,21 +38,21 @@ pub const LABEL_SMALL: f32 = 180.0;
 pub const LABEL_PANEL: f32 = 132.0;
 /// The `?` slot at the label column's right edge.
 pub const HELP: f32 = 16.0;
-/// A number's control.
+/// The least room a control keeps beside its label before it goes under.
 pub const S: f32 = 96.0;
-/// A choice, short text, a colour, two or three numbers packed.
-pub const M: f32 = 208.0;
-/// One box of a vector or point: three of them are an M.
-pub const COMPONENT: f32 = 64.0;
+/// Every value's control (a number, a choice, switches, a name, a colour,
+/// a vector's boxes together): the room up to this, so a number is as wide
+/// as a choice and no control runs the page's width.
+pub const VALUE: f32 = 280.0;
+/// The width of a short text control (a name and its suggestions).
+pub const M: f32 = VALUE;
+/// A reference, a curve or data: the room up to this.
+pub const WIDE: f32 = 560.0;
 /// The unit column on a page, and in a side panel.
 pub const UNIT: f32 = 48.0;
 pub const UNIT_PANEL: f32 = 32.0;
 /// The row menu's `⋯` slot.
 pub const MENU: f32 = 24.0;
-/// A row's height and the space between rows and between sections.
-pub const PITCH: f32 = 28.0;
-pub const ROW_GAP: f32 = 4.0;
-pub const SECTION_GAP: f32 = 16.0;
 /// Between two columns of the grid.
 pub const GAP: f32 = 8.0;
 /// A row this wide or narrower is a side panel's ([`Form::Panel`]).
@@ -56,14 +60,14 @@ pub const PANEL_MAX: f32 = 440.0;
 /// A page under this wide takes [`LABEL_SMALL`].
 pub const SMALL_PAGE: f32 = 1100.0;
 
-/// A control's width class.
+/// A control's width class: S and M take [`VALUE`], L [`WIDE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
     /// One number.
     S,
-    /// A choice, short text, a colour, a vector's three boxes, a range.
+    /// A choice, switches, short text, a colour, a vector's boxes, a range.
     M,
-    /// Fills the column: a tag reference, a switches well, a curve, data.
+    /// A tag reference, a curve, data.
     L,
 }
 
@@ -122,6 +126,15 @@ impl Grid {
         Self::with_label(avail, form, label)
     }
 
+    /// [`Grid::of`] with the label column only as wide as `need` (the
+    /// section's widest label, its `?` slot included), from [`LABEL_MIN`]
+    /// up to the form's most.
+    pub fn fitted(avail: f32, page: f32, need: f32) -> Self {
+        let most = Self::of(avail, page);
+        let label = need.clamp(LABEL_MIN.min(most.label_w), most.label_w);
+        Self::with_label(avail, most.form, label)
+    }
+
     /// The grid with a label column `label` wide, narrowed where the row
     /// has less than the column and its menu.
     pub fn with_label(avail: f32, form: Form, label: f32) -> Self {
@@ -131,28 +144,42 @@ impl Grid {
             Form::Panel => UNIT_PANEL,
         };
         let menu_x = (avail - MENU).max(0.0);
-        let unit_x = (menu_x - unit_w).max(0.0);
         let label_w = label.min((menu_x - LEAD).max(HELP));
+        let control_x = LEAD + label_w + GAP;
+        // The unit right after the value column, so a value and its unit
+        // read together; at the row's right where the row is narrower.
+        let unit_x = (control_x + VALUE + GAP).min((menu_x - unit_w).max(0.0));
         Self {
             form,
             avail,
             label_x: LEAD,
             label_w,
-            control_x: LEAD + label_w + GAP,
+            control_x,
             unit_x,
             unit_w,
             menu_x,
         }
     }
 
-    /// The room beside the label, up to the unit column.
+    /// The value's room beside the label, up to the unit column.
     pub fn room(&self) -> f32 {
         (self.unit_x - GAP - self.control_x).max(0.0)
     }
 
-    /// The room under the label, from the label's x up to the unit column.
+    /// A wide control's room beside the label, up to the row's menu.
+    pub fn room_wide(&self) -> f32 {
+        (self.menu_x - GAP - self.control_x).max(0.0)
+    }
+
+    /// The value's room under the label, from the label's x up to the unit
+    /// column.
     pub fn room_under(&self) -> f32 {
         (self.unit_x - GAP - self.label_x).max(1.0)
+    }
+
+    /// A wide control's room under the label, up to the row's menu.
+    pub fn room_under_wide(&self) -> f32 {
+        (self.menu_x - GAP - self.label_x).max(1.0)
     }
 
     /// The label's text room: the column less the `?` slot.
@@ -166,27 +193,27 @@ impl Grid {
     }
 
     /// Where a control of `size` goes: beside its label at
-    /// [`Grid::control_x`] while the room there holds a number (an M
-    /// narrows to the room, an L fills it); else under the label. In a
-    /// side panel an L control always goes under.
+    /// [`Grid::control_x`] while the room there holds [`S`], the room up to
+    /// [`VALUE`] (S, M) or [`WIDE`] (L); else under the label. In a side
+    /// panel an L control always goes under.
     pub fn place(&self, size: Size) -> Place {
         let room = self.room();
         let beside = room >= S && !(self.form == Form::Panel && size == Size::L);
         if beside {
-            let w = match size {
-                Size::S => S,
-                Size::M => M.min(room),
-                Size::L => room,
-            };
-            return Place { x: self.control_x, w, under: false };
+            let room = if size == Size::L { self.room_wide() } else { room };
+            return Place { x: self.control_x, w: width(size, room), under: false };
         }
-        let under = self.room_under();
-        let w = match size {
-            Size::S => S.min(under),
-            Size::M => M.min(under),
-            Size::L => under,
-        };
-        Place { x: self.label_x, w, under: true }
+        let under = if size == Size::L { self.room_under_wide() } else { self.room_under() };
+        Place { x: self.label_x, w: width(size, under), under: true }
+    }
+}
+
+/// A control's width in `room`: the room up to [`VALUE`], or [`WIDE`] for
+/// an L.
+pub fn width(size: Size, room: f32) -> f32 {
+    match size {
+        Size::S | Size::M => VALUE.min(room),
+        Size::L => WIDE.min(room),
     }
 }
 
@@ -453,7 +480,7 @@ mod tests {
         let panel = Grid::of(320.0, 1280.0);
         assert!(panel.place(Size::L).under, "an L wraps in a side panel");
         assert!(!panel.place(Size::S).under);
-        assert_eq!(panel.place(Size::S).w, S);
+        assert_eq!(panel.place(Size::S).w, VALUE.min(panel.room()));
     }
 
     /// The parts never overlap: label, control, unit and menu, at every
@@ -467,7 +494,8 @@ mod tests {
             assert!(g.menu_x + MENU <= avail + 0.01, "{avail}");
             for size in [Size::S, Size::M, Size::L] {
                 let p = g.place(size);
-                assert!(p.x + p.w <= g.unit_x, "{avail} {size:?}: {p:?} {g:?}");
+                let end = if size == Size::L { g.menu_x } else { g.unit_x };
+                assert!(p.x + p.w <= end, "{avail} {size:?}: {p:?} {g:?}");
                 if !p.under {
                     assert!(p.x >= g.label_x + g.label_w, "{avail} {size:?}");
                 }
@@ -475,10 +503,30 @@ mod tests {
         }
         // Too narrow for a number beside the label: under it.
         assert!(Grid::of(170.0, 1280.0).place(Size::S).under);
-        // S is 96, M 208 and L fills, on a page.
+        // A number is as wide as a choice; a reference takes the room up
+        // to its most, on a page.
         let g = Grid::of(760.0, 1280.0);
-        assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (S, M));
-        assert_eq!(g.place(Size::L).w, g.room());
+        assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (VALUE, VALUE));
+        assert_eq!(g.place(Size::L).w, WIDE.min(g.room_wide()));
+        assert_eq!(g.unit_x, g.control_x + VALUE + GAP, "the unit follows the value");
+        let wide = Grid::of(1600.0, 1920.0);
+        assert_eq!(wide.place(Size::M).w, VALUE, "no value runs the page's width");
+        assert_eq!(wide.place(Size::L).w, WIDE);
+    }
+
+    /// The label column is as wide as its widest label needs, from its
+    /// least up to the form's most, and every control starts after it.
+    #[test]
+    fn the_label_column_is_only_as_wide_as_it_needs() {
+        let short = Grid::fitted(760.0, 1280.0, 60.0);
+        assert_eq!(short.label_w, LABEL_MIN);
+        let some = Grid::fitted(760.0, 1280.0, 150.0);
+        assert_eq!(some.label_w, 150.0);
+        assert_eq!(some.control_x, LEAD + 150.0 + GAP);
+        let long = Grid::fitted(760.0, 1280.0, 400.0);
+        assert_eq!(long.label_w, LABEL);
+        assert_eq!(Grid::fitted(760.0, 900.0, 400.0).label_w, LABEL_SMALL);
+        assert_eq!(Grid::fitted(320.0, 1280.0, 400.0).label_w, LABEL_PANEL);
     }
 
     #[test]

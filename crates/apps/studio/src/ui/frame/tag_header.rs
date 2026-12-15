@@ -21,9 +21,21 @@ use crate::ui::console::TagRequest;
 use crate::ui::tags as sheet;
 
 const PAD: f32 = theme::STRIP_INSET_X;
-const MARK: f32 = 30.0;
+/// The type mark's box at the grid's edge, and its glyph's size.
+const MARK: f32 = 20.0;
+const MARK_SIZE: f32 = 18.0;
+/// Where the title starts, from the edge.
+const TITLE_X: f32 = MARK + PAD;
+/// The least of the title kept beside the commands.
+const MIN_TITLE_TEXT: f32 = 112.0;
+const MIN_TITLE: f32 = TITLE_X + MIN_TITLE_TEXT + PAD;
+/// The chevron between the group code and the path, with its gaps.
+const CHEVRON: f32 = 2.0 * PAD;
+/// The least of the path kept beside the title.
+const MIN_PATH: f32 = 80.0;
+/// The most the destination takes on the title's row.
+const DEST_W: f32 = 440.0;
 const NAV_GAP: f32 = 2.0;
-const MIN_TITLE: f32 = MARK + PAD + 112.0 + PAD;
 const MIN_REQUEST: f32 = 48.0;
 const TAG_ACTIONS: &str = "Tag actions";
 const BESIDE: &str = "World beside";
@@ -39,6 +51,7 @@ const SEARCH: (f32, f32) = (120.0, 320.0);
 
 /// Measure the buttons in their actual faces. Reserve enough title to
 /// recognise the document before putting actions on the same line.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Commands {
     nav: f32,
     menu: f32,
@@ -64,11 +77,13 @@ impl Commands {
         width >= MIN_TITLE + self.full() + self.space + MIN_REQUEST
     }
 
-    /// Right-align the actual commands. The menu keeps its chevron and
-    /// tooltip when the full label would crowd out a request.
-    fn place(&self, width: f32, request: f32, square: f32) -> CommandRow {
+    /// Right-align the actual commands, leaving `keep` of the row at its
+    /// left (the title's least, and the destination while it shares the
+    /// row). The menu keeps its chevron and tooltip when the full label
+    /// would crowd out a request.
+    fn place(&self, width: f32, request: f32, square: f32, keep: f32) -> CommandRow {
         let available = if self.share_title(width) {
-            width - MIN_TITLE
+            (width - keep).max(0.0)
         } else {
             width
         };
@@ -112,7 +127,7 @@ enum Writes {
 fn writes(browsing: Option<&str>, access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
     if let Some(map) = browsing {
         return Writes::ReadOnly(format!(
-            "Browsing {map}, read-only. Edit in a map, over the form, opens a map that can write it."
+            "Browsing {map}, read-only. Tag actions › Edit in a map opens a map that can write it."
         ));
     }
     match access {
@@ -131,110 +146,75 @@ fn group_code(key: &tags::repo::TagKey) -> String {
     tags::defs::fourcc_text(key.group)
 }
 
-/// `path` as lines no wider than `max`, broken after a separator where one
-/// fits, inside a part only when the part alone is wider. The lines join
-/// back to `path`.
-fn wrap_path(path: &str, max: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for part in path.split_inclusive(['\\', '/']) {
-        if !line.is_empty() && measure(&format!("{line}{part}")) > max {
-            lines.push(std::mem::take(&mut line));
-        }
-        if line.is_empty() && measure(part) > max {
-            for c in part.chars() {
-                line.push(c);
-                if line.chars().count() > 1 && measure(&line) > max {
-                    line.pop();
-                    lines.push(std::mem::replace(&mut line, c.to_string()));
-                }
-            }
-        } else {
-            line.push_str(part);
-        }
-    }
-    if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
-    }
-    lines
+/// The head on the document grid (docs/apps/studio/design-standards.md,
+/// "The tag document grid"): one row from the grid's edge, every part on
+/// its centre line. The type mark at the edge, the title, the group code,
+/// the path (cut in its middle, whole on hover) and Copy; at the right the
+/// destination (the write chip, Save, how edits reach a game) and the
+/// commands. Where the row has no room for the destination it takes a row
+/// of its own under the title, from the edge; on a dock too narrow for the
+/// title beside the commands, they take one too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Header {
+    /// The group code, and what follows the title before the path: the
+    /// gaps, the code, the chevron, and Copy after the path.
+    group_w: f32,
+    fixed: f32,
+    /// The destination shares the title's row.
+    inline: bool,
+    /// The destination's room: inline, at the right before the commands;
+    /// else its own row's width.
+    destination_room: f32,
+    destination_y: f32,
+    /// What the commands leave of the row at its left ([`Commands::place`]).
+    keep: f32,
+    commands: Commands,
+    actions_y: f32,
+    height: f32,
 }
 
-/// The two identity lines share one type mark. The destination can
-/// occupy the right of the breadcrumb only when the whole path fits.
-struct Header {
-    paths: Vec<String>,
-    path_left: f32,
+/// Where the identity's parts go on the title's row, from the edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Identity {
+    title_room: f32,
+    group_x: f32,
+    path_x: f32,
     path_room: f32,
-    destination_x: f32,
-    commands: Commands,
-    title_y: f32,
-    actions_y: f32,
-    destination_y: f32,
-    height: f32,
+    copy_x: f32,
 }
 
 impl Header {
     fn measure(ui: &Ui, key: &tags::repo::TagKey, width: f32) -> Self {
-        Self::layout(
-            width,
-            theme::control_h(),
-            Commands::measure(ui),
-            &group_code(key),
-            &key.path,
-            |s| theme::caption_width(ui, s),
-        )
+        Self::layout(width, theme::control_h(), Commands::measure(ui), theme::caption_width(ui, &group_code(key)))
     }
 
-    fn layout(
-        width: f32,
-        row: f32,
-        commands: Commands,
-        group: &str,
-        path: &str,
-        measure: impl Fn(&str) -> f32,
-    ) -> Self {
-        let path_left = MARK + PAD + measure(group) + 2.0 * PAD;
-        let fixed = path_left + row + PAD;
-        let needed = fixed + measure(path);
-        let inline = commands.share_title(width) && width - needed >= DEST_MIN + PAD;
-        let path_room = (width - fixed).max(1.0);
-        let mut paths = if needed <= width {
-            vec![path.to_owned()]
-        } else {
-            wrap_path(path, path_room, measure)
-        };
-        // Keep the fields usable even with a deep path in a narrow dock.
-        // The second read-only input scrolls to select the rest.
-        if paths.len() > 2 {
-            let rest = paths[1..].concat();
-            paths.truncate(1);
-            paths.push(rest);
-        }
-        let title_y = theme::STRIP_INSET_Y + paths.len() as f32 * row;
-        let actions_y = title_y
-            + if commands.share_title(width) {
-                0.0
-            } else {
-                row
-            };
-        let destination_x = if inline { needed + PAD } else { 0.0 };
-        let destination_y = if inline {
-            theme::STRIP_INSET_Y
-        } else {
-            actions_y + row
-        };
-        let height = actions_y.max(destination_y) + row + theme::STRIP_INSET_Y;
-        Self {
-            paths,
-            path_left,
-            path_room,
-            destination_x,
-            commands,
-            title_y,
-            actions_y,
-            destination_y,
-            height,
-        }
+    fn layout(width: f32, row: f32, commands: Commands, group_w: f32) -> Self {
+        let top = theme::STRIP_INSET_Y;
+        let fixed = PAD + group_w + CHEVRON + PAD + row;
+        let share = commands.share_title(width);
+        // The commands take at least their buttons and a request's least.
+        let reserve = commands.full() + commands.space + MIN_REQUEST;
+        let identity_min = TITLE_X + MIN_TITLE_TEXT + fixed + MIN_PATH;
+        let inline_room = width - reserve - PAD - identity_min - PAD;
+        let inline = share && inline_room >= DEST_MIN;
+        let destination_room = if inline { inline_room.min(DEST_W) } else { width };
+        let keep = if inline { identity_min + PAD + destination_room + PAD } else { MIN_TITLE };
+        let actions_y = if share { top } else { top + row };
+        let destination_y = if inline { top } else { actions_y + row };
+        let height = actions_y.max(destination_y) + row + top;
+        Self { group_w, fixed, inline, destination_room, destination_y, keep, commands, actions_y, height }
+    }
+
+    /// The identity on the title's row ending at `end` (where the
+    /// destination or the commands start, less a gap): the title whole
+    /// while the path keeps [`MIN_PATH`], the path the rest.
+    fn identity(&self, end: f32, title_w: f32, path_w: f32) -> Identity {
+        let room = (end - TITLE_X - self.fixed).max(0.0);
+        let title_room = title_w.min((room - MIN_PATH.min(path_w)).max(MIN_TITLE_TEXT.min(title_w))).min(room);
+        let group_x = TITLE_X + title_room + PAD;
+        let path_x = group_x + self.group_w + CHEVRON;
+        let path_room = (room - title_room).clamp(0.0, path_w);
+        Identity { title_room, group_x, path_x, path_room, copy_x: path_x + path_room + PAD }
     }
 }
 
@@ -243,7 +223,7 @@ pub(super) fn height(ui: &Ui, link: &frame::Link, width: f32) -> f32 {
     let Address::Tag { key, .. } = &link.address else {
         return HEAD_ROW;
     };
-    let inner = width - 2.0 * theme::space().window_padding[0];
+    let inner = width - 2.0 * crate::ui::tags::grid::INSET;
     Header::measure(ui, key, inner).height + HEAD_ROW
 }
 
@@ -294,14 +274,17 @@ impl Studio {
         let here = app.loaded_map().map(str::to_owned);
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
-        let width = ui.content_region_avail()[0];
-        let [x0, y0] = ui.cursor_pos();
-        let [sx, sy] = ui.cursor_screen_pos();
+        // The document grid's edge: the head stands at the inset the body
+        // under it draws at, whatever this window's own padding.
+        let shift = ui.cursor_pos()[0] - crate::ui::tags::grid::INSET;
+        let width = ui.content_region_avail()[0] + 2.0 * shift;
+        let [x0, y0] = [ui.cursor_pos()[0] - shift, ui.cursor_pos()[1]];
+        let [sx, sy] = [ui.cursor_screen_pos()[0] - shift, ui.cursor_screen_pos()[1]];
         let head = Header::measure(ui, key, width);
         let row = theme::control_h();
         let request = TagRequest::current(app);
-        let commands = head.commands.place(width, request.chip_width(ui), row);
-        let inset = theme::space().window_padding[0];
+        let commands = head.commands.place(width, request.chip_width(ui), row, head.keep);
+        let inset = crate::ui::tags::grid::INSET;
         let dl = ui.get_window_draw_list();
         dl.add_rect(
             [sx - inset, sy],
@@ -315,77 +298,81 @@ impl Studio {
             .build();
         drop(dl);
 
-        // One mark spans the breadcrumb and document name. The group
-        // code remains visible even when two types share the same mark.
+        // One row from the grid's edge, every part on its centre line: the
+        // type mark, the title, the group code and the path. The group
+        // code stays even where two types share a mark.
         let (glyph, colour) = theme::type_glyph::tag(key.group);
         let group = group_code(key);
         let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
         let top = y0 + theme::STRIP_INSET_Y;
+        let centre = |line: f32| top + ((row - line) * 0.5).round();
         {
-            let _icon = theme::icon_size(ui, MARK);
-            let [w, h] = ui.calc_text_size(glyph);
-            ui.set_cursor_pos([
-                x0 + ((MARK - w) * 0.5).round(),
-                y0 + ((theme::STRIP_INSET_Y + head.title_y + row - h) * 0.5).round(),
-            ]);
+            let _icon = theme::icon_size(ui, MARK_SIZE);
+            // The mark's ink on the edge.
+            let h = ui.calc_text_size(glyph)[1];
+            ui.set_cursor_pos([x0, centre(h)]);
             ui.text_colored(colour, glyph);
         }
         ui.set_item_tooltip(format!("{kind} ({group})"));
-        let left = x0 + MARK + PAD;
-        let title_end = if head.actions_y == head.title_y {
-            commands.start - PAD
-        } else {
+        // The identity ends where the destination or the commands start.
+        let end = if head.actions_y != theme::STRIP_INSET_Y {
             width
+        } else if head.inline {
+            commands.start - PAD - head.destination_room - PAD
+        } else {
+            commands.start - PAD
         };
+        let title_w = {
+            let _title = ui.push_font(self.fonts.title);
+            ui.calc_text_size(&name)[0]
+        };
+        let path_w = {
+            let _font = ui.push_font(self.fonts.caption);
+            ui.calc_text_size(&key.path)[0]
+        };
+        let identity = head.identity(end, title_w, path_w);
         {
             let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([
-                left,
-                y0 + head.title_y + ((row - ui.text_line_height()) * 0.5).round(),
-            ]);
-            let shown = controls::fit_text(ui, &name, (x0 + title_end - left).max(0.0));
+            ui.set_cursor_pos([x0 + TITLE_X, centre(ui.text_line_height())]);
+            let shown = controls::fit_text(ui, &name, identity.title_room);
             ui.text_colored(theme::TEXT, shown);
             ui.set_item_tooltip(&name);
         }
 
-        // The path stays selectable as stored, with no input box around
-        // it. Copy takes the entire path even when it wraps.
-        let mut copy = [0.0; 2];
+        // The path as stored, selectable with no input box around it while
+        // it is whole; cut in its middle where it does not fit, whole on
+        // hover. Copy takes the entire path either way.
         {
             let _font = ui.push_font(self.fonts.caption);
-            let offset = ((row - ui.text_line_height()) * 0.5).round();
-            ui.set_cursor_pos([left, top + offset]);
+            let text_y = centre(ui.text_line_height());
+            ui.set_cursor_pos([x0 + identity.group_x, text_y]);
             ui.text_colored(theme::DIM, &group);
             ui.set_item_tooltip(format!("{kind} ({group})"));
             theme::chevron_on(
                 &theme::paint(),
-                [
-                    sx + head.path_left - PAD,
-                    sy + theme::STRIP_INSET_Y + row * 0.5,
-                ],
+                [sx + identity.path_x - PAD, sy + theme::STRIP_INSET_Y + row * 0.5],
                 theme::Chevron::Right,
                 4.0,
                 theme::FAINT,
             );
-            let _bare = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
-            let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
-            let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
-            let _pad = ui.push_style_var(StyleVar::FramePadding([0.0, offset]));
-            for (i, path) in head.paths.iter().enumerate() {
-                let mut path = path.clone();
-                let y = top + i as f32 * row;
-                let x = x0 + head.path_left;
-                let field = ui.calc_text_size(&path)[0].min(head.path_room);
-                ui.set_cursor_pos([x, y]);
-                ui.set_next_item_width(field + 2.0);
-                ui.input_text(format!("##tag-path-{i}"), &mut path)
-                    .read_only(true)
-                    .build();
+            if identity.path_room >= path_w {
+                let mut path = key.path.clone();
+                let _bare = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
+                let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
+                let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
+                let _pad = ui.push_style_var(StyleVar::FramePadding([0.0, text_y - top]));
+                ui.set_cursor_pos([x0 + identity.path_x, top]);
+                ui.set_next_item_width(path_w + 2.0);
+                ui.input_text("##tag-path-0", &mut path).read_only(true).build();
+            } else if identity.path_room > 0.0 {
+                ui.set_cursor_pos([x0 + identity.path_x, text_y]);
+                ui.text_colored(theme::DIM, theme::fit_middle(ui, &key.path, identity.path_room));
+            }
+            if identity.path_room > 0.0 {
                 ui.set_item_tooltip(&key.path);
-                copy = [x + field + PAD, y];
             }
         }
-        ui.set_cursor_pos(copy);
+        ui.set_cursor_pos([x0 + identity.copy_x, top]);
         if controls::tool(ui, icon::COPY, "tag-path-copy", false, false) {
             crate::ui::interact::set_system_text(ui, &key.path);
         }
@@ -531,7 +518,14 @@ impl Studio {
             }
         }
 
-        self.tag_destination(ui, app, l, id, &head, [x0, y0], width);
+        // Inline, the destination ends a gap before the commands; on a row
+        // of its own it starts at the edge.
+        let (dest_x, dest_room) = if head.inline {
+            (commands.start - PAD - head.destination_room, head.destination_room)
+        } else {
+            (0.0, width)
+        };
+        self.tag_destination(ui, app, l, id, [x0 + dest_x, y0 + head.destination_y], dest_room, head.inline);
         self.tag_view_row(ui, app, l, key, id, [x0, y0 + head.height], width);
         self.tags.drawn.top = sy;
         self.tags.drawn.bottom = sy + head.height + HEAD_ROW;
@@ -539,9 +533,10 @@ impl Studio {
 
     /// The destination: the page kit's write chip (the package and the
     /// maps edits reach, the unsaved count, or **Read only** with the
-    /// reason as its tooltip), then how edits reach a game. At the right of
-    /// the path row when it has [`DEST_MIN`], else on a row of its own;
-    /// the chip cuts its target to fit and is never left out.
+    /// reason as its tooltip), then how edits reach a game, in `room` from
+    /// `at`. On the title's row (`inline`) it stands at the room's right,
+    /// before the commands; else on a row of its own from the edge. The
+    /// chip cuts its target to fit and is never left out.
     #[allow(clippy::too_many_arguments)]
     fn tag_destination(
         &mut self,
@@ -549,13 +544,11 @@ impl Studio {
         app: &mut App,
         l: &frame::Link,
         id: Option<map::TagId>,
-        head: &Header,
-        [x0, y0]: [f32; 2],
-        width: f32,
+        [dest_x, y]: [f32; 2],
+        room: f32,
+        inline: bool,
     ) {
         let row = theme::control_h();
-        let dest_x = x0 + head.destination_x;
-        let y = y0 + head.destination_y;
         let maps = app
             .index()
             .ok()
@@ -598,7 +591,6 @@ impl Studio {
             ),
             Writes::ReadOnly(why) => (controls::WriteChip::ReadOnly(why.as_str()), "Read only".to_owned()),
         };
-        let room = (x0 + width - dest_x).max(0.0);
         let link = app.pairing.link.clone();
         let issue = id.and_then(|id| {
             link.as_ref()?
@@ -621,7 +613,7 @@ impl Studio {
         let save = matches!(target, Writes::To(_)) && id.is_some() && room >= save_w + PAD + CHIP_MIN + taken_live;
         let chip_room = (room - taken_live - if save { save_w + PAD } else { 0.0 }).max(1.0);
         let chip_w = controls::write_chip_width(ui, &chip).min(chip_room);
-        let offset = if head.destination_x > 0.0 {
+        let offset = if inline {
             (chip_room - chip_w).max(0.0)
         } else {
             0.0
@@ -831,6 +823,10 @@ fn view_switch(ui: &Ui, labels: &[&str], on: usize, room: f32) -> Option<usize> 
     }
     let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
     if controls::segmented_width(ui, &owned) <= room {
+        // The first tab's text stands on the grid's edge, its hover fill
+        // and underline in the inset left of it, as the path bar's crumbs.
+        let [x, y] = ui.cursor_pos();
+        ui.set_cursor_pos([x - theme::space().bar_control_pad, y]);
         return controls::segmented(ui, labels, "lens", on);
     }
     let current = controls::fit_text(ui, labels[on], (room - 34.0).max(0.0));
@@ -857,67 +853,69 @@ mod tests {
         assert_eq!(delivery(Target::Own, Some(Kind::Mismatch)).0, "Blocked");
     }
 
-    #[test]
-    fn a_long_path_wraps_at_its_separators_and_loses_nothing() {
-        let path = r"objects\vehicles\warthog\bitmaps\tires_bump";
-        let chars = |s: &str| s.chars().count() as f32;
-        let lines = wrap_path(path, 20.0, chars);
-        assert_eq!(
-            lines,
-            [r"objects\vehicles\", r"warthog\bitmaps\", "tires_bump"]
-        );
-        assert_eq!(wrap_path(path, 100.0, chars), [path]);
-        let narrow = wrap_path(path, 5.0, chars);
-        assert_eq!(narrow.concat(), path);
-        assert!(narrow.iter().all(|l| chars(l) <= 5.0));
-    }
-
-    fn layout(width: f32, path: &str) -> Header {
+    fn layout(width: f32) -> Header {
         let commands = Commands {
             nav: 54.0,
             menu: 92.0,
             ask: 99.0,
             space: 6.0,
         };
-        Header::layout(width, 26.0, commands, "bitm", path, |s| {
-            s.chars().count() as f32 * 6.0
-        })
+        Header::layout(width, 26.0, commands, 24.0)
     }
 
+    /// A wide head is one row: the identity, the destination and the
+    /// commands share one centre line, as tall as the view row.
     #[test]
-    fn identity_shares_two_lines_and_keeps_the_existing_wide_height() {
-        let wide = layout(860.0, r"objects\test\material");
-        assert!(wide.destination_x > wide.path_left);
-        assert_eq!(wide.destination_y, theme::STRIP_INSET_Y);
-        assert_eq!(wide.actions_y, wide.title_y);
-        assert_eq!(wide.height, HEAD_ROW + 26.0);
-        let narrow = layout(400.0, r"objects\test\material");
-        assert_eq!(narrow.destination_x, 0.0);
-        assert_eq!(narrow.actions_y, narrow.title_y + 26.0);
+    fn a_wide_head_is_one_row() {
+        let wide = layout(1240.0);
+        assert!(wide.inline, "{wide:?}");
+        assert_eq!((wide.actions_y, wide.destination_y), (theme::STRIP_INSET_Y, theme::STRIP_INSET_Y));
+        assert_eq!(wide.height, HEAD_ROW);
+        assert!(wide.destination_room >= DEST_MIN && wide.destination_room <= DEST_W);
+        // The destination and the commands leave the identity its least.
+        let row = wide.commands.place(1240.0, 0.0, 26.0, wide.keep);
+        let identity = wide.identity(row.start - PAD - wide.destination_room - PAD, 300.0, 400.0);
+        assert!(identity.title_room >= MIN_TITLE_TEXT && identity.path_room >= MIN_PATH, "{identity:?}");
+        assert!(identity.copy_x + 26.0 <= row.start - PAD - wide.destination_room, "{identity:?}");
+        // Narrower: the destination takes a row of its own under it.
+        let medium = layout(760.0);
+        assert!(!medium.inline);
+        assert_eq!(medium.actions_y, theme::STRIP_INSET_Y);
+        assert_eq!(medium.destination_y, theme::STRIP_INSET_Y + 26.0);
+        assert_eq!(medium.height, HEAD_ROW + 26.0);
+        let narrow = layout(300.0);
+        assert_eq!(narrow.actions_y, theme::STRIP_INSET_Y + 26.0);
         assert_eq!(narrow.destination_y, narrow.actions_y + 26.0);
-        assert_eq!(
-            narrow.height,
-            narrow.destination_y + 26.0 + theme::STRIP_INSET_Y
-        );
     }
 
+    /// The title keeps its whole text while the path keeps its least; the
+    /// path takes what is left and never runs past the room.
     #[test]
-    fn narrow_breadcrumb_keeps_the_entire_path_in_at_most_two_fields() {
-        let path = r"objects\test\materials\detail\surfaces\metal\matte\worn\test_detail";
-        let head = layout(240.0, path);
-        assert_eq!(head.paths.len(), 2);
-        assert_eq!(head.paths.concat(), path);
-        assert!(head.path_left + head.path_room + PAD + 26.0 <= 240.0);
-        assert_eq!(head.title_y, theme::STRIP_INSET_Y + 52.0);
+    fn the_title_and_path_share_the_identity_without_overlap() {
+        let head = layout(900.0);
+        for end in [200.0, 320.0, 480.0, 700.0] {
+            for (title, path) in [(60.0, 500.0), (400.0, 90.0), (500.0, 500.0)] {
+                let i = head.identity(end, title, path);
+                assert!(i.title_room <= title && i.path_room <= path, "{end} {i:?}");
+                assert!(TITLE_X + i.title_room + PAD <= i.group_x + 0.01, "{end} {i:?}");
+                assert!(i.path_x + i.path_room + PAD == i.copy_x, "{end} {i:?}");
+                if TITLE_X + head.fixed + MIN_TITLE_TEXT + MIN_PATH <= end {
+                    assert!(i.copy_x + 26.0 <= end + 0.01, "{end} {i:?}");
+                }
+            }
+        }
+        // Room for both: both whole.
+        let whole = head.identity(1000.0, 200.0, 300.0);
+        assert_eq!((whole.title_room, whole.path_room), (200.0, 300.0));
     }
 
     #[test]
     fn idle_and_busy_commands_fit_their_row_without_covering_the_title() {
-        for w in 200..=1200 {
+        for w in 200..=1600 {
             let width = w as f32;
-            let head = layout(width, "test");
+            let head = layout(width);
             for request in [0.0, 71.0, 350.0] {
-                let row = head.commands.place(width, request, 26.0);
+                let row = head.commands.place(width, request, 26.0, head.keep);
                 let right = row.ask
                     + head.commands.ask
                     + if row.chip > 0.0 {
@@ -927,8 +925,8 @@ mod tests {
                     };
                 assert_eq!(right, width);
                 assert!(row.chip <= request);
-                if head.title_y == head.actions_y {
-                    assert!(row.start >= MIN_TITLE);
+                if head.actions_y == theme::STRIP_INSET_Y {
+                    assert!(row.start >= head.keep.min(width - head.commands.full()) - 0.01, "{width} {request}: {}", row.start);
                     assert!(!row.compact);
                 }
             }

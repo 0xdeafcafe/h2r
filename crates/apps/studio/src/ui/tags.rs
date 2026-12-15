@@ -34,6 +34,7 @@ pub(crate) mod preview;
 mod aside;
 pub(in crate::ui) mod changes;
 pub(in crate::ui) mod drawer;
+pub(crate) mod grid;
 pub(crate) mod layout;
 pub(crate) mod outline;
 mod path_bar;
@@ -350,10 +351,18 @@ fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
     (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
 }
 
+/// The words of the path bar's crumbs for `path` (`path_bar::trail`).
+#[cfg(test)]
+pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<String> {
+    path_bar::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
+}
+
 /// One pane of the page at screen `at`, `size`, scrolling on its own: its
-/// scroll is put back while `restore` and kept in `scroll` otherwise.
+/// scroll is put back while `restore` and kept in `scroll` otherwise. A
+/// pane has no inset: its first row's top and its text's left stand on
+/// the document grid (`grid`), as every other pane's do.
 fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
-    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::NONE, || {
         if restore {
             ui.set_scroll_y(*scroll);
         }
@@ -410,7 +419,7 @@ pub fn fields(
         st.keep_scope(app, &key);
     }
     let width = ui.content_region_avail()[0];
-    access_band(ui, app, st, &t, &key, actions);
+    access_band(ui, app, &t);
     // Under the head: the last Save's receipt, a draft a run left, the
     // answer shared data asks for (`receipt`).
     receipt::bands(ui, app, st, &t, actions);
@@ -431,7 +440,10 @@ pub fn fields(
         drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
     };
     let mut panes = layout::panes(width, ask);
-    if !form && let Some(o) = panes.outline.take() {
+    // No outline where it has nowhere to go (one section, no list): the
+    // form takes its column.
+    let has_outline = form && outline::navigable(app.shown_tags(), id);
+    if !has_outline && let Some(o) = panes.outline.take() {
         panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
     }
     let narrow = panes.class == layout::Class::Narrow;
@@ -467,8 +479,11 @@ pub fn fields(
             app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
         }
     }
-    let f = panes.form;
+    // The form's labels stand on the edge where it is the leftmost pane;
+    // its change bars take the gutter left of it.
+    let f = grid::form_span(panes.form, panes.outline.is_none());
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
+        let _quiet = theme::quiet_fields(ui);
         // A narrow page has no outline column: the results stand in the
         // form, under the search.
         let find = &app.tag_views.live.find;
@@ -558,9 +573,10 @@ pub fn fields(
 
 /// Why this tag cannot be edited here, whole on a band over the form (the
 /// head's write chip says **Read only** and keeps the reason in its
-/// tooltip), then **Edit in a map** where a map can write it. A browsed
-/// map's tag has no band: the chip names the map browsed.
-fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagKey, actions: &mut Vec<Action>) {
+/// tooltip). **Edit in a map** is in the head's **Tag actions** menu
+/// ([`tag_menu_items`]): an action, not a place, so never a crumb. A
+/// browsed map's tag has no band: the chip names the map browsed.
+fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {
     let browsing = app.browsing().is_some();
     match &t.access {
         Access::Edit => {}
@@ -574,9 +590,6 @@ fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagK
         Access::None(why) => {
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Not editable here", why, None);
         }
-    }
-    if t.access != Access::Edit || browsing {
-        edit_elsewhere(ui, app, st, key, actions);
     }
 }
 
@@ -713,11 +726,15 @@ pub(in crate::ui) fn tag_menu_items(ui: &Ui, app: &mut App, st: &mut TagsUi, t: 
         ui.separator();
         import_button(ui, Some(t.id), dialogs, actions);
     }
+    if t.access != Access::Edit || app.browsing().is_some() {
+        edit_elsewhere(ui, app, st, &TagKey::new(t.group, &t.name), actions);
+    }
 }
 
-/// **Edit in a map**, for a tag this sheet may not write. The menu lists
-/// maps that hold it, and every map at once. A pick opens that map with
-/// the tag's tab in front, its scope set (`TagsUi::follow_edit_scope`).
+/// **Edit in a map**, the **Tag actions** submenu of a tag this sheet may
+/// not write: the maps that hold it, and every map at once. A pick opens
+/// that map with the tag's tab in front, its scope set
+/// (`TagsUi::follow_edit_scope`).
 fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
     if key.group.0 == *b"scnr" {
         return;
@@ -727,7 +744,8 @@ fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions
     let total = maps.len();
     maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
     let Some(home) = maps.first().cloned() else { return };
-    let Some(_menu) = super::controls::menu(ui, "Edit in a map", "tag-edit-in", "Open a map that holds this tag, to edit it there") else {
+    ui.separator();
+    let Some(_menu) = ui.begin_menu("Edit in a map###tag-edit-in") else {
         return;
     };
     let mut choice = None;
@@ -1086,33 +1104,6 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
     }
 }
 
-/// Whether this run has seen the first-tag line dismissed (read from the
-/// data root once).
-static FIRST_TAG_SEEN: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
-
-/// The one line over the first tag form ever opened (`tags_side::FIRST_TAG_HINT`),
-/// until **Got it** (docs/apps/studio/editor-tags.md, "Empty and first-run states").
-fn first_tag_line(ui: &Ui, app: &mut App) {
-    use std::sync::atomic::Ordering;
-    // Tests open many first tags under fresh data roots: the line would
-    // shift every form they measure. Its rule is `tags_side`'s, tested there.
-    if cfg!(test) {
-        return;
-    }
-    let seen = FIRST_TAG_SEEN.get_or_init(|| crate::app::tags_side::first_tag_seen(&app.data_root()).into());
-    if seen.load(Ordering::Relaxed) {
-        return;
-    }
-    super::controls::readout(ui, crate::app::tags_side::FIRST_TAG_HINT, None);
-    super::controls::same_line_if_fits(ui, "Got it");
-    if super::controls::ghost(ui, "Got it", "tags-first-tag-ok") {
-        seen.store(true, Ordering::Relaxed);
-        if let Err(e) = crate::app::tags_side::dismiss_first_tag(&app.data_root()) {
-            app.error(format!("Remember the tip: {e}"));
-        }
-    }
-}
-
 fn tag_fields(
     ui: &Ui,
     fonts: &Fonts,
@@ -1140,7 +1131,6 @@ fn tag_fields(
         return;
     }
     st.panel.follow(app);
-    first_tag_line(ui, app);
     let doc = app.shown_tags();
     let Some(t) = doc.tag(id) else { return };
     if coverage(doc, id).is_none() {
