@@ -646,8 +646,8 @@ fn a_native_export_is_the_librarys_and_a_decline_calls_ba8c0() {
     native::register(Arc::new(Probes));
 
     library::reset();
-    let (calls, _, _) = native_run(native_guest(None));
-    assert_eq!(calls, [addr::IMPORT, addr::EVALUATE], "a declining library leaves the export to ba8c0");
+    let (calls, _, _) = logging::gap::carry_on(|| native_run(native_guest(None)));
+    assert_eq!(calls, [addr::IMPORT, addr::EVALUATE], "a declining library leaves the export to ba8c0: a gap");
 
     if let Some(image) = Image::get() {
         library::reset();

@@ -357,7 +357,7 @@ fn a_gathered_arena_scatters_back_unchanged() {
 fn a_missing_arena_is_no_store() {
     let mut g = FakeGuest::new();
     g.map(DECALS & !0xfff, 0x1000);
-    assert!(arena::gather(&g, false).unwrap().is_none());
+    assert!(logging::gap::carry_on(|| arena::gather(&g, false)).unwrap().is_none(), "a gap, carried on from");
 }
 
 /// A live record at slot `i` with the given chain word, its bit set.
@@ -459,7 +459,7 @@ fn the_pool_places_stamps_and_steps() {
         let mut pool = world::GuestPool { mem: &cell, made: Some((ALLOCATION, 0x40)), orphans: Vec::new() };
         use sim_effects::decals::Allocator;
         assert_eq!(pool.allocate(0x40), ALLOCATION);
-        assert_eq!(pool.allocate(0x40), NONE, "one allocation a step");
+        assert_eq!(logging::gap::carry_on(|| pool.allocate(0x40)), NONE, "one allocation a step: a gap");
         assert_eq!(pool.offset(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
         assert_eq!(pool.vertex_space(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
         assert_eq!(pool.allocations(), [POOL_SALT << 16, POOL_SALT << 16 | 1, b2, b3, POOL_SALT << 16 | 4, ALLOCATION]);
@@ -823,7 +823,8 @@ fn an_allocation_emit_cannot_take_goes_back_to_the_pool() {
     for (i, a) in stack_args(&s).iter().enumerate() {
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
-    let run = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
+    // The pool not retail's shape is a gap: the gather carries on without the vertices.
+    let run = logging::gap::carry_on(|| entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer));
     let ret = run.result.expect("the call returns");
     assert_eq!((ret.eax & 0xff, ret.pop), (1, 0x1c), "the gather left polygons");
     assert!(run.calls.is_empty());

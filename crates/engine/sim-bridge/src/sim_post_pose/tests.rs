@@ -455,8 +455,8 @@ fn the_installed_host_runs_under_the_entrys_mxcsr() {
         let h = Calls::pose(&cx(mxcsr), true);
         assert_eq!((h.mxcsr, h.leaves), (mxcsr, Leaves::Pose { ports: true }), "{mxcsr:#x}");
     }
-    let h = Calls::pose(&cx(0x1d80), true);
-    assert_eq!((h.mxcsr, h.leaves), (0x1d80, Leaves::Guest), "an unmasked exception");
+    let h = logging::gap::carry_on(|| Calls::pose(&cx(0x1d80), true));
+    assert_eq!((h.mxcsr, h.leaves), (0x1d80, Leaves::Guest), "an unmasked exception: a gap");
 }
 
 // `bdb60`.
