@@ -458,7 +458,7 @@ pub fn step(
         pose.angular = [0.0; 3];
         pose.velocity = [0.0; 3];
         *flags &= !object_flag::REST;
-        end(state, words, tail_words, phys, (&*pose, 0.0), &mut out);
+        end(state, words, tail_words, phys, (&*pose, 0.0, input.control.power[0]), &mut out);
         return Outcome::Ran(out);
     }
 
@@ -533,7 +533,7 @@ pub fn step(
     {
         out.events.push(StepEvent::RiderDamage);
     }
-    end(state, words, tail_words, phys, (&*pose, angle), &mut out);
+    end(state, words, tail_words, phys, (&*pose, angle, input.control.power[0]), &mut out);
     Outcome::Ran(out)
 }
 
@@ -559,7 +559,7 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
 /// speed is at least the blur speed; a change turns the `~blur`
 /// permutation on or off (`0x8af00`). With a graph the step hands the host
 /// the words Halo 1's vehicle pose reads ([`pose`]) before the update.
-fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32), out: &mut Tail) {
+fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32, f32), out: &mut Tail) {
     if tail_words.graph {
         out.events.push(pose(state, words, tail_words, phys, motion));
         out.events.push(StepEvent::Animate);
@@ -629,8 +629,8 @@ const ONE_GEAR: u8 = 0;
 /// limits (none when both are 0). Halo 2's hover update writes no thrust
 /// (`+374`, the flier's, `f5b85`): `flight` stays Halo 1's flight word,
 /// which no hover routine moves.
-fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32)) -> StepEvent {
-    let (body, angle) = motion;
+fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32, f32)) -> StepEvent {
+    let (body, angle, power) = motion;
     let (steering, speed, slide) = if words.kind == Type::Hover {
         let v = body.velocity.map(ld);
         let dot = |a: [f32; 3]| (v[0] * ld(a[0]) + v[1] * ld(a[1])) + v[2] * ld(a[2]);
@@ -662,6 +662,12 @@ fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Opt
     // larger speed limit, 0 to 1.
     let top = ld(words.maximum_forward_speed).abs().max(ld(words.maximum_reverse_speed).abs());
     let engine = st((ld(state.speed).abs() / top).clamp(0.0, 1.0));
+    // The flight word as Halo 2's flier thrust (`+374`): Halo 1's turn word
+    // `+0x448` follows the spin and freezes while the vehicle is at rest (the
+    // type control does not run), where Halo 2's flier writes its thrust by
+    // the driver's seat power (`0xf51cf`): times the driver's power, so an
+    // empty flier's is 0.
+    let flight = if words.kind == Type::Flying { st(ld(state.flight) * ld(power)) } else { state.flight };
     StepEvent::Pose {
         steering,
         speed,
@@ -670,7 +676,7 @@ fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Opt
         brake: wheels,
         treads: [left, right],
         hover: state.hover,
-        flight: state.flight,
+        flight,
         engine,
         gear: ONE_GEAR,
         suspension,
