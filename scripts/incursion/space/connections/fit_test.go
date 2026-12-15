@@ -157,3 +157,49 @@ func TestIndependentNavigation(t *testing.T) {
 		}
 	}
 }
+
+func TestFullFitKeepsEarliestBSPWithoutSplicing(t *testing.T) {
+	early, late := group{"level", 1}, group{"level", 3}
+	for attempt := 0; attempt < 5; attempt++ {
+		groups := map[group]graph{late: corridor(6), early: corridor(4)}
+		for k, g := range groups {
+			for i := range g {
+				g[i].BSP = k.bsp
+			}
+		}
+		rec := map[string]*coverage{"level": {}}
+		within, across := pruneFloors(groups, rec)
+		if within != 4 || across != 0 || rec["level"].Within != 4 {
+			t.Fatal(within, across)
+		}
+		for k, g := range groups {
+			for i, s := range g {
+				if s.Floor != (k == early || i >= 4) {
+					t.Fatal(k, i, s.Floor)
+				}
+			}
+			var buf bytes.Buffer
+			if err := g.extract(json.NewEncoder(&buf)); err != nil {
+				t.Fatal(err)
+			}
+			if k == early && bytes.Count(buf.Bytes(), []byte("\n")) != 4 || k == late && buf.Len() != 0 {
+				t.Fatal("BSPs must remain independent", buf.String())
+			}
+		}
+	}
+	other := group{"other", 0}
+	groups := map[group]graph{early: corridor(4), late: corridor(4), other: corridor(2)}
+	rec := map[string]*coverage{"level": {}, "other": {}}
+	within, across := pruneFloors(groups, rec)
+	if within != 2 || across != 6 || rec["level"].Across != 4 || rec["other"].Across != 2 {
+		t.Fatal(within, across)
+	}
+	for _, g := range groups {
+		if g[0].Floor || g[1].Floor {
+			t.Fatal("cross-map duplicate survived")
+		}
+	}
+	if excludeShared(map[group]graph{early: corridor(4), late: corridor(4)}) != 8 {
+		t.Fatal("strict standalone policy changed")
+	}
+}

@@ -123,7 +123,17 @@ each file pair.
   on eligible entries fail the invocation.
 
 All validated maps enter one shared-floor exclusion pass **before** splitting
-by mode. Rerun after new captures arrive, since later maps can remove floors
+by mode. An exact floor ring found on multiple maps loses every copy.
+When the same ring occurs across BSPs of just one map, the full fit keeps
+the lowest BSP number and breaks ties by lowest sector number. The retained
+sector keeps its original links. Runs never join BSPs. Duplicates confined
+to one BSP are unchanged. The standalone `-unique-floors` command still
+excludes all copies across BSPs.
+
+Coverage reports `within_map_floor_sectors_removed` and
+`across_map_floor_sectors_removed` per map and in total. Cross-map removal
+takes precedence, so the two totals sum to `shared_floor_sectors_removed`.
+Rerun after new captures arrive, since later maps can remove floors
 from earlier ones. This operation checks exact floor duplication and
 station identity. It does not discard independently encountered stretches
 with equal scalar measurements.

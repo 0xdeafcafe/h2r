@@ -429,6 +429,13 @@ func fingerprint(ring []point) digest {
 // Mark every copy as non-floor, preserving ownership of ambiguous links.
 // A duplicate within only one BSP does not cross a sampling boundary.
 func excludeShared(groups map[group]graph) int {
+	within, across := pruneFloors(groups, nil)
+	return within + across
+}
+
+// Full fits can retain the earliest BSP's local copy. Never transfer links
+// or sectors to another BSP, even when polygon coordinates are identical.
+func pruneFloors(groups map[group]graph, records map[string]*coverage) (within, across int) {
 	type owner struct {
 		k group
 		s *sector
@@ -443,19 +450,38 @@ func excludeShared(groups map[group]graph) int {
 			origins[h] = append(origins[h], owner{k, &g[i]})
 		}
 	}
-	count := 0
 	for _, copies := range origins {
+		first := copies[0]
+		sharedMap, sharedBSP := false, false
 		for _, o := range copies[1:] {
-			if o.k != copies[0].k {
-				for _, v := range copies {
-					v.s.Floor = false
-					count++
+			sharedMap = sharedMap || o.k.level != first.k.level
+			sharedBSP = sharedBSP || o.k.bsp != first.k.bsp
+			if o.k.bsp < first.k.bsp || (o.k.bsp == first.k.bsp && o.s.Sector < first.s.Sector) {
+				first = o
+			}
+		}
+		if !sharedMap && !sharedBSP {
+			continue
+		}
+		for _, v := range copies {
+			if records != nil && !sharedMap && v.s == first.s {
+				continue
+			}
+			v.s.Floor = false
+			if sharedMap {
+				across++
+				if records != nil {
+					records[v.k.level].Across++
 				}
-				break
+			} else {
+				within++
+				if records != nil {
+					records[v.k.level].Within++
+				}
 			}
 		}
 	}
-	return count
+	return within, across
 }
 
 func supported(game string) bool { return game == "halo1" || game == "halo2" || game == "halo3" }
@@ -481,6 +507,8 @@ type coverage struct {
 	Broken   int    `json:"reported_broken_sectors"`
 	Sectors  int    `json:"sectors"`
 	Floors   int    `json:"floors"`
+	Within   int    `json:"within_map_floor_sectors_removed"`
+	Across   int    `json:"across_map_floor_sectors_removed"`
 	Kept     int    `json:"unique_floors"`
 	Stations int    `json:"stations"`
 	Runs     int    `json:"runs"`
@@ -619,6 +647,8 @@ func prepare(keep, tmp, game string) error {
 		Inventory string            `json:"inventory_sha256"`
 		Custom    int               `json:"custom_maps_excluded"`
 		Removed   int               `json:"shared_floor_sectors_removed"`
+		Within    int               `json:"within_map_floor_sectors_removed"`
+		Across    int               `json:"across_map_floor_sectors_removed"`
 		Maps      []*coverage       `json:"maps"`
 		Hashes    map[string]string `json:"stations_sha256"`
 	}{Game: game, Inventory: fmt.Sprintf("%x", sha256.Sum256(inventory)), Hashes: map[string]string{}}
@@ -675,7 +705,8 @@ func prepare(keep, tmp, game string) error {
 			}
 		}
 	}
-	report.Removed = excludeShared(groups)
+	report.Within, report.Across = pruneFloors(groups, records)
+	report.Removed = report.Within + report.Across
 	sort.Slice(order, func(i, j int) bool {
 		a, b := order[i], order[j]
 		return a.level < b.level || a.level == b.level && a.bsp < b.bsp
