@@ -3384,6 +3384,12 @@ pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
+/// Push the Medium font while the token lives: an active tab's label, as
+/// the document tabs'. `None`, and the current font, before [`load_fonts`].
+pub(crate) fn push_medium(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
 /// Push the bold font (SemiBold 13) while the token lives.
 pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
