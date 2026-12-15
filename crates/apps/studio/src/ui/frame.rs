@@ -495,34 +495,36 @@ pub(super) fn step(app: &mut App, forward: bool) {
     }
 }
 
-/// The lenses of a link: the bench's own first, the tag's after it.
+/// The lenses of a link: the bench's own first, the tag's after it. A
+/// tag's `patches` lens is **Changes** (`tags::changes`): the account of
+/// what differs, with the package patches folded under it.
 fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
         // A scenario is a tag in its tag lenses; the level it roots is
         // the Map home (`level_panel`), not a lens of the tag.
         Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
-            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+            vec![("fields", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
         }
         Address::Tag { key, .. } if t == NodeType::TAG && key.group.0 == *b"weap" => vec![
             ("primary", "Fields"),
             ("vr", "VR poses"),
             ("bytes", "Bytes"),
             ("live", "Live"),
-            ("patches", "Patches"),
+            ("patches", "Changes"),
         ],
         // A type with no body of its own in `link_body` (a sky, a light,
         // an effect, a shader) shows the field form as its primary lens:
         // one Fields tab, not two that draw the same form.
         Address::Tag { .. } if !own_primary(a) => {
-            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Changes")]
         }
         Address::Tag { .. } => vec![
             ("primary", t.destination),
             ("fields", "Fields"),
             ("bytes", "Bytes"),
             ("live", "Live"),
-            ("patches", "Patches"),
+            ("patches", "Changes"),
         ],
         Address::Other { kind, .. } if kind == "place" => {
             vec![("primary", "Place"), ("live", "Live"), ("patches", "Patches")]
@@ -1125,7 +1127,17 @@ impl Studio {
         let lens = l.lens.as_str();
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
-            (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
+            (Address::Tag { .. }, "patches") => {
+                let _dense = theme::density(ui, theme::Density::Compact);
+                let window = pinned(ui.window("Changes###bench-changes"), r, WindowFlags::empty());
+                window.build(|| {
+                    if lost_tag(ui, app) {
+                        return;
+                    }
+                    self.changes_lens(ui, app, actions);
+                });
+            }
+            (Address::Other { .. }, "patches") => {
                 // The field sheet's lenses are data: the compact density.
                 let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
@@ -1282,6 +1294,29 @@ impl Studio {
     fn scenario_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
         window.build(|| self.scenario_panel(ui, app, gpu, actions));
+    }
+
+    /// A tag's Changes lens (`tags::changes`): the account of what
+    /// differs, every column, with **Show beside the form** for a wide
+    /// page; under it, folded, the write target's package patches
+    /// (`patches::section`), each a column of a change.
+    fn changes_lens(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let Some(id) = app.shown_tags().selected else {
+            ui.text_disabled("No tag is selected.");
+            return;
+        };
+        let st = &mut self.tags;
+        if app.tag_views.live.changes_beside == Some(false) {
+            if controls::ghost(ui, "Show beside the form", "changes-beside-show") {
+                app.tag_views.live.changes_beside = Some(true);
+            }
+            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Fields form");
+        }
+        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, super::tags::changes::Fit::Lens, actions);
+        theme::section_gap(ui);
+        if theme::fold(ui, "Package patches##changes-patches", false) {
+            super::patches::section(ui, app, true);
+        }
     }
 
     /// The Fields lens: the tag's every field, Today's field panel.
