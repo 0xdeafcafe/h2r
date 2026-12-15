@@ -53,9 +53,9 @@ The CLI generates its completion forms from its command declarations and the too
 
 | Where | Actions |
 |---|---|
-| Lines | A click picks a log line, Shift-click or a drag picks a run, Cmd+C copies the picked lines (all when none), **Copy selected lines** and **Copy output** copy them with a "Copied" toast. Each 18 pt row has a monospace time column and text coloured by severity. |
-| The jobs list | Jobs appear newest first. Each row shows a status pill, name and elapsed time, with a moving bar while the job runs. |
-| The Jobs drawer's header | **Log file** offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
+| Lines | A click picks a log line, Shift-click or a drag picks a run; a click on the one line picked, or Escape, lets it go. Cmd+C copies the picked lines (all when none), as the head's one Copy does (**Copy 3 lines** while lines are picked, else **Copy output**), with a "Copied" toast. Each 18 pt row has a monospace time column and text coloured by severity; rows touch, so a picked run is one band. The app log in the Console drawer works the same, its Copy reading **Copy all** with none picked. |
+| The jobs list | Jobs appear newest first, as drawer rows ([Drawer panels](design-standards.md#drawer-panels)): the state's glyph in its tone, the name, and the state and elapsed time at the right, with a sweep along the foot while the job runs. |
+| The job's head | The job's name, state and time, then **Log file** offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
 | The Jobs drawer's list, right-click | The same two. A click opens the job's log. |
 | The Problems panel, a job's row | **Open log** (the Jobs drawer, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
 

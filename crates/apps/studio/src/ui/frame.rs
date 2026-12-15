@@ -1522,11 +1522,7 @@ impl Studio {
                 next(r);
                 self.review_window(ui, app, actions, gpu);
             }
-            Drawer::Imports => {
-                let (list, detail) = r.split_x(r.size[0] * 0.58);
-                super::imports_panel::list_pane(ui, app, list);
-                super::imports_panel::detail_pane(ui, app, detail);
-            }
+            Drawer::Imports => super::imports_panel::pane(ui, app, r),
             Drawer::Console => {
                 let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
                 next(log);

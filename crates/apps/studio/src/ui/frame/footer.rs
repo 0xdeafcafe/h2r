@@ -1,6 +1,7 @@
 //! One row for drawer navigation and status. Every item owns a complete
 //! hit box. No preceding ImGui line can change another item's baseline.
 use super::{Drawer, Rect, Studio, controls, pinned};
+use crate::ui::controls::drawer;
 use crate::app::App;
 use crate::theme::{self, icon};
 use dear_imgui_rs::{StyleColor, StyleVar, Ui, WindowFlags};
@@ -13,77 +14,26 @@ const H: f32 = theme::CONTROL_H;
 
 struct Tab {
     drawer: Drawer,
-    glyph: &'static str,
-    count: String,
-    tone: [f32; 4],
+    mark: drawer::Mark,
 }
 
 impl Tab {
+    /// Every tab with the mark its panel's head shows
+    /// (`controls::drawer::mark`).
     fn all(app: &mut App) -> [Self; Drawer::ALL.len()] {
-        use crate::api::checks::Severity;
-        let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
-        let (problems, worst) = app.problems.badge();
-        let severity = match worst {
-            Severity::Error => theme::ERROR,
-            Severity::Warning => theme::WARN,
-            Severity::Note => theme::DIM,
-        };
-        let progress = app
-            .content_progress()
-            .filter(|p| p.finished.is_none())
-            .map(|p| {
-                match (p.done * 100).checked_div(p.total) {
-                    Some(share) => format!("{}%", share.min(100)),
-                    None => "…".into(),
-                }
-            });
-        [
-            Self {
-                drawer: Drawer::Console,
-                glyph: icon::TERMINAL,
-                count: String::new(),
-                tone: theme::DIM,
-            },
-            Self {
-                drawer: Drawer::Problems,
-                glyph: icon::ALERT,
-                count: count(problems),
-                tone: severity,
-            },
-            Self {
-                drawer: Drawer::Jobs,
-                glyph: icon::LOG,
-                count: count(app.jobs.running_count()),
-                tone: theme::ACCENT,
-            },
-            Self {
-                drawer: Drawer::Patches,
-                glyph: icon::LAYERS,
-                count: count(app.patch_view().rows.len()),
-                tone: theme::ACCENT,
-            },
-            Self {
-                drawer: Drawer::Imports,
-                glyph: icon::PACKAGE,
-                count: progress.unwrap_or_default(),
-                tone: theme::ACCENT,
-            },
-            Self {
-                drawer: Drawer::Review,
-                glyph: icon::CHECK,
-                count: count(app.reviews.count(crate::app::review::State::Pending)),
-                tone: theme::ACCENT,
-            },
-        ]
+        Drawer::ALL.map(|d| Self { drawer: d, mark: drawer::mark(app, d) })
     }
 
     fn width(&self, ui: &Ui) -> f32 {
-        let badge = if self.count.is_empty() {
-            0.0
-        } else {
-            GAP + theme::caption_width(ui, &self.count) + 2.0 * theme::BADGE_PAD
+        let badge = drawer::count_pill_width(ui, &self.mark);
+        let badge = if badge > 0.0 { GAP + badge } else { 0.0 };
+        // Measured in the Medium face an open tab takes, so opening one
+        // never moves its neighbours.
+        let label = {
+            let _medium = theme::push_medium(ui);
+            ui.calc_text_size(self.drawer.label())[0]
         };
-        2.0 * PAD + ICON + GAP + ui.calc_text_size(self.drawer.label())[0] + badge
+        2.0 * PAD + ICON + GAP + label + badge
     }
 
     fn draw(&self, ui: &Ui, cell: Cell, active: bool, compact: bool) -> bool {
@@ -92,45 +42,33 @@ impl Tab {
         let (clicked, hover, held) = cell.hit(ui, &id);
         controls::record(controls::Kind::Tab, &id);
         let text = theme::tab_face(ui, active, hover, held);
+        // The open tab's glyph takes the accent its panel's head shows.
         let colour = if active { theme::ACCENT } else { text };
         let dl = theme::paint();
+        let glyph = self.mark.glyph;
         let glyph_x = if compact {
             cell.x + cell.w * 0.5
         } else {
             cell.x + PAD + ICON * 0.5
         };
         let y = cell.text_y(ui.text_line_height());
-        dl.add_text(
-            [
-                (glyph_x - ui.calc_text_size(self.glyph)[0] * 0.5).round(),
-                y,
-            ],
-            colour,
-            self.glyph,
-        );
+        dl.add_text([(glyph_x - ui.calc_text_size(glyph)[0] * 0.5).round(), y], colour, glyph);
         if compact {
-            if !self.count.is_empty() {
-                dl.add_circle([cell.x + cell.w - 4.0, cell.cy - 7.0], 2.5, self.tone)
-                    .build();
+            if !self.mark.count.is_empty() {
+                dl.add_circle([cell.x + cell.w - 4.0, cell.cy - 7.0], 2.5, self.mark.tone).build();
             }
         } else {
             let x = cell.x + PAD + ICON + GAP;
-            dl.add_text([x, y], if active { theme::TEXT } else { colour }, label);
-            if !self.count.is_empty() {
-                theme::pill_at(
-                    ui,
-                    [
-                        x + ui.calc_text_size(label)[0] + GAP,
-                        cell.cy - theme::pill_h() * 0.5,
-                    ],
-                    self.tone,
-                    &self.count,
-                );
-            }
+            let w = {
+                let _medium = active.then(|| theme::push_medium(ui)).flatten();
+                dl.add_text([x, y], if active { theme::TEXT } else { colour }, label);
+                ui.calc_text_size(label)[0]
+            };
+            drawer::count_pill(ui, [x + w + GAP, cell.cy], &self.mark);
         }
         theme::nav_ring(ui);
         if hover && compact {
-            ui.set_item_tooltip(format!("{label} {}", self.count));
+            ui.set_item_tooltip(format!("{label} {}", self.mark.count));
         }
         clicked
     }
