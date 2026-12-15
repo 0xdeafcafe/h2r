@@ -126,8 +126,8 @@ pub(crate) fn editor_json() -> Value {
             "pitch": e.pitch,
             "anchor": e.anchor.map(|a| json!({"position": a.position, "yaw": a.yaw})),
             "live": e.live,
-            "undo": e.undo.len(),
-            "redo": e.redo.len(),
+            "undo": e.keys.depth().0,
+            "redo": e.keys.depth().1,
             "said": e.said,
         })
     })

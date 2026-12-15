@@ -210,7 +210,7 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
         ui.text_colored(
             theme::WARN,
             format!(
-                "Pending: the map's scripts do not compile the edit here ({}). The timeline shows it; the map keeps its own source.",
+                "Draft: the recompile failed ({}). The timeline shows the draft; the map keeps its own source until it compiles, and leaving the map lists the draft as unsaved.",
                 p.why
             ),
         );
@@ -251,13 +251,15 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
         super::controls::action_off(ui, "Add shot", "cine-add-shot-off", add_off);
     }
     ui.same_line();
+    // The cinematic's one Undo: the newest edit, a point, a shot or a
+    // curve's keys, as Cmd-Z takes it.
     if super::controls::action_off(
         ui,
-        "Undo shot edit",
-        "cine-shot-undo",
-        tool.shot_undo.is_empty().then_some("No shot edit to undo"),
+        "Undo",
+        "cine-undo",
+        (!tool.history.can().0).then_some("No edit of this cinematic to undo"),
     ) {
-        actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
     }
 
     // What the rows say, in words.
@@ -978,16 +980,14 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
                 actions.push(Action::Cinematic(CinematicAction::Loop(!tool.loop_play)));
             }
         }
-        // The camera point and shot edit undo of the compact panel.
-        let level = tool.level();
-        if ui.menu_item_enabled_selected_no_shortcut("Undo camera point edit##doc-point-undo", false, level.is_some_and(|l| l.can_undo())) {
-            actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
+        // The cinematic's one history: points, shots and curves in the
+        // order they were edited, the call Cmd-Z makes on this page.
+        let (undo, redo) = app.cinematic_can();
+        if ui.menu_item_enabled_selected_no_shortcut("Undo##doc-undo", false, undo) {
+            actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Redo camera point edit##doc-point-redo", false, level.is_some_and(|l| l.can_redo())) {
-            actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
-        }
-        if ui.menu_item_enabled_selected_no_shortcut("Undo shot edit##doc-shot-undo", false, !tool.shot_undo.is_empty()) {
-            actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+        if ui.menu_item_enabled_selected_no_shortcut("Redo##doc-redo", false, redo) {
+            actions.push(Action::Cinematic(CinematicAction::Undo { redo: true }));
         }
         ui.separator();
         let look = tool.look_through;

@@ -25,6 +25,7 @@ use tags::defs::{Val, fourcc_text};
 use tags::repo::{TagKey, TagRepo, TagSource};
 
 use super::{AssetId, CopyRefusal, group_ref, read_set, tag_id, write_tag_item};
+use crate::app::camera_keys::KeyHistory;
 use crate::app::{App, tag_api};
 
 /// The group.
@@ -421,11 +422,9 @@ pub struct Edit {
     pub anchor: Option<Anchor>,
     /// The paired game's loaded track each committed edit is previewed on.
     pub live: Option<String>,
-    /// A drag's points before it began.
-    pub drag: Option<Vec<Point>>,
-    /// Earlier points of the open track, newest last, at most [`HISTORY`].
-    pub undo: Vec<Vec<Point>>,
-    pub redo: Vec<Vec<Point>>,
+    /// The open track's history and the drag in progress: the shared
+    /// camera keys' ([`KeyHistory`]), at most [`HISTORY`] steps each way.
+    pub keys: Keys,
     /// The last thing a commit or preview said.
     pub said: Option<String>,
     /// Each other track's anchor, live preview and history, kept while
@@ -448,45 +447,16 @@ pub struct Kept {
     pub asset: String,
     pub anchor: Option<Anchor>,
     pub live: Option<String>,
-    pub undo: Vec<Vec<Point>>,
-    pub redo: Vec<Vec<Point>>,
+    pub keys: Keys,
     /// The points the history ends at: a file that reads otherwise when the
     /// track opens again was changed elsewhere, and the history is dropped.
     pub at: Vec<Point>,
 }
 
-/// Put `points` on `stack`, newest last, keeping the newest [`HISTORY`].
-fn push_step(stack: &mut Vec<Vec<Point>>, points: Vec<Point>) {
-    stack.push(points);
-    if stack.len() > HISTORY {
-        stack.drain(..stack.len() - HISTORY);
-    }
-}
+/// A track's history: the camera keys' own, [`HISTORY`] steps deep.
+pub type Keys = KeyHistory<Point, HISTORY>;
 
 impl Edit {
-    /// An edit of the open track was written: `before` is its undo step,
-    /// and what was undone is gone.
-    fn record(&mut self, before: Vec<Point>) {
-        push_step(&mut self.undo, before);
-        self.redo.clear();
-    }
-
-    /// The points Undo (`redo`: Redo) would write, the step left where it
-    /// is: it moves only once the write lands ([`Self::stepped`]), so a
-    /// refused write can be tried again.
-    fn peek(&self, redo: bool) -> Option<Vec<Point>> {
-        let stack = if redo { &self.redo } else { &self.undo };
-        stack.last().cloned()
-    }
-
-    /// The step [`Self::peek`] gave was written over `was`: it leaves its
-    /// stack, and `was` goes on the other.
-    fn stepped(&mut self, redo: bool, was: Vec<Point>) {
-        let (from, to) = if redo { (&mut self.redo, &mut self.undo) } else { (&mut self.undo, &mut self.redo) };
-        from.pop();
-        push_step(to, was);
-    }
-
     /// Track `id`, read as `points`, opens over the one open: that one's
     /// anchor, live preview and history are kept for when it opens again,
     /// and `id`'s come back. History kept from before its file changed
@@ -494,15 +464,15 @@ impl Edit {
     fn switch(&mut self, id: &str, points: &[Point]) {
         let was = self.open.as_ref().map(|(o, _)| o.clone());
         // A drag that did not end is not written: the history ends before it.
-        let at = self.drag.take().unwrap_or_else(|| self.track.points.clone());
+        let at = self.keys.take_drag().unwrap_or_else(|| self.track.points.clone());
         self.selected = None;
         self.said = None;
         let (anchor, live) = (self.anchor.take(), self.live.take());
-        let (undo, redo) = (std::mem::take(&mut self.undo), std::mem::take(&mut self.redo));
+        let keys = std::mem::take(&mut self.keys);
         if let Some(asset) = was {
             self.kept.retain(|k| k.asset != asset);
-            if anchor.is_some() || live.is_some() || !undo.is_empty() || !redo.is_empty() {
-                self.kept.push(Kept { asset, anchor, live, undo, redo, at });
+            if anchor.is_some() || live.is_some() || keys.can() != (false, false) {
+                self.kept.push(Kept { asset, anchor, live, keys, at });
             }
         }
         if let Some(i) = self.kept.iter().position(|k| k.asset == id) {
@@ -510,9 +480,8 @@ impl Edit {
             self.anchor = back.anchor;
             self.live = back.live;
             if back.at == points {
-                self.undo = back.undo;
-                self.redo = back.redo;
-            } else if !back.undo.is_empty() || !back.redo.is_empty() {
+                self.keys = back.keys;
+            } else if back.keys.can() != (false, false) {
                 self.said = Some(HISTORY_CLEARED.to_owned());
             }
         }
@@ -778,7 +747,7 @@ impl App {
         let open = with(|e| {
             let open = e.open.as_ref().map(|(o, _)| Some(o.clone())) == Some(id.clone());
             if open {
-                e.record(before);
+                e.keys.record(before);
             }
             open
         });
@@ -834,9 +803,7 @@ impl App {
             if index >= e.track.points.len() {
                 return;
             }
-            if e.drag.is_none() {
-                e.drag = Some(e.track.points.clone());
-            }
+            e.keys.drag(&e.track.points);
             e.track.points[index].position = offset;
             e.selected = Some(index);
         });
@@ -844,14 +811,14 @@ impl App {
 
     /// Whether a drag runs.
     pub fn camera_track_in_gesture(&self) -> bool {
-        with(|e| e.drag.is_some())
+        with(|e| e.keys.dragging())
     }
 
     /// Ends a drag: one undo step, the track written, then followed on the
     /// paired game when live preview is on.
     pub fn camera_track_end_gesture(&mut self) {
         let Some((before, id, track)) = with(|e| {
-            let before = e.drag.take()?;
+            let before = e.keys.take_drag()?;
             let (id, _) = e.open.clone()?;
             Some((before, id, e.track.clone()))
         }) else {
@@ -862,7 +829,7 @@ impl App {
         }
         let said = match self.camera_track_find(&id).and_then(|found| self.camera_track_write(&found, &track)) {
             Ok(()) => {
-                with(|e| e.record(before));
+                with(|e| e.keys.record(before));
                 self.camera_track_follow();
                 None
             }
@@ -882,12 +849,12 @@ impl App {
             return Err(CopyRefusal::Refused("no camera track is open: camera_track.select {track} opens one".into()));
         };
         let found = self.camera_track_find(&id)?;
-        let Some(points) = with(|e| e.peek(redo)) else {
+        let Some(points) = with(|e| e.keys.peek(redo).cloned()) else {
             return Ok(false);
         };
         let track = Track { flags: found.track.flags, points };
         self.camera_track_write(&found, &track)?;
-        with(|e| e.stepped(redo, found.track.points.clone()));
+        with(|e| e.keys.stepped(redo, found.track.points.clone()));
         self.camera_track_follow();
         Ok(true)
     }
@@ -915,7 +882,7 @@ impl App {
     /// is the open one, else none.
     pub fn camera_track_can(&self, asset: &str) -> (bool, bool) {
         with(|e| match &e.open {
-            Some((open, _)) if open == asset => (!e.undo.is_empty(), !e.redo.is_empty()),
+            Some((open, _)) if open == asset => e.keys.can(),
             _ => (false, false),
         })
     }
@@ -1225,20 +1192,20 @@ mod tests {
         apply(&mut a1, &PointEdit::Flip).unwrap();
         let b0 = retail_like().points;
         let mut e = opened("item:p:0", a0.clone());
-        e.record(a0.clone());
+        e.keys.record(a0.clone());
         e.track.points = a1.clone();
         // B opens: its history is its own (none), A's is kept.
         reopen(&mut e, "item:p:1", b0.clone());
-        assert!(e.undo.is_empty() && e.redo.is_empty());
+        assert_eq!(e.keys.depth(), (0, 0));
         // A again, its file as A's edit left it: Undo is back.
         reopen(&mut e, "item:p:0", a1.clone());
-        assert_eq!(e.peek(false), Some(a0.clone()));
+        assert_eq!(e.keys.peek(false), Some(&a0));
         assert!(e.said.is_none());
         // B again, then A after its file changed elsewhere: the history is
         // dropped, and said.
         reopen(&mut e, "item:p:1", b0);
         reopen(&mut e, "item:p:0", a0);
-        assert!(e.undo.is_empty() && e.redo.is_empty());
+        assert_eq!(e.keys.depth(), (0, 0));
         assert_eq!(e.said.as_deref(), Some(HISTORY_CLEARED));
     }
 
@@ -1248,19 +1215,19 @@ mod tests {
         let mut flipped = p.clone();
         apply(&mut flipped, &PointEdit::Flip).unwrap();
         let mut e = opened("item:p:0", flipped.clone());
-        e.record(p.clone());
+        e.keys.record(p.clone());
         // A peek takes nothing: a refused write leaves the step to retry.
-        assert_eq!(e.peek(false), Some(p.clone()));
-        assert_eq!(e.peek(false), Some(p.clone()));
-        assert_eq!((e.undo.len(), e.redo.len()), (1, 0));
+        assert_eq!(e.keys.peek(false), Some(&p));
+        assert_eq!(e.keys.peek(false), Some(&p));
+        assert_eq!(e.keys.depth(), (1, 0));
         // The write landed: the step moves to Redo with what it replaced.
-        e.stepped(false, flipped.clone());
-        assert_eq!((e.undo.len(), e.peek(true)), (0, Some(flipped)));
+        e.keys.stepped(false, flipped.clone());
+        assert_eq!((e.keys.depth().0, e.keys.peek(true)), (0, Some(&flipped)));
         // A new edit clears Redo; the stack keeps the newest HISTORY.
         for _ in 0..HISTORY + 5 {
-            e.record(p.clone());
+            e.keys.record(p.clone());
         }
-        assert_eq!((e.undo.len(), e.redo.len()), (HISTORY, 0));
+        assert_eq!(e.keys.depth(), (HISTORY, 0));
     }
 
     #[test]

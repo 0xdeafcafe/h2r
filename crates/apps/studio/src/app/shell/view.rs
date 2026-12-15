@@ -993,12 +993,20 @@ impl App {
             .strip_pages()
             .into_iter()
             .map(|page| {
-                json!({
+                let mut v = json!({
                     "key": self.page_key(page),
                     "title": self.page_title(page),
                     "pinned": page == Page::World,
                     "front": page == front,
-                })
+                });
+                // The cinematic's history, which Cmd-Z steps while the page
+                // is in front (`EditOwner::Cinematic`).
+                if page == Page::Cinematics {
+                    let (undo, redo) = self.cinematic_can();
+                    v["can_undo"] = undo.into();
+                    v["can_redo"] = redo.into();
+                }
+                v
             })
             .collect();
         let history: Vec<String> = self.tabs.history().iter().map(|&d| self.doc_key(d)).collect();
