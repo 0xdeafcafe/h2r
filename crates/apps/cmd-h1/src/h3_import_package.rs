@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, campaign_level, converter_version, disc_and_loose_maps, import};
+use super::{Request, Summary, converter_version, disc_and_loose_maps, import};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -55,11 +55,11 @@ pub enum Defer {
     /// start of `h2 play`, `run` and `serve` with `H2_IMPORT_WAIT` on.
     #[default]
     Nothing,
-    /// The start of `h2 play`, `run` and `serve`: a stale campaign level
-    /// whose level entry is in place converts later, after boot, so only
-    /// the multiplayer maps (and a campaign level never imported, which
-    /// the menu could not list) hold up the boot.
-    StaleCampaign,
+    /// The start of `h2 play`, `run` and `serve`: a stale map whose level
+    /// entry is in place (multiplayer or campaign) converts later, after
+    /// boot, so only a map never imported (which the menu could not list)
+    /// holds up the boot.
+    Stale,
     /// The later conversion of the levels named: every other stale map
     /// waits.
     AllBut(BTreeSet<String>),
@@ -71,7 +71,7 @@ impl Defer {
     pub fn defers(&self, unit: &str, output: Option<&Path>) -> bool {
         match self {
             Defer::Nothing => false,
-            Defer::StaleCampaign => campaign_level(unit) && output.is_some_and(Path::is_file),
+            Defer::Stale => output.is_some_and(Path::is_file),
             Defer::AllBut(keep) => !keep.contains(unit),
         }
     }

@@ -500,7 +500,7 @@ The store records each distinct failure for a level and tag in `errors.txt`, inc
 | stamp | Prepare checks both the shared `halo3/sources.txt` and each map's `halo3/levels/<stem>.toml`. A missing registration retries that map, including one registered with tag errors. A refusal that left no registration waits for a new key or `--force`. The importer also invalidates receipts when the converter changes or registered levels lack the global materials sheet (`halo3\globals\materials`). |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
-| before boot | `h2 play`, `run` and `serve` run the import for a Halo 3 disc the scan finds (`import_cmd::at_start`): a stale multiplayer map converts, with one `import: halo3: ...` line; a stale campaign level whose entry is in place converts [after boot](#after-boot) (`Defer::StaleCampaign`, `H2_IMPORT_WAIT=1` converts it here); a campaign level never imported converts here, since the menu could not list it, and says a line as it starts, since it takes minutes; `--no-import` skips it |
+| before boot | `h2 play`, `run` and `serve` run the import for a Halo 3 disc the scan finds (`import_cmd::at_start`): a stale map whose entry is in place, multiplayer or campaign, converts [after boot](#after-boot) (`Defer::Stale`, `H2_IMPORT_WAIT=1` converts it here); a map never imported converts here, since the menu could not list it, a campaign level saying a line as it starts, since it takes minutes; `--no-import` skips it |
 | off switch | `--no-halo3` (on `h2 package prepare`, `h2 play`, `h2 run`) or `H2_HALO3=0` (also `false`, `no`, `off`) |
 
 Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`):
@@ -521,20 +521,20 @@ The map list is tested on an invented disc with the retail listing (`default_imp
 
 ### After boot
 
-A converter bump makes every map stale. The multiplayer maps convert before boot in 30 to 50 seconds each; a campaign level takes 4 to 5 minutes, so the nine would hold the menu for most of an hour. The start converts only the multiplayer maps and leaves the stale campaign levels for after boot. `h2 import halo3` and `h2 package prepare` still convert every map in the foreground.
+A converter bump makes every map stale. A multiplayer map takes 1 to 3 minutes and a campaign level 4 to 5, so the disc would hold the menu for an hour or more. The start converts only maps never imported and leaves every stale map whose entry is in place for after boot, multiplayer maps first. `h2 import halo3` and `h2 package prepare` still convert every map in the foreground.
 
 ```text
 start (import_cmd::at_start)          game process                     child, one per level
-  probe: Defer::StaleCampaign   -->   level_imports queue      -->   h2 package prepare --level <stem>
-  MP maps convert                     worker (import_later.rs)        taskpolicy -b / nice -n 19
-  campaign stems returned             VFS level builds wait           holds halo3-later.lock
+  probe: Defer::Stale           -->   level_imports queue      -->   h2 package prepare --level <stem>
+  new maps convert                    worker (import_later.rs)        taskpolicy -b / nice -n 19
+  stale stems returned                VFS level builds wait           holds halo3-later.lock
                                       corner notice, store.imports    stamps the unit, rebuilds the levels index
 ```
 
 | Part | Behaviour | Code |
 |---|---|---|
-| leave for later | a unit to convert that is a campaign mission (`h3_store_import::campaign_level`) with its `halo3/levels/<stem>.toml` in place is deferred: not converted, its stamp line left stale (`workspace::Converter::defers`, `Converted::deferred`) | `Defer::StaleCampaign` in `h3_import_package.rs` |
-| queue | the deferred stems, in campaign order, each `waiting`, `converting`, `done` or `failed` with why | `game_core::level_imports` |
+| leave for later | a unit to convert with its `halo3/levels/<stem>.toml` in place is deferred: not converted, its stamp line left stale (`workspace::Converter::defers`, `Converted::deferred`) | `Defer::Stale` in `h3_import_package.rs` |
+| queue | the deferred stems, multiplayer maps first (`import_cmd::at_start`), each `waiting`, `converting`, `done` or `failed` with why | `game_core::level_imports` |
 | worker | one thread converts them one at a time, each in a child `h2 package prepare --disc <disc> --data <data> --level <stem>` under `taskpolicy -b` (macOS) or `nice -n 19` (other Unix systems); the child's lines are the level's progress and `import:` lines on stderr | `crates/apps/cli/src/import_later.rs` |
 | the child | the start's disc folder snapshot, so its input and stamp keys match the start's; converts the levels named and defers every other stale map (`Defer::AllBut`); rebuilds the store's levels index; holds `<data>/packages/stamps/halo3-later.lock` while it writes, so the workers of two games never write the store at once | `import_cmd::levels_later` |
 | loading a level not done | the VFS level builds wait for it before they build its image (`store_status::after_imports`); the level goes first in the queue, and the child converting it leaves the background (`taskpolicy -B -p`, macOS; elsewhere it keeps its nice value). A line every 10 seconds says how long and the conversion's last line; the corner notice names the level | `level_imports::Imports::wait_for`, `play_cmd::imports_banner` |
