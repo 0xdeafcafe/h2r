@@ -373,6 +373,7 @@ def root_exports():
             "content/reference/encyclopedia/human/civilian-life.md",
             "content/reference/encyclopedia/human/earth-2552.md",
             "content/reference/encyclopedia/human/encounters-in-section.md",
+            "content/reference/encyclopedia/human/halo-ce.md",
             "content/reference/encyclopedia/human/hinos.md",
             "content/reference/encyclopedia/human/human-brands.md",
             "content/reference/encyclopedia/human/human-expeditions.md",
