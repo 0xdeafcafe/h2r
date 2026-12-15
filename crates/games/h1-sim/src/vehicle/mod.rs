@@ -504,7 +504,7 @@ pub fn step(
                 p.take(r);
             }
             // `0x39a01`: the common tail.
-            tail::material_effects(&records, phys, tail_words, &mut out.events);
+            tail::material_effects(&records, phys, pose.velocity, tail_words, &mut out.events);
             if !tail::suspension(state, pose, Some(phys), tail_words, &*world, &mut out.events) {
                 tail::crash(pose, saved, &records, tail_words, &mut out.events);
             }

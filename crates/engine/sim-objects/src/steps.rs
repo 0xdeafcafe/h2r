@@ -584,17 +584,20 @@ pub enum StepEvent {
     /// tick it does: the mass point's index (a host keeps one contact per
     /// point and ends it the first tick the point asks for none), the
     /// material's name (`None` for none), the point, the direction, the
-    /// scale, whether the point is a metal one (a tread's or a hull's, not
-    /// a tyre's), and whether it rolls (a tyre moving along its forward,
-    /// not sliding across it).
+    /// scale, the point's ordinal among the wheels (the points Halo 2
+    /// gives a friction point, in the step's order; `None` for a hull
+    /// point), its slide across its forward and the vehicle's speed (both
+    /// per second), which Halo 2's contact holds sort a friction point by
+    /// (`228f30`).
     MaterialEffect {
         point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
         scale: f32,
-        metal: bool,
-        rolling: bool,
+        wheel: Option<u8>,
+        slip: f32,
+        speed: f32,
     },
     /// The definition's effect (thrusters) where the incident ray
     /// (`forward`) meets the surface facing `normal`, at `scale`.
