@@ -258,6 +258,55 @@ pub fn pack(meshes: &[Mesh], material: &[u16], clusters: usize) -> Result<Packin
     Ok(Packing::Wide { runs, why })
 }
 
+/// The line a converter's notes carry for a structure's render path:
+/// `wide` is the runs and why ([`pack`]'s [`Packing::Wide`]), `None` on the
+/// retail path. On the wide path the `sbsp` has no leaf triangles (each
+/// names a `u16` triangle of its cluster's `sbsp` section, which holds
+/// none), so object lighting finds no triangle under an object; the note
+/// says so.
+pub fn note(wide: Option<&(Vec<WideRun>, String)>) -> String {
+    match wide {
+        None => "render: retail sections in the sbsp (every cluster fits one section's u16 indices)".to_owned(),
+        Some((_, why)) => format!(
+            "render: wide sections in a wgeo render block, the sbsp keeping each cluster's part table ({why}); \
+             no leaf triangles, so object lighting finds no triangle under an object"
+        ),
+    }
+}
+
+/// Each cluster's bounds: its run's on the wide path (`runs`), else its
+/// section's.
+pub fn cluster_bounds(sections: &[Section], runs: Option<&[WideRun]>) -> Vec<[f32; 6]> {
+    match runs {
+        Some(runs) => runs.iter().map(WideRun::bounds).collect(),
+        None => sections.iter().map(Section::bounds).collect(),
+    }
+}
+
+/// The render-only `wgeo` tag of the structure in scenario slot `slot`
+/// whose `sbsp` is `sbsp` and whose clusters are `sections`
+/// (`Structure::write_wide`), written through the neutral entry
+/// (`level_geo::entry`) under [`limits`] and added at the `sbsp`'s path:
+/// no field names a `wgeo` tag, so a build from the store reaches it as
+/// the BSP's companion (`tags::repo::companion`). Refused by name: an
+/// `sbsp` with no name, or the entry's refusal.
+pub fn write_wgeo(
+    set: &mut map::build::TagSet,
+    sbsp: map::TagId,
+    slot: u32,
+    sections: Vec<WideSection>,
+) -> std::result::Result<map::TagId, String> {
+    let level = level_geo::entry::Level { limits: limits(&sections), slot, sections, collision: None };
+    let wgeo = level_geo::entry::write(&level, None).map_err(|e| format!("the wgeo tag: {e}"))?;
+    let path = set
+        .slots
+        .get(sbsp.index())
+        .and_then(|s| s.name.clone())
+        .ok_or("the wgeo tag: the sbsp has no name to share")?;
+    set.add_group(map::FourCC(level_geo::wgeo::GROUP), None, None);
+    wgeo.add_to(set, &path).map_err(|e| format!("the wgeo tag: {e}"))
+}
+
 /// The limits a wide structure's `wgeo` tag records: retail's, with a
 /// guest layer item's parts a section ([`GUEST_PARTS`], as the twin's),
 /// widened to hold `sections` (`level_geo::entry::covering`).
