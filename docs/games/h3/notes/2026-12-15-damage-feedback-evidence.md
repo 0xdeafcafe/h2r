@@ -61,13 +61,17 @@ Shielded hits flash blue `(0, 0.5, 0.75)` and unshielded ones red `(0.9, 0, 0)`.
 
 Not read: how `default.xex` turns a hit's direction, `size`, `inner_scale` and `outer_scale` into `data.xy`, `data.z` and `data.w`. `chud_globals` also names `damage_arrow_reference`, `ui\chud\bitmaps\chud_directional_arrow`; what draws it is not read.
 
-## What carrying the flash would take
+## Halo 2's damage markers
 
-It is not a HUD widget, so no `nhdt` piece can carry it. It would take:
+Halo 2's `hudg` has damage marker fields (`+0x2d0` offsets, `+0x2f8` the
+atlas, `+0x300`, `+0x302` sequences, `+0x304` tint). Every load of the
+`hudg` pointer `[0x00510c94]` in `.text` was listed (`h2 disasm` over the
+section from `0x00012000`): none reads `+0x2d0..+0x304`. Halo 2 draws no
+directional damage marker and keeps no hit history for one. The HUD's
+indicator group at `0x00200462` draws nine icons from `+0x404`; it is not
+damage.
 
-1. The hit's direction and class (shielded or not) from the sim at each damage event.
-2. The `drdf` directional flash values from the converter, onto the converted `jpt!` or a side table.
-3. A native overlay pass drawing four radial slots with the shader's falloff and the 0.3 cap through the microtexture.
-4. The producer's mapping from `size`, `inner` and `outer` to the slots' centre and radius, read from `default.xex`.
+On the converted maps a hit's `jpt!` carries Halo 3's full-screen flash
+at its intensity, 0, so no full-screen flash draws for it.
 
-Until then a hit shows Halo 2's own red full-screen flash.
+The glow built from these readings: [hud.md](../hud.md#damage-glow).

@@ -18,6 +18,7 @@
 pub mod bundles;
 pub mod camera_atmosphere;
 pub mod colour_fns;
+pub mod damage_glow;
 #[cfg(test)]
 mod cook_torrance_tests;
 pub mod day;
@@ -75,12 +76,13 @@ impl native_render::cluster_light::ClusterSource for ImportedClusters {
 }
 
 /// Registers Halo 3's render seams: its probes as the Halo 2 object passes' light on a Halo 3
-/// level ([`object_light`]). The app calls it at startup; a later call (a
+/// level ([`object_light`]), and its HUD's default damage glow ([`damage_glow`]). The app calls it at startup; a later call (a
 /// second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         engine::render::level_light::register(Box::new(object_light::ProbeLight));
         native_render::cluster_light::register(Box::new(ImportedClusters));
+        hud_kit_core::damage_glow::register_default(Box::new(damage_glow::Halo3Glow));
     });
 }

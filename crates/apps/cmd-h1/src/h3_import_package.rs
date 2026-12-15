@@ -12,13 +12,17 @@
 //! boots; the next prepare tries again. Each unit reports its own failed map
 //! or unresolved tag errors. A usable level remains registered even when
 //! that unit fails. Shared cast diagnostics belong to the whole import.
+//!
+//! The start of `h2 play`, `run` and `serve` leaves stale campaign levels
+//! for after boot ([`Defer`]; docs/games/h3/import.md, "After boot").
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, converter_version, disc_and_loose_maps, import};
+use super::{Request, Summary, campaign_level, converter_version, disc_and_loose_maps, import};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -38,6 +42,39 @@ pub struct Halo3 {
     /// ([`Halo3::loose_maps`]). They are imported with the disc's maps and
     /// read its shared maps (docs/games/h3/import.md, "Loose maps").
     pub loose: Option<Vec<PathBuf>>,
+    /// The maps this run leaves for a later one ([`Defer`]).
+    pub defer: Defer,
+}
+
+/// Which stale maps a run leaves for a later one ([`Converter::defers`];
+/// docs/games/h3/import.md, "Prepare"). A deferred map keeps its stamp line,
+/// so it is still stale for the next run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Defer {
+    /// Convert every stale map: `h2 import`, `h2 package prepare`, and the
+    /// start of `h2 play`, `run` and `serve` with `H2_IMPORT_WAIT` on.
+    #[default]
+    Nothing,
+    /// The start of `h2 play`, `run` and `serve`: a stale campaign level
+    /// whose level entry is in place converts later, after boot, so only
+    /// the multiplayer maps (and a campaign level never imported, which
+    /// the menu could not list) hold up the boot.
+    StaleCampaign,
+    /// The later conversion of the levels named: every other stale map
+    /// waits.
+    AllBut(BTreeSet<String>),
+}
+
+impl Defer {
+    /// Whether the run leaves the map `unit`, which is to convert, whose
+    /// level entry is `output`.
+    pub fn defers(&self, unit: &str, output: Option<&Path>) -> bool {
+        match self {
+            Defer::Nothing => false,
+            Defer::StaleCampaign => campaign_level(unit) && output.is_some_and(Path::is_file),
+            Defer::AllBut(keep) => !keep.contains(unit),
+        }
+    }
 }
 
 /// Whether the automatic import runs: not with `--no-halo3`, and not with
@@ -156,6 +193,10 @@ impl Converter for Halo3 {
                 key: String::new(),
             })
             .collect())
+    }
+
+    fn defers(&self, unit: &Unit) -> bool {
+        self.defer.defers(&unit.name, unit.output.as_deref())
     }
 
     fn convert(

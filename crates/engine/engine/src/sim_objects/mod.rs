@@ -21,6 +21,7 @@
 //! evaluator's arm and the map's object-function library.
 
 pub mod damage;
+pub mod damage_flash;
 pub mod frame;
 pub mod functions;
 pub(crate) mod alu;

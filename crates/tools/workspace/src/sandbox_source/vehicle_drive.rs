@@ -11,7 +11,7 @@
 //!
 //! | Registered | The build writes, at level build |
 //! |---|---|
-//! | a reader for `O` (refit: a converted vehicle under Halo 2's drive) | the vehicle (`vehi`): the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's, the type's ground points from the vehicle's own points ([`wheeled`]); its render model (`mode`): a marker on node 0 per own point, rotated from the point's forward and up; its physics model (`phmo`): the vehicle's own mass (bodies and inertia scaled alike) |
+//! | a reader for `O` (refit: a converted vehicle under Halo 2's drive) | the vehicle (`vehi`): the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's, the type's ground points from the vehicle's own points ([`wheeled`]), the phantom for them ([`phantom`]: a wheel sphere per friction point, the lift box) and the donor's powered seats (a boat, plane, hover vehicle or flier whose donor has none is an error); its render model (`mode`): a marker on node 0 per own point, rotated from the point's forward and up; its physics model (`phmo`): the vehicle's own mass (bodies and inertia scaled alike). That is the whole Halo 2 body `sim_objects::vehicle_body` asks for, so Halo 2's update drives it |
 //! | else a maker for `T` (make: a vehicle with Halo 2's drive under another model's step) | the maker's record, from the vehicle's own ground points (its friction points at their markers, placed through its render model's nodes, radius, powered bit) and its physics model's mass, the tuning the donor's; the vehicle marked as naming it ([`Make`]) |
 //! | neither | a build error naming both missing |
 //!
@@ -19,7 +19,8 @@
 //! vehicle the fill has a step for ends one of four ways
 //! ([`SandboxSource::drive_outcome`]): refit, made, left by a named claim
 //! (a turret has no drive, [`TURRET`]; the reader finds no own drive,
-//! [`NO_OWN_DRIVE`]), or a build error naming it (no donor of its type:
+//! [`NO_OWN_DRIVE`]; the gameplay sandbox says it has no donor of its type,
+//! [`NO_TYPE_DONOR`]), or a build error naming it (no donor of its type:
 //! the missing `donors.vehicle.type<N>` row; an unknown type word; no
 //! reader or maker).
 
@@ -34,6 +35,7 @@ use crate::facets::{self, Rung, Step};
 use crate::sandbox::Row;
 
 mod lift;
+mod phantom;
 mod tread;
 mod wheeled;
 
@@ -163,7 +165,7 @@ pub(super) struct Plans {
     pub parts: HashMap<TagKey, (TagKey, Part)>,
     pub made: HashMap<TagKey, LooseTag>,
     /// Vehicles the fill leaves as they are, and why ([`TURRET`],
-    /// [`NO_OWN_DRIVE`]): a claim, never a quiet skip.
+    /// [`NO_OWN_DRIVE`], [`NO_TYPE_DONOR`]): a claim, never a quiet skip.
     pub settled: HashMap<TagKey, &'static str>,
 }
 
@@ -176,6 +178,12 @@ pub(super) const TURRET: &str = "a turret: no drive to refit or make";
 /// A vehicle its own model's reader finds no drive for (no movement
 /// entry: Halo 1 runs no physics for it).
 pub(super) const NO_OWN_DRIVE: &str = "no own drive (no movement record)";
+
+/// A vehicle of a type the gameplay sandbox says it has no donor for
+/// (`donors.vehicle.type<N>: none`, [`crate::sandbox::NO_DONOR`]): there
+/// is no tuning to refit or make its drive from, so it keeps its own
+/// record and update. A gap, named, not a build error.
+pub(super) const NO_TYPE_DONOR: &str = "a gap: the gameplay sandbox has no donor of its type (donors.vehicle.type<N>: none)";
 
 /// The vehi field of the wheels' circumference.
 const WHEEL_CIRCUMFERENCE: &str = "wheel_circumference";
@@ -237,11 +245,18 @@ fn vehicle_kind(rec: &Record) -> Option<DriveKind> {
     int(rec.get("vehicle_type")).and_then(|w| u16::try_from(w).ok()).and_then(DriveKind::from_word)
 }
 
-/// What a type's writer gives: the root fields of its ground points and
-/// the markers they name.
+/// What a type's writer gives: the root fields of its ground points, the
+/// markers they name, and the shapes the vehicle's phantom holds for them
+/// ([`phantom`]).
 pub(super) struct Points {
     pub fields: Vec<(String, Val)>,
     pub markers: Vec<Marker>,
+    /// One wheel phantom sphere per written friction point, in their
+    /// order: centre in the object, radius.
+    pub spheres: Vec<[f32; 4]>,
+    /// Each written anti-gravity point's place in the object and the
+    /// longest ray it casts ([`phantom::lift_reach`]).
+    pub lifts: Vec<([f32; 3], f32)>,
 }
 
 /// A float field's value.
@@ -305,7 +320,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// naming the reader missing.
     /// What the `vehicle.drive` fill does to `vehicle`, planned when the
     /// source opened: `refit from <donor>`, `made from <donor>`, or why it
-    /// is left as it is (a turret, no own drive); `None` for a vehicle the
+    /// is left as it is (a turret, no own drive, no donor of its type); `None` for a vehicle the
     /// fill has no step for (its drive at home under the gameplay).
     pub fn drive_outcome(&self, vehicle: &TagKey) -> Option<String> {
         if let Some(plan) = self.drives.vehicles.get(vehicle) {
@@ -344,7 +359,10 @@ impl<S: TagSource> SandboxSource<S> {
                             continue;
                         }
                     };
-                let step = self.drive_donor(step, own.kind)?;
+                let Some(step) = self.drive_donor(step, own.kind)? else {
+                    self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
+                    continue;
+                };
                 let plan = self.plan_drive(&tag, &own, step, write)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
             } else if let Some(maker) = self.drive_set.maker(&target) {
@@ -358,7 +376,10 @@ impl<S: TagSource> SandboxSource<S> {
                 }
                 // The donor first: a type no sandbox has a donor for (a boat)
                 // fails naming its row before its points are read.
-                let step = self.drive_donor(step, kind)?;
+                let Some(step) = self.drive_donor(step, kind)? else {
+                    self.drives.settled.insert(tag.key.clone(), NO_TYPE_DONOR);
+                    continue;
+                };
                 let own = self.ground_points(&tag, &rec, kind)?;
                 let plan = self.plan_make(&tag, maker, own, step)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
@@ -404,17 +425,21 @@ impl<S: TagSource> SandboxSource<S> {
     /// The step with its donor: the ladder's when it is of the vehicle's
     /// type (a role or alias of another type is skipped: a Mongoose aliased
     /// to a Ghost takes no hover drive), else the gameplay sandbox's donor
-    /// of the vehicle's type (`donors.vehicle.type<N>`). None is an error
-    /// naming the vehicle, as is a type donor of another type.
-    fn drive_donor(&mut self, mut step: Step, kind: DriveKind) -> Result<Step> {
+    /// of the vehicle's type (`donors.vehicle.type<N>`); `None` when that row
+    /// is `none` ([`NO_TYPE_DONOR`]). No row is an error naming the vehicle,
+    /// as is a type donor of another type.
+    fn drive_donor(&mut self, mut step: Step, kind: DriveKind) -> Result<Option<Step>> {
         if let Some(d) = step.donor.clone() {
             if self.donor_kind(&d, &step.sandbox)? == Some(kind) {
-                return Ok(step);
+                return Ok(Some(step));
             }
             step.donor = None;
         }
         let row = format!("vehicle.type{}", kind.word());
         let x = self.resolved.provider(&step.sandbox).or_else(|| self.resolved.get(&step.sandbox));
+        if x.and_then(|x| x.donors.get(&row)).is_some_and(|r| r == crate::sandbox::NO_DONOR) {
+            return Ok(None);
+        }
         let donor = x
             .and_then(|x| x.donors.get(&row))
             .and_then(|role| match x.and_then(|x| x.roles.get(role)) {
@@ -445,7 +470,7 @@ impl<S: TagSource> SandboxSource<S> {
         }
         step.rung = Rung::Donor;
         step.donor = Some(donor);
-        Ok(step)
+        Ok(Some(step))
     }
 
     /// A Halo 2-form vehicle's own contact points: each friction point and
@@ -483,7 +508,7 @@ impl<S: TagSource> SandboxSource<S> {
             let points = self.body_points(&phmo, &nodes).map_err(|e| fail(self, e))?;
             let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
             let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
-            return Ok(OwnDrive { kind, mass, points, root_node, suspension: Vec::new(), wheel_circumference });
+            return Ok(OwnDrive { kind, mass, points, root_node, suspension: Vec::new(), wheel_circumference, bodies: true });
         }
         let mut points = Vec::with_capacity(contacts.len());
         for (i, (what, p)) in contacts.iter().enumerate() {
@@ -510,7 +535,7 @@ impl<S: TagSource> SandboxSource<S> {
         let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
         let suspension = self.graph_suspension(tag, &points, &groups, &nodes).map_err(|e| fail(self, e))?;
         let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
-        Ok(OwnDrive { kind, mass, points, root_node, suspension, wheel_circumference })
+        Ok(OwnDrive { kind, mass, points, root_node, suspension, wheel_circumference, bodies: false })
     }
 
     /// A vehicle's own graph's suspension animations (its model's `jmad`,
@@ -695,7 +720,18 @@ impl<S: TagSource> SandboxSource<S> {
         let (t0, q0) = self.node_zero(&mode)?;
         let mut fields = donor_span(&donor, own.mass / donor_mass).map_err(|e| fail(self, e))?;
         let points = write(&donor, own, &t0, &q0).map_err(|e| fail(self, e))?;
+        let shapes = phantom::block(&donor, &points.spheres, &points.lifts).map_err(|e| fail(self, e))?;
+        // A boat's, plane's, hover vehicle's and flier's thrust and lift
+        // scale by the driver's power, which needs a powered seat
+        // (`sim_objects::vehicle_body`): the donor's.
+        let seats = donor.at(phantom::POWERED_SEATS).cloned().unwrap_or(Val::Block(Vec::new()));
+        let lifted = matches!(own.kind, DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying);
+        if lifted && !matches!(&seats, Val::Block(b) if !b.is_empty()) {
+            return Err(fail(self, "the donor has no powered seat, which its type's thrust and lift scale by".into()));
+        }
         fields.extend(points.fields);
+        fields.push((phantom::PHANTOM_SHAPES.to_owned(), shapes));
+        fields.push((phantom::POWERED_SEATS.to_owned(), seats));
         self.plan_part(&key, mode, Part::Markers(points.markers))?;
         self.plan_part(&key, phmo, Part::Mass(own.mass))?;
         Ok(Plan { step, fields, make: None })

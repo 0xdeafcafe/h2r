@@ -5,7 +5,7 @@
 
 use std::ops::DerefMut;
 
-use agent_proto::{Device, Drive, Kind, Object, ObjectId, Physics, Tyre};
+use agent_proto::{Device, Drive, DriveBody, Kind, Object, ObjectId, Physics, Tyre};
 use guest_layout::{DatumHandle, GuestMemory, MemFault, tags::GroupTag, view::{Tags, objects}};
 use live_telemetry::{
     ActorState, MachineState, Motion, ObjectState, PlayerState, ThingState, VehicleState, layout,
@@ -383,6 +383,21 @@ pub fn drive(
         suspension,
         moved_by: mover.map(|(_, model)| model.word().to_owned()),
         moved_tick: mover.map(|(tick, _)| tick),
+        body: def.and_then(|d| drive_body(m, d)),
+    })
+}
+
+/// The definition at `def`'s Halo 2 vehicle body
+/// (`sim_objects::vehicle_body::Halo2Body`); `None` when a read fails.
+fn drive_body(m: &dyn GuestMemory, def: u32) -> Option<DriveBody> {
+    let b = sim_objects::vehicle_body::Halo2Body::read(|a| m.u32(a).ok(), def)?;
+    Some(DriveBody {
+        friction_points: b.friction_points,
+        anti_gravity_points: b.anti_gravity_points,
+        phantom_spheres: b.phantom_spheres,
+        phantom_box: b.phantom_box,
+        powered_seats: b.powered_seats,
+        complete: b.complete(),
     })
 }
 
@@ -669,11 +684,27 @@ mod tests {
         );
         assert_eq!(d.suspension, [0xff, 0x80, 0, 0, 0, 0, 0, 0x10]);
         assert_eq!((d.moved_by.as_deref(), d.moved_tick), (Some("halo1"), Some(77)));
-        // No gear (`ff`), no definition: no ratio, no spin.
+        // A definition with no points and no phantom: an incomplete body.
+        assert_eq!(d.body, Some(DriveBody::default()));
+        // A ghost's: three lift points, a powered seat, the box.
+        const ELEMENT: u32 = 0x8050_0000;
+        g.map(ELEMENT, 0x2a0);
+        g.put_u32(DEF + 0x1f0, 4)
+            .put_u32(DEF + 0x1b8, 1)
+            .put_u32(DEF + 0x2e8, 3)
+            .put_u32(DEF + 0x2f8, 1)
+            .put_u32(DEF + 0x2fc, ELEMENT)
+            .put_u32(ELEMENT + 0x3c, 1);
+        let ghost = drive(&g, BODY, Some(DEF), None).unwrap().body.unwrap();
+        assert_eq!(
+            ghost,
+            DriveBody { anti_gravity_points: 3, phantom_box: true, powered_seats: 1, complete: true, ..Default::default() }
+        );
+        // No gear (`ff`), no definition: no ratio, no spin, no body.
         g.put_u8(BODY + 0x38b, 0xff);
         let bare = drive(&g, BODY, None, None).unwrap();
         assert_eq!((bare.gear, bare.engine_ratio, bare.circumference), (None, None, None));
-        assert_eq!((bare.tyres[0].spin, bare.moved_by), (None, None));
+        assert_eq!((bare.tyres[0].spin, bare.moved_by, bare.body), (None, None, None));
     }
 
     fn thing(object_type: u8, parent: Option<u32>) -> ThingState {

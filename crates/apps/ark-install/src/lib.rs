@@ -1,13 +1,14 @@
 //! Install the discovered sources for the CLI and Studio (docs/apps/cli/import.md).
 //! The scheduler owns ordering. Converter stamps own unit-level freshness.
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use boot::finish_stamp::{self, Inputs, Step};
 use cmd_import::schedule::{Part, Work, run_picks};
+use cmd_h1::h3_store_import::package::Defer;
 use cmd_import::{Event, Install, Installer, Kind};
 use discovery::Snapshot;
 use prepare::Opts;
@@ -37,6 +38,11 @@ pub struct Import {
     /// The folder of Halo 2 Vista maps the scan found.
     halo2_vista: Option<PathBuf>,
     force: bool,
+    /// The stale Halo 3 maps this import leaves for later: the start of
+    /// `h2 play`, `run` and `serve` sets [`Defer::StaleCampaign`].
+    pub halo3_defer: Defer,
+    /// The maps the probes and imports left for later ([`Self::halo3_defer`]).
+    pub deferred: BTreeSet<String>,
     pub notes: Vec<String>,
 }
 
@@ -49,6 +55,8 @@ impl Import {
             halo3_maps: None,
             halo2_vista: None,
             force: false,
+            halo3_defer: Defer::Nothing,
+            deferred: BTreeSet::new(),
             notes: Vec::new(),
         }
     }
@@ -74,17 +82,19 @@ impl Import {
             halo2_vista_dir: self.halo2_vista.clone(),
             halo3_iso: self.halo3_iso.clone(),
             halo3_maps: self.halo3_maps.clone(),
+            halo3_defer: if part == Part::Halo3 { self.halo3_defer.clone() } else { Defer::Nothing },
         }
     }
 
-    fn probe(&self, part: Part) -> Result<(Install, Option<String>), String> {
+    /// Where `part` stands, a note, and the maps it leaves for later.
+    fn probe(&self, part: Part) -> Result<(Install, Option<String>, Vec<String>), String> {
         catch_unwind(AssertUnwindSafe(|| {
             if part == Part::Halo2 {
                 let installed = cmd_dev::store_prepare::store_root(&self.data)
                     .join("extract.toml")
                     .is_file();
                 if !installed {
-                    return Ok((Install::New, None));
+                    return Ok((Install::New, None, Vec::new()));
                 }
                 let plan = cmd_dev::store_prepare::plan_only(&self.disc, &self.data)
                     .map_err(|e| format!("store probe: {e:#}"))?;
@@ -95,10 +105,12 @@ impl Import {
                         Install::UpToDate
                     },
                     None,
+                    Vec::new(),
                 ));
             }
             let out = prepare::look(&self.disc, &self.data, &self.opts(part), &mut |_| {});
-            classify(&out)
+            let (state, note) = classify(&out)?;
+            Ok((state, note, deferred_units(&out)))
         }))
         .unwrap_or_else(|_| Err("install probe stopped".into()))
     }
@@ -110,6 +122,11 @@ impl Import {
             progress,
         )
     }
+}
+
+/// The units a run or probe left for later ([`workspace::Converter::defers`]).
+fn deferred_units(out: &workspace::Converted) -> Vec<String> {
+    out.deferred.iter().map(|r| r.unit.clone()).collect()
 }
 
 fn classify(out: &workspace::Converted) -> Result<(Install, Option<String>), String> {
@@ -139,7 +156,8 @@ fn classify(out: &workspace::Converted) -> Result<(Install, Option<String>), Str
 
 impl Work for Import {
     fn state(&mut self, part: Part) -> Result<Install, String> {
-        let (state, note) = self.probe(part)?;
+        let (state, note, deferred) = self.probe(part)?;
+        self.deferred.extend(deferred);
         if let Some(note) = note {
             self.notes.push(format!("{}: {note}", part.name()));
         }
@@ -155,6 +173,7 @@ impl Work for Import {
             .map_err(|e| format!("store: {e:#}"));
         }
         let out = prepare::prepare(&self.disc, &self.data, &self.opts(part), say);
+        self.deferred.extend(deferred_units(&out));
         let lines = prepare::summary(&out, true);
         if out.failed.is_empty() {
             Ok(lines)
@@ -240,7 +259,7 @@ impl Installer for Ark {
         *state.get_or_init(|| {
             self.work
                 .probe(part)
-                .map_or(Install::Failed, |(state, _)| state)
+                .map_or(Install::Failed, |(state, _, _)| state)
         })
     }
 

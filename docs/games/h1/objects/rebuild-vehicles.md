@@ -18,7 +18,7 @@ Evidence labels: **E** engine code, **V** checked on the disc, **D** a choice.
 |---|---|
 | Header, physics | object header (type, bounds, model chain, predicted resources); physics model from Halo 1's collision ([rebuild.md](rebuild.md#physics-models-from-halo-1-h1_objectsphysics-rebuildphysics_model)); camera field of view |
 | Type, flags | vehicle type (Halo 1 `vehi +0x2f4`, `u16`); flags' low half (Halo 1 `+0x2f0`) |
-| Movement | none in the `vehi`: Halo 1's step moves it from its `h1mv` entry ([physics.md](../physics.md)); see "Movement" below |
+| Movement | none in the `vehi`: Halo 1's step moves it from its `h1mv` entry ([physics.md](../physics.md)); under another game's gameplay the level build refits a Halo 2 drive and body into it, and Halo 2's update drives it; see "Movement" below |
 | Model damage info | one element: maximum body vitality 1e9, flag "cannot die from damage" (`rebuild::model_undamaged`, **E** `0xb81e1`..`0xb8227`: no damage info or a vitality of 0 gives the object a health fraction of 0.0, and **E** AI behaviour `0x1bc2a0` at `0x1bc3c9` makes the riders of a vehicle with no driver and no actor, under 0.1, leave it by unit action `0x1d`). Halo 1's own vitality is not ported |
 | Seats, weapons | seats (prompts from the counterpart's, `rebuild::vehicle_with_counterpart`), unit weapons |
 | References | unit weapons are the converted Halo 1 weapons, whose barrels spend no rounds ([objects-build-weapons.md](objects-build-weapons.md#vehicle-weapons-built)); attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
@@ -117,7 +117,10 @@ proof: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#look-rates).
 
 A converted vehicle moves by Halo 1's step, from the `h1mv` entry its mark
 names (`Converter::movement_entry`); a vehicle the step cannot run fails to
-convert (`Converter::unit`). So the `vehi` holds no drive of its own:
+convert (`Converter::unit`). So the stored `vehi` holds no drive of its
+own; under Halo 2's or Halo 3's gameplay the level build refits one into
+the image's copy ([cross-game-data.md](../../../dev/cross-game-data.md#vehicledrive)).
+The stored `vehi`:
 
 | Field | Written |
 |---|---|
@@ -134,7 +137,10 @@ at their Halo 1 positions (`convert::powered_markers`, added before the
 [asset-store.md](../asset-store.md#assets-into-the-store)). V: Halo 1's mass
 point positions are in object space. The converted graph's suspension names
 them (`GraphOptions::mass_point_markers`). The Havok body holds every
-collision node, wheels and treads included: object contacts are Havok's.
+collision node, its wheel and tread nodes (`convert::wheel_nodes`) cut at
+the hull's lowest point (`convert::held_wheels`): object contacts are
+Havok's, and on Halo 2's update its friction points' springs hold the
+hull clear of the ground.
 
 The counterpart (`rebuild::SEAT_COUNTERPARTS`, `seat_counterpart`) gives the
 seats' prompts, HUD, AI role, built-in gunner and entry speed, and nothing
@@ -173,7 +179,8 @@ Test names and what each checks: [reference](notes/2026-12-05-rebuild-vehicles-r
 
 Only a game run shows: standing on the Halo 1 collision hull, boarding
 (seat labels as modes, entry markers) and rider poses. Driving is Halo 1's
-step ([physics.md](../physics.md)).
+step, or Halo 2's update on the refit body ([physics.md](../physics.md),
+"Which objects").
 
 ## Bipeds from definitions (`h1_objects::rebuild::biped`)
 
