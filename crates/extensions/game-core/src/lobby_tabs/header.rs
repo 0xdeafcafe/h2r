@@ -166,6 +166,9 @@ fn game_line(m: &dyn GuestMemory, store: Option<&Store>) -> Option<(Option<Strin
     let catalogue = crate::map_select::current()?;
     let map = catalogue.all().find(|map| map.id == id)?.name.clone();
     let record = crate::pause_change_map::lobby_variant(m)?;
+    if crate::incursion_menu::is_incursion(&record) && crate::incursion_menu::custom(m) {
+        return Some((Some("Incursion on a private map".into()), map));
+    }
     let lobby = crate::lobby_start::mode();
     #[cfg(feature = "rules")]
     let siege = crate::rules_gate::is_siege_record(&record);

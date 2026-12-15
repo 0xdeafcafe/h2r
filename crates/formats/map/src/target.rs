@@ -20,7 +20,7 @@ pub enum CacheTarget {
     /// This engine: the same container with everything it adds.
     Port,
     /// Halo 2 for Windows Vista. Its container and some tag layouts are
-    /// not the Xbox ones; `pc_tags::export` writes it
+    /// not the Xbox ones; `vista_mcc_tags::export` writes it
     /// (docs/formats/map/cache-targets.md, "Vista and MCC").
     Vista,
     /// Halo 2 in The Master Chief Collection on PC: Vista's container
@@ -53,9 +53,9 @@ impl CacheTarget {
         }
     }
 
-    /// Whether the target is a PC game, whose cache is another container
+    /// Whether the target is a Vista/MCC game, whose cache is another container
     /// with other tag layouts.
-    pub const fn is_pc(self) -> bool {
+    pub const fn is_vista_mcc(self) -> bool {
         matches!(self, Self::Vista | Self::Mcc)
     }
 
@@ -70,7 +70,7 @@ impl CacheTarget {
         match self {
             Self::Port => cache_size_limit(cache_type),
             Self::Xbox => retail_cache_size_limit(cache_type),
-            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a PC cache".into())),
+            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a Vista/MCC cache".into())),
         }
     }
 
@@ -87,7 +87,7 @@ impl CacheTarget {
                     _ => disc,
                 })
             }
-            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a PC cache".into())),
+            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a Vista/MCC cache".into())),
         }
     }
 

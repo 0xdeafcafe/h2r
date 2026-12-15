@@ -168,10 +168,11 @@ intent, deploys nobody and refuses redirects.
 **Native crews** require `native_ready`. Check `native_refusal` if unavailable.
 Use `traversal: true` to disable the bot pilot, `squad_size: 1`, no arrivals,
 the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
-Use the commit of the last acknowledged portal removal and the generation
-and endpoints from the destination's original `walk` receipt. The host checks
-the live binding, open kit, local player, empty phantom roster and idle wave
-runtime. It places one ally at the seam approach and one defender on dispatch.
+Use the commit of the last acknowledged portal removal. From the destination's
+original `walk` receipt copy `generation`, `crew` into `native.start` and
+`defender` into `native.deck`. The top-level `deck` stays at the objective.
+The host checks the live binding, open kit, local player, empty phantom roster
+and idle wave runtime. The two posts face each other across the ramp crest.
 Their fixed slots are `2 * (index - 1)` and the following slot.
 
 Start acknowledges both verified members. Stop requires their original
@@ -181,6 +182,11 @@ same epoch, index and commit. A failed cleanup blocks the next start. Retry
 Stop with that same identity after correcting the failure. Each attempt
 checks host authority, slot mapping and salted actor and unit identities.
 An unresolved identity prevents erasure and leaves retirement unconfirmed.
+
+`native.placement` preserves the first verified living pair through retirement.
+It is null until both settle. A lost Start reply can be recovered with status
+even after movement or a verified death. Match the receipt to the original
+posts and both identities to the current roster.
 
 `native.actors` lists each role, slot, scenario squad,
 palette row, character index, salted actor and unit IDs, team, opposition

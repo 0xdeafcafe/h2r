@@ -32,10 +32,13 @@ mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
 mod aside;
+pub(in crate::ui) mod changes;
 pub(in crate::ui) mod drawer;
 pub(crate) mod layout;
 pub(crate) mod outline;
 mod path_bar;
+pub(in crate::ui) mod receipt;
+pub(crate) mod search;
 
 /// The form of a tag whose group has no layout here: what it says, once.
 const NO_LAYOUT: (&str, &str) = ("Studio has no field names for this tag", "Bytes shows it raw.");
@@ -97,6 +100,17 @@ pub struct TagsUi {
     restore: u8,
     /// The second pane's occupant ([`second_pane`]).
     second: Option<Box<dyn SecondPane>>,
+    /// The Changes accounts read this frame (`changes::records`).
+    pub(in crate::ui) changes: changes::Cache,
+    /// The Changes lens's and drawer's choices.
+    pub(in crate::ui) changes_view: changes::View,
+    /// Where the field search drew its results (`search::Drawn`).
+    pub search_drawn: search::Drawn,
+    /// The bands over the form: the receipt closed, the shared answer
+    /// asked (`receipt`).
+    pub(in crate::ui) bands: receipt::Bands,
+    /// The tag the second pane's Changes are of.
+    second_tag: Option<TagId>,
 }
 
 /// Where the last frame drew a tag page's parts, in screen points: what
@@ -254,6 +268,35 @@ pub trait SecondPane {
     /// Its id in `tag.view`'s panes.
     fn id(&self) -> &'static str;
     fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>);
+    /// The occupant asked to leave (its **Hide**).
+    fn closed(&self) -> bool {
+        false
+    }
+}
+
+/// The Changes pane beside the form on a wide page
+/// (`changes::Beside`): there while the tag has changes, unless the tab
+/// hid it; **Show beside** in the Changes lens brings it back. Another
+/// occupant keeps its place.
+fn place_changes(app: &mut App, st: &mut TagsUi, id: TagId, wide: bool) {
+    let ours = st.second.as_ref().is_none_or(|s| s.id() == "changes");
+    if !ours {
+        return;
+    }
+    let want = wide
+        && match app.tag_views.live.changes_beside {
+            Some(on) => on,
+            None => changes::unsaved(app, &mut st.changes, id) > 0,
+        };
+    if !want {
+        st.second = None;
+        return;
+    }
+    let here = st.second.as_ref().is_some_and(|_| st.second_tag == Some(id));
+    if !here {
+        st.second = Some(Box::new(changes::Beside::new(id)));
+        st.second_tag = Some(id);
+    }
 }
 
 /// The second pane's occupant for the tab in front; none leaves the room
@@ -354,7 +397,11 @@ pub fn fields(
         return;
     };
     let Some(t) = doc.tag(id).cloned() else { return };
-    let heading = TagHeader::new(app, &t);
+    let mut heading = TagHeader::new(app, &t);
+    // The window's count is the Changes account's, the write chip's number.
+    if app.browsing().is_none() && t.access == Access::Edit {
+        heading.unsaved = fields::row::unsaved_words(Some(changes::unsaved(app, &mut st.changes, id)));
+    }
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
@@ -364,6 +411,9 @@ pub fn fields(
     }
     let width = ui.content_region_avail()[0];
     access_band(ui, app, st, &t, &key, actions);
+    // Under the head: the last Save's receipt, a draft a run left, the
+    // answer shared data asks for (`receipt`).
+    receipt::bands(ui, app, st, &t, actions);
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
     // The outline and the path bar follow the field form, not a group's
     // own editor or a tag with no layout.
@@ -372,17 +422,22 @@ pub fn fields(
         && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
     let restore = st.restore > 0;
     st.restore = st.restore.saturating_sub(1);
+    place_changes(app, st, id, form && width >= layout::WIDE_FROM);
     let ask = layout::Ask {
         widths: app.tag_views.live.widths,
         aside: !app.frame.widths.links_hidden,
         second: st.second.is_some(),
-        drawer: app.tag_views.live.drawer.is_some(),
+        // An open curve editor takes the drawer on a narrow page.
+        drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
     };
     let mut panes = layout::panes(width, ask);
     if !form && let Some(o) = panes.outline.take() {
         panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
     }
     let narrow = panes.class == layout::Class::Narrow;
+    // The curve editor is a panel beside the form (the aside, or the
+    // drawer on a narrow page), never a dialog over it.
+    st.panel.curve_docked = panes.aside.is_some() || narrow;
     let mut drawn = crate::app::tag_view::PaneRects::default();
     if form {
         let [x, y] = ui.cursor_screen_pos();
@@ -414,7 +469,19 @@ pub fn fields(
     }
     let f = panes.form;
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, hits_in_form, actions);
+        // A narrow page has no outline column: the results stand in the
+        // form, under the search.
+        let find = &app.tag_views.live.find;
+        if hits_in_form && (!find.hidden || find.last_query != st.panel.settings.search) {
+            if !in_head {
+                search_row(ui, st, id, ui.content_region_avail()[0]);
+            }
+            st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
+            if search::results(ui, app, st, id, actions) {
+                return;
+            }
+        }
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
     });
     drawn.form = Some(rect(f));
     if let Some(s) = panes.second
@@ -424,6 +491,10 @@ pub fn fields(
             second.draw(ui, app, actions);
         });
         drawn.second = Some(rect(s));
+        if second.closed() {
+            app.tag_views.live.changes_beside = Some(false);
+            st.second = None;
+        }
     }
     if let Some(a) = panes.aside {
         if let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height) {
@@ -431,15 +502,21 @@ pub fn fields(
             app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
         }
         pane(ui, "##tag-aside", [ox + a.x, oy], [a.w, height], restore, &mut scroll.aside, || {
+            fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
         });
         drawn.aside = Some(rect(a));
     }
+    let curve = fields::curve::is_open(&st.panel);
     if let Some(d) = panes.drawer
-        && let Some(part) = app.tag_views.live.drawer
+        && (curve || app.tag_views.live.drawer.is_some())
     {
         theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
-            drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+            if curve {
+                fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
+            } else if let Some(part) = app.tag_views.live.drawer {
+                drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+            }
         });
         drawn.drawer = Some(rect(d));
         if ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
@@ -1045,7 +1122,6 @@ fn tag_fields(
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
     in_head: bool,
-    hits_in_form: bool,
     actions: &mut Vec<Action>,
 ) {
     let doc = app.shown_tags();
@@ -1181,107 +1257,22 @@ fn tag_fields(
         search_row(ui, st, id, ui.content_region_avail()[0]);
     }
     st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
-    if hits_in_form && (!st.panel.settings.search.is_empty() || st.panel.settings.changed) {
-        // Hits replace the rows: a flat list of breadcrumb and value.
-        hits(ui, app, st, &steps, issues, false, actions);
-    } else {
-        // Nothing is pinned over the rows: the header scrolls with them, in
-        // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
-        fields::panel_with_marks(
-            ui,
-            doc,
-            id,
-            &path,
-            &mut st.panel,
-            actions,
-            fields::PanelRoot::Tags(scene),
-            &mut inspector::tag_field_marks(ui, issues, &mut resolution),
-        );
-    }
+    // Nothing is pinned over the rows: the header scrolls with them, in
+    // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
+    // The field search's results stand beside them (`search`).
+    fields::panel_with_marks(
+        ui,
+        doc,
+        id,
+        &path,
+        &mut st.panel,
+        actions,
+        fields::PanelRoot::Tags(scene),
+        &mut inspector::tag_field_marks(ui, issues, &mut resolution),
+    );
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));
     }
-    st.panel.store(app);
-}
-
-/// The flat hit list of the form's search or Changed only: each hit's
-/// crumbs and name, its value beside it (under it when `stacked`, in a
-/// column too narrow for both). A click goes to the field and clears the
-/// search, so the form shows its rows.
-#[allow(clippy::too_many_arguments)]
-fn hits(
-    ui: &Ui,
-    app: &App,
-    st: &mut TagsUi,
-    steps: &[tag_api::ElementStep],
-    issues: &IssueIndex,
-    stacked: bool,
-    actions: &mut Vec<Action>,
-) {
-    let doc = app.shown_tags();
-    let Some(id) = doc.selected else { return };
-    let found = fields::find::find_from(
-        doc,
-        id,
-        &mut steps.to_vec(),
-        st.panel.link,
-        issues,
-        &st.panel.settings.search,
-        st.panel.settings.changed,
-        st.panel.settings.unnamed,
-    );
-    if let Some(why) = found.why {
-        ui.text_colored(theme::WARN, why);
-    }
-    clipped_rows(ui, found.hits.len(), |i| {
-        let hit = &found.hits[i];
-        let _id = ui.push_id(hit.row["path"].as_str().unwrap_or_default());
-        // The element's crumbs name where the field is; the header
-        // already names the tag, so its crumb is left out.
-        let trail = hit.breadcrumbs.iter().skip(1).cloned().collect::<Vec<_>>().join(" > ");
-        let label = if trail.is_empty() {
-            hit.row["label"].as_str().unwrap_or_default().to_owned()
-        } else {
-            format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
-        };
-        let value = &hit.value;
-        if ui.selectable_config(format!("{label}##hit")).build() {
-            let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
-            go_to(app, id, &path, actions);
-            // Going there shows the field's rows, not the hit list.
-            let mut settings = st.panel.settings.clone();
-            settings.search.clear();
-            settings.changed = false;
-            st.panel.set_settings(settings);
-        }
-        if stacked {
-            ui.indent_by(12.0);
-            ui.text_disabled(value);
-            ui.unindent_by(12.0);
-        } else {
-            ui.same_line_with_pos(fields::LABEL);
-            ui.text_disabled(value);
-        }
-    });
-}
-
-/// The hit list in the outline column (`outline::results`), from the
-/// element the navigation shows.
-fn hit_list(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: &mut Vec<Action>) {
-    let element = match app.browsing() {
-        None => {
-            let location = app.nav_location();
-            let here = location.tag() == Some(id);
-            location.element.filter(|_| here)
-        }
-        Some(_) => None,
-    };
-    let steps = element
-        .as_deref()
-        .and_then(|e| tag_api::element_steps(app.shown_tags(), id, e).ok())
-        .unwrap_or_default();
-    let issues = if app.browsing().is_some() { IssueIndex::empty() } else { inspector::issues(app) };
-    hits(ui, app, st, &steps, issues, true, actions);
     st.panel.store(app);
 }
 

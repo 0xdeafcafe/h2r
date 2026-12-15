@@ -435,6 +435,31 @@ fn cards_are_read_from_each_campaign_s_folder() {
     assert_eq!(got, [c]);
 }
 
+/// A level's own menu picture (the import's `menu.png`) comes before a
+/// rendered campaign card.
+#[test]
+fn the_menu_picture_comes_before_a_rendered_card() {
+    let dir = std::env::temp_dir().join(format!("campaign-menu-cards-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let write = |path: &Path, c: &Card| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut e = png::Encoder::new(std::fs::File::create(path).unwrap(), c.width, c.height);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&c.rgba).unwrap();
+    };
+    let rendered = card("a10", 4, 2);
+    let menu = card("a10", 3, 2);
+    write(&dir.join("campaigns").join("halo1").join(CARDS_DIR).join("a10.png"), &rendered);
+    let levels = [("halo1".to_owned(), "a10".to_owned())];
+    assert_eq!(read_cards(&dir, &levels), [rendered.clone()], "no menu picture: the rendered card");
+    let level = level_store::level_dir(&content::store::tags_root(&dir).join("halo1"), "a10");
+    write(&level.join(level_store::MENU_PICTURE), &menu);
+    let got = read_cards(&dir, &levels);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got, [menu]);
+}
+
 /// The disc's mainmenu with ten cards: every retail tag's bytes as they
 /// were, ten new pictures shaped like `campaign0`, the checksum good, and
 /// under the rewrite's size limit.

@@ -43,7 +43,7 @@ static HELP: Help = Help {
             ("Halo 1", "needs the Halo 1 disc beside the game disc and Halo 2 extracted"),
             ("Halo 3", "needs halo3.iso beside the game disc"),
             ("Map Pack", "needs the Map Pack disc beside the game disc"),
-            ("play, run, serve", "do this before they boot, except stale Halo 3 campaign levels, which convert after boot (H2_IMPORT_WAIT=1 converts them first)"),
+            ("play, run, serve", "do this before they boot (H2_IMPORT_LATER=1 leaves stale Halo 3 maps for after boot)"),
         ],
     )],
     examples: &["h2 package prepare", "h2 package prepare --disc disc/halo2.iso --no-halo3", "h2 package prepare --force"],

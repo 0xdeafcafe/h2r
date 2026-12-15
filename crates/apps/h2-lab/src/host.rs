@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use super::proto::{self, BakeReq, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
 use super::forensics::Summary;
 use super::transfer::{Artifacts, Transfers};
-use super::{build_cache, discovery, lan, service, simbench, takeover, transfer, watch};
+use super::{build_cache, discovery, lan, service, simbench, takeover, testrun, transfer, watch};
 
 /// Where the host keeps everything, and what it runs.
 #[derive(Clone, Debug)]
@@ -129,6 +129,10 @@ pub struct Meta {
     /// (`host/player.rs`); also the summary's last lines.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub player: Vec<String>,
+    /// A test job's counts and failures, read from its `test.log`
+    /// (`h2 lab test`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tests: Option<testrun::TestSummary>,
 }
 
 pub(super) fn is_final(state: &str) -> bool {
@@ -158,6 +162,9 @@ struct Shared {
     cfg: HostConfig,
     listen_addr: Option<SocketAddr>,
     service_name: Option<String>,
+    /// The TLS key fingerprint the LAN listener presents (`lan::Server::pin`):
+    /// `host pair-code` checks a code pins it.
+    lan_pin: Option<String>,
     inner: Mutex<Inner>,
     cv: Condvar,
     transfers: Transfers,
@@ -199,6 +206,7 @@ pub fn serve(cfg: HostConfig) -> Result<()> {
         .transpose()?;
     let listen_addr = lan.as_ref().map(|(addr, _, _)| *addr);
     let service_name = lan.as_ref().and_then(|(_, name, _)| name.clone());
+    let lan_pin = authority.as_ref().map(lan::Server::pin);
     let listener = bind(&cfg.socket)?;
     let _advertisement = match (&service_name, listen_addr) {
         (Some(name), Some(addr)) => Some(discovery::advertise(name, addr.port())?),
@@ -209,6 +217,7 @@ pub fn serve(cfg: HostConfig) -> Result<()> {
         cfg,
         listen_addr,
         service_name,
+        lan_pin,
         inner: Mutex::new(Inner::default()),
         cv: Condvar::new(),
         transfers: Transfers::default(),
@@ -762,6 +771,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
                 "memory_pressure": pressure,
                 "listen": sh.listen_addr,
                 "name": sh.service_name,
+                "lan_pin": sh.lan_pin,
                 "root": cfg.root,
                 "repo": cfg.repo,
                 "disc": cfg.disc,
@@ -808,7 +818,14 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         Request::Bake(b) => start(sh, Job::Bake(b), requester),
         Request::Build(b) => start(sh, Job::Build(BuildJob::Image(b)), requester),
         Request::Check(c) => start(sh, Job::Build(BuildJob::Check(c)), requester),
-        Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
+        Request::Test(t) => start(sh, Job::Build(BuildJob::Test(t)), requester),
+        Request::Wait { id, timeout, until } => {
+            let timeout = timeout.map(Duration::from_secs_f64);
+            match until {
+                Some(_) => wait_running(sh, &id, timeout),
+                None => wait(sh, &id, timeout),
+            }
+        }
         Request::Stop { id } => stop(sh, &id),
         Request::Clean { all } => clean(sh, all),
         Request::KacheStatus {} => Ok(super::kache::status()),
@@ -917,6 +934,8 @@ enum Job {
 enum BuildJob {
     Image(BuildSpec),
     Check(proto::CheckReq),
+    /// `h2 lab test`: `cargo xtask test` in the checkout; no image.
+    Test(proto::TestReq),
 }
 
 /// What a job that builds no image builds: nothing, the host's own `h2`.
@@ -936,6 +955,7 @@ impl Job {
             Job::Bake(b) => &b.build,
             Job::Build(BuildJob::Image(b)) => b,
             Job::Build(BuildJob::Check(c)) => &c.build,
+            Job::Build(BuildJob::Test(t)) => &t.build,
         }
     }
 }
@@ -1031,6 +1051,7 @@ fn start(sh: &Arc<Shared>, mut job: Job, requester: &str) -> Result<Value> {
         Job::Bake(b) => ("bake", Some(b.name.clone()), serde_json::to_value(b)?),
         Job::Build(BuildJob::Image(b)) => ("build", None, serde_json::to_value(b)?),
         Job::Build(BuildJob::Check(c)) => ("check", None, serde_json::to_value(c)?),
+        Job::Build(BuildJob::Test(t)) => ("test", Some(t.name.clone()), serde_json::to_value(t)?),
     };
     let m = Meta {
         id: id.clone(),
@@ -1274,7 +1295,15 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         Err(e) => ("failed", Some(format!("{e:#}"))),
     };
     let run_dir = sh.cfg.dir("runs").join(id);
-    let summary = if matches!(job, Job::Buildtime(_)) {
+    // A test job's counts and failures, from its log (none before the
+    // checkout started it).
+    let tests = matches!(job, Job::Build(BuildJob::Test(_)))
+        .then(|| fs::read(run_dir.join(testrun::LOG)).ok())
+        .flatten()
+        .map(|log| testrun::TestSummary::parse(&String::from_utf8_lossy(&log)));
+    let summary = if let Some(t) = &tests {
+        t.lines()
+    } else if matches!(job, Job::Buildtime(_)) {
         // The table without its crates column.
         fs::read_to_string(run_dir.join(super::buildtime::TSV))
             .map(|t| super::buildtime::summary_lines(&t))
@@ -1339,6 +1368,7 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         m.signal = status.and_then(|s| s.signal());
         m.summary = summary;
         m.summary.extend(m.player.iter().cloned());
+        m.tests = tests;
         m.postmortem = postmortem;
         if write_meta(&sh.cfg, m).is_ok() {
             inner.jobs.remove(id);
@@ -1418,6 +1448,7 @@ fn takeover_request(
         Job::Bake(b) => b.name.clone(),
         Job::Build(BuildJob::Image(_)) => "Image build".into(),
         Job::Build(BuildJob::Check(_)) => "Cargo check".into(),
+        Job::Build(BuildJob::Test(t)) => t.name.clone(),
     };
     let spec = job.spec();
     let source = match (commit, &spec.rev) {
@@ -1560,6 +1591,20 @@ fn run_job(
         let log = File::create(run_dir.join("build.log"))?;
         check_packages(sh, id, commit, &c.packages, &log)?;
         return Ok(JobOutcome::Finished(None));
+    }
+    // Tests too: the checkout at the commit, the one target, no image.
+    if let Job::Build(BuildJob::Test(t)) = job {
+        if let Some(skipped) = consent(false)? {
+            return Ok(skipped);
+        }
+        let commit = commit.context("a test job needs a resolved commit")?;
+        sh.update(id, |m| {
+            m.state = "running".into();
+            m.run_elapsed_s = Some(started.elapsed().as_secs_f64());
+        });
+        let log = File::create(run_dir.join(testrun::LOG))?;
+        let status = test_packages(sh, id, commit, t, &log)?;
+        return Ok(JobOutcome::Finished(Some(status)));
     }
     let planned = commit.map(|c| plan_image(cfg, job.spec(), c)).transpose()?;
     let builds_image = planned.as_ref().is_some_and(|p| !p.cached);
@@ -2414,10 +2459,12 @@ fn agent_call(
     Ok(out)
 }
 
-/// The agent socket of running run `id` and its image's `h2`.
+/// The agent socket of running run `id` and its image's `h2`. A run still
+/// queued, waiting for the player or building is waited for until it runs
+/// or ends, so a driver needn't poll `wait` first.
 fn run_socket(sh: &Arc<Shared>, id: &str) -> Result<(PathBuf, PathBuf)> {
     // Up to two minutes for a just-started game to open its socket.
-    let ready = Instant::now() + Duration::from_secs(120);
+    let mut ready = Instant::now() + Duration::from_secs(120);
     loop {
         let m = {
             let inner = sh.inner.lock().unwrap();
@@ -2429,10 +2476,12 @@ fn run_socket(sh: &Arc<Shared>, id: &str) -> Result<(PathBuf, PathBuf)> {
         };
         ensure!(m.kind == "run", "job {id} is a {}, not a run", m.kind);
         match m.state.as_str() {
-            "queued" | "awaiting_consent" | "awaiting_quit" | "building" => bail!(
-                "job {id} is {} (h2 lab wait {id} --timeout 5, until it is running)",
-                m.state
-            ),
+            // Also a run the player paused, which is queued again.
+            "queued" | "awaiting_consent" | "awaiting_quit" | "building" => {
+                until_running(sh, id, None, false)?;
+                ready = Instant::now() + Duration::from_secs(120);
+                continue;
+            }
             "running" => {}
             "skipped" => bail!("run {id} was skipped: {}", m.skip_reason.as_deref().unwrap_or("?")),
             s => bail!("run {id} is {s}: its game has exited"),
@@ -2790,6 +2839,65 @@ fn check_packages(sh: &Shared, id: &str, commit: &str, packages: &[String], log:
     prune
 }
 
+/// Run `cargo xtask test` on the pinned checkout, in the target and with the
+/// worker limit of image builds and checks; `--disc` gets the host's disc
+/// ([`testrun::disc_env`]). The runner's status is the job's: a failed test
+/// fails the job, with its summary read from the log afterwards.
+fn test_packages(
+    sh: &Shared,
+    id: &str,
+    commit: &str,
+    req: &proto::TestReq,
+    log: &File,
+) -> Result<std::process::ExitStatus> {
+    let cfg = &sh.cfg;
+    let mut w = log.try_clone()?;
+    let src = cfg.dir("src/current");
+    let target = build_cache::target_dir(cfg);
+    build_cache::ensure_dir(&target)?;
+    build_cache::ensure_free_for_profile(
+        cfg,
+        None,
+        "debug",
+        &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
+        &mut w,
+    )?;
+    checkout_commit(sh, id, commit, log, &mut w)?;
+    let args = testrun::xtask_args(req);
+    let mut cargo = build_cache::test_cargo_command(cfg, &src, &args);
+    if req.disc {
+        let env = testrun::disc_env(&cfg.disc, Path::exists, &testrun::oracle_fixtures(&cfg.disc));
+        if env.is_empty() {
+            writeln!(w, "lab: no disc at {}; the disc tier will fail", cfg.disc.display())?;
+        }
+        for (k, v) in &env {
+            writeln!(w, "lab: {k}={v}")?;
+        }
+        cargo.envs(&env);
+    }
+    writeln!(
+        w,
+        "lab: cargo {} at {commit} into {}, {} workers",
+        args.join(" "),
+        target.display(),
+        build_cache::workers()
+    )?;
+    let tested = sh.step(id, cargo, log);
+    let prune = build_cache::prune_target(cfg, "debug", &mut w);
+    let status = match tested {
+        Ok(status) => status,
+        Err(err) => {
+            if let Err(prune) = prune {
+                writeln!(w, "lab: target cleanup failed: {prune:#}")?;
+            }
+            return Err(err);
+        }
+    };
+    writeln!(w, "lab: cargo xtask test exited {status}")?;
+    prune?;
+    Ok(status)
+}
+
 /// From the image cache when built before, else build a detached checkout
 /// with the requested features into the lab's one Cargo target, then the
 /// image in its variant's work directory with the shared object cache.
@@ -2936,6 +3044,58 @@ fn wait(sh: &Shared, id: &str, timeout: Option<Duration>) -> Result<Value> {
         inner = sh.cv.wait_timeout(inner, left).unwrap().0;
     }
 }
+
+/// `h2 lab wait <id> --until running`: [`until_running`] with `answers`,
+/// as `wait`'s answer plus `running`.
+fn wait_running(sh: &Shared, id: &str, timeout: Option<Duration>) -> Result<Value> {
+    let (m, reached) = until_running(sh, id, timeout.map(|t| Instant::now() + t), true)?;
+    Ok(json!({ "finished": is_final(&m.state), "running": reached == Some(true), "job": m }))
+}
+
+/// Blocks until job `id` is `running`, ends, or `deadline` passes: the job
+/// and `Some(true)`, `Some(false)` or `None`. With `answers`, a running job
+/// that recorded an agent socket counts once its game accepts a
+/// connection there, so a driver's next `h2 lab agent` call reaches it.
+fn until_running(
+    sh: &Shared,
+    id: &str,
+    deadline: Option<Instant>,
+    answers: bool,
+) -> Result<(Meta, Option<bool>)> {
+    loop {
+        let inner = sh.inner.lock().unwrap();
+        let m = match inner.jobs.get(id) {
+            Some(m) => m.clone(),
+            None => read_meta(&sh.cfg, id)?,
+        };
+        if is_final(&m.state) {
+            return Ok((m, Some(false)));
+        }
+        let left = match deadline {
+            Some(d) => match d.checked_duration_since(Instant::now()) {
+                Some(l) if !l.is_zero() => Some(l),
+                _ => return Ok((m, None)),
+            },
+            None => None,
+        };
+        if m.state == "running" {
+            drop(inner);
+            let socket = m.agent_socket.as_deref().filter(|_| answers);
+            if socket.is_none_or(|s| UnixStream::connect(s).is_ok()) {
+                return Ok((m, Some(true)));
+            }
+            // The game is still opening its socket, which wakes nothing.
+            std::thread::sleep(left.map_or(SOCKET_POLL, |l| l.min(SOCKET_POLL)));
+            continue;
+        }
+        // Every state change notifies the condition variable.
+        let wait = left.map_or(Duration::from_secs(3600), |l| l.min(Duration::from_secs(3600)));
+        drop(sh.cv.wait_timeout(inner, wait).unwrap());
+    }
+}
+
+/// How often [`until_running`] looks for a running game's agent socket.
+const SOCKET_POLL: Duration = Duration::from_millis(100);
 
 /// `h2 lab clean`: the disk floor's prune run on request, or with `all`
 /// everything but a running job's files and the host's own binary. While a

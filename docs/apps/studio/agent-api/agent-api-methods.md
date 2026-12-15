@@ -519,7 +519,14 @@ Notes on some:
   (with `query`, both must hold). `unnamed` leaves the unnamed rows
   out; `limit` cuts the hits and sets `truncated`, with `why` only for
   the budget. A `path` that names no element is refused with
-  `INVALID_PARAMS`.
+  `INVALID_PARAMS`. `mode` asks as the tag page's search does
+  ([tag-editing.md](../tag-editing.md#finding-a-field)): `names` adds
+  `fields: [{label, pattern, path, lists, elements, on}]`, each field of
+  the schema once with how many elements hold it; `values` (or `refs`,
+  references only) walks `budget` list elements (default 5,000) from
+  `from` (default 0) and adds `searched`, `total` and `next` (the `from`
+  that continues, null past the last element); `changed` adds
+  `changes: [{path, words, draft, state, why}]` from the change records.
 - **Names.** `tag.names {group?}` returns `{groups: [{group, title,
   named, unnamed, reserved, described, with_unit, with_effect}]}`, one line per tag
   group (`api/tag_names.rs`): the fields the definitions name, the typed

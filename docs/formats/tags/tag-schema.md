@@ -503,7 +503,7 @@ named group. Each tag is then compared with its pinned counterpart:
   decoder;
 - all nine languages' text, and the `sbsp` size.
 
-All 13 Xbox multiplayer maps pass. The six PC-only maps are not on the
+All 13 Xbox multiplayer maps pass. The six Vista-only maps are not on the
 disc and are skipped. Blood Gulch:
 
 | | |

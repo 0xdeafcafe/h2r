@@ -163,12 +163,10 @@ the workspace checks are in
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
-| `map-pc` | formats | Halo 2 for PC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/pc-container.md) | [pc-container.md](formats/map/pc-container.md) |  |
 | `mappack-layout` | formats | The Multiplayer Map Pack disc's layout: its content packages and the package each map becomes (docs/formats/content/map-pack.md) | [map-pack.md](formats/content/map-pack.md) |  |
 | `mopp` | formats | Havok MOPP code for Halo 2 structure BSPs: the engine's interpreter semantics as a query model, and an offline compiler over collision surfaces | [mopp.md](formats/mopp/mopp.md) | done |
 | `movies` | formats | Manifest, hashing and naming for optional Bink-to-MP4 conversion with the user's ffmpeg ([movies.md](formats/movies/movies.md)) † | [movies.md](formats/movies/movies.md) | done |
 | `pathfind` | formats | Halo 2 AI pathfinding data: decode retail sbsp pathfinding, generate it from a structure BSP's collision geometry, compare, and emit map::build blocks | [pathfinding.md](formats/tags/pathfinding.md) | in progress |
-| `pc-tags` | formats | Halo 2 PC tag layouts (Vista and MCC) as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/pc-layouts.md) | [pc-layouts.md](formats/tags/pc-layouts.md) |  |
 | `pogo` | formats | The Pogo Stick's looks, rig and placed weapon tags, shared by the kit and the game |  |  |
 | `rules` | formats | Scripted game types: the rules language, verified IR, capabilities and VM |  |  |
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
@@ -181,6 +179,8 @@ the workspace checks are in
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
+| `vista-mcc-map` | formats | Halo 2 Vista and MCC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/vista-mcc-container.md) | [vista-mcc-container.md](formats/map/vista-mcc-container.md) |  |
+| `vista-mcc-tags` | formats | Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/vista-mcc-layouts.md) | [vista-mcc-layouts.md](formats/tags/vista-mcc-layouts.md) |  |
 | `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
 | `xenos-ucode` | formats | *(no description)* † |  |  |
@@ -236,6 +236,7 @@ the workspace checks are in
 | `hooks` | hooking | The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md) | [feature-engine.md](hooking/hooks/feature-engine.md) | in progress |
 | `engine` | engine | Hand-written Rust replacements for Halo 2 engine functions, over guest memory | [engine/README.md](engine/engine/README.md) | in progress; the game installs the leaves through the `engine-leaves` feature (locale group on by default) |
 | `frame-scene` | engine | FrameScene: the owned, typed snapshot of one rendered frame that the native renderer reads; no guest addresses, no GPU (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
+| `game-registry` | engine | The games the engine hosts and each one's answer to every capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `hud-kit-core` | engine | The HUD kit's shared core: the element model, the templates and their resolution from a map, the compiler to nhdt widget records and the HUDs of ours, for the offline preview and the game's runtime alike (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
 | `level-frame` | engine | The level frame builder with no guest: fills a FrameScene and its FrameOps from a map document's typed data and draws them through native_render::Renderer, in the game's pass order (docs/engine/native-render/notes/2026-12-07-level-frame-spike.md) | [2026-12-07-level-frame-spike.md](engine/native-render/notes/2026-12-07-level-frame-spike.md) |  |
 | `level-geo` | engine | Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it | [wide-geometry.md](engine/wide-geometry.md) |  |
@@ -328,6 +329,7 @@ the workspace checks are in
 | `h1-campaign` | games | Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md) | [campaign.md](games/h1/campaign/campaign.md) |  |
 | `h1-contract` | games | The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names) | [text.md](games/h1/campaign/text.md), [script-builtins.md](games/h1-runtime/script-builtins.md), [crate-structure.md](dev/crate-structure.md) |  |
 | `h1-convert` | games | Halo 1 multiplayer maps converted to Halo 2 tags: collision, shaders, objects ([multiplayer.md](games/h1/multiplayer/multiplayer.md)) † | [multiplayer.md](games/h1/multiplayer/multiplayer.md) | in progress: all 13 disc maps convert |
+| `h1-game` | games | Halo: Combat Evolved's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h1-import` | games | The Halo 1 import into the tag store, for the h2 CLI and the browser (docs/games/h1/asset-store.md, "Import CLI") | [asset-store.md](games/h1/asset-store.md) |  |
 | `h1-map` | games | Halo 1 Xbox cache (v5) reader ([map-format.md](games/h1/assets/map-format.md)) † | [map-format.md](games/h1/assets/map-format.md) | done |
 | `h1-objects` | games | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
@@ -337,8 +339,10 @@ the workspace checks are in
 | `h1-store` | games | *(no description)* † |  |  |
 | `h1-tags` | games | Halo 1's tag layouts and script slots as the converter writes and the runtime reads them | [multi-game.md](dev/multi-game.md) | in progress |
 | `h1-view` | games | What Studio shows of a Halo 1 map, read-only: a disc image or a folder of Halo 1 maps as a source, a map's structure BSP triangles, multiplayer placements, base maps and lightmap pages | [editor.md](apps/studio/editor.md) | in progress |
+| `h2-game` | games | Halo 2's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h3-assets` | games | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md) | [bitmaps.md](games/h3/bitmaps.md), [sound.md](games/h3/sound.md) |  |
 | `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
+| `h3-game` | games | Halo 3's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h3-import` | games | Halo 3 disc conversion for the CLI and browser |  |  |
 | `h3-map` | games | *(no description)* † |  |  |
 | `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |

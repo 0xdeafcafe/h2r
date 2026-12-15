@@ -16,6 +16,7 @@ sources:
   - {title: "The Art of Halo, mobile 94", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/94.webp"}
   - {title: "The Art of Halo, mobile 95", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/95.webp"}
   - {title: "The Art of Halo, mobile 96", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/96.webp"}
+  - {title: "Halo: Combat Evolved (PC), multiplayer map Danger Canyon", author: "Bungie, Gearbox Software", date: "2003", url: ""}
 ---
 
 # Forerunner materials
@@ -41,6 +42,12 @@ Mobile 88 in *The Art of Halo* shows cool beams passing into rock. A cut catches
 ## How the surface carries light
 
 The span on mobile 94 carries long streaks. Growth hides the foot of the wall on mobile 78. Give rain a starting point at each exposed sill and let it run down under gravity, even on a tilted slab. Dust settles on upward faces. Sheltered undersides stay dark. Compare the sparse incisions on mobile 95 with the deep stepped shadows on mobile 96. Check both under raking daylight with [[forerunner-lighting|device lights]] off.
+
+## Continuous faces, worn joints
+
+On the first beam tower in Halo CE's level "Halo", pale streaks run the full height of a blade and narrow dark strips pick out its edges. In the temple court on Halo 2's Delta Halo, green staining gathers above the footings and where slanted faces meet their supports. On the cliff shelf in Halo PC's Danger Canyon, the upright faces carry soft weathering and one dark belt at the corner.
+
+For Incursion, let a streak cross a whole face without a seam interrupting it. Put the seam where the form folds. Wear the joint more than the face: stain below it, a chipped lip, growth on the ledge above. A tile that repeats on a grid across a fold makes the mass read as stacked blocks. See [[forerunner-architecture]].
 
 ## Texture notes
 

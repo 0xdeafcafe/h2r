@@ -162,6 +162,9 @@ pub struct EditState {
     pub(super) recovered: Option<PathBuf>,
     /// The open map's checkpoints (`app/tag_checkpoint.rs`).
     pub(super) checkpoints: super::tag_checkpoint::Checkpoints,
+    /// A write into shared data waiting for the tab's **Edit both**
+    /// (`app/tag_shared.rs`).
+    pub(super) shared_ask: Option<super::tag_shared::SharedAsk>,
 }
 
 enum HeldSave {

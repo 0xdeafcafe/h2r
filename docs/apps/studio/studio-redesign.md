@@ -1223,7 +1223,10 @@ describes.
   include Halo 1, Halo 3, the Map Pack and the Halo 2 Vista maps
   (`halo2-vista`, [vista-import.md](../../formats/map/vista-import.md#in-the-product)).
 - **Stamps.** `<data>/packages/stamps/<package>.toml` records each unit's
-  key or failure after conversion so an interrupted run can resume.
+  key or failure as the converter reports it done, written whole through a
+  temporary file, so an interrupted run resumes with the units it had not
+  reached. The Halo 3 converter imports each map on its own and reports it
+  as its import ends.
   `workspace::unit_key` covers the converter version, disc size and
   modification time, settings and unit. The Halo 1 and Map Pack imports
   share the work through their own `import.stamp` and `mappack.stamp`.
@@ -1231,11 +1234,14 @@ describes.
   that unit. A failed unit records whether it left output (`had_output`).
   If that output disappears, prepare retries the unit. A failure that
   left no output waits for a changed key or `--force`.
+  `Converted::again` counts the units to convert that were converted
+  before (a stamp line or their output in place): a part with none is
+  `new`, else `stale`.
 - **Deferred.** A converter may leave a unit it is to convert for a later
   run (`Converter::defers`): the unit is listed in `Converted::deferred`,
   is neither converted nor counted in `to_convert`, and its stamp line is
   left as it was, so it is still stale. The Halo 3 converter defers its
-  stale campaign levels at the start of `h2 play`, `run` and `serve`.
+  stale maps whose entry is in place at the start of `h2 play`, `run` and `serve`.
 - **No disc.** A converter that finds no input gives its reason. With
   nothing converted before (no stamp entry, and `Converter::kept` false:
   no output of the converter's own command), the stamp records the

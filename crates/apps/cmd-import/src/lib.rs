@@ -30,7 +30,7 @@ pub enum Kind {
     /// A folder of Halo 2 Xbox (version 8, retail build) maps, as h2x DLC.
     Halo2XboxDlc,
     /// A folder of Halo 2 Vista maps.
-    Halo2Pc,
+    Halo2Vista,
     /// A folder of loose Halo 3 Xbox 360 (cache version 11) maps, as h3x
     /// DLC: imported with the Halo 3 disc, whose shared maps they read.
     Halo3XboxDlc,
@@ -56,7 +56,7 @@ impl Kind {
             Kind::Halo1Pc => "Halo PC levels",
             Kind::Halo1Ce => "Halo Custom Edition maps",
             Kind::Halo2XboxDlc => "Halo 2 Xbox DLC maps",
-            Kind::Halo2Pc => "Halo 2 Vista maps",
+            Kind::Halo2Vista => "Halo 2 Vista maps",
             Kind::Halo3XboxDlc => "Halo 3 Xbox 360 DLC maps",
         }
     }
@@ -67,7 +67,7 @@ impl Kind {
             Kind::Halo2Xbox
             | Kind::MapPack
             | Kind::Halo2XboxDlc
-            | Kind::Halo2Pc
+            | Kind::Halo2Vista
             | Kind::Halo1Xbox
             | Kind::Halo1Pc
             | Kind::Halo1Ce
@@ -81,7 +81,7 @@ impl Kind {
         Kind::Halo2Xbox,
         Kind::MapPack,
         Kind::Halo2XboxDlc,
-        Kind::Halo2Pc,
+        Kind::Halo2Vista,
         Kind::Halo1Xbox,
         Kind::Halo1Pc,
         Kind::Halo1Ce,
@@ -95,7 +95,7 @@ impl Kind {
             Kind::Halo2Xbox => "halo2",
             Kind::MapPack => "mappack",
             Kind::Halo2XboxDlc => "dlc",
-            Kind::Halo2Pc => "halo2-vista",
+            Kind::Halo2Vista => "halo2-vista",
             Kind::Halo1Xbox => "halo1-xbox",
             Kind::Halo1Pc => "halo1-pc",
             Kind::Halo1Ce => "ce",
@@ -117,7 +117,7 @@ impl Kind {
     /// The game it belongs to.
     pub fn game(self) -> Game {
         match self {
-            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Pc => Game::Halo2,
+            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Vista => Game::Halo2,
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Game::Halo1,
             Kind::Halo3Xbox | Kind::Halo3XboxDlc => Game::Halo3,
         }
@@ -140,6 +140,16 @@ impl Game {
             Game::Halo2 => "Halo 2",
             Game::Halo1 => "Halo 1",
             Game::Halo3 => "Halo 3",
+        }
+    }
+
+    /// Its key: the level finders' `GameInfo::key` and Studio's Open level
+    /// tab (`halo2`, `halo1`, `halo3`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Game::Halo2 => "halo2",
+            Game::Halo1 => "halo1",
+            Game::Halo3 => "halo3",
         }
     }
 }

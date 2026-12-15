@@ -64,6 +64,8 @@ pub const GUN_GAME: &str = include_str!("../../../../../content/modes/rules/gun_
 pub const VIP: &str = include_str!("../../../../../content/modes/rules/vip.rules");
 /// Headhunter: a death drops skulls, banked in a moving drop zone.
 pub const HEADHUNTER: &str = include_str!("../../../../../content/modes/rules/headhunter.rules");
+/// Incursion's private expedition settings and unprepared-host fallback.
+pub const INCURSION: &str = include_str!("../../../../../content/modes/rules/incursion.rules");
 /// Siege: the phased attack-and-defend mode.
 pub const SIEGE: &str = include_str!("../../../../../content/modes/rules/siege.rules");
 /// Race: numbered checkpoints, a point a lap.
@@ -223,6 +225,7 @@ pub const LISTED: &[Builtin] = &[
     Builtin { name: "Race", engine: 2, source: RACE },
     Builtin { name: "VIP", engine: 2, source: VIP },
     Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER },
+    Builtin { name: "Incursion", engine: 2, source: INCURSION },
 ];
 
 /// The built-in script source for a retail engine index, for the engines

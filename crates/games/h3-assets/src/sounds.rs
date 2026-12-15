@@ -38,6 +38,14 @@ use crate::{Error, Result};
 /// is padded to one by the encoder.
 pub const BLOCK_FRAMES: usize = 64;
 
+/// Raised when a converted sound's bytes change for the same source sound:
+/// this module's conversion, the XMA2 decoder (`xma`), the ADPCM encoder
+/// (`audio::adpcm`), the payload (`h1_assets::sounds`) or the tag layout
+/// (`h1_store::Built`). The import's sound memo keys on it, not on the
+/// import's converter version, so a sound met again is not decoded again
+/// (docs/games/h3/import.md, "Sound and bitmap memos").
+pub const OUTPUT_VERSION: u32 = 1;
+
 const SND: FourCC = FourCC(*b"snd!");
 const LSND: FourCC = FourCC(*b"lsnd");
 const SNDE: FourCC = FourCC(*b"snde");
@@ -855,7 +863,13 @@ impl PreparedSound {
     /// The output identity used by `Store::put_built`, including the
     /// payload's digest. A memo hit can repeat its normal store decision.
     pub fn stored_inputs(&self, converter: u32) -> InputsHash {
-        Inputs::new(converter).source(&tags::repo::format::encode(&self.built.tag)).finish()
+        Inputs::new(converter).source(&self.encoded()).finish()
+    }
+
+    /// The tag's bytes as the store keeps them (what [`Self::stored_inputs`]
+    /// hashes).
+    pub fn encoded(&self) -> Vec<u8> {
+        tags::repo::format::encode(&self.built.tag)
     }
 
     /// Put the tag and report the sink's actual outcome, including variants.

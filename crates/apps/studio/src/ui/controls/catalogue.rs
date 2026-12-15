@@ -91,9 +91,9 @@ const WIDTHS: [(&str, f32); 3] = [("narrow", 260.0), ("intermediate", 440.0), ("
 /// huge number and an invalid value, then what the kit replaces.
 fn data_views(ui: &Ui, space: theme::Space) {
     theme::section(ui, "Data views");
-    note(ui, "One page and its states at three widths: long names, a huge number, an invalid value.", None);
+    note(ui, "One page, its states and the Sheet row of every field kind at three widths: long names, a huge number, an invalid value.", None);
     let gap = space.item_spacing[0];
-    for (row, body) in [("page", page_specimen as fn(&Ui, usize)), ("states", states_specimen)] {
+    for (row, body) in [("page", page_specimen as fn(&Ui, usize)), ("states", states_specimen), ("sheet", sheet_specimen)] {
         let mut x = 0.0;
         for (i, (name, width)) in WIDTHS.into_iter().enumerate() {
             flow(ui, &mut x, width, gap);
@@ -253,4 +253,123 @@ fn bad_own_save(ui: &Ui) {
     theme::badge(ui, theme::OK, "Saved");
     ui.same_line();
     super::action(ui, "Save", "kit-bad-save");
+}
+
+/// A Sheet row's control, drawn `width` wide from the cursor.
+type SheetControl = fn(&Ui, f32);
+
+/// Every kind of field on the Sheet grid (docs/apps/studio/
+/// design-standards.md, "The Sheet row"): label, `?`, the control at its
+/// width class, the unit in its column, `⋯` and the change bar, with a
+/// refused fraction, a reversed range, an unnamed choice and the four
+/// reference states. A side panel (260, 440) or a page (900).
+fn sheet_specimen(ui: &Ui, i: usize) {
+    use super::sheet::{Mark, Size};
+    let rows: [(&str, Mark, Size, Option<&str>, SheetControl); 14] = [
+        ("Shots per burst", Mark::None, Size::S, None, |ui, w| {
+            let x = ui.cursor_screen_pos()[0];
+            let _ = super::sheet::integer(ui, "##int", 3, w, 0.2, 0, 255, None);
+            if let Err(why) = super::sheet::whole(2.75, 0, 255) {
+                ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
+                let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + super::sheet::M);
+                ui.text_colored(theme::ERROR, why);
+            }
+        }),
+        ("Speed", Mark::Edited, Size::S, Some("wu/s"), |ui, w| {
+            theme::number_f32(ui, "##speed", &mut 2.5, w, 0.01, 4);
+        }),
+        ("Barrel offset", Mark::None, Size::M, Some("wu"), |ui, w| {
+            let each = (w - 8.0) / 3.0;
+            for (k, (axis, mut v)) in [("X", 0.12f32), ("Y", -0.04), ("Z", 0.31)].into_iter().enumerate() {
+                if k > 0 {
+                    ui.same_line_with_spacing(0.0, 4.0);
+                }
+                theme::number_f32_lettered(ui, &format!("##axis{k}"), &mut v, each, 0.01, 4, Some(axis));
+            }
+        }),
+        ("Pitch range", Mark::None, Size::M, Some("wu"), |ui, w| {
+            let x = ui.cursor_screen_pos()[0];
+            let each = (w - 4.0) / 2.0;
+            theme::number_f32_lettered(ui, "##min", &mut 5.0, each, 0.01, 4, Some("min"));
+            ui.same_line_with_spacing(0.0, 4.0);
+            theme::number_f32_lettered(ui, "##max", &mut 2.0, each, 0.01, 4, Some("max"));
+            if let Some(note) = super::sheet::bounds_note(5.0, 2.0) {
+                ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
+                let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + super::sheet::M);
+                ui.text_colored(theme::WARN, note);
+            }
+        }),
+        ("Turn angle", Mark::None, Size::S, Some("°"), |ui, w| {
+            theme::number_f32(ui, "##angle", &mut 90.0, w, 0.5, 2);
+        }),
+        ("Mode", Mark::Unknown, Size::M, None, |ui, w| {
+            theme::field_button(ui, "mode", "Unknown (7)", theme::Trail::Chevron, w);
+        }),
+        ("Flags", Mark::None, Size::L, None, |ui, w| {
+            let bits: Vec<String> = ["does_not_cast_shadow", "hidden", "_", "fixed"].iter().map(|s| (*s).to_owned()).collect();
+            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16);
+            theme::field_button(ui, "flags", &text, theme::Trail::Chevron, w);
+        }),
+        ("Model", Mark::Unsaved, Size::L, None, |ui, w| {
+            theme::field_button_glyph(ui, "ref-set", (theme::icon::FILE, theme::FAINT), LONG_PATH, "Model", w, 0.0);
+        }),
+        ("Effect", Mark::None, Size::L, None, |ui, w| {
+            theme::field_button_faint(ui, "ref-none", "None", theme::Trail::None, w);
+        }),
+        ("Owner", Mark::None, Size::L, None, |ui, w| {
+            let _off = ui.begin_disabled_with_cond(true);
+            theme::field_button_faint(ui, "ref-unused", "Unused (0)", theme::Trail::None, w);
+        }),
+        ("Shader", Mark::None, Size::L, None, |ui, w| {
+            theme::field_button(ui, "ref-missing", "Missing shad:0xe1740012", theme::Trail::None, w);
+            ui.get_window_draw_list()
+                .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
+                .rounding(3.0)
+                .build();
+        }),
+        ("Tint", Mark::Edited, Size::M, Some("×2.50"), |ui, w| {
+            let _ = ui.color_button_config("##swatch", [0.2, 0.4, 1.0, 1.0]).size([36.0, 0.0]).build();
+            ui.same_line_with_spacing(0.0, 4.0);
+            theme::field_button(ui, "hex", "#3366ff", theme::Trail::None, (w - 40.0).max(1.0));
+        }),
+        ("Falloff", Mark::None, Size::L, None, |ui, w| {
+            theme::field_button(ui, "curve", "Transition · 0.00 to 1.00", theme::Trail::Chevron, w);
+        }),
+        ("Name", Mark::None, Size::M, None, |ui, w| {
+            theme::field_button(ui, "name", "plasma_rifle", theme::Trail::None, w);
+        }),
+    ];
+    let page = WIDTHS[i].1;
+    for (label, mark, size, unit, control) in rows {
+        sheet_row(ui, page, label, mark, size, unit, control);
+    }
+}
+
+/// One Sheet row from the cursor on a page `page` wide, as the field
+/// panel lays it out (`fields::Cx::label`, `Cx::tail`).
+fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: super::sheet::Size, unit: Option<&str>, control: SheetControl) {
+    use super::sheet;
+    let _id = ui.push_id(label);
+    let [x, top] = ui.cursor_screen_pos();
+    let grid = sheet::Grid::of(ui.content_region_avail()[0], page);
+    let place = grid.place(size);
+    ui.group(|| {
+        ui.set_cursor_screen_pos([x + grid.label_x, top]);
+        if !place.under {
+            ui.align_text_to_frame_padding();
+        }
+        let room = if place.under { grid.room_under() } else { grid.label_room() };
+        ui.text_colored(theme::DIM, super::fit_text(ui, label, room));
+        sheet::help(ui, "##help", [x + grid.help_x(), top], true);
+        sheet::menu(ui, "##more", [x + grid.menu_x, top], true);
+        let y = if place.under { ui.cursor_screen_pos()[1] } else { top };
+        ui.set_cursor_screen_pos([x + place.x, y]);
+        control(ui, place.w);
+        let bottom = ui.item_rect_max()[1].max(y + theme::control_h());
+        if let Some(unit) = unit {
+            let ty = (y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
+            ui.get_window_draw_list().add_text([x + grid.unit_x, ty], theme::FAINT, unit);
+        }
+        sheet::bar(ui, mark, [x, top], bottom - top);
+    });
 }
