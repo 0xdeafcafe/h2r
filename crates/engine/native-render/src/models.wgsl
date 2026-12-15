@@ -236,13 +236,8 @@ fn debug_color(mode: f32, v: V, lit: vec3<f32>) -> vec3<f32> {
 // live-sun-begin
 // rgb: the live sun's tint times its strength; a: the maps' lit fraction at
 // world point `at` (clip w `w`, unit normal `n`).
-fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
-    return vec4<f32>(1.0);
-}
-
-// How much of `at` the moving sun map covers, 0 to 1.
-fn live_cover(w: f32, at: vec3<f32>) -> f32 {
-    return 0.0;
+fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>, baked: f32) -> vec4<f32> {
+    return vec4f(vec3f(1.0), baked);
 }
 
 // The light `e` under the live exposure.
@@ -441,12 +436,15 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     // A heightfield's horizontal axes are (+X, -Y). As it turns up a
     // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
     // used on upright wall faces. Low grades keep a single texture read.
-    // The model pass binds only level zero, including on the side views.
+    // Take derivatives before the slope branch so each side can filter
+    // by its own projected texel footprint even at a change of slope.
+    let dx = dpdx(v.uv);
+    let dy = dpdy(v.uv);
     if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
         let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
         let weights = a * a;
-        let side_x = textureSampleLevel(base_map, linear, vec2<f32>(-v.uv.y, v.uv.z), 0.0);
-        let side_y = textureSampleLevel(base_map, linear, v.uv.xz, 0.0);
+        let side_x = textureSampleGrad(base_map, linear, vec2f(-v.uv.y, v.uv.z), vec2f(-dx.y, dx.z), vec2f(-dy.y, dy.z));
+        let side_y = textureSampleGrad(base_map, linear, v.uv.xz, dx.xz, dy.xz);
         base = (side_x * weights.x + side_y * weights.y + base * weights.z)
              / (weights.x + weights.y + weights.z);
     }
@@ -458,11 +456,10 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         // moving sun map covers the fragment the maps shadow it in the
         // baked share's place.
         let w = 1.0 / v.position.w;
-        let live = live_sun(w, v.world, n);
-        let seen = mix(v.light.g, 1.0, live_cover(w, v.world)) * live.a;
+        let live = live_sun(w, v.world, n, v.light.g);
         var e = mix(frame.sky_down.rgb, frame.sky_up.rgb, 0.5 + 0.5 * n.z);
         e = e + frame.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
-        e = e * v.light.r + frame.sun.rgb * live.rgb * facing * seen;
+        e = e * v.light.r + frame.sun.rgb * live.rgb * facing * live.a;
         lit = live_expose(e) * 2.0;
     }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);

@@ -399,16 +399,17 @@ pub fn mean_colour(rgba: &[u8]) -> Option<[f32; 3]> {
     Some(sum.map(|s| s as f32 / (255.0 * n as f32)))
 }
 
-/// `image`'s first level times `tint` times two, alpha kept: a detail map
+/// Every level of `image` times `tint` times two, alpha kept: a detail map
 /// under its base map's mean colour.
 pub fn tinted(image: &Image, tint: [f32; 3]) -> Image {
     let mut rgba = image.rgba.clone();
-    for px in rgba.chunks_exact_mut(4) {
+    let mut mips = image.mips.clone();
+    for px in std::iter::once(&mut rgba).chain(&mut mips).flat_map(|level| level.chunks_exact_mut(4)) {
         for k in 0..3 {
             px[k] = (f32::from(px[k]) * 2.0 * tint[k] + 0.5).min(255.0) as u8;
         }
     }
-    Image::from_rgba(image.width, image.height, rgba, Vec::new())
+    Image::from_rgba(image.width, image.height, rgba, mips)
 }
 
 /// The picture alone ([`read_picture`]).
@@ -835,12 +836,13 @@ mod tests {
         assert_eq!(mean_colour(&[]), None);
         let mean = mean_colour(&[255, 0, 0, 9, 0, 255, 0, 9]).unwrap();
         assert_eq!(mean, [0.5, 0.5, 0.0]);
-        let detail = Image::from_rgba(2, 1, vec![100, 100, 100, 7, 200, 40, 255, 8], Vec::new());
+        let detail = Image::from_rgba(2, 1, vec![100, 100, 100, 7, 200, 40, 255, 8], vec![vec![150, 70, 178, 9]]);
         // Twice a mean of a half leaves the detail as it is; a darker base
         // darkens it, a brighter one stops at white. Alpha is kept.
         assert_eq!(tinted(&detail, [0.5; 3]).rgba, detail.rgba);
         let warm = tinted(&detail, [0.75, 0.25, 0.0]);
         assert_eq!(warm.rgba, vec![150, 50, 0, 7, 255, 20, 0, 8]);
+        assert_eq!(warm.mips, vec![vec![225, 35, 0, 9]]);
         assert_eq!((warm.width, warm.height), (2, 1));
     }
 

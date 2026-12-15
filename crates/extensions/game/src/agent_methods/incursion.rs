@@ -610,7 +610,7 @@ impl Encounter {
         }
         self.stopped = true;
         #[cfg(feature = "rules")]
-        crate::objective_hud::clear();
+        hud_kit::set_incursion(None);
     }
 
     fn redirect(&mut self, m: &dyn GuestMemory, target: Zone, tick: u64) -> Result<(), RpcError> {
@@ -652,7 +652,15 @@ impl Encounter {
             hud_kit::notify(0, message);
         }
         #[cfg(feature = "rules")]
-        self.objective.publish(&self.plan, local.map(|b| b.at));
+        {
+            use crate::cheats::{HUD_GLOBALS, HUD_SHOWN};
+            let hidden = m.u32(HUD_GLOBALS).ok()
+                .filter(|&ptr| ptr != 0)
+                .and_then(|ptr| m.u8(ptr.checked_add(HUD_SHOWN)?).ok()) == Some(0);
+            hud_kit::set_incursion(
+                (!hidden).then(|| self.objective.guidance(&self.plan, local.map(|b| b.at))),
+            );
+        }
 
         let complete = self.complete();
         if let Some(pilot) = &mut self.pilot {

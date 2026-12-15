@@ -39,32 +39,25 @@ pub fn register() {
     handle().publish(kit::hidden());
 }
 
-/// The Incursion host owns the objective panel on its unscripted private
-/// variant. Free choice shows both controls until the player secures one.
+/// A persistent objective for the private host. Do not also post the
+/// script's timed banner, scoreboard line or scenario navpoints.
 pub fn incursion(
-    text: &str,
+    text: &'static str,
     player: Option<[f32; 3]>,
-    at: [f32; 3],
-    alternative: Option<[f32; 3]>,
+    at: (&'static str, [f32; 3]),
+    alternative: Option<(&'static str, [f32; 3])>,
     meter: Option<(i32, i32)>,
-) {
-    let h = handle();
-    let points = [Some(at), alternative];
-    h.publish(kit::values(&View {
-        text: Some(text.to_owned()),
-        marks: points
-            .into_iter()
-            .flatten()
-            .map(|point| Mark {
-                kind: MarkKind::Attack,
-                metres: player.map(|from| metres(from, point)),
+) -> hud_kit::IncursionObjective {
+    hud_kit::IncursionObjective {
+        text,
+        targets: [Some(at), alternative].map(|target| {
+            target.map(|(label, at)| hud_kit::IncursionTarget {
+                label,
+                at,
+                metres: player.map(|from| metres(from, at)),
             })
-            .collect(),
-        meter,
-        ..View::default()
-    }));
-    for (id, point) in kit::NAVS.into_iter().zip(points) {
-        h.navpoint_at(id, point);
+        }),
+        capture: meter.map(|(held, total)| kit::fill_of(held, total)),
     }
 }
 

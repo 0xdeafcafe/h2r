@@ -205,7 +205,12 @@ and 1.5 vertically. A rider uses the vehicle position.
 Leaving, switching controls or dying resets only the unfinished hold.
 The host keeps earned controls, grants one overshield on final capture
 and marks the exit for Studio to open. The HUD and capture continue
-between calls.
+between calls. The solo HUD keeps the instruction at the top of the
+screen and fills the line beneath it while the player holds a control.
+Each active marker names the yard, upper deck or exit and shows metres
+from the living player. A target outside the view gets a directional
+arrow at the edge. The native overlay projects the encounter points
+through the game camera in `game-render/src/hud_overlay/incursion.rs`.
 
 **Traversal** (`traversal: true`) requires zero Clankers. Omit `arrivals`
 or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
