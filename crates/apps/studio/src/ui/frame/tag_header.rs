@@ -574,17 +574,17 @@ impl Studio {
                 .map(|p| p.id.clone()),
             _ => None,
         };
-        let (target, unsaved) = {
+        let (target, editable) = {
             let doc = app.shown_tags();
             let entry = id.and_then(|id| doc.tag(id));
             let target = writes(app.browsing(), entry.map(|t| &t.access), &l.scope, maps);
-            let unsaved = match id {
-                Some(id) if entry.is_some_and(|t| t.access == Access::Edit) => {
-                    crate::fields::row::unsaved(doc, id).unwrap_or(controls::UNCOUNTED)
-                }
-                _ => 0,
-            };
-            (target, unsaved)
+            (target, entry.is_some_and(|t| t.access == Access::Edit))
+        };
+        // The Changes account's count (`tags::changes`): the drawer's and the
+        // lens's number too.
+        let unsaved = match id {
+            Some(id) if editable => sheet::changes::unsaved(app, &mut self.tags.changes, id),
+            _ => 0,
         };
         let (chip, words) = match &target {
             Writes::To(scope) => (
