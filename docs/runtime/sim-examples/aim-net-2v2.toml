@@ -1,7 +1,7 @@
 # The match the aim-model comparison plays (aim-net-vs-code.toml): two
 # against two on four local pads. The batch sets the map, the seed, every
 # bot's skill and which aim model each team has.
-map = "midship"
+map = "halo2/midship"
 game_type = "slayer"
 team_play = true
 time_limit_s = 300

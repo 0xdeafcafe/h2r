@@ -1,7 +1,7 @@
 # The match the Clanker tuning sweep plays (tune-bots.toml): two against
 # two on four local pads. The batch sets the map, the seed and which
 # parameters each team has.
-map = "midship"
+map = "halo2/midship"
 game_type = "slayer"
 team_play = true
 time_limit_s = 180
