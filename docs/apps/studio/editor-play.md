@@ -420,7 +420,13 @@ map-variant and bots starts.
 
 The native form of the web admin's playlist builder (docs/live/live-server/admin/live-admin.md
 §3, `web/src/admin/HopperBuilder.tsx`), working on a file instead of the
-server's copy:
+server's copy. Playlists are a Live admin's tool: the page opens from the bar's
+**Live** menu, whose **Playlists...** row only a signed-in Live admin sees
+(`LiveAccount::is_admin`, `ui/bar.rs`), or by its key
+(`shell.open {page: "playlists"}`); every `playlist.*` call is `REFUSED`
+with `why: not_admin` for anyone else
+([agent-api.md](agent-api/agent-api.md#live-account)). No File or Content
+menu row opens it.
 
 - **Playlists** (the outliner's place): a strip of icons, **New** (an
   all-zero image, every playlist empty), **Default lineup** (the playlists a
@@ -437,7 +443,7 @@ server's copy:
   the file it was opened from, the pane says which (`Save: <file> in
   <package>`, or `Save copy to:` for a file read from elsewhere), from the
   same reading the save makes (`App::playlist_save_place`,
-  `package_doc::document_place`). **File > Export playlist file...**
+  `package_doc::document_place`). The command bar's **Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists). With no file open the entries pane asks

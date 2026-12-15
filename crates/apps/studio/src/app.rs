@@ -852,7 +852,7 @@ impl Action {
             // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
-                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent | Doc::SourceAsset(_),
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,

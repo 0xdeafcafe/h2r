@@ -225,7 +225,7 @@ What goes through actions, from both sides:
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (**Account** signed out, your gamertag signed in; sign-in boxes, **Sign out**), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
+| The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (**Account** signed out, your gamertag signed in; sign-in boxes, **Sign out**, and **Playlists...** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -296,7 +296,7 @@ Each tab has its own undo stack:
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor. `tab` names the same as `doc`, as in `shell.front` and `shell.close` |
 | `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `world` is refused (`REFUSED`): World is pinned, and the scenario closes as `map`. `tab` names the same as `doc`. A link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
 
-A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-variants`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game variants`).
+A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game content`).
 
 On a private serve session, `shell.capture {"components":"compact","size":[900,640]}`
 draws a sample of the native controls without opening a document. Use
@@ -625,9 +625,9 @@ error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 
 | Method | Params | Answers |
 |---|---|---|
-| `live.status` | none | `{signed_in, gamertag?, xuid?, server?, busy}` |
+| `live.status` | none | `{signed_in, gamertag?, xuid?, server?, admin, busy}`; `admin` is whether Live counts the account one of its admins |
 | `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
-| `live.sign_out` | none | `{signed_in: false, busy}`; removes the key from the Keychain, and is no error when signed out |
+| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key from the Keychain, and is no error when signed out |
 | `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
 
 `forge.upload` sends the open variant in its play form (without the
@@ -646,6 +646,16 @@ session's kit) and the picture.
   opens the menu (`LiveAction::Menu`, `ForgeAction::{Preview, Upload}`). A click runs
   on a thread, except Preview, which draws on the UI thread; its line shows
   under the header.
+- Whether the account is one of Live's admins is Live's `admin` on its
+  account read (`GET /v1/accounts/{gamertag}`,
+  [live-admin.md](../../../live/live-server/admin/live-admin.md#1-the-admin-role)),
+  asked at sign-in and once a run for a sign-in kept in the Keychain
+  (`LiveAccount::is_admin`, `LiveAccount::admin_now`). A read Live cannot
+  answer counts as not an admin.
+- Playlists are a Live admin's tool. For an admin the Live menu holds
+  **Playlists...**, which opens the Playlists page; nobody else sees the
+  row. Every `playlist.*` call by anyone else is `REFUSED` with
+  `data: {scope: "live", why: "not_admin", method}` (`api/playlists.rs`).
 - The owner signs in and out of Live; an agent signs in only with a code the
   owner gives it.
 

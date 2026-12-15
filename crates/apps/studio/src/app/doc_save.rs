@@ -27,9 +27,11 @@ impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {
             Doc::Rules if self.rules_view.enabled && !self.rules_view.model_ready() => return None,
-            // The game type page saves the lens in front, and only it.
+            // The game type page saves the lens in front: its file (Rules,
+            // or Presets with the numbers typed there committed first) or
+            // its map setup.
             Doc::Rules => match self.game_setup.game_type.lens {
-                super::game_setup::game_type::Lens::Script => Action::SaveRules,
+                super::game_setup::game_type::Lens::Rules => Action::SaveRules,
                 lens => Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)),
             },
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
@@ -66,12 +68,8 @@ impl App {
                 }
                 Action::Save
             }
-            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => {
-                let what = match doc {
-                    Doc::Skulls => super::game_setup::Saved::Skulls,
-                    Doc::Campaigns => super::game_setup::Saved::Campaign,
-                    _ => super::game_setup::Saved::Variants,
-                };
+            Doc::Skulls | Doc::Campaigns => {
+                let what = if doc == Doc::Skulls { super::game_setup::Saved::Skulls } else { super::game_setup::Saved::Campaign };
                 Action::GameSetup(super::game_setup::SetupAction::Save(what))
             }
             Doc::Voice => {
@@ -173,7 +171,10 @@ impl App {
         let result = match action {
             Action::SaveHopper => self.save_playlist_item(&target).map_err(|e| e.to_string()),
             Action::SaveRules => {
-                let result = self.save_rules_item(&target).map_err(|e| e.to_string());
+                // The numbers typed in the Presets lens are the file's too.
+                let result = self.presets_flush().and_then(|()| self.save_rules_item(&target).map_err(|e| e.to_string()));
+                // Game content reads its rows from the files again.
+                self.game_setup.rows = None;
                 if result.is_ok() && self.rules.reload_on_save
                     && let Err(why) = self.rules.queue_reload()
                 {

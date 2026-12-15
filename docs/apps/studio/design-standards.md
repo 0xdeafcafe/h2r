@@ -304,7 +304,7 @@ the text.
 |---|---|---|
 | One empty state a page | Panes that wait on the same missing thing ask once, in the centre or the widest pane; the others are quiet (`State::quiet`) | Playlists, Review, Tags' Set up Tags..., Art bible |
 | A pick needs a row | Ask to select only while a row is listed. With no rows the list's state is the page's, and the detail pane says nothing | Game content, Captures, Review |
-| An empty rail gives way | An inspector with nothing to show until an item exists gives its rail to the centre, which takes it back when the item does | Game variants, Campaigns, Captures |
+| An empty rail gives way | An inspector with nothing to show until an item exists gives its rail to the centre, which takes it back when the item does | Campaigns, Captures |
 | Title and hint | `what` splits at its first `. ` or `: ` into a bold title and a dim hint that starts with a capital (`states::split_what`). A page that shares its state with others names itself under its own glyph (`states::draw_page`) | Engine pages |
 | A sentence wraps | A sentence in a side pane is `controls::note` or a band, never an unwrapped line; the consequence comes first. A status line is cut at its end, never in its middle, with the whole line on hover | Firefight, Siege, the playlist presets, the footer |
 | Commands are not reasons | A reason names the controls in the window. Shell commands go whole under **More**, to copy; method names stay in the API's answers | No h2, Preview in game |

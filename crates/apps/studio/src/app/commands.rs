@@ -31,8 +31,6 @@ use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 pub(crate) enum MenuCommand {
     Save,
     SavePlaylist,
-    NewPlaylist,
-    DefaultPlaylist,
     Undo,
     Redo,
     Check,
@@ -70,11 +68,9 @@ impl MenuItem {
 }
 
 impl MenuCommand {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 14] = [
         Self::Save,
         Self::SavePlaylist,
-        Self::NewPlaylist,
-        Self::DefaultPlaylist,
         Self::Undo,
         Self::Redo,
         Self::Check,
@@ -123,8 +119,6 @@ impl MenuCommand {
                     None
                 },
             ),
-            Self::NewPlaylist => (Action::NewHopper, (!playlists).then_some(PLAYLISTS)),
-            Self::DefaultPlaylist => (Action::NewDefaultHopper, (!playlists).then_some(PLAYLISTS)),
             Self::Undo => (Action::Undo, (!app.can_undo()).then_some("Nothing to undo")),
             Self::Redo => (Action::Redo, (!app.can_redo()).then_some("Nothing to redo")),
             Self::Check => (Action::RefreshProblems(None), None),

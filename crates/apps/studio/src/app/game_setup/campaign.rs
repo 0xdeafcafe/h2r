@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::super::App;
 use super::super::package_doc::{self, Refusal};
 use super::Replace;
-use super::game_variants::SaveAs;
+use super::SaveAs;
 use super::steps::Steps;
 
 /// The folder of a package campaigns are saved in.

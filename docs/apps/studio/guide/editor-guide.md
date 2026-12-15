@@ -485,8 +485,8 @@ edit** and the Sound, Textures and Animation windows' **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
 in edit mode; in the Scripts tab, through the compiles; on a camera
-track's tab, through the track editor's edits; on the Game variants
-tab, through the open variant's settings. Closing a tag's
+track's tab, through the track editor's edits; on a game type's
+Presets lens, through its preset changes. Closing a tag's
 tab keeps its edits; they save with the map.
 
 - One drag of the gizmo is one step. Typing into one field, or dragging

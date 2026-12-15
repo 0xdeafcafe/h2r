@@ -326,12 +326,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // File: open, save, export, Close scenario.
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
-    def("new-playlist", M::File, "New", i::PLUS, "New playlist file", "An empty playlist file in the Playlists editor", R::Command(MenuCommand::NewPlaylist)),
-    def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
-    def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
@@ -340,7 +337,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
-    def("export-playlist", M::File, "Export", i::SAVE, "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
     // The New picture dialog's Codex rows: agent methods.
     def("codex-status", M::File, "New picture", i::SPARKLES, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
     def("codex-sign-in", M::File, "New picture", i::SPARKLES, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
@@ -415,9 +411,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
     def("films", M::Content, "Library", i::FILM, "Captures", "Browse films and screenshots", R::Page("films")),
     def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants and films", R::Act(game_content)),
-    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set rules, save a variant", R::Page("game-content:variant")),
+    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "A game type's presets: open it, then Presets", R::Page("game-content")),
     def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
-    def("playlists", M::Content, "Game content", i::LOG, "Playlists", "Which maps and variants a playlist rotates", R::Page("playlists")),
     def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
     def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
     def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
@@ -440,6 +435,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("all", M::CommandBar, "", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
     def("check", M::CommandBar, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
     def("save-playlist", M::CommandBar, "", i::SAVE, "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
+    def("export-playlist", M::CommandBar, "", i::SAVE, "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
     def("rules-script", M::CommandBar, "", i::TERMINAL, "Rules script editor", "Write and check a .rules game type script", R::Page("rules")),
     def("firefight", M::CommandBar, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
     def("siege", M::CommandBar, "", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map", R::Act(siege)),
@@ -540,13 +536,12 @@ pub(crate) fn action(app: &App, d: &Def) -> Option<Action> {
 /// Rules tab is a page of its own, so its key in front says so
 /// (docs/apps/studio/frame.md, "Pages and focus").
 pub(crate) fn current(app: &App, d: &Def) -> bool {
-    use crate::app::game_setup::game_content::{KIND, RowKind};
+    use crate::app::game_setup::game_content::KIND;
     let front = app.page_key(app.front_page());
-    let variants = app.game_setup.content_kind == Some(RowKind::Variant);
     match (d.run, d.id) {
-        // Game content showing only its variants is Game variants'.
-        (_, "game-variants") => front == KIND && variants,
-        (_, "game-content") => front == KIND && !variants,
+        // Game variants opens Game content, whose own row is the current one.
+        (_, "game-variants") => false,
+        (_, "game-content") => front == KIND,
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
         (Run::Page(key), _) => front == key,
@@ -566,11 +561,11 @@ mod tests {
     const OLD_IDS: &[&str] = &[
         "new-map", "new-asset", "open-source", "open-folder", "export-map", "close-scenario", "open-package",
         "device-builds", "export-hud", "import-mesh", "replace-structure", "export-structure", "import-png",
-        "export-png", "open-playlist", "export-playlist", "command-bar", "quick-open", "move-gizmo",
+        "export-png", "export-playlist", "command-bar", "quick-open", "move-gizmo",
         "rotate-gizmo", "scale-gizmo", "local-axes", "snap-grid", "snap-angles", "slide-ground", "light-lens",
         "play", "stop", "pause-while-editing", "game-audio", "aim-select", "pause", "resume", "step",
         "game-edit", "maps", "game-modes", "firefight", "siege", "rules-script", "game-variants", "forge",
-        "playlists", "skulls", "campaigns", "text", "games", "films", "all", "tags", "lightmaps", "imports",
+        "skulls", "campaigns", "text", "games", "films", "all", "tags", "lightmaps", "imports",
         "fonts", "engine-vr", "engine-ui", "engine-hud", "engine-session", "engine-rendering",
         "engine-objects", "engine-patches", "new-cinematic", "cinematic-drafts", "preview-in-game",
         "codex-status", "codex-sign-in", "codex-sign-out", "codex-test", "codex", "account",
@@ -666,7 +661,7 @@ mod tests {
         let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
         assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
         assert_eq!(labels(&content[1].1), ["Tag library", "Strings", "Fonts", "Captures"]);
-        assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Playlists", "Skulls", "Campaigns"]);
+        assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Skulls", "Campaigns"]);
         assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
         let engine = groups(Menu::Engine);
         assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);

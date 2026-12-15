@@ -380,7 +380,6 @@ pub fn single_doc(key: &str) -> Option<Doc> {
         "rules" => Doc::Rules,
         "skulls" => Doc::Skulls,
         "campaigns" => Doc::Campaigns,
-        "game-variants" => Doc::GameVariants,
         crate::app::game_setup::game_content::KIND => Doc::GameContent,
         _ => return None,
     })
@@ -649,7 +648,7 @@ impl App {
     ///   `cinematics:<map>`, refused when `<map>` is not the level open;
     /// - a single-instance tab, opened empty when nothing is in it
     ///   ([`single_doc`]): `ui`, `hud`, `playlists`, `rules`, `skulls`,
-    ///   `campaigns`, `game-variants`;
+    ///   `campaigns`, `game-content`;
     /// - an open tab by its key ([`Self::doc_key`]), or a tool document's
     ///   id that opens it;
     /// - an item by its id: a film (`film:<path>`, played as a double-click
@@ -689,11 +688,12 @@ impl App {
             self.open_single(doc);
             return Ok(());
         }
-        // Game content showing one kind of row: `game-content:variant`.
+        // Game content showing the game types of one origin:
+        // `game-content:package`.
         if let Some(word) = key.strip_prefix("game-content:") {
-            use crate::app::game_setup::game_content::RowKind;
-            let kind = RowKind::of(word).ok_or_else(|| format!("{key}: Game content has no rows of kind {word}"))?;
-            self.game_setup.content_kind = Some(kind);
+            use crate::app::game_setup::game_content::Origin;
+            let origin = Origin::of(word).ok_or_else(|| format!("{key}: Game content has no game types from {word} (built-in, example or package)"))?;
+            self.game_setup.content_origin = Some(origin);
             self.open_single(Doc::GameContent);
             return Ok(());
         }
@@ -956,7 +956,7 @@ impl App {
                     .films
                     .clips
                     .iter()
-                    .find(|c| crate::app::game_setup::game_content::clip_id(c) == key)
+                    .find(|c| c.id() == key)
                     .cloned()
                     .ok_or_else(|| format!("no clip {key}: films.clips.list lists them"))?;
                 self.open_clip(&row)?;

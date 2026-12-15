@@ -1,22 +1,20 @@
 //! The game type page (docs/apps/studio/game-setup.md, "Game type page"):
-//! one game type, the script open in the rules editor, seen through three
-//! lenses. **Script** is the rules script editor, **Variants** the game
-//! variants that play it (a retail type's scriptless variants, or the
-//! variants whose record names this script), and **Map setup** the open
-//! map's Firefight or Siege layout for those two modes. Each lens saves on
-//! its own, to its own place: the script to the edit target, a variant to
-//! the `game-variants` folder, a layout to the open map's map variant.
-//! There is no save of all three.
+//! one game type, its `.rules` file open in the rules editor, seen through
+//! three lenses. **Rules** is the rules script editor, **Presets** the
+//! file's `preset` blocks as forms ([`super::presets`]), and **Map setup**
+//! the open map's Firefight or Siege layout for those two modes. The file
+//! is one thing: its one Save writes the rules and the presets together, to
+//! the edit target. Map setup saves on its own, to the open map's map
+//! variant.
 //!
 //! No toolkit here: `ui::game_script::game_type_page` draws it and
 //! `game_type.*` (`api::game_setup`) reads, switches and saves it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 use variants::GameType;
 
-use super::game_content::{SavedVariant, saved_variants};
 use super::{MapMode, Saved};
 use crate::app::rules_edit::{self, Replacement};
 use crate::app::{App, Doc};
@@ -29,33 +27,39 @@ pub const KIND: &str = "game-type";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lens {
     #[default]
-    Script,
-    Variants,
+    Rules,
+    Presets,
     MapSetup,
 }
 
 impl Lens {
-    pub const ALL: [Self; 3] = [Self::Script, Self::Variants, Self::MapSetup];
+    pub const ALL: [Self; 3] = [Self::Rules, Self::Presets, Self::MapSetup];
 
     /// The lens's word (`game_type.lens {lens}`, the address's lens).
     pub fn word(self) -> &'static str {
         match self {
-            Self::Script => "script",
-            Self::Variants => "variants",
+            Self::Rules => "rules",
+            Self::Presets => "presets",
             Self::MapSetup => "map-setup",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Script => "Script",
-            Self::Variants => "Variants",
+            Self::Rules => "Rules",
+            Self::Presets => "Presets",
             Self::MapSetup => "Map setup",
         }
     }
 
     pub fn of(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.word() == word)
+    }
+
+    /// The lens shows the `.rules` file (its rules or its presets), which
+    /// saves as one.
+    pub fn is_file(self) -> bool {
+        matches!(self, Self::Rules | Self::Presets)
     }
 }
 
@@ -85,13 +89,11 @@ pub struct RulesPlace {
 }
 
 /// A game type request held whole while the script it replaces asks
-/// first: what it opens once the replacement goes through (its lens, a
-/// variant file), and the page and lens Cancel puts back. Nothing of it
-/// shows until then.
+/// first: the lens it opens on once the replacement goes through, and the
+/// page and lens Cancel puts back. Nothing of it shows until then.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
     pub lens: Lens,
-    pub variant: Option<PathBuf>,
     /// The page in front when it was asked for (`App::page_key`).
     pub back: String,
     pub back_lens: Lens,
@@ -109,17 +111,6 @@ pub struct TypeInfo {
     pub map_mode: Option<MapMode>,
 }
 
-/// The open game variant as the Variants lens of another game type's
-/// page sees it ([`App::variants_elsewhere`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Elsewhere {
-    pub name: String,
-    /// The game type it plays, in words.
-    pub plays: String,
-    /// The starter label that opens that game type's page.
-    pub home: Option<String>,
-}
-
 /// A starter label's name: `Slayer (built in)` is `Slayer`.
 fn starter_name(label: &str) -> &str {
     label.split(" (").next().unwrap_or(label).trim()
@@ -134,15 +125,6 @@ pub fn retail_of(label: &str) -> Option<GameType> {
 /// The map mode the starter labelled `label` is authored as.
 pub fn map_mode_of(label: &str) -> Option<MapMode> {
     MapMode::of(&starter_name(label).to_ascii_lowercase())
-}
-
-/// A script hash's first 8 bytes from its hex.
-fn prefix_of_hex(hex: &str) -> Option<[u8; 8]> {
-    let mut out = [0u8; 8];
-    for (i, b) in out.iter_mut().enumerate() {
-        *b = u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()?;
-    }
-    Some(out)
 }
 
 impl App {
@@ -167,27 +149,6 @@ impl App {
             map_mode: starter.and_then(map_mode_of),
             key,
         }
-    }
-
-    /// The open script's hash prefix, as its analysis (run again when the
-    /// text changed) states it; `None` while it does not build.
-    pub fn game_type_prefix(&mut self) -> Option<[u8; 8]> {
-        let hash = self.rules.refresh().check.as_ref()?.hash.clone()?;
-        prefix_of_hex(&hash)
-    }
-
-    /// The saved game variants that play this game type: a retail type's
-    /// scriptless ones, and those whose record names this script.
-    pub fn game_type_variants(&mut self) -> Vec<SavedVariant> {
-        let retail = self.game_type_info().retail;
-        let prefix = self.game_type_prefix();
-        saved_variants(&self.data_root())
-            .into_iter()
-            .filter(|v| match v.script {
-                Some(p) => prefix == Some(p),
-                None => retail.is_some_and(|t| t == v.game_type),
-            })
-            .collect()
     }
 
     /// Open the game type `key` (a starter's label, or a script item's
@@ -217,10 +178,12 @@ impl App {
             };
             if !open {
                 let back_lens = self.game_setup.game_type.lens;
-                self.game_setup.game_type.held = Some(Held { lens, variant: None, back, back_lens });
+                self.game_setup.game_type.held = Some(Held { lens, back, back_lens });
                 self.open_page("rules")?;
                 return Ok(false);
             }
+            // Another file: its presets start from its first.
+            self.game_setup.presets.selected = None;
         }
         self.game_setup.game_type.lens = lens;
         self.open_doc(Doc::Rules);
@@ -228,51 +191,18 @@ impl App {
     }
 
     /// The script's answer reached a held request ([`Held`]): a
-    /// replacement that went through opens what was asked for (its lens,
-    /// its variant file); Cancel, or a replacement that failed, puts back
-    /// the page and lens it came from.
+    /// replacement that went through opens it on its lens; Cancel, or a
+    /// replacement that failed, puts back the page and lens it came from.
     pub(crate) fn game_type_settle(&mut self, opened: bool) -> Result<(), String> {
         let Some(held) = self.game_setup.game_type.held.take() else { return Ok(()) };
         if !opened {
             self.game_setup.game_type.lens = held.back_lens;
             return self.open_page(&held.back);
         }
+        self.game_setup.presets.selected = None;
         self.game_setup.game_type.lens = held.lens;
         self.open_doc(Doc::Rules);
-        match held.variant {
-            Some(path) => self.variants_apply(super::game_variants::VariantsEdit::File(path)),
-            None => Ok(()),
-        }
-    }
-
-    /// The open game variant plays another game type than the page's:
-    /// its name, the game type it plays, and that type's starter label,
-    /// which opens its page again (`None` for a script none of the
-    /// starters is). The Variants lens then shows no form, Save or Use it
-    /// for it, so nothing typed on this page goes into another type's
-    /// variant; the variant itself stays open, unsaved edits and all.
-    pub fn variants_elsewhere(&mut self) -> Option<Elsewhere> {
-        if !self.rules.opened {
-            return None;
-        }
-        let info = self.game_type_info();
-        let page_prefix = self.game_type_prefix();
-        let script = self.variants_script();
-        let e = self.variants_editor();
-        let v = e.current()?;
-        let ty = v.game_type();
-        let prefix = e.script_prefix();
-        if info.retail == Some(ty) || (prefix.is_some() && prefix == page_prefix) {
-            return None;
-        }
-        let name = v.name();
-        let retail = || rules_edit::starters().into_iter().map(|(label, _)| label).find(|label| retail_of(label) == Some(ty));
-        let home = match &script {
-            Some((_, Some(starter))) => Some(starter.clone()),
-            _ => retail(),
-        };
-        let plays = home.as_deref().map_or_else(|| ty.label().to_owned(), |h| starter_name(h).to_owned());
-        Some(Elsewhere { name, plays, home })
+        Ok(())
     }
 
     /// Where the script's Save writes (`App::save_rules_item`): the opened
@@ -320,19 +250,7 @@ impl App {
     /// not a refusal: Save writes what is open.
     pub fn game_type_save_refusal(&mut self, lens: Lens) -> Option<String> {
         match lens {
-            Lens::Script => (!self.rules.opened).then(|| "no script is open".to_owned()),
-            Lens::Variants => {
-                if self.variants_editor().current().is_none() {
-                    return Some("no game variant is open".to_owned());
-                }
-                // Save here writes this game type's variant, never another's.
-                self.variants_elsewhere().map(|other| {
-                    format!(
-                        "the open variant, {}, plays {}: open {} to save it, or start a new {} variant here",
-                        other.name, other.plays, other.plays, self.rules.title
-                    )
-                })
-            }
+            Lens::Rules | Lens::Presets => (!self.rules.opened).then(|| "no script is open".to_owned()),
             Lens::MapSetup => match self.game_type_info().map_mode {
                 None => Some(format!("{} has no map setup: only Firefight and Siege place their own marks", self.rules.title)),
                 Some(_) => self.map_mode_blocker().map(str::to_owned),
@@ -340,11 +258,13 @@ impl App {
         }
     }
 
-    /// The lens has unsaved edits.
+    /// The lens has unsaved edits. Rules and Presets are one file: both
+    /// show its unsaved mark, and Presets a number typed and not yet
+    /// committed too.
     pub fn game_type_dirty(&self, lens: Lens) -> bool {
         match lens {
-            Lens::Script => self.rules.dirty(),
-            Lens::Variants => self.game_setup.variants.dirty(),
+            Lens::Rules => self.rules.dirty(),
+            Lens::Presets => self.rules.dirty() || !self.game_setup.presets.drafts.is_empty(),
             Lens::MapSetup => match self.game_type_info().map_mode {
                 Some(MapMode::Firefight) => self.firefight_dirty(),
                 Some(MapMode::Siege) => self.game_setup.siege.dirty(),
@@ -354,20 +274,18 @@ impl App {
     }
 
     /// Save one lens, to its own place (`SetupAction::SaveLens`,
-    /// `game_type.save`). Answers what was written. The other lenses are
-    /// not touched.
+    /// `game_type.save`). Answers what was written. Rules and Presets save
+    /// the file, rules and presets together, the numbers being typed
+    /// committed first; Map setup saves the map variant alone.
     pub fn game_type_save(&mut self, lens: Lens) -> Result<String, String> {
         if let Some(why) = self.game_type_save_refusal(lens) {
             return Err(why);
         }
         match lens {
-            Lens::Script => {
+            Lens::Rules | Lens::Presets => {
+                self.presets_flush()?;
                 let target = self.edit_target().ok_or_else(|| crate::app::edit_target::NO_TARGET.to_owned())?;
                 let path = self.save_rules_item(&target).map_err(|e| e.to_string())?;
-                Ok(format!("saved {}", path.display()))
-            }
-            Lens::Variants => {
-                let path = self.variants_save()?;
                 Ok(format!("saved {}", path.display()))
             }
             Lens::MapSetup => {
@@ -395,19 +313,19 @@ impl App {
                 })
             })
             .collect();
-        let variants: Vec<Value> = self
-            .game_type_variants()
-            .into_iter()
-            .map(|v| json!({"name": v.name, "file": v.path.display().to_string(), "type": super::game_variants::type_key(v.game_type)}))
-            .collect();
+        let presets: Vec<Value> = if self.rules.opened {
+            self.presets_listed().into_iter().map(|l| json!({"name": l.name, "values": l.values})).collect()
+        } else {
+            Vec::new()
+        };
         json!({
             "key": info.key,
             "title": info.title,
-            "retail_type": info.retail.map(super::game_variants::type_key),
+            "retail_type": info.retail.map(super::presets::type_key),
             "map_mode": info.map_mode.map(MapMode::word),
             "lens": self.game_setup.game_type.lens.word(),
             "lenses": lenses,
-            "variants": variants,
+            "presets": presets,
             "pending_replace": self.rules.replacing.as_ref().map(Replacement::label),
         })
     }
@@ -422,12 +340,12 @@ mod tests {
         for lens in Lens::ALL {
             assert_eq!(Lens::of(lens.word()), Some(lens));
         }
+        assert_eq!(Lens::of("script"), None, "the lens is Rules");
+        assert!(Lens::Rules.is_file() && Lens::Presets.is_file() && !Lens::MapSetup.is_file());
         assert_eq!(retail_of("Slayer (built in)"), Some(GameType::Slayer));
         assert_eq!(retail_of("Firefight (built in)"), None);
         assert_eq!(map_mode_of("Firefight (built in)"), Some(MapMode::Firefight));
         assert_eq!(map_mode_of("Siege (built in)"), Some(MapMode::Siege));
-        assert_eq!(prefix_of_hex("0102030405060708ff"), Some([1, 2, 3, 4, 5, 6, 7, 8]));
-        assert_eq!(prefix_of_hex("01"), None);
     }
 
     #[test]
@@ -437,21 +355,23 @@ mod tests {
         assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
         assert_eq!(app.game_setup.game_type.lens, Lens::MapSetup);
         assert_eq!(app.game_type_info().map_mode, Some(MapMode::Firefight));
-        // An opened starter is unsaved: another waits on Save, Discard or
-        // Cancel, and Cancel keeps the script.
+        // A changed script: another waits on Save, Discard or Cancel, and
+        // Cancel keeps the script.
+        let text = format!("{}\n", app.rules.text);
+        app.rules.set_text(text);
         let other = rules_edit::starters().into_iter().map(|(l, _)| l).find(|l| l != "Firefight (built in)").unwrap();
-        assert!(!app.game_type_open(&other, None, Lens::Script, false).unwrap());
+        assert!(!app.game_type_open(&other, None, Lens::Rules, false).unwrap());
         assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
         assert!(app.rules.replacing.is_some());
         app.rules_resolve(rules_edit::Resolve::Cancel).unwrap();
         assert!(app.rules.replacing.is_none());
         assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
-        assert!(!app.game_type_open(&other, None, Lens::Script, false).unwrap());
+        assert!(!app.game_type_open(&other, None, Lens::Presets, false).unwrap());
         app.rules_resolve(rules_edit::Resolve::Discard).unwrap();
         assert_eq!(app.game_type_key(), Some(other));
-        // A lens with nothing to save says why.
-        let why = app.game_type_save_refusal(Lens::Variants).unwrap();
-        assert!(why.contains("no game variant"), "{why}");
+        assert_eq!(app.game_setup.game_type.lens, Lens::Presets, "the request opens on its lens");
+        // Rules and Presets are one file: either saves it.
+        assert!(app.game_type_save_refusal(Lens::Presets).is_none());
         assert!(app.game_type_save_refusal(Lens::MapSetup).is_some());
     }
 }
