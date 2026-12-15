@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use cli_help::Help;
-use evolved_import::source::{read_e10_scenario, store_e10_scenario};
+use evolved_import::source::{read_e10, store_e10_scenario};
 use std::path::PathBuf;
 
 static IMPORT_HELP: Help = Help {
@@ -18,7 +18,7 @@ static IMPORT_HELP: Help = Help {
         ("--container FILE", "E10's .utoc, with its .ucas beside it"),
         (
             "--definitions DIR",
-            "tag definitions for the source scenario",
+            "tag definitions for the source scenario and structures",
         ),
         ("-h, --help", "show this help"),
     ],
@@ -56,17 +56,16 @@ pub(super) fn import(args: &[String]) -> Result<()> {
     let store = content::store::tags_root(&data);
     let scenario = match (container, definitions) {
         (Some(container), Some(definitions)) => {
-            Some(read_e10_scenario(&container, &definitions).map_err(anyhow::Error::msg)?)
+            Some(read_e10(&container, &definitions).map_err(anyhow::Error::msg)?)
         }
         (Some(_), None) => return Err(IMPORT_HELP.error("--container needs --definitions DIR")),
         (None, Some(_)) => return Err(IMPORT_HELP.error("--definitions needs --container FILE")),
         (None, None) => None,
     };
-    let (report, geometry) = if let Some(source) = &scenario {
-        let geometry = evolved_import::e10_scenario_preview(source);
+    let (report, geometry) = if let Some((source, geometry)) = &scenario {
         (
-            evolved_import::import_e10_with_scenario(&store, &geometry, source),
-            "scenario preview",
+            evolved_import::import_e10_with_scenario(&store, geometry, source),
+            "grey box",
         )
     } else {
         (
@@ -90,11 +89,16 @@ pub(super) fn import(args: &[String]) -> Result<()> {
     for (mapping, count) in &report.substitutions {
         println!("Substituted {count} {mapping}");
     }
+    for (bsp, losses) in &report.geometry_losses {
+        for loss in losses {
+            println!("BSP {bsp}: {loss}");
+        }
+    }
     for (reason, count) in &report.losses {
         println!("Omitted {count} {reason}");
     }
     println!("Rebuilt the store levels index ({count} tags)");
-    if let Some(scenario) = scenario {
+    if let Some((scenario, _)) = scenario {
         store_e10_scenario(&store, &scenario).map_err(anyhow::Error::msg)?;
         println!(
             "Stored E10 source scenario ({} BSP references, {} starts, {} placements, {} volumes)",

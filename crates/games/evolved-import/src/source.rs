@@ -97,10 +97,45 @@ const PALETTES: &[(&str, &str)] = &[
 
 /// Decode the E10 campaign scenario from its mount-relative package.
 pub fn read_e10_scenario(container: &Path, definitions: &Path) -> Result<SourceScenario, String> {
+    let (mut container, defs) = open_e10(container, definitions)?;
+    scenario(&mut container, &defs)
+}
+
+/// Decode the scenario and its BSPs in source reference order.
+pub fn read_e10(
+    container: &Path,
+    definitions: &Path,
+) -> Result<(SourceScenario, crate::LevelGeometry), String> {
+    let (mut container, defs) = open_e10(container, definitions)?;
+    let source = scenario(&mut container, &defs)?;
+    let mut bsps = Vec::with_capacity(source.bsps.len());
+    for reference in &source.bsps {
+        let leaf = crate::scenario::bsp_name(&reference.structure);
+        let suffix =
+            format!("/e10/_generated_/{leaf}-scenario_structure_bsp.uasset").to_ascii_lowercase();
+        let package = container
+            .packages()
+            .iter()
+            .find(|package| package.name.to_ascii_lowercase().ends_with(&suffix))
+            .ok_or_else(|| format!("E10 BSP package not found for {}", reference.structure))?
+            .name
+            .clone();
+        let mut bsp = evolved_convert::source::read_gray_box(&mut container, &package, &defs)?;
+        bsp.name = leaf.to_owned();
+        bsps.push(bsp);
+    }
+    Ok((source, crate::LevelGeometry::CollisionDerived(bsps)))
+}
+
+fn open_e10(container: &Path, definitions: &Path) -> Result<(Container, Definitions), String> {
     let defs = Definitions::load_dir(definitions)
         .map_err(|e| format!("{}: {e}", definitions.display()))?;
-    let mut container = Container::open(container).map_err(|e| e.to_string())?;
-    let tag = evolved_tags::read_tag(&mut container, SCENARIO, &defs)
+    let container = Container::open(container).map_err(|e| e.to_string())?;
+    Ok((container, defs))
+}
+
+fn scenario(container: &mut Container, defs: &Definitions) -> Result<SourceScenario, String> {
+    let tag = evolved_tags::read_tag(container, SCENARIO, defs)
         .map_err(|e| format!("{SCENARIO}: {e}"))?;
     if tag.group != "scnr" || tag.root.integer("type") != Some(0) {
         return Err(format!("{SCENARIO}: expected a campaign scenario"));

@@ -3221,11 +3221,13 @@ name = "evolved-import"
 version = "0.1.0"
 dependencies = [
  "content-kit",
+ "evolved-convert",
  "evolved-map",
  "evolved-tags",
  "h1-campaign",
  "h1-convert",
  "h1-store",
+ "level-geo",
  "level-store",
  "map",
  "serde",

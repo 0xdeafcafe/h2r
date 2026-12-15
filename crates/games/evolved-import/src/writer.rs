@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
+use std::io::Cursor;
 use std::path::Path;
 
 use content_kit::stage::{Layout, kit, sky};
@@ -22,7 +23,7 @@ use crate::{GAME, LevelGeometry};
 
 const STEM: &str = "e10";
 const CAMPAIGN_BIPED: &str = "objects\\characters\\masterchief\\masterchief";
-const CONVERTER: u32 = 1;
+const CONVERTER: u32 = 2;
 const MAX_BSPS: usize = 16;
 
 /// What the store accepted for the E10 entry.
@@ -31,6 +32,7 @@ pub struct ImportReport {
     pub bsps: usize,
     pub triangles: usize,
     pub collision_surfaces: usize,
+    pub geometry_losses: BTreeMap<String, Vec<String>>,
     pub revision: String,
     /// Omitted records, grouped by source class and reason.
     pub losses: BTreeMap<String, usize>,
@@ -67,7 +69,7 @@ fn import(
     geometry: &LevelGeometry,
     source: Option<&SourceScenario>,
 ) -> Result<ImportReport, String> {
-    let count = geometry.bsps.len();
+    let count = geometry.len();
     if !(1..=MAX_BSPS).contains(&count) {
         return Err(format!("E10: {count} BSPs, expected 1 to {MAX_BSPS}"));
     }
@@ -77,8 +79,8 @@ fn import(
             || source
                 .bsps
                 .iter()
-                .zip(&geometry.bsps)
-                .any(|(s, g)| !names(s).eq_ignore_ascii_case(&g.name))
+                .enumerate()
+                .any(|(i, bsp)| !names(bsp).eq_ignore_ascii_case(geometry.name(i)))
         {
             return Err("E10 geometry must match the source BSP names in source order".into());
         }
@@ -121,6 +123,11 @@ fn import(
     let dir = format!("{}levels\\{STEM}", GAME.prefix());
     let scenario = TagKey::new(kit::SCNR, format!("{dir}\\{STEM}"));
     let mut set = TagSet::new(CacheType::Campaign, STEM, &scenario.path);
+    if matches!(geometry, LevelGeometry::CollisionDerived(_)) {
+        // The converter's temporary map needs an ordinary metadata tag at slot zero.
+        set.globals = add(&mut set, &globals, TagPayload::Built(Block::zeroed(0x40)))?;
+        set.strings = vec![Some(String::new())];
+    }
     for key in [&facts.stem, &facts.illum]
         .into_iter()
         .chain(facts.fixed.iter().map(|(_, key, _)| key))
@@ -133,51 +140,118 @@ fn import(
         bsps: count,
         triangles: 0,
         collision_surfaces: 0,
+        geometry_losses: BTreeMap::new(),
         revision: String::new(),
         losses: BTreeMap::new(),
         substitutions: BTreeMap::new(),
         placements: BTreeMap::new(),
     };
-    let options = structure_import::Options {
-        scale: Some(1.0),
-        ..Default::default()
-    };
+    let mut placeholder = None;
     for (i, &source_index) in order.iter().enumerate() {
-        let bsp = &geometry.bsps[source_index];
-        let scene = bsp.scene()?;
-        let built = structure_import::build(&scene, &options, &|_| None)
-            .map_err(|e| format!("E10 BSP {}: {e}", bsp.name))?;
-        let name = format!("{i}_{}", slug(&bsp.name));
-        let keys = kit::Keys::new(&format!("{dir}\\{name}\\{name}"));
-        // The kit writes a sky reference into its scratch scenario. E10's
-        // real scenario below names the first kit's sky for every BSP.
-        let scratch = add(&mut set, &keys.scenario, TagPayload::Built(fresh_root()))?;
-        add(&mut set, &keys.sbsp, TagPayload::Empty)?;
-        add(&mut set, &keys.ltmp, TagPayload::Empty)?;
-        let installed =
-            kit::install_with(&mut set, &layout, &facts, &keys, Some(&built.brushed), None)
-                .map_err(|e| format!("E10 BSP {}: {e}", bsp.name))?;
-        set.tag_mut(scratch).expect("scratch scenario").payload = TagPayload::Empty;
-        report.triangles += installed.triangles;
-        report.collision_surfaces += installed.surfaces;
-        sections.push(installed);
+        let name = geometry.name(source_index);
+        let stem = format!("{i}_{}", slug(name));
+        let keys = kit::Keys::new(&format!(r"{dir}\{stem}\{stem}"));
+        let sbsp = add(&mut set, &keys.sbsp, TagPayload::Empty)?;
+        let ltmp = add(&mut set, &keys.ltmp, TagPayload::Empty)?;
+        let sky = match geometry {
+            LevelGeometry::Authored(bsps) => {
+                let scene = bsps[source_index].scene()?;
+                let options = structure_import::Options {
+                    scale: Some(1.0),
+                    ..Default::default()
+                };
+                let built = structure_import::build(&scene, &options, &|_| None)
+                    .map_err(|e| format!("E10 BSP {name}: {e}"))?;
+                let scratch = add(&mut set, &keys.scenario, TagPayload::Built(fresh_root()))?;
+                let installed =
+                    kit::install_with(&mut set, &layout, &facts, &keys, Some(&built.brushed), None)
+                        .map_err(|e| format!("E10 BSP {name}: {e}"))?;
+                set.tag_mut(scratch).expect("scratch scenario").payload = TagPayload::Empty;
+                report.triangles += installed.triangles;
+                report.collision_surfaces += installed.surfaces;
+                installed.sky
+            }
+            LevelGeometry::CollisionDerived(bsps) => {
+                let (shader, sky) = if let Some(placeholder) = placeholder {
+                    placeholder
+                } else {
+                    let scratch = add(&mut set, &keys.scenario, TagPayload::Built(fresh_root()))?;
+                    let kit = kit::install(&mut set, &layout, &facts, &keys).map_err(err)?;
+                    set.tag_mut(scratch).expect("scratch scenario").payload = TagPayload::Empty;
+                    // Keep the kit's shader and sky. The converter replaces its scratch structure.
+                    set.bsps.pop();
+                    let assets = (kit.shaders[0], kit.sky);
+                    placeholder = Some(assets);
+                    assets
+                };
+                let bsp = &bsps[source_index];
+                let materials = bsp
+                    .materials
+                    .iter()
+                    .map(|m| m.material_index)
+                    .chain(bsp.collision.iter().flatten().map(|f| f.material_index))
+                    .chain(
+                        bsp.instance_definitions
+                            .iter()
+                            .flatten()
+                            .map(|f| f.material_index),
+                    )
+                    .max()
+                    .map_or(1, |index| usize::from(index) + 1);
+                let written = evolved_convert::write_structure(
+                    bsp,
+                    &mut set,
+                    sbsp,
+                    ltmp,
+                    &vec![shader; materials],
+                    &vec![facts.material; materials],
+                )
+                .map_err(|e| format!("E10 BSP {name}: {e}"))?;
+                if written.section != i {
+                    return Err(format!(
+                        "E10 BSP {name}: unexpected structure slot {}",
+                        written.section
+                    ));
+                }
+                report
+                    .geometry_losses
+                    .insert(name.to_owned(), written.losses);
+                report.triangles += bsp
+                    .materials
+                    .iter()
+                    .map(|m| m.triangles.len())
+                    .sum::<usize>();
+                report.collision_surfaces += bsp.collision.iter().flatten().count()
+                    + bsp.instance_definitions.iter().map(Vec::len).sum::<usize>();
+                sky
+            }
+        };
+        sections.push(Section { sbsp, ltmp, sky });
     }
     let mut root = scenario_root(&set, &sections)?;
     if let Some(source) = source {
         scenario::write(&mut root, &mut set, &repo, source, &order, &mut report)?;
     } else {
-        let spawn = geometry.bsps[0].spawn()?;
+        let LevelGeometry::Authored(bsps) = geometry else {
+            return Err("E10 decoded geometry requires a source scenario".into());
+        };
+        let spawn = bsps[0].spawn()?;
         let mut start = Block::zeroed(STARTING_LOCATION);
         for (axis, coordinate) in spawn.into_iter().enumerate() {
             start.put_f32(axis * 4, coordinate);
         }
         root.block(STARTING_LOCATIONS, 1, start);
     }
-    add(&mut set, &scenario, TagPayload::Built(root))?;
+    set.scenario = add(&mut set, &scenario, TagPayload::Built(root))?;
 
     // Convert the writer's temporary datums and resource IDs to store keys
     // and hashes before publishing any tags.
-    let tags = store_tags(&set)?;
+    let mut tags = store_tags(&set)?;
+    if let LevelGeometry::CollisionDerived(bsps) = geometry {
+        let ordered: Vec<_> = order.iter().map(|&i| &bsps[i]).collect();
+        tags.retain(|built| built.tag.key.group != kit::SBSP && built.tag.key != globals);
+        tags.extend(wide_tags(&set, &ordered, &mut report.geometry_losses)?);
+    }
     let mut destination = Store::open_repo(GAME, repo).map_err(err)?;
     let source = Source {
         stem: STEM.into(),
@@ -255,8 +329,132 @@ fn store_tags(set: &TagSet) -> Result<Vec<Built>, String> {
         .collect()
 }
 
+// Round-trip the twin's changed tags into relocatable store records, including
+// the stripped guest render sections and the unchanged instance collision.
+fn wide_tags(
+    set: &TagSet,
+    bsps: &[&evolved_convert::Bsp],
+    losses: &mut BTreeMap<String, Vec<String>>,
+) -> Result<Vec<Built>, String> {
+    use tag_repo_build::extract::{MapSource, SharedFiles};
+    use tags::schema::Schema;
+
+    let (seed, _) = set.build().map_err(err)?;
+    let mut seed = map::Map::from_reader(Cursor::new(seed)).map_err(err)?;
+    let twin = evolved_convert::widen_render_map_with_geometry(&mut seed, bsps)?;
+    drop(seed);
+    let map = map::Map::from_reader(Cursor::new(twin.bytes)).map_err(err)?;
+    let mut shared = SharedFiles::default();
+    let mut source = MapSource::new(Schema::builtin(), map, &mut shared).map_err(err)?;
+    let ids: Vec<_> = source
+        .tags()
+        .iter()
+        .filter(|tag| matches!(&tag.group.0, b"sbsp" | b"wgeo") && tag.location.is_some())
+        .map(|tag| (tag.id, tag.group))
+        .collect();
+    let mut output = Vec::with_capacity(ids.len());
+    for (id, group) in ids {
+        if group.0 == level_geo::wgeo::GROUP {
+            output.push(wide_render_tag(&mut source, id)?);
+            continue;
+        }
+        let tag = source
+            .extract(id)
+            .map_err(err)?
+            .map_err(|refused| format!("{}: {}", refused.key, refused.why))?;
+        let tree = tag
+            .tree()
+            .ok_or_else(|| format!("{}: expected a tag tree", tag.key))?;
+        for loss in &tree.losses {
+            // Cutting the guest render arrays can leave bytes in the original allocation.
+            // These are outside every reachable field, including the collision blocks.
+            if tag.key.group != kit::SBSP || !loss.ends_with("ranges no array covers") {
+                return Err(format!("{}: {loss}", tag.key));
+            }
+            losses
+                .entry(tag.key.path.clone())
+                .or_default()
+                .push(loss.clone());
+        }
+        let raws = tree
+            .raws
+            .iter()
+            .map(|raw| {
+                let (file, offset, length) = source
+                    .raw_place(&raw.hash)
+                    .ok_or_else(|| format!("{}: raw resource missing from twin", tag.key))?;
+                source.read_raw(file, offset, length).map_err(err)
+            })
+            .collect::<Result<_, String>>()?;
+        let templates = tag
+            .references()
+            .into_iter()
+            .filter(|key| !GAME.owns(key))
+            .collect();
+        output.push(Built {
+            tag,
+            raws,
+            templates,
+        });
+    }
+    Ok(output)
+}
+
+fn wide_render_tag(
+    source: &mut tag_repo_build::extract::MapSource<'_, Cursor<Vec<u8>>>,
+    id: TagId,
+) -> Result<Built, String> {
+    use level_geo::wgeo;
+    use map::build::RawRef;
+
+    let key = source.key_of(id).ok_or("wide render tag has no key")?;
+    let map = source.map();
+    let mut root = wgeo::Root::decode(&map.read_tag_bytes(id).map_err(err)?).map_err(err)?;
+    if root.collision != wgeo::RawRef::NONE || root.path_refs != wgeo::RawRef::NONE {
+        return Err(format!("{key}: expected a render-only twin"));
+    }
+    let pointer = map::RawPointer::decode(root.render.offset)
+        .filter(|pointer| pointer.file == map::ResourceFile::Local)
+        .ok_or_else(|| format!("{key}: no local render resource"))?;
+    if root.render.size > level_geo::store::MAX_RENDER_BLOCK {
+        return Err(format!(
+            "{key}: wide render resource exceeds the host budget"
+        ));
+    }
+    let mut bytes = Vec::with_capacity(root.render.size as usize);
+    let mut offset = u64::from(pointer.offset);
+    let mut remaining = u64::from(root.render.size);
+    while remaining > 0 {
+        // Map range reads are capped at 64 MiB apiece. Keep the wide resource
+        // intact in the store even when its render block spans several reads.
+        let chunk = remaining.min(64 << 20);
+        bytes.extend(map.read_file_range(offset, chunk).map_err(err)?);
+        offset += chunk;
+        remaining -= chunk;
+    }
+    root.render.offset = 0;
+    let mut block = Block::new(root.encode());
+    block.raw(wgeo::RAW[0].2 as u32, RawRef::Local(map::build::RawId(0)));
+    Built::new_in(
+        GAME,
+        key,
+        &block,
+        &[(bytes, 0x200)],
+        Some(id),
+        &Refs::new(),
+        None,
+    )
+    .map_err(err)
+}
+
+struct Section {
+    sbsp: TagId,
+    ltmp: TagId,
+    sky: TagId,
+}
+
 /// A campaign scenario with the ordered structure regions.
-fn scenario_root(set: &TagSet, sections: &[kit::Installed]) -> Result<Block, String> {
+fn scenario_root(set: &TagSet, sections: &[Section]) -> Result<Block, String> {
     let mut root = fresh_root();
     root.put_u16(0x10, 0); // campaign
     sky::name_sky(&mut root, sections[0].sky);

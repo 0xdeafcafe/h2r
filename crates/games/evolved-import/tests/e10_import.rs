@@ -119,24 +119,23 @@ fn block(tree: &Tree, offset: u32) -> &Node {
 fn invented_e10_geometry_and_scenario_reach_the_level_store() {
     let folder = tempfile::tempdir().unwrap();
     let scenery = fixture_store(folder.path());
-    let mut geometry = LevelGeometry {
-        bsps: vec![BspGeometry {
-            name: "invented".into(),
-            materials: vec![MaterialGeometry {
-                name: "floor".into(),
-                triangles: vec![
-                    [[-6.0, -4.0, 0.0], [6.0, -4.0, 0.0], [6.0, 4.0, 0.0]],
-                    [[-6.0, -4.0, 0.0], [6.0, 4.0, 0.0], [-6.0, 4.0, 0.0]],
-                ],
-            }],
+    let mut bsps = vec![BspGeometry {
+        name: "invented".into(),
+        materials: vec![MaterialGeometry {
+            name: "floor".into(),
+            triangles: vec![
+                [[-6.0, -4.0, 0.0], [6.0, -4.0, 0.0], [6.0, 4.0, 0.0]],
+                [[-6.0, -4.0, 0.0], [6.0, 4.0, 0.0], [-6.0, 4.0, 0.0]],
+            ],
         }],
-    };
-    let mut away = geometry.bsps[0].clone();
+    }];
+    let mut away = bsps[0].clone();
     away.name = "away".into();
     for point in away.materials[0].triangles.iter_mut().flatten() {
         point[0] += 20.0;
     }
-    geometry.bsps.insert(0, away);
+    bsps.insert(0, away);
+    let geometry = LevelGeometry::Authored(bsps);
     let placement = |index, name: &str| SourcePlacement {
         block: "scenery",
         index,
@@ -271,4 +270,33 @@ fn invented_e10_geometry_and_scenario_reach_the_level_store() {
             .flat_map(|tree| &tree.raws)
             .any(|raw| { !view.raw(raw).unwrap().is_empty() })
     );
+
+    let mut wide = evolved_convert::stand_in().bsps.remove(0);
+    wide.name = "invented".into();
+    scenario.bsps.remove(0);
+    import_e10_with_scenario(
+        folder.path(),
+        &LevelGeometry::CollisionDerived(vec![wide]),
+        &scenario,
+    )
+    .unwrap();
+    let entry = LevelEntry::read_in(game(), folder.path(), "e10")
+        .unwrap()
+        .unwrap();
+    let mut repo = TagRepo::gameplay(folder.path(), CacheType::Campaign).unwrap();
+    let mut view = View::new(&mut repo, &entry.variants);
+    let imported = closure(&mut view, &[entry.scenario]).unwrap();
+    assert!(imported.missing.is_empty());
+    let bsp = imported
+        .tags
+        .iter()
+        .find(|tag| tag.key.group == kit::SBSP)
+        .unwrap();
+    let wide = view
+        .read(&TagKey::new(FourCC(*b"wgeo"), &bsp.key.path))
+        .unwrap()
+        .unwrap();
+    let tree = wide.tree().unwrap();
+    assert_eq!(tree.raws.len(), 1);
+    assert!(!view.raw(&tree.raws[0]).unwrap().is_empty());
 }

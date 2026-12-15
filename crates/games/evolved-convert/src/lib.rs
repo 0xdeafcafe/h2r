@@ -915,7 +915,7 @@ fn widen_render_map<R: std::io::Read + std::io::Seek>(
 /// tables and retail collision must have been built for the same sources.
 pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
-    bsps: &[Bsp],
+    bsps: &[impl std::borrow::Borrow<Bsp>],
 ) -> Result<level_geo::twin::Twin, String> {
     use map::build::{Block, RawRef, TagPayload, TagSet};
     use std::io::Cursor;
@@ -943,7 +943,7 @@ pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
         let bsp = bsps
             .get(slot)
             .ok_or("wide tag names an unknown structure slot")?;
-        let section = wide_render(bsp)?;
+        let section = wide_render(bsp.borrow())?;
         let pointer =
             map::RawPointer::decode(root.render.offset).ok_or("twin has no render pointer")?;
         if pointer.file != map::ResourceFile::Local {
@@ -987,6 +987,9 @@ pub fn widen_render_map_with_geometry<R: std::io::Read + std::io::Seek>(
         replacements.push((id, slot, root, block, vertices, count));
     }
     let mut set = TagSet::from_map(&mut widened).map_err(|e| e.to_string())?;
+    if set.cache_type == map::CacheType::Campaign {
+        set.file_size_limit = Some(u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT));
+    }
     for (id, slot, root, block, vertices, indices) in replacements {
         let raw = set.add_raw(block, 0x200);
         let mut data = Block::new(root.encode());

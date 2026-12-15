@@ -7,9 +7,7 @@ mod scenario;
 pub mod source;
 mod writer;
 
-pub use geometry::{
-    BspGeometry, LevelGeometry, MaterialGeometry, e10_scenario_preview, e10_stand_in,
-};
+pub use geometry::{BspGeometry, LevelGeometry, MaterialGeometry, e10_stand_in};
 pub use writer::{ImportReport, import_e10, import_e10_with_scenario};
 
 use level_store::key::Game;

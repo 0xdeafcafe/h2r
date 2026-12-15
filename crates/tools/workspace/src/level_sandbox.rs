@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 35;
+pub const SANDBOX_BUILD_VERSION: u32 = 36;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -730,6 +730,19 @@ fn prepare(
         let extra = sandbox_variants(store, game, level.game, level.cache_type, &variants)
             .map_err(|e| fail(&e))?;
         variants.extend(extra);
+    }
+    if level.game.is_some() {
+        // A wide render companion is stored beside its BSP. The guest scenario
+        // names the BSP only, so the build adds the companion to its roots.
+        let mut view = level_store::View::new(&mut repo, &variants);
+        if let Some(scenario) = view.read(&level.scenario).map_err(|e| fail(&e))? {
+            for bsp in scenario.references().into_iter().filter(|key| key.group.0 == *b"sbsp") {
+                let wide = TagKey::new(FourCC(*b"wgeo"), bsp.path);
+                if view.read(&wide).map_err(|e| fail(&e))?.is_some() && !roots.contains(&wide) {
+                    roots.push(wide);
+                }
+            }
+        }
     }
     let mut view;
     let inner: &mut dyn TagSource = if level.halo1.is_some() || variants.len() > base_count {

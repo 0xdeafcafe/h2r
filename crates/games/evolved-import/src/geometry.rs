@@ -2,12 +2,27 @@
 
 use structure_import::{Material, Mesh, Picture, Scene, Triangle, Up};
 
-use crate::{scenario, source::SourceScenario};
-
 /// The BSPs of a level in scenario order. BSP 0 is the opening.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LevelGeometry {
-    pub bsps: Vec<BspGeometry>,
+pub enum LevelGeometry {
+    Authored(Vec<BspGeometry>),
+    CollisionDerived(Vec<evolved_convert::Bsp>),
+}
+
+impl LevelGeometry {
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            Self::Authored(bsps) => bsps.len(),
+            Self::CollisionDerived(bsps) => bsps.len(),
+        }
+    }
+
+    pub(crate) fn name(&self, index: usize) -> &str {
+        match self {
+            Self::Authored(bsps) => &bsps[index].name,
+            Self::CollisionDerived(bsps) => &bsps[index].name,
+        }
+    }
 }
 
 /// A named structure BSP and the triangles it draws and collides with.
@@ -40,48 +55,19 @@ pub fn e10_stand_in() -> LevelGeometry {
     for [from, to] in [[a, b], [c, d], [d, a]] {
         walls.extend([[from, up(to), to], [from, up(from), up(to)]]);
     }
-    LevelGeometry {
-        bsps: vec![BspGeometry {
-            name: "stand_in".into(),
-            materials: vec![
-                MaterialGeometry {
-                    name: "floor".into(),
-                    triangles: floor,
-                },
-                MaterialGeometry {
-                    name: "walls".into(),
-                    triangles: walls,
-                },
-            ],
-        }],
-    }
-}
-
-/// One diagnostic floor per BSP, in source coordinates. A BSP with starts
-/// takes its first start's elevation so the opening start has a floor.
-pub fn e10_scenario_preview(source: &SourceScenario) -> LevelGeometry {
-    let starts = scenario::starts(source);
-    let bsps = source
-        .bsps
-        .iter()
-        .enumerate()
-        .map(|(i, bsp)| {
-            let [[x0, x1], [y0, y1], [bottom, _]] = bsp.bounds;
-            let z = starts
-                .iter()
-                .find(|start| scenario::bsp_at(source, start.position) == Some(i))
-                .map_or(bottom, |start| start.position[2] - 0.125);
-            let [a, b, c, d] = [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]];
-            BspGeometry {
-                name: scenario::bsp_name(&bsp.structure).to_owned(),
-                materials: vec![MaterialGeometry {
-                    name: "preview floor".to_owned(),
-                    triangles: vec![[a, b, c], [a, c, d]],
-                }],
-            }
-        })
-        .collect();
-    LevelGeometry { bsps }
+    LevelGeometry::Authored(vec![BspGeometry {
+        name: "stand_in".into(),
+        materials: vec![
+            MaterialGeometry {
+                name: "floor".into(),
+                triangles: floor,
+            },
+            MaterialGeometry {
+                name: "walls".into(),
+                triangles: walls,
+            },
+        ],
+    }])
 }
 
 /// A safe leaf for source data in a store key or a mesh name. The ordinal
@@ -198,7 +184,10 @@ mod tests {
     #[test]
     fn stand_in_compiles_to_render_and_collision_with_an_opening_start() {
         let level = e10_stand_in();
-        let bsp = &level.bsps[0];
+        let LevelGeometry::Authored(bsps) = level else {
+            panic!("expected authored BSPs")
+        };
+        let bsp = &bsps[0];
         let scene = bsp.scene().unwrap();
         let options = structure_import::Options {
             scale: Some(1.0),

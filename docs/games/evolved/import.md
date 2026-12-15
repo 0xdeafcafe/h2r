@@ -1,26 +1,26 @@
 # Campaign Evolved in the tag store
 
-Status: Partly built. E10 has a stand-in and a source-scenario preview with diagnostic floors. Both use the Halo 2 campaign player.
+Status: Partial. E10 imports as a collision-derived grey box with the source scenario, wide render geometry and instanced collision. The authored stand-in exercises the same store entry.
 Code: `crates/games/evolved-import` (geometry input and store writer), `crates/apps/cli/src/evolved_import_cmd.rs` (`h2 import evolved`), `crates/tools/workspace/src/level_sandbox.rs` (build on load).
 Switch: `--data DIR` selects the data root. `H2_LEVEL` selects the level in `h2 serve` or `h2 run` ([switches](../../runtime/switches.md)).
 
 ## Pipeline
 
 ```text
-e10_stand_in() -> LevelGeometry -> structure writer -> scenario and BSP tags
-                                                     -> evolved/levels/e10.toml
-                             game <- Halo 2 image <- store build on load
+E10 container -> source scenario + ordered structure BSPs -> LevelGeometry
+    -> scenario, retail BSP collision and wide render tags -> level entry
+    -> store build on load -> Halo 2 campaign
 ```
 
-`evolved_import::LevelGeometry` holds named BSPs. Each BSP holds named
-material groups with position-only triangles in Halo 2 world units.
-The axes are X forward, Y left and Z up. A triangle's vertices are
-counterclockwise from the front.
+`evolved_import::LevelGeometry` carries authored triangle soups or decoded
+`evolved_convert::Bsp` values. Both use named BSPs and material groups in
+Halo 2 world coordinates. The decoded BSPs also carry source instance
+placements and definition-local collision.
 
-The importer gives the stand-in
-structure to the shared [structure tools](../../apps/studio/blockout.md)
-and writes the scenario and structure keys under `evolved\` in the
-store.
+The importer builds a [render-only wide twin](geometry.md) and extracts
+its structure and `wgeo` tags into the store. The build-on-load path includes
+the wide companion named alongside each BSP. The twin keeps retail collision
+and MOPPs in the structure tags.
 
 The level record at `<data>/tags/evolved/levels/e10.toml` selects
 the Halo 2 sandbox. The entry uses the store's official-source classification.
@@ -44,7 +44,7 @@ import needs only the Halo 2 store. [Campaign Evolved containers](containers.md)
 ## Source scenario
 
 Pass the container and the runtime definitions directory to import the
-source scenario with diagnostic floors in source coordinates. Extract
+source scenario and collision-derived geometry in source coordinates. Extract
 Halo 1 into the same store with `h2 import halo1` to supply object
 counterparts. To populate the object tags for a10, a50 and b30 from the
 original Xbox disc, run the targeted campaign import against the same
@@ -69,7 +69,7 @@ writer opens the BSP containing insertion zero's first player at Halo 2
 BSP slot zero and keeps the remaining BSPs in source order. It writes the
 source start positions, yaw and BSP indices.
 
-The writer binds placement palette paths to the installed `halo1\\` tag
+The writer binds placement palette paths to the installed `halo1\` tag
 namespace. It tries the source path, its CE spelling, and specific path
 aliases for renamed CE objects.
 
@@ -99,8 +99,8 @@ optional sector points. Object placement blocks such as `scenery` and
 |---|---|
 | Container and tag framing | [IoStore reader](containers.md) and [level survey](notes/2026-12-15-level-survey.md) |
 | E10 store route | Stand-in floor and walls with collision, a generated spawn and placeholder materials |
-| Decoded E10 geometry | Consume the structure produced by `evolved-convert` on the [wide geometry path](../../engine/wide-geometry.md) |
-| Source scenario | Source starts, matched placements and box volumes written to Halo 2 scenario tags; diagnostic floors supply geometry for inspection |
+| Source scenario | Source starts, matching CE placements and named stand-ins, and converted box volumes |
+| Source structure | Collision-derived wide render, placeholder materials and retail instanced collision |
 | Studio | Route the installed store entry through Studio's level opener |
 | Campaign content | Decode textures, lighting, scripting, encounters, audio and mission progression |
 
@@ -112,8 +112,10 @@ script and transition port covers checkpoints and insertion selection.
 Dialogue and cinematics need their referenced assets, and squads need
 the AI and object ports.
 
-The real-level game check needs the wide structure BSPs in place of the
-preview floors.
+The [geometry converter](geometry.md) derives render triangles from collision
+polygons. Source render meshes, materials, lighting, portals and pathfinding
+are outstanding. The importer prints each BSP's named losses and counts each
+scenario omission by source class and path.
 
 ## Stand-in game proof
 

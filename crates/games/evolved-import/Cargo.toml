@@ -8,11 +8,13 @@ publish = false
 
 [dependencies]
 content-kit = { path = "../../tools/content-kit" }
+evolved-convert = { path = "../evolved-convert" }
 evolved-map.workspace = true
 evolved-tags.workspace = true
 h1-campaign = { path = "../h1-campaign" }
 h1-convert = { path = "../h1-convert" }
 h1-store = { path = "../h1-store" }
+level-geo = { path = "../../engine/level-geo" }
 level-store.workspace = true
 map.workspace = true
 serde.workspace = true

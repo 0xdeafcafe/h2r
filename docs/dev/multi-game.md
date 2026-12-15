@@ -139,6 +139,10 @@ each game's crate names what it owns:
 
 Studio opens imported levels through `studio::app::store_levels::StoreLevels` (`holds`, `store_file`). The window's `FromStore` calls `boot::store_status::level_store_file` with the store folder's `level_store::key::Game`. Tests supply an invented store. The worker reads the same seekable Halo 2 image as the game, fetching raw resources by range ([Halo 3 in Studio](../games/h3/import.md#in-studio)).
 
+`workspace::level_sandbox` includes a stored `wgeo` tag sharing an imported
+scenario BSP's key path as an additional build root. The same path serves
+wide render geometry with the structure's retail collision.
+
 Store addressing uses the `level_store::key::Game` descriptor registry.
 A guest supplies its folder slug, tag-key prefix, label and stored tag
 format. `boot::register_level_build` registers the descriptor before the
