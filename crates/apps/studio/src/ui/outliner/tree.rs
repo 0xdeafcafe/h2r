@@ -117,9 +117,10 @@ impl TreeState {
     }
 
     pub fn set_open(&mut self, key: &str, open: bool) {
-        let set = if self.filtering() { &mut self.closed_in_filter } else { &mut self.open };
+        let filtering = self.filtering();
+        let set = if filtering { &mut self.closed_in_filter } else { &mut self.open };
         // The filter's set holds the closed ones.
-        if open != self.filtering() {
+        if open != filtering {
             set.insert(key.to_owned());
         } else {
             set.remove(key);

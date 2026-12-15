@@ -1782,7 +1782,6 @@ impl Studio {
             if !hierarchy { ui.close_current_popup(); }
         }
     }
-    }
 
     /// The Find placements list, once opened: in the rich menus' popup
     /// look, under a group label, the placement tree at a fixed size.
