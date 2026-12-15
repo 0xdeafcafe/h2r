@@ -1312,7 +1312,7 @@ pub(super) fn drive(
     let previous = run.live().then_some(run.index);
     if let Err(error) = run.retire(link, shared, previous) {
         return Err(match result {
-            Err(cause) if cause != error => format!("{cause}. {error}"),
+            Err(cause) if cause != error => format!("{cause}. Cleanup failed: {error}"),
             Err(cause) => cause,
             Ok(()) => error,
         });

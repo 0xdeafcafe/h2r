@@ -314,7 +314,8 @@ fn web(changes: &Changes) -> Option<&str> {
         && changes.instances.is_empty()
         && changes.patches.is_empty()
         && changes.remove_patches.is_empty()
-        && (0..4).any(|p| (0..3).any(|i| id == &format!("live.{p}.web.{i}:0"))))
+        && ((0..4).any(|p| (0..3).any(|i| id == &format!("live.{p}.web.{i}:0")))
+            || (1..=4).any(|p| id == &format!("live.{p}.shutter:0"))))
     .then_some(id.as_str())
 }
 
@@ -354,7 +355,7 @@ impl Pending {
             }
             requests.push((req, None));
         }
-        // Only a new checked flight or an exact portal delta may carry
+        // Only a checked flight or a single portal or shutter cut carries
         // earlier generations forward. Rebuild the hull indices in either
         // case. Any other geometry transaction retires the bindings.
         if changes.walk.is_some() || web(changes).is_some() {
@@ -616,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pure_known_web_delta_qualifies_for_rebinding() {
+    fn only_a_pure_known_portal_or_shutter_delta_qualifies_for_rebinding() {
         let edit = |v| {
             serde_json::from_value::<super::super::Wire>(v)
                 .unwrap()
@@ -630,7 +631,14 @@ mod tests {
                 assert_eq!(web(&changes), Some(id.as_str()));
             }
         }
+        for i in 1..=4 {
+            let id = format!("live.{i}.shutter:0");
+            let changes = edit(json!({"remove_instances":[id]}));
+            assert_eq!(web(&changes), Some(id.as_str()));
+        }
         for v in [
+            json!({"remove_instances":["live.0.shutter:0"]}),
+            json!({"remove_instances":["live.1.shutter:0","live.1.walk:0"]}),
             json!({"remove_instances":["live.2.walk:0"]}),
             json!({"remove_instances":["live.2.web.3:0"]}),
             json!({"remove_instances":["live.2.web.0:0"],"remove_patches":["ground"]}),

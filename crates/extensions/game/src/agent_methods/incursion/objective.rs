@@ -120,8 +120,20 @@ impl Objective {
             .iter()
             .min_by(|&&a, &&b| super::distance2(origin, a).total_cmp(&super::distance2(origin, b)))
         {
-            if plan.intel.is_some() && self.secured.is_empty() && defenders.len() > 2 {
-                return crate::objective_hud::incursion("Breach the stores - take the intel", pos, ("Intel", self.pickup(plan)), None, None);
+            if defenders.len() > 2 && plan.native.is_some() {
+                let (text, marker) = match plan.sequence {
+                    Sequence::Relay if self.secured.is_empty() => {
+                        ("Breach the stores - take the intel", ("Intel", self.pickup(plan)))
+                    }
+                    Sequence::Relay => ("Protect the intel - secure the route",
+                        match self.current {
+                            Zone::Yard => ("Yard", plan.yard),
+                            Zone::Deck => ("Upper deck", plan.deck),
+                        }),
+                    Sequence::Single => ("Secure the upper deck", ("Upper deck", plan.deck)),
+                    Sequence::Either => ("Clear the extraction zone", ("Yard", plan.yard)),
+                };
+                return crate::objective_hud::incursion(text, pos, marker, None, None);
             }
             let text = if self.intel_available(plan, defenders) {
                 return crate::objective_hud::incursion(

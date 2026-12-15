@@ -130,7 +130,11 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
     let Some(header) = pool.get(m, DatumHandle(id)).map_err(read)? else {
         return Ok(false);
     };
-    if header.kind(m).map_err(read)? != objects::WEAPON {
+    // OBJECT_DELETE schedules the second finalize pass. The salted slot
+    // still exists until then and must not be queued for deletion twice.
+    if guest_layout::ObjectHeader::at(header.addr).flags(m).map_err(read)? & guest_layout::object::header::DELETE != 0
+        || header.kind(m).map_err(read)? != objects::WEAPON
+    {
         return Ok(false);
     }
     let addr = header.body(m).map_err(read)?;
@@ -182,6 +186,10 @@ mod tests {
         body.set_definition(&mut m, Some(DatumHandle(tag))).unwrap();
         body.set_parent(&mut m, None).unwrap();
         assert!(loose(&m, id.raw(), tag).unwrap());
+        let flags = header.addr + guest_layout::ObjectHeader::FLAGS.offset;
+        m.put_u8(flags, guest_layout::object::header::DELETE);
+        assert!(!loose(&m, id.raw(), tag).unwrap());
+        m.put_u8(flags, 0);
         assert!(!loose(&m, id.raw(), tag + 1).unwrap());
         body.set_parent(&mut m, Some(DatumHandle(0x9000_0002)))
             .unwrap();

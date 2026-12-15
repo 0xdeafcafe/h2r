@@ -1,8 +1,10 @@
 //! An optional cache belongs to the current destination. Publish the
-//! shutter alone so the active squad and flight keep their region nonce.
+//! shutter alone so the active squad keeps its original cleanup identity after the region changes.
 
 use super::{GameLink, Run, Sample, Shared, json};
-use agent_proto::hot::method::WORLD_INSTANCE_REMOVE;
+use crate::director::expedition::publish::remove_web;
+#[cfg(test)]
+use agent_proto::hot::method::WORLD_REGION_SET;
 
 impl Run {
     pub(super) fn explore(
@@ -42,11 +44,9 @@ impl Run {
         // Even a lost acknowledgement may have removed the shutter. Never
         // replay the edit or replace the instance under a returning player.
         self.reward_room = false;
-        let receipt = link.call(
-            WORLD_INSTANCE_REMOVE,
-            json!({"epoch":self.epoch,"ids":[room.shutter]}),
-        )?;
-        if receipt["removed"] != 1 || !receipt["live"].is_u64() {
+        // Rebind collision indices while keeping the original roster generation.
+        let receipt = remove_web(link, self.epoch, &room.shutter)?;
+        if !receipt["live_instances"].is_u64() {
             return Err(format!("unconfirmed side room removal {}", room.shutter));
         }
         self.place.instances.retain(|i| i.id != room.shutter);
@@ -54,7 +54,7 @@ impl Run {
         self.watch.event(sample.tick, "side_room_open");
         let mut state = shared.lock().unwrap();
         state.info["geometry"]["side_room"] = self.place.report["side_room"].clone();
-        state.info["counts"]["live_instances"] = receipt["live"].clone();
+        state.info["counts"]["live_instances"] = receipt["live_instances"].clone();
         state.record(
             json!({"kind":"side_room_open","index":self.index,"tick":sample.tick,
             "player":sample.pos,"released":room.shutter,"receipt":receipt}),
@@ -78,14 +78,14 @@ mod tests {
 
     impl GameLink for Game {
         fn has(&self, method: &str) -> bool {
-            method == WORLD_INSTANCE_REMOVE
+            method == WORLD_REGION_SET
         }
 
         fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-            assert_eq!(method, WORLD_INSTANCE_REMOVE);
-            assert_eq!(params, json!({"epoch":17,"ids":["live.1.shutter:0"]}));
+            assert_eq!(method, WORLD_REGION_SET);
+            assert_eq!(params, json!({"epoch":17,"remove_instances":["live.1.shutter:0"]}));
             self.removals += 1;
-            Ok(json!({"removed":usize::from(self.confirmed),"live":148}))
+            Ok(json!({"removed_instances":usize::from(self.confirmed),"live_instances":148,"at":{"map_ticks":121},"commit":27}))
         }
     }
 

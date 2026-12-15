@@ -210,7 +210,7 @@ clearance on the same tick.
 **Native objectives** require the host to verify every defender's death.
 Native relay `intel` marks the stores at deck X + 6, 3.5 units farther
 from the centreline than deck Y and yard Z + 0.03. Enter within 1.2
-horizontal units to collect it. The HUD favours the room while more than
+horizontal units to collect it. The HUD favours the objective while more than
 two defenders remain and tracks the nearest survivor during cleanup.
 
 The relay also marks its pickup when no living defender occupies that
