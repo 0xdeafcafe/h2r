@@ -74,6 +74,7 @@ func lipOffset(x, y float64) float64 {
 type portrait struct {
 	word *image.NRGBA
 	ink  image.Rectangle
+	live *image.NRGBA
 
 	im     *image.NRGBA
 	scene  *image.NRGBA
@@ -168,6 +169,53 @@ func (p *portrait) mean(x, y, r int) light {
 	return l
 }
 
+// Average only covered pixels so the cream doesn't bleed into the edges.
+func (p *portrait) projectLive() {
+	p.area = make([]light, (grid+1)*(grid+1))
+	for y := 0; y < grid; y++ {
+		var row light
+		for x := 0; x < grid; x++ {
+			s := p.live.NRGBAAt(x*2048/grid, y*2048/grid)
+			a := float64(s.A) / 255
+			c := rgb{float64(s.R), float64(s.G), float64(s.B)}
+			row = row.add(light{c.mul(a), a})
+			i := (y+1)*(grid+1) + x + 1
+			p.area[i] = p.area[i-grid-1].add(row)
+		}
+	}
+}
+
+// Frame the isolated game pass with a rounded bust crop. The crown extends
+// above the plate. Keep it opaque at the crossing for a continuous silhouette.
+func (p *portrait) cairo(x, y float64, small bool) (rgb, float64) {
+	scale, top := .49, 42.
+	if small {
+		scale, top = .79, 74
+	}
+	sx := int(((x-512)/scale + 921) * grid / 2048)
+	sy := int(((y-top)/scale + 309) * grid / 2048)
+	fine := p.mean(sx, sy, 1)
+	soft := p.mean(sx, sy, 12)
+	a := clamp((soft.a - .38) * 10)
+	if a == 0 {
+		return rgb{}, 0
+	}
+	// Lift the face's midtones and keep the luminous glyphs below clipping.
+	c := soft.c
+	if fine.a > 0 {
+		c = mix(soft.c, fine.c, .61)
+	}
+	l := clamp((c.r*.55 + c.g*.45 - 17) / 74)
+	tint := mix(rgb{13, 16, 54}, rgb{141, 214, 255}, l)
+	c = mix(tint, c, .28).add(rgb{12, 19, 45}.mul(clamp((c.b - 130) / 90)))
+	a *= .93
+	if !small {
+		a *= 1 + .075*clamp((180-y)/80)
+		a *= clamp((724 - y - .00059*(x-512)*(x-512)) / 2)
+	}
+	return c, a
+}
+
 func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) {
 	scale, top := 1.28, 54.
 	if small {
@@ -183,8 +231,16 @@ func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) 
 	if transparent || plate > 0 {
 		a = 0
 	}
-	bg := rgb{25, 26, 29}
-	if v > 166 && v < grid {
+	bg, ink := rgb{25, 26, 29}, rgb{236, 236, 236}
+	if p.live != nil {
+		bg, ink = rgb{249, 242, 224}, rgb{24, 29, 60}
+		c, alpha := p.cairo(x, y, small)
+		if a == 0 {
+			bg, a = c, alpha
+		} else {
+			bg = mix(bg, c, alpha)
+		}
+	} else if v > 166 && v < grid {
 		soft := p.mean(u, v, 23)
 		bloom := p.mean(u, v, 43)
 		coverage := clamp((soft.a*.35+bloom.a*.65-.46)*9 + .5)
@@ -226,7 +282,7 @@ func (p *portrait) sample(x, y float64, small, transparent bool) (rgb, float64) 
 		alpha := float64(p.word.NRGBAAt(int((x-512)*k+float64(center.X)/2), int((y-819)*k+float64(center.Y)/2)).A) / 255
 		if alpha > 0 {
 			a = alpha + a*(1-alpha)
-			bg = mix(bg, rgb{236, 236, 236}, alpha/a)
+			bg = mix(bg, ink, alpha/a)
 		}
 	}
 	return bg, a
@@ -285,16 +341,8 @@ func load(path string) (*image.NRGBA, error) {
 	return src, nil
 }
 
-func run(dir string) error {
-	var p portrait
+func (p *portrait) studio(dir string) error {
 	var err error
-	if p.word, err = load(filepath.Join(dir, "source", "word.png")); err != nil {
-		return err
-	}
-	p.ink = inkBounds(p.word)
-	if p.ink.Empty() {
-		return fmt.Errorf("empty ick wordmark")
-	}
 	if p.im, err = load(filepath.Join(dir, "portrait.png")); err != nil {
 		return err
 	}
@@ -318,6 +366,30 @@ func run(dir string) error {
 		p.plasma[i] = rgb{float64(c >> 16 & 255), float64(c >> 8 & 255), float64(c & 255)}
 	}
 	p.project()
+	return nil
+}
+
+func run(dir, live string) error {
+	var p portrait
+	var err error
+	if p.word, err = load(filepath.Join(dir, "source", "word.png")); err != nil {
+		return err
+	}
+	p.ink = inkBounds(p.word)
+	if p.ink.Empty() {
+		return fmt.Errorf("empty ick wordmark")
+	}
+	if live != "" {
+		if p.live, err = load(live); err != nil {
+			return err
+		}
+		if p.live.Bounds() != image.Rect(0, 0, 2048, 2048) || p.live.Opaque() {
+			return fmt.Errorf("expected a 2048px transparent Cairo portrait")
+		}
+		p.projectLive()
+	} else if err = p.studio(dir); err != nil {
+		return err
+	}
 	set := filepath.Join(dir, "ick.iconset")
 	if err := os.MkdirAll(set, 0755); err != nil {
 		return err
@@ -347,11 +419,15 @@ func run(dir string) error {
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: go run main.go <portrait directory>")
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		fmt.Fprintln(os.Stderr, "usage: go run main.go <portrait directory> [transparent Cairo render]")
 		os.Exit(2)
 	}
-	if err := run(os.Args[1]); err != nil {
+	var live string
+	if len(os.Args) == 3 {
+		live = os.Args[2]
+	}
+	if err := run(os.Args[1], live); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

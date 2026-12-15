@@ -1,8 +1,9 @@
 #!/bin/bash
-# Run against a private Studio session with 01b_spacestation open (--pick).
+# render.sh OUT [CAIRO_PNG]
+# With a transparent Cairo portrait, export the cream icon directly. Otherwise
+# use a private Studio session with 01b_spacestation open (--pick).
 # H2_STUDIO selects the socket. Output stays outside Git. No saved map edits.
 set -euo pipefail
-: "${H2_STUDIO:?select the private Studio socket}"
 out=${1:?supply an output directory outside Git}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out/source"
@@ -13,6 +14,17 @@ if git -C "$out" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 hb-view "$here/../../crates/apps/studio/assets/fonts/Inter-SemiBold.ttf" ick \
     --font-size=420 --margin=0 --background=00000000 --foreground=ffffff -o "$out/source/word.png"
+export_icons() {
+    go run "$here/main.go" "$out" "$@"
+    if command -v iconutil >/dev/null; then
+        iconutil -c icns -o "$out/ick.icns" "$out/ick.iconset"
+    fi
+}
+if [[ $# -eq 2 ]]; then
+    export_icons "$2"
+    exit 0
+fi
+: "${H2_STUDIO:?select the private Studio socket}"
 model='objects\characters\cortana\cortana'
 clip="ick_portrait_$$"
 h2 studio status | jq -e 'any(.docs[]; .doc=="map" and .name=="01b_spacestation" and .open)' >/dev/null
@@ -41,7 +53,4 @@ for texture in trace_a trace_b; do
     h2 studio bitmap.export "$(jq -nc --arg t "$texture" --arg out "$out/source/$texture.png" \
         '{bitmap:("objects\\characters\\cortana\\bitmaps\\"+$t),out:$out}')" >/dev/null
 done
-go run "$here/main.go" "$out"
-if command -v iconutil >/dev/null; then
-    iconutil -c icns -o "$out/ick.icns" "$out/ick.iconset"
-fi
+export_icons
