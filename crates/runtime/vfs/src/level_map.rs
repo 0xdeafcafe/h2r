@@ -23,6 +23,11 @@
 //! writes for the store's multiplayer levels (`T:\$c\<offer>\<map>.map`).
 //! Everything else is the inner backend's; writes to it pass through, and a
 //! level's path is not written.
+//!
+//! No level is built, opened or checked on the thread that asks for it
+//! ([`ahead`]): over a [`LevelPaths`] table a worker keeps every level it
+//! names ready under the sandbox in force, and a level that is not ready
+//! resolves on a thread of its own while the caller waits for that level.
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
@@ -30,6 +35,8 @@ use std::{
 };
 
 use tags::repo::StoreFile;
+
+mod ahead;
 
 use crate::store_map::{LevelImage, open_image, stream_of};
 use crate::{
@@ -309,33 +316,54 @@ impl Mix {
 /// level's stem. Cheap to clone; every clone is the same table, so the boot
 /// can fill it after the VFS is mounted.
 #[derive(Clone, Debug, Default)]
-pub struct LevelPaths(Arc<Mutex<BTreeMap<String, String>>>);
+pub struct LevelPaths(Arc<Mutex<PathTable>>);
+
+#[derive(Debug, Default)]
+struct PathTable {
+    paths: BTreeMap<String, String>,
+    /// Moves with each change: what the backend's worker compares.
+    generation: u64,
+}
 
 impl LevelPaths {
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, PathTable> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// Serve `path` (partition-relative, any case) as `level`.
     pub fn register(&self, path: &str, level: &str) {
-        self.lock()
+        let mut t = self.lock();
+        t.paths
             .insert(path.to_ascii_lowercase(), level.to_ascii_lowercase());
+        t.generation += 1;
     }
     /// Replace the whole table.
     pub fn replace(&self, paths: impl IntoIterator<Item = (String, String)>) {
-        *self.lock() = paths
+        let paths = paths
             .into_iter()
             .map(|(p, l)| (p.to_ascii_lowercase(), l.to_ascii_lowercase()))
             .collect();
+        let mut t = self.lock();
+        t.paths = paths;
+        t.generation += 1;
     }
     /// The level `path` is served as.
     pub fn level(&self, path: &str) -> Option<String> {
-        self.lock().get(&path.to_ascii_lowercase()).cloned()
+        self.lock().paths.get(&path.to_ascii_lowercase()).cloned()
+    }
+    /// The levels the table serves, each once.
+    pub fn levels(&self) -> Vec<String> {
+        let t = self.lock();
+        let set: std::collections::BTreeSet<&String> = t.paths.values().collect();
+        set.into_iter().cloned().collect()
+    }
+    fn generation(&self) -> u64 {
+        self.lock().generation
     }
     pub fn len(&self) -> usize {
-        self.lock().len()
+        self.lock().paths.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.lock().is_empty()
+        self.lock().paths.is_empty()
     }
 }
 
@@ -390,7 +418,8 @@ pub trait LevelBuilds: Send {
     /// native, or when this builder builds nothing ahead (the default). Its
     /// `Err` is why the sandbox cannot build the level, as [`Self::image`]
     /// would say. The game's `sandbox.apply` runs it on a worker before it
-    /// reloads the level (docs/games/h1/asset-store.md, "Settings").
+    /// reloads the level (docs/games/h1/asset-store.md, "Settings"), and
+    /// the backend's own threads run it before each image ("Resolved ahead").
     fn build_job(
         &mut self,
         _level: &str,
@@ -398,10 +427,62 @@ pub trait LevelBuilds: Send {
     ) -> std::result::Result<Option<BuildJob>, String> {
         Ok(None)
     }
+    /// [`Self::image`] for the pair as work to run off the lock: the image,
+    /// built when the store has none, as `image` gives it (and reported as
+    /// served as `image` reports it), so the backend's threads hold the
+    /// lock only to take the job, never across a build, a store look-up or
+    /// a check, and the game thread's [`Self::id`] never waits behind one.
+    /// `Ok(None)`: this builder has no such work, and the backend calls
+    /// `image` under the lock (the default).
+    fn image_job(
+        &mut self,
+        _level: &str,
+        _sandbox: &str,
+    ) -> std::result::Result<Option<ImageJob>, String> {
+        Ok(None)
+    }
 }
 
 /// A level's build, taken from [`LevelBuilds::build_job`].
 pub type BuildJob = Box<dyn FnOnce() -> std::result::Result<(), String> + Send>;
+
+/// A level's image, taken from [`LevelBuilds::image_job`]: `Ok(None)` when
+/// the pair is native.
+pub type ImageJob =
+    Box<dyn FnOnce() -> std::result::Result<Option<LevelImage>, String> + Send>;
+
+thread_local! {
+    static BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Mark the calling thread a background reader of levels (the Siege
+/// census, the bots' nav): no level backend call on it waits for a level
+/// to be built, opened or checked, so it never holds the VFS lock across
+/// one. A level that is not ready reads as not there yet
+/// ([`Error::SharingViolation`]), and [`Backend::resolves_on_use`] says so
+/// beforehand; such a reader asks for it ([`Backend::prepare`]) and reads
+/// it once it is ready.
+pub fn background_reader() {
+    BACKGROUND.with(|b| b.set(true));
+}
+
+/// `f` as a [`background_reader`], on any thread (the game's included):
+/// a census of a map, whose level is read only when it is ready.
+pub fn as_background_reader<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BACKGROUND.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(BACKGROUND.with(|b| b.replace(true)));
+    f()
+}
+
+fn on_background_reader() -> bool {
+    BACKGROUND.with(std::cell::Cell::get)
+}
+
 
 /// [`LevelBuilds`] as the backend holds it.
 #[derive(Clone)]
@@ -435,6 +516,9 @@ enum Loaded {
     Image(Box<StoreFile>),
     /// The image could not be built or read: why.
     Failed(String),
+    /// Not ready, on a background reader, which never waits for a resolve
+    /// ([`background_reader`]): loaded again at the next use.
+    Pending,
 }
 
 struct Held {
@@ -450,8 +534,6 @@ struct Held {
 /// Serves `maps\<level>.map` by (level, sandbox) over `inner`.
 pub struct LevelMapBackend<B> {
     inner: B,
-    /// The store's `raw/` parent: images read their extents from `<root>/raw`.
-    root: PathBuf,
     builds: SharedBuilds,
     active: ActiveSandbox,
     /// The data partition's level paths; `None` serves `maps\<level>.map`.
@@ -466,6 +548,9 @@ pub struct LevelMapBackend<B> {
     /// Levels by last use, newest last: an image no handle holds is dropped
     /// past the newest [`IDLE_IMAGES`] ([`Self::trim`]).
     used: Vec<String>,
+    /// Builds, opens and checks levels off the caller's thread, and keeps
+    /// the table's levels ready ([`ahead`]).
+    ahead: ahead::Ahead,
 }
 
 /// Images kept with no handle open: a scan over every level (the lighting
@@ -482,17 +567,40 @@ impl<B: Backend> LevelMapBackend<B> {
         builds: SharedBuilds,
         active: ActiveSandbox,
     ) -> Self {
+        Self::over(inner, root.into(), builds, active, None)
+    }
+
+    fn over(
+        inner: B,
+        root: PathBuf,
+        builds: SharedBuilds,
+        active: ActiveSandbox,
+        paths: Option<LevelPaths>,
+    ) -> Self {
+        let ahead = ahead::Ahead::new(builds.clone(), root.join("raw"), active.clone(), paths.clone());
         Self {
             inner,
-            root: root.into(),
             builds,
             active,
-            paths: None,
+            paths,
             preview: None,
             held: HashMap::new(),
             checked: HashMap::new(),
             used: Vec::new(),
+            ahead,
         }
+    }
+
+    /// Wait until every level the table names is ready (or failed) under
+    /// the sandbox in force, at most `limit`; `false` when it is not. Only
+    /// tests and tools wait: the game never does.
+    pub fn settle(&self, limit: std::time::Duration) -> bool {
+        self.ahead.settle(limit)
+    }
+
+    /// Levels kept ready ahead of their open.
+    pub fn ready_levels(&self) -> usize {
+        self.ahead.ready()
     }
 
     pub fn with_preview(mut self, preview: Option<Arc<StoreFile>>) -> Self {
@@ -514,10 +622,7 @@ impl<B: Backend> LevelMapBackend<B> {
         active: ActiveSandbox,
         paths: LevelPaths,
     ) -> Self {
-        Self {
-            paths: Some(paths),
-            ..Self::new(inner, root, builds, active)
-        }
+        Self::over(inner, root.into(), builds, active, Some(paths))
     }
 
     /// The level `path` is served as, if it is one.
@@ -550,36 +655,38 @@ impl<B: Backend> LevelMapBackend<B> {
                 told: false,
             };
         }
-        let got = self.builds.with(|b| b.image(level, &sandbox));
-        let (loaded, id) = match got {
-            Ok(None) => (Loaded::Native, None),
-            Ok(Some(img)) => match open_image(level, &img, self.root.join("raw"))
-                .and_then(|f| f.check_raws().map(|()| f).map_err(|e| e.to_string()))
-            {
-                Ok(f) => {
-                    eprintln!(
-                        "level maps: maps\\{level}.map under sandbox {sandbox} from its image {} ({} bytes: {} in the image, {} extents)",
-                        img.id,
-                        f.len(),
-                        f.skeleton_bytes(),
-                        f.extent_count()
-                    );
-                    (Loaded::Image(Box::new(f)), Some(img.id))
-                }
-                Err(e) => (
-                    Loaded::Failed(format!("its image {} does not read: {e}", img.id)),
-                    Some(img.id),
-                ),
-            },
-            Err(e) => (Loaded::Failed(e), None),
+        // Built, opened and checked off this thread: ready ahead, or on a
+        // thread of its own while this one waits for this level only. A
+        // background reader never waits.
+        let Some(r) = self.ahead.get(level, &sandbox, !on_background_reader()) else {
+            return Held {
+                loaded: Loaded::Pending,
+                sandbox,
+                id: None,
+                opens: 0,
+                told: false,
+            };
+        };
+        let loaded = match &r.outcome {
+            ahead::Outcome::Native => Loaded::Native,
+            ahead::Outcome::Image(f) => Loaded::Image(Box::new(f.reader())),
+            ahead::Outcome::Failed(why) => Loaded::Failed(why.clone()),
         };
         Held {
             loaded,
             sandbox,
-            id,
+            id: r.id.clone(),
             opens: 0,
             told: false,
         }
+    }
+
+    /// Load `key` again for the pair it would be served under now (`now`,
+    /// [`Self::target`]): a ready image of another identity is dropped first.
+    fn reload(&mut self, key: &str, now: &(String, Option<String>)) {
+        self.ahead.forget_unless(key, &now.0, now.1.as_deref());
+        let held = self.load(key);
+        self.held.insert(key.to_owned(), held);
     }
 
     /// The level of a map path, loaded; `None` for any other path.
@@ -588,12 +695,15 @@ impl<B: Backend> LevelMapBackend<B> {
         // A refused stat never reaches opened(), so a previous sandbox's
         // failure must not prevent the next sandbox's first open.
         if self.held.get(&key).is_none_or(|h| {
-            matches!(h.loaded, Loaded::Failed(_)) && h.opens == 0 && h.sandbox != self.active.get()
+            matches!(h.loaded, Loaded::Pending)
+                || matches!(h.loaded, Loaded::Failed(_)) && h.opens == 0 && h.sandbox != self.active.get()
         }) {
             let held = self.load(&key);
-            self.checked.entry(key.clone()).or_insert_with(|| {
-                (held.sandbox.clone(), held.id.clone())
-            });
+            if !matches!(held.loaded, Loaded::Pending) {
+                self.checked.entry(key.clone()).or_insert_with(|| {
+                    (held.sandbox.clone(), held.id.clone())
+                });
+            }
             self.held.insert(key.clone(), held);
         }
         if self.used.last() != Some(&key) {
@@ -635,14 +745,6 @@ impl<B: Backend> LevelMapBackend<B> {
         (sandbox, id)
     }
 
-    fn stale(&self, key: &str) -> bool {
-        let Some(h) = self.held.get(key) else {
-            return false;
-        };
-        let (sandbox, id) = self.target(key);
-        sandbox != h.sandbox || id != h.id
-    }
-
     fn refuse(&mut self, path: &str, key: &str) -> Error {
         let h = self.held.get_mut(key).expect("ensured");
         let Loaded::Failed(why) = &h.loaded else {
@@ -658,7 +760,19 @@ impl<B: Backend> LevelMapBackend<B> {
         Error::FileCorrupt
     }
 
+    /// Whether a look at the level `key` waits for no resolve: it is the
+    /// Studio preview, loaded under the sandbox in force, or ready.
+    fn warm(&self, key: &str) -> bool {
+        let sandbox = self.active.get();
+        self.preview(key).is_some()
+            || self.held.get(key).is_some_and(|h| {
+                h.sandbox == sandbox && !matches!(h.loaded, Loaded::Pending)
+            })
+            || self.ahead.is_ready(key, &sandbox)
+    }
+
     fn is_native(&self, key: &str) -> bool {
+
         matches!(self.held.get(key).map(|h| &h.loaded), Some(Loaded::Native))
     }
 
@@ -678,7 +792,10 @@ impl<B: Backend> LevelMapBackend<B> {
             .strip_suffix(".map")
             .unwrap_or(name)
             .to_ascii_lowercase();
-        self.held.get(&key).map(|h| h.sandbox.as_str())
+        self.held
+            .get(&key)
+            .filter(|h| !matches!(h.loaded, Loaded::Pending))
+            .map(|h| h.sandbox.as_str())
     }
 }
 
@@ -705,10 +822,11 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         let Some(key) = self.ensure(path) else {
             return self.inner.opened(path);
         };
-        let idle = self.held.get(&key).is_some_and(|h| h.opens == 0);
-        if idle && self.stale(&key) {
-            let held = self.load(&key);
-            self.held.insert(key.clone(), held);
+        if self.held.get(&key).is_some_and(|h| h.opens == 0) {
+            let now = self.target(&key);
+            if self.held.get(&key).is_some_and(|h| h.sandbox != now.0 || h.id != now.1) {
+                self.reload(&key, &now);
+            }
         }
         if let Some(h) = self.held.get_mut(&key) {
             h.opens += 1;
@@ -743,6 +861,7 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
             Loaded::Native => return self.inner.stat(path),
             Loaded::Image(f) => f.len(),
             Loaded::Failed(_) => return Err(self.refuse(path, &key)),
+            Loaded::Pending => return Err(Error::SharingViolation),
         };
         // Querying the shadowed store file would assemble its own level
         // and apply packages to a second, unrelated set of tags.
@@ -775,6 +894,7 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
             Loaded::Native => return self.inner.read_at(path, offset, buffer),
             Loaded::Image(f) => f.read_at(offset, buffer),
             Loaded::Failed(_) => return Err(self.refuse(path, &key)),
+            Loaded::Pending => return Err(Error::SharingViolation),
         };
         r.map_err(|e| {
             eprintln!("level maps: {path}: {e}");
@@ -801,7 +921,7 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
             match &self.held[&key].loaded {
                 Loaded::Native => {}
                 Loaded::Image(f) => return Some(stream_of(f)),
-                Loaded::Failed(_) => return None,
+                Loaded::Failed(_) | Loaded::Pending => return None,
             }
         }
         self.inner.file_source(path)
@@ -830,9 +950,31 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         }
         self.inner.map_id(path)
     }
+    /// On a background reader ([`background_reader`]), a level not ready
+    /// under the sandbox in force: a first look there would find it not
+    /// there yet. Such a reader leaves it, or asks for it
+    /// ([`Backend::prepare`]). On any other thread a first look waits for
+    /// the level alone, as the open it is: false.
     fn resolves_on_use(&mut self, path: &str) -> bool {
-        self.key_of(path).is_none() && self.inner.resolves_on_use(path)
+        match self.key_of(path) {
+            Some(key) => on_background_reader() && !self.warm(&key),
+            None => self.inner.resolves_on_use(path),
+        }
     }
+
+    /// A level not ready: the worker resolves it next, under the sandbox
+    /// in force, and keeps it until it is read ([`ahead`]).
+    fn prepare(&mut self, path: &str) -> bool {
+        match self.key_of(path) {
+            Some(key) if !self.warm(&key) => {
+                self.ahead.want(&key);
+                true
+            }
+            Some(_) => false,
+            None => self.inner.prepare(path),
+        }
+    }
+
     fn create(&mut self, path: &str, directory: bool, attributes: u32) -> Result<()> {
         self.writable(path)?;
         self.inner.create(path, directory, attributes)
@@ -908,11 +1050,10 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         let refresh = self.held.get(&key).is_some_and(|h| {
             h.opens == 0 && (h.sandbox != now.0 || h.id != now.1)
         });
-        self.checked.insert(key.clone(), now);
         if refresh {
-            let held = self.load(&key);
-            self.held.insert(key, held);
+            self.reload(&key, &now);
         }
+        self.checked.insert(key, now);
         true
     }
 }

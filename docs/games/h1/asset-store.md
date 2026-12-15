@@ -342,7 +342,7 @@ flowchart TD
   G --> S
 ```
 
-The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
+The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`; a table level's comes back from the ready ones, [Resolved ahead](#resolved-ahead)), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
 
 A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
 
@@ -390,12 +390,34 @@ Both the initial build and package pass (`onto::build_sandbox_items`) use `level
 Store multiplayer images use [slot 3](../../runtime/cache-slots.md#native-multiplayer-slot) and `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` (`0x2080_0000`).
 A level over its limit fails with `map exceeds the engine's cache size limit`. The independent tag memory check applies to every build.
 
-The build runs on the opening thread, behind the loading screen; the lobby
-starts it when the map or sandbox is chosen (`level_sandbox::warm`), so the
-open is usually a hit. A non-empty `closure.missing` fails the build with the
+The build runs off the opening thread ([Resolved ahead](#resolved-ahead)): a
+multiplayer level is built for the sandbox in force before the list or the
+lobby opens it, so the open is usually a hit. A non-empty `closure.missing` fails the build with the
 keys, and the game returns to the menu. A network game's peers build the
 same image: the `LevelId` travels as a retail level's identity does
 ([asset-store.md](../../tools/workspace/asset-store.md), "Identity on the network and in films").
+
+### Resolved ahead
+
+No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`), and no thread waits on a level resolve while it holds the VFS lock, other than the game opening the level it loads. The builds' lock (`SharedBuilds`, which the game thread's `LevelBuilds::id` takes in `opened` and `map_changed`) is held only to take a job: `LevelBuilds::image_job` gives the image (store look-up, build of a miss, report) as work run without it (`SandboxLevels::image_job`); a builder with none has `image` called under the lock, and a call over 50 ms logs how long.
+
+| Thread | Does |
+|---|---|
+| `vfs-level-ahead`, one per backend, at background QoS (`background::lower_current`) | resolves, one at a time and each kept ready, the levels of the backend's `LevelPaths` table (the data partition's offers: store multiplayer levels, Map Pack scenarios, kits) and the levels a background reader asked for (`Backend::prepare`, the Siege census's list maps), under the sandbox in force. It starts again when the sandbox or the table changes. Over the DVD it starts at the first ask. It resolves no campaign level |
+| `vfs-level-open`, one per miss | resolves the one level the game opens that is not ready; the game waits for that level only |
+| a background reader (`vfs::level_map::background_reader` on its thread, or `as_background_reader` around a call: the Siege census, a rules census, the bots' nav) | takes a ready level or nothing: `resolves_on_use` is true for a level not ready, and a look at it reads as not there yet (`Loaded::Pending`, `SharingViolation`), never a wait. The census asks for the level (`Vfs::prepare`) and reads it once ready; the bots' nav leaves it to the game's own open |
+| the game | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
+
+The bytes served are the image's either way: a caller never gets another file while a level resolves.
+
+| Held | Bound |
+|---|---|
+| ready levels (`READY_BYTES`) | 256 MiB of skeleton (a multiplayer level is 7 to 25 MB) |
+| asked levels past it, until read (`SPARE`) | 2 levels |
+| images the backend holds (`IDLE_IMAGES`) | the open ones and the 2 used last |
+
+A table level past the budget opens again at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`, `level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check`.
+
 
 ## Settings
 

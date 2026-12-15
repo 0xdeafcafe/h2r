@@ -506,6 +506,10 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
     fn resolves_on_use(&mut self, path: &str) -> bool {
         self.inner.resolves_on_use(path)
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        self.inner.prepare(path)
+    }
+
     fn map_changed(&mut self, path: &str) -> bool {
         self.inner.map_changed(path)
     }

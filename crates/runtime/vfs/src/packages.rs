@@ -499,6 +499,10 @@ impl<B: Backend> Backend for PackageBackend<B> {
         }
         self.inner.resolves_on_use(path)
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        self.inner.prepare(path)
+    }
+
     fn closed(&mut self, path: &str) {
         let key = path.to_ascii_lowercase();
         if let Some(n) = self.open.get_mut(&key) {
