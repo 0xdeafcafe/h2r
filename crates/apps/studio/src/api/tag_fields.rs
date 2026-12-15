@@ -133,9 +133,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view. With none it only reads. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items",
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view. With none it only reads. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its lens, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
     r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","location":"{address,lens,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -298,6 +298,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         "rows": shown,
         "unnamed_hidden": unnamed_hidden,
         "header": header,
+        "location": super::tag_outline::location(app, tag),
     }))
 }
 
@@ -882,6 +883,7 @@ impl Provider for TagFields {
             CHAIN,
             FIELDS,
             VIEW,
+            super::tag_outline::OUTLINE,
             CHOICES,
             BYTES,
             RESET,
@@ -917,6 +919,7 @@ impl Provider for TagFields {
         match method {
             m::TAG_FIELDS => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
+            m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
             m::TAG_BYTES => return Some(bytes(app, &p)),
             m::TAG_RESET => return Some(reset(app, &p)),
@@ -1045,13 +1048,7 @@ impl TagFields {
                 let action = tag_api::block(app.shown_tags(), id, path, op)
                     .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
                 perform(app, action)?;
-                let count = tag_api::resolve(&app.tags, id, path)
-                    .ok()
-                    .and_then(|(at, _, f)| {
-                        tag_api::value(&app.tags, id, at, &f)
-                            .as_array()
-                            .map(Vec::len)
-                    });
+                let count = block_count(app, id, path);
                 match asked {
                     BlockOp::Insert(index) => Ok(json!({ "count": count, "index": index })),
                     BlockOp::Clear => Ok(json!({ "count": count, "removed": before })),
@@ -1062,18 +1059,26 @@ impl TagFields {
     }
 }
 
-/// The elements the block at `path` has now.
+/// The elements the block at `path` has now: its pair's count, not the
+/// length of a read, which stops at `tag_api`'s preview of a long list.
 fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
     let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
-    tag_api::value(&app.tags, id, at, &f).as_array().map(Vec::len)
+    let Kind::Block(child) = &f.kind else {
+        return None;
+    };
+    app.tags.block(id, at + f.offset, child).map(|(n, _)| n as usize)
 }
 
 /// Run a window command that edits the tag, one undo step; a refusal is
-/// `REFUSED` with its reason.
+/// `REFUSED` with its reason and leaves the tags as they were.
 fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
-    app.perform(action, false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let mark = app.tags.undo_len();
+    app.perform(action, false).map_err(|r| {
+        app.roll_back_tags(mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     Ok(())
 }
@@ -1089,9 +1094,15 @@ pub(super) fn no_target(app: &App) -> Result<(), agent_proto::RpcError> {
 
 /// Applies a Tags tool command the way the window does, with its outcome.
 pub(super) fn perform(app: &mut App, action: crate::app::TagAction) -> Result<(), agent_proto::RpcError> {
-    app.perform(Action::Tag(action), false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let mark = app.tags.undo_len();
+    app.perform(Action::Tag(action), false).map_err(|r| {
+        // A refused command changes nothing: a step it made before the
+        // refusal came is taken back.
+        app.roll_back_tags(mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     // End the step: the next call is its own undo step.
     let _ = app.perform(Action::Tag(crate::app::TagAction::Seal), false);

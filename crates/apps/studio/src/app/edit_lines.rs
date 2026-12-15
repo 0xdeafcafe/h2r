@@ -8,7 +8,8 @@
 //!
 //! A change a `set` line cannot say is named in [`Lines::skipped`], never
 //! dropped quietly: a list that grew, shrank or moved, a data reference's
-//! bytes, and a field with no name in the definition.
+//! bytes (its pair or the payload it points at, a curve's), a field with no
+//! name in the definition, and a changed byte of the tag no field line says.
 use std::collections::BTreeSet;
 
 use ::workspace::{SetLine, TagEdit};
@@ -75,8 +76,26 @@ fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
         name: &name,
         sets: Vec::new(),
         skipped: Vec::new(),
+        covered: Vec::new(),
     };
     walk.element(tag.address, layout, "");
+    if walk.skipped.is_empty() {
+        // Every changed byte of the tag's own payload is a line's: one no
+        // field said (padding, bytes no walk reaches) is not in the package.
+        let left: Vec<u32> = doc
+            .changed_addresses(id)
+            .into_iter()
+            .filter(|&a| !walk.covered.iter().any(|&(at, len)| a >= at && a - at < len))
+            .collect();
+        if let Some(first) = left.first() {
+            let n = left.len();
+            walk.skipped.push(format!(
+                "{name}: {n} changed byte{} from +{:#x} that no field line says",
+                if n == 1 { "" } else { "s" },
+                first - tag.address
+            ));
+        }
+    }
     out.skipped.extend(walk.skipped);
     if !walk.sets.is_empty() {
         out.edits.push(TagEdit {
@@ -94,6 +113,8 @@ struct Walk<'a> {
     name: &'a str,
     sets: Vec<SetLine>,
     skipped: Vec<String>,
+    /// The `(address, length)` of every field a line says.
+    covered: Vec<(u32, u32)>,
 }
 
 /// A field's name in a definition path: inside the embedded structs it
@@ -151,7 +172,14 @@ impl Walk<'_> {
                     }
                 }
                 Kind::Data => {
-                    if self.differs(a, w) {
+                    // The pair, or the bytes it points at (a curve's
+                    // payload keeps its pair): neither is a `set` line.
+                    let payload = !self.differs(a, w)
+                        && self
+                            .doc
+                            .pair(self.tag, a)
+                            .is_some_and(|(n, start)| n > 0 && self.differs(start, n));
+                    if payload || self.differs(a, w) {
                         self.skip(&label, "a data reference's bytes are not an edit line");
                     }
                 }
@@ -185,6 +213,7 @@ impl Walk<'_> {
                                 .and_then(|v| SetLine::from_json(&label, &v).ok())
                                 .map(|l| l.value);
                             self.sets.push(line);
+                            self.covered.push((a, w));
                         }
                         Err(why) => self.skip(&label, &why),
                     }

@@ -26,7 +26,7 @@ content showing its variants (`game-content:variant`); the **Game
 variants** form (`Doc::GameVariants`, key `game-variants`) is the
 Variants lens's, and opens on its own for a variant with no script.
 
-A tab that holds unsaved edits asks Save all, Discard or Cancel in the
+A tab that holds unsaved edits asks Cancel, Discard or Save and close in the
 pending-edits list before it closes. **Firefight** and **Siege** are
 editors of the Map home, next to Encounters. Each one saves to the edit target as content.
 
@@ -84,6 +84,12 @@ its switch, what it does, its tier, whether a multiplayer game may name it
 skulls it also shows the effect's dials as value bars. A dial's default is
 the effect's constant (`game_core::skulls_custom`).
 
+Edit > Undo and Redo, and Cmd+Z, while the page is in front take the
+set's own history (`SkullsPage::steps`): a switch is a step, the letters of
+the name or one dial moved in one go one step. With the history spent they
+reach an editor behind the page, name it and bring it forward
+([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
+
 A skull set is `skulls/<slug of its name>.skulls.toml`
 (`content::skull_set::SkullSet`):
 
@@ -127,8 +133,12 @@ prompt of their own.
 
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
-`campaign.pending`). Cancel keeps the draft and its selection. Clicking
-the row that is open does nothing.
+`campaign.pending`). Cancel keeps the draft and its selection. While
+Save cannot work (a campaign with no mission, or no package to save in:
+`App::setup_save_refusal`, the page's own reason), the question says why
+and offers no Save: its first choice goes back to the page with the draft
+kept (**Return to add a mission**, else **Keep editing**), beside
+**Discard**. Clicking the row that is open does nothing.
 
 ### Game variants
 
@@ -141,24 +151,45 @@ values the game offers).
 
 | Area | Holds |
 |---|---|
-| List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
+| List | three groups of rows, each with its game type's glyph: **New**, a row per game type and a few words of how it plays; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
 | Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
 | Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
 
 With no variant open the form is the page's one prompt, with **New
 Slayer variant** (`ui::game_setup::NEW_VARIANT`; on the game type page's
-Variants lens it points at the list's own **New**); the inspector waits
-quietly, and an empty **Saved** group is a one-line note.
+Variants lens it points at the list's own **New**); the inspector is
+away and the form takes its rail (`ui::game_setup::variant_open`), and an
+empty **Saved** group is a one-line note. How the settings were read (no
+disc, no `default.xbe`) is an amber line under **Built-in**, the choice it
+bears on (`editor_core::variant_sources::NO_DISC`).
 
-A number field keeps what is typed (`VariantsPage::draft`) and commits it
-on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
-**Save and launch** and **Give to entry** commit it first
-(`App::variants_flush`). Text that is not a whole number stays, says so,
-and blocks them.
+A number field keeps what is typed, one draft per setting
+(`VariantsPage::drafts`), and commits it on Enter, Tab or a click
+elsewhere; Escape puts back the value and drops the draft. Beside the
+field it says the values the setting holds (`0 or 1`, `0 to 255`, from
+the record's field, `game_variants::setting_bounds`). Save, **Save and
+launch** and **Give to entry** commit every draft first
+(`App::variants_flush`). Text that is not a whole number, or a number
+outside those values, stays at its own field with why, and blocks them
+until corrected: editing another setting never drops it. **Revert** is
+on while a draft is held.
 
-The picked entry belongs to the playlist file and the playlist it was
-picked in, and the picker shows the file's name (`App::variants_target`).
-Another file open, or a renamed playlist, needs a fresh pick.
+Without the disc's definitions, settings no source names (the built-in
+model's `Setting <n>`) sit under **Advanced > Unidentified settings**,
+folded, with a note that a name needs the disc's definitions.
+
+Every discard of a changed variant (Close page's **Discard and close**,
+the exit's **Discard**, the Pending edits list) runs
+`App::variants_discard`: the drafts, a waiting question and the edits go
+together, so a discarded variant is clean and no exit asks about it.
+
+The picked entry is held by its identity, not its row: each playlist
+entry has a key of its own (`EditRecord::key`), kept through moves, edits,
+undo and save, and new for an added or copied entry. **Give to entry**
+gives the variant to that entry wherever moves have put it
+(`App::variants_target`). The picker names the playlist, row, map and the
+variant the entry carries, and the file. Another file open, or the entry
+removed (its playlist cleared or remade), needs a fresh pick.
 
 The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
 its form is in front (the tab or the Variants lens); with no step they are
@@ -175,10 +206,16 @@ script's options are edited in the Game type script editor, not here.
 The inspector shows where Save writes (`App::variants_destination`).
 The file name comes from the variant's name, so two names can share one
 (`A:B` and `A?B` both give `A_B.h2variant`). When that file exists and is
-not the open one, the inspector warns, and **Save** (and **Save and
-launch**, which saves first) writes a copy under a free name instead
-(`Slayer Pro 2`, renaming the variant to match). **Replace it** is the
-only way to overwrite the other file (`SaveAs::Replace`).
+not the open one, the inspector warns, wrapped, one file a line
+(`Destination::copy_words`): the file kept, then what **Save a copy**
+writes. The Save button reads **Save a copy** then, and it (and **Save
+and launch**, which saves first) writes a copy under a free name instead
+(`Slayer Pro 2`, renaming the variant to match). A name at the 31-unit
+limit is shortened on a character boundary to leave the number room, and
+a copy name the record refuses writes nothing; the open variant is then
+the copy, so the next Save rewrites it. **Replace <file>...** is the
+only way to overwrite the other file (`SaveAs::Replace`), and it asks
+first, naming the exact path.
 
 New, Open, a built-in, a saved row, another game type or Close never
 drops a changed variant. Each asks **Save**, **Discard** or **Cancel**
@@ -194,8 +231,8 @@ mission...** picks one, grouped by game. Drag a row to reorder.
 
 With no mission the centre is the page's one prompt: pick a level under
 **Add mission**, or, with no campaign level installed, **Open a disc or
-scenario...**; the inspector waits quietly until there is a mission to
-select (`State::quiet`).
+scenario...**; the inspector is away and the centre takes its rail until
+there is a mission to select (`Studio::game_setup_windows`).
 
 The inspector sets the mission's difficulty, co-op seats, skulls, starting
 location and end trigger volume. **Open level** opens the mission's
@@ -204,10 +241,12 @@ asks for the editor's own game on it (`App::campaign_play`). Neither sends
 the mission's settings, and the tooltip says so
 (`campaign::MISSION_SETTINGS_NOT_SENT`).
 
-**Remove** keeps the whole mission: **Undo Remove**, Edit > Undo while
-the page is in front (`EditOwner::Campaign`) and `campaign.edit`'s
+**Remove** keeps the whole mission: **Undo Remove** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
-selection it had (`CampaignEditor::removed`). A
+selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
+the page is in front take the campaign's own history
+(`CampaignEditor::steps`): every change is a step, the letters typed
+into one field one step, a Remove among them. A
 new campaign nobody has touched is clean: no unsaved mark, nothing to ask
 on close.
 
@@ -246,7 +285,12 @@ detail pane shows source, settings, checks and usage (playlist entries,
 the open variant), and each action greyed with its reason
 (`App::game_content_refusal`). The detail follows the rows shown
 (`App::game_content_selected`): a selected row the search or the kind
-hides has no detail and no actions until it shows again. With the kind
+hides has no detail and no actions until it shows again. The detail says
+why once (`App::game_content_pick_hidden`): the kind shown leaves it out
+(naming its kind), or the search does; with no result at all it says
+nothing, and the list's one line, "Nothing matches “...”", carries
+**Clear search**. While searching, the count under the search and each
+kind's count read "n of all" (`App::game_content_matches`). With the kind
 narrowed to game variants, **New game variant...** heads the list, empty
 or not, and opens the Game variants page with its New rows.
 

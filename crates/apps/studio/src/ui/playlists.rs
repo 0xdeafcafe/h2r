@@ -22,11 +22,11 @@ use hopper_edit::choices::{Choice, variant_label};
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
 use hopper_edit::presets::{self, PRESETS};
 use hopper_edit::{EditView, Format};
-use live_proto::hopper::{HOPPERS, MAX_NAME, MAX_RECORDS, MAX_STRING, defaults};
+use live_proto::hopper::{HOPPERS, MAX_DESCRIPTION, MAX_NAME, MAX_RECORDS, MAX_STRING, MAX_TITLE, defaults};
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
-use crate::app::panel_state::Panel;
+use crate::app::panel_state::{Fix, Panel, State};
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
@@ -62,17 +62,19 @@ fn clip(s: &mut String, max: usize) {
     }
 }
 
-fn title_of(h: &EditHopper) -> &str {
+/// A playlist's row text: its title, and a removed one keeps its name
+/// beside what happens to it, so the list still says which it was.
+fn title_of(h: &EditHopper) -> String {
+    let named = [&h.title, &h.name].into_iter().find(|t| !t.is_empty());
     if h.clear {
-        "(removed on save)"
+        match named {
+            Some(name) => format!("{name} \u{b7} removed on save"),
+            None => "(removed on save)".to_owned(),
+        }
     } else if model::is_unused(h) {
-        "(unused)"
-    } else if !h.title.is_empty() {
-        &h.title
-    } else if !h.name.is_empty() {
-        &h.name
+        "(unused)".to_owned()
     } else {
-        "(untitled)"
+        named.cloned().unwrap_or_else(|| "(untitled)".to_owned())
     }
 }
 
@@ -89,7 +91,7 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         ToolItem::new(
             Mark::Font(icon::FOLDER_OPEN),
             "playlist-open",
-            "Open a multiplayer_hopper.dat (a console image or a downloaded envelope)",
+            "Open a multiplayer_hopper.dat: the file a console caches or Live serves",
         ),
     ];
     match controls::icon_toolbar(ui, &[file.as_slice()]) {
@@ -111,10 +113,14 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         .map(Format::describe)
         .unwrap_or_default();
     let opened = match app.hoppers.path() {
-        Some(p) => format!("{} {}  ({form})", icon::FILE, p.display()),
-        None => format!("{} not saved yet  ({form})", icon::FILE),
+        Some(p) => format!("{} {}", icon::FILE, p.display()),
+        None => format!("{} Not saved yet", icon::FILE),
     };
     controls::note(ui, &opened, None);
+    // How the file is stored is a detail of the name, on its hover.
+    if !form.is_empty() {
+        ui.set_item_tooltip(format!("Stored as a {form}: Save writes it back the same way"));
+    }
     // Where Save writes: the one place `App::save_playlist_item` writes,
     // read again only when the target or the file changes (it reads the
     // packages).
@@ -126,7 +132,7 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, p.package),
         Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, p.package),
         Some(Err(why)) => format!("Save: {why}"),
-        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+        None => "Save: asks which package to save it in (none is chosen yet)".to_owned(),
     };
     controls::note(ui, &save, None);
     ui.separator();
@@ -146,12 +152,18 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
             if playlist_row(ui, h, app.hopper_selected == h.index, bad) {
                 pick = Some(h.index);
             }
-            ui.set_item_tooltip(format!(
-                "type {}, {} entr{}",
-                h.hopper_type,
-                h.records.len(),
-                if h.records.len() == 1 { "y" } else { "ies" }
-            ));
+            // The whole title first: a narrow list cuts it short.
+            if model::is_unused(h) {
+                ui.set_item_tooltip(title_of(h));
+            } else {
+                ui.set_item_tooltip(format!(
+                    "{}\n{}, {} entr{}",
+                    title_of(h),
+                    type_name(h.hopper_type),
+                    h.records.len(),
+                    if h.records.len() == 1 { "y" } else { "ies" }
+                ));
+            }
         }
     });
     if let Some(i) = pick {
@@ -165,18 +177,27 @@ fn fill(n: usize) -> f32 {
     (n as f32 / MAX_RECORDS as f32).clamp(0.0, 1.0)
 }
 
-/// A thin bar `width` wide filled to `fraction`; `tip` is its tooltip.
-fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
+/// The bar's thickness: thick enough to compare two by eye.
+const SHARE_BAR_H: f32 = 6.0;
+
+/// A share `width` wide: a bar filled to `fraction`, then its number
+/// (`shown`, `12.5%`) in a well at the right as wide as `widest`, so a
+/// column of them lines up; `tip` is its tooltip.
+fn share_bar(ui: &Ui, width: f32, fraction: f32, shown: &str, widest: &str, tip: &str) {
     let h = theme::CONTROL_H_COMPACT;
     ui.dummy([width, h]);
     let [x, y] = ui.item_rect_min();
-    let (top, bottom) = (y + (h - 4.0) * 0.5, y + (h + 4.0) * 0.5);
+    let well = ui.calc_text_size(widest)[0].max(ui.calc_text_size(shown)[0]);
+    let track = (width - well - 6.0).max(8.0);
+    let (top, bottom) = (y + ((h - SHARE_BAR_H) * 0.5).round(), y + ((h + SHARE_BAR_H) * 0.5).round());
     let dl = theme::paint();
-    dl.add_rect([x, top], [x + width, bottom], theme::BG).rounding(2.0).filled(true).build();
+    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(2.0).filled(true).build();
     if fraction > 0.0 {
-        let end = x + (width * fraction).max(2.0);
-        dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+        let end = x + (track * fraction).max(2.0);
+        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
     }
+    let text_w = ui.calc_text_size(shown)[0];
+    dl.add_text([x + width - text_w, y + ((h - ui.text_line_height()) * 0.5).round()], theme::DIM, shown);
     ui.set_item_tooltip(tip);
 }
 
@@ -196,22 +217,21 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
         controls::paint_mark(ui, &dl, Mark::Font(icon::ALERT), [right - 8.0, y + height * 0.5], theme::ERROR);
         right -= 22.0;
     }
+    let name = title_of(h);
+    let left = x + 34.0;
+    // Its entries as a count, faint at the right: a number the title
+    // keeps its room beside, where a bar with no key would crowd it.
     if !unused {
-        let bar = 44.0;
-        let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
-        dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
-        let end = right - bar + (bar * fill(h.records.len())).max(2.0);
-        dl.add_rect([right - bar, top], [end.min(right), bottom], theme::faded(theme::ACCENT, 0.6))
-            .rounding(2.0)
-            .filled(true)
-            .build();
-        right -= bar + 8.0;
+        let count = h.records.len().to_string();
+        let w = theme::caption_width(ui, &count);
+        theme::caption_text(ui, &dl, [right - w, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::FAINT, &count);
+        right -= w + 8.0;
     }
     let number = format!("{:>2}", h.index + 1);
     theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
     let colour = if unused { theme::DIM } else { theme::TEXT };
-    let title = theme::fit(ui, title_of(h), (right - (x + 34.0)).max(16.0));
-    dl.add_text([x + 34.0, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
+    let title = theme::fit(ui, &name, (right - left).max(16.0));
+    dl.add_text([left, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
     theme::nav_ring(ui);
     clicked
 }
@@ -304,21 +324,36 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             ui.same_line_with_spacing(0.0, 12.0);
             controls::mark_badge(ui, Mark::Font(icon::USERS), &type_name(h.hopper_type), theme::ACCENT);
             ui.same_line_with_spacing(0.0, 8.0);
+            let entries = format!("{}/{MAX_RECORDS}", h.records.len());
             share_bar(
                 ui,
-                90.0,
+                120.0,
                 fill(h.records.len()),
+                &entries,
+                &format!("{MAX_RECORDS}/{MAX_RECORDS}"),
                 &format!("{} of {MAX_RECORDS} entries", h.records.len()),
             );
         }
         // An unused slot: pick a kind to make it a playlist (the
         // template's descriptor, which the raw fields cannot build).
         if model::is_unused(h) {
-            ui.text_disabled(if h.clear {
-                "This playlist is removed when the file is saved: its slot becomes unused."
+            // A removal is taken back here before anything else: the
+            // starter tiles below would make a new playlist instead.
+            if h.clear {
+                ui.text_disabled(format!(
+                    "{} is removed when the file is saved: its slot becomes unused.",
+                    crate::app::commands::playlist_title(h)
+                ));
+                if controls::action(ui, "Undo removal", &format!("playlist-restore-{sel}")) {
+                    actions.push(Action::EditPlaylist(PlaylistEdit::Restore { playlist: sel }));
+                }
+                ui.set_item_tooltip("Brings the playlist back as it was, its entries too");
+                ui.text_disabled("Or make a new playlist in the slot:");
             } else {
-                "This slot is unused: the game shows no playlist here. Make one of these kinds; it starts with that kind's rules and one entry."
-            });
+                ui.text_disabled(
+                    "This slot is unused: the game shows no playlist here. Make one of these kinds; it starts with that kind's rules and one entry.",
+                );
+            }
             let kinds = defaults::templates();
             let tiles: Vec<controls::Thumb> = kinds
                 .iter()
@@ -353,28 +388,14 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             actions.push(Action::EditPlaylist(PlaylistEdit::Clear { playlist: sel }));
         }
         let label_w = 110.0;
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("Title");
-        ui.same_line_with_pos(label_w);
-        ui.set_next_item_width(-1.0);
-        // Typed text goes in as the API's edit (clipped there); the
-        // keystrokes of one run merge under the field's key.
-        let mut text = h.title.clone();
-        let c = ui.input_text("##hopper-title", &mut text).build();
-        if c && let Err(e) = (PlaylistEdit::Title { playlist: sel, text }).apply_to(h) {
-            fr.error = Some(e);
-        }
-        fr.changed(ui, c, key(("title", sel)));
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("Description");
-        ui.same_line_with_pos(label_w);
-        ui.set_next_item_width(-1.0);
-        let mut text = h.description.clone();
-        let c = ui.input_text("##hopper-description", &mut text).build();
-        if c && let Err(e) = (PlaylistEdit::Description { playlist: sel, text }).apply_to(h) {
-            fr.error = Some(e);
-        }
-        fr.changed(ui, c, key(("description", sel)));
+        // Typed text goes into the working copy whole, also past the
+        // file's room: the field shows its byte budget, says why Save
+        // waits and offers the shortened text, and Save refuses it until
+        // it fits. The keystrokes of one run merge under the field's key.
+        let title = Bounded { id: "hopper-title", label: "Title", noun: "title", max: MAX_TITLE, empty: Some("Enter a playlist title: Save waits for one") };
+        bounded_field(ui, &title, label_w, &mut h.title, &mut fr, key(("title", sel)));
+        let description = Bounded { id: "hopper-description", label: "Description", noun: "description", max: MAX_DESCRIPTION, empty: None };
+        bounded_field(ui, &description, label_w, &mut h.description, &mut fr, key(("description", sel)));
         ui.spacing();
         entries_table(ui, h, view, sel, &mut fr);
         let errors = model::errors(view.baseline, hoppers);
@@ -402,6 +423,61 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
     }
 }
 
+/// A text field of the playlist the file gives a fixed room in bytes.
+struct Bounded {
+    id: &'static str,
+    label: &'static str,
+    noun: &'static str,
+    max: usize,
+    /// What the field says while empty, when it must not be.
+    empty: Option<&'static str>,
+}
+
+/// A [`Bounded`] field: the text as typed, `used/max` bytes beside it, and
+/// under it, while it does not fit, why Save waits with a button that
+/// shortens it to what fits (`model::clip`), or while it is empty and must
+/// not be, what to enter.
+fn bounded_field(ui: &Ui, f: &Bounded, label_w: f32, text: &mut String, fr: &mut Frame, k: u64) {
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(f.label);
+    ui.same_line_with_pos(label_w);
+    let budget = format!("{}/{}", text.len(), f.max);
+    let room = ui.calc_text_size(format!("{}/{}", f.max * 10, f.max))[0] + 12.0;
+    ui.set_next_item_width((ui.content_region_avail()[0] - room).max(60.0));
+    let mut typed = text.clone();
+    let c = ui.input_text(format!("##{}", f.id), &mut typed).build();
+    if c {
+        *text = typed;
+    }
+    fr.changed(ui, c, k);
+    ui.same_line();
+    let over = text.len() > f.max;
+    if over {
+        ui.text_colored(theme::ERROR, &budget);
+    } else {
+        ui.text_disabled(&budget);
+    }
+    ui.set_item_tooltip(format!(
+        "UTF-8 bytes used of the {} bytes the file holds for the {}: some characters take two or more",
+        f.max, f.noun
+    ));
+    if over {
+        let cut = model::clip(text, f.max);
+        controls::note(
+            ui,
+            &format!("{} Too long: the {} holds {} bytes, so Save waits until it is shorter.", icon::ALERT, f.noun, f.max),
+            Some(theme::ERROR),
+        );
+        if controls::action(ui, &format!("Shorten to \"{cut}\""), &format!("{}-shorten", f.id)) {
+            *text = cut;
+            fr.key = Some(k);
+            fr.seal = true;
+        }
+    } else if let Some(why) = f.empty.filter(|_| text.is_empty()) {
+        controls::note(ui, &format!("{} {why}", icon::ALERT), Some(theme::ERROR));
+    }
+}
+
 /// What a row's buttons asked for, applied after the table.
 #[derive(Clone, Copy)]
 enum RowOp {
@@ -417,7 +493,8 @@ const MAP_MIN: f32 = 130.0;
 const VARIANT_MIN: f32 = 150.0;
 /// The Weight column: the number alone, under its heading.
 const WEIGHT_W: f32 = 56.0;
-const CHANCE_W: f32 = 56.0;
+/// The Chance column: a bar and its share to one decimal (`100.0%`).
+const CHANCE_W: f32 = 104.0;
 const NUMBER_W: f32 = 24.0;
 
 /// How the entries table lays out at `avail` points: the pickers side by
@@ -495,7 +572,8 @@ fn entries_table(
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
-            share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
+            let percent = format!("{:.1}%", 100.0 * chance);
+            share_bar(ui, ui.content_region_avail()[0], chance, &percent, "100.0%", &format!("{percent} of the matches"));
             ui.table_next_column();
             if wide {
                 row_tools(ui, i, n, &mut op);
@@ -741,8 +819,10 @@ pub fn inspector(
                 }
             }
         }
+        // The disc the presets resolve against is away: a band that wraps,
+        // with the command that opens one.
         if let Some(note) = &note {
-            ui.text_disabled(note);
+            states::draw(ui, &State::stale_with(note.as_str(), Fix::OpenSource), false);
         }
         if let Some(p) = preset.and_then(|i| PRESETS.get(i)) {
             let r = presets::resolve(p, view.catalog, view.baseline);
@@ -975,6 +1055,16 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blind review #41: a removed playlist's row keeps its name.
+    #[test]
+    fn a_row_keeps_the_playlists_name() {
+        let f = live_proto::hopper::HopperFile::default_set();
+        let mut hs = model::load(&f);
+        assert_eq!(title_of(&hs[0]), "Rumble Pit");
+        model::clear_playlist(&mut hs[0]);
+        assert_eq!(title_of(&hs[0]), "Rumble Pit \u{b7} removed on save");
+    }
 
     #[test]
     fn a_playlist_fills_in_share_of_the_entry_room() {

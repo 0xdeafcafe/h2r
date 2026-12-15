@@ -211,8 +211,68 @@ fn active_drawer(app: &App) -> Option<Drawer> {
 #[derive(Clone, Copy)]
 enum EmptyBench {
     OpenScenario,
-    /// Home's Set up Tags page: no tags tree to list.
+    /// Home's Set up tag library page: no tags tree to list.
     SetUpTags,
+    /// The open level's tags, which need no library.
+    BrowseLevel,
+    /// A recent tag, from Pick a tag.
+    OpenTag(map::TagId),
+}
+
+/// Recent tags Pick a tag lists at most.
+const RECENT_SHOWN: usize = 5;
+
+/// Whether the bench draws an empty state: the Tags tab with no tag open
+/// draws its one state there and the list beside stays quiet
+/// (`ui::library::draw`).
+pub(super) fn bench_is_empty(app: &App) -> bool {
+    bench_of(app) == Bench::Empty
+}
+
+/// The Tags tab's state with no tag open, centred: title, hint and its
+/// actions, the primary first; Pick a tag lists the recent tags under it.
+/// What was pressed.
+fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> Option<EmptyBench> {
+    use crate::app::tags_side::{EmptyAction, TagsEmpty};
+    let glyph = theme::type_glyph::tags_home().0;
+    let title = state.title();
+    if *state == TagsEmpty::PickTag {
+        let recent: Vec<map::TagId> = app.saved_tags(true).into_iter().take(RECENT_SHOWN).collect();
+        if recent.is_empty() {
+            theme::empty_state(ui, glyph, &title, &state.hint(false));
+            return None;
+        }
+        // The title and the rows as one block, a third of the way down.
+        let [x0, y0] = ui.cursor_pos();
+        ui.set_cursor_pos([x0, y0 + (ui.content_region_avail()[1] * 0.3).max(0.0)]);
+        theme::empty_inline(ui, glyph, &title, &state.hint(true), None);
+        let doc = app.shown_tags();
+        let room = ui.content_region_avail()[0];
+        let w = room.min(280.0);
+        let x = ui.cursor_pos()[0] + ((room - w) * 0.5).max(0.0);
+        let mut picked = None;
+        for id in recent {
+            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+            let text = crate::fields::row::reference_text(doc, id.0);
+            if ui.selectable_config(format!("{text}###tags-recent-{}", id.0)).size([w, 0.0]).build() {
+                picked = Some(id);
+            }
+        }
+        return picked.map(EmptyBench::OpenTag);
+    }
+    let acts = state.actions();
+    let labels: Vec<&str> = acts.iter().map(|(l, _)| l.as_str()).collect();
+    let hint = state.hint(false);
+    if labels.is_empty() {
+        theme::empty_state(ui, glyph, &title, &hint);
+        return None;
+    }
+    let height = ui.content_region_avail()[1];
+    theme::empty_state_actions(ui, glyph, &title, &hint, &labels, Some(height)).map(|i| match acts[i].1 {
+        EmptyAction::OpenLevel => EmptyBench::OpenScenario,
+        EmptyAction::SetUpLibrary => EmptyBench::SetUpTags,
+        EmptyAction::BrowseLevel => EmptyBench::BrowseLevel,
+    })
 }
 
 /// The workspace uses the repository layout when the global browser is
@@ -240,19 +300,13 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// Cmd+L (`toggle`) in a level: the map's tags. With one of its tags on
-/// the Bench, the Map tags column beside it shows (Cmd+L hides it again);
-/// else the Map home shows its **Map tags** tool (Cmd+L on it goes back to
-/// the Outliner).
+/// Cmd+L (`toggle`) in a level: the Map home's **Scenario tags** tool, the
+/// browser of the map's tags (Cmd+L on it goes back to the Outliner). A tag
+/// page has no list beside it: its Back and Forward and this tool replace it.
 pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
     use crate::app::level_tab::LevelTab;
     app.frame.home = false;
     app.frame.repository = false;
-    if app.frame.chain.current().is_some_and(tag_head) {
-        app.frame.tags_column_hidden = toggle && !app.frame.tags_column_hidden;
-        return;
-    }
-    app.frame.tags_column_hidden = false;
     let next = if toggle && app.level_tab() == Some(LevelTab::Tags) { LevelTab::Outliner } else { LevelTab::Tags };
     app.choose_level_tab(next);
 }
@@ -281,19 +335,6 @@ enum Bench {
     Level,
     /// At Here on the Repository.
     Empty,
-}
-
-/// The Map tags column stands beside the Bench: a tag of the open level
-/// (not its scenario) is in front, the column is not hidden, and the Bench
-/// keeps 420 points for the tag beside it.
-fn tags_column(app: &App, link: &frame::Link, r: Rect) -> bool {
-    tag_head(link)
-        && !repository(app)
-        && app.session.is_open()
-        && app.browsing().is_none()
-        && !app.frame.tags_column_hidden
-        // The column narrows to its least before it hides (`tags_column_w`).
-        && r.size[0] >= COLUMN_MIN_W + TAG_MIN_W
 }
 
 fn tag_form(link: &frame::Link) -> bool {
@@ -412,40 +453,6 @@ pub(super) fn step(app: &mut App, forward: bool) {
         use crate::app::NavAction;
         app.dispatch(Action::Navigate(if forward { NavAction::Forward } else { NavAction::Back }));
     }
-}
-
-/// A vertical splitter `DIVIDER_W` wide centred on `x`: the pointer's x
-/// while it is dragged. Nothing is drawn at rest; hovered, a rule.
-fn splitter(ui: &Ui, id: &str, x: f32, y: f32, h: f32) -> Option<f32> {
-    let r = Rect::new(x - DIVIDER_W * 0.5, y, DIVIDER_W, h);
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-    let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
-    pinned(ui.window(id), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(|| {
-            ui.invisible_button("##grip", r.size);
-            let active = ui.is_item_active();
-            if active || ui.is_item_hovered() {
-                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-                ui.get_window_draw_list()
-                    .add_line([x, y], [x, y + h], theme::DIM)
-                    .thickness(2.0)
-                    .build();
-                ui.set_item_tooltip("Drag to resize");
-            }
-            (active && ui.is_mouse_dragging(MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
-        })
-        .flatten()
-}
-
-/// The Map tags column's width beside a tag: the user's, within the room.
-/// The Map tags column at its narrowest, and the room it leaves the tag.
-const COLUMN_MIN_W: f32 = 180.0;
-const TAG_MIN_W: f32 = 420.0;
-
-fn tags_column_w(app: &App, room: f32) -> f32 {
-    use super::sidebar_tags::COLUMN_W;
-    app.frame.widths.tags_column.unwrap_or(COLUMN_W).clamp(COLUMN_MIN_W, (room - TAG_MIN_W).max(COLUMN_MIN_W))
 }
 
 /// The lenses of a link: the bench's own first, the tag's after it.
@@ -740,25 +747,6 @@ impl Studio {
                 return;
             }
         }
-        // One of the open level's tags: the Map tags column stands at the
-        // Bench's left, so the next tag is one click away
-        // (docs/apps/studio/frame.md, "Map tags column").
-        let r = match &bench {
-            Bench::Link(link) if tags_column(app, link, r) => {
-                let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
-                let window = pinned(ui.window("Scenario tags###bench-map-tags"), column, WindowFlags::empty());
-                window.build(|| {
-                    let _compact = theme::density(ui, theme::Density::Compact);
-                    self.map_tags_column(ui, app);
-                });
-                let edge = column.pos[0] + column.size[0] + PANE_GAP * 0.5;
-                if let Some(x) = splitter(ui, "##map-tags-splitter", edge, r.pos[1], r.size[1]) {
-                    app.frame.widths.tags_column = Some((x - r.pos[0]).clamp(COLUMN_MIN_W, (r.size[0] - TAG_MIN_W).max(COLUMN_MIN_W)));
-                }
-                rest
-            }
-            _ => r,
-        };
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
@@ -1027,7 +1015,11 @@ impl Studio {
                 // The prompt follows what the sidebar shows: the art
                 // bible's list, tags not there yet, or the tag tree.
                 let bible = self.library.showing_bible();
-                let missing = self.library.tags_missing();
+                let level = app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()));
+                let state = crate::app::tags_side::TagsEmpty::of(
+                    level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                    self.library.library(),
+                );
                 let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
@@ -1040,32 +1032,18 @@ impl Studio {
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {
-                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            // An empty list says why here, once; a pick is asked for
+                            // only while there is a row to pick.
+                            match self.library.bible_empty().map(super::states::split_what) {
+                                Some((title, hint)) => theme::empty_state(ui, theme::icon::SEARCH, title, &hint),
+                                None => theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it."),
+                            }
                             None
-                        } else if missing == Some(true) {
-                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
-                            None
-                        } else if missing == Some(false) {
-                            theme::empty_state_action(
-                                ui,
-                                theme::icon::FILE,
-                                "No tags yet",
-                                "Extract the tags from a Halo 2 source to browse them here.",
-                                "Set up Tags\u{2026}",
-                            )
-                            .then_some(EmptyBench::SetUpTags)
                         } else {
-                            // With no index there is nothing to select: the
-                            // list beside says why and offers Set up Tags.
-                            let hint = if !repository(app) || app.index_now().is_some() {
-                                "Select a folder to browse its contents or a tag to inspect it."
-                            } else if app.index_status()["state"] == "building" {
-                                "Tags open here once the index is built."
-                            } else {
-                                "Tags open here once the list beside has them."
-                            };
-                            theme::empty_state(ui, theme::icon::FILE, "No tag open", hint);
-                            None
+                            // The Tags tab's one state with no tag open: the
+                            // list beside stays quiet while this says it
+                            // (`app::tags_side::TagsEmpty`).
+                            tags_empty(ui, app, &state)
                         }
                     })
                     .flatten();
@@ -1077,6 +1055,12 @@ impl Studio {
                     Some(EmptyBench::SetUpTags) => {
                         self.workspace.set_up_tags();
                         actions.push(Action::ShowHome);
+                    }
+                    Some(EmptyBench::BrowseLevel) => {
+                        actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                    }
+                    Some(EmptyBench::OpenTag(id)) => {
+                        actions.push(Action::Tag(crate::app::TagAction::Select(id)));
                     }
                     None => {}
                 }
@@ -1235,7 +1219,7 @@ impl Studio {
                 let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
                 window.build(|| {
                     super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app);
+                    super::patches::section(ui, app, false);
                 });
             }
             _ => {
@@ -1452,6 +1436,10 @@ impl Studio {
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+            }
+            Drawer::Review => {
+                next(r);
+                self.review_window(ui, app, actions, gpu);
             }
             Drawer::Imports => {
                 let (list, detail) = r.split_x(r.size[0] * 0.58);

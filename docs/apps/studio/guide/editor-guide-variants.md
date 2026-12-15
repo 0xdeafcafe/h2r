@@ -266,14 +266,14 @@ serves before anything is published.
 ![The Playlists tool with the default lineup's Team Slayer playlist: the 16 playlists on the left, its entries in the middle, presets and variant sources on the right](../../../images/editor/hopper-playlist.jpg)
 
 - **Playlists** (left): **New**, **Default lineup**, **Open...**,
-  the file's path and form, then the 16
+  the file's path (hover it for how the file is stored), then the 16
   playlists. Hover over one for its type and number of entries; one that
   wouldn't save has a warning mark.
 
   ![The Playlists panel: New, Default lineup, Open..., Save, Save as..., not saved yet (download envelope), then playlists 1 Rumble Pit, 2 Team Slayer (selected), 3 Team Skirmish and on to 16 (untitled)](../../../images/editor/hopper-list.png)
   
   *The default lineup's 16 playlists, Team Slayer selected.*
-- **Entries** (middle): the playlist's **Title** (at most 15 characters)
+- **Entries** (middle): the playlist's **Title** (at most 15 bytes, shown beside it)
   and **Description** (at most 127), then one row per entry: its **Map**,
   its **Game variant**, its **Weight** and the
   resulting **Chance**, then buttons to move it up or down, duplicate it
@@ -292,7 +292,8 @@ serves before anything is published.
   ***Advanced: raw fields**, opened.*
 
 Map names come from your disc. Without a disc, maps show as numbers
-(`map id 3`) and presets can't be used.
+(`map id 3`) and presets can't fill a playlist: the Inspector says so under
+the preset list, with **Open a disc or scenario...**.
 
 ### Edit a playlist
 

@@ -135,6 +135,9 @@ pub struct PlayUi {
     /// Native file dialogs (**Locate h2...**). Off in
     /// headless renders and tests.
     pub dialogs: bool,
+    /// Open the game link menu on the next frame: a page's **Pair a
+    /// game...** (`Fix::PairGame`) asks for it from outside the bar.
+    pub open_link_menu: bool,
 }
 
 impl Default for PlayUi {
@@ -152,8 +155,52 @@ impl Default for PlayUi {
             vr_picker: Default::default(),
             lab: Default::default(),
             dialogs: true,
+            open_link_menu: false,
         }
     }
+}
+
+/// The keyboard state the game's keys read (`PlayUi::shortcuts`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Held {
+    /// A text field has the keys.
+    typing: bool,
+    /// A menu or a dialog is open.
+    popup: bool,
+    shift: bool,
+    alt: bool,
+    /// Cmd or Ctrl.
+    cmd: bool,
+}
+
+/// What a press of the game's keys asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlayKey {
+    /// Switch Edit and Play; `here` puts the Spartan at the camera.
+    Mode { here: bool },
+    Play,
+    Stop,
+}
+
+/// The one request a press of P or F5 makes, or none. Shift+P is the
+/// level's Place list (`app::shortcuts`), so Spartan to camera is
+/// Shift+Alt+P: one press, one meaning. Tab is not used: the model, mesh
+/// and block-out editors take it for their own Edit mode.
+fn play_key(held: Held, p: bool, f5: bool) -> Option<PlayKey> {
+    if held.typing || held.popup || held.cmd {
+        return None;
+    }
+    if p {
+        return match (held.shift, held.alt) {
+            (false, false) => Some(PlayKey::Mode { here: false }),
+            (true, true) => Some(PlayKey::Mode { here: true }),
+            _ => None,
+        };
+    }
+    if f5 && !held.alt {
+        return Some(if held.shift { PlayKey::Stop } else { PlayKey::Play });
+    }
+    None
 }
 
 impl PlayUi {
@@ -162,39 +209,47 @@ impl PlayUi {
         app.poll_simulation();
     }
 
-    /// F5 plays, Shift+F5 stops the game this editor started.
+    /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,
+    /// Shift+F5 stops the game this editor started, P switches Edit and
+    /// Play (`play::mode_switch`) and Shift+Alt+P resumes with the Spartan
+    /// at the camera. None runs while a text field has the keys or a menu
+    /// or a dialog is open: the dialog owns the keyboard, as it does for
+    /// the shell's level rows.
     pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
-        if ui.io().want_text_input() {
-            return;
-        }
-        // P switches Edit and Play (`play::mode_switch`); Shift+P is
-        // Spartan to camera. Tab is not used: the model, mesh and block-out
-        // editors take it for their own Edit mode.
         let io = ui.io();
-        if ui.is_key_pressed_with_repeat(Key::P, false) && !io.key_ctrl() && !io.key_alt() && !io.key_super() {
-            let view = self.play.displayed_link(app);
-            let at_rest = app.pairing.held
-                && view.paired
-                && view.own.is_some()
-                && matches!(app.game_at(), crate::app::world::GameAt::Here);
-            if self.play.can_pause_sim(app) || self.play.sim_paused() || at_rest {
-                let want_play = !self.play.is_playing(app);
-                self.play.request(Request::Mode { play: want_play, here: io.key_shift() && want_play });
+        let held = Held {
+            typing: io.want_text_input(),
+            popup: ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
+            shift: io.key_shift(),
+            alt: io.key_alt(),
+            cmd: io.key_ctrl() || io.key_super(),
+        };
+        let p = ui.is_key_pressed_with_repeat(Key::P, false);
+        let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
+        match play_key(held, p, f5) {
+            Some(PlayKey::Mode { here }) => {
+                let view = self.play.displayed_link(app);
+                let at_rest = app.pairing.held
+                    && view.paired
+                    && view.own.is_some()
+                    && matches!(app.game_at(), crate::app::world::GameAt::Here);
+                if self.play.can_pause_sim(app) || self.play.sim_paused() || at_rest {
+                    let want_play = !self.play.is_playing(app);
+                    self.play.request(Request::Mode { play: want_play, here: here && want_play });
+                }
             }
-            return;
+            Some(PlayKey::Play) => self.play.request(Request::Play),
+            Some(PlayKey::Stop) => self.play.request(Request::Stop),
+            None => {}
         }
-        if !ui.is_key_pressed_with_repeat(Key::F5, false) {
-            return;
-        }
-        self.play.request(if ui.io().key_shift() {
-            Request::Stop
-        } else {
-            Request::Play
-        });
     }
 
     pub fn session_menu(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        self.link_popup(ui, app, view, clicked);
+        // Under the pill, right edges level: the pill ends the bar, and a
+        // popup at the mouse would cover it.
+        let anchor = [ui.item_rect_max()[0], ui.item_rect_max()[1] + 2.0];
+        let clicked = clicked || std::mem::take(&mut self.open_link_menu);
+        self.link_popup(ui, app, view, clicked, anchor);
         const ASK: &str = "Playtest";
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
@@ -229,10 +284,13 @@ impl PlayUi {
         }
     }
 
-    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
+    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool, anchor: [f32; 2]) {
         // The session menu opens here in the global bar’s ID scope.
         if clicked {
             ui.open_popup(LINK_POPUP);
+        }
+        if ui.is_popup_open(LINK_POPUP) {
+            super::controls::next_popup_under_right(anchor);
         }
         let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
             return;
@@ -516,7 +574,7 @@ impl PlayUi {
                 ui.set_item_tooltip(if playing {
                     "Freeze your character and fly the camera (P)"
                 } else {
-                    "Resume control from this tick (P) or move your character to the camera (Shift+P)"
+                    "Resume control from this tick (P) or move your character to the camera (Shift+click, Shift+Alt+P)"
                 });
             }
             if self.play.sim_paused() {
@@ -997,13 +1055,15 @@ impl PlayUi {
             loading::draw(ui, [x, y, w, h], &line);
             return;
         }
-        // No h2: locating it is the one way out.
-        let missing = app.pairing.start_failure.as_deref().is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
+        // No h2, or one older than Studio: locating one is the one way out.
+        let failure = app.pairing.start_failure.as_deref();
+        let older = failure.filter(|why| why.contains(play::h2_settings::OLDER_MARK)).map(recovery::older_sentence);
+        let missing = older.is_some() || failure.is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
         let (glyph, title, hint, label, id) = if missing {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
-                "Studio can't find the game (h2). Locate it to start the live view.",
+                older.unwrap_or("Studio can't find the game (h2). Locate it to start the live view."),
                 "Locate h2\u{2026}",
                 "world-locate-h2",
             )
@@ -1116,6 +1176,8 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
         app.light_bake_ask_dismiss();
     }
     ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+    // The strip goes on beside the chip, not on a row of its own.
+    super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
 
 fn bots_picker(ui: &Ui, play: &mut Play) {
@@ -1180,7 +1242,8 @@ impl PlayUi {
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             self.game_details(ui, app);
-            super::patches::section(ui, app);
+            let unsaved = super::patches::unsaved(ui, app);
+            super::patches::section(ui, app, unsaved);
             if !app.pairing.journal.is_empty() {
                 ui.separator_with_text("Already in the game");
                 for c in &app.pairing.journal {
@@ -1333,5 +1396,30 @@ mod walk_split_tests {
     fn launch_names_the_game_it_starts() {
         assert_eq!(launch_label(true), "Launch mission");
         assert_eq!(launch_label(false), "Launch round\u{2026}");
+    }
+}
+
+#[cfg(test)]
+mod play_key_tests {
+    use super::{Held, PlayKey, play_key};
+
+    /// Blind-5 ux #15 and #29: Shift+P is the Place list's alone, Spartan
+    /// to camera is Shift+Alt+P, and no game key runs under a dialog or
+    /// while a field has the keys.
+    #[test]
+    fn each_press_makes_one_request_and_none_under_a_dialog() {
+        let plain = Held::default();
+        let shift = Held { shift: true, ..plain };
+        assert_eq!(play_key(plain, true, false), Some(PlayKey::Mode { here: false }));
+        assert_eq!(play_key(shift, true, false), None, "Shift+P is Place");
+        assert_eq!(play_key(Held { alt: true, ..shift }, true, false), Some(PlayKey::Mode { here: true }));
+        assert_eq!(play_key(Held { alt: true, ..plain }, true, false), None, "Alt+P is the plan tool");
+        assert_eq!(play_key(plain, false, true), Some(PlayKey::Play));
+        assert_eq!(play_key(shift, false, true), Some(PlayKey::Stop));
+        for blocked in [Held { popup: true, ..plain }, Held { typing: true, ..plain }, Held { cmd: true, ..plain }] {
+            assert_eq!(play_key(blocked, true, false), None, "{blocked:?}");
+            assert_eq!(play_key(blocked, false, true), None, "{blocked:?}");
+            assert_eq!(play_key(Held { shift: true, ..blocked }, false, true), None, "{blocked:?}");
+        }
     }
 }

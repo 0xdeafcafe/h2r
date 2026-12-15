@@ -23,7 +23,9 @@ impl Studio {
             | ImportMesh | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open a Studio window to choose files"),
             OpenSource | OpenFolder => None,
-            ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            // Local packages open with no scenario; its own are listed when one is.
+            OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
@@ -82,7 +84,7 @@ impl Studio {
             GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            Review => self.show_review,
+            Review => !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review),
             Chat => self.console.chat_open(),
             LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
             SidePanel => !app.frame.home && app.frame.docks[frame::panel_index(app)].side_open(),
@@ -142,7 +144,11 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
-            Review => self.show_review = !self.show_review,
+            Review => {
+                let open = !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review);
+                app.frame.home = false;
+                app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
+            }
             Chat => self.toggle_chat(),
             CheatSheet => interact::toggle_sheet(),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or

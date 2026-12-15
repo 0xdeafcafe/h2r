@@ -182,6 +182,10 @@ pub(crate) struct NewTagDraft {
     pub failure: Option<String>,
     /// The tag Create wrote that did not open.
     pub written: Option<NewTagWritten>,
+    /// The path field's caret goes after the prefilled folder the first
+    /// time it takes the keyboard, rather than the folder being selected
+    /// for the first key to replace.
+    pub caret_end: bool,
 }
 
 impl NewTagDraft {
@@ -207,6 +211,7 @@ impl NewTagDraft {
             checked: None,
             failure: None,
             written: None,
+            caret_end: true,
         }
     }
 }
@@ -233,16 +238,50 @@ pub(crate) fn new_tag_offers(group: map::FourCC) -> bool {
     tag_groups().any(|g| g == group)
 }
 
-pub(crate) fn new_tag_path(path: &str) -> Result<String, String> {
+/// A tag path for New tag's diagnoses to show, of `group`'s kind.
+pub(crate) fn example_tag_path(group: map::FourCC) -> String {
+    match &group.0 {
+        b"wgit" => "ui\\screens\\new_screen".to_owned(),
+        b"nhdt" => "ui\\hud\\new_hud".to_owned(),
+        _ => format!("my_tags\\new_{}", crate::app::kinds::extension(group)),
+    }
+}
+
+/// `path` as a tag path of `group` (`\` between folders and the name), or
+/// what is wrong with it, named: no name yet, a `..` or `.` part, an empty
+/// folder, a leading `\`, or a character a file name cannot hold. A
+/// diagnosis with an example gives one of `group`'s kind.
+pub(crate) fn new_tag_path(path: &str, group: map::FourCC) -> Result<String, String> {
     let path = path.trim().replace('/', "\\");
-    if path.split('\\').any(|part| {
-        part.is_empty()
-            || part.starts_with('.')
-            || part.ends_with(['.', ' '])
-            || part.contains([':', '*', '?', '"', '<', '>', '|'])
-            || part.chars().any(char::is_control)
-    }) {
-        return Err("Enter a tag path such as ui\\hud\\new_hud, using folders and a name.".into());
+    let example = example_tag_path(group);
+    if path.is_empty() {
+        return Err(format!("Enter a tag path, such as {example}."));
+    }
+    if path.starts_with('\\') {
+        return Err(format!("Use a relative tag path without the leading \\, such as {example}."));
+    }
+    if path.ends_with('\\') {
+        return Err(format!("Enter a name after {path}."));
+    }
+    for part in path.split('\\') {
+        if part == ".." || part == "." {
+            return Err(format!("Use a relative tag path without \u{201c}{part}\u{201d}, such as {example}."));
+        }
+        if part.is_empty() {
+            return Err("Remove the empty folder (\\\\) from the path.".to_owned());
+        }
+        if part.starts_with('.') {
+            return Err(format!("\u{201c}{part}\u{201d} starts with a dot, which a folder or name cannot."));
+        }
+        if part.ends_with(['.', ' ']) {
+            return Err(format!("\u{201c}{part}\u{201d} ends with a dot or a space, which a folder or name cannot."));
+        }
+        if let Some(c) = part.chars().find(|c| [':', '*', '?', '"', '<', '>', '|'].contains(c)) {
+            return Err(format!("\u{201c}{part}\u{201d} holds {c}, which a tag path cannot."));
+        }
+        if part.chars().any(char::is_control) {
+            return Err(format!("\u{201c}{part}\u{201d} holds a control character."));
+        }
     }
     Ok(path)
 }
@@ -477,7 +516,7 @@ impl App {
         if !tag_groups().any(|g| g == group) {
             return Err(Refused(format!("{} has no starter tag source", fourcc_text(group))));
         }
-        let key = TagKey::new(group, new_tag_path(path).map_err(Params)?);
+        let key = TagKey::new(group, new_tag_path(path, group).map_err(Params)?);
         self.sync_tags();
         let in_map = self.tags.tags().iter().any(|tag| {
             tag.group == key.group && tag.name.eq_ignore_ascii_case(&key.path)

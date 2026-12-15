@@ -149,6 +149,14 @@ sprite coordinates are always s16 on the Xbox.
   11:11:10 field at its lowest value (-1024 or -512), which comes back one
   higher: both read as -1. Vista to Xbox to Vista is within one s16 step
   (1/32767) and one 11:11:10 step (1/511 for the 10-bit field).
+- A tree read from a cache file names one resource table node, and one
+  raw, from every block info whose table (or block) has the same bytes:
+  two sections of one stream shape share a table. `pc_tags::raws` reads
+  every table and block before it writes any, gives an info whose new
+  table or block differs from what the shared node or raw took a node or
+  raw of its own, and then parses every info against its block as
+  `LoadedBlock::parse` does; one that does not read back is refused,
+  naming the tag, the node and the info's offset.
 - `from_pc` rounds to the nearest step. Bungie's Xbox tool rounds down (see
   the [2026-12-15 note](notes/2026-12-15-vista-inline-streams.md)), so a
   converted buffer can differ from the retail one by a step.

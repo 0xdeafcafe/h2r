@@ -1011,6 +1011,9 @@ impl App {
         if self.find_doc(&self.doc_id(Doc::Tag(id))) == Some(Doc::Tag(id)) {
             self.fields_only.insert(id);
             self.focus_doc(Doc::Tag(id));
+            // The field panel in the work area and the header, under the
+            // selected tab, whatever lens the tag's link remembered.
+            self.bench_follows(Doc::Tag(id));
         }
     }
 
@@ -1058,8 +1061,20 @@ impl App {
                 // Open shows the tag in its group's editor again.
                 self.fields_only.remove(&id);
                 self.open_doc(Doc::Tag(id));
+                // The tab, the header and the work area name this tag.
+                self.bench_follows(Doc::Tag(id));
             }
             None => self.error(format!("{text} is not in the open scenario")),
+        }
+    }
+
+    /// An item with no editor of its own (a playlist fragment, a wave
+    /// set, a screen or HUD item): Open shows its package, where it is
+    /// listed, and says why, by the item's file rather than its key.
+    fn open_item_package(&mut self, package: &str, source: &str, why: &str) {
+        self.open_package_document(package);
+        if self.package_document.id() == Some(package) {
+            self.info(format!("{source}: {why}; its package {package} shows it"));
         }
     }
 
@@ -1069,9 +1084,10 @@ impl App {
     /// editor, a `variant` in the variant's settings, a `map-variant` as
     /// the Forge variant document, a `tag`, `bitmap`,
     /// `model`, `animation` or `sound` item the tag it adds, an `edits`
-    /// item the first tag its file names. A `playlist` item's fragment has
-    /// no editor (the Playlists tool opens a `multiplayer_hopper.dat`) and
-    /// is refused by name. Script and variant tabs carry the item's id.
+    /// item the first tag its file names. An item with no editor of its own (a
+    /// `playlist` item's fragment: the Playlists tool opens a
+    /// `multiplayer_hopper.dat`) opens its package and says why
+    /// ([`Self::open_item_package`]). Script and variant tabs carry the item's id.
     /// Items that open in a tag editor use `map` when supplied.
     fn open_item(&mut self, asset: &str, package: &str, n: usize, map: Option<&str>) {
         let set = read_set(&self.data_root());
@@ -1119,9 +1135,7 @@ impl App {
                     return self.error(format!("{asset}: the item names no source file"));
                 };
                 if source.ends_with(".firefight.json") {
-                    return self.error(format!(
-                        "{asset}: a wave set builds into the map and has no editor"
-                    ));
+                    return self.open_item_package(package, source, "a wave set builds into the map and has no editor of its own");
                 }
                 let file = std::path::PathBuf::from(dir).join(source);
                 // The script editor's one dirty check: a changed script
@@ -1154,10 +1168,12 @@ impl App {
                 self.open_forge_item(&item_id, source, bytes.as_deref(), path);
             }
             ItemKind::Playlist => {
-                self.error(format!(
-                    "{asset}: a playlist item's fragment has no editor (the Playlists tool \
-                     opens a multiplayer_hopper.dat)"
-                ));
+                let source = item.source.clone().unwrap_or_else(|| item_id.clone());
+                self.open_item_package(
+                    package,
+                    &source,
+                    "a playlist fragment has no editor of its own (the Playlists tool opens a multiplayer_hopper.dat)",
+                );
             }
             ItemKind::Edits => {
                 let Some(source) = item.source.as_deref() else {
@@ -1197,7 +1213,8 @@ impl App {
                         .ok()
                         .and_then(|v| v.as_str().map(str::to_owned))
                         .unwrap_or_else(|| format!("{:?}", item.kind));
-                    self.error(format!("{asset}: a {kind} item has no editor yet"))
+                    let source = item.source.clone().unwrap_or_else(|| item_id.clone());
+                    self.open_item_package(package, &source, &format!("a {kind} item has no editor yet"))
                 }
             },
         }

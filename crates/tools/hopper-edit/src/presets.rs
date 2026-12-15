@@ -520,6 +520,7 @@ pub fn resolve(preset: &Preset, catalog: Option<&Catalog>, published: &[EditHopp
             games.push(ResolvedGame {
                 label: label.clone(),
                 record: Some(EditRecord {
+                    key: crate::model::fresh_key(),
                     id: map.id,
                     string: r.string.clone(),
                     flags: r.flags,
@@ -559,7 +560,16 @@ pub fn apply(h: &EditHopper, r: &Resolution) -> EditHopper {
     out.title = clip(&r.title, MAX_TITLE);
     out.description = clip(&r.description, MAX_DESCRIPTION);
     if !r.records.is_empty() {
-        out.records = r.records.clone();
+        // New entries: none of them is one the hopper had.
+        out.records = r
+            .records
+            .iter()
+            .cloned()
+            .map(|mut e| {
+                e.key = crate::model::fresh_key();
+                e
+            })
+            .collect();
     }
     out
 }

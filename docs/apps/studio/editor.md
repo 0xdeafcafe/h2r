@@ -36,7 +36,7 @@ cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <ma
 The package is `studio`; its binary is `h2-editor`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists
 (`editor_core::default_disc`); with none, it starts empty and **File >
-Open disc or scenario...** opens one later. A disc image lists every
+Open disc or map...** opens one later. A disc image lists every
 `/maps/*.map`; a loose `.map` lists itself, and its directory's
 `mainmenu.map`, `shared.map` and `single_player_shared.map` serve as the
 shared caches. The source is read-only.
@@ -115,7 +115,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the view row with the one search, and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Scenario tags column at its left ([frame.md](frame.md#map-tags-column)).
+- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the view row with the one search, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as
@@ -205,7 +205,7 @@ no menu bar of its own: the menus are the system's
   Quit, Restart, another map, Close scenario and Open ask one list of
   every edit they would drop: dirty tools, string drafts, the
   environment, a typed water height, variants, scripts and other drafts,
-  with Save all, Review per row, Discard and Cancel
+  with Review per row, then Cancel, Discard and Save all (Enter)
   ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
@@ -248,7 +248,7 @@ the links, editor choices and read problems over the socket.
 |---|---|---|
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
-| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
+| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker, headed with what waits ("Choose where to save this playlist file: ..."); the Log keeps that as information, not an error, and the agent API answers `NO_TARGET`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
 **Revert** is disabled. **Copy into package…** writes a tag recipe and
@@ -379,14 +379,19 @@ UI; `ui/ui_screens.rs` draws it.
   is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
   inspector shows its entry of `View::json`.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
-  effect goes to the log. List screens step their real `ListClass`
+  effect goes to the log. Above it the screen's title, then the focused
+  row (`Focus · row n` faint, then its label). The keys keep the
+  controller's rows (Up Y Back, Left Right X B, Down A Start) while four fit
+  across the inspector, else five rows of two (`ui::ui_screens::pad_layout`). List screens step their real `ListClass`
   over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
   drag, resize, nudge and retype widgets on the picture
-  (`ui/ui_screens/edit.rs`), with a **Selected** section and an
+  (`ui/ui_screens/edit.rs`), with a **Selected** section (its edges two a
+  row while each field shows a signed five-digit value beside its steppers,
+  else one a row: `rect_fields`) and an
   **Elements** table in the inspector ([main-menu.md](main-menu.md)):
   two-line rows, the element's ID (cut in the middle, whole on hover)
   over its top left, and its text over its bitmap. Our screens' edits change their

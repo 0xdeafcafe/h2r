@@ -240,7 +240,7 @@ fn closable(app: &App) -> Option<String> {
 fn preview(app: &App) -> Option<String> {
     match app.front_doc() {
         None => Some("Open a document to preview first".to_owned()),
-        Some(doc) => app.in_game_available(doc).err(),
+        Some(doc) => app.in_game_off(doc),
     }
 }
 
@@ -257,7 +257,7 @@ fn game_content(_: &App) -> Action {
 }
 
 fn clips(_: &App) -> Action {
-    Action::OpenPage("films".to_owned())
+    Action::OpenClips
 }
 
 fn close_page(_: &App) -> Action {
@@ -324,9 +324,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-playlist", M::File, "New", i::PLUS, "New playlist file", "An empty playlist file in the Playlists editor", R::Command(MenuCommand::NewPlaylist)),
     def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
-    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or scenario...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
-    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "The packages made for the open scenario", R::Window(W::OpenPackage)),
+    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
     def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
@@ -366,7 +366,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", i::CHECK, "Review", "The review queue beside the window", R::Window(W::Review)),
+    def("review", M::View, "Show", i::CHECK, "Review", "The review queue in the drawer", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
     // The three fixed regions (`app::dock::Dock`): `layout.set` sets the same.
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the side panel and the drawer as they are", R::Window(W::LockLayout)),
@@ -402,28 +402,28 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // Help.
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
     // Content: what can be opened.
-    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one", R::Row(Row::Maps)),
+    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)),
     def("new-map", M::Content, "Scenario", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
     def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
-    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake", R::Act(lightmaps)).when(scenario),
-    def("tags", M::Content, "Library", i::TREE, "Tag repo", "Browse every tag in the store, across all maps", R::Page("tags")),
+    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).when(scenario),
+    def("tags", M::Content, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
     def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("films", M::Content, "Library", i::FILM, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
-    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films", R::Act(game_content)),
-    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set its rules, save a variant", R::Page("game-content:variant")),
+    def("films", M::Content, "Library", i::FILM, "Captures", "Browse films and screenshots", R::Page("films")),
+    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants and films", R::Act(game_content)),
+    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set rules, save a variant", R::Page("game-content:variant")),
     def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
     def("playlists", M::Content, "Game content", i::LOG, "Playlists", "Which maps and variants a playlist rotates", R::Page("playlists")),
-    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", R::Page("skulls")),
+    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
     def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
-    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games installed in your disc folder", R::Row(Row::Games)),
-    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps", R::Row(Row::Imports)),
+    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
+    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions and their gaps", R::Row(Row::Imports)),
     // Engine: the game's own parts and the running game.
-    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked", R::Page("ui")),
+    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "Lay out and check game screens", R::Page("ui")),
     def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
-    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Test scenes, hands and weapon grips in a headset", R::Page("vr")),
+    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     def("engine-session", M::Engine, "Live game", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "The game's render passes, with Off and Solo on each", R::Page("rendering")),
+    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Engine, "Live game", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
     // Devices: one tab.
     def("device-builds", M::Devices, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
@@ -596,6 +596,11 @@ mod tests {
             assert!(!d.icon.is_empty() && !d.label.is_empty(), "{}", d.id);
             let n = d.explain.chars().count();
             assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
+            // The ribbon's 300 pt column shows about 44 characters of a
+            // caption before it cuts one (`controls::ribbon::COLUMN`).
+            if matches!(d.menu, Menu::Content | Menu::Engine) {
+                assert!(n <= 44, "{}: {n} characters cut in the ribbon's column", d.id);
+            }
         }
         // A menu's groups are contiguous: a group never comes back later.
         for menu in Menu::ALL {
@@ -653,7 +658,7 @@ mod tests {
         assert_eq!(heads, ["Scenario", "Library", "Game content", "Sources"]);
         let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
         assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
-        assert_eq!(labels(&content[1].1), ["Tag repo", "Strings", "Fonts", "Captures"]);
+        assert_eq!(labels(&content[1].1), ["Tag library", "Strings", "Fonts", "Captures"]);
         assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Playlists", "Skulls", "Campaigns"]);
         assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
         let engine = groups(Menu::Engine);
@@ -690,7 +695,7 @@ mod tests {
         assert_eq!(off(&app, get("games")), None);
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
         assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
-        assert_eq!(action(&app, get("clips")), Some(Action::OpenPage("films".into())));
+        assert_eq!(action(&app, get("clips")), Some(Action::OpenClips));
         // A window item with no window is off and says so.
         assert!(off(&app, get("open-source")).is_some());
     }

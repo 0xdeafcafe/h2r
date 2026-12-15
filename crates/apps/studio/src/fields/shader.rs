@@ -553,7 +553,12 @@ fn preview(
                 ui.text_colored(theme::WARN, format!("{} {s}", icon::ALERT));
             }
         }
-        Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} No preview: {e}", icon::ALERT)),
+        // A failed render draws its reason where the picture goes, never an
+        // empty well; the textures, colours and vectors below stay.
+        Some(Err(e)) => {
+            let (title, hint) = crate::ui::tags::preview::no_preview(e);
+            crate::ui::controls::view_state(ui, crate::ui::controls::ViewState::Failed, title, &hint, None);
+        }
         None => {}
     }
 }

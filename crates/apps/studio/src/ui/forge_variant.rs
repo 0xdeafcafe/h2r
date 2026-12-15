@@ -363,7 +363,16 @@ fn selected_block(ui: &Ui, app: &App, open: &Open, actions: &mut Vec<Action>) {
     }
     if let Some((block, index)) = app.session.selected() {
         let target = crate::app::forge_variants::target_text(forge_doc::Endpoint::base(block, index as u32));
-        dim_line(ui, &format!("Selected in the World: {} {index}", block.name()));
+        // Named as the inspector names it: `Teleporter destination ·
+        // Netgame flags #0`, never the block's code name.
+        let named = match app.session.scenario() {
+            Some(s) => {
+                let t = crate::app::props::title(s, block, index);
+                format!("{} · {}", t.name, t.detail)
+            }
+            None => format!("{} #{index}", block.name()),
+        };
+        controls::note(ui, &format!("Selected in the World: {named}"), None);
         properties(ui, &open.doc, block, &target, actions);
     }
 }

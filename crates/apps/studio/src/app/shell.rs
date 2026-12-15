@@ -308,6 +308,10 @@ impl Default for Scopes {
     }
 }
 
+/// Why the Playlists page's Save (File > Save, File > Save playlist file)
+/// is off with no playlist file open.
+pub const NO_PLAYLIST_FILE: &str = "Open a playlist file first";
+
 /// The tools' documents, in the order their tabs are first given.
 pub const TOOL_DOCS: [Doc; 12] = [
     Doc::Map,
@@ -630,15 +634,33 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            // The page's name until a file is open: no document yet.
+            Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            Doc::Ui => match &self.ui_screens.pick {
-                Some(Pick::Native { screen, state }) => format!("{screen} / {state}"),
-                Some(Pick::Retail { tag, .. }) => tag.clone(),
-                None => "UI".to_owned(),
-            },
+            // The tab's mark is every screen's edits: the title names the
+            // edited screens other than the one shown.
+            Doc::Ui => {
+                let (shown, screen) = match &self.ui_screens.pick {
+                    Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
+                    Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
+                    None => ("UI".to_owned(), None),
+                };
+                let others: Vec<String> = self
+                    .ui_screens
+                    .edit
+                    .dirty_screens()
+                    .into_iter()
+                    .filter(|s| Some(s.as_str()) != screen)
+                    .collect();
+                match others.as_slice() {
+                    [] => shown,
+                    [one] => format!("{shown} · {one} changed"),
+                    more => format!("{shown} · {} screens changed", more.len()),
+                }
+            }
             Doc::Hud => self
                 .hud
                 .session
@@ -732,8 +754,10 @@ impl App {
             return Ok(());
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
-        self.run(action);
-        if self.doc_dirty(doc) { Err("the save failed: the Log says why".into()) } else { Ok(()) }
+        // The save's own reason, as every caller says it (Close page,
+        // Quit, the Pending edits list), never a pointer to the log.
+        let lines = self.run_logged(action);
+        if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }
 
     /// Drop the edits closing `doc` asks about: the set, campaign or
@@ -742,24 +766,26 @@ impl App {
     pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
         let setup = &mut self.game_setup;
         match doc {
-            Doc::Skulls => setup.skulls.set = setup.skulls.saved.clone(),
+            Doc::Skulls => {
+                setup.skulls.set = setup.skulls.saved.clone();
+                setup.skulls.steps = Default::default();
+            }
             Doc::Campaigns => match setup.campaign.saved.clone() {
                 Some((info, missions)) => {
                     setup.campaign.info = info;
                     setup.campaign.missions = missions;
+                    setup.campaign.steps = Default::default();
                 }
                 None => setup.campaign = Default::default(),
             },
-            Doc::GameVariants => {
-                self.variants_editor().revert();
-            }
+            // The typed numbers and a waiting question go too: the closed
+            // tab leaves nothing unsaved behind.
+            Doc::GameVariants => self.variants_discard(),
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                if self.game_setup.variants.dirty() {
-                    self.variants_editor().revert();
-                }
+                self.variants_discard();
             }
             _ => {}
         }
@@ -801,8 +827,17 @@ impl App {
             Doc::GameVariants => {
                 self.game_setup.variants.editor().map_or((false, false), |e| (e.can_undo(), e.can_redo()))
             }
+            // The skull set's and the campaign's own histories.
+            Doc::Skulls => {
+                let s = &self.game_setup.skulls.steps;
+                (s.can_undo(), s.can_redo())
+            }
+            Doc::Campaigns => {
+                let s = &self.game_setup.campaign.steps;
+                (s.can_undo(), s.can_redo())
+            }
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameContent => (false, false),
+            Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -1494,8 +1529,16 @@ impl App {
             }
             return;
         }
-        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameContent) {
-            return self.info("game setup edits have no undo: change the value back");
+        if matches!(doc, Doc::Skulls | Doc::Campaigns) {
+            let setup = &mut self.game_setup;
+            let done = if doc == Doc::Skulls { setup.skulls.step(undo) } else { setup.campaign.step(undo) };
+            if !done {
+                self.edit_nothing(undo);
+            }
+            return;
+        }
+        if doc == Doc::GameContent {
+            return self.info("Game content edits nothing of its own: its rows open their editors");
         }
         if doc == Doc::Voice {
             return self.info("a voice's lines are rows: Remove takes one away");
@@ -1526,15 +1569,19 @@ impl App {
 
     /// The document whose undo stack Undo and Redo take: the tab in front
     /// while the Tags tool shows it (a camera track's: its editor's), the
-    /// bitmap on the Textures canvas (its tab or not), or the Game variants
-    /// tab in front (the open variant's); else none (the tool's own).
+    /// bitmap on the Textures canvas (its tab or not), or a tab drawn over
+    /// the Engine bench in front (Game variants: the open variant's; Skulls
+    /// and Campaigns: their own histories); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {
         match self.tool {
             ToolKind::Tags => self.tabs.front().filter(|&d| self.shows(d, ToolKind::Tags)),
+            // A document drawn over the Engine bench (Skulls, Campaigns,
+            // Game variants, the game type page, Game content) is its own
+            // stack, never the playlist's behind it.
             ToolKind::Playlists => self
                 .tabs
                 .front()
-                .filter(|&d| d == Doc::GameVariants),
+                .filter(|&d| d != Doc::Playlists && d.holder() == Some(ToolKind::Playlists)),
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
