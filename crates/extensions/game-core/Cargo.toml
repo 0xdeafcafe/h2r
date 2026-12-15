@@ -171,10 +171,6 @@ tag-defs-data.workspace = true
 level-packs.workspace = true
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
-# The real manifests the health and HUD tests resolve sandbox words through.
-h1-game.workspace = true
-h2-game.workspace = true
-h3-game.workspace = true
 
 
 [target.'cfg(unix)'.dependencies]

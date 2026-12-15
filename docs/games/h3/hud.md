@@ -110,7 +110,7 @@ For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels fr
 | A | `0x10` one weapon held, `0x20` two held; `0x40` unzoomed, `0x80` first zoom, `0x100` second zoom |
 | C | `1` primary, `2` off hand, `4` backpack |
 
-Grenade selection controls the two grenade highlights.
+Grenade selection controls the two grenade highlights. Other state words must admit an ordinary first-person multiplayer view. A gate that excludes that view appears by name in the loss report.
 
 ### Dual wielding
 
@@ -134,12 +134,15 @@ armed). A weapon HUD is never walked unarmed.
 While two weapons are held Halo 2 walks both weapons' HUDs, the primary's
 with word C `1` and the off hand's with `2`. A weapon whose crosshair
 collections gate a widget to `dual_wielding` draws its own dual
-crosshair through those widgets' gates. Any other weapon has its single
+crosshair through those widgets' gates.
+
+Any other weapon has its single
 crosshair split (`plan_weapon`): each static crosshair sprite drawn
 unzoomed while one weapon is held hides on `0x20`, and two halves of it
 (`hud::Half`, `hud::half_state`) show on `0x20` alone, the right of the
 aim in the primary's walk (hide C `6`) and the left in the off hand's
 (hide C `5`), as Halo 1's converted reticles split (`h1hud/weapon.rs`).
+
 The importer bakes each half as the tinted sprite with the texels on
 the other side of the aim cleared (`hud::half_texels`: the aim's column
 from the registration, the offset and the scale, flipped for a mirrored
@@ -184,13 +187,17 @@ invisible while active, the `shields_out` flash on
 clock (input 2), `GLOW_SPECIAL`, drawn through `widget_gradient_flash`,
 whose colour and alpha scale the walk sets
 (`hud_kit_core::walk::glow_colour`, by way of `target_colour`;
-`target_shown` hides it while the shield holds any charge). Its bitmap is
+`target_shown` hides it while the shield holds any charge).
+
+Its bitmap is
 a copy of the sprite, `<art>_glow<sequence>`, whose alpha is the glow:
 `shield_flash_bleed` is 200 x 96, green and blue 1, alpha up to 0.17 along
 its bottom edge towards the mirrored side, fading to 0 at the outer end
 and the top. Placed as Halo 3 places it (origin (1.02, 0), offset
 (0, -15), scale (1.7, 1), mirrored across its point), it spans 680 x 96
-virtual pixels across the bar, about twice its width. A glow in
+virtual pixels across the bar, about twice its width.
+
+A glow in
 another colour (the Elite's, `crosshair_enemy`) is drawn in `#ff1111` and
 named.
 
@@ -292,7 +299,11 @@ by reading, not seen in a game):
 
 ### The motion sensor
 
-Halo 2 draws the sensor's sweep and blips itself around a point from its sensor table ([h1-runtime/hud.md](../h1-runtime/hud.md), `hud_swap::SENSOR_CENTRES`). Halo 3 centres them at `sensor_origin`, (55, 630) in the 480i frame, 60 above the bottom left (**V**). Halo 3's HUD model (`h3-game`'s `game_registry::Hud`) takes its sensor centre from its HUD layout (`SensorCentre::Layout`), so under the `halo3` HUD `hud_swap::Sensor::activate` writes the `halo3` profile of `content/modes/hud-layouts.yaml`, (33, -35) from the bottom-left corner for every screen mode; `hud::sensor_centre` is the same point from the globals, and `the_halo3_layouts_sensor_is_the_converted_huds` holds the two together. Any other activation puts Halo 2's table back. The tracker's art, 117 texels at scale 1.15, is 80 HUD pixels across, near Halo 2's 83 pixel sensor.
+Halo 2 draws the sensor's sweep and blips itself around a point from its sensor table ([h1-runtime/hud.md](../h1-runtime/hud.md), `hud_swap::SENSOR_CENTRES`). Halo 3 centres them at `sensor_origin`, (55, 630) in the 480i frame, 60 above the bottom left (**V**).
+
+Halo 3's HUD model (`h3-game`'s `game_registry::Hud`) takes its sensor centre from its HUD layout (`SensorCentre::Layout`), so under the `halo3` HUD `hud_swap::Sensor::activate` writes the `halo3` profile of `content/modes/hud-layouts.yaml`, (33, -35) from the bottom-left corner for every screen mode; `hud::sensor_centre` is the same point from the globals, and `the_halo3_layouts_sensor_is_the_converted_huds` holds the two together. Any other activation puts Halo 2's table back.
+
+The tracker's art, 117 texels at scale 1.15, is 80 HUD pixels across, near Halo 2's 83 pixel sensor.
 
 ## Colours
 
@@ -347,7 +358,9 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 
 A Halo 3 row is its meter and its score text, nothing else (**V** `ui\chud\scoreboard` of `lockout.map`; Epitaph's import report names the same widgets). `friendly_area` holds the meter (`meter_single_color`, `scoreboard_meter`) and the score at (-140, 4). `enemy_area` holds the same and three possession icons. Neither row has a track, a frame or an emblem, so the converted plate has none: Halo 2's `player_emblem` and its team icon have no Halo 3 piece to take a place from.
 
-What Halo 3 shows of an empty row is the meter itself (E: `rasterizer\shaders\chud_meter_single_color`, [notes](notes/2026-12-14-scoreboard-meter-evidence.md)). The shader draws the whole sprite in the row's colour `cA` (`scoreboard_friendly`, `scoreboard_enemy`), shaded by green. A texel is unfilled past `sa / sb` across the sprite (`sa` the row's score, `sb` the most points, `chud_texture_bounds`). An unfilled texel keeps `A * (1 - B + B * sd)` of its alpha: blue 0 marks the frame, which shows at any fill, and the inside fades to `sd`. The rows' `sd` is `custom_scalar_b`: 0.4 for the viewer's row, 0.5 for the other.
+What Halo 3 shows of an empty row is the meter itself (E: `rasterizer\shaders\chud_meter_single_color`, [notes](notes/2026-12-14-scoreboard-meter-evidence.md)). The shader draws the whole sprite in the row's colour `cA` (`scoreboard_friendly`, `scoreboard_enemy`), shaded by green.
+
+A texel is unfilled past `sa / sb` across the sprite (`sa` the row's score, `sb` the most points, `chud_texture_bounds`). An unfilled texel keeps `A * (1 - B + B * sd)` of its alpha: blue 0 marks the frame, which shows at any fill, and the inside fades to `sd`. The rows' `sd` is `custom_scalar_b`: 0.4 for the viewer's row, 0.5 for the other.
 
 | `scoreboard_meter` sequence 0 (144 × 31) | Green | Blue | Alpha | Unfilled (viewer's row) |
 |---|---|---|---|---|

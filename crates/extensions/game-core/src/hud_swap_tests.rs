@@ -89,6 +89,7 @@ fn huds(m: &FlatMemory) -> [u32; 3] {
 
 #[test]
 fn halo2_points_every_owner_at_halo2s_hud() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     assert_eq!(apply(&mut m, &swaps(), style("halo2")).unwrap(), 3);
     assert_eq!(huds(&m), [H2_HUD; 3]);
@@ -98,6 +99,7 @@ fn halo2_points_every_owner_at_halo2s_hud() {
 
 #[test]
 fn halo1_puts_halo1s_hud_back() {
+    crate::register_games();
     // Guest memory outlives a game when the map stays loaded.
     let mut m = world(H2_HUD, H2_HUD);
     assert_eq!(apply(&mut m, &swaps(), style("halo1")).unwrap(), 3);
@@ -106,6 +108,7 @@ fn halo1_puts_halo1s_hud_back() {
 
 #[test]
 fn a_reference_to_another_hud_is_left_alone() {
+    crate::register_games();
     let mut m = world(OTHER_HUD, H1_HUD);
     assert_eq!(apply(&mut m, &swaps(), style("halo2")).unwrap(), 1);
     assert_eq!(huds(&m), [OTHER_HUD, OTHER_HUD, H2_HUD]);
@@ -113,6 +116,7 @@ fn a_reference_to_another_hud_is_left_alone() {
 
 #[test]
 fn a_standalone_swap_table_does_not_apply_to_a_same_named_store_image() {
+    crate::register_games();
     let hud = MapHud { swaps: swaps(), sensor: Some([45, -43]) };
     let mut m = world(H1_HUD, H1_HUD);
     assert_eq!(apply(&mut m, standalone_swaps(Some(&hud), true), style("halo2")).unwrap(), 0);
@@ -123,6 +127,7 @@ fn a_standalone_swap_table_does_not_apply_to_a_same_named_store_image() {
 
 #[test]
 fn an_empty_biped_interface_pointer_does_not_block_other_owners() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     m.set_u32(BIPED + UNIT_HUD_INTERFACES + 4, 0).unwrap();
     assert_eq!(apply(&mut m, &swaps(), style("halo2")).unwrap(), 1);
@@ -138,6 +143,7 @@ fn halo3_swaps() -> Vec<content::HudSwap> {
 
 #[test]
 fn halo3_points_every_owner_at_halo3s_hud_and_back() {
+    crate::register_games();
     let mut m = world(H2_HUD, H2_HUD);
     assert_eq!(apply(&mut m, &halo3_swaps(), style("halo3")).unwrap(), 3);
     assert_eq!(huds(&m), [OTHER_HUD; 3]);
@@ -149,6 +155,7 @@ fn halo3_points_every_owner_at_halo3s_hud_and_back() {
 
 #[test]
 fn an_owner_with_no_halo3_hud_keeps_what_it_has_under_halo3() {
+    crate::register_games();
     let mut m = world(H2_HUD, H1_HUD);
     assert_eq!(apply(&mut m, &swaps(), style("halo3")).unwrap(), 0);
     assert_eq!(huds(&m), [H2_HUD, H2_HUD, H1_HUD]);
@@ -156,6 +163,7 @@ fn an_owner_with_no_halo3_hud_keeps_what_it_has_under_halo3() {
 
 #[test]
 fn a_target_that_is_not_a_loaded_nhdt_changes_nothing() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     let bad = [content::HudSwap {
         owner: CYBORG,
@@ -176,6 +184,7 @@ fn a_target_that_is_not_a_loaded_nhdt_changes_nothing() {
 
 #[test]
 fn campaign_levels_read_their_hud_files() {
+    crate::register_games();
     let dir = std::env::temp_dir().join(format!("h1-hud-table-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(read_table(&dir).is_empty());
@@ -220,6 +229,7 @@ fn retail_sensor(m: &mut FlatMemory) {
 
 #[test]
 fn halo1s_hud_centres_the_motion_sensor_and_halo2s_puts_it_back() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     retail_sensor(&mut m);
     let mut s = Sensor::default();
@@ -254,6 +264,7 @@ fn halo1s_hud_centres_the_motion_sensor_and_halo2s_puts_it_back() {
 
 #[test]
 fn a_map_without_a_halo1_sensor_gets_halo2s_back() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     retail_sensor(&mut m);
     let mut s = Sensor::default();
@@ -270,6 +281,7 @@ fn a_map_without_a_halo1_sensor_gets_halo2s_back() {
 
 #[test]
 fn halo3s_hud_centres_the_sensor_at_its_own_point_with_no_swap_table() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     retail_sensor(&mut m);
     let mut s = Sensor::default();
@@ -284,6 +296,7 @@ fn halo3s_hud_centres_the_sensor_at_its_own_point_with_no_swap_table() {
 
 #[test]
 fn the_swap_plans_after_the_live_options() {
+    crate::register_games();
     let mut r = hooks::Registry::new(hooks::Switches::defaults());
     r.add(&crate::variant_ext::Transport { hle: None }).unwrap();
     r.add(&HudSwap {
@@ -299,6 +312,7 @@ fn the_swap_plans_after_the_live_options() {
 
 #[test]
 fn a_snapshot_keeps_halo2s_sensor_table() {
+    crate::register_games();
     let mut m = world(H1_HUD, H1_HUD);
     retail_sensor(&mut m);
     let mut s = Sensor::default();

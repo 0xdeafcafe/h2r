@@ -40,6 +40,7 @@ fn the_override_names_a_model_or_nothing() {
 
 #[test]
 fn the_override_beats_the_map_and_the_hosts_is_the_default() {
+    crate::register_games();
     let _l = model_lock();
     force(None);
     write(&MAP_MODE, None);
@@ -65,6 +66,7 @@ fn sample_at(health: f32, flags_high: u8) -> Sample {
 
 #[test]
 fn a_body_that_does_not_heal_undoes_a_rise_and_keeps_every_fall() {
+    crate::register_games();
     let before = sample_at(0.4, 0x00);
     // The regeneration raised it and set "recharging": both undone, the
     // other bits of the byte as the update left them.
@@ -162,6 +164,7 @@ fn game() -> FakeGuest {
 
 #[test]
 fn only_a_players_biped_is_sampled() {
+    crate::register_games();
     let g = game();
     assert_eq!(
         sample(&g, UNIT).unwrap(),
@@ -179,6 +182,7 @@ fn only_a_players_biped_is_sampled() {
 
 #[test]
 fn apply_hold_writes_back_only_a_rise() {
+    crate::register_games();
     let mut g = game();
     let before = sample(&g, UNIT).unwrap().unwrap();
     g.put_f32(BODY + BODY_HEALTH, 0.6)
@@ -199,6 +203,7 @@ fn apply_hold_writes_back_only_a_rise() {
 
 #[test]
 fn the_lines_say_what_happened() {
+    crate::register_games();
     assert_eq!(
         restore_line(UNIT, Some(0.3), true, h1()),
         "health: health pack: object 0xe0010000, a player's body at 0.300, restored to full (Halo: Combat Evolved's model (halo1))"
@@ -219,6 +224,7 @@ fn the_lines_say_what_happened() {
 /// fixture module: `0x402000` the update, `0x403000` the restore.
 #[test]
 fn the_hooks_hold_regeneration_on_the_feature_plan() {
+    crate::register_games();
     use hooks::points::{BODY_RESTORE, GAME_ACTIVATE, GAME_TICK, OBJECT_DAMAGE_UPDATE};
     use runtime::guest::Permissions;
     use runtime::{Dispatch, Event, Guest, Runner, Runtime, exec::HARNESS_EXIT};
@@ -381,6 +387,7 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
 
 #[test]
 fn the_model_follows_the_sandbox_the_image_was_built_for() {
+    crate::register_games();
     use crate::sandbox::{Built, record};
     let _l = model_lock();
     let built = |health: bool| Built {
@@ -432,6 +439,7 @@ fn the_loaded_map_name_reads_from_the_cache_header() {
 
 #[test]
 fn snapshots_wait_for_a_damage_update_or_restore_between_its_hooks() {
+    crate::register_games();
     let s = State::default();
     assert_eq!(s.live(), None);
     s.armed.store(true, Ordering::Relaxed);
@@ -445,6 +453,7 @@ fn snapshots_wait_for_a_damage_update_or_restore_between_its_hooks() {
 
 #[test]
 fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
+    crate::register_games();
     let _l = model_lock();
     force(None);
     set_mode(h2());
@@ -479,6 +488,7 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
 /// 3's while it is owed) runs the host's.
 #[test]
 fn the_health_word_picks_the_model_whatever_the_hud() {
+    crate::register_games();
     use crate::sandbox::Built;
     let _l = model_lock();
     let built = |health: &str, hud: &str| Built {

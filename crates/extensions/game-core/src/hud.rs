@@ -249,6 +249,7 @@ mod tests {
 
     #[test]
     fn a_halo3_sandbox_shows_halo3s_hud() {
+        crate::register_games();
         crate::sandbox::record("hud_h3", Some(built("halo3")));
         let s = style_for_map("hud_h3");
         assert_eq!(s, test_style("halo3"));
@@ -262,6 +263,7 @@ mod tests {
     /// layout's; each word's layout is its own.
     #[test]
     fn each_hud_word_names_its_games_model() {
+        crate::register_games();
         use game_registry::SensorCentre::*;
         for (word, sensor) in [("halo1", Map), ("halo2", Host), ("halo3", Layout)] {
             let s = test_style(word);
@@ -274,6 +276,7 @@ mod tests {
 
     #[test]
     fn pogo_uses_only_the_loaded_maps_energy_hud_and_each_users_charge() {
+        crate::register_games();
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let find = |name: &str| match name {
             r"objects\weapons\multiplayer\pogo\pogo" => Some(11),
@@ -300,8 +303,8 @@ mod tests {
 
     #[test]
     fn the_style_counts_from_the_next_start() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::register_games();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::sandbox::record("hud_a30", Some(built("halo1")));
         assert_eq!(start("hud_a30"), test_style("halo1"));
         crate::sandbox::record("hud_a30", Some(built("halo2")));
@@ -312,8 +315,8 @@ mod tests {
 
     #[test]
     fn a_snapshot_keeps_the_style_in_force() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::register_games();
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::sandbox::record("hud_snap", Some(built("halo1")));
         start("hud_snap");
         let bytes = save_state();
