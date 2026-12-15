@@ -65,8 +65,8 @@ row 11). The added and removed arrays sit in the shell's block
 
 Registers at the return are retail's: eax and edx as the last destructor
 leaves them, ecx the saved exception record, the flags from `add esp,
-0x4c`. As in the phase, the monitor stream turning on inside panics by
-name. Test: `havok_shell_matches_lifted` (`sim_havok_differential.rs`): the
+0x4c`. With the monitor stream open the stage writes retail's records
+([havok-step.md](havok-step.md#timer-stream)). Test: `havok_shell_matches_lifted` (`sim_havok_differential.rs`): the
 lifted pass runs for real with its callees stubbed, and the stage makes the
 same calls, with the same registers and arguments, and leaves the same RAM.
 

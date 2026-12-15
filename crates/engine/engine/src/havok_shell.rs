@@ -199,6 +199,14 @@ pub enum Callee {
     /// byte `[0x480c60]` to 1 when the key matches. The solver `0x31c940` calls it while the byte
     /// is 0; the island solve is Rust, so the shell calls it before the first solve.
     SolverKey,
+    /// `0x2d8910(bytes)` (cdecl), while the monitor timer `[0x47f044]` is live: the
+    /// timer stream's buffer `[0x480150]` reallocated to `bytes` from the memory system
+    /// when its size differs, and its head `[0x480154]` and end `[0x480158]` set.
+    MonitorReserve,
+    /// `0x2d8890`: the stream's head back to its start.
+    MonitorRewind,
+    /// `0x2d8ab0` (thiscall, `ecx` = the timer object): the step's records read into the timer.
+    MonitorFlush,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -212,7 +220,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 25] = [
+pub const CALLEES: [Declared; 28] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -246,12 +254,22 @@ pub const CALLEES: [Declared; 25] = [
     declared(0x001c_27a0, "pressure_teardown", BOTH, BOTH),
     declared(0x001c_2690, "pressure_rebuild", BOTH, BOTH),
     declared(SOLVER_KEY, "havok_solver_key", StoreSet::EMPTY, StoreSet::EMPTY),
+    // The monitor stream: its buffer comes from and goes back to the memory system.
+    declared(MONITOR_RESERVE, "havok_monitor_reserve", PHYSICS, PHYSICS),
+    declared(MONITOR_REWIND, "havok_monitor_rewind", PHYSICS, PHYSICS),
+    declared(MONITOR_FLUSH, "havok_monitor_flush", PHYSICS, PHYSICS),
 ];
 
 /// Havok's product key check, `0x31c7d0` ([`Callee::SolverKey`]).
 pub const SOLVER_KEY: u32 = 0x0031_c7d0;
 /// The solver's ready byte, which the key check sets (`sim_havok::island_solve`'s `Tables`).
 const SOLVER_READY: u32 = 0x0048_0c60;
+/// The monitor stream's calls ([`Callee::MonitorReserve`], [`Callee::MonitorRewind`],
+/// [`Callee::MonitorFlush`]) and the buffer size the step asks for.
+pub const MONITOR_RESERVE: u32 = 0x002d_8910;
+pub const MONITOR_REWIND: u32 = 0x002d_8890;
+pub const MONITOR_FLUSH: u32 = 0x002d_8ab0;
+pub const MONITOR_BYTES: u32 = 0x001e_8480;
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
 pub const GUEST_CALLS: &[u32] = &[
@@ -266,6 +284,9 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_27a0,
     0x001c_2690,
     SOLVER_KEY,
+    MONITOR_RESERVE,
+    MONITOR_REWIND,
+    MONITOR_FLUSH,
 ];
 
 /// One guest call the shell makes.
@@ -352,6 +373,12 @@ pub enum Next {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Start,
+    /// The monitor stream's buffer is reserved: its rewind is next.
+    MonitorRewind,
+    /// The step's `1 / dt` and the pressure check.
+    Divide,
+    /// After the step: the monitor stream's records go to the timer when it is live.
+    Flush,
     /// The pressure check ([`crate::havok_pressure::Check`]) is running; `after_check` follows it.
     Pressure,
     Control,
@@ -736,13 +763,24 @@ impl Shell {
                         self.stage = Stage::Finished;
                         return Ok(Next::Done);
                     }
-                    let time = m.u32(TIME)?;
-                    let dt = m.u32(time.wrapping_add(4))?;
                     // `0x2e90a0(0)` is this store.
                     m.set_u8(MONITOR_BYTE, 0)?;
                     let record = m.u32(STEP_RECORD)?;
                     m.set_u8(record.wrapping_add(0x18), 1)?;
-                    monitor_off(m, "before the step")?;
+                    // A live monitor: its buffer reserved and rewound (`0x1c3d67`).
+                    self.stage = Stage::Divide;
+                    if m.u32(MONITOR_TIMER)? != 0 {
+                        self.stage = Stage::MonitorRewind;
+                        return Ok(self.call(Want::new(Callee::MonitorReserve).args(&[MONITOR_BYTES])));
+                    }
+                }
+                Stage::MonitorRewind => {
+                    self.stage = Stage::Divide;
+                    return Ok(self.call(Want::new(Callee::MonitorRewind)));
+                }
+                Stage::Divide => {
+                    let time = m.u32(TIME)?;
+                    let dt = m.u32(time.wrapping_add(4))?;
                     // `divss`: the quotient and the sticky flags it raises in the
                     // guest's MXCSR (masked, round to nearest, as the game runs).
                     let mut mxcsr = MXCSR_MASKS;
@@ -2170,11 +2208,18 @@ impl Shell {
                 Stage::PressureAfter => {
                     // `0x146bf0`, inline.
                     self.check = Some(crate::havok_pressure::Check::new());
-                    self.after_check = Stage::Walk;
+                    self.after_check = Stage::Flush;
                     self.stage = Stage::Pressure;
                 }
+                Stage::Flush => {
+                    // `0x1c3e1d`: a live monitor reads the step's records.
+                    self.stage = Stage::Walk;
+                    let timer = m.u32(MONITOR_TIMER)?;
+                    if timer != 0 {
+                        return Ok(self.call(Want::new(Callee::MonitorFlush).ecx(timer)));
+                    }
+                }
                 Stage::Walk => {
-                    monitor_off(m, "after the step")?;
                     self.world = m.u32(WORLD)?;
                     self.record = m.u32(STEP_RECORD)?;
                     let depth = m.u16(WALK_DEPTH)?;
@@ -2740,15 +2785,6 @@ fn compact_listeners(m: &mut dyn GuestMemory, w: u32, list: u32, count: u32) -> 
 }
 
 /// The monitor stream is off: a live timer object is a gap, named.
-fn monitor_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
-    let timer = m.u32(MONITOR_TIMER)?;
-    assert!(
-        timer == 0,
-        "physics.shell: the monitor timer {timer:#x} at [{MONITOR_TIMER:#x}] is live {when}; the monitor stream (0x2d8910, 0x2d8890, 0x2d8ab0) has no port"
-    );
-    Ok(())
-}
-
 /// The call a pressure check's callout is ([`crate::havok_pressure::Out`]).
 fn pressure_want(out: crate::havok_pressure::Out) -> Want {
     use crate::havok_pressure::Out;
@@ -3427,12 +3463,18 @@ mod tests {
         assert_eq!((g.u32(REC + 0x14).unwrap(), g.u32(REC + 0xc).unwrap()), (u32::MAX, 0), "the tail resets the cursor and count");
     }
 
+    /// A live monitor: its stream reserved and rewound before the step, as
+    /// `0x1c3d67` does, and its records read into the timer after it.
     #[test]
-    #[should_panic(expected = "physics.shell: the monitor timer")]
-    fn a_live_monitor_timer_stops_the_row_by_name() {
+    fn a_live_monitor_reserves_rewinds_and_flushes_the_timer_stream() {
         let mut g = guest(WORLD_OBJECT);
         g.put_u32(MONITOR_TIMER, 0x1234);
-        run(&mut g, |_, _| 0);
+        let calls = run(&mut g, |_, _| 0);
+        let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
+        assert_eq!(order, [C::MonitorReserve, C::MonitorRewind, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::MonitorFlush, C::Next]);
+        assert_eq!((calls[0].target, calls[0].args.clone()), (MONITOR_RESERVE, vec![MONITOR_BYTES]));
+        assert_eq!(calls[1].target, MONITOR_REWIND);
+        assert_eq!((calls[7].target, calls[7].ecx), (MONITOR_FLUSH, Some(0x1234)));
     }
 
     #[test]
