@@ -533,7 +533,7 @@ async fn retail_area(cx: &Cx, frame: &Frame, packet: u32, shape: u32, radius: f3
 /// A wide map has no second shape: the panes the sphere meets are found on
 /// the wide structure BSP and each instance's BSP, structure first, then
 /// the instances in order; per pane, its first breakable surface whose
-/// ring's box the sphere meets is the seed. Each whole one takes the break.
+/// polygon the sphere meets is the seed. Each whole one takes the break.
 /// On a retail map with no shape, nothing breaks, as retail.
 async fn wide_area(cx: &Cx, frame: &Frame, packet: u32, radius: f32) -> bool {
     let g = G(cx);
@@ -590,8 +590,9 @@ async fn wide_area(cx: &Cx, frame: &Frame, packet: u32, radius: f32) -> bool {
 }
 
 /// The panes of `geo` a sphere meets, as `(breakable index, seed)`: per
-/// pane, the first breakable surface whose ring's box (placed) is within
-/// `radius` of `centre`.
+/// pane, the first breakable surface whose polygon (its ring, placed) is
+/// within `radius` of `centre` ([`polygon_distance2`]), as the second
+/// shape's sphere query answers for that surface.
 fn panes_near(geo: &dyn PaneGeometry, placement: Option<&Placement>, centre: [f32; 3], radius: f32) -> Result<Vec<(u32, u32)>, Stop> {
     let read = |what| move |e| Stop::Unread(what, e);
     let mut out: Vec<(u32, u32)> = Vec::new();
@@ -601,8 +602,7 @@ fn panes_near(geo: &dyn PaneGeometry, placement: Option<&Placement>, centre: [f3
         if s.flags & BREAKABLE_FLAG == 0 || out.iter().any(|&(b, _)| b == breakable) {
             continue;
         }
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
+        let mut ring: Vec<[f64; 3]> = Vec::new();
         let mut e = s.first_edge;
         for step in 0.. {
             if step == MAX_RING {
@@ -612,25 +612,53 @@ fn panes_near(geo: &dyn PaneGeometry, placement: Option<&Placement>, centre: [f3
             let side = usize::from(edge.surface[1] == surface);
             let p = geo.vertex(edge.vertex[side]).map_err(read("a vertex"))?.map(f32::from_bits);
             let p = placement.map_or(p, |t| t.point(p));
-            for k in 0..3 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
-            }
+            ring.push(p.map(f64::from));
             e = edge.edge[side];
             if e == s.first_edge {
                 break;
             }
         }
-        let mut d2 = 0.0f32;
-        for k in 0..3 {
-            let d = centre[k] - centre[k].max(lo[k]).min(hi[k]);
-            d2 += d * d;
-        }
-        if d2 <= radius * radius {
+        let r = f64::from(radius);
+        if polygon_distance2(&ring, centre.map(f64::from)) <= r * r {
             out.push((breakable, surface));
         }
     }
     Ok(out)
+}
+
+/// The squared distance from `p` to the convex polygon `ring`: to its plane
+/// (Newell's normal) when `p`'s foot lies inside every edge, else to the
+/// nearest edge. A ring with no area is its edges.
+fn polygon_distance2(ring: &[[f64; 3]], p: [f64; 3]) -> f64 {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let Some(&first) = ring.first() else { return f64::INFINITY };
+    let next = |i: usize| ring[(i + 1) % ring.len()];
+    let mut n = [0.0; 3];
+    for (i, &a) in ring.iter().enumerate() {
+        let b = next(i);
+        n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let len = dot(n, n).sqrt();
+    if len > 1e-12 && ring.len() >= 3 {
+        let n = n.map(|v| v / len);
+        let h = dot(sub(p, first), n);
+        let foot = [p[0] - h * n[0], p[1] - h * n[1], p[2] - h * n[2]];
+        if ring.iter().enumerate().all(|(i, &a)| dot(cross(sub(next(i), a), sub(foot, a)), n) >= 0.0) {
+            return h * h;
+        }
+    }
+    let mut best = f64::INFINITY;
+    for (i, &a) in ring.iter().enumerate() {
+        let ab = sub(next(i), a);
+        let t = if dot(ab, ab) > 0.0 { (dot(sub(p, a), ab) / dot(ab, ab)).clamp(0.0, 1.0) } else { 0.0 };
+        let d = sub(p, [a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]]);
+        best = best.min(dot(d, d));
+    }
+    best
 }
 
 /// The shatter's arguments.
