@@ -461,6 +461,12 @@ points! { ALL;
     SIM_MOPP_RAY @ 0x0030_09e0: [fn(query: ecx, state: stack 0, program: stack 1, segment: stack 2) ret 12], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_TRANSFORM_COMPOSE @ 0x0014_2a60: [fn(parent: ecx, child: edx, out: stack 0) -> eax ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
     OBJECT_POSE_MATRIX @ 0x0014_21f0: [fn(out: stack 0, pose: stack 1) ret 8], Hot; "docs/live/sim-bench/sim-budget.md";
+    /// A 13-word matrix's inverse into `out` (`engine::light_frusta::inverse_words`).
+    MATRIX_INVERSE @ 0x0014_1590: [fn(out: eax, matrix: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A quaternion to the nine basis words at `out` (`sim_anim::markers::basis`).
+    QUATERNION_BASIS @ 0x0014_1e10: [fn(out: eax, quaternion: ecx) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A matrix to an orientation (rotation, translation, scale) at `out`.
+    MATRIX_ORIENTATION @ 0x0014_2360: [fn(out: eax, matrix: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The animation graph's node walk: every node reached from node 0
     /// through the child and sibling links posed and composed with its
     /// parent's matrix (`root` for node 0) into `matrices`.
@@ -3220,6 +3226,10 @@ points! { ALL;
     OBJECT_TYPE_NODES @ 0x0010_9140: [fn(object: ebx, count: stack 0, matrices: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// The physics component's nodes into the keep mask.
     PHYSICS_COMPONENT_NODES @ 0x001d_3920: [fn(component: stack 0, mask: stack 1, scale: stack 2) ret 12], Hot; "docs/engine/engine/pose-callees.md";
+    /// A rigid body's Havok transform into a node matrix (`eax` the rigid body, `ecx` the component record, `esi` the matrix).
+    PHYSICS_RIGID_BODY_NODE_MATRIX @ 0x001d_08e0: [fn(index: eax, record: ecx, out: esi) ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The physics component's node tree: the orientations of the nodes under the posed ones (recursive).
+    PHYSICS_COMPONENT_NODE_TREE @ 0x001d_3d20: [fn(record: ecx, node: stack 0, mask: stack 1, local: stack 2, orientations: stack 3, count: stack 4) ret 20], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Each skeleton node's default rotation and translation into its orientation record.
     SKELETON_SEED_ORIENTATIONS @ 0x0016_d940: [fn(definition: stack 0, out: stack 1) ret 8], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation's orientations (`bd090`'s animate).

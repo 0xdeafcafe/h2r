@@ -28,7 +28,7 @@
 //! registers, `GuestMem::enter`) with the registers retail has there. A
 //! register retail leaves as the last callee left it is unset, so the
 //! live call keeps the CPU's. The installed host
-//! (`sim_bridge::sim_post_pose::AnimateCalls`) runs `109050` as Rust, its
+//! (`sim_bridge::sim_post_pose::NestedCalls`) runs `109050` as Rust, its
 //! kernel `object_update::type_pose`.
 
 use guest_layout::Datum;

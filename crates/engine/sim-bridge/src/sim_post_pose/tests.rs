@@ -359,11 +359,16 @@ fn check_pose(seed: u32, mode: Pose) -> bool {
     if mode != Pose::Ports {
         stubs.extend([
             Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
-            Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
             stub(a::SEED_ORIENTATIONS, 2, 0),
             Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
             Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
         ]);
+    }
+    let nodes_effect = r.next() & r.pick(&[0, 0x1fe, NONE]);
+    if mode == Pose::Stubs {
+        // The installed host runs `1d3920`'s kernel (here its early return:
+        // the record's flags have bit 9).
+        stubs.push(Stub { effect: Some((s + 0x70, nodes_effect)), ..stub(a::COMPONENT_NODES, 3, 0) });
     }
     if mode == Pose::Stubs {
         stubs.extend([
@@ -468,12 +473,12 @@ fn animate_stubs(r: &mut Rng) -> [Stub; 4] {
 }
 
 fn animate_stubs_entry(cx: Cx) -> EntryFuture {
-    let h = AnimateCalls::new(&cx, false);
+    let h = NestedCalls::new(&cx, false);
     Box::pin(animate_with(cx, h))
 }
 
 fn animate_rust_entry(cx: Cx) -> EntryFuture {
-    let h = AnimateCalls::new(&cx, true);
+    let h = NestedCalls::new(&cx, true);
     Box::pin(animate_with(cx, h))
 }
 
@@ -641,6 +646,340 @@ fn check_graph(seed: u32) -> bool {
 fn the_installed_hosts_graph_element_matches_1c6440() {
     for seed in 1..=600 {
         if !check_graph(seed) {
+            return;
+        }
+    }
+}
+
+// `1d3920`.
+
+const RECORD: u32 = 0x0066_8000;
+const RIGIDS: u32 = 0x0066_8100;
+const TREE: u32 = 0x0066_8200;
+const TREE_NODES: u32 = 0x0066_8300;
+const TREE_LINKS: u32 = 0x0066_8800;
+const RIGID_PARTS: u32 = 0x0066_8900;
+const XFORM: u32 = 0x0066_8c00;
+const NODE_MASK: u32 = 0x0066_8d00;
+const TREE_TAG: u32 = 0xe3e3_000e;
+/// The shapes' and rigid bodies' virtual functions (stubs).
+const SHAPE_TYPE: u32 = 0x0066_9000;
+const RIGID_TRANSFORM: u32 = 0x0066_9010;
+
+fn nodes_stubs_entry(cx: Cx) -> EntryFuture {
+    let h = NestedCalls { calls: Calls::new(&cx), rust: true };
+    Box::pin(component_nodes_with(cx, h))
+}
+
+fn nodes_rust_entry(cx: Cx) -> EntryFuture {
+    let h = NestedCalls { calls: Calls::pose_under(&cx, false, harness_mxcsr()), rust: true };
+    Box::pin(component_nodes_with(cx, h))
+}
+
+fn tree_entry(cx: Cx) -> EntryFuture {
+    let h = LeafCalls { calls: Calls::pose_under(&cx, false, harness_mxcsr()) };
+    Box::pin(node_tree_with(cx, h))
+}
+
+/// The skeleton's default node records (`0x60` bytes each) and the local
+/// mask `1d3d20` is handed alone.
+const SKELETON_NODES: u32 = 0x0066_b000;
+const LOCAL_MASK: u32 = 0x0066_b400;
+
+/// What [`check_nodes`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Nodes {
+    /// `1d3920`, the composition and `1d3d20` stubs on both sides.
+    Stubs,
+    /// `1d3920` as the installed hosts run it: the composition its Rust
+    /// leaf and `1d3d20` its kernel, against their lifted bodies.
+    Rust,
+    /// `1d3d20` alone from node 0, the composition its Rust leaf.
+    Tree,
+}
+
+/// One seeded `1d3920` or `1d3d20`: two rigid bodies over a tree of eight
+/// nodes (each node's parent an earlier one or none, the child and sibling
+/// links to match), each rigid body's shape and transform virtual calls
+/// stubs, `1d08e0` a stub, and `1d3d20`'s inverse `141590`, basis `141e10`
+/// and orientation `142360` stubs; the composition `142a60` and `1d3d20` as
+/// [`Nodes`] says. `eax`, the masks, the node matrices and orientations,
+/// the frame's local mask and matrix, and the x87 and SSE state are
+/// compared.
+fn check_nodes(seed: u32, mode: Nodes) -> bool {
+    let entry = STACK;
+    let s = component_nodes::frame(entry);
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x500, &mut r);
+    put(&mut w, BODY, TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    for (tag, def) in [(TAG, DEF), (MODEL_TAG, MODEL), (SKELETON_TAG, SKELETON), (TREE_TAG, TREE)] {
+        put(&mut w, TAGS + (tag & 0xffff) * 16 + 8, def);
+    }
+    put(&mut w, DEF + 0x38, MODEL_TAG);
+    put(&mut w, MODEL + 4, SKELETON_TAG);
+    put(&mut w, MODEL + 0x24, TREE_TAG);
+    put(&mut w, SKELETON + 0x48, r.pick(&[0, 3, 3]));
+    put(&mut w, SKELETON + 0x4c, SKELETON_NODES);
+    fill(&mut w, SKELETON_NODES, 8 * 0x60, &mut r);
+    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200]) as u16);
+    half(&mut w, BODY + 0x116, 0x300);
+    // The tree: eight node records, each naming a node; each node's parent
+    // an earlier one or none, and the child (`+a`) and sibling (`+8`)
+    // links of the parents' child lists.
+    put(&mut w, TREE + 0x3c, TREE_NODES);
+    put(&mut w, TREE + 0xcc, TREE_LINKS);
+    fill(&mut w, TREE_NODES, 8 * 0x90, &mut r);
+    fill(&mut w, TREE_LINKS, 8 * 12, &mut r);
+    let mut parents = [0xffff_u32; 8];
+    for k in 0..8 {
+        half(&mut w, TREE_NODES + 0x90 * k, r.pick(&[k, k, (k + 3) % 8, 0xffff]) as u16);
+        let any = r.next() % k.max(1);
+        let parent = if k == 0 { 0xffff } else { r.pick(&[0xffff, k - 1, 0, any]) };
+        parents[k as usize] = parent;
+        half(&mut w, TREE_LINKS + 12 * k + 6, parent as u16);
+    }
+    for k in 0..8u32 {
+        let children: Vec<u32> = (0..8u32).filter(|&c| parents[c as usize] == k).collect();
+        half(&mut w, TREE_LINKS + 12 * k + 0xa, children.first().copied().unwrap_or(0xffff) as u16);
+        for (i, &c) in children.iter().enumerate() {
+            half(&mut w, TREE_LINKS + 12 * c + 8, children.get(i + 1).copied().unwrap_or(0xffff) as u16);
+        }
+        if parents[k as usize] == 0xffff {
+            half(&mut w, TREE_LINKS + 12 * k + 8, 0xffff);
+        }
+    }
+    // The record and its rigid bodies.
+    put(&mut w, RECORD + 4, r.next() & !0x200 | r.pick(&[0, 0, 0, 0x200]));
+    put(&mut w, RECORD + 8, OBJECT);
+    put(&mut w, RECORD + 0x70, RIGIDS);
+    put(&mut w, RECORD + 0x74, r.pick(&[0, 1, 2, 2]));
+    for j in 0..2 {
+        let rigid = RIGIDS + 0x60 * j;
+        let parts = RIGID_PARTS + 0x100 * j;
+        let (shape, this) = (parts + 0x40, parts + 0x60);
+        put(&mut w, rigid + 0x40, parts);
+        put(&mut w, rigid + 0x48, parts + 0x80);
+        put(&mut w, rigid + 0x4c, r.pick(&[0, 1, 3, 4]));
+        put(&mut w, parts + 0x3c, shape);
+        put(&mut w, parts + 0xc, this);
+        put(&mut w, shape, parts + 0xa0);
+        put(&mut w, parts + 0xa0 + 0x18, SHAPE_TYPE);
+        put(&mut w, this, parts + 0xc0);
+        put(&mut w, parts + 0xc0 + 0x34, RIGID_TRANSFORM);
+        for i in 0..4 {
+            byte(&mut w, parts + 0x80 + i, (r.next() % 8) as u8);
+        }
+    }
+    fill(&mut w, XFORM, 0x50, &mut r);
+    // The mask: most nodes free.
+    fill(&mut w, NODE_MASK, 0x20, &mut r);
+    let word = r.next();
+    put(&mut w, NODE_MASK, r.pick(&[0, 0, 0x10, word]));
+    fill(&mut w, LOCAL_MASK, 0x20, &mut r);
+    image_or_one(&mut w);
+    fill(&mut w, s + 0x3c, 0x54, &mut r);
+    let any = r.next();
+    let scale = r.pick(&[0x3f80_0000, 0x3e99_999a, 0, 0xbf00_0000, any]);
+    let mut stubs = vec![
+        stub(SHAPE_TYPE, 0, r.pick(&[0, 1, 6, 0x106])),
+        stub(a::RIGID_NODE_MATRIX, 0, 0),
+        stub(RIGID_TRANSFORM, 2, XFORM),
+        stub(a::INVERT, 0, 0),
+        stub(a::TO_BASIS, 0, 0),
+        stub(a::TO_ORIENTATION, 0, 0),
+    ];
+    if mode == Nodes::Stubs {
+        stubs.push(stub(a::NODE_TREE, 5, r.next()));
+        stubs.push(stub(a::COMPOSE, 1, 0));
+    }
+    let orientations = r.pick(&[0, BODY + 0x200]);
+    let entry_fn: &EntryFn = match mode {
+        Nodes::Stubs => &nodes_stubs_entry,
+        Nodes::Rust => &nodes_rust_entry,
+        Nodes::Tree => &tree_entry,
+    };
+    let (point, stack) = if mode == Nodes::Tree {
+        (points::PHYSICS_COMPONENT_NODE_TREE.base, vec![0, NODE_MASK, LOCAL_MASK, orientations, 8])
+    } else {
+        (points::PHYSICS_COMPONENT_NODES.base, vec![RECORD, NODE_MASK, scale])
+    };
+    let ecx = if mode == Nodes::Tree { RECORD } else { 0x2222 };
+    // `1d3920`'s frame, or `1d3d20`'s top frame (its saved registers,
+    // locals and matrices; below it the calls' return addresses differ).
+    let frame = if mode == Nodes::Tree {
+        [(node_tree::frame(entry), 0x90), (entry - 4, 4)]
+    } else {
+        [(s + 0x3c, 0x54), (s, 12)]
+    };
+    let mut watch = vec![(NODE_MASK, 0x20), (LOCAL_MASK, 0x20), (BODY + 0x200, 0x100 + 8 * 0x34), (entry - 4, 4)];
+    watch.extend(frame);
+    let case = Case {
+        point,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &stack,
+        stubs: &stubs,
+        watch: &watch,
+    };
+    check_balanced(&format!("{point:#x} seed {seed} ({mode:?})"), &case, entry_fn, u32::MAX)
+}
+
+/// `[45dbc0]`, the 1.0 the local matrix starts with, from the image.
+fn image_or_one(w: &mut Writes) {
+    if let Some(image) = Image::get() {
+        image_bytes(w, image, 0x0045_dbc0, 4);
+    }
+}
+
+#[test]
+fn the_typed_component_nodes_match_1d3920() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, Nodes::Stubs) {
+            return;
+        }
+    }
+}
+
+/// The composition as its Rust leaf and the node tree as its kernel, as
+/// the installed hosts run them.
+#[test]
+fn the_typed_component_nodes_with_the_rust_composition_and_node_tree_match_1d3920() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, Nodes::Rust) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_node_tree_matches_1d3d20() {
+    for seed in 1..=600 {
+        if !check_nodes(seed, Nodes::Tree) {
+            return;
+        }
+    }
+}
+
+// `a9820`, `a98b0` and `a9940`.
+
+const MOTION_RECORDS: u32 = 0x0066_a000;
+const MOTION_CLASSES: u32 = 0x0066_9100;
+const MOTION_THIS: u32 = 0x0066_9200;
+const MOTION_TABLE: u32 = 0x0066_9300;
+const MOTION_OUT: u32 = 0x0066_9400;
+const MOTION_OUT2: u32 = 0x0066_9440;
+/// The record class's `+88` virtual function (a stub).
+const MOTION_CLASS_FILL: u32 = 0x0066_9020;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motion {
+    Query,
+    Position,
+    Basis,
+}
+
+fn motion_query_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_query_entry(cx))
+}
+
+fn motion_position_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_position_entry(cx))
+}
+
+fn motion_basis_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_basis_entry(cx))
+}
+
+/// One seeded motion call: the object attached or not, with motion or
+/// not; the mode 4, 5 or another; the record index none or one of four,
+/// live or not, of one of two classes whose `+88` is a stub that answers
+/// zero or not and writes the out record's flags and one word. `eax`, the
+/// out records and the frame above the virtual call's (the saved
+/// registers, the record, the query's return address) are compared.
+fn check_motion(seed: u32, which: Motion) -> bool {
+    let entry = STACK;
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x200, &mut r);
+    let other = r.next();
+    put(&mut w, BODY + 0x14, r.pick(&[NONE, NONE, NONE, other]));
+    let flags = r.next() as u8 & !1;
+    byte(&mut w, BODY + 0xd8, flags | r.pick(&[1, 1, 1, 0]) as u8);
+    let index = r.next() & !0x3ff | r.next() % 4;
+    put(&mut w, BODY + 0xd4, r.pick(&[index, index, index, NONE]));
+    put(&mut w, motion::STATE, GLOBALS);
+    put(&mut w, GLOBALS + 4, MOTION_RECORDS);
+    put(&mut w, GLOBALS + 8, r.pick(&[4, 5, 4, 5, 3, 0x104]));
+    fill(&mut w, MOTION_RECORDS + 0x20ac, 4 * 0x20 + 0x20, &mut r);
+    for k in 0..4 {
+        let rec = MOTION_RECORDS + 0x20 * k + 0x20ac;
+        byte(&mut w, rec + 6, r.pick(&[0, 1, 0x80, 1]) as u8);
+        half(&mut w, rec + 4, r.pick(&[0, 1, 1]) as u16);
+    }
+    put(&mut w, motion::CLASSES, MOTION_CLASSES);
+    for class in 0..2 {
+        let this = MOTION_THIS + 0x10 * class;
+        put(&mut w, MOTION_CLASSES + 4 + 4 * class, this);
+        put(&mut w, this, MOTION_TABLE);
+    }
+    put(&mut w, MOTION_TABLE + 0x88, MOTION_CLASS_FILL);
+    fill(&mut w, MOTION_OUT, 0x80, &mut r);
+    let s = motion::frame(entry);
+    fill(&mut w, s - 0x10, 0x10 + 0x2c, &mut r);
+    // The record the class fills: the query's argument, or the frame's.
+    let out = if which == Motion::Query { MOTION_OUT2 } else { s + 4 };
+    let word_at = r.pick(&[4, 8, 0x10, 0x1c, 0x24]);
+    let fill_stub = Stub {
+        effect: Some((out, r.pick(&[0, 1, 2, 3, 0xff]))),
+        second: Some((out + word_at, r.next())),
+        ..stub(MOTION_CLASS_FILL, 3, r.pick(&[0, 1, 0x100, 0xabcd_0001]))
+    };
+    let (stack, point, e): (&[u32], u32, &EntryFn) = match which {
+        Motion::Query => (&[MOTION_OUT2], points::OBJECT_REPLICATED_READ.base, &motion_query_test_entry),
+        Motion::Position => (&[], points::OBJECT_MOTION_POSITION.base, &motion_position_test_entry),
+        Motion::Basis => (&[], points::OBJECT_MOTION_BASIS.base, &motion_basis_test_entry),
+    };
+    let ebx = r.next();
+    // Above the virtual call's return address and arguments, which the
+    // typed side writes as its host does.
+    let frame = if which == Motion::Query { (entry - 8, 8) } else { (s - 0x10, 0x10 + 0x2c) };
+    let case = Case {
+        point,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: OBJECT, edx: 0x3333, ebx, ebp: 0x5555, esi: MOTION_OUT, edi: MOTION_OUT + 0x20, ..Default::default() },
+        stack,
+        stubs: &[fill_stub],
+        watch: &[(MOTION_OUT, 0x80), frame],
+    };
+    check_masked(&format!("{which:?} seed {seed}"), &case, e, u32::MAX)
+}
+
+#[test]
+fn the_typed_motion_query_matches_a9820() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Query) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_motion_position_matches_a98b0() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Position) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_motion_basis_matches_a9940() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Basis) {
             return;
         }
     }

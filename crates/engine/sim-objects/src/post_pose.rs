@@ -1,8 +1,9 @@
 //! The post-update shell's typed kernels (docs/engine/sim-objects/object-update.md,
 //! "Slice 4 bodies"; docs/engine/sim-bridge/lifted-to-rust-map.md, "Post-update
 //! shell and node matrices"): the physics component's transform `bc5e0`,
-//! the node matrices `bd090`, its animate `bdb60`, the node-matrix notify `be1d0` and the
-//! attachment refresh `bef30`.
+//! the node matrices `bd090`, its animate `bdb60`, the node-matrix notify `be1d0`, the
+//! attachment refresh `bef30`, the component nodes `1d3920` and their node tree `1d3d20`
+//! ([`node_tree`]), and the live motion `a9820`, `a98b0` and `a9940` ([`motion`]).
 //!
 //! Each is a transcription of the retail function over a [`Callout`] host:
 //! the reads and writes are retail's, every callee stays one call of the
@@ -16,7 +17,10 @@
 
 pub mod animate;
 pub mod attachments;
+pub mod component_nodes;
 pub mod component_transform;
+pub mod motion;
+pub mod node_tree;
 pub mod node_matrices;
 pub mod nodes_notify;
 
@@ -98,6 +102,19 @@ pub mod addr {
     pub const ANIMATION_VALID: u32 = points::ANIMATION_VALID.base;
     /// `(ecx channel) -> eax`: the channel's graph entry.
     pub const ANIMATION_GRAPH: u32 = points::ANIMATION_CHANNEL_GRAPH.base;
+    // `1d3920`'s callees.
+    /// `1d08e0 (eax rigid body, ecx record, esi out)`: the rigid body's
+    /// matrix.
+    pub const RIGID_NODE_MATRIX: u32 = points::PHYSICS_RIGID_BODY_NODE_MATRIX.base;
+    /// `1d3d20 (ecx record; node, mask, local, orientations, count)`; `ret 14`.
+    pub const NODE_TREE: u32 = points::PHYSICS_COMPONENT_NODE_TREE.base;
+    // `1d3d20`'s callees (and `142a60`).
+    /// `141590 (eax out, ecx matrix)`: the inverse.
+    pub const INVERT: u32 = points::MATRIX_INVERSE.base;
+    /// `141e10 (eax out, ecx quaternion)`: the basis.
+    pub const TO_BASIS: u32 = points::QUATERNION_BASIS.base;
+    /// `142360 (eax out, esi matrix)`: the orientation.
+    pub const TO_ORIENTATION: u32 = points::MATRIX_ORIENTATION.base;
     /// `1236f0 (eax resource, cl 1)`: the cache request `1c6440`'s preload
     /// makes for a streamed element.
     pub const RESOURCE_REQUEST: u32 = points::ANIMATION_RESOURCE_REQUEST.base;
@@ -105,6 +122,9 @@ pub mod addr {
     pub const MOTION_POSITION: u32 = points::OBJECT_MOTION_POSITION.base;
     /// `(ecx object, esi up out, edi forward out) -> al`.
     pub const MOTION_BASIS: u32 = points::OBJECT_MOTION_BASIS.base;
+    /// `a9820 (ecx object; record) -> al`; `ret 4`: the motion query the
+    /// two make (`motion::query`).
+    pub const MOTION_QUERY: u32 = points::OBJECT_REPLICATED_READ.base;
     /// `bdc40 (eax forward, ecx up, bl mirrored, position, scale, flags,
     /// parent, out)`; `ret 14`: the root transform.
     pub const ROOT_TRANSFORM: u32 = points::OBJECT_ROOT_TRANSFORM.base;

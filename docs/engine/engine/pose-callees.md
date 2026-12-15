@@ -34,9 +34,9 @@ guest call pushes the same word to the same address.
 |---|---|---|---|
 | `16d940(definition, out)` | `seed_orientations` | always: each node's rotation `+0x18` and translation `+0xc` into its record, scale 1.0 | never |
 | `e1670(eax handle)` | `root_scale` | always: zero unless body `+0x34b` is 1 and `+0x3dc` is 3, else the fade `1ec640` of the record at `+0x3ec`, times `[45ded8]` | never |
-| `a98b0`, `a9940(ecx handle)` | `motion_position`, `motion_basis` | false for an attached object, one without motion (`+0xd8` bit 0), a mode `[[4cf77c] + 8]` other than 4 or 5, no motion `+0xd4`, or a dead record (byte `+0x20b2`) | a live record: `a9820` makes a virtual call |
+| `a98b0`, `a9940(ecx handle)` | `motion_position`, `motion_basis` | false for an attached object, one without motion (`+0xd8` bit 0), a mode `[[4cf77c] + 8]` other than 4 or 5, no motion `+0xd4`, or a dead record (byte `+0x20b2`) | a live record: `a9820` makes a virtual call (the typed `bd090` then runs the motion kernel, `sim_objects::post_pose::motion`, the record class's `+88` a guest call) |
 | `1c6440(ecx channel)` | `animation_graph` | the clip's element in the graph or the slot's parent graph (`1daea0`), with the preload `1dd9d0` closed | both preload gates `[510c20]` and `[510c21]` set (the typed `bd090` then runs the element and preload in Rust, below) |
-| `1d3920(component, mask, scale)` | `component_nodes` | flags `+4` bit 9 set, or node count `+0x74` at or below 0 | the node loop, which makes virtual calls |
+| `1d3920(component, mask, scale)` | `component_nodes` | flags `+4` bit 9 set, or node count `+0x74` at or below 0 | the node loop, which makes virtual calls (the typed `bd090` then runs `1d3920`'s kernel, `sim_objects::post_pose::component_nodes`, its virtual calls guest calls) |
 
 The fade `1ec640` is `1 - (now - start) · seconds · rate` with
 `now = [[510c54] + 8]`, `seconds = [[510c54] + 4]`, `rate = [45de04]`,
@@ -58,10 +58,11 @@ that reaches the function's return writes its stores, in order.
   call) and from `node_matrices::update`, at `bd18c` (`e1670`), `bd1a7`
   (`1d3920`), `bd2a1` (`16d940`), `bd37d` (`1c6440`), `bd432` (`a98b0`)
   and `bd462` (`a9940`). Other callers of these functions still reach
-  the guest, but for `e1670`: its entry is a typed entry
-  (`sim_bridge::sim_biped::callees`, kernel
-  `sim_objects::biped::queries::root_scale`), so a guest call to it, and
-  this port with the switch off, run that kernel.
+  the guest, but for `e1670` (a typed entry, `sim_bridge::sim_biped::callees`,
+  kernel `sim_objects::biped::queries::root_scale`) and `1d3920`, `a98b0`
+  and `a9940` (typed entries, `sim_bridge::sim_post_pose`, kernels
+  `sim_objects::post_pose::{component_nodes, motion}`): a guest call to
+  one, and its port with the switch off, run its kernel.
 - `pose_callees::stats()` counts, per callee, the calls a port ran and
   the ones it declined.
 - The switch is read in `sim_bridge::sim_native`'s build.
