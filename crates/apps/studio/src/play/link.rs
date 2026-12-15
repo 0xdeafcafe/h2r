@@ -108,6 +108,8 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
+    WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
     /// The film player's `theater.*` calls (`play::film`); the method's

@@ -76,6 +76,7 @@ pub mod look;
 pub mod sun;
 pub mod inspect;
 pub mod light_tools;
+mod world_pick;
 pub mod stage;
 pub mod stage_act;
 mod subject;
@@ -2050,6 +2051,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
@@ -2734,6 +2736,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),

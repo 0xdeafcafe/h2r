@@ -71,6 +71,8 @@ impl super::Studio {
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
                 self.level_details_fold(ui, app, gpu);
             }
+            // The World's pick and what is under it (`ui/world_pick.rs`).
+            super::world_pick::outliner_rows(ui, app);
             self.placement_picker(ui, app, actions, true);
         });
         if !selected {

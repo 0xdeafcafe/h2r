@@ -27,6 +27,7 @@ pub(crate) mod nav;
 pub(crate) mod placing;
 pub(crate) mod place_tools;
 pub(crate) mod water_tool;
+mod world_pick;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
@@ -706,10 +707,15 @@ impl ViewportView {
                 self.sky_hover = sky;
                 crate::perf::keep_drawing("sky hover");
             }
+            // Anything else drawn there: the paired game's `world.pick`
+            // (viewport/world_pick.rs).
+            app.pairing.world_pick.point(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
         }
         // The open sky's hover: a thin rule along the picture's edge and
         // what a click there edits.
-        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying) {
+        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying)
+            .filter(|_| app.pairing.world_pick.seen_at(uv).is_none())
+        {
             let paint = crate::theme::paint();
             paint
                 .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
@@ -717,6 +723,8 @@ impl ViewportView {
                 .build();
             ui.tooltip_text(crate::app::sky_pick::hover_text(pick));
         }
+        // The game's record under the pointer, and the World pick.
+        world_pick::overlay(ui, app, &drawn_by, origin, size, uv, hovered && !over_gizmo && !alt && !self.flying);
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying). The

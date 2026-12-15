@@ -163,6 +163,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tag_search::TagSearch));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
+    // world.pick: the World's hover and click of anything the game drew.
+    api.register(Box::new(super::world_pick::WorldPickApi));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
     // studio.update and studio.restart: a newer Studio or game on disk.
