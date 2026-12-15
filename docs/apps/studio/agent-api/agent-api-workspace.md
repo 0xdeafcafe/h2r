@@ -257,7 +257,10 @@ which tag files the map reads, and each distinct tag file is read once for
 the tags it references and the raw resources it holds. It is kept as
 `<data>/workspace/index/index.txt`, stamped with the hash of the manifests
 and `extract.toml`, and read again only when the tree changed; otherwise a
-thread builds it (`workspace.status` `index`, per map).
+thread builds it (`workspace.status` `index`, per map). A build whose tree
+changes under it (an extraction that finishes, another tree) stops at its
+next map and writes nothing (`GraphState::reset`, `build_while`); the
+build for the changed tree is the only one running.
 
 In memory each
 distinct tag key, variant name, map name and raw hash is held once in a
