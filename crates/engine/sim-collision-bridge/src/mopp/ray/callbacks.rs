@@ -1508,7 +1508,8 @@ fn major_axis(fp: &mut Fp, n: [u32; 3]) -> usize {
 
 /// `0x0023a220` (edx the ring, ebx the point; count, tolerance; `ret 8`)
 /// with tolerance 0: no edge has the point strictly on its right.
-fn inside(fp: &mut Fp, ring: &[[u32; 2]], p: [u32; 2]) -> bool {
+/// The pane break's shatter (`sim_bridge::sim_glass`) tests each shard with it.
+pub fn inside(fp: &mut Fp, ring: &[[u32; 2]], p: [u32; 2]) -> bool {
     let limit = fp.sub(0, 0);
     let n = ring.len();
     for i in 0..n {

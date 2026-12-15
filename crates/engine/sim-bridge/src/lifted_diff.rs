@@ -75,6 +75,17 @@ pub struct Stub {
     /// takes two): popped on the lifted side before `st0` is pushed, and
     /// compared with the typed call's [`GuestCall::x87`].
     pub st_pops: u32,
+    /// Blocks the callee reads through a pointer it is passed: both sides'
+    /// bytes there at each call are compared (a block the body built in
+    /// its frame, such as a position handed to a spawn).
+    pub reads: &'static [(Pointee, u32)],
+}
+
+/// Where a [`Stub::reads`] pointer is: a stack argument, or `edx`.
+#[derive(Clone, Copy, Debug)]
+pub enum Pointee {
+    Arg(usize),
+    Edx,
 }
 
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
@@ -99,7 +110,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None, st_pops: 0 }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None, st_pops: 0, reads: &[] }
     }
 }
 
@@ -132,6 +143,8 @@ struct Call {
     x87: Vec<[u8; 10]>,
     /// The x87 status word at the call.
     status: u16,
+    /// The bytes behind each [`Stub::reads`] pointer at the call.
+    reads: Vec<Vec<u8>>,
 }
 
 fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
@@ -286,8 +299,21 @@ fn run(
                 cpu.x87.tag |= 3 << (2 * top);
                 cpu.x87.status = (cpu.x87.status & !0x3800) | ((top + 1) & 7) << 11;
             }
+            let reads = stub
+                .reads
+                .iter()
+                .map(|&(p, len)| {
+                    let at = match p {
+                        Pointee::Arg(i) => word(&mut ram, esp + 4 + 4 * i as u32),
+                        Pointee::Edx => cpu.gpr[2],
+                    };
+                    let mut b = vec![0; len as usize];
+                    ram.read(at, &mut b).unwrap_or_else(|e| panic!("{name}: {:#x} reads {at:#x}: {e:?}", stub.target));
+                    b
+                })
+                .collect();
             if stub.ported_esi != Some(cpu.gpr[6]) {
-                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args, x87, status });
+                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args, x87, status, reads });
             }
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
@@ -341,6 +367,7 @@ fn run(
     }
     let regs = Regs { esp: STACK, ..case.regs };
     let mut seen: Vec<u32> = Vec::new();
+    let mut typed_reads: Vec<Vec<Vec<u8>>> = Vec::new();
     let run = testing::run(entry, g, regs, |c: &GuestCall, mem| {
         let stub = case
             .stubs
@@ -349,6 +376,18 @@ fn run(
             .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
         let n = seen.iter().filter(|&&t| t == c.target).count();
         seen.push(c.target);
+        typed_reads.push(
+            stub.reads
+                .iter()
+                .map(|&(p, len)| {
+                    let at = match p {
+                        Pointee::Arg(i) => c.args[i],
+                        Pointee::Edx => c.edx.unwrap_or_else(|| panic!("{name}: {:#x} reads through an edx the call does not set", c.target)),
+                    };
+                    mem.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: {:#x} reads {at:#x}: {e:?}", c.target))
+                })
+                .collect(),
+        );
         let (eax, effect) = stub.answer(n);
         for (at, v) in effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
@@ -402,6 +441,7 @@ fn run(
         if case.stubs.iter().any(|s| s.target == t.target && s.st_pops > 0) {
             assert_eq!(t.x87, l.x87, "{at}: x87 operands");
         }
+        assert_eq!(typed_reads[i], l.reads, "{at}: the blocks the callee reads");
         if let Some((and, or)) = t.x87_status {
             status = (status & and) | or;
         }
