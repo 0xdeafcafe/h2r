@@ -86,10 +86,13 @@ text for the next open.
 - Under the text, a segmented control switches the pane: **Issues** (the
   script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
-  **Settings**. The status row under it shows the cursor's line and
-  column, the problem count (a press goes to the next problem), the
-  names the cursor is inside, and the call's parameters while typing
-  (else the last reload).
+  **Settings**. With no problems the Issues pane folds to its tabs and
+  the code takes the room; the status row's **No problems** says it once.
+  The status row shows the cursor's line and column, the problem count
+  (a press goes to the next problem), the names the cursor is inside,
+  and the call's parameters while typing (else the last reload). The
+  source is in 13 pt mono (`theme::EDITOR_CODE_SIZE`), the size of the
+  toolbar over it.
 - The line under the toolbar names the script, says whether it is a
   draft, and where it goes: the file **Save** writes and the game
   **Reload** goes to.

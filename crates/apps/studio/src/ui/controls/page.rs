@@ -30,6 +30,8 @@ pub struct HeadAction<'a> {
 pub struct PageHead<'a> {
     /// The type glyph before the title.
     pub glyph: Glyph,
+    /// "" in a docked tool whose dock head already names it: the header
+    /// is then the source line, then the write chip and commands.
     pub title: &'a str,
     /// The item's type, on a chip that leads the path line ("" for none).
     pub kind: &'a str,
@@ -50,10 +52,20 @@ pub enum WriteChip<'a> {
     /// scenarios**). `unsaved` counts the changes not yet written, from
     /// comparing the document with its file, never from a flag that can
     /// go stale; the chip shows a dot and the count while it is over 0.
+    /// [`UNCOUNTED`] says there are changes past what was counted.
     To { package: &'a str, scope: &'a str, unsaved: usize },
+    /// Edits go to `package`, which holds `patch`, the last patch written
+    /// for the document; `changes` counts how the open map still differs
+    /// from its file. A disc map's file is never rewritten, so its changes
+    /// stay after a save: they are the map's, apart from the saved patch.
+    Patched { package: &'a str, scope: &'a str, changes: usize, patch: &'a str },
     /// Nothing here can be changed, and why (the chip's tooltip).
     ReadOnly(&'a str),
 }
+
+/// A [`WriteChip::To`] count for a document with more changes than its
+/// count walked: the chip says **Unsaved** with no number.
+pub const UNCOUNTED: usize = usize::MAX;
 
 /// The title a header keeps beside its commands (or its whole width,
 /// when shorter) before the commands move under the path.
@@ -73,7 +85,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let gap = theme::space().item_spacing[0];
     let left = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
-    let chip_w = head.write.map(|w| chip_width(ui, &w).min(avail));
+    let chip_w = head.write.map(|w| write_chip_width(ui, &w).min(avail));
     let action_ws: Vec<f32> = head.actions.iter().map(|a| theme::action_width(ui, a.text, a.kind)).collect();
     let all: Vec<f32> = chip_w.into_iter().chain(action_ws.iter().copied()).collect();
     let actions_w = row_width(&all, gap);
@@ -81,9 +93,12 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
         let _title = theme::push_title(ui);
         (ui.calc_text_size(head.glyph.0)[0] + 4.0, ui.calc_text_size(head.title)[0], ui.frame_height())
     };
-    let beside = actions_beside(avail - glyph_w, title_w, actions_w, gap);
+    // With no title (the dock above names the tool) the chip and the
+    // commands take their own row under the source.
+    let titled = !head.title.is_empty();
+    let beside = titled && actions_beside(avail - glyph_w, title_w, actions_w, gap);
     let room = avail - glyph_w - if beside && actions_w > 0.0 { actions_w + gap } else { 0.0 };
-    {
+    if titled {
         let _title = theme::push_title(ui);
         ui.align_text_to_frame_padding();
         theme::type_glyph::lead(ui, head.glyph);
@@ -146,7 +161,21 @@ fn chip_words(w: &WriteChip<'_>) -> (String, Option<String>) {
     match *w {
         WriteChip::To { package, scope, unsaved } => {
             let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
-            (target, (unsaved > 0).then(|| format!("{unsaved} unsaved")))
+            let count = match unsaved {
+                0 => None,
+                UNCOUNTED => Some("Unsaved".to_owned()),
+                n => Some(format!("{n} unsaved")),
+            };
+            (target, count)
+        }
+        WriteChip::Patched { package, scope, changes, patch } => {
+            let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
+            let count = match changes {
+                0 => format!("saved {patch}"),
+                1 => format!("saved {patch} \u{b7} 1 map change"),
+                n => format!("saved {patch} \u{b7} {n} map changes"),
+            };
+            (target, Some(count))
         }
         WriteChip::ReadOnly(_) => ("Read only".to_owned(), None),
     }
@@ -157,16 +186,27 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
     let target = chip_words(w).0;
     match *w {
         WriteChip::To { unsaved: 0, .. } => format!("Edits go to {target}. Nothing unsaved: the document matches its file."),
+        WriteChip::To { unsaved: UNCOUNTED, .. } => format!("Edits go to {target}. Changes not yet written to its file, more than were counted."),
         WriteChip::To { unsaved, .. } => format!(
             "Edits go to {target}. {unsaved} change{} not yet written to its file.",
             if unsaved == 1 { "" } else { "s" },
+        ),
+        WriteChip::Patched { changes, patch, .. } => format!(
+            "Edits go to {target}. The last patch written for this tag there is {patch}. {}",
+            match changes {
+                0 => "The open map matches its file.".to_owned(),
+                n => format!(
+                    "The open map still differs from its file in {n} change{}: a disc map's file is never rewritten, and File > Save writes any edit not in a patch yet. The game takes the patch at its next map load.",
+                    if n == 1 { "" } else { "s" },
+                ),
+            },
         ),
         WriteChip::ReadOnly(why) => why.to_owned(),
     }
 }
 
 /// The width a write chip asks for, at most [`CHIP_MAX`].
-fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
+pub fn write_chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
     let (target, count) = chip_words(w);
     let count_w = count.map_or(0.0, |c| ui.calc_text_size(&c)[0] + 6.0);
     (2.0 * CHIP_PAD + DOT_ROOM + ui.calc_text_size(&target)[0] + count_w).ceil().min(CHIP_MAX)
@@ -176,7 +216,7 @@ fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
 /// neutral well: a filled warning dot and the count while changes are
 /// unsaved (a faint ring when none are), or the view glyph and **Read
 /// only**. It is a readout, not a command; its tooltip says the whole.
-fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
+pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let (target, count) = chip_words(w);
     let h = theme::control_h();
     let [x, y] = ui.cursor_screen_pos();
@@ -197,6 +237,11 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
             dl.add_circle(dot, 4.0, ink(ui, theme::WARN)).filled(true).build();
             theme::TEXT
         }
+        // Written: a quiet dot for the saved patch, not the warning one.
+        WriteChip::Patched { .. } => {
+            dl.add_circle(dot, 3.5, ink(ui, theme::OK)).filled(true).build();
+            theme::TEXT
+        }
         WriteChip::To { .. } => {
             dl.add_circle(dot, 3.5, ink(ui, theme::FAINT)).filled(false).build();
             theme::TEXT
@@ -204,7 +249,8 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     };
     dl.add_text([x + CHIP_PAD + DOT_ROOM, ty], ink(ui, text), &shown);
     if let Some(c) = &count {
-        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, theme::WARN), c);
+        let tone = if matches!(w, WriteChip::Patched { .. }) { theme::DIM } else { theme::WARN };
+        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, tone), c);
     }
     ui.dummy([width, h]);
     ui.set_item_tooltip(chip_tip(w));
@@ -438,6 +484,24 @@ mod tests {
         assert_eq!(chip_tip(&shipped), "Shipped tags are read-only. Copy it to a package to change it.");
         let unscoped = WriteChip::To { package: "mods", scope: "", unsaved: 0 };
         assert_eq!(chip_words(&unscoped).0, "mods");
+        // Past what was counted: a word, never a made-up number.
+        assert_eq!(chip_words(&to(UNCOUNTED)).1.as_deref(), Some("Unsaved"));
+        assert!(chip_tip(&to(UNCOUNTED)).contains("more than were counted"));
+    }
+
+    #[test]
+    fn a_patched_chip_names_the_saved_patch_apart_from_the_maps_changes() {
+        let patched = |changes| WriteChip::Patched { package: "Local scratch", scope: "1 map", changes, patch: "p-0001" };
+        assert_eq!(
+            chip_words(&patched(1)),
+            ("Local scratch \u{b7} 1 map".to_owned(), Some("saved p-0001 \u{b7} 1 map change".to_owned()))
+        );
+        assert_eq!(chip_words(&patched(2)).1.as_deref(), Some("saved p-0001 \u{b7} 2 map changes"));
+        assert_eq!(chip_words(&patched(0)).1.as_deref(), Some("saved p-0001"));
+        let tip = chip_tip(&patched(1));
+        assert!(tip.contains("last patch written for this tag there is p-0001"), "{tip}");
+        assert!(tip.contains("differs from its file in 1 change:"), "{tip}");
+        assert!(!tip.contains("not yet written to its file"), "{tip}");
     }
 
     #[test]

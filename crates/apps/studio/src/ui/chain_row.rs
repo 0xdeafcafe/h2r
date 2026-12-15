@@ -252,7 +252,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
     }
     let mut pick = None;
-    ui.set_next_item_width((ui.content_region_avail()[0] - 180.0).max(64.0));
+    ui.set_next_item_width((ui.content_region_avail()[0] - 230.0).max(64.0));
     let enter = ui
         .input_text("##here-source-path", &mut state.source)
         .hint("Path to a disc image, map or maps folder")
@@ -266,7 +266,12 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         pick = Some(Pick::Source(std::path::PathBuf::from(path)));
     }
     ui.same_line();
-    if controls::picker(ui, "Choose", "here-source-choose")
+    // With no levels the source is the way on: Choose source takes the
+    // focus as the picker opens (`picker_body` leaves the search alone).
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    if controls::picker(ui, "Choose source", "here-source-choose")
         && let Some(p) = rfd::FileDialog::new()
             .set_title("Open a disc image or map")
             .add_filter("Disc image or map", &["iso", "xiso", "map"])
@@ -288,7 +293,9 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let mut pick = None;
     // The top row: the search, the tabs, and Close level at the right.
     let full = ui.content_region_avail()[0];
-    if ui.is_window_appearing() {
+    // The search takes the focus as the picker opens, unless there are no
+    // levels to search: then Choose source has it (`source_setup`).
+    if ui.is_window_appearing() && (scene || !state.query.trim().is_empty() || !app.level_catalog("").tabs.is_empty()) {
         ui.set_keyboard_focus_here();
     }
     theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);

@@ -224,7 +224,14 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     conflict_row(ui, app);
     rename_row(ui, app);
     let status = ui.frame_height_with_spacing();
-    let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
+    // A clean script shows its issues as the status row's one line: the
+    // pane keeps its tabs (Check stays a click away) and the code takes
+    // the rest.
+    let pane_h = if clean_issues(&app.rules) {
+        ui.frame_height_with_spacing() + 2.0
+    } else {
+        (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0)
+    };
     let mut notes = Vec::new();
     let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
     crate::theme::code_pane(ui, "##rules-body", body, || {
@@ -342,10 +349,19 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
     ui.set_item_tooltip("Open a .rules file");
     ui.same_line();
-    if controls::ghost(ui, &format!("{} Save", icon::SAVE), "rules-save") {
+    // A built-in or example script, untouched or not, is no file of the
+    // user's: its Save writes a copy into the package.
+    let starter = app.rules.is_starter();
+    let save = if starter { "Save a copy" } else { "Save" };
+    if controls::ghost(ui, &format!("{} {save}", icon::SAVE), "rules-save") {
         app.dispatch(crate::app::Action::SaveRules);
     }
-    ui.set_item_tooltip(if app.rules.reload_on_save { "Save the script and reload it into the game (Cmd+S)" } else { "Save the script (Cmd+S)" });
+    ui.set_item_tooltip(match (starter, app.rules.reload_on_save) {
+        (true, true) => "Save this built-in script as your own copy in the package, and reload it into the game (Cmd+S)",
+        (true, false) => "Save this built-in script as your own copy in the package (Cmd+S)",
+        (false, true) => "Save the script and reload it into the game (Cmd+S)",
+        (false, false) => "Save the script (Cmd+S)",
+    });
 
     controls::strip_rule(ui);
     symbols_picker(ui, app);
@@ -558,16 +574,27 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
     }
 }
 
-/// What the buffer is, where Save writes it and where a reload goes.
-fn target_row(ui: &Ui, app: &App) {
+/// What the buffer is, where it was opened from, where Save writes it
+/// (the one place `App::save_rules_item` writes) and where a reload goes.
+fn target_row(ui: &Ui, app: &mut App) {
+    let place = app.rules_save_place();
     let r = &app.rules;
-    let (file, state) = match &r.path {
-        Some(p) => (p.display().to_string(), if r.dirty() { "Unsaved draft" } else { "Saved" }),
-        None => ("no file yet".to_owned(), if r.dirty() { "Unsaved draft" } else { "Not saved" }),
+    let state = match &r.path {
+        Some(_) => if r.dirty() { "Unsaved draft" } else { "Saved" },
+        None => if r.dirty() { "Unsaved draft" } else { "Not saved" },
+    };
+    let save = match &place {
+        Some(p) if p.copy => format!("Save copy to: {} in {}", p.file, p.package),
+        Some(p) => format!("Save: {} in {}", p.file, p.package),
+        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+    };
+    let opened = match (&r.path, &place) {
+        (Some(path), Some(p)) if p.copy => format!("Opened from: {}  \u{b7}  ", path.display()),
+        _ => String::new(),
     };
     let colour = if r.dirty() { theme::WARN } else { theme::DIM };
     ui.text_colored(colour, format!("{} \u{b7} {state}", r.title));
-    let line = format!("Save: {file}  \u{b7}  Reload: Studio's game");
+    let line = format!("{opened}{save}  \u{b7}  Reload: Studio's game");
     ui.same_line();
     if ui.calc_text_size(&line)[0] > ui.content_region_avail()[0] {
         ui.new_line();
@@ -932,7 +959,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
@@ -1498,12 +1525,21 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
     if let Some(i) = controls::segmented(ui, &labels, "rules-pane", at) {
         r.pane = panes[i].0;
     }
+    if clean_issues(r) {
+        return;
+    }
     let body = (height - ui.frame_height_with_spacing() - 2.0).max(ui.text_line_height_with_spacing() * 3.0);
     theme::fixed_pane(ui, "##rules-pane", [0.0, body], || match r.pane {
         Pane::Problems => problems(ui, r),
         Pane::Check => report(ui, fonts, r),
         Pane::Settings => settings(ui, section.as_ref()),
     });
+}
+
+/// Whether the pane shows Issues and there are none: it folds to its tabs,
+/// and the status row's **No problems** says it once.
+fn clean_issues(r: &RulesEditor) -> bool {
+    r.pane == Pane::Problems && r.analysis.diagnostics.is_empty()
 }
 
 /// One row under everything: where the cursor is and in what, the problem

@@ -147,7 +147,7 @@ narrow (260 pt)
 
 | Part | Call | How it holds at any width |
 |---|---|---|
-| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. The title is cut at its end and the path in its middle; both are whole on hover |
+| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. A docked tool whose dock head names it passes no title: its header is the path line, then that row. The title is cut at its end and the path in its middle; both are whole on hover |
 | Write chip | `PageHead::write`, `WriteChip` | See below |
 | Section | `controls::page_section` | The transform editor's fold with a faint count. A long title is cut, count kept, whole on hover. The open state follows the section's id, not its title |
 | Label column | `controls::section_column` | The widest label and unit of the section, held to 45 % of the width. A longer label stacks its own value under it instead of pushing every value aside |
@@ -169,10 +169,12 @@ beside it.
 |---|---|---|
 | `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
 | `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
+| `WriteChip::Patched` | Green dot, `package · scope`, **saved p-0001 · 1 map change**; the tooltip says the map's changes stay until it is exported | A tag sheet whose write target holds a patch for the tag (`ui/frame/tag_header.rs`): the last patch written apart from how the open map still differs from its file, which a save to a package never clears. Whether the game has it is the sheet's Live menu beside the chip |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
-flag that can go stale. The scope names who the write reaches (**This
+flag that can go stale. The package is named by `patch_store::package_label`: the
+local `scratch` package is **Local scratch**. The scope names who the write reaches (**This
 map**, **All scenarios**), so two views that write to different places
 never show the same chip.
 
@@ -214,11 +216,22 @@ visible.
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
-| Homes | **World**, **Tags**, **Scripts** and **Cinematics** share a row between the scenario name and document tabs. Collapse inactive words to icons before cutting the active document name |
+| Homes | **World**, **Tags**, **Scripts** and **Cinematics** share a row between the scenario name and document tabs, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip and the menu that opens it (`theme::type_glyph::address`, `app::commands::catalogue`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
 | Navigation | Selected lenses and drawer tabs use the same accent underline as documents. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera, View and More are rich menus ([Menus](#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |
+
+## Picture framing
+
+A fixed-size picture (the UI Screens and HUD previews, 640 by 480) is framed the same way in every editor (`ui::controls::framing`):
+
+| Part | Rule |
+|---|---|
+| **Fit \| 100%** | Fit shows the whole picture, aspect kept, as large as the room under the toolbar allows. 100% draws a picture pixel to a point. Editors open in Fit |
+| **Zoom** bar | Beside the segments. Its number is the scale shown (`75%`); a drag sets a pixel scale from 25% to 300% |
+| Placement | Centred on each axis where the picture is smaller than its room. Larger, it scrolls in a pane of its own under the toolbar, which stays in view |
+| Toolbar | Wraps before a control that would cross the pane's edge (`action_group`); no control is cut |
 
 ## Type glyphs
 
@@ -256,7 +269,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible and group the map picture and facts under Level details. The footer holds Pending edits, Problems, Console and Imports |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Pending edits, Problems, Console and Imports |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -301,8 +314,8 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
 | A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
-| A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
-| A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
+| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `theme::segmented`, `controls::choice`, `thumbnail_grid` |
+| A length, strength or ratio | A bar: the fill is the value, the short label sits inside, the number in the text colour in its own well at the right, which the fill never runs under. A native slider carries no text on its thumb either: `theme::slider_f32` puts its value in the same well | `value_bar`, `count_bar` |
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
 | A range | One bar, two handles | `range_bar` |
@@ -312,7 +325,9 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
 | The last operation's options | A card by the viewport, shown only while there is one | `last_op`, `last_op_head` |
 | One of many like things (a BSP's clusters) | A grid of cells: its short name over a bar of its size against the biggest. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
-| A kind or state | A filled badge: glyph and one word | `mark_badge` |
+| A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
+| A passive count or fact (`39 built-in`) | An outlined badge in the dim ink, no fill, so it never outweighs a control beside it; a row of them wraps each whole | `count_badge` |
+| A type or source in a header | An outlined caption chip, as the write chip is outlined | `theme::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge
@@ -378,8 +393,8 @@ view**, never a game, a test or a launch it was not asked for. Code:
 |---|---|
 | A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A centred explanation with **Restart** in the empty World |
-| Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
+| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
+| Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
 | The live view on another level | `Live view of <map>` with **Open in Studio** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
@@ -440,18 +455,17 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
-Content, Rules and Engine use the same command ribbon
-(`ui/controls/ribbon.rs`). The groups in `app/commands/menu_bar.rs` supply
-both the tile order and the groups in `shell.menus`. Each group has
-a heading and a distinct icon tint.
-
-Each tile names its action.
-Hover shows the description or the requirement for a disabled action.
-When width runs short, groups lose a column and then wrap as units.
+Content and Engine use the same command ribbon
+(`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
+its heading, with a distinct icon tint. The groups and rows come from the
+command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
+which also gives their order in `shell.menus`. A row shows its one-line
+explanation, or why it is off; the page in front is marked current. When
+width runs short, the columns wrap as units.
 
 ### Menu bars
 
-The menus of the global bar (Workspace, Content, Rules, Engine, Live, the Package menu
+The menus of the global bar (Content, Engine, Live, the Package menu
 named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);

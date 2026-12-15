@@ -85,10 +85,10 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     };
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
-        (Some(name), Some(item)) => format!("clds {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("clds {name} is in the open scenario, but no content/sky item gives it: no clouds from its next build"),
-        (None, Some(item)) => format!("saved to {}", item.source),
-        (None, None) => format!("{} has no clds tag: it draws no clouds", t.map),
+        (Some(name), Some(item)) => format!("Cloud tag {name} \u{b7} kept in {}", item.source),
+        (Some(name), None) => format!("Cloud tag {name} is in the open scenario, but no content/sky item gives it: no clouds from its next build"),
+        (None, Some(item)) => format!("Cloud tag kept in {}: in the open scenario from its next build", item.source),
+        (None, None) => format!("{} has no cloud tag: it draws no clouds", t.map),
     };
     controls::note(ui, &line, None);
     if let Some(others) = t.item.as_ref().and_then(|i| i.shared(&t.map)) {
@@ -102,7 +102,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip(
-            "Give this scenario its own clds tag, from the open scenario's layer or the defaults",
+            "Give this scenario its own cloud tag, from the open scenario's layer or the defaults",
         );
     } else {
         let off = clouds::plan_remove(app).err();
@@ -115,13 +115,14 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     }
     let overrides = clouds::overrides(app);
     if !overrides.is_empty() {
-        let over = if t.found() { "set over the tag" } else { "set, over no layer: none draws" };
-        controls::note(ui, &format!("{} render override(s) {over}", overrides.len()), Some(crate::theme::WARN));
+        let over = if t.found() { "forced over the tag" } else { "forced, but no cloud layer draws them" };
+        let n = overrides.len();
+        controls::note(ui, &format!("{n} cloud value{} {over}", if n == 1 { "" } else { "s" }), Some(crate::theme::WARN));
         ui.same_line();
         if controls::ghost(ui, "Clear", "sky-clouds-overrides") {
             clouds::clear_overrides(app);
         }
-        ui.set_item_tooltip(format!("clouds.set overrides win over the tag until reset: {}", overrides.join(", ")));
+        ui.set_item_tooltip(format!("Values forced by clouds.set win over the tag until cleared: {}", overrides.join(", ")));
     }
     t.found()
 }
@@ -210,10 +211,10 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
     };
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
-        (Some(name), Some(item)) => format!("wrld {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("wrld {name} is in the open scenario, but no content/sky item gives it: a planet from its next build"),
-        (None, Some(item)) => format!("{} \u{b7} not in the open scenario until its next build", item.source),
-        (None, None) => format!("{} has no wrld tag: a planet whose noon sun is the sky tag's", t.map),
+        (Some(name), Some(item)) => format!("World tag {name} \u{b7} kept in {}", item.source),
+        (Some(name), None) => format!("World tag {name} is in the open scenario, but no content/sky item gives it: a planet from its next build"),
+        (None, Some(item)) => format!("World tag kept in {}: in the open scenario from its next build", item.source),
+        (None, None) => format!("{} has no world tag: it turns as a planet whose noon sun is the sky tag's", t.map),
     };
     controls::note(ui, &line, None);
     if let Some(others) = t.item.as_ref().and_then(|i| i.shared(&t.map)) {
@@ -226,7 +227,7 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
         if controls::action(ui, WRLD.add, "sky-world-add") {
             *said = Some(world_tag::add(app).unwrap_or_else(|why| why));
         }
-        ui.set_item_tooltip("Give this scenario its own wrld tag: a content/sky item and its tags/<map>.wrld.yaml");
+        ui.set_item_tooltip("Give this scenario its own world tag: a content/sky item and its tags/<map>.wrld.yaml file");
     } else {
         let off = world_tag::plan_remove(app).err();
         if controls::action_off(ui, "Remove world", "sky-world-remove", off.as_deref()) {

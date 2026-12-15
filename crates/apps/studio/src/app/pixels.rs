@@ -314,6 +314,21 @@ impl App {
         Ok(done)
     }
 
+    /// Save the Pixels draft of `tag` (a tag of [`Pixels::unsaved`]) as
+    /// the bench's Save does, into the write target: the unsaved-edits
+    /// list's Save. The draft comes into the bench to be saved, and the
+    /// bitmap the bench had open comes back after.
+    pub fn pixels_save_draft(&mut self, tag: &str) -> Result<(), String> {
+        let tag = tag_text(tag);
+        let before = self.pixels.tag.clone().filter(|t| *t != tag);
+        self.pixels_open(&tag, None)?;
+        let saved = self.pixels_save(None, None).map(|_| ());
+        if let Some(back) = before {
+            let _ = self.pixels_open(&back, None);
+        }
+        saved
+    }
+
     /// Save into `package` (the write target by default): the PNG and the
     /// layers under `sources/`, and one `raw` patch for the tag in `maps`
     /// (the edit strip's scope by default). The patch updates the one of the

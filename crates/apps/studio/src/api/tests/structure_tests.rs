@@ -103,7 +103,7 @@ fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
     let file = file["items"].as_array().unwrap();
     for (id, label) in [
-        ("import-mesh", "New map from mesh..."),
+        ("import-mesh", "New scenario from mesh..."),
         ("replace-structure", "Replace structure from mesh..."),
         ("export-structure", "Export structure as GLB..."),
     ] {

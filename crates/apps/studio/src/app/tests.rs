@@ -221,6 +221,80 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     assert!(!app.is_dirty());
 }
 
+/// The keys' and the Edit menu's placement edits need World in front with
+/// its viewport or Outliner holding the keys: behind a link page they are
+/// off and the selection, one placement or several, waits for the return
+/// to World.
+#[test]
+fn placement_edits_need_world_in_front_and_keep_the_selection_behind_a_page() {
+    use super::commands::MenuCommand;
+    use super::shell::{LinkPage, Page};
+    let t = Temp::new("hidden-delete");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_eq!(app.front_page(), Page::World);
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    let one = vec![(BlockKind::Weapons, 0)];
+    let many = vec![(BlockKind::Weapons, 0), (BlockKind::NetgameFlags, 0)];
+    for picked in [one, many] {
+        app.dispatch(Action::SelectMany(picked.clone()));
+        assert_eq!(app.session.selection(), picked);
+        app.frame.placement_keys = true;
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            assert!(c.item(&app).action.is_some(), "{c:?} runs in World with the keys");
+        }
+        // No viewport or Outliner focus: off, with the reason.
+        app.frame.placement_keys = false;
+        assert_eq!(MenuCommand::Delete.item(&app).off, Some("Click the viewport or the Outliner first"));
+        app.frame.placement_keys = true;
+
+        app.dispatch(Action::OpenFonts);
+        app.sync_pages();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+        assert_eq!(app.placement_edit_refusal(true), Some("Switch to World"));
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            let item = c.item(&app);
+            assert!(item.action.is_none(), "{c:?} is off behind Fonts");
+            assert_eq!(item.off, Some("Switch to World"));
+        }
+        assert_eq!(app.session.selection(), picked, "the selection waits behind the page");
+        assert_eq!(weapons(&app), n);
+
+        app.dispatch(Action::OpenPage("world".into()));
+        assert_eq!(app.front_page(), Page::World);
+        assert_eq!(app.session.selection(), picked, "World comes back with its selection");
+        assert!(MenuCommand::Delete.item(&app).action.is_some());
+    }
+}
+
+/// The Outliner draws Properties for what the inspector shows, a pick on
+/// open sky or the sun included: from an empty selection, and after a
+/// placement was selected (the sky pick clears it).
+#[test]
+fn the_outliner_shows_properties_for_a_sky_or_sun_pick() {
+    use crate::app::environment::SkyPick;
+    use crate::ui::inspector::has_scene_pick;
+    let t = Temp::new("sky-properties");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert!(!has_scene_pick(&app), "nothing picked");
+    for pick in [SkyPick::Sky, SkyPick::Clouds, SkyPick::Sun] {
+        app.pairing.environment.picked = Some(pick);
+        assert!(has_scene_pick(&app), "{pick:?} from an empty selection");
+        app.pairing.environment.picked = None;
+    }
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    assert!(has_scene_pick(&app), "a placement");
+    // A click on open sky: the selection clears and the sky is picked.
+    app.dispatch(Action::Select(None));
+    app.pairing.environment.picked = Some(SkyPick::Sky);
+    assert!(app.session.selected().is_none());
+    assert!(has_scene_pick(&app), "the sky after a placement");
+}
+
 /// The add menu places through the placing tool's own path
 /// (`ViewportView::place_at_hit`): the new entry is where the cursor met
 /// the level, selected, and one undo step takes it away.
@@ -622,20 +696,77 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
 }
 
 #[test]
-fn save_rewrites_the_last_standalone_output() {
+fn export_map_writes_a_copy_and_save_keeps_its_destination() {
     let t = Temp::new("save-standalone");
     let map = t.map("example", &fixture::fixture());
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
+    let before = app.save_target();
     let output = t.0.join("mine.map");
     move_flag(&mut app, 7.0);
-    app.dispatch(Action::SaveMapAs(output.clone()));
-    assert_eq!(app.save_target(), SaveTarget::File(output.clone()));
+    app.dispatch(Action::ExportMap(output.clone()));
+    assert_eq!(app.save_target(), before, "the export is a copy, not the next Save's file");
     let first = std::fs::read(&output).unwrap();
     move_flag(&mut app, 9.0);
     app.dispatch(Action::Save);
+    assert_eq!(std::fs::read(&output).unwrap(), first, "Save leaves the exported copy alone");
+    assert_eq!(std::fs::read(&map).unwrap(), fixture::fixture());
+
+    // Save As is what moves the destination.
+    let mine = t.0.join("save-as.map");
+    app.dispatch(Action::SaveMapAs(mine.clone()));
+    assert_eq!(app.save_target(), SaveTarget::File(mine.clone()));
+    let saved = std::fs::read(&mine).unwrap();
+    move_flag(&mut app, 5.0);
+    app.dispatch(Action::Save);
     assert!(!app.is_dirty());
-    assert_ne!(std::fs::read(output).unwrap(), first);
+    assert_ne!(std::fs::read(&mine).unwrap(), saved);
+    assert_eq!(std::fs::read(output).unwrap(), first);
+}
+
+#[test]
+fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
+    let t = Temp::new("save-placement");
+    let map = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(map.clone()));
+    move_flag(&mut app, 7.0);
+    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+        panic!("a disc map saves to the edit target: {:?}", app.save_target());
+    };
+
+    // Save does not claim the move: it names it and asks for Export map.
+    app.dispatch(Action::Save);
+    let said = match app.status() {
+        Some(Status::Error(m)) => m.clone(),
+        other => panic!("Save claimed success: {other:?}"),
+    };
+    assert!(said.starts_with("Not saved") && said.contains("placements"), "{said}");
+    assert!(said.contains(&id) && said.contains("Export map"), "{said}");
+    assert!(app.take_export_offer());
+    assert!(!app.take_export_offer(), "the window opens it once");
+    assert!(app.is_dirty(), "the move is still unsaved");
+    assert_eq!(app.session.edits_beyond_lines(), ["placements"]);
+
+    // Reopened as it is on disk, the flag is where the disc has it, as
+    // Save said: nothing claimed the move.
+    let mut reopened = app_with(&t);
+    reopened.dispatch(Action::OpenSource(map.clone()));
+    assert!((flag_x(&reopened) - 7.0).abs() > 1e-6);
+
+    // Quitting: Save leaves the move, so the question stays and says why;
+    // Export map writes it and Quit goes on.
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit());
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    assert_eq!(app.pending(), Some(&Action::Quit), "the move is not saved, so the question stays");
+    let out = t.0.join("exported.map");
+    app.resolve(Answer::SaveAs(out.clone()));
+    assert!(app.should_quit());
+    let mut check = app_with(&t);
+    check.dispatch(Action::OpenSource(out));
+    assert!((flag_x(&check) - 7.0).abs() < 1e-6, "the export holds the move");
     assert_eq!(std::fs::read(map).unwrap(), fixture::fixture());
 }
 

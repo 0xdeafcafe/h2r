@@ -312,13 +312,73 @@ impl Request {
         })
     }
 
+    /// Whether this is the main menu ([`main_menu_request`]): the game's
+    /// own menu start loads it, so nothing replaces the menu request.
+    pub fn is_main_menu(&self) -> bool {
+        self.options.is_none() && self.name.eq_ignore_ascii_case(MAIN_MENU) && short(&self.scenario).eq_ignore_ascii_case(MAIN_MENU)
+    }
+
     /// What the `requesting` line says after the name.
     pub fn game(&self) -> String {
+        if self.is_main_menu() {
+            return "main menu".into();
+        }
         match self.kind {
             Kind::Campaign => self.difficulty.to_string(),
             Kind::Multiplayer => self.variant.as_ref().map_or_else(|| "slayer".into(), |v| v.record.name()),
         }
     }
+}
+
+/// The main menu's map file stem.
+pub const MAIN_MENU: &str = "mainmenu";
+
+/// Whether `name` is the disc's main menu as a launch names it: `mainmenu`,
+/// `mainmenu.map` or `halo2/mainmenu`, any case.
+pub fn names_main_menu(name: &str) -> bool {
+    let n = name.trim().trim_end_matches(".map");
+    let n = n
+        .split_once(['/', '\\'])
+        .filter(|(game, _)| game.eq_ignore_ascii_case("halo2"))
+        .map_or(n, |(_, stem)| stem);
+    n.eq_ignore_ascii_case(MAIN_MENU)
+}
+
+/// The main menu as a level (`--level mainmenu`): the scenario its disc
+/// header names, the game's own menu start in place of a level start
+/// ([`install`] adds no menu replacement), and its activation the loaded
+/// mark, so an editor game holds on it as on a level. It is how Studio
+/// previews the menu's flythrough (docs/apps/app/level-boot.md, "The main
+/// menu as a level").
+pub fn main_menu_request(disc: &Path, difficulty: Difficulty) -> Result<Request> {
+    let mut scenario = None;
+    for_each_map(disc, |stem, file, at, len| {
+        if !stem.eq_ignore_ascii_case(MAIN_MENU) {
+            return true;
+        }
+        if let Ok(h) = map::Header::read_region(file, at, len)
+            && h.cache_type == map::CacheType::MainMenu
+        {
+            scenario = Some(h.scenario_path);
+        }
+        false
+    })?;
+    let Some(scenario) = scenario else {
+        bail!("the disc at {} has no main menu map ({MAIN_MENU}.map)", disc.display());
+    };
+    if scenario.is_empty() || scenario.len() >= OPT_PATH_LEN as usize {
+        bail!("{MAIN_MENU}: scenario path {scenario:?} is not one the game options hold");
+    }
+    Ok(Request {
+        name: MAIN_MENU.to_owned(),
+        scenario,
+        campaign: u32::MAX,
+        map: u32::MAX,
+        difficulty,
+        kind: Kind::Campaign,
+        variant: None,
+        options: None,
+    })
 }
 
 /// The level called `name` (a map file stem or a scenario path, any case),
@@ -739,6 +799,9 @@ pub fn resolve_from(
     name: &str,
     difficulty: Difficulty,
 ) -> Result<Request> {
+    if names_main_menu(name) {
+        return main_menu_request(disc, difficulty);
+    }
     let level = match choose(levels, data_root, name)? {
         Choice::Disc(l) => l,
         Choice::Store(level) => {
@@ -1359,6 +1422,12 @@ pub fn install(
         .add(&LoadedMark(req.clone()))
         .map_err(|e| anyhow::anyhow!("level boot: {e}"))?;
     let Some(req) = req else { return Ok(()) };
+    if req.is_main_menu() {
+        // The game's own first menu request loads it; the loaded mark
+        // above is its activation (and an editor game's hold).
+        logging::info!(target: "level_boot", "main menu: the game's own menu start loads {}", req.scenario);
+        return Ok(());
+    }
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
     let editor = editor();
     if loading_widget::eligible(&req, show_campaign_loading, editor, local_profile) {
@@ -2168,6 +2237,49 @@ mod tests {
         assert_eq!(pick(&l, r"scenarios\solo\01a_tutorial\01a_tutorial").unwrap().name, "01a_tutorial");
         let a = pick(&l, "Ascension").unwrap();
         assert_eq!((a.name.as_str(), a.kind), ("ascension", Kind::Multiplayer));
+    }
+
+    /// A map file whose header is `cache` and names `scenario`.
+    fn header_only_map(cache: map::CacheType, name: &str, scenario: &str) -> Vec<u8> {
+        use map::build::{Block, TagPayload, TagSet};
+        let mut set = TagSet::new(cache, name, scenario);
+        for g in [b"matg", b"scnr"] {
+            set.add_group(map::FourCC(*g), None, None);
+        }
+        set.globals = set.add_tag(map::FourCC(*b"matg"), "globals", TagPayload::Built(Block::zeroed(0x284))).unwrap();
+        set.scenario = set.add_tag(map::FourCC(*b"scnr"), scenario, TagPayload::Built(Block::zeroed(0x3e0))).unwrap();
+        set.build().unwrap().0
+    }
+
+    #[test]
+    fn the_main_menu_is_a_level_the_games_own_menu_start_loads() {
+        for n in ["mainmenu", "MainMenu.map", "halo2/mainmenu", r"halo2\mainmenu.map", " mainmenu "] {
+            assert!(names_main_menu(n), "{n}");
+        }
+        for n in ["halo1/mainmenu", "mainmenu2", "ascension", "", r"ui\mainmenu\mainmenu"] {
+            assert!(!names_main_menu(n), "{n}");
+        }
+        let dir = std::env::temp_dir().join(format!("h2-main-menu-request-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let maps = dir.join("maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        // No mainmenu.map: refused, saying so.
+        let e = main_menu_request(&dir, Difficulty::Normal).unwrap_err().to_string();
+        assert!(e.contains("no main menu map"), "{e}");
+        let menu = r"scenarios\ui\mainmenu\mainmenu";
+        std::fs::write(maps.join("mainmenu.map"), header_only_map(map::CacheType::MainMenu, "mainmenu", menu)).unwrap();
+        let r = resolve_from(&dir, &[], None, "halo2/mainmenu", Difficulty::Normal).unwrap();
+        assert_eq!((r.name.as_str(), r.scenario.as_str(), r.campaign, r.map), ("mainmenu", menu, u32::MAX, u32::MAX));
+        assert!(r.is_main_menu());
+        assert_eq!(r.game(), "main menu");
+        assert_eq!(resolve_from(&dir, &[], None, "mainmenu", Difficulty::Heroic).unwrap().scenario, menu);
+        // Its activation is the wanted game: the loaded mark and the editor hold.
+        assert!(is_wanted(Some(&r), MODE_MAINMENU, menu));
+        assert!(!is_wanted(Some(&r), MODE_CAMPAIGN, r"scenarios\solo\01a_tutorial\01a_tutorial"));
+        // A level is never the main menu, and has no variant.
+        assert!(!request(Difficulty::Normal).is_main_menu());
+        assert!(r.clone().set_variant("x").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

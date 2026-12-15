@@ -12,6 +12,7 @@
 //! draft of the app (`app/string_drafts.rs`), written only by
 //! `strings.draft.save`.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use agent_proto::RpcError;
@@ -34,14 +35,14 @@ const LIST: MethodDef = def(
     m::STRINGS_LIST,
     "Every unic string of the open map by name and language, searched by name or text",
     r#"{"tag?":"string|integer (one unic tag)","language?":"string (en ja de fr es it ko zh pt)","query?":"string (case-insensitive, in the name, the id or any shown text)","limit?":"integer (default 200, max 5000)","offset?":"integer"}"#,
-    r#"{"languages":"[string]","package":"string (the write target the overrides are read from)","tags":"[{tag,name,counts:{language:integer}}]","total":"integer","offset":"integer","limit":"integer","truncated":"boolean","strings":"[{tag,tag_name,id,name,texts:{language:string},overridden:[string],originals:{language:string}}]","problems":"[string]","unavailable?":"string"}"#,
+    r#"{"languages":"[string]","package":"string (the write target the overrides are read from)","tags":"[{tag,name,counts:{language:integer}}]","total":"integer","offset":"integer","limit":"integer","truncated":"boolean","strings":"[{tag,tag_name,id,name,texts:{language:string},overridden:[string],originals:{language:string},shared:[{tag,tag_name}] (the other unic tags holding the key: a write changes it there too)}]","problems":"[string]","unavailable?":"string"}"#,
     "{}",
 );
 
 const SET: MethodDef = def(
     m::STRINGS_SET,
     "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED. With stage true nothing is written: the text is a draft for that map, language, id and package, which the Text pane shows and strings.draft.save writes",
-    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)"}"#,
+    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed?":"boolean (false: the line already said it)","staged":"boolean","drafts?":"integer (drafts held, when staged)"}"#,
     r#"{"id":"0x08000001","language":"en","text":"Hello"}"#,
 );
@@ -49,7 +50,7 @@ const SET: MethodDef = def(
 const RESET: MethodDef = def(
     m::STRINGS_RESET,
     "Take one string's override out of the write target: the game's own text shows again. The file and its item go with the last line; a string with no override answers removed false",
-    r#"{"id":"string","language":"string","package?":"string (default the write target)"}"#,
+    r#"{"id":"string","language":"string","package?":"string (default the write target)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","removed":"boolean"}"#,
     r#"{"id":"0x08000001","language":"en"}"#,
 );
@@ -447,6 +448,7 @@ fn write_one(
         },
     )?;
     app.string_drafts.remove(&draft_key(map, package, id, language));
+    app.string_drafts.wrote();
     if changed {
         app.packages_changed();
         app.note_reload(
@@ -463,8 +465,9 @@ fn set(app: &mut App, p: &P) -> Reply {
     let text = p.str("text")?;
     check_text(text)?;
     let stage = p.bool("stage")?;
+    // A listing of another map is refused before its key is looked up.
+    same_map(p, &need_map(app)?)?;
     let map = check_key(app, id, language)?;
-    same_map(p, &map)?;
     let package = p
         .opt_str("package")?
         .map(str::to_owned)
@@ -508,6 +511,7 @@ fn reset(app: &mut App, p: &P) -> Reply {
     let removed = take(&app.data_root(), &package, &map, id, language)?;
     // The game's own text shows again: a draft over the line is not wanted.
     app.string_drafts.remove(&draft_key(&map, &package, id, language));
+    app.string_drafts.wrote();
     if removed {
         app.packages_changed();
         app.note_reload(
@@ -565,9 +569,11 @@ fn draft_save(app: &mut App, p: &P) -> Reply {
     let mut saved = Vec::new();
     let mut failed = Vec::new();
     for (key, text) in app.string_drafts.matching(&filter) {
-        // The key was checked when it was staged.
-        let written = overrides::parse_id(&key.id)
-            .map_err(|e| err(code::INVALID_PARAMS, e))
+        // The key was checked when it was staged. The text was not, when the
+        // Text pane drafted it as it was typed: one over the game's buffer
+        // stays a draft.
+        let written = check_text(&text)
+            .and_then(|()| overrides::parse_id(&key.id).map_err(|e| err(code::INVALID_PARAMS, e)))
             .and_then(|id| {
                 let language = key
                     .language
@@ -614,8 +620,9 @@ fn rows(loc: &Localization, names: &[Option<String>], sources: &[Source], f: &Fi
         None => Language::ALL.to_vec(),
     };
     let mut tag_rows = Vec::new();
-    let mut matched = Vec::new();
     let mut problems = Vec::new();
+    // Each tag's keys, in first-appearance order, and the languages it shows.
+    let mut held: Vec<(Vec<StringId>, Vec<Language>)> = Vec::new();
     for s in sources {
         let mut counts = Object::new();
         let mut keys: Vec<StringId> = Vec::new();
@@ -635,9 +642,20 @@ fn rows(loc: &Localization, names: &[Option<String>], sources: &[Source], f: &Fi
             }
         }
         tag_rows.push(json!({ "tag": s.tag, "name": s.name, "counts": counts }));
+        held.push((keys, shown));
+    }
+    // The tags each key is in: a write changes it in every one.
+    let mut tags_of: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (n, (keys, _)) in held.iter().enumerate() {
         for id in keys {
+            tags_of.entry(id.0).or_default().push(n);
+        }
+    }
+    let mut matched = Vec::new();
+    for (this, (s, (keys, shown))) in sources.iter().zip(&held).enumerate() {
+        for &id in keys {
             let mut texts = Object::new();
-            for &lang in &shown {
+            for &lang in shown {
                 if let Ok(Some(text)) = loc.text_in(&s.unic, id, lang) {
                     texts.insert(lang.code().into(), json!(text));
                 }
@@ -656,8 +674,16 @@ fn rows(loc: &Localization, names: &[Option<String>], sources: &[Source], f: &Fi
                     continue;
                 }
             }
+            let shared: Vec<Value> = tags_of
+                .get(&id.0)
+                .into_iter()
+                .flatten()
+                .filter(|&&o| o != this)
+                .map(|&o| json!({ "tag": sources[o].tag, "tag_name": sources[o].name }))
+                .collect();
             matched.push(json!({
                 "tag": s.tag, "tag_name": s.name, "id": hex, "name": name, "texts": texts,
+                "shared": shared,
             }));
         }
     }
@@ -1142,6 +1168,89 @@ mod tests {
         assert_eq!(read_lenient(&data, "mine", "tiny")[0].text, "Mine");
         assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
         assert_eq!(app.string_drafts.len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn save_on_the_strings_page_writes_the_group_it_lists_alone() {
+        use crate::app::Action;
+        use crate::app::string_drafts::DraftGroup;
+        let data = temp("shown");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        doc::new(&data, "mine", "Mine").unwrap();
+        // A draft left in another package and another language, and one in view.
+        app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), "Scratch".into());
+        app.string_drafts.set(draft("tiny", "de", "mine", GREETING), "Hallo".into());
+        app.string_drafts.set(draft("tiny", "en", "mine", GREETING), "Mine".into());
+        app.string_drafts.listed = Some(DraftGroup { map: "tiny".into(), language: "en".into(), package: "mine".into() });
+        let before = app.string_drafts.revision();
+        app.dispatch(Action::SaveStrings);
+        let mine = read_lenient(&data, "mine", "tiny");
+        assert_eq!(mine.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(), [(Language::English, "Mine")]);
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty(), "another package's draft is not written");
+        assert_eq!(app.string_drafts.len(), 2, "the drafts out of view stay");
+        assert!(app.string_drafts.get(&draft("tiny", "de", "mine", GREETING)).is_some());
+        // The write moved the revision: the page lists again and shows it.
+        assert!(app.string_drafts.revision() > before);
+        // Save all writes the rest.
+        app.dispatch(Action::SaveAllStrings);
+        assert!(app.string_drafts.is_empty());
+        assert_eq!(read_lenient(&data, SCRATCH, "tiny")[0].text, "Scratch");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_row_names_the_other_tags_that_hold_its_key() {
+        let shared = |v: &Value, tag: &str, name: &str| {
+            strings(v)
+                .iter()
+                .find(|r| r["tag"] == tag && r["name"] == name)
+                .map(|r| r["shared"].clone())
+                .unwrap()
+        };
+        // The title is in both tags' English spans: each row names the other.
+        let en = rows(&localization(), &names(), &sources(), &filter(Some(Language::English), None));
+        assert_eq!(shared(&en, "0xe0000001", "title"), json!([{"tag": "0xe0000002", "tag_name": "ui\\title"}]));
+        assert_eq!(shared(&en, "0xe0000002", "title"), json!([{"tag": "0xe0000001", "tag_name": "ui\\menu"}]));
+        // A key in one tag only shares with none.
+        assert_eq!(shared(&en, "0xe0000001", "greeting"), json!([]));
+        // The second tag has no Japanese span: in Japanese the title is the first tag's alone.
+        let ja = rows(&localization(), &names(), &sources(), &filter(Some(Language::Japanese), None));
+        assert_eq!(shared(&ja, "0xe0000001", "title"), json!([]));
+        // A page that leaves the other tag's row out still names it: the write reaches it.
+        let mut f = filter(Some(Language::English), None);
+        (f.offset, f.limit) = (2, 1);
+        let page = rows(&localization(), &names(), &sources(), &f);
+        assert_eq!(strings(&page).len(), 1);
+        assert_eq!(shared(&page, "0xe0000001", "title")[0]["tag"], "0xe0000002");
+    }
+
+    #[test]
+    fn a_draft_saves_up_to_the_games_buffer_and_one_past_it_stays() {
+        let data = temp("limit");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        let mut api = Api::new();
+        // An icon is one UTF-16 unit, so 254 letters and an icon fill the buffer.
+        let full = format!("{}\u{e100}", "x".repeat(MAX_TEXT - 1));
+        assert_eq!(full.encode_utf16().count(), MAX_TEXT);
+        app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), full.clone());
+        // A character past U+FFFF is two units: 253 letters and one go over.
+        let over = format!("{}\u{1f600}", "x".repeat(MAX_TEXT - 2));
+        assert_eq!(over.encode_utf16().count(), MAX_TEXT + 1);
+        app.string_drafts.set(draft("tiny", "de", SCRATCH, GREETING), over);
+        let done = api.call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"all": true})).unwrap();
+        assert_eq!(done["saved"].as_array().unwrap().len(), 1);
+        assert_eq!(done["failed"][0]["language"], "de");
+        assert!(done["failed"][0]["error"].as_str().unwrap().contains("UTF-16"));
+        // The long one stays a draft and wrote nothing.
+        assert_eq!(done["remaining"], 1);
+        assert!(app.string_drafts.get(&draft("tiny", "de", SCRATCH, GREETING)).is_some());
+        let list = read_lenient(&data, SCRATCH, "tiny");
+        assert_eq!(list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(), [(Language::English, full.as_str())]);
+        assert!(check_text(&"x".repeat(MAX_TEXT)).is_ok());
+        assert!(check_text(&"x".repeat(MAX_TEXT + 1)).is_err());
         let _ = std::fs::remove_dir_all(&data);
     }
 }

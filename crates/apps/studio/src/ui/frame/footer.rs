@@ -208,7 +208,7 @@ impl Studio {
                 return;
             }
             let tabs = Tab::all(app);
-            let (alert, note) = match (app.workspace.progress(), app.status()) {
+            let (alert, note) = match (app.workspace.progress(), app.status_bar()) {
                 (Some((frac, line)), _) => (false, format!("{line}  {:.0}%", frac * 100.0)),
                 (_, Some(editor_core::Status::Error(s))) => (true, s.clone()),
                 (_, Some(editor_core::Status::Info(s))) => (false, s.clone()),

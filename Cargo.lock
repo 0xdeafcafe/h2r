@@ -4830,6 +4830,8 @@ dependencies = [
  "audio",
  "boot",
  "cloud-saves",
+ "content",
+ "content-hash",
  "device-pack",
  "input",
  "kernel",

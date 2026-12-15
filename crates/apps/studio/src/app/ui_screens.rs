@@ -117,7 +117,8 @@ pub struct UiScreens {
     animation: Phase,
     /// The last press and what the page did with it.
     pub last: Option<String>,
-    pub zoom: f32,
+    /// How the preview frames the picture: Fit when the tool opens.
+    pub framing: crate::ui::controls::Framing,
     pub show_rects: bool,
     pub show_safe: bool,
     pub show_reserved: bool,
@@ -149,7 +150,7 @@ impl Default for UiScreens {
             rev: 0,
             animation: Phase::Rest,
             last: None,
-            zoom: 1.0,
+            framing: crate::ui::controls::Framing::Fit,
             show_rects: true,
             show_safe: true,
             show_reserved: true,

@@ -66,6 +66,11 @@ impl Item {
         self.dir.join(&self.source)
     }
 
+    /// The package, in words: its folder's name (`sky`).
+    pub fn package(&self) -> String {
+        self.dir.file_name().map_or_else(|| self.dir.display().to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
     /// The other maps the item takes, in words; `None` for this map alone.
     pub fn shared(&self, map: &str) -> Option<String> {
         match &self.maps {

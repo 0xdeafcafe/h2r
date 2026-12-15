@@ -124,12 +124,17 @@ pub struct PlayUi {
     preview_kind: Option<(u64, map::CacheType)>,
     /// **Launch**'s game type search.
     launch_search: String,
+    /// **Launch**'s saved game variants (label and file), read when it opens.
+    launch_saved: Option<Vec<(String, PathBuf)>>,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
     /// The VR workspace's scene picker: its search and tab.
     vr_picker: super::chain_row::LevelPicker,
     /// **Pair over lab**'s fields.
     lab: lab::LabPair,
+    /// Native file dialogs (**Locate h2...**). Off in
+    /// headless renders and tests.
+    pub dialogs: bool,
 }
 
 impl Default for PlayUi {
@@ -142,9 +147,11 @@ impl Default for PlayUi {
             level_game: false,
             preview_kind: None,
             launch_search: String::new(),
+            launch_saved: None,
             world_seen: Source::Draft,
             vr_picker: Default::default(),
             lab: Default::default(),
+            dialogs: true,
         }
     }
 }
@@ -555,6 +562,7 @@ impl PlayUi {
                 self.launch(app, None);
             } else {
                 self.launch_search.clear();
+                self.launch_saved = None;
                 ui.open_popup(LAUNCH_POPUP);
             }
         }
@@ -572,17 +580,41 @@ impl PlayUi {
         let mut open = true;
         let Some(_modal) = super::controls::auto_dialog(ui, LAUNCH_POPUP, Some(&mut open)) else { return };
         let current = app.pairing.modes.launch_mode(&document);
-        theme::search(ui, "##launch-search", "Search rules", &mut self.launch_search, 320.0);
+        theme::search(ui, "##launch-search", "Search rules and saved variants", &mut self.launch_search, 320.0);
         let entries = launch_entries(&self.launch_search);
+        // The game variants saved in the game-variants folder, by name or
+        // file: what Game variants' Save says Launch reads.
+        let needle = self.launch_search.trim().to_lowercase();
+        let all = self.launch_saved.get_or_insert_with(|| {
+            app.variants_files_typed()
+                .into_iter()
+                .map(|(name, path, _)| {
+                    let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    (format!("{name}  \u{b7}  {file}"), path)
+                })
+                .collect()
+        });
+        let saved: Vec<(String, PathBuf)> =
+            all.iter().filter(|(label, _)| needle.is_empty() || label.to_lowercase().contains(&needle)).cloned().collect();
         let mut chosen = None;
-        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
+        let rows = entries.len() + saved.len() + 5;
+        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), rows, 18, || {
             for entry in &entries {
                 if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
                 }
             }
-            if entries.is_empty() {
-                ui.text_disabled("No matching rules");
+            if !saved.is_empty() {
+                ui.text_disabled("Saved game variants");
+            }
+            for (label, path) in &saved {
+                let mode = Mode::Variant(path.clone());
+                if crate::ui::controls::option_row(ui, format!("{label}##launch-saved-{}", path.display()), mode == current) {
+                    chosen = Some(mode);
+                }
+            }
+            if entries.is_empty() && saved.is_empty() {
+                ui.text_disabled("No matching rules or saved variant");
             }
         });
         if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
@@ -943,6 +975,12 @@ impl PlayUi {
                 Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
                 Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
                 Some(recovery::Act::Stop) => self.play.stop_world(app),
+                // The Game panel's h2 path (Advanced), then the start again.
+                Some(recovery::Act::LocateH2) => {
+                    if self.locate_h2(app) {
+                        self.play.retry_world(app, std::time::Instant::now());
+                    }
+                }
                 None => {}
             }
             return;
@@ -959,7 +997,17 @@ impl PlayUi {
             loading::draw(ui, [x, y, w, h], &line);
             return;
         }
-        let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
+        // No h2: locating it is the one way out.
+        let missing = app.pairing.start_failure.as_deref().is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
+        let (glyph, title, hint, label, id) = if missing {
+            (
+                theme::icon::ALERT,
+                "Live World couldn't start",
+                "Studio can't find the game (h2). Locate it to start the live view.",
+                "Locate h2\u{2026}",
+                "world-locate-h2",
+            )
+        } else if let Some(why) = app.pairing.start_failure.as_deref() {
             (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
         } else {
             (theme::icon::MAP, "Live World is off", "Preview this level without running the simulation.", "Enable Live World", "enable-live-world")
@@ -968,9 +1016,28 @@ impl PlayUi {
             .or_else(|| app.pairing.resolver.may_replace_map().err())
             .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
         if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
+            if missing && !self.locate_h2(app) {
+                return;
+            }
             app.pairing.live_world = true;
             self.play.retry_rest(app);
         }
+    }
+
+    /// **Locate h2...**: the `h2` picked in the system's open
+    /// window becomes the one Play runs (the Game panel's Advanced field).
+    /// Answers whether one was picked. Without native dialogs the field is
+    /// named instead.
+    fn locate_h2(&mut self, app: &mut App) -> bool {
+        if !self.dialogs {
+            app.error("name the h2 binary under Advanced in the Game panel");
+            return false;
+        }
+        let Some(path) = rfd::FileDialog::new().set_title("Locate h2").pick_file() else {
+            return false;
+        };
+        self.play.h2_path = path.display().to_string();
+        true
     }
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {

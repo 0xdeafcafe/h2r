@@ -480,6 +480,36 @@ pub(super) fn put_document(
     put_source(data, id, kind, origin, suggested, None, bytes).map(|(path, _)| path)
 }
 
+/// Where [`put_document`] would write in package `id`, read and not
+/// written: the source of the item `origin` is, and true; else the free
+/// path it would add, and false. What an editor shows as its Save
+/// destination, so the two never disagree.
+pub(super) fn document_place(data: &Path, id: &str, kind: Kind, origin: Option<&Path>, suggested: &str) -> Res<(String, bool)> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let own = loaded.package.manifest.items.iter().find(|i| {
+        i.kind == kind && i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
+    });
+    match own {
+        Some(item) => item.source.clone().map(|s| (s, true)).ok_or_else(|| Refused("the item has no source".into())),
+        None => Ok((free_source(loaded, &dir, suggested), false)),
+    }
+}
+
+/// `suggested`, or the first `<stem>-<n>.<ext>` no file of the package
+/// holds.
+fn free_source(loaded: &Loaded, dir: &Path, suggested: &str) -> String {
+    let used = |s: &str| loaded.files.contains_key(s) || dir.join(s).symlink_metadata().is_ok();
+    let mut source = suggested.to_owned();
+    let (stem, extension) = suggested.rsplit_once('.').expect("editor sources have extensions");
+    let mut suffix = 2;
+    while used(&source) {
+        source = format!("{stem}-{suffix}.{extension}");
+        suffix += 1;
+    }
+    source
+}
+
 /// Save a grip in its package, checking that the item the editor opened
 /// still points to the same source and that its bytes were unchanged.
 pub(super) fn put_grip(
@@ -563,14 +593,7 @@ fn put_source(
         if kind == Kind::Sound && used(suggested) {
             return Err(Refused(format!("{suggested} already exists")));
         }
-        let mut source = suggested.to_owned();
-        let (stem, extension) = suggested.rsplit_once('.').expect("editor sources have extensions");
-        let mut suffix = 2;
-        while used(&source) {
-            source = format!("{stem}-{suffix}.{extension}");
-            suffix += 1;
-        }
-        source
+        free_source(loaded, &dir, suggested)
     };
     if !safe_path(&source) || bytes.len() as u64 > ::workspace::MAX_FILE_BYTES {
         return Err(Refused(format!("invalid package source {source:?}")));

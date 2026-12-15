@@ -1089,7 +1089,7 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert_eq!(n.matches, MapMatch::Same);
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
-    assert_eq!(play.link_view(&app).text, "Engine running");
+    assert_eq!(play.link_view(&app).text, "Engine found \u{b7} unpaired");
     // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));

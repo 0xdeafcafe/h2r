@@ -123,6 +123,7 @@ pub mod material_look;
 pub mod lightmap;
 pub mod water;
 pub mod sky_preset;
+pub mod cinematic;
 pub mod project;
 pub mod project_build;
 mod recipe;

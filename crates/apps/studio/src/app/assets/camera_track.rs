@@ -25,6 +25,7 @@ use tags::defs::{Val, fourcc_text};
 use tags::repo::{TagKey, TagRepo, TagSource};
 
 use super::{AssetId, CopyRefusal, group_ref, read_set, tag_id, write_tag_item};
+use crate::app::camera_keys::KeyHistory;
 use crate::app::{App, tag_api};
 
 /// The group.
@@ -421,13 +422,70 @@ pub struct Edit {
     pub anchor: Option<Anchor>,
     /// The paired game's loaded track each committed edit is previewed on.
     pub live: Option<String>,
-    /// A drag's points before it began.
-    pub drag: Option<Vec<Point>>,
-    /// Earlier points of the open track, newest last.
-    pub undo: Vec<Vec<Point>>,
-    pub redo: Vec<Vec<Point>>,
+    /// The open track's history and the drag in progress: the shared
+    /// camera keys' ([`KeyHistory`]), at most [`HISTORY`] steps each way.
+    pub keys: Keys,
     /// The last thing a commit or preview said.
     pub said: Option<String>,
+    /// Each other track's anchor, live preview and history, kept while
+    /// another is open and given back when it opens again.
+    pub kept: Vec<Kept>,
+}
+
+/// Undo steps kept for each track.
+const HISTORY: usize = 64;
+
+/// What [`Edit::switch`] says when a track's kept history no longer fits
+/// its file.
+const HISTORY_CLEARED: &str =
+    "The track's file changed outside the editor since it was last open: its undo history was cleared";
+
+/// A track's anchor, live preview and history while another track is open.
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    /// The track's package item.
+    pub asset: String,
+    pub anchor: Option<Anchor>,
+    pub live: Option<String>,
+    pub keys: Keys,
+    /// The points the history ends at: a file that reads otherwise when the
+    /// track opens again was changed elsewhere, and the history is dropped.
+    pub at: Vec<Point>,
+}
+
+/// A track's history: the camera keys' own, [`HISTORY`] steps deep.
+pub type Keys = KeyHistory<Point, HISTORY>;
+
+impl Edit {
+    /// Track `id`, read as `points`, opens over the one open: that one's
+    /// anchor, live preview and history are kept for when it opens again,
+    /// and `id`'s come back. History kept from before its file changed
+    /// elsewhere is dropped, and said.
+    fn switch(&mut self, id: &str, points: &[Point]) {
+        let was = self.open.as_ref().map(|(o, _)| o.clone());
+        // A drag that did not end is not written: the history ends before it.
+        let at = self.keys.take_drag().unwrap_or_else(|| self.track.points.clone());
+        self.selected = None;
+        self.said = None;
+        let (anchor, live) = (self.anchor.take(), self.live.take());
+        let keys = std::mem::take(&mut self.keys);
+        if let Some(asset) = was {
+            self.kept.retain(|k| k.asset != asset);
+            if anchor.is_some() || live.is_some() || keys.can() != (false, false) {
+                self.kept.push(Kept { asset, anchor, live, keys, at });
+            }
+        }
+        if let Some(i) = self.kept.iter().position(|k| k.asset == id) {
+            let back = self.kept.remove(i);
+            self.anchor = back.anchor;
+            self.live = back.live;
+            if back.at == points {
+                self.keys = back.keys;
+            } else if back.keys.can() != (false, false) {
+                self.said = Some(HISTORY_CLEARED.to_owned());
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -676,8 +734,9 @@ impl App {
     }
 
     /// Applies `edit` to the package track `name` as one undo step of the
-    /// editor (when it is the open one), then previews it on the paired
-    /// game when live preview is on.
+    /// editor (when it is the open one), then, when it is the open one and
+    /// live preview is on, previews it on the paired game. An edit of a
+    /// track that is not open previews nothing.
     pub fn camera_track_edit(&mut self, name: &str, edit: &PointEdit) -> Result<Found, CopyRefusal> {
         let mut found = self.camera_track_find(name)?;
         let before = found.track.points.clone();
@@ -685,18 +744,26 @@ impl App {
         apply(&mut track.points, edit).map_err(CopyRefusal::Params)?;
         self.camera_track_write(&found, &track)?;
         let id = found.origin.asset();
-        with(|e| {
-            if e.open.as_ref().map(|(o, _)| Some(o.clone())) == Some(id.clone()) {
-                e.undo.push(before);
-                e.redo.clear();
+        let open = with(|e| {
+            let open = e.open.as_ref().map(|(o, _)| Some(o.clone())) == Some(id.clone());
+            if open {
+                e.keys.record(before);
             }
+            open
         });
         found.track = track;
-        self.camera_track_follow();
+        if open {
+            self.camera_track_follow();
+        }
         Ok(found)
     }
 
-    /// Opens a package track in the editor: its points, no selection.
+    /// Opens a package track in the editor: its points, no selection. A
+    /// track other than the open one comes with its own anchor, live
+    /// preview and history (none until set for it), so one track's edits
+    /// are never written onto the game track another was previewed on; the
+    /// open one's are kept for when it opens again ([`Edit::switch`]), and
+    /// what it said is dropped.
     pub fn camera_track_open(&mut self, name: &str) -> Result<Found, CopyRefusal> {
         let found = self.camera_track_find(name)?;
         let Some(id) = found.origin.asset() else {
@@ -707,10 +774,7 @@ impl App {
         };
         with(|e| {
             if e.open.as_ref().map(|(o, _)| o.as_str()) != Some(id.as_str()) {
-                e.undo.clear();
-                e.redo.clear();
-                e.selected = None;
-                e.drag = None;
+                e.switch(&id, &found.track.points);
             }
             e.open = Some((id, found.key.clone()));
             e.track = found.track.clone();
@@ -739,9 +803,7 @@ impl App {
             if index >= e.track.points.len() {
                 return;
             }
-            if e.drag.is_none() {
-                e.drag = Some(e.track.points.clone());
-            }
+            e.keys.drag(&e.track.points);
             e.track.points[index].position = offset;
             e.selected = Some(index);
         });
@@ -749,14 +811,14 @@ impl App {
 
     /// Whether a drag runs.
     pub fn camera_track_in_gesture(&self) -> bool {
-        with(|e| e.drag.is_some())
+        with(|e| e.keys.dragging())
     }
 
     /// Ends a drag: one undo step, the track written, then followed on the
     /// paired game when live preview is on.
     pub fn camera_track_end_gesture(&mut self) {
         let Some((before, id, track)) = with(|e| {
-            let before = e.drag.take()?;
+            let before = e.keys.take_drag()?;
             let (id, _) = e.open.clone()?;
             Some((before, id, e.track.clone()))
         }) else {
@@ -767,10 +829,7 @@ impl App {
         }
         let said = match self.camera_track_find(&id).and_then(|found| self.camera_track_write(&found, &track)) {
             Ok(()) => {
-                with(|e| {
-                    e.undo.push(before);
-                    e.redo.clear();
-                });
+                with(|e| e.keys.record(before));
                 self.camera_track_follow();
                 None
             }
@@ -782,26 +841,50 @@ impl App {
         }
     }
 
-    /// Takes back the open track's last edit (`redo`: puts it again).
+    /// Takes back the open track's last edit (`redo`: puts it again). The
+    /// step leaves its stack only once its write lands: a refused write
+    /// keeps it, to try again.
     pub fn camera_track_undo(&mut self, redo: bool) -> Result<bool, CopyRefusal> {
         let Some(id) = self.camera_track_opened() else {
             return Err(CopyRefusal::Refused("no camera track is open: camera_track.select {track} opens one".into()));
         };
         let found = self.camera_track_find(&id)?;
-        let Some(points) = with(|e| if redo { e.redo.pop() } else { e.undo.pop() }) else {
+        let Some(points) = with(|e| e.keys.peek(redo).cloned()) else {
             return Ok(false);
         };
         let track = Track { flags: found.track.flags, points };
         self.camera_track_write(&found, &track)?;
-        with(|e| {
-            if redo {
-                e.undo.push(found.track.points.clone());
-            } else {
-                e.redo.push(found.track.points.clone());
-            }
-        });
+        with(|e| e.keys.stepped(redo, found.track.points.clone()));
         self.camera_track_follow();
         Ok(true)
+    }
+
+    /// One step of the open track's history (`undo`, else redo): what the
+    /// editor's Undo and Redo buttons run, and the Edit menu's Undo and
+    /// Redo while its tab is in front (`App::undo_redo_doc`). A refusal is
+    /// said in the log and the editor.
+    pub fn camera_track_step(&mut self, undo: bool) {
+        if let Err(e) = self.camera_track_undo(!undo) {
+            let why = refusal_text(&e);
+            self.error(format!("Camera track: {why}"));
+            with(|s| s.said = Some(why));
+        }
+    }
+
+    /// The camera track tab `doc` shows: its package item, when `doc` is a
+    /// camera track's source tab.
+    pub fn camera_track_tab(&self, doc: crate::app::Doc) -> Option<String> {
+        let source = self.source_asset(doc)?;
+        source.key.as_ref().is_some_and(|k| k.group == TRAK).then(|| source.id.clone())
+    }
+
+    /// Whether the track `asset` can undo, and redo: its history while it
+    /// is the open one, else none.
+    pub fn camera_track_can(&self, asset: &str) -> (bool, bool) {
+        with(|e| match &e.open {
+            Some((open, _)) if open == asset => e.keys.can(),
+            _ => (false, false),
+        })
     }
 
     /// With live preview on, the open track written onto the paired
@@ -1084,6 +1167,67 @@ mod tests {
         assert!(!ct::has_error(&ct::check(&p)), "{:?}", ct::check(&p));
         apply(&mut p, &PointEdit::Flip).unwrap();
         assert!(ct::falls(&p));
+    }
+
+    /// The editor with track `id` open at `points`.
+    fn opened(id: &str, points: Vec<Point>) -> Edit {
+        let mut e = Edit::default();
+        e.switch(id, &points);
+        e.open = Some((id.to_owned(), TagKey::new(TRAK, &format!("camera\\{id}"))));
+        e.track = Track { flags: 0, points };
+        e
+    }
+
+    /// Open `id` at `points` over the track open in `e`, as `camera_track_open` does.
+    fn reopen(e: &mut Edit, id: &str, points: Vec<Point>) {
+        e.switch(id, &points);
+        e.open = Some((id.to_owned(), TagKey::new(TRAK, &format!("camera\\{id}"))));
+        e.track = Track { flags: 0, points };
+    }
+
+    #[test]
+    fn each_track_keeps_its_own_history_across_a_switch() {
+        let a0 = retail_like().points;
+        let mut a1 = a0.clone();
+        apply(&mut a1, &PointEdit::Flip).unwrap();
+        let b0 = retail_like().points;
+        let mut e = opened("item:p:0", a0.clone());
+        e.keys.record(a0.clone());
+        e.track.points = a1.clone();
+        // B opens: its history is its own (none), A's is kept.
+        reopen(&mut e, "item:p:1", b0.clone());
+        assert_eq!(e.keys.depth(), (0, 0));
+        // A again, its file as A's edit left it: Undo is back.
+        reopen(&mut e, "item:p:0", a1.clone());
+        assert_eq!(e.keys.peek(false), Some(&a0));
+        assert!(e.said.is_none());
+        // B again, then A after its file changed elsewhere: the history is
+        // dropped, and said.
+        reopen(&mut e, "item:p:1", b0);
+        reopen(&mut e, "item:p:0", a0);
+        assert_eq!(e.keys.depth(), (0, 0));
+        assert_eq!(e.said.as_deref(), Some(HISTORY_CLEARED));
+    }
+
+    #[test]
+    fn a_step_moves_only_once_written_and_the_history_is_bounded() {
+        let p = retail_like().points;
+        let mut flipped = p.clone();
+        apply(&mut flipped, &PointEdit::Flip).unwrap();
+        let mut e = opened("item:p:0", flipped.clone());
+        e.keys.record(p.clone());
+        // A peek takes nothing: a refused write leaves the step to retry.
+        assert_eq!(e.keys.peek(false), Some(&p));
+        assert_eq!(e.keys.peek(false), Some(&p));
+        assert_eq!(e.keys.depth(), (1, 0));
+        // The write landed: the step moves to Redo with what it replaced.
+        e.keys.stepped(false, flipped.clone());
+        assert_eq!((e.keys.depth().0, e.keys.peek(true)), (0, Some(&flipped)));
+        // A new edit clears Redo; the stack keeps the newest HISTORY.
+        for _ in 0..HISTORY + 5 {
+            e.keys.record(p.clone());
+        }
+        assert_eq!(e.keys.depth(), (HISTORY, 0));
     }
 
     #[test]

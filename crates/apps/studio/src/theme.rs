@@ -37,6 +37,10 @@ pub const TITLE_SIZE: f32 = 16.0;
 pub const HERO_SIZE: f32 = 22.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
+/// Code being edited (the rules and scripts editors): the body size, so
+/// the source never reads smaller than the toolbar over it; its line
+/// interval is about 17 points.
+pub const EDITOR_CODE_SIZE: f32 = 13.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
 /// and the Agent's conversation.
 pub const TERMINAL_SIZE: f32 = 13.0;
@@ -928,15 +932,15 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     badge(ui, ink, text);
 }
 
-/// A badge at the cursor: h 18, caption text on the neutral well. It takes its place in the layout as a dummy.
+/// A badge at the cursor: h 18, caption text inside a hairline outline
+/// with no fill, so a passive fact (a type, a source) reads quieter than
+/// the controls beside it and the same as the write chip's outline. It
+/// takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(INPUT))
-        .rounding(CONTROL_R)
-        .filled(true)
-        .build();
+    badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
     caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     ui.dummy(size);
 }
@@ -947,9 +951,14 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
 pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
     let w = caption_width(ui, text) + 2.0 * BADGE_PAD;
     let dl = paint();
-    dl.add_rect(at, [at[0] + w, at[1] + BADGE_H], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    badge_outline(&dl, at, [at[0] + w, at[1] + BADGE_H]);
     caption_text(ui, &dl, [at[0] + BADGE_PAD, at[1] + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     w
+}
+
+/// A badge's or pill's hairline outline from `a` to `b`.
+fn badge_outline(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(RULE_STRONG)).rounding(CONTROL_R).build();
 }
 
 /// The height of a badge or pill.
@@ -1035,8 +1044,10 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::ScrollbarGrabHovered, grab_hover),
         (C::ScrollbarGrabActive, grab_active),
         (C::CheckMark, TEXT),
-        (C::SliderGrab, DIM),
-        (C::SliderGrabActive, TEXT),
+        // Mid greys, so a native slider's value stays readable where it
+        // crosses the thumb (about 5:1 against the text at rest).
+        (C::SliderGrab, grey(98)),
+        (C::SliderGrabActive, grey(120)),
         (C::Button, RAISED),
         (C::ButtonHovered, RAISED_HOVER),
         (C::ButtonActive, RAISED_PRESS),
@@ -2075,6 +2086,43 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     cut(lo)
 }
 
+/// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
+/// `max` points: its last component after `_`, `.`, `/` or `:` stays whole
+/// and the cut falls before it, so keys that differ only at their end
+/// still differ when cut. [`fit_middle`] when even the last component and
+/// an ellipsis do not fit.
+pub fn fit_key(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let Some(tail_at) = key_tail(text) else {
+        return fit_middle(ui, text, max);
+    };
+    let (head, tail) = text.split_at(tail_at);
+    let tail_w = ui.calc_text_size(format!("{ELLIPSIS}{tail}"))[0];
+    if tail_w > max {
+        return fit_middle(ui, text, max);
+    }
+    let head: Vec<char> = head.chars().collect();
+    let (mut lo, mut hi) = (0, head.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cut: String = head[..mid].iter().collect::<String>() + ELLIPSIS + tail;
+        if ui.calc_text_size(&cut)[0] <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    head[..lo].iter().collect::<String>() + ELLIPSIS + tail
+}
+
+/// Where a key's last component starts, separator included: `None` for a
+/// key with no separator past its first character.
+fn key_tail(text: &str) -> Option<usize> {
+    text.rfind(['_', '.', '/', ':']).filter(|&i| i > 0)
+}
+
 /// The room a menu's chevron takes after its text: the gap and the mark.
 pub(crate) const MENU_MARK: f32 = 12.0;
 
@@ -2264,8 +2312,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
 /// changed `on`.
 pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     let text = shown(label);
-    let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { 16.0 } else { 24.0 + tw };
+    let width = checkbox_width(ui, label);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     if clicked {
         *on = !*on;
@@ -2290,6 +2337,13 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     }
     nav_ring(ui);
     clicked
+}
+
+/// The width a [`checkbox`] labelled `label` takes: the box, and its text
+/// 8 pt after it.
+pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
+    let text = shown(label);
+    if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
@@ -3552,7 +3606,19 @@ pub mod icon {
     pub const DIFF: &str = "\u{e30c}";
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
-
+    // The destinations of the document strip and the World rail, one
+    // silhouette each (docs/apps/studio/design-standards.md, the Homes row).
+    pub const CLAPPERBOARD: &str = "\u{e29b}";
+    pub const GLASSES: &str = "\u{e20d}";
+    /// Lucide's gamepad-2.
+    pub const GAMEPAD: &str = "\u{e0df}";
+    pub const GAUGE: &str = "\u{e1bf}";
+    pub const BOXES: &str = "\u{e2d0}";
+    pub const MONITOR_SMARTPHONE: &str = "\u{e3a2}";
+    pub const FILM: &str = "\u{e0d0}";
+    pub const LANGUAGES: &str = "\u{e0fe}";
+    /// Lucide's type (a letterform).
+    pub const TYPE: &str = "\u{e198}";
 
 }
 
@@ -4279,11 +4345,81 @@ pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
     if unit.is_empty() { format!("{v:.decimals$}") } else { format!("{v:.decimals$} {unit}") }
 }
 
+/// Where a value control's track ends and its number's well begins, in a
+/// control spanning `x0`..`x1`: the well is as wide as the widest number
+/// `bar` can show (its ends and the `number_w` shown now), so the track
+/// does not jitter as the value moves. The track keeps at least half the
+/// control.
+fn value_well_left(ui: &Ui, x0: f32, x1: f32, number_w: f32, bar: Option<&ValueBar<'_>>) -> f32 {
+    let widest = bar.map_or(number_w, |b| {
+        [b.lo, b.hi].iter().map(|&e| ui.calc_text_size(hint_number(e, b.decimals, b.unit))[0]).fold(number_w, f32::max)
+    });
+    value_track_end(x0, x1, widest)
+}
+
+/// The end of a value control's track before a well for a number
+/// `widest` points wide, padded 6 points each side; at least half way.
+fn value_track_end(x0: f32, x1: f32, widest: f32) -> f32 {
+    (x1 - widest - 12.0).max(x0 + (x1 - x0) * 0.5).round()
+}
+
+/// A slider `width` wide with its value beside the track rather than on
+/// it: the track and thumb carry no text, the value sits in the text
+/// colour in a fixed well at the right (as wide as `lo` or `hi` shown to
+/// `decimals` places), and the label's visible part follows the well.
+/// A ctrl-click types an exact value. Whether the value changed.
+pub fn slider_f32(ui: &Ui, label: &str, v: &mut f32, lo: f32, hi: f32, decimals: usize, width: f32) -> bool {
+    let id = format!("##{label}");
+    let cid = CString::new(id.as_str()).unwrap_or_default();
+    // SAFETY: hashes the id on the current window's ID stack, as the
+    // slider does, and reads whether that item is a text input.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    let widest = [lo, hi, *v].iter().map(|&e| ui.calc_text_size(format!("{e:.decimals$}"))[0]).fold(0.0, f32::max);
+    let gap = space().item_spacing[0];
+    let well_w = widest + 12.0;
+    let track_w = (width - well_w - gap).max(width * 0.5).max(24.0);
+    let format = format!("%.{decimals}f");
+    ui.set_next_item_width(track_w);
+    if !typing {
+        push_colour(StyleColor::Text, HIDDEN_TEXT);
+    }
+    let changed = {
+        let slider = ui.slider_config(id.as_str(), lo, hi);
+        match NumericFormat::new(format.as_str()) {
+            Ok(f) => slider.display_format(f).build(v),
+            Err(_) => slider.build(v),
+        }
+    };
+    if !typing {
+        pop_colours(1);
+    }
+    let [_, y0] = ui.item_rect_min();
+    let h = ui.item_rect_size()[1];
+    ui.same_line_with_spacing(0.0, gap);
+    let [x, _] = ui.cursor_screen_pos();
+    let number = format!("{:.decimals$}", *v);
+    let number_w = ui.calc_text_size(&number)[0];
+    {
+        let dl = paint();
+        dl.add_rect([x, y0], [x + well_w, y0 + h], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+        dl.add_text([x + well_w - 6.0 - number_w, text_top(ui, y0, h)], ink(TEXT), number);
+    }
+    ui.dummy([well_w, h]);
+    let visible = shown(label);
+    if !visible.is_empty() {
+        ui.same_line_with_spacing(0.0, gap);
+        ui.align_text_to_frame_padding();
+        ui.text(visible);
+    }
+    changed
+}
+
 /// A value set by dragging (design-standards.md, "Visual tools", rule 1):
 /// a bar `width` wide whose fill is the value between `lo` and `hi`, its
 /// short label inside. Drag along it to change the value; the number
-/// shows at the right, faint at rest;
-/// a double-click types an exact value. Whether the value changed.
+/// shows in the text colour in its own well at the right, which the fill
+/// never runs under; a double-click types an exact value. Whether the
+/// value changed.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     value_bar_shown(ui, id, v, width, bar, None)
 }
@@ -4329,30 +4465,31 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     let [x1, y1] = ui.item_rect_max();
     let dl = paint();
     let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    // The value is always there: a slider is its label and its number.
+    let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
+    let number_w = ui.calc_text_size(&number)[0];
+    let track_x1 = value_well_left(ui, x0, x1, number_w, if shown.is_some() { None } else { Some(&bar) });
     let frac = bar_fraction(*v, bar.lo, bar.hi);
-    let right = x0 + 1.0 + (x1 - x0 - 2.0) * frac;
+    let right = x0 + 1.0 + (track_x1 - x0 - 1.0) * frac;
     if right > x0 + 1.5 {
         let _clip = dl.clip([x0, y0], [right, y1]);
         dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding(CONTROL_R - 1.0).filled(true).build();
+    }
+    if track_x1 < x1 - 1.0 {
+        dl.add_line([track_x1 + 0.5, y0 + 3.0], [track_x1 + 0.5, y1 - 3.0], ink(RULE)).build();
     }
     if active || hovered {
         // The handle: where a drag takes hold.
         dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
     }
     let top = text_top(ui, y0, y1 - y0);
-    let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
-    let number_w = ui.calc_text_size(&number)[0];
-    let room = x1 - x0 - 12.0;
-    // The value is always there: a slider is its label and its number.
-    let show_number = true;
-    let label_room = if show_number { room - number_w - 6.0 } else { room };
+    let label_room = track_x1 - x0 - 12.0;
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);
         dl.add_text([x0 + 6.0, top], ink(if active || hovered { TEXT } else { DIM }), text);
     }
-    if show_number {
-        dl.add_text([x1 - 6.0 - number_w, top], ink(if active { TEXT } else { FAINT }), number);
-    }
+    dl.add_text([x1 - 6.0 - number_w, top], ink(TEXT), number);
+    drop(dl);
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
     }
@@ -4441,6 +4578,23 @@ mod visual_tool_tests {
     fn a_hint_has_its_places_and_unit() {
         assert_eq!(hint_number(0.5, 2, ""), "0.50");
         assert_eq!(hint_number(30.0, 0, "deg"), "30 deg");
+    }
+
+    #[test]
+    fn a_key_is_cut_before_its_last_component() {
+        assert_eq!(key_tail("ge_territories_territory_3"), Some(24));
+        assert_eq!(&"ge_territories_territory_3"[24..], "_3");
+        assert_eq!(key_tail("ui.menu.back").map(|i| &"ui.menu.back"[i..]), Some(".back"));
+        assert_eq!(key_tail("name"), None);
+        assert_eq!(key_tail("_lead"), None);
+    }
+
+    #[test]
+    fn a_value_keeps_its_own_well_beside_the_track() {
+        // A 40-point number in a 200-point bar: the track ends 52 short.
+        assert_eq!(value_track_end(0.0, 200.0, 40.0), 148.0);
+        // A narrow bar keeps half its width for the track.
+        assert_eq!(value_track_end(0.0, 60.0, 40.0), 30.0);
     }
 
     #[test]
