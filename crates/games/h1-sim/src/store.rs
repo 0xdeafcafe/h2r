@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use h1_contract::physics::entry::Read;
@@ -91,9 +92,9 @@ impl H1Store {
             return Ok(false);
         };
         self.this_epoch();
-        if !self.entries.contains_key(&datum) {
+        if let Entry::Vacant(slot) = self.entries.entry(datum) {
             let (_, read) = lookup::entry(tags, datum)?;
-            self.entries.insert(datum, Arc::new(read));
+            slot.insert(Arc::new(read));
         }
         self.definitions.insert(definition.datum, datum);
         let object = H1Object::at_rest(handle, datum, &self.entries[&datum]);
@@ -117,9 +118,9 @@ impl H1Store {
             return Ok(false);
         };
         self.this_epoch();
-        if !self.entries.contains_key(&datum) {
+        if let Entry::Vacant(slot) = self.entries.entry(datum) {
             let (_, read) = lookup::entry(tags, datum)?;
-            self.entries.insert(datum, Arc::new(read));
+            slot.insert(Arc::new(read));
         }
         Ok(true)
     }

@@ -123,6 +123,9 @@ fn clamp01(v: f32) -> f32 {
 /// the tick at body `+0xbc` and is gone a second later; a biped's
 /// camouflage within `[0, 1]` scales it, and any unit's camouflage scales
 /// it again. An object whose fade ends at zero is not eligible.
+// The multiplies keep the retail operand order (`(1 - x) * fade`), so the
+// NaN payload matches the original too.
+#[allow(clippy::assign_op_pattern)]
 pub fn eligibility(f: &Facts) -> Verdict {
     let one = 1.0f32;
     let mut fade = 0.0f32;

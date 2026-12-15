@@ -337,7 +337,7 @@ impl Scenario {
             if name.is_empty() {
                 return Err(invalid("empty builtin name"));
             }
-            if crate::marked::find(&name).is_some_and(|marked| {
+            if crate::marked::find(name).is_some_and(|marked| {
                 marked.operation(head.data).is_some_and(|operation| operation.slot == n.opcode)
             }) {
                 // A converted operation names its dispatch protocol. The

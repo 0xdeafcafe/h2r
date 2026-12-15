@@ -1106,7 +1106,7 @@ fn the_file_size_limit_a_set_names_replaces_the_cache_types() {
     let size = tiny().set.build().unwrap().0.len() as u64;
     let mut over = tiny().set;
     over.file_size_limit = Some(size - 1);
-    let e = over.build().err().expect("one byte over the limit it names");
+    let e = over.build().expect_err("one byte over the limit it names");
     assert!(e.to_string().contains("cache size limit"), "{e}");
     let mut at = tiny().set;
     at.file_size_limit = Some(size);

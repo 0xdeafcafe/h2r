@@ -166,7 +166,7 @@ fn voice_row(ui: &Ui, app: &mut App, id: u64) {
                 theme::WARN,
                 format!("{} Setup stopped: {}", icon::ALERT, voice::readable(why)),
             );
-            if crate::theme::ButtonKind::Ghost.draw(ui, &format!("Try again##new-line-setup-{c}")) {
+            if crate::theme::ButtonKind::Ghost.draw(ui, format!("Try again##new-line-setup-{c}")) {
                 let _ = app.new_line_setup(&c, true, None);
             }
         }

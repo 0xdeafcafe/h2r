@@ -229,7 +229,7 @@ fn a_port_only_tag_is_removed_and_its_reference_cleared() {
     for kind in KINDS {
         let mut src = Mem(vec![globals(), scenario(Some(&clouds)), plain(&clouds, 4, false)]);
         let (bytes, report) = export(&mut src, &[scenario_key()], kind, &[], Vec::new()).unwrap();
-        assert_eq!(report.removed, [clouds.clone()], "{kind}");
+        assert_eq!(report.removed, std::slice::from_ref(&clouds), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let r = root(&map, id(1));
@@ -265,7 +265,7 @@ fn a_shader_pass_comes_from_a_donor() {
         let mut src = Mem(vec![globals(), scenario(Some(&pass)), plain(&pass, 4, false)]);
         let donors = [&donor];
         let (bytes, report) = export(&mut src, &[scenario_key()], kind, &donors, Vec::new()).unwrap();
-        assert_eq!(report.from_donor, [pass.clone()], "{kind}");
+        assert_eq!(report.from_donor, std::slice::from_ref(&pass), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let mut back = PcSource::with_schema(&map, pc(kind)).unwrap();
@@ -348,7 +348,7 @@ fn a_shared_key_becomes_a_shared_slot() {
         let mut src = Mem(vec![globals(), scenario(Some(&bitmap)), plain(&bitmap, 4, false)]);
         let (bytes, report) =
             export(&mut src, &[scenario_key()], kind, &[], vec![(bitmap.clone(), shared)]).unwrap();
-        assert_eq!(report.shared, [bitmap.clone()], "{kind}");
+        assert_eq!(report.shared, std::slice::from_ref(&bitmap), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let entry = map.slots()[slot].unwrap();
@@ -357,6 +357,6 @@ fn a_shared_key_becomes_a_shared_slot() {
         assert_eq!(word(&root(&map, id(1)), 0xc), shared.0, "{kind}");
         let back = PcSource::with_schema(&map, pc(kind)).unwrap();
         assert_eq!(back.keys(), [globals_key(), scenario_key()], "{kind}");
-        assert_eq!(back.shared_keys(), [bitmap.clone()], "{kind}");
+        assert_eq!(back.shared_keys(), std::slice::from_ref(&bitmap), "{kind}");
     }
 }

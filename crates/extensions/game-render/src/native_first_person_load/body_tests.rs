@@ -403,7 +403,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
                         .flat_map(|p| p.skin.iter())
                         .filter(|v| {
                             let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
-                            geometry.nodes[usize::from(v.influences[k].0)].name.as_deref().is_some_and(|n| on(n))
+                            geometry.nodes[usize::from(v.influences[k].0)].name.as_deref().is_some_and(on)
                         })
                         .map(|v| {
                             let q = drawn(&BodyRig { skin: vec![*v], ..BodyRig::default() }, &at)[0];
@@ -489,7 +489,7 @@ fn the_first_person_arms_root_at_the_bodys_shoulder_sockets() {
     let (mut map, files) = open_disc("05a_deltaapproach");
     let mut raw = Raw(files);
     let find = |map: &Map<BufReader<File>>, want: &dyn Fn(&str) -> bool| {
-        map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref().is_some_and(|n| want(n))).map(|t| t.id)
+        map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref().is_some_and(want)).map(|t| t.id)
     };
     let body_id = find(&map, &|n| n == "objects\\characters\\masterchief\\masterchief").expect("the Chief's body");
     let arms_id = find(&map, &|n| n.ends_with("masterchief\\fp\\fp")).expect("the Chief's first-person arms");
@@ -657,7 +657,7 @@ struct EyeView {
 
 fn eye_view(rig: &BodyRig, at: &[NodeMatrix], clips: &[body::Clip], look: &NodeMatrix) -> EyeView {
     let eye = look.position;
-    let folded = rig.folded_parts(&at);
+    let folded = rig.folded_parts(at);
     // Raster: 400 x 400, 100 degrees across.
     let (w, h) = (EYE_VIEW_PX, EYE_VIEW_PX);
     let f = 1.0 / (50f32.to_radians().tan());

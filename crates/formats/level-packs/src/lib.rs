@@ -40,9 +40,6 @@ pub(crate) mod testutil {
         pub(crate) fn below(&mut self, n: u64) -> u64 {
             self.next() % n.max(1)
         }
-        pub(crate) fn bytes(&mut self, n: usize) -> Vec<u8> {
-            (0..n).map(|_| self.next() as u8).collect()
-        }
     }
 }
 

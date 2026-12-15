@@ -1337,7 +1337,7 @@ impl GameWin {
         };
         let Self { window, platform, renderer, ui: game_ui, ctx, .. } = self;
         with_game_ctx(main, ctx, |ctx| {
-            platform.prepare_frame(ctx, &**window).map_err(imgui_err)?;
+            platform.prepare_frame(ctx, window).map_err(imgui_err)?;
             let ui = ctx.frame();
             {
                 let mut gpu = Gpu {
@@ -1350,7 +1350,7 @@ impl GameWin {
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }
-            platform.prepare_render(ui, &**window).map_err(imgui_err)?;
+            platform.prepare_render(ui, window).map_err(imgui_err)?;
             let view = frame.texture.create_view(&Default::default());
             let mut enc = device.create_command_encoder(&Default::default());
             {

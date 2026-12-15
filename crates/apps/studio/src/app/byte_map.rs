@@ -338,10 +338,7 @@ impl ByteMap {
         let mut out = Vec::new();
         let mut lo = 0;
         let mut hi = self.nodes.len();
-        loop {
-            let Some(k) = (lo..hi).find(|&k| k <= i && i < self.nodes[k].end) else {
-                break;
-            };
+        while let Some(k) = (lo..hi).find(|&k| k <= i && i < self.nodes[k].end) {
             out.push(k);
             if k == i {
                 break;

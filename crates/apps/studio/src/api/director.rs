@@ -478,15 +478,12 @@ fn replay(p: &Value) -> Reply {
             Some(read_frames(&text).map_err(|e| invalid(format!("{}: {e}", f.display())))?)
         }
     };
-    let video = match video {
-        None => None,
-        Some(v) => Some(replay::Video {
-            href: relative(&out, &v),
-            frames,
-            start_tick,
-            fps,
-        }),
-    };
+    let video = video.map(|v| replay::Video {
+        href: relative(&out, &v),
+        frames,
+        start_tick,
+        fps,
+    });
     let made = replay::render(&text, video.as_ref())
         .map_err(|e| invalid(format!("{}: {e}", trace.display())))?;
     std::fs::write(&out, &made.html)

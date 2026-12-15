@@ -254,8 +254,14 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 /// (docs/engine/native-render/objects/native-particles.md, "The frame
 /// graph's particle stage"): the list's maker puts it where the effects'
 /// class comes (`layer_sort::effects_place`), and the view's particle and
-/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing.
-pub struct EffectsPlace;
+/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing;
+/// it carries the transparent surfaces drawn before it, which the
+/// particle stage draws into the surfaces' depth
+/// ([`crate::surface_depth`]).
+#[derive(Default)]
+pub struct EffectsPlace {
+    pub surfaces: Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>>,
+}
 
 impl Stage for EffectsPlace {
     fn name(&self) -> &'static str {
@@ -264,6 +270,10 @@ impl Stage for EffectsPlace {
 
     fn effects_place(&self) -> bool {
         true
+    }
+
+    fn surfaces(&self) -> Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>> {
+        self.surfaces.clone()
     }
 
     fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
@@ -1832,6 +1842,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // The last walk's world draws by lightmap source, for `lighting.state`.
         crate::bundle_world::DRAWN.publish();
         crate::options::set_reflections(options.reflections);
+        crate::options::set_soft_particles(options.soft_particles);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);
@@ -1926,9 +1937,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
             } else {
                 if let FrameOp::Stage { stage, .. } = &mut ops[i] {
                     stage.set_model_rows(&scene.rows);
-                    stage.set_casters(&**scene, self.walk.options.shadows);
+                    stage.set_casters(scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
-                    stage.set_bounds(&**scene);
+                    stage.set_bounds(scene);
                 }
                 self.walk.op(&mut ops[i], &view);
             }

@@ -1677,13 +1677,13 @@ fn report(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
         ui.text_colored(theme::ERROR, format!("{} Does not ship", icon::ALERT));
     }
     for e in check.errors.iter().filter(|e| e.line == 0) {
-        crate::ui::message::line(ui, "game_script-3", &&e.message, theme::ERROR);
+        crate::ui::message::line(ui, "game_script-3", &e.message, theme::ERROR);
     }
     let Some(rep) = &check.report else {
         return;
     };
     ui.dummy([0.0, 4.0]);
-    meter(ui, "Worst tick", rep.worst_tick_ops as u64, rep.budget as u64, "ops");
+    meter(ui, "Worst tick", rep.worst_tick_ops, rep.budget, "ops");
     if let Some(h) = &rep.costliest {
         ui.same_line();
         ui.text_disabled(format!("most in {h}"));

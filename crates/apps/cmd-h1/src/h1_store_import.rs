@@ -126,7 +126,7 @@ mod converted_map_tests {
             kind: h1_store::LevelKind::Campaign,
             source: h1_store::SourceKind::Disc,
             sandbox: "h1".to_owned(),
-            scenario: tags::repo::TagKey::new(map::FourCC(*b"scnr"), &format!("halo1\\levels\\{stem}\\{stem}")),
+            scenario: tags::repo::TagKey::new(map::FourCC(*b"scnr"), format!("halo1\\levels\\{stem}\\{stem}")),
             variants: Default::default(),
             info: Default::default(),
         };

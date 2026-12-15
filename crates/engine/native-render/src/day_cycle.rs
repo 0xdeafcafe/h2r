@@ -469,6 +469,8 @@ pub const TURN_RATE: f32 = 0.25;
 
 /// The tag sun [`night_light`] takes when the caller names none: a noon
 /// sun 45 degrees up, towards +x.
+// The literal as written, kept bit for bit (a 45 degree sun, not FRAC_1_SQRT_2).
+#[allow(clippy::approx_constant)]
 pub const NEUTRAL_TAG: [f32; 3] = [0.707_106_8, 0.0, 0.707_106_8];
 
 /// What the night does to the lighting at one time of day. Lane 1's

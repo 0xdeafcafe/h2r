@@ -946,7 +946,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
     if let Some(choices) = row["choices"].as_array() {
         let current = show(value);
-        if let Some(_combo) = theme::combo(ui, "##enum", &current.as_str(), ui.content_region_avail()[0]) {
+        if let Some(_combo) = theme::combo(ui, "##enum", current.as_str(), ui.content_region_avail()[0]) {
             for c in choices {
                 let name = c["name"].as_str().unwrap_or_default();
                 if ui.selectable_config(name).selected(name == current).build() && name != current {
@@ -966,7 +966,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             for b in bits {
                 let name = b["name"].as_str().unwrap_or_default();
                 let mut on = set.iter().any(|s| s == name);
-                if theme::checkbox(ui, &name, &mut on) {
+                if theme::checkbox(ui, name, &mut on) {
                     let mut next: Vec<Value> =
                         set.iter().filter(|s| s.as_str() != name).map(|s| Value::String(s.clone())).collect();
                     if on {

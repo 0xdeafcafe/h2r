@@ -434,7 +434,8 @@ mod tests {
         }
         // The command bar lists them under the bar's titles.
         let rows = entries(&App::new());
-        for id in ["engine-patches"] {
+        {
+            let id = "engine-patches";
             assert!(rows.iter().any(|row| row.id == format!("menu:{id}")));
             assert!(off_reason(&App::new(), id).is_some());
         }

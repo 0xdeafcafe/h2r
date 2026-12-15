@@ -529,7 +529,7 @@ fn convert_item(
     let mut told: BTreeSet<String> = BTreeSet::new();
     // The converter's own lines and the per-unit lines share `say`.
     let said = RefCell::new(&mut *say);
-    let say = |line: String| (&mut **said.borrow_mut())(line);
+    let say = |line: String| (**said.borrow_mut())(line);
     conv.convert(&input, &spec, &todo, &mut |line| say(line), &mut |name, r| {
         let Some(&output) = wanted.get(name) else { return };
         if !told.insert(name.to_owned()) {

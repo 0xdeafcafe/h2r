@@ -920,7 +920,7 @@ fn disc_ascension_frames_its_structure_not_its_cloud_deck() {
         "{:?}",
         scene.stats
     );
-    let scene = &textured_world_scene(&source);
+    let scene = &textured_world_scene(source);
     assert!(
         scene.stats.textured * 2 > scene.stats.shaders,
         "{:?}",

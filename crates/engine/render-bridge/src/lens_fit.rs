@@ -122,6 +122,8 @@ pub fn set_fit(fit: Option<Arc<dyn LensFit>>) {
     *FIT.get_or_init(|| RwLock::new(None)).write().unwrap_or_else(|e| e.into_inner()) = fit;
 }
 
+// Only `one_frame` (behind the native-render feature) and the tests call it.
+#[cfg_attr(not(feature = "native-render"), allow(dead_code))]
 pub(crate) fn with_fit<R>(f: impl FnOnce(Option<&Arc<dyn LensFit>>) -> R) -> R {
     let lock = FIT.get_or_init(|| RwLock::new(None));
     let fit = lock.read().unwrap_or_else(|e| e.into_inner());

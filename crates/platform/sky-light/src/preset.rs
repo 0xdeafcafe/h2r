@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(delta.resolve(&parts, true).0, sky3d::bodies_from_survey(&parts).0);
         // Zanzibar's sky: one moon part, wearing the preset's art.
         let moon = quad(r"scenarios\skies\multi\zanzibar\shaders\moon", 40.0, 30.0, 3.0, [0.8; 3]);
-        assert_eq!(earth.resolve(&[moon.clone()], true).0, sky3d::bodies_from_survey(&[moon]).0);
+        assert_eq!(earth.resolve(std::slice::from_ref(&moon), true).0, sky3d::bodies_from_survey(&[moon]).0);
     }
 
     #[test]

@@ -649,6 +649,8 @@ impl Pack {
 mod tests {
     use super::*;
 
+    // The fog colours are a retail level's values as stored, not 1/pi.
+    #[allow(clippy::approx_constant)]
     fn sample() -> Pack {
         let mut params = [0.0; param::COUNT];
         params[param::WAVE_HEIGHT] = 0.5;

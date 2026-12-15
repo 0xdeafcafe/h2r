@@ -453,8 +453,8 @@ fn natural_width(f: &Field) -> Option<f32> {
     }
     let boxes = |count: f32, each: f32| each * count + 4.0 * (count - 1.0).max(0.0);
     match &f.kind {
-        Kind::Int { count, .. } => Some(boxes(*count as f32, run_box(*count as u32, false))),
-        Kind::Float { count, .. } => Some(boxes(*count as f32, run_box(*count as u32, true))),
+        Kind::Int { count, .. } => Some(boxes(*count as f32, run_box(*count, false))),
+        Kind::Float { count, .. } => Some(boxes(*count as f32, run_box(*count, true))),
         Kind::Word | Kind::Unknown { .. } => Some(NUMBER),
         Kind::Enum { .. } => Some(CHOICE),
         Kind::StringId => Some(TEXT_BOX),

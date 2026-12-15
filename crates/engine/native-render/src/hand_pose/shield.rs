@@ -107,7 +107,7 @@ mod tests {
         let flash = |tick| ShieldState { hit_tick: Some(100), tick, ..up(0.5) }.draw().unwrap().flash;
         assert_eq!(flash(100), 1.);
         assert!(flash(103) > 0. && flash(103) < 1.);
-        assert_eq!(flash(100 + FLASH_TICKS - 1) > 0., true);
+        assert!(flash(100 + FLASH_TICKS - 1) > 0.);
         assert_eq!(flash(100 + FLASH_TICKS), 0.);
         assert_eq!(flash(99), 0., "a hit in the future is no flash");
         let d = ShieldState { hit_tick: Some(100), ..up(0.5) }.draw().unwrap();

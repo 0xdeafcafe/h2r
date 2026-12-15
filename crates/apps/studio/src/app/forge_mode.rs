@@ -594,14 +594,12 @@ impl App {
                 .iter()
                 .filter_map(|f| {
                     let shipped = s.shipped(block, index, f.name)?;
-                    (s.get(block, index, f.name).ok()? != shipped).then(|| {
-                        scenario_edit::edit::Op::Set(scenario_edit::SetField {
-                            block,
-                            index,
-                            field: f.name,
-                            value: shipped,
-                        })
-                    })
+                    (s.get(block, index, f.name).ok()? != shipped).then_some(scenario_edit::edit::Op::Set(scenario_edit::SetField {
+                        block,
+                        index,
+                        field: f.name,
+                        value: shipped,
+                    }))
                 })
                 .collect();
             if ops.is_empty() {

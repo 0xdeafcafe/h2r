@@ -220,7 +220,7 @@ mod tests {
     fn leased_images_are_kept_and_forget_drops_edited_ones() {
         let mut pool: StagePool<u32, ()> = StagePool::new(0);
         let (_, held) = pool.get_or_make(1, || Some(((), 8 * MB))).unwrap();
-        pool.get_or_make(2, || Some(((), 8 * MB))).map(drop);
+        let _ = pool.get_or_make(2, || Some(((), 8 * MB)));
         pool.trim();
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.bytes(), 8 * MB);

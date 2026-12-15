@@ -210,7 +210,8 @@ mod tests {
             note_lighting(lighting);
             assert!(!active() && !emitted_active() && !spot_active(), "{lighting:?} makes none");
         }
-        for lighting in [Lighting::Dynamic] {
+        {
+            let lighting = Lighting::Dynamic;
             note_lighting(lighting);
             assert!(active() && emitted_active() && spot_active(), "{lighting:?} makes all");
         }

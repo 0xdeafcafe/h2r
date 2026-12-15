@@ -509,7 +509,7 @@ mod tests {
         assert!(!hand(&listed(&p, "alpha_halo").preset, &dir).eye_above);
         // The hand is kept for the sky pass, and a map that is not the preset's own takes its cloud layer.
         let valhalla = hand(&listed(&p, "h3_valhalla").preset, &dir);
-        let layer = valhalla.cloud.clone().expect("valhalla's cloud layer");
+        let layer = valhalla.cloud.expect("valhalla's cloud layer");
         apply(Some((valhalla.clone(), false)));
         assert_eq!(handed(), Some(valhalla));
         assert_eq!(sky_clouds::get().map(|c| c.to_yaml()), Some(layer.to_yaml()));

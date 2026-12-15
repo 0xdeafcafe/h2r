@@ -721,12 +721,11 @@ pub fn file_edges(txt: &str, module: &str, mp: &[String], modset: &HashSet<Strin
     }
     for mo in REFERENCE.captures_iter(txt) {
         let head = mo.get(1).unwrap();
-        let k;
-        if head.as_str() == "crate" {
+        let k = if head.as_str() == "crate" {
             if b.get(head.end()..head.end() + 2) != Some(&b"::"[..]) {
                 continue;
             }
-            k = head.end() + 2;
+            head.end() + 2
         } else {
             let nsup = head.as_str().matches("super").count();
             let start = mo.get(0).unwrap().start();
@@ -735,8 +734,8 @@ pub fn file_edges(txt: &str, module: &str, mp: &[String], modset: &HashSet<Strin
             if nsup > full_len || full_len - nsup > 0 {
                 continue; // stays inside this module
             }
-            k = head.end();
-        }
+            head.end()
+        };
         let heads: Vec<String> = if b.get(k) == Some(&b'{') {
             group_heads(txt, k)
         } else {

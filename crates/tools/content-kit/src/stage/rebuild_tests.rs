@@ -70,7 +70,7 @@ fn a_picture_key_clashes_only_with_a_kept_tag() {
     let foreign = key(SHAD, "levels\\shared\\shaders\\brick");
     let b = base(vec![replaced.clone(), foreign.clone()]);
     let hidden = rebuild_hidden(&keys, &b.keys);
-    rebuild_free(&b, &hidden, &[replaced.clone()]).expect("the old picture is replaced");
+    rebuild_free(&b, &hidden, std::slice::from_ref(&replaced)).expect("the old picture is replaced");
     rebuild_free(&b, &hidden, &[key(SHAD, &keys.beside("shaders\\import\\new"))])
         .expect("a picture the map does not hold");
     assert!(rebuild_free(&b, &HashSet::new(), &[replaced]).is_err());

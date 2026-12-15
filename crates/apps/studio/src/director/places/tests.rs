@@ -105,11 +105,11 @@ fn clear_refuses_a_live_player_inside_the_range_only() {
     let s = one_cell();
     let near = player(0, true, Some([40.0, 16.0, 0.0]));
     let far = player(1, true, Some([100.0, 16.0, 0.0]));
-    assert!(clear(&[far.clone()], &s, 12.0).is_ok());
+    assert!(clear(std::slice::from_ref(&far), &s, 12.0).is_ok());
     assert!(clear(&[far.clone(), near.clone()], &s, 12.0).is_err());
     // The range is inclusive: 8 wu away is within 8.
-    assert!(clear(&[near.clone()], &s, 8.0).is_err());
-    assert!(clear(&[near.clone()], &s, 7.9).is_ok());
+    assert!(clear(std::slice::from_ref(&near), &s, 8.0).is_err());
+    assert!(clear(std::slice::from_ref(&near), &s, 7.9).is_ok());
     // A dead player does not count, whatever they stand on.
     let dead = player(2, false, Some([16.0, 16.0, 0.0]));
     assert!(clear(&[dead, far.clone()], &s, 12.0).is_ok());
