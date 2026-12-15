@@ -211,22 +211,24 @@ in `src/convert_tests.rs`).
 
 ## Converting raw resources
 
-`raws::to_pc(tag, kind, raw)` and `raws::to_xbox(tag, kind, raw)`
-(`src/raws.rs`) take a tag already in the target layout and put its
+`raws::to_pc(tag, kind, raw)`, `raws::to_pc_with_bump_palette(tag, kind,
+palette, raw)` and `raws::to_xbox(tag, kind, raw)` (`src/raws.rs`) take a tag already in the target layout and put its
 resource bytes in the target form. `raw` reads a resource the tree names.
 The result is a `Resources`: the tag, and each resource made with the
 `RawRes` the tree names.
 
 | Group | Resource | Xbox to Vista | Vista to Xbox | Fields written |
 |---|---|---|---|---|
-| `bitm` | each image's LODs (`+0x44` elements, pointers `+0x1c`, sizes `+0x34`) | `pc_bitmap::to_pc`, then `pack_vista` | `unpack_vista`, then `pc_bitmap::from_pc` | each LOD's size; format `+0xc`, flags `+0xe`, `mip_count` `+0x14` from LOD 0 |
-| `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | each geometry block info (raw pointer, then a table of 16-byte resources `+0x10` after it) whose bytes start `blkh`: model, structure and lightmap sections, decorator cache blocks and particle models, with descriptors in a block or inline ([pc-geometry.md](pc-geometry.md#where-a-streams-descriptor-is)) | `pc_geometry::to_pc` | `pc_geometry::from_pc`; `mode` sections (`+0x24`) give `Packing` from their flags `+0x1a`, others `Packing::NONE` | block size `+4`, section size `+8`, resource area size `+0xc`, the table and its count `+0x10` |
+| `bitm` | each image's LODs (`+0x44` elements, pointers `+0x1c`, sizes `+0x34`) | `pc_bitmap::to_pc` (`to_pc_with_bump_palette` when a palette is given), then `pack_vista` | `unpack_vista`, then `pc_bitmap::from_pc` | each LOD's size; format `+0xc`, flags `+0xe`, `mip_count` `+0x14` from LOD 0 |
+| `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | each geometry block info (raw pointer, then a table of 16-byte resources `+0x10` after it) whose bytes start `blkh`: model, structure and lightmap sections, decorator cache blocks, particle models and decorator sets, with descriptors in a block or inline ([pc-geometry.md](pc-geometry.md#where-a-streams-descriptor-is)) | `pc_geometry::to_pc` | `pc_geometry::from_pc`; `mode` sections (`+0x24`) give `Packing` from their flags `+0x1a`, others `Packing::NONE` | block size `+4`, section size `+8`, resource area size `+0xc`, the table and its count `+0x10` |
 
 | Case | Result |
 |---|---|
 | LOD `n` of an image | the chain from level `n`: dimensions halved `n` times, `mip_count - n` |
 | Image with no LOD 0 resource | left as it is |
-| P8 bump to Vista | refused, naming the tag: the game's bump palette is not given |
+| P8 bump to Vista, palette given (`to_pc_with_bump_palette`; `ExportOptions::bump_palette`, the scene palette of the disc's `default.xbe`) | `pc_bitmap::to_pc_with_bump_palette`: `X8R8G8B8` when every texel takes an opaque entry, else `A8R8G8B8` ([pc-bitmaps.md](pc-bitmaps.md#formats)) |
+| P8 bump to Vista, no palette (`to_pc`) | refused, naming the tag and `h2 cache export --disc` |
+| P8 to Vista | refused, naming the tag: no palette for it is settled |
 | A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
 | A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
 | A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |

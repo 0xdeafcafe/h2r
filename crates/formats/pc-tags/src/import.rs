@@ -23,7 +23,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use tag_repo_build::build::{BuildOptions, RAW_ALIGN, to_tag_set};
 use tags::localization::matg_locale_raw_len;
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, Value, sha256};
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Region, Result, TagKey, TagRepo, TagSource, Value, sha256};
+use tags::schema::{Field, Schema};
 
 /// Groups never taken from the Vista map: their Vista form is not a
 /// conversion of the Xbox one, so the base's tag of the same key is used.
@@ -40,6 +41,56 @@ const MATG: FourCC = FourCC(*b"matg");
 /// The sound gestalt group: the base's is a root of the build; the map's own
 /// is settled into it ([`crate::import_sounds::settle`]).
 pub const UGH: FourCC = FourCC(*b"ugh!");
+
+/// A structure BSP and its lightmap put back in a BSP region. A Vista map
+/// holds them as ordinary tags and its scenario's descriptor as three zeros
+/// (`lay.rs`); the Xbox game loads a BSP as a region the descriptor names
+/// and stops the level on a zero one. An `sbsp` or `ltmp` is marked as the
+/// region's, and each scenario element that names an `sbsp` gets its
+/// descriptor back ([`Value::Bsp`], which the builder fills).
+pub(crate) fn region_bsps(tag: &mut LooseTag) {
+    let group = tag.key.group;
+    let Body::Tree(tree) = &mut tag.body else { return };
+    match &group.0 {
+        b"sbsp" | b"ltmp" => tree.region = Region::Bsp,
+        b"scnr" => {
+            let Some(root) = Schema::builtin().groups.get(&group) else { return };
+            // Each root block whose element holds a descriptor.
+            let blocks = root.fields.iter().filter_map(|(&o, f)| match f {
+                Field::Block(child) => {
+                    let (&at, _) = child.fields.iter().find(|(_, f)| matches!(f, Field::Bsp))?;
+                    Some((o, at))
+                }
+                _ => None,
+            });
+            for (block, at) in blocks {
+                let child = tree.nodes[0].fields.iter().find_map(|(o, v)| match v {
+                    Value::Block(n) if *o == block => Some(*n as usize),
+                    _ => None,
+                });
+                let Some(node) = child.and_then(|n| tree.nodes.get_mut(n)) else { continue };
+                let size = node.size;
+                let named: Vec<u32> = (0..node.count)
+                    .map(|i| i * size)
+                    .filter(|&e| {
+                        let mut within = node.fields.iter().filter(|(o, _)| (e..e + size).contains(o));
+                        let (mut names, mut has) = (false, false);
+                        for (_, v) in &mut within {
+                            names |= matches!(v, Value::Ref(r) if &r.group.0 == b"sbsp");
+                            has |= matches!(v, Value::Bsp);
+                        }
+                        names && !has
+                    })
+                    .collect();
+                for e in named {
+                    node.fields.push((e + at, Value::Bsp));
+                }
+                node.fields.sort_by_key(|f| f.0);
+            }
+        }
+        _ => {}
+    }
+}
 
 /// Whether `group`'s tags always come from the base.
 pub fn from_base(group: FourCC) -> bool {
@@ -198,6 +249,7 @@ impl<'a> VistaImport<'a> {
             }
         }
         self.made.extend(made);
+        region_bsps(&mut tag);
         Ok(tag)
     }
 

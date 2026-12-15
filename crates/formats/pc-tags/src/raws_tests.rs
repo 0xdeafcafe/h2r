@@ -190,7 +190,27 @@ fn p8_bump_to_vista_is_refused_naming_the_tag() {
     let pixels = bump.pixels.clone();
     let xbox = bitmap(&[(bump, pixels.clone())]);
     let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&pixels]))).unwrap_err().to_string();
-    assert!(e.contains(KEY) && e.contains("P8 bump"), "{e}");
+    assert!(e.contains(KEY) && e.contains("P8 bump") && e.contains("--disc"), "{e}");
+    let e = to_pc_with_bump_palette(&xbox, PcKind::Vista, None, &mut reader(&store_of([&pixels]))).unwrap_err();
+    assert!(e.to_string().contains("P8 bump"), "{e}");
+}
+
+#[test]
+fn p8_bump_to_vista_widens_through_the_given_palette() {
+    let mut bump = picture(4, 4, PixelFormat::P8Bump, 0, 128);
+    bump.flags = FLAG_SWIZZLED;
+    let pixels = bump.pixels.clone();
+    let xbox = bitmap(&[(bump.clone(), pixels.clone())]);
+    // An invented table, every entry opaque.
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store_of([&pixels]))).unwrap();
+    let want = pc_bitmap::to_pc_with_bump_palette(&bump, &palette).unwrap();
+    assert_eq!(want.format, PixelFormat::Xrgb8888);
+    assert_eq!(pc_bitmap::unpack_vista(&pc.made[0].1).unwrap(), want.pixels);
+    let e = &tree(&pc.tag).nodes[1].bytes[..0x74];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Xrgb8888));
+    assert_eq!(half(e, 0xe) & (FLAG_PC | FLAG_SWIZZLED), FLAG_PC);
+    assert_eq!(word(e, 0x34), pc.made[0].1.len() as u32);
 }
 
 #[test]

@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn help_documents_every_import_flag() {
         // The rest are export's and check's (cache_cmd.rs).
-        cli_help::assert_help_documented!(HELP, &["--target", "--pc-maps", "--shared"]);
+        cli_help::assert_help_documented!(HELP, &["--target", "--pc-maps", "--shared", "--disc"]);
     }
 
     fn args(s: &str) -> Result<Option<Args>> {

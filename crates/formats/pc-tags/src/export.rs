@@ -7,12 +7,16 @@
 //! holds); removed (a group this engine added, as `tags::cache_export`
 //! removes for the Xbox, with every reference to it nulled); or read from
 //! the source, cut back to its retail root, and converted
-//! ([`crate::convert`], then [`crate::raws`]). Every refusal is collected
+//! ([`crate::convert`], then [`crate::raws`]). A `shad` whose template
+//! neither a donor nor the shared map holds is first refitted onto the
+//! nearest template a donor holds ([`Refitted`],
+//! [`crate::import_shaders::to_vista_shader`]). Every refusal is collected
 //! before anything is laid out; then [`crate::lay::to_pc_set`] and
 //! [`map_pc::build::PcSet::build`].
 //!
 //! See `docs/formats/map/cache-targets.md`, "Vista and MCC".
 use crate::convert::{self, MCSR};
+use crate::import_shaders::{self, How, STEM, Usual};
 use crate::lay::{PcOptions, pc_groups, to_pc_set};
 use crate::source::PcSource;
 use crate::{Table, raws};
@@ -53,6 +57,10 @@ pub struct ExportOptions<'a> {
     /// The target's shared map's tags and their datums: these keys are
     /// not converted and stay shared slots.
     pub shared: Vec<(TagKey, TagId)>,
+    /// The game's bump palette (`tags::lighting::scene_palette` of the
+    /// Xbox disc's `default.xbe`), which P8 bump images widen through;
+    /// `None` refuses them.
+    pub bump_palette: Option<[u32; 256]>,
 }
 
 /// What [`to_pc_map`] did.
@@ -67,8 +75,25 @@ pub struct ExportReport {
     /// Tags of groups this engine added (or aliases of them), left out
     /// with every reference to them nulled.
     pub removed: Vec<TagKey>,
+    /// Shaders refitted onto another template, in the order reached:
+    /// their own is in no donor map and not in the shared map.
+    pub refitted: Vec<Refitted>,
     /// What cannot be exported, each with why. A call with any fails.
     pub refused: Vec<(TagKey, String)>,
+}
+
+/// A shader exported on another template than its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refitted {
+    /// The `shad`.
+    pub shader: TagKey,
+    /// The Xbox template it names, which no Vista map at hand holds.
+    pub own: TagKey,
+    /// The donor's template it is exported on.
+    pub onto: TagKey,
+    /// How it was fitted: `Copied`, `Reslotted` or `Approximated`, with
+    /// the slots defaulted.
+    pub how: How,
 }
 
 /// The closure of `roots` (and the scenario and globals) in `src`, Xbox
@@ -109,6 +134,7 @@ pub(crate) fn to_pc_map_with(
     let port_only = |g: FourCC| !is_retail_group(g) && !in_pc_table(g);
 
     let mut report = ExportReport::default();
+    let mut templates = Templates::default();
     let mut tags: Vec<LooseTag> = Vec::new();
     let mut made: HashMap<[u8; 32], Vec<u8>> = HashMap::new();
     let mut seen: HashSet<TagKey> = HashSet::new();
@@ -186,7 +212,30 @@ pub(crate) fn to_pc_map_with(
                 .push((key, format!("group `{}` has no PC form", tag.key.group)));
             continue;
         }
-        match pc_form(table, &tag, kind, src) {
+        if key.group == SHAD {
+            match templates.refit(&tag, &shared, &mut donors, src) {
+                Ok(None) => {}
+                Ok(Some((refit, r))) => {
+                    // What the refit brought in (the donor's template, the
+                    // donor shaders' usual bitmaps) comes from a donor.
+                    let own: HashSet<TagKey> = tag.references().into_iter().collect();
+                    for k in refit.references().into_iter().filter(|k| !own.contains(k)) {
+                        todo.push_back((k, Some(key.clone()), true));
+                    }
+                    report.refitted.push(r);
+                    tag = refit;
+                }
+                Err(e) => {
+                    // Its own template is named in the refusal, not again.
+                    for r in tag.references().into_iter().filter(|r| r.group != STEM) {
+                        todo.push_back((r, Some(key.clone()), false));
+                    }
+                    report.refused.push((key, e.to_string()));
+                    continue;
+                }
+            }
+        }
+        match pc_form(table, &tag, kind, opts.bump_palette.as_ref(), src) {
             Ok((pc, res)) => {
                 for r in pc.references() {
                     todo.push_back((r, Some(key.clone()), false));
@@ -246,16 +295,90 @@ fn take(donors: &mut [PcSource<'_>], key: &TagKey) -> Result<Option<LooseTag>> {
     Ok(None)
 }
 
+/// The shader group.
+const SHAD: FourCC = FourCC(*b"shad");
+
+/// The donors' templates and what their shaders on each usually hold,
+/// read once, on the first shader whose template no Vista map at hand
+/// holds.
+#[derive(Default)]
+struct Templates {
+    stems: Vec<LooseTag>,
+    usual: Option<Usual>,
+}
+
+impl Templates {
+    /// `shad` (Xbox layout) refitted onto the nearest donor template when
+    /// its own is in no donor and not in the shared map; `None` when it
+    /// needs no refit, or when there are no donors or the source lacks its
+    /// template (the template is then refused by name). An error when no
+    /// donor template fits it.
+    fn refit(
+        &mut self,
+        shad: &LooseTag,
+        shared: &HashSet<&TagKey>,
+        donors: &mut [PcSource<'_>],
+        src: &mut dyn TagSource,
+    ) -> Result<Option<(LooseTag, Refitted)>> {
+        if donors.is_empty() {
+            return Ok(None);
+        }
+        let own = import_shaders::template(shad)?;
+        if shared.contains(&own) || take(donors, &own)?.is_some() {
+            return Ok(None);
+        }
+        let Some(xbox_stem) = src.read(&own)? else {
+            return Ok(None);
+        };
+        if self.usual.is_none() {
+            let mut seen: HashSet<TagKey> = HashSet::new();
+            let mut shaders = Vec::new();
+            for d in donors.iter_mut() {
+                for k in d.keys() {
+                    if (k.group == STEM || k.group == SHAD)
+                        && seen.insert(k.clone())
+                        && let Some(t) = d.read(&k)?
+                    {
+                        if k.group == STEM {
+                            self.stems.push(t);
+                        } else {
+                            shaders.push(t);
+                        }
+                    }
+                }
+            }
+            self.usual = Some(Usual::from_shaders(&shaders));
+        }
+        let usual = self.usual.as_ref().expect("learned above");
+        let onto = import_shaders::nearest_vista_template(&xbox_stem, &self.stems)?.ok_or_else(|| {
+            Error::Invalid(format!(
+                "{}: its template {own} is in no donor map and not in the shared map, and no donor \
+                 template takes any of its slots through a pass of the same `spas`",
+                shad.key
+            ))
+        })?;
+        let r = import_shaders::to_vista_shader(shad, &xbox_stem, onto, &mut |k| Ok(usual.learned(k).cloned()))?;
+        let refitted = Refitted {
+            shader: shad.key.clone(),
+            own,
+            onto: onto.key.clone(),
+            how: r.how,
+        };
+        Ok(Some((r.tag, refitted)))
+    }
+}
+
 /// `tag`, Xbox layout, in the PC layout with its resources converted, and
 /// the resources the conversion made.
 fn pc_form(
     table: &Table,
     tag: &LooseTag,
     kind: PcKind,
+    bump_palette: Option<&[u32; 256]>,
     src: &mut dyn TagSource,
 ) -> Result<(LooseTag, Vec<(RawRes, Vec<u8>)>)> {
     let conv = convert::to_pc_with(table, tag, kind, &mut |r: &RawRes| src.raw(r).ok())?;
-    let res = raws::to_pc(&conv.tag, kind, &mut |r: &RawRes| src.raw(r))?;
+    let res = raws::to_pc_with_bump_palette(&conv.tag, kind, bump_palette, &mut |r: &RawRes| src.raw(r))?;
     Ok((res.tag, res.made))
 }
 
