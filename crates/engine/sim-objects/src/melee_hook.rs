@@ -153,7 +153,9 @@ pub fn decide(
 
 /// The velocity `weapon`'s step gives the striker toward its target, or
 /// `None` when the weapon is not one a step runs, the step has no dash or
-/// the weapon does not dash (Halo 2's lunge then runs as it is).
+/// the weapon does not dash (Halo 2's lunge then runs as it is). Another
+/// game's weapon under a model that does not enable it keeps Halo 2's lunge
+/// with no gap.
 pub fn lunge(
     steps: &WeaponSteps,
     model: MovementModel,
@@ -163,7 +165,11 @@ pub fn lunge(
     strike: &LungeIn,
     host: &mut dyn WeaponStepHost,
 ) -> Option<[f32; 3]> {
-    let (model, step) = step_for(steps, model, data, definition)?;
+    // Quiet, as Halo 2's lunge is: [`decide`] names the gap for the same
+    // weapon on the same swing.
+    let crate::bridge::Route::Step(model, step) = steps.routes().route(model, data) else {
+        return None;
+    };
     ran(step.lunge(weapon, strike, host), model, definition).flatten()
 }
 
