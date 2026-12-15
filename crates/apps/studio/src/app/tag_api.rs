@@ -642,8 +642,11 @@ pub fn block(doc: &TagDoc, tag: TagId, path: &str, op: BlockOp) -> Result<TagAct
 }
 
 /// The command that puts the field at `path` back to its value in the
-/// loaded file; none when it has that value. A list or data is put back
-/// by its elements or its bytes, not as one value.
+/// loaded file; none when it has that value. The value is the one its
+/// own element had there, wherever list inserts and removals since have
+/// moved the element (`TagDoc::element_origin`); an element the edits
+/// made has none, and is refused with that reason. A list or data is put
+/// back by its elements or its bytes, not as one value.
 pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, String> {
     if let Some(why) = doc.refusal(tag) {
         return Err(why.into());
@@ -661,7 +664,7 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
     let a = at + f.offset;
     let w = f.kind.width();
     let file = doc
-        .read_source(tag, a, w)
+        .read_origin(tag, at, f.offset, w)?
         .ok_or("the loaded file has no value here")?;
     if doc.read(tag, a, w).as_deref() == Some(file) {
         return Ok(None);

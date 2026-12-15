@@ -28,6 +28,8 @@ const DRAG: &str = "h2studio";
 /// Cmd+F goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Panel {
+    /// The window the World's viewport is drawn in ([`viewport`]).
+    Viewport,
     Outliner,
     Browser,
     Fields,
@@ -166,6 +168,15 @@ pub(crate) fn panel(ui: &Ui, panel: Panel) {
     }
 }
 
+/// Say the window being drawn holds the World's viewport: it has the
+/// keys' context while that window itself has the focus (a child of it
+/// is a panel of its own).
+pub(crate) fn viewport(ui: &Ui) {
+    if ui.is_window_focused() {
+        with(|s| s.focus = Some(Panel::Viewport));
+    }
+}
+
 /// The panel that had the focus last frame.
 pub(crate) fn focused() -> Option<Panel> {
     with(|s| s.focused)
@@ -206,6 +217,35 @@ pub(crate) fn find_here(ui: &Ui, panel: Panel) {
 /// A field panel's label was clicked.
 pub(crate) fn pick_field(tag: TagId, path: &str, list: bool) {
     with(|s| s.field = Some(FieldPick { tag, path: path.to_owned(), list }));
+}
+
+/// A list change moved the field at `old` of `tag` (its `tag.set` path)
+/// to `new`, or took it away (`None`), as the form's selection followed
+/// it (`fields::PanelState::keep_selection`). The keys' picks go with it:
+/// the field Cmd+C, Cmd+V, Cmd+X and Cmd+D act on and the rows picked in
+/// its element move to `new` or are dropped, and the elements picked on a
+/// strip of the tag, whose indices may name other elements after any
+/// change of its lists, are dropped. A paste then goes where the form
+/// shows the selection, never to an index the change left behind.
+pub(crate) fn moved_field(tag: TagId, old: &str, new: Option<&str>) {
+    let prefix = |path: &str| path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
+    with(|s| {
+        if s.field.as_ref().is_some_and(|f| f.tag == tag && f.path == old) {
+            match new {
+                Some(path) => s.field.as_mut().expect("checked").path = path.to_owned(),
+                None => s.field = None,
+            }
+        }
+        if s.rows.tag == Some(tag) && s.rows.prefix == prefix(old) {
+            match new {
+                Some(path) => s.rows.prefix = prefix(path),
+                None => s.rows = RowPick::default(),
+            }
+        }
+        if s.elements.tag == Some(tag) {
+            s.elements = ElementPick::default();
+        }
+    });
 }
 
 /// How a click on a row's label changes the picked rows.

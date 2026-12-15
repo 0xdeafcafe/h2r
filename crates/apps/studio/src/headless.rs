@@ -349,6 +349,15 @@ impl Headless {
         self.ctx.io_mut().add_mouse_button_event(b, down);
     }
 
+    /// Puts the mouse at `at` with the left button `down`, for the next
+    /// frame: a test that draws with [`Self::draw`] clicks a widget by
+    /// moving there, pressing and releasing over three frames.
+    pub fn mouse(&mut self, at: [f32; 2], down: bool) {
+        self.mouse = at;
+        self.ctx.io_mut().add_mouse_pos_event(at);
+        self.button(dear_imgui_rs::MouseButton::Left, down);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
@@ -870,17 +879,15 @@ mod tests {
         h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
         assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
-        // Left and Right move to the neighbour, and wrap past the ends.
+        // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
-        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-text"));
-        assert!(!has(&h, "###bar-game-modes"));
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-map"));
+        assert!(!has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
-    /// Rules > Game content (`game-modes`) opens a page of the Game setup
+    /// Content > Game content (`game-content`) opens a page of the Game setup
     /// document, not the Browse rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -889,11 +896,11 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-modes" && r.label == "Game content"), "the Rules menu names Game content");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game content"), "the Content menu names Game content");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
-        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameSetup));
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
         assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-setup-list")), "the page's list is not drawn");
@@ -1859,11 +1866,13 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        let (scope, _) = h.scene.find("###tag-scope").unwrap();
-        let (menu, _) = h.scene.find("###tag-more").unwrap();
-        assert!(scope[2] < menu[0] && scope[1] < menu[3] && menu[1] < scope[3]);
+        // The head says where edits go and holds Tag actions; the fold of
+        // the preview and Links is on its view row, under them.
+        let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
+        assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
+        let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
-            assert!(scope[2] < fold[0] && fold[2] < menu[0]);
+            assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
             h.step(&mut app, &click("##tag-aside-hide")).unwrap();
             h.frames(&mut app, 2).unwrap();
             assert!(app.frame.widths.links_hidden);
@@ -2174,6 +2183,56 @@ mod tests {
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
+    }
+
+    /// The tag page at the reference size (1280×800,
+    /// docs/apps/studio/tag-editing.md, "The tag sheet"): the head holds the
+    /// identity, the write chip, the view switch and the one search, so the
+    /// form's first editable row sits within 200 points of the page's top;
+    /// the write chip is whole on screen, under no other part, and no line
+    /// of the head is cut short of its own window. Skipped without a wgpu
+    /// adapter.
+    #[test]
+    fn the_tag_page_starts_its_form_near_the_top_at_the_reference_size() {
+        use crate::app::tag_tests;
+        use crate::script::Button;
+        let Some((_turn, mut h)) = headless() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("h2-editor-tag-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app(&dir);
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
+        let drawn = h.studio.tags.drawn.clone();
+        let head = h.scene.find("win:##bench-head").expect("the tag's head").0;
+        assert!((drawn.top - head[1]).abs() <= 1.0, "the head starts the page: {drawn:?} {head:?}");
+        // One search, on the head's view row, not over the rows.
+        let search = h.scene.find("##field-search").expect("the form's search").0;
+        assert!(search[1] >= head[1] && search[3] <= head[3] + 0.5, "the search is in the head: {search:?} {head:?}");
+        assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
+        // The first editable row, within 200 points of the page's top.
+        let first = drawn.first_row.expect("the form drew its rows");
+        assert!(first >= drawn.bottom, "the form starts under the head: {drawn:?}");
+        assert!(first - drawn.top <= 200.0, "the first row is {} points down: {drawn:?}", first - drawn.top);
+        let speed = h.scene.find("Speed##label").expect("the first field's row").0;
+        assert!(speed[1] - drawn.top <= 200.0, "Speed is {} points down", speed[1] - drawn.top);
+        // The destination is never hidden: the chip lies whole in the head
+        // and on screen, and names the package edits go to.
+        let (chip, words) = drawn.chip.clone().expect("the write chip");
+        assert!(chip[2] - chip[0] >= 40.0, "the chip keeps its words: {chip:?}");
+        assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
+        assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
+        assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
+        assert!(words.contains(&app.write_target_name()), "{words}");
+        // The head fits its window: nothing in it is cut off at its edges.
+        for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
+            let r = item.rect;
+            assert!(r[3] <= head[3] + 0.5 && r[2] <= head[2] + 0.5, "{} runs past the head: {r:?} {head:?}", item.label);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Tags header says how a change reaches the game in each link
@@ -2600,7 +2659,7 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with(" Frame")),
+                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with("###volume-frame")),
             "the inspector shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.

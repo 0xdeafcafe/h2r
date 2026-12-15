@@ -7,11 +7,13 @@
 //! A tick on the script's own sequence is a place in its text: the
 //! literal `(sleep N)` that covers it, split in two when the tick falls
 //! inside it. Only the script's own sequence is edited: a call in a branch
-//! or an argument, and a tick after an untimed wait, are refused.
+//! or an argument, a tick after an untimed wait, and a tick inside a
+//! counted sleep of an expression (`(sleep (camera_time))`, which has no
+//! number to split), are refused.
 
 use hs::cinematic::{self, Track};
 
-use super::{Refused, SetPiece, Shot, indent, symbol};
+use super::{COUNTED, Refused, SetPiece, Shot, indent, symbol};
 
 /// How a shot's camera gets to its point. The game eases every timed
 /// `camera_set`; the style names how the travel sits in the shot.
@@ -136,6 +138,17 @@ fn open_before(piece: &SetPiece, tick: u32) -> Option<u32> {
         .next()
 }
 
+/// The counted sleep of an expression on the script's own sequence that
+/// `tick` falls inside, if any: its start and end ticks.
+fn inside_counted(piece: &SetPiece, tick: u32) -> Option<(u32, u32)> {
+    piece
+        .calls
+        .iter()
+        .filter(|c| c.top && c.track == COUNTED)
+        .map(|c| (c.tick, c.tick.saturating_add(c.ticks.unwrap_or(0))))
+        .find(|&(start, end)| start < tick && tick < end)
+}
+
 /// The source with `text` (a statement) put on the script's own sequence
 /// at `tick`: before the literal sleep that starts there, inside the one
 /// that covers it (split in two), or after the last statement, with a
@@ -144,6 +157,11 @@ pub fn insert_at(source: &str, piece: &SetPiece, tick: u32, text: &str) -> Resul
     if let Some(at) = open_before(piece, tick) {
         return Err(format!(
             "tick {tick} is after the untimed wait at {at}: its time in the script is not known"
+        ));
+    }
+    if let Some((start, end)) = inside_counted(piece, tick) {
+        return Err(format!(
+            "tick {tick} is inside the sleep on an expression from {start} to {end}: it has no number to split"
         ));
     }
     let mut sleeps: Vec<_> = piece.sleeps.iter().filter(|s| s.top).collect();
@@ -163,7 +181,12 @@ pub fn insert_at(source: &str, piece: &SetPiece, tick: u32, text: &str) -> Resul
     }
     // Past the last literal sleep: after the last statement on the
     // script's own sequence.
-    let end_tick = sleeps.last().map_or(0, |s| s.tick + s.ticks);
+    let counted = piece
+        .calls
+        .iter()
+        .filter(|c| c.top && c.track == COUNTED)
+        .map(|c| c.tick.saturating_add(c.ticks.unwrap_or(0)));
+    let end_tick = sleeps.iter().map(|s| s.tick + s.ticks).chain(counted).max().unwrap_or(0);
     let last_sleep = sleeps.last().and_then(|s| sleep_form(source, s.span)).map(|f| f.1);
     let last_call = piece.calls.iter().filter(|c| c.top).map(|c| c.span.1).max();
     let at = match (last_sleep, last_call) {

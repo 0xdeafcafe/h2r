@@ -297,6 +297,166 @@ pub struct Content {
     pub unavailable: Option<String>,
     /// Imported level names of a store group.
     pub levels: Vec<String>,
+    /// For a custom map: what goes to the device with it.
+    pub custom: Option<CustomMap>,
+}
+
+/// A custom map package under `<data>/maps` and what the pack step
+/// (ship/platform/pack-content.sh) carries of it: the manifest, the files
+/// it names and the newest lightmap bundle of each BSP.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CustomMap {
+    /// The package directory's name, the recipe's `custom=` value.
+    pub name: String,
+    /// The map the game loads, `[base] map`.
+    pub map: String,
+    /// The package's files, relative, with their sizes, manifest first.
+    pub files: Vec<(String, u64)>,
+    /// The baked lightmap bundles, under `<data>/lightmaps`, with sizes.
+    pub lightmaps: Vec<(String, u64)>,
+}
+
+impl CustomMap {
+    /// Everything carried, in bytes.
+    pub fn bytes(&self) -> u64 {
+        self.files.iter().chain(&self.lightmaps).map(|(_, b)| b).sum()
+    }
+
+    /// What goes with the map and its size, in words.
+    pub fn summary(&self) -> String {
+        let files: Vec<&str> = self.files.iter().map(|(f, _)| f.as_str()).collect();
+        let mut text = files.join(", ");
+        match self.lightmaps.len() {
+            0 => text.push_str(", no baked lightmaps"),
+            1 => text.push_str(", 1 lightmap bundle"),
+            n => text.push_str(&format!(", {n} lightmap bundles")),
+        }
+        format!("{text}  ·  {}", size_words(self.bytes()))
+    }
+
+    pub fn json(&self) -> Value {
+        let list = |l: &[(String, u64)]| {
+            l.iter().map(|(file, bytes)| json!({"file": file, "bytes": bytes})).collect::<Vec<_>>()
+        };
+        json!({
+            "name": self.name, "map": self.map, "files": list(self.files.as_slice()),
+            "lightmaps": list(self.lightmaps.as_slice()), "bytes": self.bytes(),
+        })
+    }
+}
+
+/// A size as the panel shows it: KB, MB or GB, one decimal.
+pub fn size_words(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1e9 {
+        format!("{:.1} GB", b / 1e9)
+    } else if b >= 1e6 {
+        format!("{:.1} MB", b / 1e6)
+    } else {
+        format!("{:.1} KB", b / 1e3)
+    }
+}
+
+/// SHA-256 of a file, kept while its size and time are unchanged so a
+/// refresh does not read every map again.
+fn file_sha256(path: &Path) -> std::io::Result<content_hash::Sha256> {
+    use std::collections::HashMap;
+    use std::io::Read;
+    use std::sync::Mutex;
+    type Seen = HashMap<PathBuf, (u64, std::time::SystemTime, content_hash::Sha256)>;
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+    let meta = std::fs::metadata(path)?;
+    let key = (meta.len(), meta.modified()?);
+    if let Ok(seen) = SEEN.lock()
+        && let Some((len, at, sha)) = seen.as_ref().and_then(|s| s.get(path))
+        && (*len, *at) == key
+    {
+        return Ok(*sha);
+    }
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = content_hash::Hasher::default();
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => hasher.update(&buf[..n]),
+        }
+    }
+    let sha = hasher.finish();
+    if let Ok(mut seen) = SEEN.lock() {
+        seen.get_or_insert_default().insert(path.to_owned(), (key.0, key.1, sha));
+    }
+    Ok(sha)
+}
+
+/// What the pack step would carry of package `name` under `data`, or why
+/// it cannot: the checks ship/platform/pack-content.sh and the device's
+/// import (crates/apps/h2host/src/maps/imports.rs) make. A file the
+/// manifest names that is gone makes the map incomplete; one whose bytes no
+/// longer match the manifest's hash makes it stale.
+pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
+    use content::manifest::{MANIFEST_FILE, is_map_name, relative};
+    if name == content::CACHE_DIR || !is_map_name(name) {
+        return Err("Not a map package name: the device takes letters, digits, _ and - only".into());
+    }
+    let dir = content::store::maps_dir(data).join(name);
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|_| "No manifest.toml: not a map package. Save it as a map in Studio to carry it".to_string())?;
+    let manifest = content::Manifest::from_toml(&text)
+        .map_err(|e| format!("Its manifest does not read ({e}), so the device would refuse it"))?;
+    let size = |path: &Path| -> Option<u64> {
+        std::fs::symlink_metadata(path).ok().filter(|m| m.is_file() && m.len() > 0).map(|m| m.len())
+    };
+    let mut files = vec![(MANIFEST_FILE.to_owned(), text.len() as u64)];
+    for (file, want) in manifest.files() {
+        // The pack step reads the manifest as text: plain relative names only.
+        let plain = relative(file).is_ok()
+            && file.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
+            && !file.split('/').any(|part| part.starts_with('.'));
+        if !plain {
+            return Err(format!("Names {file}, which the device pack does not take"));
+        }
+        let path = dir.join(file);
+        let bytes = size(&path)
+            .ok_or_else(|| format!("Missing {file}: build or save the map again in Studio"))?;
+        if let Some(want) = want
+            && file_sha256(&path).ok() != Some(want)
+        {
+            return Err(format!(
+                "Stale: {file} changed since its manifest was written. Build or save the map again in Studio"
+            ));
+        }
+        files.push((file.to_owned(), bytes));
+    }
+    let map = content::package::bare_map(&manifest.base.map);
+    let mut lightmaps = Vec::new();
+    for folder in names(&data.join("lightmaps"), Path::is_dir) {
+        let Some(bsp) = folder.strip_prefix(&map).and_then(|f| f.strip_prefix("-bsp")) else {
+            continue;
+        };
+        if bsp.is_empty() || !bsp.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let newest = std::fs::read_dir(data.join("lightmaps").join(&folder))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                e.file_name().to_str().and_then(|n| n.strip_suffix(".h2lm")).is_some_and(|h| {
+                    h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                })
+            })
+            .filter_map(|e| {
+                let meta = std::fs::symlink_metadata(e.path()).ok().filter(|m| m.is_file())?;
+                Some((meta.modified().ok()?, e.file_name().to_string_lossy().into_owned(), meta.len()))
+            })
+            .max();
+        if let Some((_, file, bytes)) = newest {
+            lightmaps.push((format!("{folder}/{file}"), bytes));
+        }
+    }
+    Ok(CustomMap { name: name.to_owned(), map, files, lightmaps })
 }
 
 impl Content {
@@ -307,10 +467,12 @@ impl Content {
                 .or(self.carry.as_ref().map(|c| match c.game {
                     CarryGame::Halo1 => "halo1",
                     CarryGame::Halo3 => "halo3",
-                })),
+                }))
+                .or(self.custom.as_ref().map(|_| "custom")),
             "carry_iso": self.carry.as_ref().map(|c| c.iso.display().to_string()),
             "available": self.unavailable.is_none(), "why": self.unavailable,
             "levels": self.levels,
+            "custom": self.custom.as_ref().map(CustomMap::json),
         })
     }
 }
@@ -366,6 +528,7 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
                 .is_none()
                 .then(|| "A folder of maps: the device recipes take Xbox disc images".into()),
             levels: Vec::new(),
+            custom: None,
         });
     }
     let tags = content::store::tags_root(data);
@@ -406,30 +569,62 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
             carry,
             unavailable,
             levels,
+            custom: None,
         });
     }
-    for root in ["maps", "packages"] {
-        let root = data.join(root);
-        for name in names(&root, |p| {
-            p.is_dir() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))
-        }) {
-            if name == "cache" {
-                continue;
-            }
-            out.push(Content {
-                label: name.clone(),
-                game: "Custom".into(),
-                origin: "package",
-                path: root.join(&name).display().to_string(),
-                slot: None,
-                carry: None,
-                unavailable: Some(
-                    "Custom maps stay on this Mac: the device import takes Halo 1 and Halo 3 levels only"
-                        .into(),
-                ),
-                levels: Vec::new(),
-            });
+    // Custom maps: each package under <data>/maps goes with what the pack
+    // step carries of it, or says why it cannot (`custom_map`).
+    let maps = content::store::maps_dir(data);
+    for name in names(&maps, |p| p.is_dir() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))) {
+        if name == content::CACHE_DIR {
+            continue;
         }
+        let path = maps.join(&name);
+        let (label, custom, unavailable) = if path.is_dir() {
+            match custom_map(data, &name) {
+                Ok(custom) => {
+                    let title = std::fs::read_to_string(path.join(content::manifest::MANIFEST_FILE))
+                        .ok()
+                        .and_then(|t| content::Manifest::from_toml(&t).ok())
+                        .map(|m| m.display_name())
+                        .filter(|t| t != &name);
+                    let label = title.map_or_else(|| name.clone(), |t| format!("{t} ({name})"));
+                    (label, Some(custom), None)
+                }
+                Err(why) => (name.clone(), None, Some(why)),
+            }
+        } else {
+            let why = "A loose map file, not a map package: open it in Studio and save it as a map to carry it";
+            (name.clone(), None, Some(why.to_string()))
+        };
+        out.push(Content {
+            label,
+            game: "Custom".into(),
+            origin: "map",
+            path: path.display().to_string(),
+            slot: None,
+            carry: None,
+            unavailable,
+            levels: Vec::new(),
+            custom,
+        });
+    }
+    let packages = data.join("packages");
+    for name in names(&packages, Path::is_dir) {
+        out.push(Content {
+            label: name.clone(),
+            game: "Custom".into(),
+            origin: "package",
+            path: packages.join(&name).display().to_string(),
+            slot: None,
+            carry: None,
+            unavailable: Some(
+                "Content packages stay on this Mac: the device takes the packages built into the game"
+                    .into(),
+            ),
+            levels: Vec::new(),
+            custom: None,
+        });
     }
     out
 }
@@ -442,6 +637,8 @@ pub struct Found {
     /// devicectl answered, so the device list is the recipe's list too.
     pub apple_listed: bool,
     pub notes: Vec<String>,
+    /// The data root looked at: the recipe's `customdata=`.
+    pub data: PathBuf,
 }
 
 impl Found {
@@ -458,6 +655,60 @@ impl Found {
     pub fn carries(&self) -> Vec<Carry> {
         self.content.iter().filter_map(|c| c.carry.clone()).collect()
     }
+
+    /// The custom maps the device can take.
+    pub fn custom_maps(&self) -> impl Iterator<Item = &CustomMap> {
+        self.content.iter().filter_map(|c| c.custom.as_ref())
+    }
+}
+
+/// Check custom map picks against the last look, as the pack step
+/// (ship/platform/pack-content.sh) will check them, and answer the data
+/// root they are under. Each must be a package the look found under
+/// `<data>/maps`, whole and matching its manifest: a pick the look no
+/// longer lists is missing, one it lists with why (stale, incomplete) is
+/// refused with that. No picks need no look.
+pub fn custom_picks(found: Option<&Found>, names: &[String]) -> Result<Option<PathBuf>, String> {
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let found = found.ok_or("Press Refresh to look for custom maps first.")?;
+    for name in names {
+        let row = found
+            .content
+            .iter()
+            .find(|c| c.origin == "map" && Path::new(&c.path).file_name().is_some_and(|n| n == name.as_str()));
+        match row {
+            None => {
+                return Err(format!(
+                    "{name} is not among the custom maps the last look found in {}. Refresh, or pick another.",
+                    content::store::maps_dir(&found.data).display()
+                ));
+            }
+            Some(c) if c.custom.is_none() => {
+                let why = c.unavailable.as_deref().unwrap_or("not a map package");
+                return Err(format!("{name}: {why}."));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(Some(found.data.clone()))
+}
+
+/// The custom map picks the last look does not offer as a map the device
+/// can take: gone from `<data>/maps`, or listed with why (stale,
+/// incomplete), which [`custom_picks`] refuses. The Devices panel lists
+/// them whatever the look found, even nothing, with **Remove missing
+/// map**. Before any look, none: Refresh is what is asked for then.
+pub fn missing_picks(found: Option<&Found>, names: &[String]) -> Vec<String> {
+    let Some(found) = found else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .filter(|n| !found.custom_maps().any(|c| &c.name == *n))
+        .cloned()
+        .collect()
 }
 
 /// The Apple side, empty off macOS. True with it when devicectl answered.
@@ -536,6 +787,7 @@ pub fn discover(data: &Path, sources: &[(Kind, PathBuf)], xbox: Option<&str>) ->
     found.devices.extend(xbox_consoles(xbox));
     sort_devices(&mut found.devices);
     found.content = detect_content(data, sources);
+    found.data = data.to_owned();
     found
 }
 

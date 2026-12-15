@@ -1123,8 +1123,16 @@ impl App {
                     ));
                 }
                 let file = std::path::PathBuf::from(dir).join(source);
-                if let Err(e) = self.rules.open_path(&file) {
-                    return self.error(format!("{asset}: {e}"));
+                // The script editor's one dirty check: a changed script
+                // waits on Save, Discard or Cancel, in front, before this
+                // one replaces it.
+                match self.rules_replace(super::rules_edit::Replacement::Path(file.clone())) {
+                    Err(e) => return self.error(format!("{asset}: {e}")),
+                    Ok(false) => {
+                        self.focus_doc(Doc::Rules);
+                        return self.info(format!("{asset}: waits on Save, Discard or Cancel for the open script"));
+                    }
+                    Ok(true) => {}
                 }
                 // `focus_doc` syncs the tabs (the script's tab opens),
                 // then the tab takes the item's id, which `doc_id`
@@ -1207,4 +1215,4 @@ pub use forge::forge_items;
 pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagDraft, NewTagScope, SourceAsset, SourceView, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path};

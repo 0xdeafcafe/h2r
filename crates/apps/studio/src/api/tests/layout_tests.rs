@@ -1,5 +1,5 @@
 //! `layout.get` and `layout.set` (api/layout.rs): the window's three fixed
-//! regions, read and set as the Workspace menu and the dividers set them.
+//! regions, read and set as View → Layout and the dividers set them.
 
 use super::*;
 

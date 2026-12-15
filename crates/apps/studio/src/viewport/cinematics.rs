@@ -10,8 +10,9 @@ use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::GizmoOp;
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
-use crate::app::App;
+use crate::app::camera_keys::CameraKeys;
 use crate::app::cinematics::{Placed, path};
+use crate::app::{Action, App, CinematicAction};
 use crate::theme;
 
 /// How far a point's look line reaches, world units.
@@ -246,6 +247,40 @@ fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
             dl.add_line(*a, *b, theme::WARN).thickness(2.0).build();
         }
         dl.add_text([p[0] + 8.0, p[1] - 7.0], theme::WARN, format!("{name} ({at})"));
+    }
+}
+
+/// The Cinematics panel's picked camera point under the shared camera-keys
+/// gizmo ([`super::ViewportView::camera_key_gizmo`]): it moves, or turns
+/// with the toolbar's Rotate. Each frame and the drag's end go through the
+/// command layer, as the agent API's edits do; the end writes the point to
+/// the paired game (`cinematic.point.set`).
+pub(crate) struct PointKey {
+    pub index: usize,
+    /// The point as the drag's frame found it.
+    pub before: CameraPoint,
+    pub op: GizmoOp,
+}
+
+impl CameraKeys for PointKey {
+    fn model(&self) -> [f32; 16] {
+        matrix(self.before.position, self.before.orientation)
+    }
+
+    fn drag(&self, app: &mut App, model: &[f32; 16]) {
+        let (position, orientation) = moved(self.op, self.before.position, self.before.orientation, model);
+        let index = self.index;
+        app.dispatch(Action::Cinematic(CinematicAction::Gesture { index, position, orientation }));
+    }
+
+    fn dragging(&self, app: &App) -> bool {
+        app.cinematic_in_gesture()
+    }
+
+    fn end(&self, app: &mut App) {
+        app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
+        let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
+        app.info(format!("{verb} camera point {}", self.before.name));
     }
 }
 
