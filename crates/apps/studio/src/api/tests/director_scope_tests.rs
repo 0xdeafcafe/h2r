@@ -211,7 +211,7 @@ fn editor_call_with_explicit_match_socket_cannot_reach_the_owner_or_firefight() 
         ] {
             let mut sink = Vec::new();
             let e = studio_proto::cli::exec(
-                "h2-editor call",
+                "h2studio call",
                 vec![
                     method.to_owned(),
                     r#"{"run":"a"}"#.into(),

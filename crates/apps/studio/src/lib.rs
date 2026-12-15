@@ -1,4 +1,4 @@
-//! h2-editor: the editor suite on Dear ImGui (docking branch, through
+//! h2studio: the editor suite on Dear ImGui (docking branch, through
 //! `dear-imgui-rs`), rendered with wgpu and windowed with winit, over the
 //! UI-free crates (`editor-core`, `scenario-edit`'s `Session`, `variants`,
 //! `hopper-edit`).
@@ -25,13 +25,13 @@
 //! - [`perf`]: frame timing (`studio.perf`, View > Performance) and when
 //!   the window redraws.
 //! - [`api`]: the agent API: every edit as a JSON method on a local
-//!   socket, answered by the window or by `h2-editor --serve`
+//!   socket, answered by the window or by `h2studio --serve`
 //!   (docs/apps/studio/agent-api/agent-api.md).
 //! - [`web`] (feature `web`): Studio in the browser, the shell, tag tree
 //!   and tag fields over a map the page hands in (docs/apps/studio-web/web-editor.md).
 //!
 //! The modules above `theme` and `web` are the `native` feature (on by
-//! default): `h2-editor` and everything it reaches. The web build is
+//! default): `h2studio` and everything it reaches. The web build is
 //! `--no-default-features --features web` through `crates/apps/studio-web`.
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
@@ -39,6 +39,8 @@
 // The tag definitions for this crate's tests (`tags::defs::install`).
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
+
+pub mod brand;
 
 #[cfg(feature = "native")]
 pub mod ai;
@@ -147,7 +149,7 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     (ctx, fonts)
 }
 
-/// The Game window's own context (`h2-editor`'s `GameWin`,
+/// The Game window's own context (`h2studio`'s `GameWin`,
 /// docs/apps/studio/game-view.md, "Pop out"), set up the studio's way but
 /// apart from the window's: no saved layout, the body font only
 /// ([`theme::load_body_font`]: the window's font ids belong to its own

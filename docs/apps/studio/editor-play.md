@@ -9,7 +9,7 @@ Play and pair, embedded play, start mode and playlists. The index is [editor.md]
 
 Run `h2 studio` to open the editor. With a disc, the desktop CLI checks the
 same cached game module as [Play](editor-play.md), building it if stale
-before starting the separate `h2-editor` next to `h2`. Studio uses that
+before starting the separate `h2studio` next to `h2`. Studio uses that
 same `h2` and image directory when you start a game. The launcher does
 not start a game session or import maps.
 
@@ -23,13 +23,13 @@ cargo h2-all --release
 Use `h2 studio launch` to pass any editor flags, including a leading
 `--socket`. A loose map, a folder, a screenshot, or a headless server
 without an explicit disc skips game preparation. The standalone
-`h2-editor` also runs directly.
+`h2studio` also runs directly.
 
 | Started as | Editor it runs |
 |---|---|
-| installed `h2 studio` | the `h2-editor` beside `h2` (or beside the file `h2` links to) |
-| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2-editor` in h2's profile, then the `h2-editor` it puts beside h2 (`tools::studio::editor_build`) |
-| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2-editor` into one directory to install them |
+| installed `h2 studio` | the `h2studio` beside `h2` (or beside the file `h2` links to) |
+| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2studio` in h2's profile, then the `h2studio` it puts beside h2 (`tools::studio::editor_build`) |
+| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2studio` into one directory to install them |
 
 Cargo unifies features over the packages one invocation selects, so `cli`
 and `studio` built apart give their shared crates different feature sets
@@ -163,13 +163,13 @@ Play launches the document in editor mode, with no window of its own.
 A launch that needs a play copy uses this command.
 
 ```
-H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-play-<pid>/maps \
-  h2 play <disc> --data <data root> --level <map> --title 'Halo 2 - <map> (h2-editor)' --editor
+H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play-<pid>/maps \
+  h2 play <disc> --data <data root> --level <map> --title 'Halo 2 - <map> (h2studio)' --editor
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
   editor's executable (a checkout's `target/<profile>/h2`), first beside the
-  file a symlinked editor points to (`~/.cargo/bin/h2-editor` into
+  file a symlinked editor points to (`~/.cargo/bin/h2studio` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
   (`launch::find_h2`). A dangling `h2` link on the way is skipped and named

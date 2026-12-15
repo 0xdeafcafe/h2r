@@ -60,7 +60,7 @@ impl Menu {
 
     pub const fn title(self) -> &'static str {
         match self {
-            Menu::Studio => "Studio",
+            Menu::Studio => crate::brand::PRODUCT,
             Menu::File => "File",
             Menu::Edit => "Edit",
             Menu::View => "View",
@@ -314,11 +314,11 @@ use WindowItem as W;
 /// their order.
 pub(crate) const CATALOGUE: &[Def] = &[
     // Studio.
-    def("about", M::Studio, "", i::INFO, "About Studio", "The version and the credits", R::System(System::About)),
-    def("hide", M::Studio, "Hide", i::EYE, "Hide Studio", "Hide Studio's windows", R::System(System::Hide)),
+    def("about", M::Studio, "", i::INFO, concat!("About ", crate::product!()), "The version and the credits", R::System(System::About)),
+    def("hide", M::Studio, "Hide", i::EYE, concat!("Hide ", crate::product!()), "Hide Studio's windows", R::System(System::Hide)),
     def("hide-others", M::Studio, "Hide", i::EYE, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
     def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),
-    def("quit", M::Studio, "Quit", i::CLOSE, "Quit", "Close Studio, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
+    def("quit", M::Studio, "Quit", i::CLOSE, concat!("Quit ", crate::product!()), "Close Studio, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
     // File: open, save, export, Close scenario.
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),

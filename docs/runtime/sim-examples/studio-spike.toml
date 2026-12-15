@@ -1,4 +1,4 @@
-# The match of `h2-editor --sim-spike` (docs/apps/studio/notes/2026-12-07-play-same-picture.md,
+# The match of `h2studio --sim-spike` (docs/apps/studio/notes/2026-12-07-play-same-picture.md,
 # phase 0): `h2 sim run` the same file and compare state_digest_v1. 600 ticks,
 # one rolling digest over every tick (detail = "training"), two bots.
 map = "lockout"

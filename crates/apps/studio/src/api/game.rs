@@ -6,7 +6,7 @@
 //! `game.status` and `game.snapshot` look at it; `game.status` answers the
 //! one session (`play::session`). `game.start` and `game.stop` start and
 //! end the game Studio launched (`h2 play --editor`) as a request the
-//! window or `h2-editor --serve` takes once a frame; `game.stop` is refused
+//! window or `h2studio --serve` takes once a frame; `game.stop` is refused
 //! for a game Studio did not start. `game.camera` places the launched
 //! game's camera (`play::camera`). The link half (list, connect, play, edit,
 //! control, settings) is [`super::game_link`].
@@ -85,7 +85,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
     ),
     (
         m::GAME_PLACEMENT,
-        "Where the Game panel's picture shows: docked in the level's surface, or popped out into Studio's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2-editor --serve), which has no window to pop out into",
+        "Where the Game panel's picture shows: docked in the level's surface, or popped out into Studio's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2studio --serve), which has no window to pop out into",
         r#"{"to":"docked|window"}"#,
         r#"{"placement":"docked|window","requested":"docked|window"}"#,
         r#"{"to":"window"}"#,

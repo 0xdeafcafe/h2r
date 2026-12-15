@@ -4,7 +4,7 @@
 //!
 //! `stage.open` builds the stage project (`project.build`, kit `StageKit`),
 //! starts the own game on it when there is none (a request the window or
-//! `h2-editor --serve` takes once a frame, as `game.start` is), then loads
+//! `h2studio --serve` takes once a frame, as `game.start` is), then loads
 //! the map and waits for gameplay over the own game's socket
 //! (`play::stage::open`). The game takes a while to boot, so a call that
 //! had to start it answers `starting`: call again once `stage.status` says

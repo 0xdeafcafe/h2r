@@ -163,7 +163,7 @@ fn a_grant_without_an_agent_socket_never_tries_the_ordinary_socket() {
         socket: None,
         grant: Some("h2sa.0000.secret-token".into()),
     };
-    for prog in ["h2 studio", "h2-editor call"] {
+    for prog in ["h2 studio", "h2studio call"] {
         let mut out = Vec::new();
         let e = crate::cli::exec(
             prog,

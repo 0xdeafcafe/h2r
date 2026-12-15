@@ -1,6 +1,6 @@
-//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2-editor`
+//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2studio`
 //! answers on its socket, and the client both `h2 studio` and
-//! `h2-editor call` use.
+//! `h2studio call` use.
 //!
 //! The wire is the game's agent API's ([`agent_proto`]): JSON-RPC 2.0, one
 //! JSON object per line each way, over a Unix socket. The studio only
@@ -27,7 +27,7 @@ pub const ENV: &str = "H2_STUDIO";
 /// and never falls back to the ordinary socket.
 pub const AGENT_ENV: &str = "H2_STUDIO_AGENT";
 
-/// Where `h2-editor` listens and `h2 studio` connects when neither is told:
+/// Where `h2studio` listens and `h2 studio` connects when neither is told:
 /// `$H2_STUDIO`, else `studio.sock` in the user's cache directory (beside
 /// the game's `agent.sock`, never in a repository).
 pub fn default_socket() -> std::path::PathBuf {

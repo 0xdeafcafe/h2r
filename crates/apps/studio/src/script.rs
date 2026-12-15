@@ -1,4 +1,4 @@
-//! Scripted input for the headless screenshots (`h2-editor --do`): mouse
+//! Scripted input for the headless screenshots (`h2studio --do`): mouse
 //! moves, clicks, drags, typing and keys aimed at widgets by label, then
 //! crops and numbered callouts over the frame. Widgets and windows are
 //! found through [`crate::probe`].

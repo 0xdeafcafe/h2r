@@ -32,7 +32,7 @@ fn editor_args(args: &[String]) -> Option<&[String]> {
     }
 }
 
-/// From a checkout (`cargo h2 studio`): build `h2-editor` into this h2's
+/// From a checkout (`cargo h2 studio`): build `h2studio` into this h2's
 /// profile directory with `cli` selected too, so the shared crates resolve
 /// to the one feature set `cargo h2-all` builds both binaries with
 /// (docs/apps/studio/editor-play.md, "Launching Studio").
@@ -43,7 +43,7 @@ fn editor_build(launch: &Launch) -> Option<Command> {
         .args(launch.profile.args())
         .args(["-q", "--locked", "--manifest-path"])
         .arg(manifest.join("Cargo.toml"))
-        .args(["-p", "cli", "-p", "studio", "--bin", "h2-editor"]);
+        .args(["-p", "cli", "-p", "studio", "--bin", "h2studio"]);
     Some(c)
 }
 
@@ -55,13 +55,13 @@ fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
     let mut editor = if launch.cargo.is_some() {
         // `editor_build` puts it beside this h2, in the same profile.
         Command::new(launch.exe.with_file_name(format!(
-            "h2-editor{}",
+            "h2studio{}",
             std::env::consts::EXE_SUFFIX
         )))
     } else {
-        let path = beside(&h2, "h2-editor").map_err(|_| {
+        let path = beside(&h2, "h2studio").map_err(|_| {
             anyhow::anyhow!(
-                "Studio is missing beside {}. Install h2-editor there (cargo h2-all --release builds both) or run cargo h2 studio from the checkout.",
+                "Studio is missing beside {}. Install h2studio there (cargo h2-all --release builds both) or run cargo h2 studio from the checkout.",
                 h2.display()
             )
         })?;
@@ -84,13 +84,13 @@ fn companion_in(exe: &std::path::Path, dirs: impl Iterator<Item = PathBuf>) -> R
     let installed = dirs.filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(format!("h2{}", std::env::consts::EXE_SUFFIX)));
     for game in std::iter::once(exe.to_path_buf()).chain(installed) {
-        if let Ok(path) = beside(&game, "h2-editor") {
+        if let Ok(path) = beside(&game, "h2studio") {
             let mut command = Command::new(path);
             command.env("H2_BIN", exe);
             return Ok(command);
         }
     }
-    bail!("Incursion needs a matching installed h2-editor beside h2 or on PATH")
+    bail!("Incursion needs a matching installed h2studio beside h2 or on PATH")
 }
 
 fn game_disc(
@@ -123,8 +123,10 @@ fn game_disc(
 pub(crate) fn run(args: Vec<String>) -> Result<()> {
     let Some(words) = editor_args(&args) else {
         if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+            // The product's full name (crates/apps/studio/src/brand.rs, PRODUCT):
+            // the cli does not link the editor crate.
             println!(
-                "h2 studio                         Open the editor and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2-editor\n"
+                "h2 studio                         Open Halo 2 Studio 2 (soon) and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2studio\n"
             );
         }
         return studio_proto::cli::run("h2 studio", args);
@@ -134,9 +136,9 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
     }
     let launch = Launch::current()?;
     if let Some(mut build) = editor_build(&launch) {
-        let status = build.status().context("building h2-editor")?;
+        let status = build.status().context("building h2studio")?;
         if !status.success() {
-            bail!("building h2-editor failed ({status})");
+            bail!("building h2studio failed ({status})");
         }
     }
     let mut editor = editor_command(&launch, words)?;
@@ -220,9 +222,9 @@ mod tests {
             editor_command(&installed, &[])
                 .unwrap_err()
                 .to_string()
-                .contains("h2-editor")
+                .contains("h2studio")
         );
-        let sibling = dir.join(format!("h2-editor{}", std::env::consts::EXE_SUFFIX));
+        let sibling = dir.join(format!("h2studio{}", std::env::consts::EXE_SUFFIX));
         let checkout = dir.join("checkout").join("h2");
         assert!(companion_in(&checkout, std::iter::once(dir.clone())).is_err());
         std::fs::write(&sibling, []).unwrap();
@@ -255,11 +257,11 @@ mod tests {
         let build = editor_build(&launch).unwrap();
         let args: Vec<_> = build.get_args().map(|s| s.to_str().unwrap()).collect();
         assert!(args.starts_with(&["build", "--profile", "play"]));
-        assert!(args.ends_with(&["-p", "cli", "-p", "studio", "--bin", "h2-editor"]));
+        assert!(args.ends_with(&["-p", "cli", "-p", "studio", "--bin", "h2studio"]));
         let cmd = editor_command(&launch, &words(&["--data", "My data"])).unwrap();
         assert_eq!(
             std::path::Path::new(cmd.get_program()),
-            exe.with_file_name(format!("h2-editor{}", std::env::consts::EXE_SUFFIX))
+            exe.with_file_name(format!("h2studio{}", std::env::consts::EXE_SUFFIX))
         );
         assert!(cmd.get_args().eq(["--data", "My data"]));
         assert!(

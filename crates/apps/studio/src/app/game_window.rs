@@ -4,7 +4,7 @@
 //!
 //! This is the UI-free half: the placement, what was asked for, the
 //! window's remembered frame and which surface feeds the input capture.
-//! The window itself is `h2-editor`'s (`main.rs`, `GameWin`): once a frame
+//! The window itself is `h2studio`'s (`main.rs`, `GameWin`): once a frame
 //! it takes [`GameWindow::take_request`], opens or closes the OS window and
 //! answers with [`GameWindow::opened`], [`GameWindow::open_failed`] or
 //! [`GameWindow::closed`]. A window-less Studio (`--serve`, the headless
@@ -66,7 +66,7 @@ pub const DEFAULT_SIZE: [f64; 2] = [1280.0, 720.0];
 pub const MIN_SIZE: [f64; 2] = [360.0, 240.0];
 
 /// Why a pop-out is refused without Studio's window.
-pub const NO_WINDOW: &str = "the Game window needs Studio's window: a window-less editor (h2-editor --serve) has none";
+pub const NO_WINDOW: &str = "the Game window needs Studio's window: a window-less editor (h2studio --serve) has none";
 
 impl Default for Rect {
     fn default() -> Self {
@@ -112,7 +112,7 @@ pub struct GameWindow {
     want: Option<Placement>,
     /// The window's frame, as last opened, moved or resized.
     rect: Option<Rect>,
-    /// A window exists to host the pop-out (`h2-editor` with a window).
+    /// A window exists to host the pop-out (`h2studio` with a window).
     hosted: bool,
     /// The Game window has the OS focus.
     focused: bool,
@@ -141,7 +141,7 @@ impl GameWindow {
         self.hosted
     }
 
-    /// Set by `h2-editor` once its window is up.
+    /// Set by `h2studio` once its window is up.
     pub fn set_hosted(&mut self, hosted: bool) {
         self.hosted = hosted;
     }

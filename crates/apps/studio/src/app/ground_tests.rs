@@ -20,7 +20,7 @@ struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("h2-editor-ground-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("h2studio-ground-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)

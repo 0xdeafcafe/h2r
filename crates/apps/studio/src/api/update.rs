@@ -47,7 +47,7 @@ fn restart(app: &mut App, p: &P) -> Reply {
             if !app.update.can_relaunch() {
                 return Err(err(
                     code::REFUSED,
-                    "this editor has no window to restart: studio.restart needs the h2-editor window",
+                    "this editor has no window to restart: studio.restart needs the h2studio window",
                 ));
             }
             app.dispatch(Action::RestartStudio);

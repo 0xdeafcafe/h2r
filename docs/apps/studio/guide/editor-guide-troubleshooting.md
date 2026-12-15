@@ -77,6 +77,6 @@ an edited disc map is opened over that map: open your Halo 2 disc first.
 **The panels are in a mess.** **View > Reset layout** (pictured in
 section 3).
 
-**The editor won't start: `h2-editor: ...`.** It couldn't start its
+**The editor won't start: `h2studio: ...`.** It couldn't start its
 renderer. Check that your GPU driver supports Metal (macOS), Vulkan or
 DirectX 12.

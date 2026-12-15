@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the editor guide's screenshots (docs/apps/studio/guide/editor-guide.md) with
-# h2-editor's headless --screenshot mode against your own disc image, and
+# h2studio's headless --screenshot mode against your own disc image, and
 # writes them to docs/images/editor/. No window opens and the game does not
 # run.
 #
@@ -13,7 +13,7 @@
 # Whole-window shots and crops of the 3D view become JPEGs (macOS `sips`,
 # quality 82, at most 1600 wide); crops of panels, menus and tooltips stay
 # PNG at full resolution so their text reads. The steps (--do), crops
-# (--crop) and numbered callouts (--callout) are h2-editor's own flags;
+# (--crop) and numbered callouts (--callout) are h2studio's own flags;
 # crates/apps/studio/src/script.rs describes the targets. Run a shot by hand
 # with H2_EDITOR_PROBE=1 to list the windows and widgets it can aim at.
 # Variants and packages are saved under a scratch data root, never your own.
@@ -78,7 +78,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/editor-screenshots.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 cargo build --release -p studio
-bin="${CARGO_TARGET_DIR:-$root/target}/release/h2-editor"
+bin="${CARGO_TARGET_DIR:-$root/target}/release/h2studio"
 
 # Run from the scratch folder with the discs linked into it, so the paths
 # the shots show are short (disc/halo2.iso, data/maps).
@@ -95,7 +95,7 @@ wanted() {
   [[ -z "$only" || ",$only," == *",$1,"* ]]
 }
 
-# shot <name> <h2-editor flags...>: the whole window, or a crop of the 3D
+# shot <name> <h2studio flags...>: the whole window, or a crop of the 3D
 # view, as a JPEG at most 1600 wide.
 shot() {
   local name="$1"
@@ -107,7 +107,7 @@ shot() {
   echo "wrote $out/$name.jpg"
 }
 
-# detail <name> <h2-editor flags with --crop...>: a crop of panels, menus or
+# detail <name> <h2studio flags with --crop...>: a crop of panels, menus or
 # tooltips, as a PNG at full resolution.
 detail() {
   local name="$1"

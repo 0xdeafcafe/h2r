@@ -83,7 +83,7 @@ picture has no map or camera.
 
 ### Opening from outside
 
-`h2-editor <file.h2film>` opens the player, and `h2-editor <shot.png>` (a
+`h2studio <file.h2film>` opens the player, and `h2studio <shot.png>` (a
 PNG in a `screenshots` folder) opens the viewer (`films::opens`). Dropping
 either kind of file on the window does the same.
 

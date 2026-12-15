@@ -2869,7 +2869,7 @@ mod tests {
     #[test]
     fn the_selection_stays_on_its_field_after_an_insert() {
         use crate::ui::interact;
-        let dir = std::env::temp_dir().join(format!("h2-editor-fields-keep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-fields-keep-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, child) = growing_weapon(&dir);
         let tag = crate::app::tag_tests::weap_id();
@@ -2979,7 +2979,7 @@ mod tests {
         }
 
         fn temp(name: &str) -> std::path::PathBuf {
-            let dir = std::env::temp_dir().join(format!("h2-editor-fields-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("h2studio-fields-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             dir

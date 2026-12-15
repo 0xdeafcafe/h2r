@@ -115,7 +115,7 @@ the variable set is not evidence that the UI passes.
 `shell.capture {size?, scale?, frames?, out?, menu?}` draws the open state through
 the same `Headless` the gate uses, writes the PNG and answers the windows
 drawn and the findings ([agent-api.md](agent-api/agent-api.md)). Under
-`h2-editor --serve` it draws as the gate does. In the window a second Dear
+`h2studio --serve` it draws as the gate does. In the window a second Dear
 ImGui context cannot run, so the call waits for the window's own next frame
 (`app/window_capture.rs`, `Win::draw_frame`): that frame is drawn into a
 texture of its own at the window's size, covered or not, and written as the

@@ -3,7 +3,7 @@
 Halo 2 game variants for the editor suite: the 0x130-byte variant record,
 the settings schema read from the disc, saved-variant files and the save
 store, a portable sharing format, and the editor state (`VariantEditor`:
-UI-free state and commands that `h2-editor` draws).
+UI-free state and commands that `h2studio` draws).
 
 ## Where it sits
 

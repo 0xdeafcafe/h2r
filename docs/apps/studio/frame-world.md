@@ -278,11 +278,11 @@ HUD-side post are not drawn: the spike's table of what remains is in
 Studio's picture beside the game's at one camera, by the agent API:
 
 ```sh
-h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
-h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
-h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
-h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
-h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+h2studio call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2studio call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
+h2studio call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2studio call game.snapshot '{"out": "/tmp/game.png"}'
+h2studio call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,

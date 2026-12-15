@@ -135,7 +135,7 @@ pub struct Update {
     studio_ready: bool,
     game_stale: bool,
     restart_needed: Vec<String>,
-    /// The window can start itself again (`h2-editor` with a window).
+    /// The window can start itself again (`h2studio` with a window).
     can_relaunch: bool,
     relaunch: bool,
 }
@@ -252,7 +252,7 @@ impl Update {
 
 /// Where the level and chain wait for the Studio that starts next.
 pub fn restore_path() -> PathBuf {
-    std::env::temp_dir().join(format!("h2-editor-restore-{}.json", std::process::id()))
+    std::env::temp_dir().join(format!("h2studio-restore-{}.json", std::process::id()))
 }
 
 /// The arguments the next Studio starts with: the ones this one had, and
@@ -305,14 +305,14 @@ mod tests {
     #[test]
     fn notices_a_stable_executable_replacement_once() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("h2-editor");
-        let staged = dir.path().join("h2-editor.new");
+        let path = dir.path().join("h2studio");
+        let staged = dir.path().join("h2studio.new");
         fs::write(&path, b"launch image").unwrap();
         fs::write(&staged, b"new release image").unwrap();
 
         let start = Instant::now();
         let mut watcher = watcher(path.clone(), start);
-        fs::rename(&path, dir.path().join("h2-editor.old")).unwrap();
+        fs::rename(&path, dir.path().join("h2studio.old")).unwrap();
         fs::rename(&staged, &path).unwrap();
 
         assert!(!watcher.updated_at(start + POLL_INTERVAL));
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn notices_a_stable_in_place_change_by_size_and_timestamp() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("h2-editor");
+        let path = dir.path().join("h2studio");
         fs::write(&path, b"launch image").unwrap();
 
         let start = Instant::now();
@@ -402,7 +402,7 @@ mod tests {
     #[test]
     fn poll_latches_the_update_from_the_watched_executable() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("h2-editor");
+        let path = dir.path().join("h2studio");
         fs::write(&path, b"launch image").unwrap();
         let start = Instant::now();
         let mut update = Update::default();

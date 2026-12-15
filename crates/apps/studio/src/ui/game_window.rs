@@ -2,7 +2,7 @@
 //! a slim bar over it (Snap back, the camera, Pause, Take control)
 //! (docs/apps/studio/game-view.md, "Pop out").
 //!
-//! `h2-editor` draws it in the Game window's own Dear ImGui context
+//! `h2studio` draws it in the Game window's own Dear ImGui context
 //! (`main.rs`, `GameWin`), right after the main window's frame, so it uses
 //! plain widgets only: the theme's helpers push the main context's fonts.
 //! The picture is the one subscription the dock reads (`Bridge.picture`),

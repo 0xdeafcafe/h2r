@@ -1,7 +1,7 @@
 //! The web build's window loop (docs/apps/studio-web/web-editor.md, "How it
 //! runs"): winit on the page's canvas, wgpu on WebGPU, Dear ImGui through
 //! the `imgui-sys-v1` provider, and the shell's frame. It follows
-//! `h2-editor`'s own loop (`src/main.rs`, `Win`) with the parts the browser
+//! `h2studio`'s own loop (`src/main.rs`, `Win`) with the parts the browser
 //! changes: the device is made asynchronously, the canvas is the page's,
 //! and the layout starts from the default every visit.
 
@@ -240,7 +240,7 @@ impl ApplicationHandler for Runner {
         };
         // The page sizes the canvas with CSS; winit follows its size and
         // pixel density.
-        let attrs = Window::default_attributes().with_title("h2r Studio").with_canvas(Some(canvas));
+        let attrs = Window::default_attributes().with_title(crate::brand::PRODUCT).with_canvas(Some(canvas));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -264,7 +264,7 @@ impl ApplicationHandler for Runner {
             return;
         };
         if let Err(e) = win.platform.handle_window_event(&mut win.ctx, id, &event) {
-            web_sys::console::error_1(&format!("h2r Studio: {e}").into());
+            web_sys::console::error_1(&format!("{}: {e}", crate::brand::PRODUCT).into());
             return;
         }
         match event {
@@ -274,7 +274,7 @@ impl ApplicationHandler for Runner {
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.draw() {
-                    web_sys::console::error_1(&format!("h2r Studio: {e}").into());
+                    web_sys::console::error_1(&format!("{}: {e}", crate::brand::PRODUCT).into());
                 }
                 win.window.request_redraw();
             }
@@ -291,7 +291,7 @@ impl ApplicationHandler for Runner {
 /// `studio-web`'s start function.
 pub fn start() {
     std::panic::set_hook(Box::new(|info| {
-        let message = format!("h2r Studio stopped: {info}");
+        let message = format!("{} stopped: {info}", crate::brand::PRODUCT);
         web_sys::console::error_1(&message.as_str().into());
         page::status(Some(&message));
     }));

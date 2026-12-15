@@ -366,9 +366,9 @@ impl WebStudio {
     /// The window's title: the map, with a dot while it has edits.
     pub fn title(&self) -> String {
         match &self.open {
-            None => "h2r Studio".to_owned(),
-            Some(o) if o.doc.can_undo() => format!("{} \u{2022} h2r Studio", o.file),
-            Some(o) => format!("{} - h2r Studio", o.file),
+            None => crate::brand::title(None),
+            Some(o) if o.doc.can_undo() => crate::brand::title(Some(&format!("{} \u{2022}", o.file))),
+            Some(o) => crate::brand::title(Some(&o.file)),
         }
     }
 
@@ -1014,7 +1014,7 @@ fn viewport_panel(ui: &Ui) {
 
 /// Every part the browser build leaves out, and what stands in for it.
 fn gated_panel(ui: &Ui) {
-    ui.text_wrapped("Studio in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2-editor for now:");
+    ui.text_wrapped("Studio in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2studio for now:");
     ui.spacing();
     let flags = TableFlags::BORDERS_INNER_V | TableFlags::ROW_BG | TableFlags::RESIZABLE;
     let Some(_t) = ui.begin_table_with_flags("##gated", 2, flags) else {

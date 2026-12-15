@@ -4084,7 +4084,7 @@ fn a_registered_provider_answers_a_planned_method() {
     );
 }
 
-/// A headless editor on a socket, as `h2-editor --serve` runs: the app
+/// A headless editor on a socket, as `h2studio --serve` runs: the app
 /// lives on its own thread, which answers the queue.
 fn serve(
     sock: PathBuf,
@@ -5237,7 +5237,7 @@ mod windowless_serve {
     }
 
     impl Served {
-        /// A socket call answered by `Api::serve_once`, as `h2-editor --serve` runs.
+        /// A socket call answered by `Api::serve_once`, as `h2studio --serve` runs.
         fn call(&mut self, method: &str, params: Value) -> Value {
             let client = &mut self.client;
             std::thread::scope(|scope| {

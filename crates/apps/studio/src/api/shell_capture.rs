@@ -12,7 +12,7 @@
 //! that is written as the PNG, covered or not. The call is parked until
 //! that frame is in ([`Api::settle_waits`](super::Api::settle_waits),
 //! [`window_answer`]). `size`, `scale`, `frames` and `chat` are for
-//! `h2-editor --serve`.
+//! `h2studio --serve`.
 
 use std::path::PathBuf;
 
