@@ -4,8 +4,8 @@ Status: Built. It skips until the repo has the R2 key secrets.
 Code: `.github/workflows/xbe.yml`, `scripts/ci/fetch-xbe.sh`, `scripts/ci/xbe-boot.sh`. Tests: the workflow is the test.
 Switch: none (`XBE_BOOT_PRESENTS`, the script's present limit, default 2000).
 
-The generated C is checked on every master push that touches `crates/`,
-from the retail `default.xbe` alone: no ISO, no maps, no fonts. The job
+The generated C is checked every six hours on `master`'s head and on
+manual dispatch, from the retail `default.xbe` alone: no ISO, no maps, no fonts. The job
 emits the C, builds the clang module, runs emit's disc tests and boots
 the module with no DVD to a fixed present. The one rule: nothing derived
 from the XBE leaves the runner. No C, object, image or guest log goes into

@@ -432,7 +432,7 @@ impl DecoratorLooks {
                 Some(native_render::gpu::texture(device, queue, &image, "native decorator stage"))
             }
         };
-        let gpu = MaterialGpu::new_staged(device, queue, program, buffers, &mut stage, layer == DECAL_LAYER)
+        let gpu = MaterialGpu::new_staged(device, program, buffers, &mut stage, layer == DECAL_LAYER)
             .map_err(str::to_owned)?;
         drop(edited);
         queue.submit([]);

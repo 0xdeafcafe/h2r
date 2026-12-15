@@ -59,7 +59,8 @@ recipe and lists the keys it takes.
 
 ### Device actions
 
-In Studio, open **Home → [Device builds](../studio/home.md#device-builds)**.
+In Studio, open **Devices** in the global bar
+([device builds](../studio/agent-api/agent-api-workspace.md#device-builds)).
 Choose a target and action, then check the command before starting.
 The panel and the terminal use the same recipes. The job log stays in
 Studio if you switch pages.
@@ -302,8 +303,17 @@ about it ([ghidra.md](ghidra.md)).
 
 ## CI
 
-Public code builds in CI on every push to `master` and pull request, one
-workflow per platform: [buck.yml](../../../.github/workflows/buck.yml)
+Public code builds in CI, one workflow per platform. Every push to
+`master` runs the short set: the repo checks and the wasm32 check
+(`ci.yml`), the Buck rules check (`buck.yml`, job `rules`) and the Linux
+host (`linux.yml`, clippy over the workspace and tests, reporting
+warnings without failing on them). The long set runs every six hours on
+`master`'s head, on pull requests and on manual dispatch: the macOS clippy
+and tests (`ci.yml`, job `macos`), the Buck build, Windows, iOS, Xbox and
+the XBE check. No workflow cancels or queues behind another run, so every
+push reports.
+
+The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 (`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
 [buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
 ([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)

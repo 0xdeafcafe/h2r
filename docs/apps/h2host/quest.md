@@ -87,7 +87,7 @@ a smaller development pack containing the menu, The Heretic, Zanzibar
 and shared resources. Other levels need the full pack.
 
 On full builds the optional `halo1=`, `halo3=` and `mappack=` inputs
-select additional discs. The [Devices tab](../studio/home.md#device-builds)
+select additional discs. The [Devices page](../studio/agent-api/agent-api-workspace.md#device-builds)
 offers the same choices. Halo 3 supplies multiplayer levels.
 
 `ship/platform/pack-content.sh` stages the selected games in a fresh

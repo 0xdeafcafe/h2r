@@ -25,6 +25,7 @@ pub mod root {
     /// ceiling down (E `0x39a7a..0x39b1b` through `0x39be58`;
     /// docs/games/h1/physics.md).
     pub const VEHICLE_FLOOR: usize = 0x10;
+    /// The vehicle ceiling (`f32`, 0 for none), beside [`VEHICLE_FLOOR`].
     pub const VEHICLE_CEILING: usize = 0x14;
     /// Collision materials block, [`super::MATERIAL_LEN`] bytes each.
     pub const COLLISION_MATERIALS: usize = 0xa4;

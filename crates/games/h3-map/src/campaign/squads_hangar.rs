@@ -6,8 +6,11 @@ use crate::campaign::scripts::{
     crows_nest::{HANGAR, Hangar, POSITION, POSITION_VOLUMES},
 };
 
+/// The dormant Phantom attack script woken by Hangar A.
 pub const ATTACK: &str = "020_04_covenant_phantom_attack";
+/// The idle command script (`sleep_forever`) that holds the first two pilots.
 pub const WAIT: &str = "peaceful_flyer";
+/// The flight command scripts of the five Phantoms, in [PILOTS] order.
 pub const PATH: [&str; 5] = [
     "020_04_phantominitpath",
     "020_04_phantom01path",
@@ -15,14 +18,23 @@ pub const PATH: [&str; 5] = [
     "020_04_phantom02path",
     "020_04_phantom03path",
 ];
+/// The two point sets the Phantoms fly through.
 pub const SET: [&str; 2] = ["hangar_a_phantom_path_a", "hangar_a_phantom_path_b"];
+/// The boolean a pilot sets as it departs, which the attack waits on.
 pub const READY: &str = "phantom_ready";
+/// The boolean the `020_04_phantom01_5path` pilot sets and the `020_04_phantom01path` pilot holds on.
 pub const RELEASE: &str = "hangar_a_perf_hack";
+/// The squad group whose living count gates the `020_04_phantom01path` and `020_04_phantom01_5path` runs.
 pub const ASSAULT: &str = "hangar_a_cov_assaulting";
+/// The boolean the `020_04_phantom02path` pilot sets as it leaves.
 pub const LOSING: &str = "covenant_losing";
+/// The boolean the attack sets when the battle ends.
 pub const DONE: &str = "hangar_a_done";
+/// The squad group whose living count gates the `020_04_phantom02path` run.
 pub const REINFORCEMENTS: &str = "hangar_a_cov_reinforcements";
+/// The Hangar A Covenant group whose living count ends the battle.
 pub const COVENANT: &str = "hangar_a_cov";
+/// Squad index and name of each Phantom pilot's squad, in [PATH] order.
 pub const PILOTS: [(usize, &str); 5] = [
     (1, "hangar_a_cov_init_phantom"),
     (7, "hangar_a_cov_phantom01"),
@@ -30,6 +42,7 @@ pub const PILOTS: [(usize, &str); 5] = [
     (146, "hangar_a_cov_phantom02"),
     (168, "hangar_a_cov_phantom03"),
 ];
+/// Squad index and name of each squad the Phantoms drop.
 pub const RIDERS: [(usize, &str); 10] = [
     (8, "hangar_a_cov_phantom01_drop_a"),
     (9, "hangar_a_cov_phantom01_drop_b"),
@@ -50,9 +63,13 @@ const GROUND: [(usize, &str); 5] = [
     (5, "hangar_a_cov_init_bottom_left"),
 ];
 
+/// The `020_04_covenant_phantom_attack` battle: its squads, flight points and each Phantom's commands.
 pub struct Attack {
+    /// The pilots, riders and ground squads the battle places.
     pub actors: Allies,
+    /// The points of [SET], in the same order.
     pub points: [Vec<CommandPoint>; 2],
+    /// Each Phantom's flight commands, in [PATH] order.
     pub commands: [Vec<Cue>; 5],
 }
 
@@ -60,20 +77,35 @@ pub struct Attack {
 /// literals from the corresponding source calls, including explicit zeroes.
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Cue {
+    /// `cs_enable_pathfinding_failsafe` on.
     Enable,
+    /// `cs_vehicle_speed` with this scale.
     Speed(f32),
+    /// `cs_fly_to` a point (set, point, optional tolerance).
     To(usize, usize, Option<f32>),
+    /// `cs_fly_by` a point (set, point, optional tolerance).
     By(usize, usize, Option<f32>),
+    /// `cs_fly_to_and_face` (set, point to fly to, point to face).
     Face(usize, usize, usize),
+    /// `object_set_phantom_power` on the pilot's Phantom.
     Power(bool),
+    /// `sleep` for this many ticks.
     Delay(i16),
+    /// `ai_dump_via_phantom` of the [RIDERS] squad at this index.
     Dump(usize),
+    /// `ai_trickle_via_phantom` of the [RIDERS] squad at this index.
     Trickle(usize),
+    /// The difficulty-dependent drops of `020_04_phantom02path`.
     DifficultyDrops,
+    /// Sets [LOSING].
     Losing,
+    /// Waits for [RELEASE].
     Hold,
+    /// Sets [RELEASE].
     Release,
+    /// Sets [READY].
     Ready,
+    /// `ai_erase` of the pilot's squad.
     Erase,
 }
 

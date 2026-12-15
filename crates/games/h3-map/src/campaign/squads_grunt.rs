@@ -3,6 +3,7 @@ use super::*;
 use crate::FourCc;
 use crate::campaign::scripts::Program;
 
+/// Grunt Camp's squads in the order the scripts place them: initial, reinforcement, then the Jackal spawns.
 pub const GRUNT_CAMP: [&str; 13] = [
     "sq_gc_cov_01",
     "sq_gc_grunt_01",

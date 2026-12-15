@@ -17,30 +17,30 @@ alias(
 )
 
 http_archive(
-    name = "ab_glyph-0.2.32.crate",
-    sha256 = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2",
-    strip_prefix = "ab_glyph-0.2.32",
-    urls = ["https://static.crates.io/crates/ab_glyph/0.2.32/download"],
+    name = "ab_glyph-0.2.33.crate",
+    sha256 = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9",
+    strip_prefix = "ab_glyph-0.2.33",
+    urls = ["https://static.crates.io/crates/ab_glyph/0.2.33/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "ab_glyph-0.2",
-    srcs = [":ab_glyph-0.2.32.crate"],
+    srcs = [":ab_glyph-0.2.33.crate"],
     crate = "ab_glyph",
-    crate_root = "ab_glyph-0.2.32.crate/src/lib.rs",
-    edition = "2021",
+    crate_root = "ab_glyph-0.2.33.crate/src/lib.rs",
+    edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "ab_glyph",
-        "CARGO_MANIFEST_DIR": "ab_glyph-0.2.32.crate",
+        "CARGO_MANIFEST_DIR": "ab_glyph-0.2.33.crate",
         "CARGO_PKG_AUTHORS": "Alex Butler <alexheretic@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "API for loading, scaling, positioning and rasterizing OpenType font glyphs.",
         "CARGO_PKG_NAME": "ab_glyph",
         "CARGO_PKG_REPOSITORY": "https://github.com/alexheretic/ab-glyph",
-        "CARGO_PKG_VERSION": "0.2.32",
+        "CARGO_PKG_VERSION": "0.2.33",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "32",
+        "CARGO_PKG_VERSION_PATCH": "33",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -17566,30 +17566,30 @@ cargo.rust_library(
 )
 
 http_archive(
-    name = "pin-project-lite-0.2.17.crate",
-    sha256 = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
-    strip_prefix = "pin-project-lite-0.2.17",
-    urls = ["https://static.crates.io/crates/pin-project-lite/0.2.17/download"],
+    name = "pin-project-lite-0.2.19.crate",
+    sha256 = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
+    strip_prefix = "pin-project-lite-0.2.19",
+    urls = ["https://static.crates.io/crates/pin-project-lite/0.2.19/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "pin-project-lite-0.2",
-    srcs = [":pin-project-lite-0.2.17.crate"],
+    srcs = [":pin-project-lite-0.2.19.crate"],
     crate = "pin_project_lite",
-    crate_root = "pin-project-lite-0.2.17.crate/src/lib.rs",
+    crate_root = "pin-project-lite-0.2.19.crate/src/lib.rs",
     edition = "2018",
     env = {
         "CARGO_CRATE_NAME": "pin_project_lite",
-        "CARGO_MANIFEST_DIR": "pin-project-lite-0.2.17.crate",
+        "CARGO_MANIFEST_DIR": "pin-project-lite-0.2.19.crate",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "A lightweight version of pin-project written with declarative macros. ",
         "CARGO_PKG_NAME": "pin-project-lite",
         "CARGO_PKG_REPOSITORY": "https://github.com/taiki-e/pin-project-lite",
-        "CARGO_PKG_VERSION": "0.2.17",
+        "CARGO_PKG_VERSION": "0.2.19",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "17",
+        "CARGO_PKG_VERSION_PATCH": "19",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],

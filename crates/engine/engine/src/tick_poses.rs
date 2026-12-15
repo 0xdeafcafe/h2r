@@ -35,13 +35,21 @@ use sim_core::lanes::Vec4;
 use sim_core::math::NodeMatrix;
 
 use crate::function_eval::constant::{ONE, SMALL};
-use crate::sim_anim::skeleton::SIGNS;
-use crate::sim_native::pose::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
 
 use guest_layout::datum::layout;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+
+// Guest addresses the pose build reads. Defined here, outside `runtime-glue`,
+// so the wasm32 build has them; `sim_anim::skeleton` and `sim_native::pose`
+// re-export them.
+/// The pose matrix's sign mask (16 bytes).
+pub const SIGNS: u32 = 0x0045_3750;
+/// The pose normaliser's init flags: bit 0 is set on the first call, which copies `SMALL` into `POSE_NORM_THRESHOLD`.
+pub const POSE_INIT_FLAGS: u32 = 0x0055_ebb4;
+/// The pose normaliser's threshold, read once `POSE_INIT_FLAGS` bit 0 is set.
+pub const POSE_NORM_THRESHOLD: u32 = 0x0055_ebb0;
 
 /// Object body flags (`body + 4`).
 pub const BODY_FLAGS: u32 = 4;

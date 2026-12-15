@@ -417,7 +417,7 @@ What a blended pixel writes (`standard.wgsl`, CPU reference `h3::reference::blen
 |---|---|---|
 | Any blended `rmsh` | the standard family's | `base.a * detail.a * albedo_color.a` |
 | Glass (`material_model=glass`) | diffuse times the albedo's alpha ("Glass") | `saturate(albedo.a + bias + F)` |
-| The halogram | its glow ("The halogram family") | 0 |
+| The halogram | its glow ("The halogram family") | albedo coverage for alpha blending, 0 otherwise |
 | Mode 5 | the colour times the alpha, before the exposure | as above |
 
 Retail writes the alpha times `g_exposure.w` (`mulsc r1.w, c0.w, r0.x`); it is taken as 1 (**S**).
@@ -437,7 +437,7 @@ colour = mode 5 ? colour * alpha : colour                                       
 
 ## The halogram family
 
-Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads albedo for `from_diffuse` and `self_illum_times_diffuse`), `self_illumination` `simple`, `illum_detail`, `self_illum_times_diffuse`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default`, `constant_color` or `two_detail_overlay` (the glow reads albedo for `from_diffuse` and `self_illum_times_diffuse`), `self_illumination` `simple`, `illum_detail`, `self_illum_times_diffuse`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
 
 ```text
 t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
@@ -464,7 +464,7 @@ The options past `simple`, each traced from a retail halogram's static_per_pixel
 | `overlay=multiply` | `overlay_map` | the glow times `overlay_map * overlay_tint * overlay_intensity` (`waterfall_mist`) |
 | `warp=from_texture` | `warp_map` | the self-illumination's coordinates `uv + (warp_amount_x * warp.r, warp_amount_y * warp.g)` before the map's transform, every layer of a multilayer glow reading from them (`jitter_dataplate`); the amounts are functions of the object's `phantom_power`, which the renderer has no value of, so they stay at their constants |
 
-The overlay's maps take the second map's, the alpha test map's and the multiply map's texture slots, the warp map layer 3's base slot; a halogram has none of those otherwise, so the pipeline's sampled textures stay at fifteen. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`, the scope halograms), a blended one takes the extinction alone.
+The overlay maps reuse the second, alpha-test and multiply texture slots, while warp uses layer 3's base slot. Avalanche's wispy snow uses `two_detail_overlay` with two independently scrolling details and an overlay mask for alpha coverage. The converter rejects combinations with `overlay` or plasma because they need the same texture slots. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`) and a blended one takes the extinction alone.
 
 ## The terrain family
 
