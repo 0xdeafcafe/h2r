@@ -384,7 +384,15 @@ fn the_frame_screens_render_with_one_shape() {
         // The placement picker lists all three pieces under their bridge group.
         app.filter = "bridge".into();
         h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
-        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the picker");
+        // A fold row's label is its title and key (`tree::Line::label`);
+        // the count is the row's faint meta, not in the label.
+        assert!(
+            !labels(&h, "bridge-1###block-group-bridge-1").is_empty(),
+            "the bridge is a group node in the picker: {:?}",
+            labels(&h, "block-group-")
+        );
+        let members = app.blockout.doc().map_or(0, |d| d.brushes.iter().filter(|b| b.group.as_deref() == Some("bridge-1")).count());
+        assert_eq!(members, 3, "the bridge's deck and two rails are its group");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter.clear();
 
@@ -1061,19 +1069,18 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     drop(turn);
 }
 
-/// The window's setting ([`crate::recoverable_errors`] with no assert): a
-/// window that ends on a cursor set past its content, the error behind
+/// A window that ends on a cursor set past its content, the error behind
 /// the `__assert_rtn` abort in `ImGui::End()` under `dock_panel`, is
-/// recovered and the frame goes on.
+/// recovered: the process goes on, and the headless frame fails naming
+/// the window (`imgui_errors`), with the frame after it clean.
 #[test]
-fn a_recoverable_imgui_error_does_not_abort_the_window() {
+fn a_recoverable_imgui_error_fails_the_frame_naming_the_window() {
     use dear_imgui_rs::{Condition, WindowFlags};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
         return;
     };
-    crate::recoverable_errors(h.ctx.io_mut(), false);
-    let drew = h.draw(|ui| {
+    let window = |ui: &dear_imgui_rs::Ui, settled: bool| {
         ui.window("Unsettled###unsettled")
             .size([240.0, 200.0], Condition::Always)
             .position([20.0, 20.0], Condition::Always)
@@ -1081,10 +1088,15 @@ fn a_recoverable_imgui_error_does_not_abort_the_window() {
             .build(|| {
                 ui.button("Strip");
                 ui.set_cursor_pos([0.0, 400.0]);
+                if settled {
+                    ui.dummy([0.0, 0.0]);
+                }
             });
-    });
-    crate::recoverable_errors(h.ctx.io_mut(), true);
-    drew.unwrap();
+    };
+    let error = h.draw(|ui| window(ui, false)).expect_err("the cursor past the content is an error").to_string();
+    assert!(error.contains("in window 'Unsettled###unsettled'"), "{error}");
+    assert!(error.contains("SetCursorPos"), "{error}");
+    h.draw(|ui| window(ui, true)).expect("an item after the cursor move settles it");
     drop(turn);
 }
 

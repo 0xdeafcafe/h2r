@@ -74,7 +74,7 @@ mod sidebar_tags;
 mod palette;
 mod palette_pane;
 mod menu_commands;
-mod native_menu;
+pub(crate) mod native_menu;
 mod history;
 mod package;
 mod package_bar;
@@ -256,6 +256,11 @@ pub struct Studio {
     /// in headless renders and tests, where a command runs in its frame.
     pub defer_slow: bool,
     held: Option<Held>,
+    /// Log Dear ImGui's recoverable errors to the Console, each once a
+    /// session ([`crate::imgui_errors`]). Off in headless renders, whose
+    /// frames fail on one instead.
+    pub log_imgui_errors: bool,
+    imgui_errors_seen: std::collections::HashSet<crate::imgui_errors::ImguiError>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
     pub game_setup: game_setup::GameSetupUi,
@@ -442,6 +447,8 @@ impl Studio {
             dialogs: true,
             defer_slow: true,
             held: None,
+            log_imgui_errors: true,
+            imgui_errors_seen: std::collections::HashSet::new(),
             states: Vec::new(),
             game_setup: game_setup::GameSetupUi::default(),
             playlists: playlists::PlaylistsUi::default(),
@@ -554,9 +561,25 @@ impl Studio {
         app.sync_tabs();
     }
 
+    /// Dear ImGui's recoverable errors since the last frame, each an error
+    /// line in the Console naming its window, once a session: one raised
+    /// every frame is one line (docs/apps/studio/ui-quality-gate.md,
+    /// "Dear ImGui errors").
+    fn log_imgui_errors(&mut self, app: &mut App) {
+        if !self.log_imgui_errors {
+            return;
+        }
+        for e in crate::imgui_errors::take() {
+            if self.imgui_errors_seen.len() < 256 && self.imgui_errors_seen.insert(e.clone()) {
+                app.error(e.line());
+            }
+        }
+    }
+
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
+        self.log_imgui_errors(app);
         states::begin(self.fonts);
         // The system's Reduce Motion snaps every transition (theme::motion).
         theme::motion::set_reduced(theme::motion::system_reduced());

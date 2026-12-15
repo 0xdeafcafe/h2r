@@ -95,6 +95,8 @@ impl Headless {
         studio.play.dialogs = false;
         // A command runs in the frame it is given.
         studio.defer_slow = false;
+        // Dear ImGui's errors fail the frame (`build`) rather than log.
+        studio.log_imgui_errors = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
         // And every control at rest or fully hovered, never mid-ease: a test
@@ -265,6 +267,13 @@ impl Headless {
                 .map_err(|e| anyhow!("imgui draw: {e}"))?;
         }
         self.queue.submit([enc.finish()]);
+        // Dear ImGui's recoverable errors fail the frame, each naming its
+        // window (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors").
+        let errors = crate::imgui_errors::take();
+        if !errors.is_empty() {
+            let lines: Vec<String> = errors.iter().map(crate::imgui_errors::ImguiError::line).collect();
+            return Err(anyhow!("{}", lines.join("\n")));
+        }
         Ok(())
     }
 
@@ -601,6 +610,9 @@ mod flicker;
 
 #[cfg(all(test, unix))]
 mod off_shots;
+
+#[cfg(all(test, unix))]
+mod imgui_clean;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test

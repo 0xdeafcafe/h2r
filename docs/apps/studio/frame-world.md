@@ -104,11 +104,11 @@ another region ([frame.md](frame.md#docking)). Tests:
 A window built in a dock place ends on an item (`theme::settle_cursor`):
 Dear ImGui's `End()` checks that a window does not end on a cursor set
 past its content, and in Studio that check once aborted the whole app
-through `__assert_rtn` under `dock_panel`. In the window, Dear ImGui's
-recoverable errors are logged (`[imgui-error]`, its error tooltip) and
-recovered, not asserted (`studio::recoverable_errors`); the tests keep
-the assert, so a headless frame still fails on one
-(`headless::frame_shots::a_recoverable_imgui_error_does_not_abort_the_window`).
+through `__assert_rtn` under `dock_panel`. Dear ImGui's recoverable
+errors are recovered, not asserted: the window logs each to the Console
+naming its window, and a headless frame fails on one
+([ui-quality-gate.md](ui-quality-gate.md#dear-imgui-errors);
+`headless::frame_shots::a_recoverable_imgui_error_fails_the_frame_naming_the_window`).
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line

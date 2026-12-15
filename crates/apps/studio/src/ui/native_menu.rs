@@ -281,6 +281,28 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
     State { enabled: why.is_none(), checked, title: shown_title(app, entry), why }
 }
 
+/// Each menu's title and its submenus' titles, in the bar's order: what a
+/// test opens to draw every menu (`headless::imgui_clean`).
+#[cfg(test)]
+pub(crate) fn titles(app: &App) -> Vec<(&'static str, Vec<&'static str>)> {
+    fn subs(rows: &[Row], out: &mut Vec<&'static str>) {
+        for row in rows {
+            if let Row::Submenu(title, rows) = row {
+                out.push(title);
+                subs(rows, out);
+            }
+        }
+    }
+    menus(app)
+        .into_iter()
+        .map(|m| {
+            let mut out = Vec::new();
+            subs(&m.rows, &mut out);
+            (m.title, out)
+        })
+        .collect()
+}
+
 /// The menus, in the bar's order: Studio, File, Edit, View, Go, Game,
 /// Window, Help. Each is its catalogue rows, group by group: a group of
 /// [`SUBMENUS`] is a submenu, any other a section between rules. View

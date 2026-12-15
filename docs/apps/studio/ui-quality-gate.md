@@ -102,6 +102,36 @@ windows, one PNG each beside the frame screens:
 | `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
 | `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |
 
+## Dear ImGui errors
+
+Dear ImGui's recoverable user errors (a window or child that ends on a
+cursor set past its content, a missing pop, an `End` too many) are
+recovered, never asserted, and never shown in ImGui's own error tooltip
+(`crate::imgui_errors::install`, from `settle` for every context). The
+context's error callback keeps each with the window ImGui was in.
+
+| Where | What an error does |
+|---|---|
+| The window (`Studio::log_imgui_errors`) | an error line in the Console, `Dear ImGui error in window '<name>': <words>`, once a session for each window and message |
+| A headless frame (`Headless::build`) | the frame fails with the same line, so every headless test fails on one |
+| The browser build | ImGui's debug log (its ImGui has no callback to set) |
+
+The fix for the cursor error is an item after the last cursor move
+(`theme::settle_cursor`, a `dummy`), or content sized to what it holds.
+
+`headless/imgui_clean.rs` walks the window at 1440 x 900 and 900 x 640:
+every workspace, level tab (the Cinematics document among them), document,
+link page (Pose and the tools) and Home, a tag on each of its tabs (its
+kind tab, Tag data, Bytes, Live, Changes), and every menu of the bar with
+each submenu shown. On each page it opens every menu and picker the page
+draws (`controls::Kind::Menu`, `Kind::Picker`), each once a size. A failure
+names the page, the control open and the window.
+
+| Test | Reads |
+|---|---|
+| `every_page_menu_and_popup_draws_with_no_imgui_error` | the invented map and its weapon |
+| `disc_every_tag_kind_and_tab_draws_with_no_imgui_error` | lockout from `disc/halo2.iso` (or `$H2_DISC`), a tag of each kind with its own tab; it passes without a look when there is no disc |
+
 ## No renderer
 
 The gate and the frame screens draw through `gate::renderer`. When
