@@ -1016,9 +1016,9 @@ pub fn step_change(runs: &[(u32, u32)], cursor: u32, forward: bool) -> Option<(u
     }
 }
 
-/// A field's three values (docs/apps/studio/bytes-lens.md, "Disc, Saved
-/// and Draft"): the map as shipped, with the enabled packages, and what
-/// the tab shows.
+/// A field's three values (docs/apps/studio/bytes-lens.md, "How it
+/// works"): Disc, the map as shipped; Saved, with the enabled packages;
+/// Draft, what the tab shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Values {
     pub disc: Option<String>,

@@ -1,5 +1,5 @@
-//! One address for a field (docs/apps/studio/bytes-lens.md, "One
-//! selection"): the tag, the unique field path, the storage region and
+//! One address for a field (docs/apps/studio/bytes-lens.md, "How
+//! it works"): the tag, the unique field path, the storage region and
 //! the byte range. The same value is the Fields row, the Bytes selection,
 //! the search hit and the Changes row.
 use map::{AddressSpace, TagId};

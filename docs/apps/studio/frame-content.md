@@ -129,13 +129,13 @@ filters of `library.list`).
 
 The Tags home lays out from the top left: the heading, the search and its
 filters, then the rows, with no centred block (an index still building is
-a heading and a wrapped line from the same corner). With no tag library
-the heading says **No tag library yet**, a line says what it is for and that
-New tag works without it, and the **Set up tag library** link opens Home on
-Set up tag library (`App::frame.home_extract`); the bench beside holds the
-one primary **Set up tag library…**; with a level open,
-**Browse this level's tags** beside it opens Scenario tags, which needs no
-repository. **View by**
+a heading and a wrapped line from the same corner). With no tag library, or
+one still building, and no tag open, the list stays quiet and the bench
+beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
+"Empty and first-run states"); with a tag open the list draws the same
+words from its top left. **Set up tag library** opens Home on Set up tag
+library (`App::frame.home_extract`); **Browse ascension's tags** opens
+Scenario tags, which needs no library. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each
 tag type's word. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
