@@ -254,3 +254,21 @@ fn bad_bytes_never_panic() {
         }
     }
 }
+
+/// The neutral form's leaf keeps its first reference in 23 bits, as the
+/// guest's leaf does: one past them is refused by name, the last one
+/// reads into the flags byte and the low half.
+#[test]
+fn a_leaf_first_reference_past_23_bits_is_refused() {
+    let leaf = |first_ref| source::WideBsp {
+        leaves: vec![source::WideLeaf { flag: 1, ref_count: 1, first_ref }],
+        ..source::WideBsp::default()
+    };
+    let last = source::LEAF_FIRST_LIMIT - 1;
+    let wide = WideBsp::from_source(&leaf(last), &CONSTS).unwrap();
+    assert_eq!(wide.leaves[0].first(), last);
+    assert_eq!(wide.leaves[0].flag(), 1);
+    let e = WideBsp::from_source(&leaf(source::LEAF_FIRST_LIMIT), &CONSTS).unwrap_err();
+    assert_eq!((e.record, e.field, e.value), ("leaf", "first reference", u64::from(source::LEAF_FIRST_LIMIT)));
+    assert_eq!(e.to_string(), format!("geo: leaf: first reference {}", source::LEAF_FIRST_LIMIT));
+}
