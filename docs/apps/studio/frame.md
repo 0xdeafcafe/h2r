@@ -225,9 +225,11 @@ write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the page in front as **Close page** does (`App::close_front_page`). They
-are the catalogue's **Go > Tabs** commands (Next tab, Previous tab, Close
-page; `catalogue::keyed`), so the key and the menu row are one command.
+the page in front as **Close page** does (`App::close_front_page`),
+Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
+tag tab closed last. They are the catalogue's **Go > Tabs** commands (Next
+tab, Previous tab, Close page, Close others, Reopen closed tab;
+`catalogue::keyed`), so the key and the menu row are one command.
 
 **Save and Undo follow the page in front.** File > Save and Cmd+S save
 the visible page's document (`App::visible_doc`, `App::save_action`):
@@ -815,8 +817,21 @@ VS Code:
 | Gesture | Tab |
 |---|---|
 | Click in a tag list (the Tags home, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
-| Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
+| Double-click, **Pin** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
+
+A document tab's right-click menu opens under the tab
+(`ui/document_tabs/tab_menu.rs`), each row with its key:
+
+| Group | Rows |
+|---|---|
+| Close | **Close** ⌘W, **Close others** ⌥⌘W, **Close to the right**, **Close saved**: a batch close takes only saved documents and never the map's tab (`App::batch_close`), so it asks nothing |
+| History | **Reopen closed tab** ⇧⌘T: the tag tab closed last (`App::reopen_closed`) |
+| Tag | **Copy path** (`path.group`), **Reveal in Tags** |
+| Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
+
+Go > Tabs has **Close others** and **Reopen closed tab** with the same
+keys.
 
 Several tags open as several tabs. A tag's tab carries its type glyph and its
 scope chip, **This scenario** or **All scenarios** (`App::tab_scope`), the scope its

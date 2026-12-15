@@ -24,7 +24,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             Ok(drafts) if drafts.is_empty() => ui.text_disabled("No saved drafts"),
             Ok(drafts) => {
                 for draft in drafts {
-                    if ui.menu_item(format!("{}###draft-{}", draft.title, draft.id)) {
+                    if theme::MenuEntry::new(&format!("{}###draft-{}", draft.title, draft.id)).show(ui) {
                         open = Some(draft);
                     }
                 }

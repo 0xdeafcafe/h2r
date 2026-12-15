@@ -11,10 +11,6 @@ use crate::play::pair::Request;
 use crate::viewport::GizmoOp;
 
 impl Studio {
-    pub(super) fn item_enabled(&self, item: WindowItem, app: &App) -> bool {
-        self.item_off(item, app).is_none()
-    }
-
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {

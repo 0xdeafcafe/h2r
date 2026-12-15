@@ -379,7 +379,14 @@ impl super::PlayUi {
         }
         let mut speed = self.play.bench.speed as f32;
         let bar = ValueBar { label: "", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
-        let _speed_off = ui.begin_disabled_with_cond(!paired || self.play.bench.playing);
+        let speed_why = if !paired {
+            Some("Start a VR test first")
+        } else if self.play.bench.playing {
+            Some("Stop the replay first")
+        } else {
+            None
+        };
+        let _speed_off = theme::off(ui, speed_why);
         if controls::value_row(ui, "vr-rec-speed", "Speed", &mut speed, bar, 80.0) {
             self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(speed)) }));
         }

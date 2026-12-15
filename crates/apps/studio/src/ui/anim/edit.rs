@@ -231,14 +231,14 @@ impl State {
     /// for.
     pub fn controls(&mut self, ui: &Ui, tag: TagId, can: (bool, bool)) -> Option<Action> {
         let mut asked = None;
-        let disabled = ui.begin_disabled_with_cond(!can.0);
+        let disabled = theme::off_if(ui, !can.0, "Nothing to undo");
         if theme::icon_button(ui, theme::icon::UNDO, "anim-undo", "Undo", false) {
             asked = Some(Action::UndoDoc(Doc::Tag(tag)));
             self.problem = None;
         }
         drop(disabled);
         ui.same_line();
-        let disabled = ui.begin_disabled_with_cond(!can.1);
+        let disabled = theme::off_if(ui, !can.1, "Nothing to redo");
         if theme::icon_button(ui, theme::icon::REDO, "anim-redo", "Redo", false) {
             asked = Some(Action::RedoDoc(Doc::Tag(tag)));
             self.problem = None;
@@ -518,7 +518,7 @@ impl State {
         let has_selected = selected
             .as_ref()
             .is_some_and(|span| keys.iter().any(|k| span.contains(&k.frame)));
-        let disabled = ui.begin_disabled_with_cond(!has_selected);
+        let disabled = theme::off_if(ui, !has_selected, "Select keys first");
         if crate::theme::ButtonKind::Secondary.draw(ui, "Copy##anim-keys")
             && let Some(span) = &selected
         {
@@ -527,7 +527,7 @@ impl State {
         drop(disabled);
 
         ui.same_line();
-        let disabled = ui.begin_disabled_with_cond(!self.clipboard.as_ref().is_some_and(|(held, _)| *held == kind));
+        let disabled = theme::off_if(ui, !self.clipboard.as_ref().is_some_and(|(held, _)| *held == kind), "Copy keys of this kind first");
         if crate::theme::ButtonKind::Secondary.draw(ui, "Paste at head##anim-keys")
             && let Some((held, copied)) = &self.clipboard
             && *held == kind
@@ -553,7 +553,7 @@ impl State {
         drop(disabled);
 
         ui.same_line();
-        let disabled = ui.begin_disabled_with_cond(!has_selected);
+        let disabled = theme::off_if(ui, !has_selected, "Select keys first");
         if crate::theme::ButtonKind::Danger.draw(ui, "Delete##anim-keys") {
             self.delete_selection(doc);
         }

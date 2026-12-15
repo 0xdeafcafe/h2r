@@ -859,7 +859,6 @@ pub fn draw_effect(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, acti
         }
         _ => return,
     };
-    let read_only = doc.refusal(tag).is_some();
     if let Some(why) = doc.refusal(tag) {
         ui.text_colored(theme::WARN, format!("{} Read only: {why}", icon::ALERT));
     }
@@ -900,7 +899,7 @@ pub fn draw_effect(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, acti
     // The track view.
     tracks(ui, doc, &e, &timeline, st, actions);
     // The selection.
-    let _off = ui.begin_disabled_with_cond(read_only);
+    let _off = theme::off(ui, doc.refusal(tag));
     if let Some(i) = st.event
         && let Some(ev) = e.events.get(i)
     {
@@ -1242,7 +1241,7 @@ pub fn draw_particle(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, ac
             });
         }
     }
-    let _off = ui.begin_disabled_with_cond(doc.refusal(tag).is_some());
+    let _off = theme::off(ui, doc.refusal(tag));
     if theme::fold(ui, "Over a particle's life##fx-life", true) {
         for prop in &p.props {
             prop_row(ui, doc, tag, prop, Some(age), cx.panel);

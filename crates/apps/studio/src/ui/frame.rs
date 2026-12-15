@@ -1391,14 +1391,17 @@ impl Studio {
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            // Only this window takes it, not its panes and popups.
-            drop(pad);
+            // Only this window takes it, not its panes and popups: they
+            // draw with the usual padding again (a token pushed outside the
+            // window cannot end inside it).
+            let _usual = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
             super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;
             }
             super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
         });
+        drop(pad);
     }
 
     /// The Place lens: the selected placement's position, rotation,

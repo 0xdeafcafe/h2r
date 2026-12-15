@@ -184,7 +184,7 @@ fn table(ui: &Ui, app: &mut App, cells: &[MakerCell]) {
                 cell.route.id()
             );
             let picked = {
-                let _off = ui.begin_disabled_with_cond(cell.none.is_some());
+                let _off = theme::off(ui, cell.none);
                 controls::list_row(ui, &label, chosen)
             };
             ui.set_item_tooltip(cell_tip(cell));

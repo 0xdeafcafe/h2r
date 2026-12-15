@@ -729,7 +729,7 @@ fn bitmap_row(
             }
             ui.same_line();
         }
-        let _off = ui.begin_disabled_with_cond(read.read_only.is_some());
+        let _off = theme::off(ui, read.read_only.as_deref());
         if crate::ui::controls::ghost(ui, "Change...", "change") {
             st.pick = Some(Pick {
                 slot: s.index,

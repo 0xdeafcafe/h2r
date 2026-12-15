@@ -7,7 +7,7 @@ use dear_imgui_rs::{ListClipper, Ui, WindowFlags};
 use serde_json::Value;
 
 use crate::app::App;
-use crate::theme::{self, Fonts};
+use crate::theme::{self, Fonts, icon};
 use crate::ui::controls;
 
 /// A log row's height and the time column's width, points.
@@ -191,10 +191,10 @@ impl Stream {
             let width = controls::menu_width(ui, "Log file") - ui.clone_style().item_spacing()[0];
             head.item(width, |ui| {
                 if let Some(_menu) = controls::menu(ui, "Log file", "job-log-file", path) {
-                    if ui.menu_item("Reveal in Finder") {
+                    if theme::MenuEntry::new("Reveal in Finder").icon(icon::FOLDER_OPEN).show(ui) {
                         app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
                     }
-                    if ui.menu_item("Copy path") {
+                    if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
                         copy_text(ui, path);
                     }
                 }

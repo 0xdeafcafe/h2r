@@ -515,7 +515,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         open.problem = None;
     }
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     let mut ranged = f.is_ranged();
     if theme::checkbox(ui, "Ranged##ranged", &mut ranged) {
         let mut next = f.clone();
@@ -581,7 +581,7 @@ fn colour_controls(
     }
     for (i, word) in stops.into_iter().enumerate() {
         let mut colour = super::colour::unpack_argb(word);
-        let _off = ui.begin_disabled_with_cond(read_only);
+        let _off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
         ui.set_next_item_width(width - 105.0);
         if ui.color_edit4_config(format!("##stop{i}"), &mut colour)
             .flags(ColorEditFlags::ALPHA_BAR | ColorEditFlags::ALPHA_PREVIEW_HALF)
@@ -643,7 +643,7 @@ fn handle(
     put: &dyn Fn(&mut Set, f32),
 ) {
     let mut x = v;
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
     {
         let mut next = f.clone();
@@ -673,7 +673,7 @@ fn header(
     put: impl Fn(&mut Function, f32),
 ) {
     let mut x = v;
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
     {
         let mut next = f.clone();
@@ -892,7 +892,7 @@ fn selector(
 ) {
     ui.text_disabled(label);
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if crate::theme::ButtonKind::Secondary.draw_sized(
         ui,
         format!("{}##{label}-{set}", name(f.sub_types[set])),

@@ -567,7 +567,7 @@ impl Cx<'_, '_> {
                     ) {
                         moved = Some((action, i));
                     }
-                    if let Some(_menu) = ui.begin_popup_context_item() {
+                    if let Some(_menu) = crate::ui::controls::context_menu(ui, &format!("element-{}-{i}", r.path)) {
                         self.element_menu(r, list, child, i);
                     }
                 }

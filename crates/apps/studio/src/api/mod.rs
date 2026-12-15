@@ -1092,9 +1092,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now. `group` is the heading a Content row sits under (Scenario, Game setup, Library, Imports). `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is the heading a Content row sits under (Scenario, Game setup, Library, Imports). `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
-        r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,methods?}]"}"#,
+        r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
     ),
     def(

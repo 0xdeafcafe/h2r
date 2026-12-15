@@ -135,7 +135,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             None => ui.text_disabled("A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);
-        let d = ui.begin_disabled_with_cond(!open);
+        let d = theme::off_if(ui, !open, "This proposal is already accepted or discarded");
         if theme::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on) {
             actions.push(Action::Look(LookAction::Confirm { proposal: id.to_owned(), slot: slot.clone(), on }));
         }

@@ -143,7 +143,7 @@ pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
             ui.separator();
             for r in &pk.rows {
                 let label = format!("{}   {}##pick-{}", r.label, r.resolution.summary(), r.key);
-                if ui.menu_item(label) {
+                if theme::MenuEntry::new(&label).show(ui) {
                     ask = Some(Ask::Rescope(pk.id.clone(), r.maps.clone()));
                     ui.close_current_popup();
                 }

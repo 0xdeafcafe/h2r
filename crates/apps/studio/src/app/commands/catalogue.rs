@@ -268,6 +268,25 @@ fn close_page(_: &App) -> Action {
     Action::ClosePage
 }
 
+fn close_others(_: &App) -> Action {
+    Action::CloseBatch(None, crate::app::shell::CloseBatch::Others)
+}
+
+fn others_saved(app: &App) -> Option<String> {
+    let Some(doc) = app.front_doc() else {
+        return Some("Bring a document to the front first".to_owned());
+    };
+    app.batch_close_off(doc, crate::app::shell::CloseBatch::Others).map(str::to_owned)
+}
+
+fn reopen_closed(_: &App) -> Action {
+    Action::ReopenClosed
+}
+
+fn reopenable(app: &App) -> Option<String> {
+    app.reopen_off().map(str::to_owned)
+}
+
 fn firefight(_: &App) -> Action {
     Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))
 }
@@ -387,6 +406,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("next-tab", M::Go, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
     def("previous-tab", M::Go, "Tabs", i::SKIP_BACK, "Previous tab", "The tab to the left of the one in front", R::Act(previous_tab)).key(K::PreviousPage).when(tabs),
     def("close-page", M::Go, "Tabs", i::CLOSE, "Close page", "Close the page in front, asking about its edits", R::Act(close_page)).key(K::ClosePage).when(closable),
+    def("close-others", M::Go, "Tabs", i::CLOSE, "Close others", "Close other saved documents; edits stay", R::Act(close_others)).key(K::CloseOthers).when(others_saved),
+    def("reopen-closed", M::Go, "Tabs", i::UNDO, "Reopen closed tab", "Bring back the tag tab closed last", R::Act(reopen_closed)).key(K::ReopenClosed).when(reopenable),
     // Game.
     def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
     def("stop", M::Game, "Run", i::STOP, "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
@@ -711,5 +732,28 @@ mod tests {
         assert_eq!(action(&app, get("clips")), Some(Action::OpenClips));
         // A window item with no window is off and says so.
         assert!(off(&app, get("open-source")).is_some());
+    }
+
+    /// Every menu row whose command has a binding shows it: a row's key
+    /// is the shortcut table's chord (`Def::shortcut`), never empty for a
+    /// bound row, and each shell command the table binds globally that a
+    /// row runs is that row's key, so the menus teach every key.
+    #[test]
+    fn every_bound_row_shows_its_key() {
+        for d in CATALOGUE.iter() {
+            if !matches!(d.key, Bind::None) {
+                assert!(!d.shortcut().is_empty(), "{} is bound but shows no key", d.id);
+            }
+        }
+        for (id, k) in [
+            ("close-page", K::ClosePage),
+            ("close-others", K::CloseOthers),
+            ("reopen-closed", K::ReopenClosed),
+            ("next-tab", K::NextPage),
+            ("previous-tab", K::PreviousPage),
+        ] {
+            assert_eq!(get(id).shortcut(), shortcuts::text(k), "{id}");
+            assert!(!shortcuts::text(k).is_empty(), "{id} has a key");
+        }
     }
 }

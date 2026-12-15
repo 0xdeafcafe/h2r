@@ -146,16 +146,15 @@ fn record(ui: &Ui, c: &mut Clusters, k: &RenderCluster) -> Result<(), String> {
     ui.text(format!("Cluster {i}"));
     ui.same_line();
     ui.text_disabled(format!("open to the sky {:.0}%", k.openness * 100.0));
-    let off = c.read_only.is_some();
 
     // Ambient: the hemisphere's upper and lower colours.
     let mut on = cur.hemi.is_some();
     let [mut up, mut low] = cur.hemi.unwrap_or([k.upper, k.ground]);
-    let grey = ui.begin_disabled_with_cond(off);
+    let grey = theme::off(ui, c.read_only.as_deref());
     let toggled = theme::checkbox(ui, "Override ambient##env-cluster-hemi", &mut on);
     drop(grey);
     tag(ui, state_of(c, i, |e| e.hemi));
-    let grey = ui.begin_disabled_with_cond(off);
+    let grey = theme::off(ui, c.read_only.as_deref());
     let mut painted = controls::swatch(ui, "env-cluster-up", &mut up, "The sky half's ambient colour");
     ui.same_line();
     painted |= controls::swatch(ui, "env-cluster-low", &mut low, "The ground half's ambient colour");
@@ -172,7 +171,7 @@ fn record(ui: &Ui, c: &mut Clusters, k: &RenderCluster) -> Result<(), String> {
     // Bounce.
     let mut bounce = cur.bounce.unwrap_or(1.0);
     let bar = ValueBar { label: "Bounce", lo: 0.0, hi: CLUSTER_MAX_BOUNCE_SCALE, decimals: 2, unit: "\u{d7}" };
-    let grey = ui.begin_disabled_with_cond(off);
+    let grey = theme::off(ui, c.read_only.as_deref());
     let moved = controls::value_bar(ui, "env-cluster-bounce", &mut bounce, 150.0, bar);
     drop(grey);
     ui.set_item_tooltip(format!("A scale on the bounce light (built {}); 1 is as built", colour_text(k.bounce)));
@@ -203,7 +202,16 @@ fn record(ui: &Ui, c: &mut Clusters, k: &RenderCluster) -> Result<(), String> {
     for l in k.lights.iter().chain(&k.spare) {
         let mut on = held.contains(&l.id);
         let full = !on && held.len() >= CLUSTER_MAX_LIGHTS;
-        let grey = ui.begin_disabled_with_cond(off || full);
+        let grey = theme::off(
+            ui,
+            if let Some(why) = c.read_only.as_deref() {
+                Some(why)
+            } else if full {
+                Some("The light limit is reached: turn one off first")
+            } else {
+                None
+            },
+        );
         if theme::checkbox(ui, &format!("Light {}##env-cluster-light-{}", l.id, l.id), &mut on) {
             toggle = Some(l.id);
         }

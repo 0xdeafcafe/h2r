@@ -44,7 +44,7 @@ impl DraftAi {
                 .build() {
                 self.error = None;
             }
-            let _off = ui.begin_disabled_with_cond(self.request.trim().is_empty());
+            let _off = theme::off_if(ui, self.request.trim().is_empty(), "Describe the change first");
             if crate::theme::ButtonKind::Primary.draw(ui, "Send to Chat") {
                 match message(app, entry, edit, &self.request) {
                     Ok(message) => {

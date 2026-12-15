@@ -7,6 +7,7 @@
 //! The level menu is on the global bar (`bar::draw`).
 mod fit;
 mod paint;
+pub(crate) mod tab_menu;
 mod words;
 
 use dear_imgui_rs::{MouseButton, StyleColor, StyleVar, Ui, WindowFlags};
@@ -15,6 +16,7 @@ use super::{controls, frame};
 use crate::app::interact::Payload;
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::theme::type_glyph::Glyph;
@@ -287,8 +289,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 if ui.is_item_clicked_with_button(MouseButton::Middle) {
                     closing = Some(close);
                 }
-                if let Some(_popup) = ui.begin_popup_context_item()
-                    && ui.menu_item("Close page")
+                if let Some(_popup) = controls::context_menu(ui, &format!("switch-{}", s.id))
+                    && theme::MenuEntry::new("Close page").icon(theme::icon::CLOSE).key(&shortcuts::text(K::ClosePage)).show(ui)
                 {
                     closing = Some(close);
                 }
@@ -353,22 +355,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             {
                 closing = Some(close);
             }
-            if let Some(_popup) = ui.begin_popup_context_item() {
-                if preview && ui.menu_item("Keep open") {
-                    pin = Some(doc);
-                }
-                if let Some(close) = close
-                    && ui.menu_item("Close page")
-                {
-                    closing = Some(close);
-                }
-                // Each dirty document owns its save prompt. Never queue
-                // several prompts in one frame or close the scenario here.
-                let saved = docs.iter().map(|t| t.doc)
-                    .filter(|&d| d != doc && d != Doc::Map && !app.doc_dirty(d));
-                if saved.clone().next().is_some() && ui.menu_item("Close other saved documents") {
-                    actions.extend(saved.map(Action::CloseDoc));
-                }
+            // The tab's menu, beside it. A batch close takes only saved
+            // documents: each dirty one owns its save prompt, and the
+            // scenario never closes here.
+            if tab_menu::draw(ui, app, doc, close.is_some(), preview, actions)
+                && let Some(close) = close
+            {
+                closing = Some(close);
             }
         }
         paint::draw_hairlines(&drawn);

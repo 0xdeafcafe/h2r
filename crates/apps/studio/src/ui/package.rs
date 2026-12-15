@@ -139,7 +139,7 @@ pub(super) fn new_package(ui: &Ui, app: &App, name: &mut String, actions: &mut V
             NewPackage::Empty => {}
         }
         let create = {
-            let _disabled = ui.begin_disabled_with_cond(off.is_some());
+            let _disabled = theme::off(ui, off.as_deref());
             crate::theme::ButtonKind::Primary.draw(ui, "Create")
         };
         if let NewPackage::Free(id) = &check
@@ -257,11 +257,11 @@ pub(super) fn window(
         ui.text("Map");
         ui.same_line();
         if let Some(_combo) = theme::combo(ui, "##map", map.unwrap_or("All applicable maps"), 160.0) {
-            if ui.menu_item("All applicable maps") {
+            if theme::MenuEntry::new("All applicable maps").show(ui) {
                 st.map_choices.insert(id.to_owned(), None);
             }
             for name in maps.clone() {
-                if ui.menu_item(name) {
+                if theme::MenuEntry::new(&name).show(ui) {
                     st.map_choices.insert(id.to_owned(), Some(name.clone()));
                 }
             }
