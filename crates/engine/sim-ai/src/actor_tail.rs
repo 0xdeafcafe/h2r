@@ -6,7 +6,7 @@
 //! nearest tag that has the block; retail returns its address in the tag data, here the element's bytes
 //! (a `Vec<u8>` the caller reads fields of at the offsets of `crates/formats/tag-defs-data/defs/char.txt`).
 //! A pick at or past a block's count is the block's first element, as retail does; a pick below zero reads
-//! before the block, which stops by name.
+//! before the block, a gap that reads what retail reads there from guest memory (`crate::tags::retail`).
 
 use sim_world::Handle;
 
@@ -15,7 +15,8 @@ use crate::entry::{Entry, Port};
 use crate::foreign;
 use crate::fp;
 use crate::tags::{CharBlock3c, CharWeapon};
-use crate::tags_l2::{CharImage, RawBlock};
+use crate::tags::retail;
+use crate::tags_l2::{CHAR_BLOCKS, CharImage, RawBlock};
 use crate::x;
 
 const NONE: u32 = u32::MAX;
@@ -43,33 +44,67 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI (the hooks come in a later lane).
 pub const ENTRIES: &[Entry] = &[];
 
-/// The tags of `character`'s parent chain, nearest first.
-fn chain<'a>(cx: &'a AiCx, character: u32, what: &str, addr: u32) -> Vec<&'a CharImage> {
+/// A tag of a character's parent chain: its datum and its image when the views hold it as a character.
+type Link<'a> = (u32, Option<&'a CharImage>);
+
+/// The tags of `character`'s parent chain, nearest first. A tag the views do not hold as a character is
+/// read as retail reads it, a character's words from whatever tag it is (its parent at `+8`); a chain
+/// that loops ends, where retail walks it for ever. Each is a gap.
+fn chain<'a>(cx: &'a AiCx, character: u32, _what: &str, _addr: u32) -> Vec<Link<'a>> {
     let mut out = Vec::new();
     let mut at = character;
     while at != NONE {
-        let Some(tag) = cx.tags.l2.chars.get(&(at as u16)) else {
-            panic!("sim-ai: {what} ({addr:#x}): tag {at:#010x} is not a loaded character");
+        let tag = cx.tags.l2.chars.get(&(at as u16));
+        let parent = match tag {
+            Some(t) => t.parent,
+            None => {
+                logging::gap!((), "sim-ai: actor_tail: a tag in a character's chain is no loaded character; read as retail reads it");
+                retail::u32(retail::definition(at).wrapping_add(8))
+            }
         };
-        out.push(tag);
+        out.push((at, tag));
         if out.len() > 0x1_0000 {
-            panic!("sim-ai: {what} ({addr:#x}): the parent chain of {character:#010x} loops");
+            logging::gap!((), "sim-ai: actor_tail: a character's parent chain loops; the walk ends");
+            break;
         }
-        at = tag.parent;
+        at = parent;
     }
     out
 }
 
-fn block_of(tag: &CharImage, off: u32, addr: u32) -> &RawBlock {
-    tag.blocks.get(&off).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): +{off:#x} is not a character block"))
+/// A tag's block at `off`: its count, and its elements as the views hold them, if they do.
+struct Block<'a> {
+    tag: u32,
+    off: u32,
+    count: i32,
+    view: Option<&'a RawBlock>,
 }
 
-fn element(block: &RawBlock, index: i32, addr: u32) -> Vec<u8> {
-    if index < 0 {
-        panic!("sim-ai: ({addr:#x}): pick {index} is before the block");
+/// `link`'s block at `off` (one of [`CHAR_BLOCKS`]): the view's, else the count retail reads at
+/// `[tag + off]`.
+fn block_of<'a>(link: Link<'a>, off: u32, _addr: u32) -> Block<'a> {
+    let view = link.1.and_then(|t| t.blocks.get(&off));
+    let count = match view {
+        Some(b) => b.count,
+        None => retail::i32(retail::definition(link.0).wrapping_add(off)),
+    };
+    Block { tag: link.0, off, count, view }
+}
+
+/// The element `index` of `block`, the first for an index at or past the count: the view's bytes, else
+/// (an index before the block, a block the views hold no bytes of) what retail reads at
+/// `[tag + off + 4] + index * stride`.
+fn element(block: &Block, index: i32, _addr: u32) -> Vec<u8> {
+    let at = if index >= block.count { 0 } else { index };
+    if let Some(e) = usize::try_from(at).ok().and_then(|i| block.view?.element(i)) {
+        return e.to_vec();
     }
-    let at = if index >= block.count { 0 } else { index as usize };
-    block.element(at).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): a counted block holds no element {at}")).to_vec()
+    logging::gap!((), "sim-ai: actor_tail: an element of a character block the views do not hold; read as retail reads it");
+    let stride = CHAR_BLOCKS.iter().find(|(o, _)| *o == block.off).map_or(0, |(_, s)| *s);
+    let base = retail::u32(retail::definition(block.tag).wrapping_add(block.off + 4));
+    let mut out = vec![0; stride as usize];
+    crate::guest::guest_bytes(base.wrapping_add((at as u32).wrapping_mul(stride)), &mut out);
+    out
 }
 
 /// The element `index` picks of the nearest block at `off` with a count above zero, none when no tag has one.
@@ -78,7 +113,7 @@ fn nearest(cx: &AiCx, character: u32, off: u32, index: i32, addr: u32) -> Option
         .into_iter()
         .map(|tag| block_of(tag, off, addr))
         .find(|b| b.count > 0)
-        .map(|b| element(b, index, addr))
+        .map(|b| element(&b, index, addr))
 }
 
 /// The pick of an actor's style at the byte `+0x29 + pick`: its signed value less one when set, else the style's
@@ -180,7 +215,7 @@ pub fn f1e51a0(cx: &mut AiCx, actor: Handle) -> Option<Vec<u8>> {
             } else {
                 0
             };
-            element(b, pick, 0x1e51a0)
+            element(&b, pick, 0x1e51a0)
         })
 }
 
@@ -202,9 +237,9 @@ fn keyed(cx: &AiCx, character: u32, off: u32, key: u32, addr: u32) -> Option<Vec
         let block = block_of(tag, off, addr);
         // The loop's index is a word: `movsx ecx, di`.
         for i in 0..block.count.clamp(0, i32::from(i16::MAX)) as usize {
-            let e = block.element(i).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): a counted block holds no element {i}"));
+            let e = element(&block, i as i32, addr);
             if u32::from_le_bytes([e[4], e[5], e[6], e[7]]) == key {
-                return Some(e.to_vec());
+                return Some(e);
             }
         }
     }
