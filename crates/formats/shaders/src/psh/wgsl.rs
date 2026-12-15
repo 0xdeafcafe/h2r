@@ -723,7 +723,11 @@ fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool,
         let dl_page = {sample};
         let dl_mix = xps_dl_daylight(dl_page.rgb, dl_b, dl_shadow.y);
         dl_detail = dl_mix.w;
-        t{i} = vec4f(mix(dl_live, dl_mix.rgb, dl_detail), dl_page.a);"#)
+        // The page's share hides the live term, the probes' emissive with
+        // it; a glowing surface the bake lit less than the trace keeps the
+        // trace's light (Dynamic's probe volume, "Emissive past the page").
+        let dl_em = xps_dl_emissive_stage(wpos, dl_b);
+        t{i} = vec4f(max(mix(dl_live, dl_mix.rgb, dl_detail), dl_em), dl_page.a);"#)
     } else {
         format!("let dl_lit = select(xps_sun_lit(xps_frag, dl_g), xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye), dot(xps_n, xps_n) > 0.25);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);")
     };
@@ -901,6 +905,27 @@ fn xps_gi_lit(c0: vec3f, c1: vec3f, c2: vec3f, c3: vec3f, n: vec3f) -> vec3f {
     return max(c0 * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (c1 * n.x + c2 * n.y + c3 * n.z), vec3f(0.0));
 }
 
+// The emissive term of the cluster's probe grid at p on unit normal n,
+// times its gain: the light the level's glowing surfaces give p past the
+// opaque world (traced, so no wall passes it). Zero where the cluster has
+// no grid or `dynamic.gi` is off.
+fn xps_dl_emissive(cluster: u32, p: vec3f, n: vec3f) -> vec3f {
+    let total = arrayLength(&xps_dl_clusters);
+    let k = xps_dl_clusters[min(cluster, total - 1u)];
+    if total <= 512u || k.box1.x <= 0.5 {
+        return vec3f(0.0);
+    }
+    let h = xps_dl_clusters[512u];
+    if h.upper.w <= 0.5 || h.ground.w <= 0.5 {
+        return vec3f(0.0);
+    }
+    let dims = k.box1.xyz;
+    let zoff = k.box1.w;
+    let atlas = h.upper.xyz;
+    let g = (p + n * (0.5 * k.box0.w) - k.box0.xyz) / k.box0.w;
+    return h.ground.y * xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
+}
+
 // The cluster's light at world point p on unit normal n, the sun's lit
 // fraction `lit`. Where the cluster has a probe grid the hemisphere and
 // bounce give way to it: the sky's visibility times the open sky's colour,
@@ -927,12 +952,11 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let outdoor = xps_dl_clusters[511u];
             let sun = k.sun.rgb * sun_scale;
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
-            let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
             // The volume never darkens a cluster under half its own ambient
             // (`XPS_GI_FLOOR`): that record already has its floor and the shut
             // share of the sky, which the fill share alone would cut to a
             // quarter of again, and a room lit by no probe term goes black.
-            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + xps_dl_emissive(cluster, p, n);
             e = max(probed, e * XPS_GI_FLOOR);
         }
     }
@@ -952,6 +976,14 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
 // The stage's colour: the cluster's light, exposed, in the page's units.
 fn xps_dl_stage(p: vec3f, n: vec3f, lit: f32) -> vec3f {
     let e = xps_dl_expose(xps_dl_light(u32(max(xps_dl.c.x, 0.0)), p, n, lit));
+    return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
+}
+
+// The probe grid's emissive term alone, exposed, in the page's units: the
+// least light the page-mixed stage keeps where the bake holds less of the
+// level's glowing surfaces than the trace does.
+fn xps_dl_emissive_stage(p: vec3f, n: vec3f) -> vec3f {
+    let e = xps_dl_expose(xps_dl_emissive(u32(max(xps_dl.c.x, 0.0)), p, n));
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
 }
 "#;

@@ -1057,6 +1057,10 @@ pub struct Extras {
     /// into the `shad`'s parameter block ([`write_emission`]); `None`: the
     /// surface emitted nothing into Halo 1's bake.
     pub emission: Option<Emission>,
+    /// A `senv`'s self-illumination ([`self_illumination_emission`]),
+    /// written where [`Self::emission`] is `None` and the record draws with
+    /// the illumination program ([`Self::illumination`]).
+    pub self_illumination: Option<Emission>,
 }
 
 /// What a `swat` has beyond the one ripple the layout's vector 0 and tree
@@ -1116,6 +1120,80 @@ pub fn radiosity_emission(root: &[u8]) -> Option<Emission> {
         colour: r.colour.map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 }),
         power: r.power * RADIOSITY_PAGE_SCALE,
     })
+}
+
+
+/// The first word of a `senv`'s three self-illumination ramps (primary,
+/// secondary, plasma), each an on colour then an off colour
+/// ([`program::environment::Illumination`]).
+pub const SELF_ILLUMINATION_ON: [usize; 3] = [0x19c, 0x1d8, 0x214];
+
+/// The emission of a `senv` that draws its own self-illumination map
+/// ([`environment::ILLUMINATION`]) with an on colour above zero. Halo 1's
+/// bake took no light from it (its radiosity power is 0); it emits here
+/// as bright as its glowing texels draw. The colour is the three ramps'
+/// on colours, the brightest of each channel; the power is `glow` (the
+/// map's lit texels' brightness, [`lit_brightness`], called with the
+/// map's id) on the page's scale ([`RADIOSITY_PAGE_SCALE`]), spread over
+/// the whole surface. The map's channels mask the ramps rather than
+/// colour the light, so the `shad` names no `self_illum_map` for it.
+/// `None` for another group, no map, every on colour black or a map with
+/// no lit texel.
+pub fn self_illumination_emission(
+    group: h1_map::Group,
+    root: &[u8],
+    glow: impl FnOnce(h1_map::TagId) -> Option<f32>,
+) -> Option<Emission> {
+    if group != h1_map::Group::new(b"senv") {
+        return None;
+    }
+    let map = h1_map::TagRef::read(root, environment::ILLUMINATION)?;
+    if map.group != h1_map::Group::new(b"bitm") || map.id.is_none() {
+        return None;
+    }
+    let channel = |at: usize| {
+        let c = f32::from_le_bytes(root.get(at..at + 4)?.try_into().ok()?);
+        Some(if c.is_finite() { c.max(0.0) } else { 0.0 })
+    };
+    let mut colour = [0.0f32; 3];
+    for at in SELF_ILLUMINATION_ON {
+        for (k, c) in colour.iter_mut().enumerate() {
+            *c = c.max(channel(at + 4 * k)?);
+        }
+    }
+    if !colour.iter().any(|&c| c > 0.0) {
+        return None;
+    }
+    let glow = glow(map.id).filter(|g| g.is_finite() && *g > 0.0)?;
+    Some(Emission { colour, power: glow * RADIOSITY_PAGE_SCALE })
+}
+
+/// The texel lit test of the structure glow patches
+/// (`game_render::native_glow_lights::structure`): a channel at 20%.
+pub const LIT_TEXEL: u8 = 51;
+
+/// The brightness the lit texels of RGBA8 `rgba` draw: the mean over the
+/// texels with a red, green or blue at [`LIT_TEXEL`] of their brightest
+/// of the three, 0 to 1. `None` for no lit texel.
+pub fn lit_brightness(rgba: &[u8]) -> Option<f32> {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for t in rgba.chunks_exact(4) {
+        let top = t[0].max(t[1]).max(t[2]);
+        if top >= LIT_TEXEL {
+            sum += u64::from(top);
+            n += 1;
+        }
+    }
+    (n > 0).then(|| (sum as f64 / n as f64 / 255.0) as f32)
+}
+
+/// [`lit_brightness`] of the Halo 1 bitmap `id`'s first image at its
+/// largest level.
+pub fn h1_lit_brightness(h1: &h1_map::H1Map, id: h1_map::TagId) -> Option<f32> {
+    use h1_assets::bitmaps::BitmapExt;
+    let t = h1.tag(id).ok()?;
+    let b = h1_map::bitmap::Bitmap::read(h1, t).ok()?;
+    lit_brightness(&b.decode(h1, 0, 0).ok()?.rgba)
 }
 
 /// Writes `emission` into the record's parameter element: the colour as
@@ -1366,6 +1444,9 @@ impl Library {
             bitmaps.push(Some(mask));
             vectors.push([mask.scale[0], mask.scale[1], 0.0, 0.0]);
         }
+        // A self-illuminated `senv` emits only where it draws with the
+        // illumination program, its map bound as the mask.
+        let emission = extras.emission.or(extras.self_illumination.filter(|_| extras.illumination.is_some()));
         let mut rec = build_record(layout, stem, &bitmaps, &colors, &vectors, picture)?;
         if let Some(tree) = layout.animation {
             let props = match (extras.counter, scroll) {
@@ -1387,7 +1468,7 @@ impl Library {
                 animate(&mut rec, tree, &props)?;
             }
         }
-        write_emission(&mut rec, extras.emission)?;
+        write_emission(&mut rec, emission)?;
         Ok(rec)
     }
 
@@ -3754,8 +3835,11 @@ pub fn bindings(h1: &h1_map::H1Map, tag: &h1_map::Tag, s: &H1Shader) -> (Vec<Bin
     }
     let mut extras = s.extras.clone();
     extras.cinematic_reflection = soso && env;
-    // Every shader with a radiosity power emitted into Halo 1's bake.
-    extras.emission = h1.tag_data(tag).ok().and_then(radiosity_emission);
+    // Every shader with a radiosity power emitted into Halo 1's bake; a
+    // self-illuminated `senv` glows as it draws.
+    let root = h1.tag_data(tag).ok();
+    extras.emission = root.and_then(radiosity_emission);
+    extras.self_illumination = root.and_then(|d| self_illumination_emission(tag.group, d, |id| h1_lit_brightness(h1, id)));
     (out, extras)
 }
 
@@ -4568,6 +4652,60 @@ mod tests {
         let strip = lib.record_with(&ONE_ADD_ILLUM, &maps, &lamp).unwrap();
         assert_eq!(strip.at("parameters[0].lightmap_emission"), Some(&Val::Float(1.5)));
         assert_eq!(strip.at("postprocess"), glow.at("postprocess"), "drawn as before");
+    }
+
+    /// A `senv` drawing its own self-illumination map (Hang 'Em High's
+    /// `metal panels generator`, plasma on 0.776 1 0.973) emits its
+    /// brightest on colour at its map's lit texels' brightness on the
+    /// page's scale, with no `self_illum_map` (the map's channels mask the
+    /// ramps), where it draws with the illumination program; a `senv`
+    /// without the map, another group, a map with no lit texel, black on
+    /// colours or a record without the program emit nothing.
+    #[test]
+    fn a_self_illuminated_senv_emits_its_drawn_glow_where_it_draws_its_map() {
+        let senv = h1_map::Group::new(b"senv");
+        let mut root = vec![0u8; environment::ROOT_LEN];
+        let put = |root: &mut Vec<u8>, at: usize, v: &[f32]| {
+            for (k, c) in v.iter().enumerate() {
+                root[at + 4 * k..at + 4 * k + 4].copy_from_slice(&c.to_le_bytes());
+            }
+        };
+        put(&mut root, SELF_ILLUMINATION_ON[2], &[0.776, 1.0, 0.973]);
+        put(&mut root, SELF_ILLUMINATION_ON[0], &[0.9, 0.1, f32::NAN]);
+        let glow = |id: h1_map::TagId| (id == h1_map::TagId(0xe123_0004)).then_some(0.75);
+        assert_eq!(self_illumination_emission(senv, &root, glow), None, "no map");
+        let at = environment::ILLUMINATION;
+        root[at..at + 4].copy_from_slice(&h1_map::Group::new(b"bitm").0.to_le_bytes());
+        root[at + 12..at + 16].copy_from_slice(&0xe123_0004u32.to_le_bytes());
+        let e = self_illumination_emission(senv, &root, glow).expect("it glows");
+        assert_eq!(e, Emission { colour: [0.9, 1.0, 0.973], power: 0.75 * RADIOSITY_PAGE_SCALE });
+        assert_eq!(self_illumination_emission(h1_map::Group::new(b"soso"), &root, glow), None);
+        assert_eq!(self_illumination_emission(senv, &root, |_| None), None, "no lit texel");
+        let mut dark = root.clone();
+        for on in SELF_ILLUMINATION_ON {
+            put(&mut dark, on, &[0.0; 3]);
+        }
+        assert_eq!(self_illumination_emission(senv, &dark, glow), None, "every on colour black");
+        // The lit test: a channel at 20%; the brightest channel's mean.
+        assert_eq!(lit_brightness(&[0, 0, 0, 255, 50, 50, 50, 255]), None);
+        assert_eq!(lit_brightness(&[0, 0, 0, 255, 51, 0, 255, 0, 0, 102, 0, 0]), Some(0.7));
+
+        let lib = library();
+        let bound = |id: u32| Bound { id: TagId(id), scale: [1.0, 1.0], lod_offset: 3.0 };
+        let mut maps: HashMap<Role, Bound> = [(Role::Base, bound(0xe300_0001))].into_iter().collect();
+        let lit = Extras { self_illumination: Some(e), ..Extras::default() };
+        let plain = lib.record_with(&TEX_BUMP, &maps, &lit).unwrap();
+        assert_eq!(plain.at("parameters[0].lightmap_emission"), Some(&Val::Float(0.0)), "no illumination program");
+        let (light, _) = program::environment::Illumination::read(&root).expect("the illumination program");
+        maps.insert(Role::Mask, bound(0xe300_0009));
+        let program = Extras { illumination: Some(Box::new(light)), ..Extras::default() };
+        let unlit = lib.record_with(&TEX_BUMP, &maps, &program).unwrap();
+        let glowing = lib.record_with(&TEX_BUMP, &maps, &Extras { self_illumination: Some(e), ..program }).unwrap();
+        assert_eq!(glowing.at("parameters[0].lightmap_emission"), Some(&Val::Float(0.75 * RADIOSITY_PAGE_SCALE)));
+        assert_eq!(glowing.at("parameters[0].self_illum_color"), Some(&Val::floats(&[0.9, 1.0, 0.973])));
+        assert_eq!(glowing.at("parameters[0].self_illum_map"), unlit.at("parameters[0].self_illum_map"), "no map named");
+        assert_eq!(glowing.at("postprocess"), unlit.at("postprocess"), "drawn as before");
+        defs::to_built(shad_def(), &glowing, &mut |_| None).unwrap();
     }
 
     #[test]

@@ -1237,7 +1237,7 @@ fn the_branch_program_holds_both_arms_and_validates() {
         assert!(ps.body.contains("var xps_tex1:"));
         let sample = if explicit_lod { "textureSampleLevel" } else { "textureSampleBias" };
         assert!(ps.body.contains(&format!("let dl_page = {sample}(xps_tex1,")));
-        assert!(ps.body.contains("mix(dl_live, dl_mix.rgb, dl_detail), dl_page.a"));
+        assert!(ps.body.contains("max(mix(dl_live, dl_mix.rgb, dl_detail), dl_em), dl_page.a"), "the probes' emissive survives the page");
         assert_eq!(ps.body.contains("xps_dl_bump(dl_n, wpos, (i.t0.xy / i.t0.w)"), !explicit_lod, "the bump stage turns the normal");
     }
 }
@@ -1283,6 +1283,11 @@ fn test_bounce() {
     xps_sun.info[2].w = -1.0;
     result[1] = vec4f(xps_dl_light(0u, p, n, 0.0), 1.0);
 }
+
+@compute @workgroup_size(1)
+fn test_emissive() {
+    result[0] = vec4f(xps_dl_emissive(0u, vec3f(0.0), vec3f(0.0, 0.0, 1.0)), 1.0);
+}
 "#);
     common::check(&source);
     let stride = psh::DYNAMIC_CLUSTER_STRIDE / 4;
@@ -1320,6 +1325,30 @@ fn test_bounce() {
     let got = gpu.run_with_textures(&source, "test_bounce", 0, &[0; 16], &records, 8, 1, &[atlas]);
     assert_eq!(got, [0.625, 0.375, 0.25, 1.0, 0.125, 0.125, 0.125, 1.0],
         "sunset removes the warm bounce without removing the ground hemisphere");
+
+    // One probe whose emissive slot (5) holds a constant: the emissive
+    // term is that times the SH constant and the header's gain, and zero
+    // with no grid or with `dynamic.gi` off.
+    let mut texels = [[0u8; 4]; 9];
+    texels[5] = [255, 51, 0, 255];
+    let mut records = vec![0.0; header + stride];
+    records[48..52].copy_from_slice(&[0.0, 0.0, 0.0, 1.0]); // the grid at 0, spacing 1
+    records[52..56].copy_from_slice(&[1.0, 1.0, 1.0, 0.0]); // one probe, slice 0
+    records[header..header + 4].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]); // atlas, baked
+    records[header + 4..header + 8].copy_from_slice(&[0.0, 2.0, 0.0, 1.0]); // emissive gain 2, gi on
+    let emissive = |records: &[f32]| {
+        let atlas = common::GpuTexture { binding: psh::DYNAMIC_GI_BINDINGS[0], view: gpu.texture(dim, [9, 1, 1], &texels), dim };
+        gpu.run_with_textures(&source, "test_emissive", 0, &[0; 16], records, 4, 1, &[atlas])
+    };
+    let got = emissive(&records);
+    for (c, want) in got[..3].iter().zip([2.0 * 0.2820948, 2.0 * 0.2 * 0.2820948, 0.0]) {
+        assert!(common::close(*c, want, 1e-3), "{got:?}");
+    }
+    records[header + 7] = 0.0;
+    assert_eq!(emissive(&records)[..3], [0.0; 3], "dynamic.gi off");
+    records[header + 7] = 1.0;
+    records[52] = 0.0;
+    assert_eq!(emissive(&records)[..3], [0.0; 3], "no grid");
 }
 
 #[test]
