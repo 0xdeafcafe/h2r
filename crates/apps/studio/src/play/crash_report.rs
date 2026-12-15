@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(r.frames, ["__pthread_kill", "abort", "h2 + 4096"]);
         assert_eq!(r.exception.as_deref(), Some("EXC_CRASH (SIGABRT)"));
         assert!(parse(&ips(42, "h2"), Some(7)).is_none(), "another pid's");
-        assert!(parse(&ips(42, "h2studio"), None).is_none(), "Studio's own");
+        assert!(parse(&ips(42, "h2studio"), None).is_none(), "ick's own");
         assert!(parse("not json", None).is_none());
     }
 

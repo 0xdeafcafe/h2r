@@ -455,7 +455,7 @@ impl App {
                 })
         };
         let action =
-            action.ok_or_else(|| format!("{game} {}: no source Studio can open holds it (levels.list)", mission.map))?;
+            action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
         self.dispatch(action);
         Ok(Played { mission, started: false })
     }

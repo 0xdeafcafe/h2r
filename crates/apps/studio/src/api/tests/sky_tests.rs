@@ -168,7 +168,7 @@ fn sky_save_copies_a_shipped_preset_into_a_local_package_keeping_its_comments() 
 
     // Changed on disk since the draft began: refused, nothing written.
     call(&mut api, &mut app, m::SKY_SET, json!({"name": "delta", "about": "third"}));
-    let outside = format!("{written}# an edit made outside Studio\n");
+    let outside = format!("{written}# an edit made outside ick\n");
     std::fs::write(&local, &outside).unwrap();
     assert_eq!(code_of(api.call(&mut app, m::SKY_SAVE, json!({"name": "delta"}))), code::REFUSED);
     assert_eq!(std::fs::read_to_string(&local).unwrap(), outside);

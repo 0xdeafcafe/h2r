@@ -87,7 +87,7 @@ install *args:
     cargo build --release --locked -p cli --bin h2
     h2_install_bins "$dir" h2
 
-# Build h2 and Halo 2 Studio 2 (h2studio) in one go and install both [dir=~/.cargo/bin]
+# Build h2 and ick (h2studio) in one go and install both [dir=~/.cargo/bin]
 [group('install')]
 install-studio *args:
     #!/usr/bin/env bash

@@ -32,7 +32,7 @@ impl Play {
         if self.endpoint().is_some() && self.endpoint() == self.child_endpoint.as_ref() {
             return true;
         }
-        app.error("Forge: the session is not a game Studio launched (game.start {forge: true} starts one)");
+        app.error("Forge: the session is not a game ick launched (game.start {forge: true} starts one)");
         false
     }
 

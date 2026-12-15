@@ -462,7 +462,7 @@ impl Picture {
     fn open_as(endpoint: Endpoint, first: Transport) -> Picture {
         if let Endpoint::Tcp(_) = endpoint {
             return Picture::failed(
-                "a game over tcp:// sends its picture as JPEG frames on the socket, which Studio does not decode yet",
+                "a game over tcp:// sends its picture as JPEG frames on the socket, which ick does not decode yet",
             );
         }
         let mut picture = Picture::empty(Shared::default());

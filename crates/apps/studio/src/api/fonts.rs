@@ -21,7 +21,7 @@ use crate::app::font_edit::{self, Origin, SLANT, argb4444, label, parse_units};
 
 const LIST: MethodDef = def(
     m::FONT_LIST,
-    "The fonts Studio reads: the open source's maps/fonts (a disc image's, a maps folder's `fonts`), or the disc image, folder or font file `disc` or `path` names (which then stays chosen). Each with its size and the font_table.txt lines (engine font ids) that name it; and the open font. Halo 2's fonts are packed files, not tags (docs/formats/font/fonts.md)",
+    "The fonts ick reads: the open source's maps/fonts (a disc image's, a maps folder's `fonts`), or the disc image, folder or font file `disc` or `path` names (which then stays chosen). Each with its size and the font_table.txt lines (engine font ids) that name it; and the open font. Halo 2's fonts are packed files, not tags (docs/formats/font/fonts.md)",
     r#"{"disc?":"string","path?":"string"}"#,
     r#"{"origin":"{kind:disc|folder|file,path}|null","fonts":"[{name,bytes,slots}]","unavailable?":"string","open":"{name,edited,rev,saved}|null"}"#,
     "{}",

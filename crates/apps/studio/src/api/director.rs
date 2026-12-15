@@ -96,7 +96,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DIRECTOR_STATUS,
-        "The Director's state: idle, watching, running or stopping, the run and its source, the paired game (paired, firefight), the account the model is reached through (never a key: Studio holds none) and, in a run, the latest observation, the pace, the last decisions, the meter and the trace",
+        "The Director's state: idle, watching, running or stopping, the run and its source, the paired game (paired, firefight), the account the model is reached through (never a key: ick holds none) and, in a run, the latest observation, the pace, the last decisions, the meter and the trace",
         "{}",
         r#"{"state":"idle|watching|running|stopping","source?":"off|policy|rush|scripted","run?":"string","t?":"integer","plan?":"string","game":"{paired,firefight,role?,refused?}","account":"{state:checking|ready|no_rush|old_rush|signed_out,rush?,version?,why?,claude,codex,agent?,model?,session?,socket}","obs?":"obs/1","pace":"[[t,now,target]]","decisions":"[..8]","meter":"{pushes,mid_turn,skipped,turns,acts,ok,clipped,refused,stale,waits,interrupts,fallbacks,act_ms_p50,act_ms_p95,turn_ms_p50,turn_ms_p95,cadence_s,slow,turns_left}","trace?":"string"}"#,
         "null",
@@ -131,7 +131,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DIRECTOR_START,
-        "Owner only. Start a run on the paired Firefight host: {source: off|policy|rush|scripted, agent? (claude|codex), model?, effort?, plan?, max_turns? (1..400, default 150), cadence_s? (5..60, default 15), dry_run?, replies?}. off only watches; policy acts from the plan's rules; rush talks to a model through the owner's Rush session; scripted plays `replies` (a list of replies) and needs no account. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude; the model and effort default to gpt-6-luna and low for Codex, haiku and low for Claude. REFUSED when not paired, the game lists no firefight.state, Firefight is not running, the game is not the host, or a run is on; for rush also when there is no rush, a Rush older than the Director's minimum, no account signed in, the named agent is not signed in, no director socket (Studio started with --no-listen or --serve), or the account check has not answered yet (it runs on a thread: call again)",
+        "Owner only. Start a run on the paired Firefight host: {source: off|policy|rush|scripted, agent? (claude|codex), model?, effort?, plan?, max_turns? (1..400, default 150), cadence_s? (5..60, default 15), dry_run?, replies?}. off only watches; policy acts from the plan's rules; rush talks to a model through the owner's Rush session; scripted plays `replies` (a list of replies) and needs no account. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude; the model and effort default to gpt-6-luna and low for Codex, haiku and low for Claude. REFUSED when not paired, the game lists no firefight.state, Firefight is not running, the game is not the host, or a run is on; for rush also when there is no rush, a Rush older than the Director's minimum, no account signed in, the named agent is not signed in, no director socket (ick started with --no-listen or --serve), or the account check has not answered yet (it runs on a thread: call again)",
         r#"{"source":"off|policy|rush|scripted","agent?":"claude|codex","model?":"string","effort?":"string","plan?":"string","max_turns?":"integer","cadence_s?":"integer","dry_run?":"boolean","replies?":"[Reply]"}"#,
         r#"{"run":"string","trace":"path","source":"off|policy|rush|scripted","plan":"string","agent?":"string","model?":"string","effort?":"string","catalogue":"{zones,classes}"}"#,
         r#"{"source":"policy","plan":"open-field-1","dry_run":true}"#,
@@ -328,7 +328,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         let door = app
             .incursion_door
             .clone()
-            .ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
+            .ok_or_else(|| err(code::REFUSED, "No ick listener"))?;
         config.socket = door
             .path(&config.run_id)
             .map_err(|e| err(code::REFUSED, e))?;
@@ -847,7 +847,7 @@ fn start(app: &mut App, p: &Value) -> Reply {
                 .ok_or_else(|| {
                     err(
                         code::REFUSED,
-                        "no director socket: Studio was started with --no-listen",
+                        "no director socket: ick was started with --no-listen",
                     )
                 })?;
             app.director.check_account(system_runner());

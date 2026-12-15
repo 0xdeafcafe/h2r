@@ -35,8 +35,8 @@ const SCREENSHOTS_LIST: MethodDef = def(
 
 const FILM_OPEN: MethodDef = def(
     m::FILM_OPEN,
-    "Open a film in the player and replay it in Studio's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. Set replace to true to stop a game Studio started. Disconnect from an external game first. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2studio --serve",
-    r#"{"path":"string (a .h2film)","replace?":"boolean, allow replacing the current Studio game"}"#,
+    "Open a film in the player and replay it in ick's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. Set replace to true to stop a game ick started. Disconnect from an external game first. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2studio --serve",
+    r#"{"path":"string (a .h2film)","replace?":"boolean, allow replacing the current ick game"}"#,
     r#"{"film":"string","phase":"starting|playing|idle|{ended}","tick":"integer","length_ticks":"integer","paused":"boolean|null","speed":"number|null","camera":"string|null","camera_player":"string|null","seeking":"{target,progress,line}|null","note":"string|null","last_shot":"string|null"}"#,
     r#"{"path":"$DATA/films/auto-1765000000.h2film"}"#,
 );
@@ -59,7 +59,7 @@ const CLIPS_LIST: MethodDef = def(
 
 const CLIPS_OPEN: MethodDef = def(
     m::FILMS_CLIPS_OPEN,
-    "Play a saved clip: its film opens in the player as film.open does (replace to stop a Studio game), seeks to the clip's in once the film answers and pauses at its out. A clip of the film already playing seeks at once. Refuses a clip with a problem. The player's `clip` says the range and whether it ended",
+    "Play a saved clip: its film opens in the player as film.open does (replace to stop an ick game), seeks to the clip's in once the film answers and pauses at its out. A clip of the film already playing seeks at once. Refuses a clip with a problem. The player's `clip` says the range and whether it ended",
     r#"{"path":"string (the film)","from_tick":"integer","to_tick":"integer","replace?":"boolean"}"#,
     r#"{"film":"string","phase":"string|object","tick":"integer","clip":"{root,film,title,from_tick,to_tick,ended}|null"}"#,
     r#"{"path":"$DATA/films/auto-1765000000.h2film","from_tick":300,"to_tick":900}"#,
@@ -185,7 +185,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     let replace = p.bool("replace")?;
     let session = app.film_replacement().map_err(refused)?;
     if session.is_some() && !replace {
-        return Err(refused("Watching this film would stop Studio’s running game. Set replace to true to continue."));
+        return Err(refused("Watching this film would stop ick’s running game. Set replace to true to continue."));
     }
     app.request_film(&path, session);
     Ok(app.films.player.json())
@@ -335,7 +335,7 @@ fn clip_open(app: &mut App, p: &P) -> Reply {
     let replace = p.bool("replace")?;
     let session = app.film_replacement().map_err(refused)?;
     if session.is_some() && !replace {
-        return Err(refused("Watching this clip would stop Studio’s running game. Set replace to true to continue."));
+        return Err(refused("Watching this clip would stop ick’s running game. Set replace to true to continue."));
     }
     app.request_clip(&clip, session).map_err(refused)?;
     Ok(app.films.player.json())

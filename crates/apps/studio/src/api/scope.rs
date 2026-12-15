@@ -270,8 +270,8 @@ impl Why {
         match self {
             Why::Unbound => "the agent socket answers only after session.bind {token}".into(),
             Why::NoGrant => "session.bind needs the session's token ($H2_STUDIO_AGENT)".into(),
-            Why::UnknownGrant => "this token is not a grant of this Studio".into(),
-            Why::WrongWindow => "this token was granted by another Studio window".into(),
+            Why::UnknownGrant => "this token is not a grant of this ick".into(),
+            Why::WrongWindow => "this token was granted by another ick window".into(),
             Why::Expired => {
                 "this session's grant has expired. The owner can start the session again".into()
             }

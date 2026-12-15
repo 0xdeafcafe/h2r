@@ -80,7 +80,7 @@ impl Mode {
 }
 
 /// Why the game's own material cannot draw the preview.
-pub const RENDERED_UNAVAILABLE: &str = "The game's material program (native_render::object_program) runs only inside a level frame on the GPU; Studio has no offscreen object pass to run it on one model. While the edit is live, the paired game draws it with the real material.";
+pub const RENDERED_UNAVAILABLE: &str = "The game's material program (native_render::object_program) runs only inside a level frame on the GPU; ick has no offscreen object pass to run it on one model. While the edit is live, the paired game draws it with the real material.";
 
 /// What Mapping leaves out, for the tooltip and the API.
 pub const MAPPING_LIMITS: [&str; 3] = [

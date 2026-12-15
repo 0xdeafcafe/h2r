@@ -119,7 +119,7 @@ fn a_drag_in_view_keeps_the_value_and_sends_nothing() {
     assert!(play.grip.dirty());
     play.grip_undo(&mut app);
     assert_eq!(bits(play.grip.contact()), bits(stock));
-    assert!(calls(&fake).is_empty(), "no grip call left Studio");
+    assert!(calls(&fake).is_empty(), "no grip call left ick");
     assert!(game.calls("edit.batch").is_empty(), "and no pending flush");
     assert!(!play.live_edits, "a drag never turns View into Edit");
 }

@@ -203,7 +203,7 @@ impl Conversation {
         theme::panel_body(ui, "##agent-welcome", || {
             ui.text_colored(theme::ACCENT, "Start a conversation");
             ui.text_wrapped(
-                "Agents can inspect and edit this workspace. You approve reviews in Studio.",
+                "Agents can inspect and edit this workspace. You approve reviews in ick.",
             );
             for h in Harness::ALL {
                 if h == Harness::Codex {
@@ -265,7 +265,7 @@ impl Conversation {
             ui,
             "History",
             "chat-history",
-            "Studio conversations in this workspace",
+            "ick conversations in this workspace",
         ) {
             if self.snapshot.history.is_empty() {
                 ui.text_disabled("No saved conversations here");
@@ -367,7 +367,7 @@ impl Conversation {
         );
         let enter = ui
             .input_text("##agent-draft", &mut self.draft)
-            .hint("Ask the agent to inspect or edit in Studio")
+            .hint("Ask the agent to inspect or edit in ick")
             .enter_returns_true(true)
             .build();
         self.focused = ui.is_item_active();

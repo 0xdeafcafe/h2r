@@ -715,7 +715,7 @@ otherwise                       ─> none (the picture, or the idle card)
 | failed | `Live World couldn't start` and why |
 | load_failed | `The level didn't load`, why, and that the game is still running on its menu |
 | retrying | `Starting the live view again…` and `Last attempt: <the last reason>` until a game is spawned (`Play::retrying`, cleared by the spawn or a new failure); after 8 s with nothing started, `Nothing has started after <t>` and **Try again** |
-| any, the reason an `h2` older than Studio ([below](#an-h2-older-than-studio)) | `Live World couldn't start`, the one sentence (`This h2 is older than Studio: it doesn't know the setting game.sandbox.`) and how to rebuild it (`h2_settings::REBUILD`) |
+| any, the reason an `h2` older than Studio ([below](#an-h2-older-than-studio)) | `Live World couldn't start`, the one sentence (`This h2 is older than ick: it doesn't know the setting game.sandbox.`) and how to rebuild it (`h2_settings::REBUILD`) |
 
 The screen is one card, drawn once, centred in the World (`recovery::body`, `card`): a 1 pt border, 6 pt corners and a dialog body's 16 × 14 pt inset (8 × 6 in a short pane), a little above the middle (`card_top`), as wide as the column (`column`, at most 620 pt).
 
@@ -800,8 +800,8 @@ exit  ─> older_reason(the log's last line) ─> the one sentence, not the list
 
 | Where | What happens |
 |---|---|
-| Before the start (`Launch::spawn_inner`) | waits at most 1.5 s (`PROBE_WAIT`) for the probe. A `--set` the `h2` doesn't know is left out when the start can go without it: the play log's first line and the Log say `This h2 is older than Studio: it doesn't know the setting game.sandbox. It starts without game.sandbox=native; rebuild h2 to have it.` One it needs is refused with the sentence. A probe that has not answered, or an `h2` with no `settings list`, leaves the arguments as they are |
-| After an exit (`exit::Exited::new`) | the refusal as the log's last line becomes the reason `This h2 is older than Studio: it doesn't know the setting game.sandbox.`; the raw line stays in the tail, under **Technical details** and in Copy details |
+| Before the start (`Launch::spawn_inner`) | waits at most 1.5 s (`PROBE_WAIT`) for the probe. A `--set` the `h2` doesn't know is left out when the start can go without it: the play log's first line and the Log say `This h2 is older than ick: it doesn't know the setting game.sandbox. It starts without game.sandbox=native; rebuild h2 to have it.` One it needs is refused with the sentence. A probe that has not answered, or an `h2` with no `settings list`, leaves the arguments as they are |
+| After an exit (`exit::Exited::new`) | the refusal as the log's last line becomes the reason `This h2 is older than ick: it doesn't know the setting game.sandbox.`; the raw line stays in the tail, under **Technical details** and in Copy details |
 | On the World | `Live World couldn't start`, the sentence, that it can be rebuilt or reinstalled (`h2_settings::REBUILD`) and **Locate h2…** as the one action (`names_older_h2`); More copies the build and install commands. The idle card with a start failure offers the same |
 
 The game at rest restarts once after an exit (`exit::after`); by then the probe has answered, so an `h2` that only lacks an optional setting starts on the second attempt. Tests: `studio::play::h2_settings::tests`, `studio::ui::play::recovery::tests::an_old_h2_reads_as_one_sentence_with_locate_h2`.

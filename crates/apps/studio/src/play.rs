@@ -2778,10 +2778,10 @@ impl Play {
         now: Instant,
     ) -> Result<(), String> {
         if self.child_endpoint.is_none() {
-            let carrier = carrier.ok_or("Studio's game stopped before the preview. Try In game again.")?;
+            let carrier = carrier.ok_or("ick's game stopped before the preview. Try In game again.")?;
             self.start_own_variant(app, Some(carrier))?;
         }
-        let endpoint = self.child_endpoint.clone().ok_or("Studio's game has no socket")?;
+        let endpoint = self.child_endpoint.clone().ok_or("ick's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
             endpoint,
             params,
@@ -2799,15 +2799,15 @@ impl Play {
         let failure = if self.child_endpoint.as_ref() != Some(&preview.endpoint)
             || self.endpoint() != Some(&preview.endpoint)
         {
-            Some("Studio's game stopped or the pairing changed")
+            Some("ick's game stopped or the pairing changed")
         } else if matches!(self.conn, Conn::Lost(_)) {
-            Some("the link to Studio's game closed before the script reload")
+            Some("the link to ick's game closed before the script reload")
         } else if now >= preview.deadline {
-            Some("Studio's game did not become ready for a script reload")
+            Some("ick's game did not become ready for a script reload")
         } else if !self.is_paired() || self.methods.is_none() {
             return;
         } else if !self.has_method(agent_proto::rules::method::RELOAD) {
-            Some("Studio's game has no rules.reload")
+            Some("ick's game has no rules.reload")
         } else if let Some(status) = &self.status
             && status.at.phase == Phase::Gameplay
         {

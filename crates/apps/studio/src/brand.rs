@@ -1,52 +1,30 @@
-//! The product's name, in one place (docs/apps/studio/editor.md). The
-//! binary is `h2studio`; what a person reads names the product.
+//! The product's name, in one place (docs/apps/studio/editor.md): `ick`,
+//! lower case everywhere, even at the start of a sentence. The binary is
+//! `h2studio`, launched with `h2 studio`.
 //!
-//! - [`PRODUCT`]: the name as plain text, `(soon)` and all: the window
-//!   title, the macOS app menu, the About panel, the process, the browser
-//!   tab and `h2 studio --help`.
-//! - [`NAME`] and [`TAG`]: its two parts, for where Studio draws the name
-//!   itself and sets the tag smaller (`theme::wordmark`).
-//!
-//! The macros give the same words as literals, for `concat!` in const
-//! tables (the command catalogue's labels).
-
-#[macro_export]
-#[doc(hidden)]
-macro_rules! product_name {
-    () => {
-        "Halo 2 Studio 2"
-    };
-}
-
-#[macro_export]
-#[doc(hidden)]
-macro_rules! product_tag {
-    () => {
-        "(soon)"
-    };
-}
+//! [`PRODUCT`] is the window title, the macOS app menu, the About panel,
+//! the process, the browser tab, Get Started's wordmark
+//! (`theme::wordmark`) and `h2 studio --help`. The macro gives the same
+//! word as a literal, for `concat!` in const tables (the command
+//! catalogue's labels).
 
 #[macro_export]
 #[doc(hidden)]
 macro_rules! product {
     () => {
-        concat!($crate::product_name!(), " ", $crate::product_tag!())
+        "ick"
     };
 }
 
-/// The name without its tag.
-pub const NAME: &str = product_name!();
-/// The tag drawn smaller after [`NAME`].
-pub const TAG: &str = product_tag!();
-/// The whole name as plain text.
+/// The product's name.
 pub const PRODUCT: &str = product!();
 
-/// A window title: the open thing, then the product
-/// (`Regret :: Halo 2 Studio 2 (soon)`); the product alone with nothing
-/// open.
+/// A window title: the open file as its tab shows it, an em dash, then the
+/// product (`05b_deltatowers.scenario — ick`); the product alone with
+/// nothing open.
 pub fn title(open: Option<&str>) -> String {
     match open {
-        Some(open) => format!("{open} :: {PRODUCT}"),
+        Some(open) => format!("{open} \u{2014} {PRODUCT}"),
         None => PRODUCT.to_owned(),
     }
 }
@@ -57,8 +35,7 @@ mod tests {
 
     #[test]
     fn the_title_puts_the_open_thing_first() {
-        assert_eq!(PRODUCT, format!("{NAME} {TAG}"));
-        assert_eq!(title(Some("Regret")), format!("Regret :: {PRODUCT}"));
+        assert_eq!(title(Some("05b_deltatowers.scenario")), "05b_deltatowers.scenario \u{2014} ick");
         assert_eq!(title(None), PRODUCT);
     }
 }

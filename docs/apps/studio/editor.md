@@ -4,18 +4,18 @@ Status: Built.
 Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/update.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
-Halo 2 Studio 2 (soon), Studio for short, is the native Rust editor for maps, tags, voices, scripts,
+ick (the binary is `h2studio`, launched with `h2 studio`) is the native Rust editor for maps, tags, voices, scripts,
 playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
 Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
 game type walkthroughs.
 
-The product's name lives in one place, `crates/apps/studio/src/brand.rs`.
-`PRODUCT` is the plain text for the window title (`<open thing> :: <name>`,
-`brand::title`), the macOS app menu, the About panel, the process name, the
-browser tab and `h2 studio --help`. Where Studio draws the name itself (Get
-Started's wordmark, `theme::wordmark`) it sets `NAME` and the smaller
-`TAG`. The binary is `h2studio`.
+The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
+is the window title (`<front tab> — ick`, the front tab named as the
+strip shows it, `App::front_tab_name`, `brand::title`), the macOS app
+menu, the About panel, the process name, the browser tab, Get Started's
+wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
+Studio.
 
 The editor reads game data from your own disc at run time.
 

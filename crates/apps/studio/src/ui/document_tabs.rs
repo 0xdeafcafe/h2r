@@ -93,19 +93,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Doc::Map => app.doc_title(doc),
             _ => app.doc_id(doc),
         };
-        let titles: Vec<_> = docs
-            .iter()
-            .map(|tab| {
-                let title = app.doc_title(tab.doc);
-                if tab.doc == Doc::Hud && title != "HUD" { format!("HUD · {title}") } else { title }
-            })
-            .collect();
-        let keys: Vec<_> = docs.iter().map(|tab| app.doc_key(tab.doc)).collect();
-        let names: Vec<_> = words::told_apart(&titles, &keys)
-            .into_iter()
-            .zip(docs.iter())
-            .map(|(title, tab)| if app.doc_dirty(tab.doc) { format!("* {title}") } else { title })
-            .collect();
+        // The window title names the front tab the same way (`App::tab_names`).
+        let names: Vec<String> = app.tab_names().into_iter().map(|(_, name)| name).collect();
         // A cut name keeps its extension (`.bitm`): the stem is elided in
         // its middle. Names are cut only when the tabs do not all fit whole
         // (below).

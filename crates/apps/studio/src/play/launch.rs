@@ -1279,7 +1279,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             "{line}"
         );
         assert!(!args.iter().any(|a| a == "--editor"));
-        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not Studio's");
+        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not ick's");
         let l = Launch { map_dir: None, ..l };
         assert!(!l.command().2.iter().any(|(k, _)| k == "H2_MAP_DIR"));
     }

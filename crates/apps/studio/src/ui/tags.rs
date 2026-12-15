@@ -41,7 +41,7 @@ pub(in crate::ui) mod receipt;
 pub(crate) mod search;
 
 /// The form of a tag whose group has no layout here: what it says, once.
-const NO_LAYOUT: (&str, &str) = ("Studio has no field names for this tag", "Bytes shows it raw.");
+const NO_LAYOUT: (&str, &str) = ("ick has no field names for this tag", "Bytes shows it raw.");
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;

@@ -1156,7 +1156,7 @@ impl Win {
             game.close(&mut self.ctx);
         }
         let Some(ctx) = self.ctx.as_mut() else {
-            eprintln!("h2studio: the layout was not saved: Studio's context is not current");
+            eprintln!("h2studio: the layout was not saved: ick's context is not current");
             return;
         };
         let mut ini = String::new();
@@ -1187,7 +1187,7 @@ const MAIN_STALE: std::time::Duration = std::time::Duration::from_millis(250);
 /// Studio's own context, current except inside [`with_game_ctx`].
 fn main_ctx(ctx: &mut Option<Context>) -> Result<&mut Context> {
     ctx.as_mut()
-        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))
+        .ok_or_else(|| anyhow!("ick's Dear ImGui context is not current"))
 }
 
 /// Runs `f` with the Game window's context current. One context is current
@@ -1200,7 +1200,7 @@ fn with_game_ctx<T>(
 ) -> Result<T> {
     let ctx = main
         .take()
-        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))?;
+        .ok_or_else(|| anyhow!("ick's Dear ImGui context is not current"))?;
     let suspended = match ctx.suspend() {
         Ok(suspended) => suspended,
         Err(e) => {
@@ -1642,7 +1642,7 @@ impl ApplicationHandler for Runner {
         }
         if self.app.update.poll() {
             self.app
-                .info("Studio update ready. Restart from the bar to use it.");
+                .info("ick update ready. Restart from the bar to use it.");
             self.redraw
                 .wake(std::time::Instant::now(), "release update");
         }

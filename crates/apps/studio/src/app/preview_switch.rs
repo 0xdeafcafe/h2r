@@ -130,7 +130,7 @@ impl App {
             }),
             Doc::Map => Err("a map previews in the Scene tab; Playtests and Simulations runs it in the game".into()),
             Doc::Rules => Err(
-                "a script reloads into Studio's own game".into(),
+                "a script reloads into ick's own game".into(),
             ),
             Doc::Skulls => Err("a skull set has no preview: Play from here starts a mission with it".into()),
             Doc::Campaigns => Err("a campaign has no preview: Play from here starts one of its missions".into()),
@@ -145,7 +145,7 @@ impl App {
                 "a voice has no preview in the game: a line previews as the sound it replaces".into(),
             ),
             Doc::Forge => Err(
-                "a map variant plays in Studio's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
+                "a map variant plays in ick's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(

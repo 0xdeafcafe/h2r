@@ -126,7 +126,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
             // The product's full name (crates/apps/studio/src/brand.rs, PRODUCT):
             // the cli does not link the editor crate.
             println!(
-                "h2 studio                         Open Halo 2 Studio 2 (soon) and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2studio\n"
+                "h2 studio                         Open ick and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2studio\n"
             );
         }
         return studio_proto::cli::run("h2 studio", args);

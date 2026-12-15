@@ -195,7 +195,7 @@ fn a_failed_save_keeps_its_row_and_studio_open() {
     let rules = rules_row(&app);
     assert!(rules.saves_here(), "Save all is offered for the script");
     app.resolve(Answer::Save);
-    assert!(!app.should_quit(), "a row that did not save keeps Studio open");
+    assert!(!app.should_quit(), "a row that did not save keeps ick open");
     let list = app.pending_list().expect("the list stays");
     assert!(list.edits.contains(&rules));
     assert!(list.failure(&rules).is_some(), "the row says why");

@@ -406,7 +406,7 @@ impl Job {
         };
         let bytes = std::fs::read(&o.raw).map_err(|e| format!("{}: {e}", o.raw.display()))?;
         let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes)
-            .map_err(|e| format!("{} is not a PNG Studio reads: {e}", o.raw.display()))?;
+            .map_err(|e| format!("{} is not a PNG ick reads: {e}", o.raw.display()))?;
         let fitted = fit_picture(&self.spec, sw, sh, rgba, alpha).map_err(|e| e.message().to_owned())?;
         let png = bitmap_edit::encode_png(fitted.width, fitted.height, &fitted.rgba)
             .map_err(|e| e.to_string())?;
@@ -430,7 +430,7 @@ impl Job {
         let o = self.outcome();
         json!({
             "kind": "h2recomp generated image",
-            "note": "Original AI-made art. The references are the images the user picked in Studio.",
+            "note": "Original AI-made art. The references are the images the user picked in ick.",
             "generator": o.map_or(self.generator.to_owned(), |o| o.generator.clone()),
             "prompt": self.spec.prompt,
             "sent_prompt": o.map(|o| o.sent_prompt.clone()),
@@ -668,7 +668,7 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
     let bytes = std::fs::read(&made.png)
         .map_err(|e| GenError::NoImage(format!("{}: {e}", made.png.display())))?;
     let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| {
-        GenError::NoImage(format!("{} is not a PNG Studio reads: {e}", made.png.display()))
+        GenError::NoImage(format!("{} is not a PNG ick reads: {e}", made.png.display()))
     })?;
     let raw = dir.join("generated.png");
     if made.png != raw {

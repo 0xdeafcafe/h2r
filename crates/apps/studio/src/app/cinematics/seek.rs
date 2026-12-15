@@ -152,7 +152,7 @@ pub fn gate(stance: Stance) -> Result<(), String> {
     match stance {
         Stance::Edit => Ok(()),
         Stance::Foreign(why) => Err(format!(
-            "seeking runs in Studio's own game: start it from the Game panel ({why})"
+            "seeking runs in ick's own game: start it from the Game panel ({why})"
         )),
         Stance::Playing => Err("the game is playing: Stop it, so the simulation is held, and seek then".into()),
         Stance::SessionPaused => {
@@ -753,7 +753,7 @@ impl crate::app::App {
         let published = self.pairing.published.as_ref();
         // The scrub also needs the link to be on the game Studio started.
         if !self.cinematic_can_look() {
-            return Err(gate(Stance::Foreign("not the game Studio started")).unwrap_err());
+            return Err(gate(Stance::Foreign("not the game ick started")).unwrap_err());
         }
         let stance = match published.and_then(|p| p["stance"].as_str()) {
             Some("edit") => Stance::Edit,
@@ -761,8 +761,8 @@ impl crate::app::App {
             Some("session_paused") => Stance::SessionPaused,
             _ => {
                 // The game's published reason, as gate words a foreign stance.
-                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game Studio started");
-                return Err(format!("seeking runs in Studio's own game: start it from the Game panel ({why})"));
+                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game ick started");
+                return Err(format!("seeking runs in ick's own game: start it from the Game panel ({why})"));
             }
         };
         gate(stance)?;

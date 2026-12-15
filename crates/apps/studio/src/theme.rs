@@ -1893,7 +1893,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
+        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
@@ -3507,22 +3507,10 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// The product's name as Studio draws it (src/brand.rs): [`crate::brand::NAME`]
-/// in the title font, then [`crate::brand::TAG`] smaller and dim, its foot
-/// on the name's.
+/// The product's name as ick draws it (src/brand.rs), in the title font.
 pub fn wordmark(ui: &Ui, fonts: &Fonts) {
-    let (top, name_h) = {
-        let _font = ui.push_font(fonts.title);
-        let top = ui.cursor_pos()[1];
-        ui.text(crate::brand::NAME);
-        (top, ui.item_rect_size()[1])
-    };
-    ui.same_line();
-    let _font = ui.push_font(fonts.caption);
-    let tag_h = ui.calc_text_size(crate::brand::TAG)[1];
-    let x = ui.cursor_pos()[0];
-    ui.set_cursor_pos([x, top + (name_h - tag_h).max(0.0)]);
-    ui.text_colored(DIM, crate::brand::TAG);
+    let _font = ui.push_font(fonts.title);
+    ui.text(crate::brand::PRODUCT);
 }
 
 /// A caption: 12 pt, dim unless `colour` is given.
@@ -4316,7 +4304,7 @@ mod icon_glyph_tests {
             "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
             "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
-            "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
+            "Find it\u{2026}", "Welcome to ick", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));

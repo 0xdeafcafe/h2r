@@ -49,7 +49,7 @@ const START: MethodDef = def(
 );
 const WRITE: MethodDef = def(
     m::VOICE_NEWLINE_WRITE,
-    "Ask the Chat (the Rush session in Studio's Console) to write in-character variants for the draft: it is sent the character's name, the scene `context` and the tag's path, never a dataset line or audio. The Chat answers with voice.newline.offer; `status` shows `ask`. REFUSED when the Chat has no session yet (View > Chat). An agent that is the Chat writes the lines itself and calls voice.newline.offer",
+    "Ask the Chat (the Rush session in ick's Console) to write in-character variants for the draft: it is sent the character's name, the scene `context` and the tag's path, never a dataset line or audio. The Chat answers with voice.newline.offer; `status` shows `ask`. REFUSED when the Chat has no session yet (View > Chat). An agent that is the Chat writes the lines itself and calls voice.newline.offer",
     r#"{"draft":"integer","context?":"string (the scene; required when the draft has none)","count?":"integer (1 to 12, default 5)"}"#,
     r#"{"draft":"integer","asked":"boolean","count":"integer","prompt":"string"}"#,
     r#"{"draft":1,"context":"The player enters the hangar."}"#,

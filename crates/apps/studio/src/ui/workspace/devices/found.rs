@@ -84,7 +84,7 @@ impl Panel {
             controls::note(
                 ui,
                 if target == Target::Xbox {
-                    "No console configured. Start Studio with H2_XBOX set to the console address, or enter it below."
+                    "No console configured. Start ick with H2_XBOX set to the console address, or enter it below."
                 } else if found.apple_listed {
                     "No paired device is available. Connect one and press Refresh."
                 } else {

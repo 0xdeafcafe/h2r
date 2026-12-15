@@ -42,42 +42,11 @@ pub(super) fn menu_explain(scope: Option<&Scope>, title: &str, dirty: bool) -> S
     if dirty { format!("Unsaved \u{b7} {what}") } else { what }
 }
 
-/// Tab names told apart: a name two tabs share gains the nearest part of
-/// its key that differs from the others' (`kit · test` beside
-/// `kit · other`), so two tags of one name, or one tag of two groups,
-/// read apart. A name no other tab shares stays as it is.
-pub(super) fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
-    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
-            if twins.is_empty() {
-                return name.clone();
-            }
-            let mine = &parts[i];
-            // The part nearest the end, counted from the end, where every
-            // twin's key differs from this one, else where one of them does.
-            let differ = |j: usize, back: usize| {
-                let theirs = &parts[j];
-                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
-            };
-            let differs = (1..=mine.len())
-                .find(|&back| twins.iter().all(|&j| differ(j, back)))
-                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
-            match differs.map(|back| &mine[mine.len() - back]) {
-                Some(part) if part != name => format!("{name} \u{b7} {part}"),
-                _ => name.clone(),
-            }
-        })
-        .collect()
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::shell::told_apart;
 
     #[test]
     fn a_tag_for_this_scenario_carries_no_chip_and_a_shared_one_warns() {
