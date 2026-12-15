@@ -300,11 +300,8 @@ surface, clearing the rest to black.
   no redraw; a publish, a resize and `Occluded(false)` still redraw, and
   the first redraw that acquires lifts it. Each turn asks once at most,
   however many of its checks (debug menu, banner, watermark, editor
-  plate, Theater, display grid) want a redraw. The game runs on: the
-  process holds an `NSProcessInfo` activity (`hold_awake`, `shell.rs`), so
-  App Nap does not drop a covered game to background priority, where a
-  busy machine would stop its ticks and its agent socket.
-  Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
+  plate, Theater, display grid) want a redraw. The game runs on: `hold_awake`
+  keeps App Nap off it. Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play
