@@ -111,6 +111,10 @@ pub(super) fn first_start(
     let [x, y] = ui.cursor_pos();
     ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
+    // The Tags pane with no tags tree sent the user here to set them up.
+    if std::mem::take(&mut app.frame.tag_setup) {
+        st.page = Page::Extract;
+    }
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
@@ -692,5 +696,25 @@ mod tests {
         h.step(&mut app, &click("Open###here-source-open")).unwrap();
         app.wait_loads();
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
+    }
+
+    /// The Tags home with no tags tree offers Set up Tags, which opens
+    /// Home's Set up Tags page, rather than a selection it cannot make.
+    #[test]
+    fn tags_with_no_tree_offer_set_up_tags() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("tags-no-tree");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.show_tags_home();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("###library-tag-setup").is_ok());
+        h.step(&mut app, &Step::Click("###library-tag-setup".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.frame.home);
+        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up Tags page");
     }
 }

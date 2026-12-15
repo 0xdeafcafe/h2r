@@ -1033,12 +1033,16 @@ impl Studio {
                                 "Open a scenario\u{2026}",
                             )
                         } else {
-                            theme::empty_state(
-                                ui,
-                                theme::icon::FILE,
-                                "No tag open",
-                                "Select a folder to browse its contents or a tag to inspect it.",
-                            );
+                            // With no index there is nothing to select: the
+                            // list beside says why and offers Set up Tags.
+                            let hint = if !repository(app) || app.index_now().is_some() {
+                                "Select a folder to browse its contents or a tag to inspect it."
+                            } else if app.index_status()["state"] == "building" {
+                                "Tags open here once the index is built."
+                            } else {
+                                "Tags open here once the list beside has them."
+                            };
+                            theme::empty_state(ui, theme::icon::FILE, "No tag open", hint);
                             false
                         }
                     })

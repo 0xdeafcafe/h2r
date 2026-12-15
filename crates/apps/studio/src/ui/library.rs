@@ -344,7 +344,7 @@ pub fn draw(
     repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
-    _actions: &mut Vec<Action>,
+    actions: &mut Vec<Action>,
 ) {
     st.follow(app);
     if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
@@ -590,6 +590,31 @@ pub fn draw(
         Err(e) => {
             // An index that is still building says how far, wrapped to the pane.
             let building = e.contains("is building");
+            if !building && map.is_none() {
+                // No index to browse: one explanation in the user's words,
+                // and the setup flow that makes one.
+                let status = app.index_status();
+                let (title, hint) = match status["state"].as_str() {
+                    Some("failed") => (
+                        "The tag index failed",
+                        format!(
+                            "{}. Set up Tags reads your Halo 2 disc into a tags folder again.",
+                            status["error"].as_str().unwrap_or(e.as_str())
+                        ),
+                    ),
+                    _ => (
+                        "No tags to browse yet",
+                        "Tags are browsed from a tags folder read from your Halo 2 disc, and there is none yet. Set up Tags makes one.".to_owned(),
+                    ),
+                };
+                theme::section(ui, title);
+                ui.text_wrapped(&hint);
+                if theme::button(ui, "Set up Tags\u{2026}###library-tag-setup", theme::ButtonKind::Primary) {
+                    app.frame.tag_setup = true;
+                    actions.push(Action::ShowHome);
+                }
+                return;
+            }
             let title = if building { "Building the tag index" } else { "Tags are unavailable" };
             let hint = if building {
                 e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
