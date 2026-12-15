@@ -384,6 +384,7 @@ impl Decals {
             active: header.active,
             next_salt: header.next_salt,
             valid: header.valid,
+            void: Slots::blank(),
         };
         Ok(Self {
             limits,

@@ -157,28 +157,34 @@ fn speed_squared(v: [f32; 3]) -> f32 {
 }
 
 /// Advance the emitter's particles one tick. `bounds` takes each survivor's
-/// position. A chain word that names a free slot is a corrupt list and
-/// panics by name.
+/// position. A system or emitter that is not live skips the update, and a
+/// chain word that names a free slot cuts the list there: both are gaps
+/// (retail reads and writes the freed slot's bytes, which nothing live reads).
 pub fn update(table: &mut ParticleTable, env: &mut dyn Env, call: &Call, bounds: &mut [f32; 6]) -> Update {
-    let Some(system) = table.systems.get(call.system) else {
-        panic!("particles: update of system {:#x}, which is not live", call.system.raw());
+    let Some(system) = table.systems.live(call.system, "update: system") else {
+        return Update { died: 0, skipped: true };
     };
     if system.flags() & system_flag::ACTIVE == 0 {
         return Update { died: 0, skipped: true };
     }
-    let emitter_first = |t: &ParticleTable| {
-        t.emitters.get(call.emitter).unwrap_or_else(|| panic!("particles: update of emitter {:#x}, which is not live", call.emitter.raw())).first()
-    };
+    if table.emitters.live(call.emitter, "update: emitter").is_none() {
+        return Update { died: 0, skipped: true };
+    }
+    let emitter_first = |t: &ParticleTable| t.emitters.get(call.emitter).map_or(super::records::NONE, |e| e.first());
     let emission_ok = above(call.emission, EMISSION_THRESHOLD);
     let mut expired_any = false;
     let mut died = 0;
     let mut pred: Option<Handle> = None;
     let mut word = emitter_first(&*table);
     while word != super::records::NONE {
-        let handle = table
-            .particles
-            .at_chain(word)
-            .unwrap_or_else(|| panic!("particles: the list reaches slot {:#x}, which is free", word & 0xffff));
+        let Some(handle) = table.particles.chain(word, "update: the emitter's list") else {
+            // The list is cut where it reaches a free slot.
+            match pred {
+                Some(before) => table.particles.get_mut(before).expect("a live predecessor").next = super::records::NONE,
+                None => table.emitters.get_mut(call.emitter).expect("a live emitter").set_first(super::records::NONE),
+            }
+            break;
+        };
         // The system's flags are read where retail reads them, per particle.
         let sys_flags = table.systems.get(call.system).map_or(0, |s| s.flags());
         let p = table.particles.get_mut(handle).expect("a live handle");

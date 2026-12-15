@@ -58,8 +58,10 @@ MXCSR `0x1f80`, destination operand first, so results and NaN payloads are
 retail's. A comparison is the ordered `comiss` the branch reads. The update's
 callbacks (the rest query, the death callback `248340`, the movement stage
 `2ba3a0`) go through `update::Env` and see a copy of the particle, so they
-cannot move the pool under the walk. A chain word that reaches a free slot
-panics by name.
+cannot move the pool under the walk. A system or emitter that is not live skips
+the update, and a chain word that reaches a free slot cuts the list there: gaps
+(`Slab::live`, `live_mut`, `chain`), since retail only touches the freed slot's
+bytes.
 
 The birth stream is the start's own: `start` seeds it from the film's
 recorded seed, so a seek that replays the starts gets the particles a
@@ -178,7 +180,12 @@ are the typed code's.
 Gaps in this crate that name a missing piece (an interface vtable not seen,
 an input the typed evaluator does not hold, a curve kind the typed curve
 declines) are `logging::gap!` with a carry-on value, and panic under
-`H2_GAPS=panic`; faults (a handle that is not live, an x87 refusal) panic.
+`H2_GAPS=panic`. So are the faults on guest state: a handle or chain word that
+names a free slot (`particle::table::Slab::live`, `live_mut`, `chain`: retail
+reads and writes the freed slot's bytes, nothing live reads them, so the step is
+skipped), a decal handle past the array (a blank record answers), an effect
+slot or location chain a system names that is not there, and an x87 refusal.
+A handle the walk itself made stays a panic: that is a host bug.
 
 ### Birth: the shape stage
 
@@ -192,7 +199,7 @@ control word; the SSE steps keep retail's operand order. Properties are sampled
 by `shape::sample` (`246cd0`): a tag function through
 `sim_objects::functions::curve::evaluate`, the min and max range, and the add
 or multiply of another input. A function of kind 9 or 10, or an operand off
-the curve kernel's fast path, is a named panic.
+the curve kernel's fast path, is a gap that reads 0.
 
 `Retail` is the address space the stage reads: the unit-vector table
 (`0x4417f0`), the curve tables and constants of the image, the property

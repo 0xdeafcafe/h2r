@@ -43,7 +43,7 @@ pub fn forget_effect(objects: &mut ObjectTable, object: u32, effect: u32) -> boo
         return false;
     }
     let Some(table) = record.body_offset(OFFSET) else {
-        panic!("effect delete: the object's attachment table starts before its body");
+        return logging::gap!(false, "effect delete: the object's attachment table starts before its body (retail reads the record before it); no entry is found");
     };
     for entry in 0..count as usize {
         let at = table + entry * ENTRY;

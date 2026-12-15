@@ -7,7 +7,7 @@
 
 use guest_layout::DatumHandle;
 
-use super::record::DecalRecord;
+use super::record::{DecalRecord, NONE};
 
 /// The array's name `"decals"`: its first two bytes, little-endian, seed
 /// the salt (`seed_salt`), with bit 15 set.
@@ -29,12 +29,20 @@ pub struct Slots {
     pub next_salt: u16,
     /// `+0x29`: set by the map's reset, cleared at its end.
     pub valid: bool,
+    /// What a handle past the array answers ([`Self::at`]): no salt, every link none.
+    void: DecalRecord,
 }
 
 impl Slots {
     /// `data_initialize`: a cleared header over `capacity` slots.
     pub fn new(capacity: usize) -> Self {
-        Self { records: vec![DecalRecord::default(); capacity], free_scan: 0, high_water: 0, active: 0, next_salt: 0, valid: false }
+        Self { records: vec![DecalRecord::default(); capacity], free_scan: 0, high_water: 0, active: 0, next_salt: 0, valid: false, void: Self::blank() }
+    }
+
+    /// The record a handle past the array reads and writes: retail reads and
+    /// writes whatever lies after the array; here nothing lives there.
+    pub fn blank() -> DecalRecord {
+        DecalRecord { prev: NONE, next: NONE, root: NONE, chain: NONE, ..DecalRecord::default() }
     }
 
     fn live(&self, i: i32) -> bool {
@@ -46,21 +54,32 @@ impl Slots {
         DatumHandle::new(self.records[i].salt, i as u32)
     }
 
-    /// The slot a handle names: its index half. Past the capacity it
-    /// panics with the handle, as retail would read past the array.
-    pub fn index(&self, handle: u32) -> usize {
+    /// The slot a handle names: its index half, `None` past the capacity
+    /// (retail reads past the array: a gap, one log, and [`Self::at`] answers
+    /// the blank record).
+    pub fn index(&self, handle: u32) -> Option<usize> {
         let i = (handle & 0xffff) as usize;
-        assert!(i < self.records.len(), "decals: handle {handle:#010x} names a slot past the record array");
-        i
+        if i < self.records.len() {
+            return Some(i);
+        }
+        logging::gap!(None, "decals: a handle names a slot past the record array (retail reads the memory after it); a blank record answers")
     }
 
     pub fn at(&self, handle: u32) -> &DecalRecord {
-        &self.records[self.index(handle)]
+        match self.index(handle) {
+            Some(i) => &self.records[i],
+            None => &self.void,
+        }
     }
 
     pub fn at_mut(&mut self, handle: u32) -> &mut DecalRecord {
-        let i = self.index(handle);
-        &mut self.records[i]
+        match self.index(handle) {
+            Some(i) => &mut self.records[i],
+            None => {
+                self.void = Self::blank();
+                &mut self.void
+            }
+        }
     }
 
     /// `data_next_index`: the first live slot at or after `start`, below the
@@ -117,7 +136,8 @@ impl Slots {
     /// `datum_delete`: the index half only, unchecked. The slot keeps its
     /// bytes but its salt.
     pub fn delete(&mut self, handle: u32) {
-        let index = self.index(handle) as i32;
+        let Some(index) = self.index(handle) else { return };
+        let index = index as i32;
         self.records[index as usize].salt = 0;
         if index < self.free_scan {
             self.free_scan = index;
@@ -144,5 +164,27 @@ impl Slots {
         for r in &mut self.records {
             r.salt = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_handle_past_the_array_is_a_gap_that_answers_a_blank_record() {
+        let mut s = Slots::new(4);
+        let got = logging::gap::probe(|| {
+            let seen = *s.at(0x8001_0009);
+            s.at_mut(0x8001_0009).flags = 7;
+            s.delete(0x8001_0009);
+            seen
+        });
+        if let Some(seen) = got {
+            assert_eq!((seen.next, seen.prev, seen.root, seen.chain), (NONE, NONE, NONE, NONE));
+            assert_eq!(s.at(0x8001_0009).flags, 0);
+            assert_eq!(s.records.iter().filter(|r| r.live()).count(), 0);
+        }
+        assert_eq!(s.index(0x8001_0003), Some(3));
     }
 }

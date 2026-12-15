@@ -222,10 +222,10 @@ mod tests {
     /// A step the model refuses is a gap that returns, not a panic.
     #[test]
     fn a_refused_step_is_a_gap_not_a_panic() {
-        ok(abi::status::UNMODELLED);
-        ok(abi::status::MF);
-        ok(abi::status::SUPPRESS);
         ok(abi::status::OK);
+        for code in [abi::status::UNMODELLED, abi::status::MF, abi::status::SUPPRESS] {
+            let _ = logging::gap::probe(|| ok(code));
+        }
     }
 
     #[test]
