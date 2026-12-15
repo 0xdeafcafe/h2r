@@ -1,10 +1,13 @@
 //! The typed `d9f70`, `da110`, `daaa0`, `dae60` and `d74e0` against the
 //! lifted bodies on one memory (`crate::lifted_diff`; needs `H2_XBE`, else
 //! the tests pass without running). Every guest callee is a stub both sides
-//! see as a call; the damage information is the Rust leaf on the typed side
-//! and the lifted `d5b60` on the other. Each test runs seeded worlds (the
-//! seed names a failing case) drawn from the values that steer the
-//! branches. `eax` is compared on `al` for `d9f70` and not at all for the
+//! see as a call, but `d9e70`, `d9ff0`, `da860` (under `da110`) and `d72e0`,
+//! `d73c0`, `d6f90` (under `d74e0`), which run lifted on one side and as
+//! Rust on the other with their own callees stubbed (their own tests are
+//! `section_callees`'); the damage information is the Rust leaf on the
+//! typed side and the lifted `d5b60` on the other. Each test runs seeded
+//! worlds (the seed names a failing case) drawn from the values that steer
+//! the branches. `eax` is compared on `al` for `d9f70` and not at all for the
 //! others, whose callers read none of it.
 //!
 //! What the harness does not compare: the x87 stack (an `st0` stub answer is
@@ -21,8 +24,9 @@ use super::*;
 use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::Regs;
-use sim_objects::damage::guest::{MODE_RECORD, ONE, SMALL};
+use sim_objects::damage::guest::{MODE_RECORD, ONE, SMALL, ZERO};
 use sim_objects::damage::scale::{RANDOM, RANGE_SCALE};
+use sim_objects::damage::{area_test, state_tail};
 
 const MAX: u32 = u32::MAX;
 const ARRAY: u32 = 0x0062_0000;
@@ -63,6 +67,11 @@ const KEY_A: u32 = 0x0bad_000a;
 const KEY_B: u32 = 0x0bad_000b;
 const SEAT_KEY: u32 = 0x5ea7;
 const SEEDS: u32 = 400;
+/// The owner block (`d9e70` reads its three words).
+const OWNER: u32 = 0x0063_1000;
+/// `d9ff0`'s blocks and entries under definition 7.
+const END_BLOCKS: u32 = 0x0063_1100;
+const END_ENTRIES: u32 = 0x0063_1200;
 
 fn body(slot: u32) -> u32 {
     BODIES + slot * 0x800
@@ -169,10 +178,21 @@ fn base(w: &mut W, r: &mut Rng) {
     w.u32(section::REQUESTS, REQUESTS_AT);
 
     w.zero(INFO, 0x100);
-    w.u8(INFO + 0x11, r.next() as u8).u32(INFO + 0xc0, SECTIONS).u32(INFO + 0xe0, r.pick(&[0, 2])).u32(INFO + 0xe4, REGION_LIST);
-    w.zero(REGION_LIST, 0x28);
-    for i in 0..2u32 {
+    w.u8(INFO + 0x11, r.next() as u8).u32(INFO + 0xc0, SECTIONS).u32(INFO + 0xe0, r.pick(&[0, 2, 5])).u32(INFO + 0xe4, REGION_LIST);
+    w.zero(REGION_LIST, 5 * 0x14);
+    for i in 0..5u32 {
         w.u32(REGION_LIST + i * 0x14 + 4, r.pick(&[KEY_A, 5])).u32(REGION_LIST + i * 0x14 + 8, r.pick(&[KEY_A, KEY_B]));
+        // `da860`'s weights.
+        w.u32(REGION_LIST + i * 0x14 + 0x0c, r.pick(&FLOATS));
+    }
+    // `d9e70`'s owner block, and `d9ff0`'s blocks (definition 7's `+50`,
+    // `+54`): an entry keyed by the state's end word `0x4848` names the
+    // children's tag 6 or none.
+    w.u32(OWNER, 0x0e0e_0000).u32(OWNER + 4, 0x0e0e_0004).u32(OWNER + 8, 0x0e0e_0008);
+    w.u32(def(7) + 0x50, r.pick(&[0, 1])).u32(def(7) + 0x54, END_BLOCKS).zero(END_BLOCKS, 0x38).zero(END_ENTRIES, 0x20);
+    w.u32(END_BLOCKS + 0x1c, r.pick(&[0, 2])).u32(END_BLOCKS + 0x20, END_ENTRIES);
+    for k in 0..2u32 {
+        w.u32(END_ENTRIES + k * 0x10, r.pick(&[0x4848, 0x77])).u32(END_ENTRIES + k * 0x10 + 0x0c, r.pick(&[6, MAX]));
     }
     w.zero(SECTIONS, 2 * 0x38);
     for i in 0..2u32 {
@@ -246,7 +266,12 @@ fn section_stubs(r: &mut Rng, check: u32, state: u32, steps: &'static [Answer]) 
         Stub { script: steps, second: Some((state - 0x30 + 4, handle(2))), ..Stub::new(section::NEXT_CHILD, 0, 0, 0) },
         Stub::new(section::CHILD_RELEASE, 1, 4, 0x9c60),
         Stub::new(section::STATE_EFFECT, 2, 8, 0x9d60),
-        Stub::new(section::STATE_SPAWN, 3, 0xc, 0x9e70),
+        // `d9e70` runs lifted on one side and as Rust on the other: its
+        // callees, the place writing two words its record copies.
+        Stub::new(state_tail::MARKER, 3, 0xc, r.pick(&[0, 1, 0x1_0000])),
+        Stub::new(state_tail::DATA_INIT, 1, 4, 0x6660),
+        Stub { effect: Some((spawn_frame(state) + 0xf0, 0x00f0_00f0)), second: Some((spawn_frame(state) + 0xd0, 0x00d0_00d0)), ..Stub::new(state_tail::PLACE, 0, 0, 0xa300) },
+        Stub::new(state_tail::AREA, 2, 8, 0x6c80),
         Stub::new(section::BARREL_MARK, 0, 0, 0x0390),
         Stub::new(section::BARREL_CLEAR, 0, 0, 0x03e0),
         Stub::new(section::DETACHED, 0, 0, 0xd4e0),
@@ -256,15 +281,21 @@ fn section_stubs(r: &mut Rng, check: u32, state: u32, steps: &'static [Answer]) 
         Stub::new(section::ROOT_FLAG, 0, 0, r.pick(&[0, 1, 0x100])),
         Stub::new(section::WAKE, 5, 0x14, 0xef30),
         Stub::new(section::ANNOUNCE, 0, 0, 0x8b70),
-        Stub::new(section::STATE_REGIONS, 4, 0x10, 0xa860),
         Stub::new(section::PARENT_NOTICE, 0, 0, 0x7360),
         Stub {
             effect: Some((state - 0x20, r.pick(&[0x1e, 0x55]))),
             ..Stub::new(section::SEAT_CALLBACK, 2, 8, r.pick(&[0, 1, 0x1ff]))
         },
         Stub::new(section::REQUEST, 2, 8, 0x6980),
-        Stub::new(section::STATE_END, 1, 4, 0x9ff0),
+        // `d9ff0`'s, likewise.
+        Stub::new(state_tail::DESTROYED, 1, 4, 0x6bc0),
     ]
+}
+
+/// The frame of the `d9e70` that the `da110` entered at `state` runs: below
+/// `da110`'s frame, three arguments and the return address.
+fn spawn_frame(state: u32) -> u32 {
+    state - section::STATE_FRAME - 0x10 - state_tail::SPAWN_FRAME
 }
 
 fn regs() -> Regs {
@@ -329,13 +360,16 @@ fn the_typed_state_change_matches_the_lifted_one() {
         let mut r = Rng::new(seed);
         let mut w = W::default();
         base(&mut w, &mut r);
+        // `d9e70`'s frame, whose area record is compared.
+        w.zero(spawn_frame(STATE_E), state_tail::SPAWN_FRAME);
         let (index, state) = (r.pick(&[0, 1]), r.next() % 8);
         let stubs = section_stubs(&mut r, STACK, STATE_E, &STEPS_STATE);
-        let stack = [INFO, handle(1), 0x0bad_0e0e, index, FRAME_REC];
+        let stack = [INFO, handle(1), OWNER, index, FRAME_REC];
         let regs = Regs { eax: state, ..regs() };
         // The iterator and the seat block, which callees read.
         let mut watch = SECTION_WATCH.to_vec();
         watch.push((STATE_E - 0x30, 0x30));
+        watch.push((spawn_frame(STATE_E) + 8, 0x88));
         let name = format!("da110 seed {seed} section {index} state {state}");
         if !run(&name, &w, regs, &stack, &stubs, &watch, 0, &state_fn, points::DAMAGE_SECTION_STATE.base) {
             return;
@@ -360,7 +394,7 @@ fn the_typed_amount_matches_the_lifted_one() {
         let amount = f32::from_bits(r.pick(&[0, 0x3f00_0000, 0x3f80_0000, 0x4000_0000, 0x4120_0000, 0xbf80_0000, 0x7f80_0000]));
         // `d9f70` runs at `e - 38`, `da110` at `e - 48`.
         let stubs = section_stubs(&mut r, STACK - 0x38, AMOUNT_STATE_E, &STEPS_AMOUNT);
-        let stack = [INFO, handle(1), 0x0bad_0e0e, index, amount.to_bits(), FRAME_REC];
+        let stack = [INFO, handle(1), OWNER, index, amount.to_bits(), FRAME_REC];
         let name = format!("daaa0 seed {seed} section {index:#x} amount {amount}");
         if !run(&name, &w, regs(), &stack, &stubs, &SECTION_WATCH, 0, &amount_fn, points::DAMAGE_SECTION_AMOUNT.base) {
             return;
@@ -383,7 +417,7 @@ fn the_typed_section_effect_matches_the_lifted_one() {
         let index = r.pick(&[0, 1]);
         // `da110` runs at `e - 3c`; `d9f70` is not called.
         let stubs = section_stubs(&mut r, STACK - 0x38, EFFECT_STATE_E, &STEPS_EFFECT);
-        let stack = [INFO, handle(1), 0x0bad_0e0e, index, FRAME_REC];
+        let stack = [INFO, handle(1), OWNER, index, FRAME_REC];
         let name = format!("dae60 seed {seed} section {index}");
         if !run(&name, &w, regs(), &stack, &stubs, &SECTION_WATCH, 0, &effect_fn, points::DAMAGE_SECTION_EFFECT.base) {
             return;
@@ -399,6 +433,14 @@ fn area_fn(cx: Cx) -> EntryFuture {
 
 /// The record, the definition (tag 1) and the body element `d74e0` reads.
 fn area_world(w: &mut W, r: &mut Rng) {
+    // `d6f90`'s frame below `d74e0`'s (entered at `e - 6c`), and the hit its
+    // casts leave in the result at `+4c`.
+    let blocked = STACK - 0x6c - area_test::BLOCKED_FRAME;
+    w.zero(blocked, area_test::BLOCKED_FRAME);
+    for k in 0..3u32 {
+        w.f32(blocked + 0x4c + 8 + 4 * k, [0.5, 1.5, 0.25][k as usize]);
+    }
+    w.f32(area_test::MARK_SCALE, 0.5).f32(ZERO, 0.0);
     w.zero(RECORD, 0x80).u32(RECORD, 1).u32(RECORD + 4, r.pick(&[0, 0x40, 0x2000]));
     for k in 0..3u32 {
         w.f32(RECORD + 0x30 + 4 * k, [1.0, 2.0, 0.5][k as usize]);
@@ -416,13 +458,16 @@ fn area_world(w: &mut W, r: &mut Rng) {
     let d = def(1);
     w.zero(d, 0x80);
     w.u32(d, r.pick(&[0, 0x3f00_0000, 0x4000_0000])).u32(d + 4, r.pick(&[0, 0x3f80_0000, 0x4120_0000]));
-    w.u32(d + 0x0c, r.pick(&[0, 1])).u32(d + 0x28, r.pick(&[0, 0x3e80_0000])).u32(d + 0x2c, r.pick(&[0, 0, 0x3f80_0000, 0x4000_0000]));
+    // `+0c` bits 0 and 1, `+14` the area tests' flags, `+18` the radius.
+    w.u32(d + 0x14, r.pick(&[0, 1, 8, 0x8000, 0x1000, 0x1408, 0x9009])).u32(d + 0x18, r.pick(&[0, 0x3f00_0000]));
+    w.u32(RECORD + 0x0c, r.pick(&[0, handle(1)])).u8(DATA_PTR + 12 + 2, r.pick(&[0, 0, 0x10]) as u8).u32(def(5) + 0xbc, r.pick(&[0, 2]));
+    w.u32(d + 0x0c, r.pick(&[0, 1, 2, 3])).u32(d + 0x28, r.pick(&[0, 0x3e80_0000])).u32(d + 0x2c, r.pick(&[0, 0, 0x3f80_0000, 0x4000_0000]));
     w.u32(d + 0x64, r.pick(&[0, 0x4000_0000])).u32(d + 0x68, r.pick(&[0, 0x3f80_0000, 0x4120_0000]));
     // The object (slot 1): its sibling (slot 4), its child (slot 2), its
     // element, its centre and the information's flag byte.
     let b = body(1);
     w.u32(b + 0x0c, r.pick(&[MAX, handle(4)])).u32(b + 0x10, r.pick(&[MAX, handle(2)]));
-    w.u32(b + 0xb4, r.pick(&[MAX, 0xe100_0001])).u8(b + 0xaa, r.pick(&[0, 1, 2]) as u8);
+    w.u32(b + 0xb4, r.pick(&[MAX, 0xe100_0001])).u8(b + 0xaa, r.pick(&[0, 1, 2, 12]) as u8);
     for k in 0..3u32 {
         w.f32(b + 0x30 + 4 * k, [3.0, 1.0, 0.0][k as usize]).f32(b + 0x168 + 4 * k, [0.25, -0.5, 1.0][k as usize]);
     }
@@ -459,17 +504,16 @@ fn the_typed_area_object_matches_the_lifted_one() {
         area_world(&mut w, &mut r);
         let angle = f32::from_bits(r.pick(&[0, 0x3e80_0000, 0x3f80_0000, 0x4000_0000]));
         let stubs = [
-            Stub::new(area_object::AREA_TEST, 1, 4, r.pick(&[0, 1, 0x100])),
-            // `d73c0` may clear the slot's byte `d72e0` answered.
-            Stub {
-                effect: if r.next() % 2 == 0 { Some((STACK + 4, 0)) } else { None },
-                ..Stub::new(area_object::AREA_MARK, 2, 8, r.pick(&[0, 1]))
-            },
+            // `d72e0`, `d73c0` and `d6f90` run lifted on one side and as Rust
+            // on the other: their callees.
+            Stub::new(area_test::TEAM, 0, 0, r.pick(&[0, 1, 0x100])),
+            Stub { xmm0: r.pick(&[0, 0x3f00_0000, 0x4000_0000]), ..Stub::new(area_test::DIFFICULTY, 1, 4, 0x9700) },
+            Stub::new(area_test::CAST, 6, 0x18, r.pick(&[0, 1, 0x100])),
+            Stub::new(area_test::ROOT, 0, 0, r.pick(&[MAX, handle(4)])),
             Stub { effect: Some((STACK - 0x3c, r.pick(&[0x3fa0_0000, 0x3f80_0000]))), ..Stub::new(area_object::NEAREST, 1, 4, 0xaff0) },
             Stub { xmm0: r.pick(&[0, 0x3f80_0000, 0x4000_0000]), ..Stub::new(area_object::NORMALIZE, 0, 0, 0x0bf0) },
             Stub { st0: Some(guest_layout::entry::f80_from_f32(angle)), ..Stub::new(area_object::ARC_COSINE, 0, 0, 0x2bd8) },
             Stub::new(area_object::LOOKUP, 1, 4, r.pick(&[0, body(1)])),
-            Stub::new(area_object::BLOCKED, 1, 4, r.pick(&[0, 0, 1])),
             Stub::new(area_object::PLAYER_OF, 0, 0, r.pick(&[MAX, 0xe001_0001])),
             Stub::new(area_object::PLAYER_DAMAGE, 7, 0x1c, 0x3d10),
             Stub::new(area_object::INSTANCE, 6, 0x18, 0x7b80),

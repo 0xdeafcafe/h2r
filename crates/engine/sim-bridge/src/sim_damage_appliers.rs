@@ -94,7 +94,14 @@ const ATTACH_WORD: u32 = 0xd4;
 const CHILD_WORD: u32 = 0x1fc;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 18] = [
+pub const REPLACED: [&points::Point; 25] = [
+    &points::DAMAGE_OWNER_CHAIN,
+    &points::DAMAGE_AREA_TEST,
+    &points::DAMAGE_AREA_MARK,
+    &points::DAMAGE_AREA_BLOCKED,
+    &points::DAMAGE_STATE_SPAWN,
+    &points::DAMAGE_STATE_END,
+    &points::DAMAGE_STATE_REGIONS,
     &points::DAMAGE_INSTANCE,
     &points::DAMAGE_AREA_OBJECT,
     &points::DAMAGE_STATE_CHECK,
@@ -145,6 +152,10 @@ pub const CALLEE_CALLS: &[u32] = callees::CALLS;
 /// The section and area kernels' callees.
 pub const SECTION_CALLS: &[u32] = sections::CALLS;
 pub const AREA_OBJECT_CALLS: &[u32] = sections::AREA_CALLS;
+/// The area tests' and the state change callees' kernels' callees.
+pub const AREA_TEST_CALLS: &[u32] = section_callees::AREA_TEST_CALLS;
+pub const STATE_TAIL_CALLS: &[u32] = section_callees::STATE_TAIL_CALLS;
+pub const OWNER_CHAIN_CALLS: &[u32] = section_callees::OWNER_CHAIN_CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -595,11 +606,18 @@ async fn shield_depleted(cx: Cx) -> EntryResult {
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
     entries: &[(LABEL, &REPLACED)],
-    calls: &[GUEST_CALLS, AREA_CALLS, REPORT_CALLS, INSTANCE_CALLS, CALLEE_CALLS, SECTION_CALLS, AREA_OBJECT_CALLS],
+    calls: &[GUEST_CALLS, AREA_CALLS, REPORT_CALLS, INSTANCE_CALLS, CALLEE_CALLS, SECTION_CALLS, AREA_OBJECT_CALLS, AREA_TEST_CALLS, STATE_TAIL_CALLS, OWNER_CHAIN_CALLS],
     install,
 };
 
 pub(crate) fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::DAMAGE_AREA_TEST, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::test_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_AREA_MARK, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::mark_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_AREA_BLOCKED, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::blocked_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_STATE_SPAWN, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::spawn_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_STATE_END, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::end_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_STATE_REGIONS, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::regions_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_OWNER_CHAIN, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::owner_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA_OBJECT, LABEL, |cx| -> EntryFuture { Box::pin(sections::area_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_STATE_CHECK, LABEL, |cx| -> EntryFuture { Box::pin(sections::check_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_SECTION_STATE, LABEL, |cx| -> EntryFuture { Box::pin(sections::state_entry(cx)) }).replaces_guest();
@@ -634,6 +652,7 @@ mod area;
 pub(crate) mod callees;
 mod instance;
 mod report;
+mod section_callees;
 pub(crate) mod sections;
 
 #[cfg(test)]

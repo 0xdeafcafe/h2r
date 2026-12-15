@@ -3,8 +3,9 @@
 //! transcribed from `h2 disasm`: the state check `d9f70`, the state change
 //! `da110`, the amount `daaa0` and the effect `dae60`. Every callee they
 //! still make is one [`Callout`] with the registers and stack arguments
-//! retail sets; `da110` runs inside `daaa0` and `dae60`, and `d9f70` inside
-//! `daaa0`, as Rust, at the entry `ESP` the call would have given them.
+//! retail sets; `da110` runs inside `daaa0` and `dae60`, `d9f70` inside
+//! `daaa0`, and `d9e70`, `d9ff0` and `da860` ([`state_tail`]) inside
+//! `da110`, as Rust, at the entry `ESP` the call would have given them.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -50,6 +51,7 @@ use guest_layout::entry::GuestCall;
 
 use super::guest::{MODE_RECORD, MODE_SILENT, ONE};
 use super::scale::{RANDOM, RANGE_SCALE};
+use super::state_tail;
 use crate::callout::Callout;
 
 /// The game-time record's pointer; its word `+2` is the ticks per second.
@@ -99,7 +101,6 @@ pub const CALLS: &[u32] = &[
     NEXT_CHILD,
     CHILD_RELEASE,
     STATE_EFFECT,
-    STATE_SPAWN,
     BARREL_MARK,
     BARREL_CLEAR,
     DETACHED,
@@ -109,11 +110,9 @@ pub const CALLS: &[u32] = &[
     ROOT_FLAG,
     WAKE,
     ANNOUNCE,
-    STATE_REGIONS,
     PARENT_NOTICE,
     SEAT_CALLBACK,
     REQUEST,
-    STATE_END,
 ];
 
 /// `da110`'s frame below its entry `ESP` (`sub esp, 38` and four pushes),
@@ -132,6 +131,12 @@ const STATE: u32 = 0x50;
 /// `1 << (n mod 32)`, as `shl` takes `cl`.
 fn shl(n: u32) -> u32 {
     1u32 << (n & 31)
+}
+
+/// Where a call with `args` stack arguments made at `low` enters: below
+/// them and the return address.
+fn below(low: u32, args: u32) -> u32 {
+    low.wrapping_sub(4 * args + 4)
 }
 
 /// A word sign-extended (`movsx`).
@@ -153,7 +158,7 @@ fn cvtt(v: f32) -> i32 {
 }
 
 /// One draw of the shared stream, as the x87 holds it.
-fn draw<H: Callout>(h: &mut H) -> f64 {
+pub(super) fn draw<H: Callout>(h: &mut H) -> f64 {
     let seed_at = h.read_u32(RANDOM);
     let seed = h.read_u32(seed_at).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
     h.write_u32(seed_at, seed);
@@ -308,10 +313,12 @@ pub async fn state<H: Callout + Send>(
         let spawn = h.read_u32(entry.wrapping_add(0x18));
         if spawn != u32::MAX {
             // The byte goes in the section's argument slot, which holds 1.
-            let byte = u32::from(h.read_u8(info.wrapping_add(0x11)) & 0x3f);
+            let byte = h.read_u8(info.wrapping_add(0x11)) & 0x3f;
             let second = h.read_u32(entry.wrapping_add(0x28));
-            let c = GuestCall::new(STATE_SPAWN).esi(owner).edi(object).args([spawn, second, byte]);
-            h.call("damage state spawn d9e70", c).await;
+            // `d9e70` runs as Rust, entered below the frame and its three
+            // arguments; `ecx` is the slot's word.
+            let at = below(e.wrapping_sub(STATE_FRAME), 3);
+            state_tail::spawn(h, at, owner, object, u32::from(byte), spawn, second, byte).await;
         }
     }
 
@@ -396,13 +403,13 @@ pub async fn state<H: Callout + Send>(
         }
     }
 
-    regions(h, info, entry, body, frame).await;
+    regions(h, e, info, entry, body, frame);
     seats(h, entry, body, object, iterator, block, frame).await;
 
     // `da811`: the end.
     let end = h.read_u32(entry.wrapping_add(0x48));
     if end != u32::MAX && end != 0 {
-        h.call("damage state end d9ff0", GuestCall::new(STATE_END).eax(object).args([end])).await;
+        state_tail::end(h, below(e.wrapping_sub(STATE_FRAME), 1), object, end).await;
     }
 }
 
@@ -433,7 +440,7 @@ async fn barrel<H: Callout + Send>(h: &mut H, object: u32, flag: u32, target: u3
 /// `da5e8`: the frame's region masks by the state's key `+3c`: the bit of
 /// the information's region (`+e0` many of `0x14` bytes at `+e4`, key at
 /// `+4`) when one has it, else the jump table `0xda848` on the case `+2`.
-async fn regions<H: Callout + Send>(h: &mut H, info: u32, entry: u32, body: u32, frame: u32) {
+fn regions<H: Callout>(h: &mut H, e: u32, info: u32, entry: u32, body: u32, frame: u32) {
     let key = h.read_u32(entry.wrapping_add(0x3c));
     if key == 0 || key == u32::MAX {
         return;
@@ -458,7 +465,7 @@ async fn regions<H: Callout + Send>(h: &mut H, info: u32, entry: u32, body: u32,
         1 | 3 => {
             let (word, at) = if case == 1 { (0xe0, low) } else { (0xe2, high) };
             let word = u32::from(h.read_u16(body.wrapping_add(word)));
-            h.call("damage state regions da860", GuestCall::new(STATE_REGIONS).args([info, entry, word, at])).await;
+            state_tail::regions(h, below(e.wrapping_sub(STATE_FRAME), 4), info, entry, word, at);
         }
         2 | 4 => {
             let (word, at) = if case == 2 { (0xe0, low) } else { (0xe2, high) };

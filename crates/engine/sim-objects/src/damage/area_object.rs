@@ -2,8 +2,9 @@
 //! children, as a typed kernel (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Section states"), transcribed from `h2 disasm`. Stack: the record (a
 //! copy the area pass `d6c80` made), the object and a walk byte; `ret 0c`.
-//! Every callee is one [`Callout`]; the recursion into the children is
-//! this kernel, at the entry `ESP` the call would have given it.
+//! Every callee is one [`Callout`] except the area tests `d72e0`, `d73c0`
+//! and `d6f90` ([`area_test`]) and the recursion into the children, which
+//! run as Rust at the entry `ESP` the call would have given them.
 //!
 //! The frame is `0x64` bytes below the entry `ESP` (`e`); a callee handed
 //! a pointer into it reads what retail wrote:
@@ -35,6 +36,7 @@ use std::pin::Pin;
 use guest_layout::Datum;
 use guest_layout::entry::{GuestCall, f80_from_f32};
 
+use super::area_test;
 use super::guest::{MODE_SILENT, ONE, SMALL};
 use super::section::PLAYERS;
 use crate::callout::Callout;
@@ -52,7 +54,7 @@ pub const PLAYER_DAMAGE: u32 = 0x0015_3d10;
 pub const INSTANCE: u32 = 0x000d_7b80;
 
 /// The guest functions the kernel calls, for the lift's keep list.
-pub const CALLS: &[u32] = &[AREA_TEST, AREA_MARK, NEAREST, NORMALIZE, ARC_COSINE, LOOKUP, BLOCKED, PLAYER_OF, PLAYER_DAMAGE, INSTANCE];
+pub const CALLS: &[u32] = &[NEAREST, NORMALIZE, ARC_COSINE, LOOKUP, PLAYER_OF, PLAYER_DAMAGE, INSTANCE];
 
 /// The frame below the entry `ESP` (`sub esp, 54` and four pushes), and
 /// where a child's call enters: three arguments and the return address
@@ -66,6 +68,11 @@ pub const ELEMENTS: u32 = 0x0051_e9b8;
 pub const CLOSE: u32 = 0x0045_e178;
 /// `[0x45dbcc]`: `-1.0`.
 pub const MINUS_ONE: u32 = 0x0045_dbcc;
+
+/// Where a call with `args` stack arguments made at `low` enters.
+fn below(low: u32, args: u32) -> u32 {
+    low.wrapping_sub(4 * args + 4)
+}
 
 /// `30bf0 (eax: vector)`: normalised in place, the length in `xmm0`.
 async fn normalize<H: Callout + Send>(h: &mut H, v: u32) -> f32 {
@@ -92,10 +99,12 @@ pub fn area_object<'a, H: Callout + Send>(
         let (mut object, mut walk) = (object, walk);
         loop {
             let body = h.body(Datum(object));
-            let take = h.call("damage area test d72e0", GuestCall::new(AREA_TEST).eax(object).args([record])).await.eax as u8;
-            h.write_u8(e.wrapping_add(4), take);
-            let c = GuestCall::new(AREA_MARK).esi(e.wrapping_add(4)).args([object, record]);
-            let marked = h.call("damage area mark d73c0", c).await.eax & 0xff != 0;
+            // `d72e0` and `d73c0` run as Rust, each entered below the frame
+            // and its arguments.
+            let low = e.wrapping_sub(FRAME);
+            let take = area_test::test(h, below(low, 1), object, record).await;
+            h.write_u8(e.wrapping_add(4), u8::from(take));
+            let marked = area_test::mark(h, below(low, 2), e.wrapping_add(4), object, record).await;
             if h.read_u8(e.wrapping_add(4)) != 0 && !hit(h, e, record, object, walk, body, marked).await {
                 return;
             }
@@ -256,8 +265,8 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
 
     // `d7961`: the hit.
     if walk as u8 == 0 {
-        let c = GuestCall::new(BLOCKED).ebx(object).esi(nearest).args([record]);
-        if h.call("damage area blocked d6f90", c).await.eax & 0xff != 0 {
+        // `d6f90` runs as Rust, entered below the frame and the record.
+        if area_test::blocked(h, below(e.wrapping_sub(FRAME), 1), object, nearest, record).await & 0xff != 0 {
             return false;
         }
     }

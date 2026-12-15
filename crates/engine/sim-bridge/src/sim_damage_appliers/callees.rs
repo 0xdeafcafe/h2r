@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | `badc0` lookup | `eax` handle; stack: mask | `eax` |
 //! | `1c8440` AI modifier | `ecx` actor, `edx` the amount's address; stack: record | none |
-//! | `d7ae0` owner chain | `eax` victim | `eax` |
+//! | `d7ae0` owner chain | the Rust kernel `owner_chain::owner_chain`, entered below the lowest frame | `eax` |
 //! | `15dec0` relation | `eax` the chain, `ecx` the record's `+8` | `xmm0` |
 //! | `1e9700` difficulty | stack: 0 | `xmm0` |
 //! | `b8d30` marker | `ecx` victim with `cl` cleared, `ebx` buffer; stack: victim, marker, 1 | `ax` |
@@ -47,7 +47,6 @@ use crate::sim_projectile::step::f80_to_f64;
 
 pub(super) const LOOKUP: u32 = 0x000b_adc0;
 pub(super) const AI_MODIFIER: u32 = 0x001c_8440;
-pub(super) const OWNER_CHAIN: u32 = 0x000d_7ae0;
 pub(super) const RELATION: u32 = 0x0015_dec0;
 pub(super) const DIFFICULTY: u32 = 0x001e_9700;
 pub(super) const MARKER: u32 = 0x000b_8d30;
@@ -67,7 +66,6 @@ const DELETE_AT: u32 = 0x000b_8540;
 pub(super) const CALLS: &[u32] = &[
     LOOKUP,
     AI_MODIFIER,
-    OWNER_CHAIN,
     RELATION,
     DIFFICULTY,
     MARKER,
@@ -172,7 +170,10 @@ impl ScaleHost for Rt {
     }
 
     async fn owner_chain(&mut self, object: Datum) -> u32 {
-        self.go("damage scale owner chain d7ae0", GuestCall::new(OWNER_CHAIN).eax(object.raw())).await.eax
+        // `d7ae0` runs as Rust. It writes nothing on its stack, so where it
+        // enters only places its one callee: below the lowest frame entered.
+        let e = self.low.wrapping_sub(4);
+        sim_objects::damage::owner_chain::owner_chain(self, e, object.raw()).await
     }
 
     async fn relation(&mut self, chain: u32, owner: u32) -> f32 {

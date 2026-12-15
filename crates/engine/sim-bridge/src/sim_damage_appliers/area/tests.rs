@@ -1,14 +1,15 @@
 //! The typed `d6c80` against the lifted body (`crate::lifted_diff`; needs
 //! `H2_XBE`, else the test passes without running). The callees are stubs:
 //! `bb050` answers a count and writes the list's first two words, `badc0`
-//! one pointer, `d74e0`'s area test no hit (`d74e0` is lifted on one side
-//! and Rust on the other), so the victim list, the table walk and the copy
-//! are compared through the callouts' arguments and the frame.
+//! one pointer. `d74e0` and its area tests `d72e0` and `d73c0` run lifted
+//! on one side and as Rust on the other; every object's header byte `+2`
+//! has bit 4, so the test answers no hit and the mark returns. The victim
+//! list, the table walk and the copy are compared through the callouts'
+//! arguments and the frame.
 
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, check};
 use guest_layout::entry::Regs;
-use sim_objects::damage::area_object::{AREA_MARK, AREA_TEST};
 
 const ARRAY: u32 = 0x0060_0000;
 const DATA_PTR: u32 = 0x0060_0100;
@@ -87,6 +88,8 @@ fn world(w: &World) -> Vec<(u32, Vec<u8>)> {
     // Slots 1 to 6: a body each; slot 6 is slot 5's parent, nothing else has one.
     for n in 1..7u32 {
         let body = BODIES + n * 0x400;
+        // The header: byte `+2` bit 4, which `d72e0` answers no hit for.
+        out.push((DATA_PTR + 12 * n, le(0x0010_0000)));
         out.push((DATA_PTR + 12 * n + 8, le(body)));
         out.push((body + 0x14, le(if n == 5 { handle(6) } else { u32::MAX })));
         let x = [1.0f32, 5.0, 6.0, 40.0, 7.0, 6.5][n as usize - 1];
@@ -122,11 +125,6 @@ fn the_typed_area_pass_matches_the_lifted_one() {
                                         ..Stub::new(QUERY, 7, 28, count)
                                     },
                                     Stub::new(LOOKUP, 1, 4, FOUND),
-                                    // `d74e0` runs as Rust on the typed side and lifted on
-                                    // the other; its area test answers no hit, so it asks
-                                    // the mark and returns (its own tests are `sections`').
-                                    Stub::new(AREA_TEST, 1, 4, 0),
-                                    Stub::new(AREA_MARK, 2, 8, 0),
                                     Stub::new(AFTER, 1, 4, 0),
                                 ];
                                 let case = Case {

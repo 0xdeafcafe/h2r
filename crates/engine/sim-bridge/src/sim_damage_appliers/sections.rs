@@ -16,21 +16,20 @@
 //! | `d05c0` next child | `esi` iterator | `eax` |
 //! | `b9c60` child release | `eax` child; stack: 0 | none |
 //! | `d9d60` state effect | `eax` the flags `>> 20` (`al` bit 0), `ecx`, `edx` object; stack: effect, owner | none |
-//! | `d9e70` spawn | `esi` owner, `edi` object; stack: two words, the information's byte `+11` | none |
 //! | `100390`, `1003e0` barrel | `eax` weapon, `ecx` flag | none |
 //! | `10d4e0` detached | `edx` object | none |
 //! | `fc330` detonate | stack: object, 0, 0 | none |
 //! | `db110` object test | stack: object, 0 or 1, 0 | `al` |
 //! | `d6800` depletion | stack: object, owner, 1, 0 | none |
 //! | `b9d20` root flag, `b8b70` announce, `bef30` wake | `eax` / `esi` object; stack: object, 1, 0, 0, 0 | `al` |
-//! | `da860` regions | stack: information, entry, word, mask | none |
 //! | `b7360`, the seat callback `[[0x467840]]`, `1e6980` request | `eax` child; stack: child, block; `eax` request, stack: two words | `al` |
-//! | `d9ff0` end | `eax` object; stack: word | none |
-//! | `d72e0` area test, `d73c0` mark | `eax` object; stack: record / `esi` byte; stack: object, record | `al` |
 //! | `baff0` nearest | `eax` object, `ebx`, `edi` two vectors; stack: point | the vectors |
 //! | `30bf0`, `322bd8`, `badc0` | `eax` vector / `st0` / `eax` object; stack: 3 | `xmm0` / `st0` / `eax` |
-//! | `d6f90` blocked | `ebx` object, `esi` the nearest point; stack: record | `al` |
 //! | `14de90`, `153d10`, `d7b80` | `eax` object / seven words / six words | `eax` / none / none |
+//!
+//! `d9e70`, `d9ff0` and `da860` (under `da110`) and `d72e0`, `d73c0` and
+//! `d6f90` (under `d74e0`) run as Rust, entered where their calls enter;
+//! their callees are `section_callees`'.
 
 use sim_objects::damage::{area_object, section};
 
