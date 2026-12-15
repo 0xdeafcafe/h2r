@@ -385,7 +385,7 @@ same image: the `LevelId` travels as a retail level's identity does
 
 ### Resolved ahead
 
-No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`). That thread is the game's: its file I/O, and the Select Map census (`game_core::map_modes::in_game`), which opens every multiplayer level when the list opens.
+No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`). That thread is often the game's: its file I/O and its host hooks. (The Select Map census, which opens every multiplayer level, runs on its own thread: [map-select.md](../../extensions/game/map-select.md#siege-told-off-the-game-thread).)
 
 | Thread | Does |
 |---|---|

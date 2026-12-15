@@ -4,8 +4,9 @@
 //! Resolving a level under a sandbox is the build (when the store has no
 //! image), the image's open (its skeleton read and inflated) and the check
 //! of its raw files. None of it runs on the thread that asks the backend for
-//! a level: the game thread, whose file I/O and host hooks (the map list's
-//! census, `game_core::map_modes::in_game`) open every multiplayer level.
+//! a level: often the game thread, through its file I/O and host hooks, or a
+//! thread holding the VFS lock the game thread waits on (the map list's
+//! census, `game_core::rules_gate::siege`).
 //!
 //! | Thread | Does |
 //! |---|---|
