@@ -375,6 +375,7 @@ fn maps(
         .hint("Search maps")
         .build();
     let filter = st.map_filter.to_lowercase();
+    super::evolved_scan::draw(ui, app);
     // What the disc folder holds, one section per game (`h2 ark`'s scan).
     if super::content_home::draw(ui, app, &filter, actions) {
         return Some(HomeExit::Editor);

@@ -40,6 +40,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+mod evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;

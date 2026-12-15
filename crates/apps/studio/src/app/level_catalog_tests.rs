@@ -238,7 +238,8 @@ fn opening_a_container_only_folder_lists_evolved_campaign_levels() {
     app.set_data_root(t.0.join("data"));
     app.dispatch(Action::OpenSource(paks.clone()));
     assert_eq!(app.take_source_outcome(), Some(Ok(())));
-    let found = app.content().expect("source.open waits for the registry scan");
+    assert!(app.content_wait(std::time::Duration::from_secs(10)));
+    let found = app.content().expect("the registry scan finishes asynchronously");
     let evolved = found.levels.iter().find(|source| source.game == evolved_view::GAME).unwrap();
     assert_eq!(evolved.path, paks);
     assert_eq!(evolved.levels.len(), 13);

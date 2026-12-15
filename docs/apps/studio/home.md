@@ -267,6 +267,12 @@ game, and opens any map Studio can read. **Install** or **Update** runs
 the same installer as `h2 import`. **Content → Imports...** lists Halo 1
 and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
 
+Opening a Campaign Evolved container folder starts a read-only background
+inventory on this page. Container, file and tag rows appear as indexing and
+decoding progress; errors stay beside the affected entries. Studio reads tag
+definitions from the directory in `H2_EVOLVED_DEFS`. The same inventory is
+available through [`evolved.scan.state`](agent-api/agent-api.md).
+
 ```text
  Maps   < Get Started
  New map        Open file   Open folder

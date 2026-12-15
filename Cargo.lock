@@ -10915,6 +10915,8 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "evolved-map",
+ "evolved-tags",
  "evolved-view",
  "film",
  "firefight",

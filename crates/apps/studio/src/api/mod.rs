@@ -64,6 +64,7 @@ mod fx;
 mod fonts;
 mod films;
 mod docs;
+mod evolved_scan;
 mod content;
 mod imports;
 mod disc;
@@ -1398,6 +1399,7 @@ impl Api {
             sweeps: Default::default(),
         };
         seams::register(&mut api);
+        api.register(Box::new(evolved_scan::EvolvedScanApi));
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api
     }

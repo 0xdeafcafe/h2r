@@ -51,6 +51,7 @@ mod library;
 pub mod loading;
 mod navigation;
 pub mod level_catalog;
+pub(crate) mod evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
 mod map_facts;
@@ -919,6 +920,7 @@ pub const STATUS_INFO_SECS: f64 = 12.0;
 
 /// The whole studio state.
 pub struct App {
+    pub(crate) evolved_scan: Option<evolved_scan::Scan>,
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
     /// `shell.capture` asked of the window ([`window_capture`]).
     pub window_capture: window_capture::WindowCapture,
@@ -1262,12 +1264,14 @@ impl Default for App {
 }
 
 impl App {
+    pub(crate) fn evolved_scan(&self) -> Option<&evolved_scan::Scan> { self.evolved_scan.as_ref() }
     pub fn new() -> Self {
         let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
         }));
         Self {
+            evolved_scan: None,
             codex,
             imagegen,
             new_asset: Default::default(),
@@ -1870,6 +1874,7 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
@@ -2830,6 +2835,7 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
+        if evolved_scan::detects(path) { self.set_content_folder(path.to_owned()); self.evolved_scan = Some(evolved_scan::Scan::start(path.to_owned(), None)); self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
