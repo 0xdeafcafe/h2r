@@ -127,8 +127,10 @@ matrix argument in place with the parent's root node matrix (body
 of `scen` (`engine::sim_objects::after_root`) reach `badc0` as a table body
 (`OBJECT_GET_TYPED`) and run `142a60` inline through
 `sim_native::compose`, as `bd090` does. The `unit` slot `112dc0` is a typed
-entry (`sim_bridge::sim_units::after_root`): it finds the parent in the objects
-array itself and composes through `sim_anim::skeleton::compose`.
+kernel (`sim_objects::unit_slots::unit_after_root`, entered from
+`sim_bridge::sim_poses_crate` and from the type after-root dispatcher): it
+finds the parent's body in the objects array itself and composes through
+`sim_anim::skeleton::compose`.
 
 **RNG in function values.** C, for direct calls. No function reachable
 from `ba8c0`, `bab40`, `13bb90`, `bcc20`, the seven import handlers or
@@ -408,6 +410,13 @@ through `engine::sim_anim::skeleton`,
 with the port's per-node loop as the fallback when it declines
 ([skeleton-walk.md](../engine/skeleton-walk.md)). The frame and the callouts here
 are the same either way.
+
+In play the body is not installed: the typed entry
+`sim_bridge::sim_post_pose::node_matrices_entry` (kernel
+`sim_objects::post_pose::node_matrices`) replaces it, with the same three
+leaves and the same skeleton walk in Rust and the six
+[pose callees](../engine/pose-callees.md) where they answer. The body stays
+in `BODIES` as the oracle of the native-walk differentials.
 
 **Attachment refresh `bef30`** (`post.rs`). Loops over siblings by
 storing the next sibling over its own object argument (`[esp+14]`) and

@@ -245,12 +245,14 @@ fn havok_part(m: &dyn GuestMemory, f: &Figures, marks: &Marks) -> Value {
     let entries = |global: u32| w(m, global).filter(|p| *p != 0).and_then(|p| m.i32(p.wrapping_add(0x20)).ok());
     let t = engine::havok_pressure::thresholds(m).ok();
     let c = engine::havok_pressure::counts::read();
+    // The class pool's limit the game runs with (`PhysicsLimits::heap_pages`).
+    let page_limit = engine::havok_pressure::pages().max;
     json!({
         "pool": pool,
         "pages_used": f.havok_pages,
-        "page_limit": havok::CLASS_PAGE_MAX,
+        "page_limit": page_limit,
         "page_bytes": havok::CLASS_PAGE_BYTES,
-        "pages_free": f.havok_pages.map(|p| havok::CLASS_PAGE_MAX as i32 - p),
+        "pages_free": f.havok_pages.map(|p| page_limit as i32 - p),
         "peak_pages": marks.havok_pages,
         "bytes_used": pool.and_then(|p| engine::havok_pressure::bytes_used(m, p).ok()),
         "level": engine::havok_pressure::level(m).ok(),

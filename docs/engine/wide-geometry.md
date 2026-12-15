@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), and the collision entries on an installed wide BSP with the volume search and its records ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)), and the loader's install ([Loading and naming](#loading-and-naming)); the item impulse, the item follow and the pathfinding sector of a hit in Rust, with the rest record's hold in `0x10b850` and the sector arms of `0x26d100`, `0xdfdb0` and `0xf1070` ([The readers of a hit's surface](#the-readers-of-a-hits-surface)). Of W4, the type 7 physics key and the structure's collidables (`level_geo::physics`), built when the level installs, and the key pass `0x1eece0`, the child getter `0x1ef950` and the ray's level callbacks answering them on a wide map ([Physics keys](#physics-keys)), and the polygon builder `0x1edd00` whole, its lifted body pruned ([havok-structure.md](sim-havok/havok-structure.md#the-builders-entry)). Admission still refuses a map that places a collision block: the `hit_readers` and `physics` caps are off until their differentials and the polygon sweep have run ([Admission](#admission)). Of W5, the decal store, the builder (setup, gather, clip, emit), the decal shade, the entry `0x17ee20` with the store's lifecycle hooks, and the draw over the store are built: the game runs the Rust builder over the store, kept in the guest arena (see "Decals"). Not built: the rest of W3 (a block that maps a wide surface to its pathfinding ref), the rest of W4 (the level-mesh agents), the rest of W5 (the builder's world over `LevelGeo` on a wide map), W6 and W7 (with it the program keyed type 7).
-Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `physics` with `StructureGeo`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::render_block`, `store::StructureSections`, `twin::write`), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `WideEdges`, `install`, `named`, `named_edges`, `WideHit`, `WideHits`), `crates/engine/sim-collision/src/bsp/volume.rs` (`Bsp::volume_search`), `CollisionWorld::bsp`, `crates/engine/sim-collision-bridge/src/bsp/volume_search.rs` (the wide arm), `queries/volume_query/records.rs`, `crates/engine/sim-collision-bridge/src/wide_install.rs` (`structure_geo`), `crates/engine/sim-collision-bridge/src/mopp/wide_keys.rs` with the wide arms of `mopp/live_keys.rs`, `mopp/live_child.rs` and `mopp/ray/callbacks.rs` (`level_key_in`, `level_child_in`), `sim_havok::structure::build_live_bits`, `crates/extensions/game-core/src/wide_collision.rs`, `crates/engine/sim-collision-bridge/src/queries/query.rs` (`Record::structure_hit`, `Pending`) and `query/native.rs` (`keep_wide_hit`, `game_tick`), `crates/engine/sim-bridge/src/sim_hit_readers.rs` (`impulse`, `sector`, `sites`), `crates/hooking/guest-layout/src/points/hit_sites.rs`, `native_render::load::wide_geometry` and `wide_collision`. The decal store `crates/engine/sim-effects/src/decals/`, builder `crates/engine/sim-effects/src/decal_build/` and entry `crates/engine/sim-bridge/src/sim_decal_build/`, with their tests beside them. Tests: `crates/engine/sim-bridge/src/sim_hit_readers/tests.rs` (the differentials against `0x10cf80` and `0x1fa3a0`, on the base XBE; the wide reads), `a_wide_hit_past_65535_reads_back_after_the_tick` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` in `src/twin_tests.rs`), `crates/engine/sim-collision/src/wide_level/tests.rs`, `a_wide_bsp_answers_entry_c_with_its_ids_hidden` (`sim-collision-bridge/src/bsp/mod.rs`), `a_wide_structure_hit_writes_a_live_hull_s_words_and_keeps_its_ids_beside` (`queries/query.rs`), `a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `a_retail_bsp_answers_the_same_through_the_block`, `a_bsp_past_every_retail_cap_answers_with_its_ids` and `a_volume_search_past_every_retail_cap_lists_its_ids` (`crates/engine/sim-collision/src/bsp/wide/query_tests.rs`), `a_wide_bsp_lists_what_the_guest_walk_lists` and `a_wide_instance_bsp_writes_its_records_and_skips_the_lifted_call` (`sim-collision-bridge/src/bsp/volume_tests.rs`), `wide_install`'s tests (`the_level_keys_the_structure_then_each_placement_under_its_transform`), `wide_keys`'s tests, `level_geo::physics`'s tests, `type_7_keys_past_16_bits_come_back_whole` (`crates/formats/mopp/src/build.rs`), `every_disc_surface_polygon_matches_the_lifted_builder` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_polygons.rs`), `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), the last four on the disc.
+Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render, collision and path refs blocks, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the twin writer (`h2 maps widen`), which writes a retail map's render sections, collision BSPs, surface path refs and opaque-vertex counts into its `wgeo` tags and its `sbsp`'s MOPP over the collidables keyed type 7 ([The twin](#the-twin)): slice W1, less its converters (W7); W3, with the collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), the collision entries on an installed wide BSP with the volume search and its records ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)), the loader's install ([Loading and naming](#loading-and-naming)), and the item impulse, the item follow and the pathfinding sector of a hit in Rust, with the rest record's hold in `0x10b850` and the sector arms of `0x26d100`, `0xdfdb0` and `0xf1070`, the sector's ref from the path refs block ([The readers of a hit's surface](#the-readers-of-a-hits-surface)). Of W4, the type 7 physics key and the structure's collidables (`level_geo::physics`), built when the level installs, and the key pass `0x1eece0`, the child getter `0x1ef950` and the ray's level callbacks answering them on a wide map ([Physics keys](#physics-keys)), and the polygon builder `0x1edd00` whole, its lifted body pruned ([havok-structure.md](sim-havok/havok-structure.md#the-builders-entry)). Admission still refuses a map that places a collision or path refs block: the `hit_readers` and `physics` caps are off until their differentials, the polygon sweep and the disc twin tests have run, and `guest_planes` until the portal sphere test has a wide arm ([Admission](#admission)). Of W5, the decal store, the builder (setup, gather, clip, emit), the decal shade, the entry `0x17ee20` with the store's lifecycle hooks, the draw over the store, and the builder's world over the installed wide level are built: the game runs the Rust builder over the store, kept in the guest arena, and on a wide map reads the wide BSP's surfaces, edges, vertices and planes and seeds from J's `WideHit` (see "Decals"); the `decals` cap is off until those tests have run. Not built: the rest of W4 (the level-mesh agents), W6 and W7's converters.
+Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `physics` with `StructureGeo`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::render_block`, `store::StructureSections`, `twin::write` with `twin::CollisionWriter`, `paths` for the path refs block), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `WideEdges`, `install`, `named`, `named_edges`, `WideHit`, `WideHits`), `crates/engine/sim-collision/src/bsp/volume.rs` (`Bsp::volume_search`), `CollisionWorld::bsp`, `crates/engine/sim-collision-bridge/src/bsp/volume_search.rs` (the wide arm), `queries/volume_query/records.rs`, `crates/engine/sim-collision-bridge/src/wide_install.rs` (`structure_geo`), `crates/engine/sim-collision-bridge/src/wide_twin.rs` (the twin's collision writer), `crates/engine/sim-collision-bridge/src/mopp/wide_keys.rs` with the wide arms of `mopp/live_keys.rs`, `mopp/live_child.rs` and `mopp/ray/callbacks.rs` (`level_key_in`, `level_child_in`), `sim_havok::structure::build_live_bits`, `crates/extensions/game-core/src/wide_collision.rs`, `crates/engine/sim-collision-bridge/src/queries/query.rs` (`Record::structure_hit`, `Pending`) and `query/native.rs` (`keep_wide_hit`, `game_tick`), `crates/engine/sim-bridge/src/sim_hit_readers.rs` (`impulse`, `sector`, `sites`), `crates/hooking/guest-layout/src/points/hit_sites.rs`, `native_render::load::wide_geometry` and `wide_collision`. The decal store `crates/engine/sim-effects/src/decals/`, builder `crates/engine/sim-effects/src/decal_build/` and entry `crates/engine/sim-bridge/src/sim_decal_build/`, with their tests beside them. Tests: `crates/engine/sim-bridge/src/sim_hit_readers/tests.rs` (the differentials against `0x10cf80` and `0x1fa3a0`, on the base XBE; the wide reads), `a_wide_hit_past_65535_reads_back_after_the_tick` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` and `the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program` in `src/twin_tests.rs`), `crates/engine/sim-collision/src/wide_level/tests.rs`, `a_wide_bsp_answers_entry_c_with_its_ids_hidden` (`sim-collision-bridge/src/bsp/mod.rs`), `a_wide_structure_hit_writes_a_live_hull_s_words_and_keeps_its_ids_beside` (`queries/query.rs`), `a_wide_structure_bsp_answers_j_with_its_ids_beside_the_record` (`crates/engine/engine/tests/sim_collision_differential/query.rs`), `a_retail_bsp_answers_the_same_through_the_block`, `a_bsp_past_every_retail_cap_answers_with_its_ids` and `a_volume_search_past_every_retail_cap_lists_its_ids` (`crates/engine/sim-collision/src/bsp/wide/query_tests.rs`), `a_wide_bsp_lists_what_the_guest_walk_lists` and `a_wide_instance_bsp_writes_its_records_and_skips_the_lifted_call` (`sim-collision-bridge/src/bsp/volume_tests.rs`), `wide_install`'s tests (`the_level_keys_the_structure_then_each_placement_under_its_transform`), `wide_keys`'s tests, `level_geo::physics`'s tests, `type_7_keys_past_16_bits_come_back_whole` (`crates/formats/mopp/src/build.rs`), `every_disc_surface_polygon_matches_the_lifted_builder` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_polygons.rs`), `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), `every_disc_structure_twins_its_collision` (`disc/wide_twin.rs`), the last five on the disc.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -16,7 +16,7 @@ only Rust turns an id into geometry.
 | Collision surfaces, planes, 2D nodes per BSP | 32,767 | the tag's bit-15 flagged `u16` (`h1-convert/src/collision.rs` `MAX_FLAGGED`) | W3 |
 | Collision edges and vertices per BSP | 65,535 | `u16` tag fields | W3 |
 | Surface in a physics key | 16 bits, 13 under a placement | the key packing ([mopp.md](../formats/mopp/mopp.md), "Keys") | W4 |
-| Decal vertices, kept decals, work list, spread | `0x14000` bytes, 128 and 256, `0x400` vertices, `0x200` clusters | the lifted builder and its guest pool ([decal-builder-port.md](sim-effects/decal-builder-port.md)) | W5 |
+| Decal vertices, kept decals, work list, spread | `0x14000` bytes, 128 and 256, `0x400` vertices, `0x200` clusters | the Rust builder over the guest arena and its page pool ([decal-builder-port.md](sim-effects/decal-builder-port.md), [page-pool.md](sim-effects/page-pool.md)) | W5 |
 | Clusters and portals per structure, visible clusters | 512, 512, 128 | visible-set row width, the render record's 9-bit field, `visibility::flood::MAX_REGIONS` | W6, left out |
 | Structures per scenario | 16 | the scenario's slots | none: W3 ends the need |
 
@@ -97,33 +97,79 @@ no section needs nothing: the twin keeps every other `sbsp` field.
 | Reader | Takes | On a twin |
 |---|---|---|
 | The lightmap bake's scene (`cmd-live` `lighting/solver/scene.rs`: `world_geometry`, `gi_geometry`), and live GI through it (`lighting/gi`) | `StructureSections` | the `wgeo` sections |
-| The bake's pages and receivers (`lighting/solver/input.rs`), and through it GI's receiver mesh (`gi/receivers_mesh.rs`, `solver/gi_inputs.rs`) and `h2 lighting seams` (`lighting/seams.rs`) | `StructureSections`; a placement's opaque-vertex count from `StructureSections::opaque_vertices` | refused naming the definition when a placed definition has a mesh: the twin zeroes the count (section info `+0xc`) and the `wgeo` tag carries none |
-| The lighting census (`lighting/census.rs`) | as above | the `wgeo` sections; refused the same way for a placement with a lightmap bucket run |
+| The bake's pages and receivers (`lighting/solver/input.rs`), and through it GI's receiver mesh (`gi/receivers_mesh.rs`, `solver/gi_inputs.rs`) and `h2 lighting seams` (`lighting/seams.rs`) | `StructureSections`; a placement's opaque-vertex count from `StructureSections::opaque_vertices` | the `wgeo` sections; the count from the render block section's opaque-vertex count, which the twin copies from section info `+0xc` (zeroed in the `sbsp`) |
+| The lighting census (`lighting/census.rs`) | as above | the `wgeo` sections and their opaque-vertex counts |
 | The web viewer's level (`cmd-live` `live_geometry.rs`, `bsp_geometry`) | `StructureSections` | the `wgeo` sections |
 | Studio's world view (`scenario_edit::geometry::world_parts_lit`), area pick (`geometry_edit::areas::read_areas`), `structure-import`, the debug views (`agent` `debug_views/debug_static.rs`) | `StructureSections` | the `wgeo` sections |
 | Studio's modeling targets and the face inspector (`geometry_edit::list`, `GeometrySession::open`; Studio `app/inspect.rs` through it) | `structure_geo` for the listed counts; `StructureSections` for the opened mesh | the `wgeo` sections, viewed; an edit's check and save are refused with `store::WIDE_WRITE_REFUSAL`, since the `sbsp` block is a part table |
 | The browser build's boot load (`h2-web` `boot.rs`) | `StructureSections` | the `wgeo` sections |
-| The package's geometry hash (`scenario_edit::package::geometry_hash`) | the raw block bytes, and `store::render_block` | hashes the `wgeo` render block after the `sbsp` blocks ([maps.md](../formats/content/maps.md#the-geometry-hash)) |
+| The package's geometry hash (`scenario_edit::package::geometry_hash`) | the raw block bytes, and `store::render_block` | hashes the `wgeo` render block after the `sbsp` blocks, and not the collision or path refs blocks: the hash keys drawn geometry for the 3D viewer, and peers agree on a map by its `MapId` ([maps.md](../formats/content/maps.md#the-geometry-hash)) |
 | Forge's world bounds (`forge-build` `placement.rs`, `game-forge` `forge_map.rs`), the cluster lighting inputs (`native_render::level_world::clusters`) | cluster bounds (`+0x54`), sky index, collision | unchanged: no section is read |
 
-### The render twin
+### The twin
 
 `level_geo::twin::write` (CLI: `h2 maps widen`,
 [cli-tools.md](../apps/h2-tools/cli-tools.md)) turns a retail map into
-its wide twin: the same level with every structure's drawn geometry
-moved into a `wgeo` tag. It is the render twin test's input, and the
-form a converter writes for W7.
+its wide twin: the same level with every structure's drawn geometry,
+collision and surface path refs moved into a `wgeo` tag. It is the twin
+tests' input, and the form a converter writes for W7. Level-geo has no
+collision codec (`sim-collision` depends on it), so `write` takes a
+`twin::CollisionWriter`; `h2 maps widen` passes
+`sim_collision_bridge::wide_twin::collision`. Without one (`None`) the
+twin carries its render sections alone and leaves the guest's collision
+as it was.
 
 | Piece | In the twin |
 |---|---|
-| `wgeo` tag, one per scenario structure | named as its `sbsp`; root names the structure slot; render block holds every section as the disc `sbsp` has it (clusters in order, then instanced definitions), widened by `WideSection::from_retail`, limits `GeoLimits::RETAIL` with `section_parts` 256 |
-| A section's block in the `sbsp` | its part table alone, rewritten in place: index ranges zero, no vertex buffers, no indices; the info's vertex and triangle counts zero |
+| `wgeo` tag, one per scenario structure | named as its `sbsp`; root names the structure slot; render block holds every section as the disc `sbsp` has it (clusters in order, then instanced definitions), widened by `WideSection::from_retail`, each with its owner's opaque-vertex count (section info `+0xc`), limits `GeoLimits::RETAIL` with `section_parts` 256 |
+| A section's block in the `sbsp` | its part table alone, rewritten in place: index ranges zero, no vertex buffers, no indices; the info's vertex, triangle and opaque-vertex counts zero |
 | Leaf triangle runs | empty, as in [What the guest keeps](#what-the-guest-keeps) |
+| `wgeo` collision block | the structure BSP (the one element of `sbsp+0x14`) and each instanced definition's (`+0x70` of each `0xc8`-byte element of `+0x138`), decoded from the source `sbsp` and encoded by `encode_collision`; a breakable surface's flag is cleared, since a wide BSP refuses breakable surfaces, and the command counts them |
+| `wgeo` path refs block | each structure surface's pathfinding ref, read from the source's pathfinding block (`level_geo::paths::retail_refs`); none when the structure has no pathfinding block |
+| The guest's collision | each BSP header keeps its place, every block count and pointer zero, so its address still names the wide BSP; the arrays the headers named and the old MOPP (`+0x1e0` size, `+0x1e4` pointer) are zeroed; the second program's reference (`+0x204`, `+0x208`) is zero and its bytes stay |
+| The `sbsp` MOPP (`+0x1e0`) | the writer's program over the collidables keyed type 7 (`mopp::build` over `StructureGeo::keyed_polygons`, the collidables built as `wide_install::structure_geo` builds them, so the keys are the install's), placed 16-byte aligned in the smallest freed run it fits |
 | Every other tag and raw block | byte-for-byte; the old geometry's bytes are zeroed, not reclaimed |
 | A section that does not decode | left out of both, and listed by the command; the native world drops it on the retail map too |
 
 It refuses a map that already has a `wgeo` tag, a section past 256
-parts, and a section in a shared resource map.
+parts, a section in a shared resource map, an `sbsp` with other than one
+structure collision BSP, a BSP the writer cannot encode under the root's
+limits, and a type 7 MOPP that fits no freed run (`the type 7 MOPP (N
+bytes) has no room in the sbsp`, with the freed total and longest run).
+A twin with a collision block loads only once admission takes it: the
+`hit_readers`, `physics` and `guest_planes` caps are off, so the loader refuses it today
+([Admission](#admission)).
+
+### What reads the emptied collision
+
+A twin zeroes the guest's collision: every block field (count and
+pointer) of the structure BSP's header and of each definition's, the
+arrays they named, the old MOPP, and the second program's reference.
+What could read those bytes, read from the lifted C of the image
+(`/Volumes/Builds/h2recomp/image/src`, every function's loads at
+`0x4e0348`, `0x4e033c`, `0x4e0340` and at offsets `0x1e0`, `0x1e4`,
+`0x204`, `0x208`) and from the Rust readers of the same globals:
+
+| Bytes | Readers | On a twin |
+|---|---|---|
+| The freed arrays (the type 7 program sits in them) | none by address: a tag block's array is reached only through its block field, and the twin zeroes every field that named one; the BSP store keys its cache by the blocks' bytes (`bsp::store`), so no decode of a retail header is served for an empty one | unread |
+| The MOPP (`+0x1e0`, `+0x1e4`) | `0x1c3b20` reads `+0x1e4` (`0x1c3b3e`) for the level shape `0x2df760`; `+0x1e0` is never read. Of the 70 lifted functions that load at `0x1e0`..`0x208`, only `0x1c2910` and `0x1c3b20` load the structure; neither `0x122af0` nor `0x12ddd0`, the two that look an `sbsp` up by group, reads those offsets | the type 7 program |
+| The second program (`+0x204`, `+0x208`) | `0x1c2910` reads the count (`0x1c2932`) and the pointer (`0x1c2986`) only past `jle 0x1c293a`; its Rust form `engine::havok_level_body` reads the count first as well | count 0: the pointer and the bytes are unread |
+| The headers (`[0x4e033c]`, `[0x4e0340]`, a definition's `+0x70`) | the guest's collision entries A to J, the volume search and the plane fetch take the header and answer the installed wide BSP; the shape set `0x1eed40` (vertices, `jle 0x1eedbc`), `0x1ef6d0` and `0x185630` (surfaces) loop over a count, so read nothing at count 0 | an empty header whose address names the wide BSP |
+
+The readers that walk a header's arrays themselves, not through an entry:
+
+| Reader | Reads | On a wide map |
+|---|---|---|
+| `0x86d20`, `0xc0840`, `0x16cee0`, `0x173ee0`, `0x1789f0`, `0x17b940`, `0x17d350`, `0x1a5370`, `0x1af5c0`, `0x21dde0`, `0x261510` and their Rust copies (`sim_sound::entries::map_state`, `sim_seats::targeting`, `sim_ai::props::third`, `sim_projectile_tree`, `trail_spawn`) | entry A (`0x14a280`, a hook call), then the structure's own leaves (`+0x30`) | entry A's wide arm |
+| `0xbf510`, `0x1f5110`, `0x26d570`, `0x26d9c0` | the volume search `0x1dde10`, entry C `0x1de630` and the AI's path queries, given the header | the entries' wide arms |
+| The visibility setup's locate (`engine::visibility_setup::locate`, `0x11bed0` over `0x14a280`) | node and plane arrays | walks the installed wide BSP (`wide_level::named`); a walk it cannot finish declines to the guest, whose entry A answers |
+| The cluster flood (`sim_collision::clusters::flood`) | the portal planes of the structure's collision BSP | `PlaneSource::Wide`: the wide BSP's planes |
+| The object portal sphere test `0x14a370` (`engine::sim_physics::spatial::portal`) | a portal's plane in `[sbsp + 0x18] + 0xc` and `[0x4e033c] + 0xc` | no wide arm: the `guest_planes` cap is off, so admission refuses a collision block ([Admission](#admission)) |
+| The surface flag readers `0xddf60` (`sim_objects::biped::post::ground_flag`, `biped::seat::ground_flag`), `0x10b850`, `0x10cf80`, `0x1fa3a0` | a hit's surface word into `[bsp + 0x2c]` | a wide hit's surface word is none: the flag readers return before the table, the others are the Rust readers of "The readers of a hit's surface" |
+| The Havok readers `0x1822f0` (tail type 1), `0x1d87b0` (contact flag `0x20`), `0x1da550` (flag `0x08`), `0x1ef3e0` | a polygon's structure surface | a type 7 polygon has tail 0 and no surface flags, and the key pass is Rust: unread |
+| The decal builder `0x17e670` and its plane fetches `0x17ddd9` | the guest BSP | the `decals` cap ([Decals](#decals)) |
+| `sim_net::space` | nodes and planes | built only in tests and the network differential, never from the guest |
 
 ### The `wgeo` tag
 
@@ -139,17 +185,19 @@ field a little-endian `u32`):
 
 | Offset | Field |
 |---|---|
-| `0x0` | version, 1 |
+| `0x0` | version, 2; a block of another version is refused |
 | `0x4..0x2c` | the `GeoLimits` fields, in their order |
 | `0x2c` | section count |
 | `0x30`, `0x34` | `render` block: raw pointer, size |
 | `0x38`, `0x3c` | `collision` block: raw pointer, size |
-| `0x40..0x58` | three reserved raw pointer and size pairs, none (`-1`, 0) |
+| `0x40`, `0x44` | `path_refs` block: raw pointer, size |
+| `0x48..0x58` | two reserved raw pointer and size pairs, none (`-1`, 0) |
 | `0x58` | structure: the scenario's structure slot (`scnr+0x210` element) whose BSP this is |
 
 The `render` block (`level_geo::wgeo::encode_render`, `decode_render`)
-holds offsets from its own start: a section table (offset, vertex,
-index, part, subpart and stream counts), then per section its parts and
+holds offsets from its own start: a section table of 28-byte entries
+(offset, vertex, index, part, subpart and stream counts, and the owner's
+opaque-vertex count, at most `section_vertices`), then per section its parts and
 subparts with `u32` ranges, its `u32` indices and its vertex streams as
 `tags::geometry` decodes them (type, stride, bytes). `decode_render`
 checks every offset and count against the block's length and the
@@ -157,6 +205,27 @@ root's limits. Its sections are the structure's clusters in index
 order, then its instanced geometry definitions in index order, the order
 `native_render::load::load_world` walks them, an owner with no geometry
 having a section with no vertices and no parts.
+`StructureSections::opaque_vertices` answers a placement's opaque-vertex
+count from its section on a wide structure and from section info `+0xc` on
+a retail one.
+
+The `path_refs` block (`level_geo::paths::encode`, `decode`) maps each
+structure surface of the collision block to its pathfinding ref:
+
+```text
+0x00  u32 surface count
+0x04  u32 ref per surface, in 0x1fa3a0's encoding: a sector, bit 31 set
+      for a node, -1 none
+```
+
+`decode` refuses a length other than `4 + 4 n` and a count past
+`GeoLimits::surfaces`; the loader (`native_render::load::wide_collision`)
+refuses a `path_refs` block with no collision block, and
+`wide_level::install` one whose count is not the structure BSP's surface
+count. The twin writes it from the retail pathfinding block: with
+`pf = [sbsp + 0xc8]` when `[sbsp + 0xc4] > 0`, surface `s`'s ref is the
+word at `[pf + 0x14] + 4 s` for `s < [pf + 0x10]` (none past it or with no
+array); a structure with no pathfinding block gets no `path_refs` block.
 
 The `collision` block (`sim_collision::bsp::wide::encode_collision`,
 `decode_collision`, in `sim-collision`, which depends on level-geo) holds the
@@ -196,6 +265,7 @@ ring range) and every edge's indices; it refuses by name
 | `limits` | the `GeoLimits` the map needs | |
 | `render` | sections: vertex streams, `u32` indices, parts with `u32` ranges | `SectionId`, part `u32` |
 | `collision` | the structure BSP and each instance definition's: nodes, planes, axis, leaves, references, 2D nodes, surfaces, ring edges, edges, vertices (`sim_collision::bsp::wide`); built into queryable BSPs by `Bsp::from_wide` | `u32` ids; a leaf's first reference 23 bits |
+| `path_refs` | one pathfinding ref per structure surface (`level_geo::paths`); read by `sim_collision::wide_level::path_ref` | a surface's `u32` index |
 
 ### Ids at the guest boundary
 
@@ -250,6 +320,24 @@ index are the guest's. `Bsp::from_wide` refuses a surface with the
 breakable flag (`SURFACE_BREAKABLE`, 8) by name
 (`geo: surface: breakable <index>`).
 
+So a twin cannot carry a retail map's glass: its writer clears the flag
+and the pane is solid for good. Keeping the flag in the block would not
+make it breakable, because every step that breaks a pane or skips a broken
+one reads the guest's copy of the surface or the hit:
+
+| Step | Reads | On a wide map |
+|---|---|---|
+| A shot or contact breaks a pane | J's record `+0x58` (the surface's breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes none for a wide hit, and a type 7 polygon has no flags |
+| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the wide queries pass no mask |
+| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
+| Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
+
+Carrying them is its own slice: the wide hit, the polygon and the queries
+each take the wide surface's breakable byte, the mask stays the guest's.
+`h2 maps widen` prints how many surfaces it made solid per structure
+(`N breakable surfaces made solid`), and the disc test
+`every_disc_structure_twins_its_collision` totals them over the disc.
+
 Three lifted readers do not take such a hit as it is
 ([geometry id sinks](notes/2026-12-14-geometry-id-sinks.md)), and W3 answers each in Rust:
 
@@ -297,15 +385,16 @@ takes it only when the record names no object and no instance:
 word `[pf + 0x14] + 4 s` of the structure's pathfinding block
 (`pf = [[0x4e0348] + 0xc8]`, bounded by `[pf + 0x10]`): a sector, or a
 node of the block's 2D BSP walked with the point projected along the
-surface plane's largest axis. The refs are one per guest collision
+surface plane's largest axis. The guest's refs are one per guest collision
 surface, so a wide map's guest structure, whose collision BSP is empty,
-has none, and nothing in the `wgeo` tag maps a `SurfaceId` to a ref.
-`sector::wide_sector` takes the ref from a `SurfaceRefs`; the one a wide
-map has (`level_refs`, `NoBlock`) holds none, so a wide structure hit has
-no sector, through the gap `path sector: no block maps a wide surface to
-its pathfinding ref`. The block it needs (one ref per structure surface,
-in the refs' encoding, or the pathfinding block's refs written per wide
-surface) is not defined; W7 writes it with the converters.
+has none; the `wgeo` `path_refs` block holds one per wide structure
+surface, in the same encoding. `sector::wide_sector` takes the ref from a
+`SurfaceRefs`; the one a wide map has (`level_refs`, `LevelRefs`) answers
+from the block `wide_level::install` set (`wide_level::path_ref`), and
+walks it in the guest's pathfinding block as the structure case does. A
+level with no block, or a surface past it, has no sector, through the gap
+`path sector: the level's path refs block holds no ref for a wide
+surface`.
 
 ### The entries on a wide BSP
 
@@ -403,9 +492,9 @@ all reach the collidables with no search of their own. The other choice,
 the key pass walking the wide BSP for the query box, was not taken: the
 BSP has no box search (its volume search is a sphere and lists at most
 256 surfaces), the ray would need a second walk, and the program already
-is the tree Havok's queries are built on. Writing the program is the
-twin's and the converters' (W7); a wide map whose program still holds
-retail keys has its keys dropped as gaps.
+is the tree Havok's queries are built on. The twin writes the program
+([The twin](#the-twin)), and the converters will (W7); a wide map whose
+program still holds retail keys has its keys dropped as gaps.
 
 On a wide map (a level installed with its collidables) every level key is
 answered in Rust (`sim_collision_bridge::mopp::wide_keys`):
@@ -442,7 +531,9 @@ count is not one plus the definitions is refused by name
 (`geo: collision: names <n>`) and nothing is installed.
 The level also takes the structure's collidables
 (`wide_install::structure_geo`, [Physics keys](#physics-keys)); a
-placement count past 65,536 refuses the install.
+placement count past 65,536 refuses the install. It takes the `path_refs` block too, when
+the map has one (`WideLevel::set_path_refs`), refusing a count other than
+the structure BSP's surface count (`geo: path refs: surfaces <n>`).
 
 The feature `wide-collision` (`game_core::wide_collision`, registered by
 `register_sim` in a `gpu` build) reads the block from the player's map
@@ -470,11 +561,14 @@ A wide map loads only when every reader its blocks need is Rust.
 | `collision` | the collision block: the entries, the volume search and its records on a wide BSP, and the loader's install | yes |
 | `hit_readers` | the Rust readers of a wide hit's ids: `0x10cf80` with the rest record's hold at `0x10b850`, and `0x1fa3a0` with the arms at `0x26d100`, `0xdfdb0` and `0xf1070` | no: built, and off until their differentials have run |
 | `physics` | Havok on the collidables: the key pass `0x1eece0`, the child getter `0x1ef950` and the ray's level callbacks answer type 7 keys and never run their lifted bodies on a wide map ([Physics keys](#physics-keys)) | no: built, and off until the disc polygon sweep has run and a wide twin whose program keys type 7 stands a body on its floor in a game |
-| `decals` | W5 | no |
+| `guest_planes` | the readers of a collision plane by guest address answer a wide BSP: the object portal sphere test `0x14a370` ([What reads the emptied collision](#what-reads-the-emptied-collision)) | no: it has no wide arm |
+| `decals` | the decal builder's world over a wide BSP (`sim_decal_build::world::Wide`) | no: built, and off until its tests have run and a decal lands on a wide twin in a game |
 
-A collision block needs `collision`, `hit_readers` and `physics`, since
-its guest BSPs are empty and the level shape has nothing else to collide
-with, so `GeoCaps::BUILT` refuses a map that places one. A `wgeo` block with
+A collision block needs `collision`, `hit_readers`, `physics` and
+`guest_planes`, since its guest BSPs are empty: the level shape has nothing
+else to collide with, and the portal test reads no plane, so `GeoCaps::BUILT` refuses a map that places one. A `path_refs`
+block needs `collision` and `hit_readers`: its only reader is `0x1fa3a0`'s
+wide arm. A `wgeo` block with
 no matching cap refuses the map by name at load (`wgeo::Root::admit`,
 from `native_render::load::wide_geometry` and `wide_collision`). A
 reserved reference that is not none has no block defined and is always
@@ -485,13 +579,13 @@ refused. No slice can ship a map that half works.
 | Slice | Builds | Lifted code that leaves | Proof |
 |---|---|---|---|
 | **W0** census and baseline | no engine code. `h2 graph build` on the tree, then the lifted callers of each Rust entry that turns an id into geometry; `profile.entries` over those ranges, `render.frame` and `sim.ledger` on one retail map and one Halo 3 map | none | a dated note under `docs/engine/notes/` |
-| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; the part-count check of "What the guest keeps"; the map-file readers there moved to `LevelGeo`; the render twin writer (`h2 maps widen`) | none | render twin |
+| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; the part-count check of "What the guest keeps"; the map-file readers there moved to `LevelGeo`; the twin writer (`h2 maps widen`) with each section's opaque-vertex count | none | render twin |
 | **W2** typed ids | the id newtypes and boundary functions through `sim-collision`, `sim-collision-bridge`, `scene-extract` and `sim-havok::structure`; no behaviour change | none | the existing differentials, unchanged |
 | **W3** wide collision | `Bsp` with `u32` ids; the `wgeo` collision block as a decode source (`Bsp::from_wide`) and the level's install (`sim_collision::wide_level::install`); `WideHit` and its store; entries A to J on a wide BSP, J writing its hit as a live hull's; the three readers of "Ids at the guest boundary" | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin; on synthetic BSPs, `a_retail_bsp_answers_the_same_through_the_block` and `a_bsp_past_every_retail_cap_answers_with_its_ids` |
-| **W4** physics on wide surfaces | built (W4a): `level_geo::physics` (the type 7 key, `StructureGeo`), the collidables built at install, and type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`) and the ray's level callbacks, the polygon written as `sim_havok::structure::build_live_bits` writes one; the cap `physics`, off. Built (W4b-1): the builder `0x1edd00` whole, on every map, its lifted body pruned. Not built (W4b): the level-mesh agents (`0x2ea410`, `0x2eb990`, `0x2fa2f0`, `0x2faa60`, `0x2fb150`) | on a wide map the lifted key filter and getter are never reached; the five agents leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
-| **W5** decals | the `Decals` store and the builder over `LevelGeo` ([Decals](#decals)) | the island under `0x17ee20` (18 functions), the pool allocator | decal differential |
+| **W4** physics on wide surfaces | built (W4a): `level_geo::physics` (the type 7 key, `StructureGeo`), the collidables built at install, and type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`) and the ray's level callbacks, the polygon written as `sim_havok::structure::build_live_bits` writes one; the cap `physics`, off. Built (W4b-1): the builder `0x1edd00` whole, on every map, its lifted body pruned. Built: the reversed agents `0x2eb990`, `0x2faa60`, `0x2fb910` and the child-list update `0x2e96a0`, the BV-tree agent `0x2ea410` (inline in the pair pass too) and the sphere welding agent `0x2fb150` as typed entries ([havok-level-agents.md](sim-havok/havok-level-agents.md)). Not built (W4b): the welding agent `0x2fa2f0` | on a wide map the lifted key filter and getter are never reached; the five agents leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
+| **W5** decals | built: the `Decals` store and the builder, its world over the installed wide level on a wide map ([Decals](#decals)); the cap `decals`, off | the island under `0x17ee20` (18 functions), the vertex pool in the game-state arena | decal differential |
 | **W6** clusters past 512 | visible-set rows and flood pools sized from the map; object marks in Rust | the guest's 512-entry mark array | left out until a map needs it |
-| **W7** converters | `h1-convert` and `h3-convert` write `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold. With W4: the `sbsp`'s MOPP over the collidables, keyed type 7 in `level_geo::physics::order` | none | each converted level's render census and query sweep |
+| **W7** writers | the twin writer carries every block a wide map needs from a retail map (W7a, built: [The twin](#the-twin)): the render block with opaque-vertex counts, the collision block, the path refs block and the type 7 MOPP. `h1-convert` and `h3-convert` write `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold. With W4: the `sbsp`'s MOPP over the collidables, keyed type 7 in `level_geo::physics::order` | none | the twin tests (`the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program`, `every_disc_structure_twins_its_collision`); each converted level's render census and query sweep |
 
 W1 and W2 start together. W3 follows W2; W4 and W5 follow W3. W7 lands
 per block as its slice does. A level inside every retail cap is still
@@ -510,7 +604,7 @@ the 18 functions stays the reference for behaviour.
 | Piece | Today | Design |
 |---|---|---|
 | Records, buckets, overlap history, kept counts | `Decals`, gathered from the guest arena (`0x4ea950`, `0x4ea94c`) each step and written back | `sim_effects::decals::Decals`, saved with checkpoints (lane L7 of [world-teardown.md](engine/world-teardown.md)) |
-| Vertices | `0x14000` bytes at the top of the game-state arena, through the lifted allocator | a `Vec` in the store, sized by `DecalLimits::vertex_bytes` |
+| Vertices | `0x14000` bytes at the top of the game-state arena, a page pool (`sim_effects::page_pool`) over its guest record | a `Vec` in the store, sized by `DecalLimits::vertex_bytes` |
 | Builder | `sim_effects::decal_build`, run by the entry `0x17ee20` over the guest BSP | `sim_effects::decal_build`: setup, gather, clip, emit as functions over slices |
 | Neighbour surfaces | `gather`'s flood by edge with a sphere test per surface | the same flood over `LevelGeo`'s edge-to-surface pairs |
 | Shade | `engine::sim_lightmap::decal` over the lightmap store | `sim_lightmap`'s store |
@@ -530,7 +624,7 @@ shared edge.
 | Built | Where | From |
 |---|---|---|
 | `Decals`, `DecalLimits::RETAIL`, guest bytes both ways | `sim_effects::decals` | the arena blocks, the owner table `0x4c8798` |
-| Init, dispose, the map's reset and end, the owner rebuild, the cluster moves, the flush, the flag drop, the tick, the cluster's release, the chain delete | `decals::lifecycle` | `0x17d220`, `0x17d2a0`, `0x17d2e0`, `0x17d330`, `0x17d190`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690` (`0x17cc60`, `0x17ccd0`), `0x17d710`, `0x17d810` |
+| Init, dispose, the map's reset and end, the owner rebuild, the cluster moves, the flush, the flag drop, the tick, the cluster's release, the chain delete | `decals::lifecycle` | `0x17d220`, `0x17d2a0`, `0x17d2e0`, `0x17d330`, `0x17d190`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690` (with the root update and lifetime step `0x17cc60`, `0x17ccd0`), `0x17d710`, `0x17d810` |
 | `record_new`, `keep_trim`, `record_clone`, `spread_clusters` | `decals::records` | `0x17cfa0`, `0x17ce60`, `0x17d100`, `0x180b60` |
 | `DecalWorld`, `DecalRng`, `Fpu`, `Frame`, `DrawCache`, `WorkList`, `ClipScratch`, `Refusal` | `sim_effects::decal_build` | `add_chain`'s frames, the stream word, the BSP reads |
 | Setup: the overlap gate and history slot, the basis, the three draws, the sprite or square extents, the residency refusal | `decal_build::setup` | `0x17ef10`, `0x17cb00`, `0x142390`, `0x11d000` |
@@ -540,17 +634,34 @@ shared edge.
 | Emit: the lift, the quads, the record, the vertex words, the fan, the object transform, the colour, the spread | `decal_build::emit` | `0x180d80`, `0x180c60`, `0x30bf0`, `0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0` |
 | The shade: the default colour, the structure hit, the lightmap texel; a wide surface logs a gap and takes the default | `engine::sim_lightmap::decal`, `sim_lightmap::sample::lightmap_sample` | `0x0d47d0`, `0x0d16d0` |
 | The draw over the store, chosen by `install_store` | `scene_extract::decals` | the guest walk of `0x4c152c` and the pool |
-| The entry, the lifecycle hooks, the arena gather and write-back, the pool's allocator over the guest's | `sim_bridge::sim_decal_build` | `0x17ee20`; `0x17d190`, `0x17d2e0`, `0x17d330`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690`, `0x17d710`, `0x17d810`; `0x43820`, `0x43850` |
+| The entry, the lifecycle hooks, the arena gather and write-back, the store's view of the pool | `sim_bridge::sim_decal_build` | `0x17ee20`; `0x17d190`, `0x17d2e0`, `0x17d330`, `0x17d350`, `0x17d440`, `0x17d520`, `0x17d5f0`, `0x17d690`, `0x17d710`, `0x17d810`; `0x43820`, `0x43850` |
 
 The game runs them: `0x17ee20` and the lifecycle are Rust entries that
 replace the guest ([decal-builder-port.md](sim-effects/decal-builder-port.md),
 "The entry and its hooks"). The arena stays the store's saved form, so
 checkpoints, snapshots and the arena hash carry it with no hook of their
-own. The vertex pool's allocator (`0x13d170` at `[0x509448]`) stays
-lifted, reached through `decals::Allocator`; the store answers its two
-callbacks (`0x43820`, `0x43850`). Init `0x17d220` and dispose `0x17d2a0`
-stay lifted. The builder reads the guest's BSP, so a wide map's
-`LevelGeo` is not its world yet.
+own. The vertex pool (`0x13d170`'s record at `[0x509448]`) is a page pool in
+Rust over the guest record ([page-pool.md](sim-effects/page-pool.md)),
+reached through `decals::Allocator`; the store answers its two callbacks
+(`0x43820`, `0x43850`) in Rust. A larger pool is in page-pool.md,
+"Limits". Init `0x17d220` is a typed entry
+(`sim_decal_build::init`) and dispose `0x17d2a0` is
+`engine::native_cache_flush`'s body; both keep retail's counts.
+
+On a wide map the BSP a call names is the empty guest header of a wide
+BSP, and the placement holds no surface word, as J writes a wide hit's record.
+The tests are `the_wide_world_reads_what_the_guest_bsp_holds` and
+`a_decal_lands_on_a_wide_surface_as_on_the_guest_one`
+(`sim_decal_build/tests.rs`), on the two-square floor widened.
+`sim_decal_build::world::Wide` answers the builder's reads of that BSP
+(surfaces and planes from its `Bsp`, edges and vertices from its
+collision block, 32-bit ids) from the installed level
+(`sim_collision::wide_level`, found by `WideLevel::named`), and the
+seed surface is the `WideHit` J kept under the placement's address and
+the game tick. A placement with no such hit, or one on another BSP,
+builds no decal and logs a gap once. The flood, the shade and the
+cluster placement still read the guest's clusters and structure: the
+shade takes the default colour on a wide surface.
 
 ## Interfaces
 
@@ -589,7 +700,8 @@ stay lifted. The builder reads the guest's BSP, so a wide map's
 | Test | Method | Passes when |
 |---|---|---|
 | Render twin | `every_disc_map_twin_builds_its_source_world`: each disc map's twin written by `level_geo::twin::write` to a temporary directory; source and twin through `native_render::load::load_world` | the twin's checksum is valid, the source has no wide geometry and the twin has; section streams and draw lists are equal |
-| Twin writer | `the_twin_moves_every_section_into_its_wgeo_tag` on an invented map | sections out, part tables kept with zero ranges, leaf runs empty, checksum valid, the `wgeo` block decodes to the source sections |
+| Twin writer | `the_twin_moves_every_section_into_its_wgeo_tag` on an invented map | sections out, part tables kept with zero ranges, leaf runs empty, checksum valid, the `wgeo` block decodes to the source sections, each section's opaque-vertex count the source's |
+| Twin collision | `the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program` and `a_collision_the_twin_cannot_carry_is_refused_by_name` on an invented map (a stand-in writer); `every_disc_structure_twins_its_collision` (`disc/wide_twin.rs`, `H2_DISC`) with `sim_collision_bridge::wide_twin::collision` on each disc structure | the root names the collision and path refs blocks, the guest headers are empty, the MOPP sits in freed bytes and the second program's bytes stay, a MOPP that fits nowhere is refused by name; on the disc each decoded BSP equals the guest decode, the MOPP's keys cover every collidable with a polygon once, and every surface's path ref equals the guest's |
 | Part-count refusal | `a_part_count_the_guest_table_disagrees_with_is_refused_by_name`, `a_wide_section_past_256_parts_is_refused_by_name` | each is a load error naming the section |
 | Map-file readers on a twin | `a_wide_twin_lists_and_opens_its_sections_from_the_wgeo_tag_and_refuses_a_save` (`geometry-edit`, the invented textured map's twin); `a_wide_store_gives_the_same_triangles_with_no_sbsp_section_read` (`cmd-live` `live_geometry_tests.rs`); the wide-store case of `mismatched_group_reports_its_pages_and_a_matched_bitmapless_group_is_measured` (`cmd-live` `lighting/census.rs`) | the twin's listed counts and opened mesh equal the source's and its save is refused; a reader given a `StructureSections::from_wide` store gives the retail store's result with no `sbsp` section read |
 | Collision block round trip | `every_disc_bsp_survives_the_wide_block`: each disc structure and instance definition BSP through `Bsp::wide`, `encode_collision` and `decode_collision` under `GeoLimits::RETAIL`, then `Bsp::from_wide` | every array equals the guest decode's; rays and points answer as the guest decode does under the same `Consts` |
@@ -633,7 +745,11 @@ stay lifted. The builder reads the guest's BSP, so a wide map's
   structure from a part table with zero ranges: read from the code, not
   run.
 - A twin's frames from fixed cameras against its source's (pixel-equal),
-  and a twin running in the game at all.
+  and a twin running in the game at all. A twin with collision is refused
+  at load until the `hit_readers`, `physics` and `guest_planes` caps are on.
+- `twin::write` with the real collision writer runs only through
+  `h2 maps widen`: the unit tests give it a stand-in, and the disc test
+  runs the writer on each `sbsp` but not the whole twin.
 - Frame time, collision cost and memory on a Halo 3 level at run time.
 - That a wide BSP's leaf ids index the structure's own leaf table
   (`[structure+0x30]`), as R's leaf list and J's locations take them:
@@ -648,9 +764,9 @@ stay lifted. The builder reads the guest's BSP, so a wide map's
   held `WideHit`'s plane the level's.
 - Entry J on a wide BSP is checked against its guest decode on the
   harness's synthetic wall only, and C on the bridge's.
-- A wide structure hit's pathfinding sector: no block maps a wide surface
-  to its pathfinding ref, so `0x1fa3a0`'s callers store none on a wide
-  structure hit, as for a live hull's hit on a retail map.
+- A wide structure hit's pathfinding sector from the `path_refs` block:
+  the reads are unit-tested and the twin's refs equal retail's on the
+  disc, but no actor has stood on a twin.
 - The sites' frame offsets (`0x10b850`'s record `esp+0x58` and handle
   `esp+0x140`, `0xdfdb0`'s record `esp-0xc8`, `0xf1070`'s record
   `esp+0x24`) are read from the disassembly; the sites have not run in
@@ -675,9 +791,9 @@ stay lifted. The builder reads the guest's BSP, so a wide map's
 - The install has run in unit tests only: no map with a `wgeo` collision
   block loads yet (admission), so the `BSP_SWITCH`, revert and snapshot
   observers have not run against a game.
-- No wide map's program keys type 7 yet: nothing writes it (W7), so the
-  key pass and getter have answered type 7 keys in unit tests only, and
-  no body has stood on a collidable in a game.
+- The twin writes a type 7 program, but no twin with it loads yet
+  (admission), so the key pass and getter have answered type 7 keys in
+  unit tests only, and no body has stood on a collidable in a game.
 - A placement's polygon is transformed once, at install, under the
   default MXCSR; retail transforms a type 5 child at query time under the
   guest's. They differ only where a product is subnormal and the guest

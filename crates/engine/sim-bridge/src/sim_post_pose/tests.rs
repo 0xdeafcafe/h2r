@@ -1,7 +1,9 @@
 //! The post-update shell's typed entries against the lifted `bc5e0`,
 //! `bd090`, `be1d0` and `bef30` (`crate::lifted_diff`; needs `H2_XBE`, else
-//! each test passes without running). Every callee is a stub on both sides;
-//! what a callee would leave in memory is its stub's effect. Each seed
+//! each test passes without running). Every callee is a stub on both sides
+//! (but those the installed `bd090` runs in Rust, which run lifted on the
+//! lifted side in its `Rust` and `Ports` checks); what a stubbed callee
+//! would leave in memory is its stub's effect. Each seed
 //! fills the bodies, definitions and retail's frame with pseudo-random
 //! words, then sets the words the function branches on and picks the
 //! stubs' answers. The callout logs (targets, the registers the typed call
@@ -184,15 +186,67 @@ fn the_typed_nodes_notify_matches_be1d0() {
 
 // `bd090`.
 
-fn pose_entry(cx: Cx) -> EntryFuture {
-    Box::pin(node_matrices_entry(cx))
+/// What a `bd090` check runs in Rust on the typed side; the lifted side runs
+/// those callees' lifted bodies, every other callee a stub on both sides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pose {
+    /// Every callee a guest call and the walk declined: the kernel as the
+    /// stubs see it.
+    Stubs,
+    /// The installed host with the pose callees' ports off: the pose
+    /// matrix, the composition, the root transform, the eight getters, the
+    /// after-root dispatcher and the walk.
+    Rust,
+    /// [`Pose::Rust`] and the ports of `16d940`, `e1670`, `1d3920`, `a98b0`
+    /// and `a9940`, in a world where each takes its call.
+    Ports,
 }
 
-fn check_pose(seed: u32) -> bool {
+/// The MXCSR the lifted harness's CPU starts with: the typed side's leaves
+/// run under the same, as in play they run under the guest's at the entry.
+fn harness_mxcsr() -> u32 {
+    Cpu::default().mxcsr
+}
+
+fn pose_guest_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::new(&cx);
+    Box::pin(node_matrices_with(cx, h))
+}
+
+fn pose_rust_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose_under(&cx, false, harness_mxcsr());
+    Box::pin(node_matrices_with(cx, h))
+}
+
+fn pose_ports_entry(cx: Cx) -> EntryFuture {
+    let h = Calls::pose_under(&cx, true, harness_mxcsr());
+    Box::pin(node_matrices_with(cx, h))
+}
+
+/// The image's bytes at `at`, written on both sides.
+fn image_bytes(w: &mut Writes, image: &Image, at: u32, len: u32) {
+    let i = (at - image.ram.base) as usize;
+    w.push((at, image.ram.bytes[i..i + len as usize].to_vec()));
+}
+
+/// The type descriptor the after-root dispatcher `1090d0` reads, its levels
+/// and their `+70` slot (a stub, or none).
+const DESCRIPTOR: u32 = 0x0066_6400;
+const LEVELS: u32 = 0x0066_6500;
+const AFTER_ROOT_SLOT: u32 = 0x0066_7000;
+/// The motion state `[4cf77c]` the motion ports read (mode at `+8`).
+const MOTION_STATE: u32 = 0x004c_f77c;
+const MOTION_AT: u32 = 0x0066_6200;
+/// `16d940`'s 1.0.
+const POSE_ONE: u32 = 0x0045_dbc0;
+
+/// One seeded `bd090` in `mode`.
+fn check_pose(seed: u32, mode: Pose) -> bool {
+    let Some(image) = Image::get() else { return false };
     let s = STACK - node_matrices::FRAME_BYTES;
     let mut r = Rng::new(seed);
     let mut w = Writes::new();
-    fill(&mut w, BODY, 0x600, &mut r);
+    fill(&mut w, BODY, 0x700, &mut r);
     fill(&mut w, PARENT_BODY, 0x200, &mut r);
     fill(&mut w, DEF, 0x100, &mut r);
     fill(&mut w, MODEL, 0x100, &mut r);
@@ -200,8 +254,9 @@ fn check_pose(seed: u32) -> bool {
     fill(&mut w, NODES, 0x60 * 10, &mut r);
     fill(&mut w, DEFAULT_AT, 0x20, &mut r);
     fill(&mut w, s + 0x10, 0xe8, &mut r);
-    fill(&mut w, a::MASK, 0x20, &mut r);
-    fill(&mut w, a::SHARED_ORIENTATIONS, 0x20, &mut r);
+    // The mask and the word before it (`bfed0` with no bits ands word -1).
+    fill(&mut w, a::MASK - 4, 0x24, &mut r);
+    fill(&mut w, a::SHARED_ORIENTATIONS, 0x20 * 10, &mut r);
     objects(&mut w);
     put(&mut w, BODY, TAG);
     put(&mut w, points::TAG_ENTRIES.base, TAGS);
@@ -218,13 +273,34 @@ fn check_pose(seed: u32) -> bool {
     byte(&mut w, BODY + 0xc0, r.pick(&[0, 0x40, 0x40]) as u8);
     put(&mut w, a::COMPONENTS, COMPONENT_ARRAY);
     put(&mut w, COMPONENT_ARRAY + DATA, COMPONENT_DATA);
-    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200, 0x200]) as u16);
+    // The component record `1d3920` reads: flags `+4` bit 9 set, so its
+    // port answers before the node loop.
+    let record = COMPONENT_DATA + (COMPONENT & 0xffff) * 160;
+    fill(&mut w, record, 0xa0, &mut r);
+    put(&mut w, record + 4, r.next() | 0x200);
+    // The orientations: shared, under the matrices (nine records reach
+    // them, which the walk declines), or clear of them.
+    half(&mut w, BODY + 0x112, r.pick(&[0xffff, 0x200, 0x540]) as u16);
     put(&mut w, DEF + 0x38, r.pick(&[NONE, MODEL_TAG, MODEL_TAG, MODEL_TAG, MODEL_TAG]));
     put(&mut w, MODEL + 4, r.pick(&[NONE, SKELETON_TAG, SKELETON_TAG, SKELETON_TAG]));
     put(&mut w, BODY + 0x14, r.pick(&[NONE, PARENT]));
+    // The parent's node, whose matrix the root transform reads.
+    byte(&mut w, BODY + 0x18, r.pick(&[0, 1, 2]) as u8);
     half(&mut w, PARENT_BODY + 0x116, 0x100);
-    half(&mut w, BODY + 0x12a, 0x180);
+    // `bf5a0`: an animation block, or none.
+    half(&mut w, BODY + 0x12a, r.pick(&[0x180, 0x180, 0x180, 0xffff]) as u16);
     put(&mut w, BODY + 0x180 + 0x68, r.pick(&[NONE, 7, 7, 7]));
+    // `bfc90`: attached or not; `bff10`: the model's node mask `+a4`
+    // empty or not.
+    byte(&mut w, BODY + 0xb3, r.pick(&[0, 0, 1]) as u8);
+    if r.pick(&[0, 1]) == 0 {
+        w.push((MODEL + 0xa4, vec![0; 0x20]));
+    }
+    if mode == Pose::Ports {
+        // `b6780` false: `1c6440`'s port, which reads the graph's tags, is
+        // not reached (its own differential holds it).
+        put(&mut w, BODY + 0x180, NONE);
+    }
     put(&mut w, a::MASK_INIT, r.pick(&[0, 1, 0x100]));
     let nodes = r.pick(&[0, 1, 2, 5, 9]);
     put(&mut w, SKELETON + 0x48, nodes);
@@ -236,28 +312,60 @@ fn check_pose(seed: u32) -> bool {
     put(&mut w, BODY + 0xd4, r.pick(&[NONE, 5, 5]));
     byte(&mut w, BODY + 0xd8, r.pick(&[0, 1, 1]) as u8);
     byte(&mut w, GRAPH + 0x16, r.pick(&[0, 2, 3]) as u8);
+    // `e1670`: a fade only for state 1 and kind 3; kind 0 answers zero.
+    byte(&mut w, BODY + 0x3dc, 0);
+    // The motion queries: a mode other than 4 or 5 answers false.
+    put(&mut w, MOTION_STATE, MOTION_AT);
+    put(&mut w, MOTION_AT + 4, 0);
+    put(&mut w, MOTION_AT + 8, r.pick(&[0, 1, 3]));
+    // `1090d0`: the body's type, its descriptor and up to two levels, each
+    // `+70` slot a stub or none.
+    let kind = r.pick(&[0, 1, 2]);
+    byte(&mut w, BODY + 0xaa, kind as u8);
+    put(&mut w, sim_objects::object_walks::DESCRIPTORS + 4 * kind, DESCRIPTOR);
+    let levels = r.pick(&[0, 1, 2]);
+    for i in 0..levels {
+        let level = LEVELS + 0x80 * i;
+        put(&mut w, DESCRIPTOR + 0x84 + 4 * i, level);
+        put(&mut w, level + 0x70, r.pick(&[AFTER_ROOT_SLOT, 0]));
+    }
+    put(&mut w, DESCRIPTOR + 0x84 + 4 * levels, 0);
+    // The leaves' constants and the pose matrix's cutoff, set or not yet.
+    use engine::function_eval::constant::{ONE, SMALL};
+    use engine::sim_native::pose::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
+    image_bytes(&mut w, image, ONE, 4);
+    image_bytes(&mut w, image, POSE_ONE, 4);
+    image_bytes(&mut w, image, SMALL, 4);
+    image_bytes(&mut w, image, engine::sim_anim::skeleton::SIGNS, 16);
+    put(&mut w, POSE_INIT_FLAGS, r.pick(&[0, 1, 0x100]));
+    put(&mut w, POSE_NORM_THRESHOLD, r.pick(&[0, 0x2edb_e6ff, 0x3c23_d70a]));
     let yes = |r: &mut Rng| r.pick(&[0, 1, 1, 0x100]);
-    let stubs = [
-        Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
-        Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
-        stub(a::PARENT_NODE, 1, PARENT_BODY + 0x180),
-        stub(a::SEED_ORIENTATIONS, 2, 0),
-        stub(a::HAS_ANIMATION, 0, yes(&mut r)),
-        stub(a::ATTACHED, 0, r.pick(&[0, 0, 1])),
-        stub(a::MASK_EMPTY, 0, r.pick(&[0, 0, 1])),
-        stub(a::MASK_INVERT, 0, 0),
-        stub(a::MASK_TRIM, 0, 0),
-        stub(a::ANIMATE, 3, 0),
-        Stub { edx_low: true, ..stub(a::SET_FLAG, 0, 0) },
-        stub(a::ANIMATION_VALID, 0, yes(&mut r)),
-        stub(a::ANIMATION_GRAPH, 0, GRAPH),
-        Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
-        Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
-        stub(a::ROOT_TRANSFORM, 5, 0),
-        stub(a::POSE_MATRIX, 2, 0),
-        stub(a::COMPOSE, 1, 0),
-        stub(a::AFTER_ROOT, 1, 0),
-    ];
+    let mut stubs = vec![stub(a::ANIMATE, 3, 0), stub(a::ANIMATION_GRAPH, 0, GRAPH), stub(AFTER_ROOT_SLOT, 2, 0)];
+    if mode != Pose::Ports {
+        stubs.extend([
+            Stub { xmm0: r.next(), ..stub(a::ROOT_SCALE, 0, 0) },
+            Stub { effect: Some((s + 0x70, r.next() & r.pick(&[0, 0x1fe, NONE]))), ..stub(a::COMPONENT_NODES, 3, 0) },
+            stub(a::SEED_ORIENTATIONS, 2, 0),
+            Stub { effect: Some((s + 0x2c, r.next())), ..stub(a::MOTION_POSITION, 0, yes(&mut r)) },
+            Stub { effect: Some((s + 0x64, r.next())), second: Some((s + 0x30, r.next())), ..stub(a::MOTION_BASIS, 0, yes(&mut r)) },
+        ]);
+    }
+    if mode == Pose::Stubs {
+        stubs.extend([
+            stub(a::PARENT_NODE, 1, PARENT_BODY + 0x180),
+            stub(a::HAS_ANIMATION, 0, yes(&mut r)),
+            stub(a::ATTACHED, 0, r.pick(&[0, 0, 1])),
+            stub(a::MASK_EMPTY, 0, r.pick(&[0, 0, 1])),
+            stub(a::MASK_INVERT, 0, 0),
+            stub(a::MASK_TRIM, 0, 0),
+            Stub { edx_low: true, ..stub(a::SET_FLAG, 0, 0) },
+            stub(a::ANIMATION_VALID, 0, yes(&mut r)),
+            stub(a::AFTER_ROOT, 1, 0),
+            stub(a::ROOT_TRANSFORM, 5, 0),
+            stub(a::POSE_MATRIX, 2, 0),
+            stub(a::COMPOSE, 1, 0),
+        ]);
+    }
     let case = Case {
         point: points::OBJECT_NODE_MATRICES.base,
         writes: &w,
@@ -266,23 +374,68 @@ fn check_pose(seed: u32) -> bool {
         stubs: &stubs,
         watch: &[
             (BODY + 4, 4),
-            (BODY + 0x200, 0x100),
+            // The orientations at `+200` and `+540` and the matrices at `+300`.
+            (BODY + 0x200, 0x500),
             (s + 0x10, 0xe8),
-            (a::MASK, 0x20),
+            (a::MASK - 4, 0x24),
             (a::MASK_INIT, 4),
-            (a::SHARED_ORIENTATIONS, 0x20),
+            (a::SHARED_ORIENTATIONS, 0x20 * 10),
+            (POSE_NORM_THRESHOLD, 8),
         ],
     };
-    check_masked(&format!("bd090 seed {seed}"), &case, &pose_entry, 0)
+    let entry: &EntryFn = match mode {
+        Pose::Stubs => &pose_guest_entry,
+        Pose::Rust => &pose_rust_entry,
+        Pose::Ports => &pose_ports_entry,
+    };
+    check_masked(&format!("bd090 seed {seed} ({mode:?})"), &case, entry, 0)
 }
 
 #[test]
 fn the_typed_node_matrices_match_bd090() {
     for seed in 1..=600 {
-        if !check_pose(seed) {
+        if !check_pose(seed, Pose::Stubs) {
             return;
         }
     }
+}
+
+/// The installed host: no guest call for the pose matrix, the composition,
+/// the root transform, the getters or the after-root dispatcher, and the
+/// walk (or, where it declines, the node by node leaves) leaving the
+/// matrices and the cutoff the lifted loop leaves.
+#[test]
+fn the_installed_node_matrices_with_rust_leaves_match_bd090() {
+    for seed in 1..=600 {
+        if !check_pose(seed, Pose::Rust) {
+            return;
+        }
+    }
+}
+
+/// The installed host with the pose callees' ports on, each taking its
+/// call: the guest calls left are the animate `bdb60` and the type slots.
+#[test]
+fn the_installed_node_matrices_with_the_ports_on_match_bd090() {
+    for seed in 1..=600 {
+        if !check_pose(seed, Pose::Ports) {
+            return;
+        }
+    }
+}
+
+/// In play the host runs its leaves under the MXCSR the entry carries
+/// (`Cx::mxcsr`, set by `hooks::entry`); one that unmasks an exception
+/// keeps every callee a guest call.
+#[test]
+fn the_installed_host_runs_under_the_entrys_mxcsr() {
+    let cx = |mxcsr| Cx::with_mxcsr(std::sync::Mutex::new(FakeGuest::new()), Regs::default(), mxcsr);
+    for mxcsr in [0x1f80, 0x1fa0, 0x9fc0] {
+        let h = Calls::pose(&cx(mxcsr), true);
+        assert_eq!((h.mxcsr, h.leaves), (mxcsr, Leaves::Pose { ports: true }), "{mxcsr:#x}");
+    }
+    let h = Calls::pose(&cx(0x1d80), true);
+    assert_eq!((h.mxcsr, h.leaves), (0x1d80, Leaves::Guest), "an unmasked exception");
 }
 
 // `bef30`.

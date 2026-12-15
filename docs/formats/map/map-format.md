@@ -240,8 +240,9 @@ counts. Without an explicit disc, these use the existing `H2_DISC`/`disc/`
 selection. A local map path does not need a disc. Group filters use the printed
 FourCC order. Neither command writes game data.
 `h2 maps widen MAP --out PATH [--disc disc.iso] [--force]` writes MAP's wide
-twin to PATH, a new map file with each structure's render sections in a
-`wgeo` tag ([wide-geometry.md](../../engine/wide-geometry.md), "The render twin").
+twin to PATH, a new map file with each structure's render sections, collision
+BSPs and surface path refs in a `wgeo` tag and its type 7 MOPP in the `sbsp`
+([wide-geometry.md](../../engine/wide-geometry.md), "The twin").
 It never overwrites MAP and refuses an existing PATH without `--force`. Load
 the twin by its map name from an override directory: `H2_MAP_DIR=DIR h2 play
 --level NAME` with the twin at `DIR/NAME.map`.
@@ -438,7 +439,7 @@ arena; the game carves its other state down from the high end, and after the
 load `0x12c1e0` gives every page left between the two cursors to one pool
 (`0x13d8b0`, a page cache with no fixed size). So tag growth and that pool
 share the arena, and a bigger arena is more room for both. Our runtime grows
-it by `map::arena::GROWTH` (32 MiB) at the high end, and guest RAM by the
+it by `map::arena::GROWTH` (32 MiB, ["One setting"](#one-setting)) at the high end, and guest RAM by the
 same, so nothing a map names moves and what lies after the arena keeps
 retail's room (E, `h2 disasm 0x12b400`, `0x12c1e0`, `0x13d8b0`).
 
@@ -450,7 +451,7 @@ retail's room (E, `h2 disasm 0x12b400`, `0x12c1e0`, `0x13d8b0`).
 | Contiguous window | `0x80061000..0x83145000` | `0x80061000..0x85145000` |
 | Tag cache base | `0x80061000` | `0x80061000` (unchanged) |
 | After the arena (image, stacks, kernel) | `0x3145000..0x4000000` | `0x5145000..0x6000000` |
-| `max_metadata_size` | largest retail `+0x1c` of the type | that plus `0x2000000` |
+| `max_metadata_size` | largest retail `+0x1c` of the type | that plus `GROWTH` (`0x2000000`) |
 
 The end and the size occur in the image only as two immediates in
 `0x12b400` (`mov eax,3145000h` at `0x12b41d`, `push 30E4000h` at
@@ -466,13 +467,44 @@ makes the two patches at run time:
 
 The size patch goes through the kernel, so it maps and books every page of
 the grown arena (XPhysicalProtect on a carved piece needs that). Joined campaign
-structures, navigation and sandbox tags share the enlarged budget. The
-runtime and generated code agree on the physical page count through ABI v4.
-A change in that count moves fields after the dirty bitmap and changes the
-flat-memory plane stride. The image stamp includes the ABI version.
+structures, navigation and sandbox tags share the enlarged budget.
 
-**Test:** `crates/formats/map/src/arena.rs` (layout: page alignment, fixed
-base, room after the arena), `crates/extensions/game-core/src/tag_arena.rs`
+#### One setting
+
+`map::arena::GROWTH` is the only place the growth is set. Everything sized by
+the arena or by guest RAM derives from it (`arena_for`, `ram_for`):
+
+```text
+map::arena::GROWTH ─┬─ ARENA ── tag-arena patches, hot-tags window, h3-convert blob cap
+                    ├─ RAM ──┬─ runtime::guest::RAM_SIZE ── kernel physical memory, bounce ring
+                    │        └─ lowering::fastmem::RAM_SIZE ─┬─ Cranelift and wasm recipes
+                    │                                        └─ emit: -DH2_RAM_SIZE (C tier)
+                    └─ writer::max_metadata_size_for ── level sandbox, scenario editor, kits
+```
+
+| Rule | Where |
+|---|---|
+| A growth is a whole number of 256 KiB steps (one dirty-bitmap word) and keeps guest RAM inside the contiguous window (at most 448 MiB) | `arena::growth_refusal`, a compile-time assert on `GROWTH` |
+| The generated C takes the size as `-DH2_RAM_SIZE` when it differs from `h2fastmem.h`'s own value, so the build stamp changes with it and a module built for another size is rebuilt, not loaded | `emit::compile::ram_size_flag` |
+| The fast tier's stamp and shard cache hash `arena.rs` | `crates/runtime/recomp/build.rs` |
+
+The dirty bitmap and the flat-memory plane stride follow guest RAM (ABI v4
+sizes them by `H2_RAM_SIZE`). Changing `GROWTH` rebuilds the game image, and
+every guest copy grows by the difference (the bounce ring keeps
+`variants + 1` whole RAMs). The tests run the layout and the bounds at
+`GROWTH` and at `RAISED_GROWTH` (96 MiB, guest RAM 160 MiB).
+
+What to raise it to is read from a running game with
+[`memory.tags`](../../extensions/agent/agent-api-world.md#memorytags) after a
+play-through of the heaviest maps: `pool.refused` (requests the pool turned
+away), `pool.pages` against `pool.peak_resident_pages` (how much of the pool
+was in use at once) and `high_side.unnamed_bytes` (carves off the high end no
+field names). A map type needs its tag growth plus the pool pages it uses
+beyond retail's worst case.
+
+**Test:** `crates/formats/map/src/arena.rs` (layout at `GROWTH` and
+`RAISED_GROWTH`: page alignment, fixed base, room after the arena, the
+refused growths), `emit::compile` (`the_ram_size_flag_follows_the_arena_growth`), `crates/extensions/game-core/src/tag_arena.rs`
 (only the retail request and cursors are patched).
 
 ### Growing the metadata
@@ -517,8 +549,12 @@ read from a running game. The bound is the largest `+0x1c` of any retail map of
 the same type on the owner's disc (V, `writer::retail_max_metadata_size`):
 campaign `0xc24000`, multiplayer `0x62c000`, main menu `0x1d3000`, shared
 `0x445000`, campaign-shared `0x69e000`, plus the arena's growth
-(`0x2000000`, "The tag arena"), so the pool keeps at least retail's worst
-case. Multiplayer takes the campaign's figure: `memory.tags` reads the same
+(`map::arena::GROWTH`, "The tag arena"), so the pool keeps at least retail's
+worst case. `writer::max_metadata_size_for(cache_type, growth)` gives the
+bound for any growth, and `MapEditor::for_arena_growth` builds a map for a
+runtime grown by another amount (refused for a growth `arena::growth_refusal`
+refuses); every check that reads `max_metadata_size` (the level sandbox, the
+scenario editor's `TagMemory`, the content and Forge kits) follows `GROWTH`. Multiplayer takes the campaign's figure: `memory.tags` reads the same
 arena for a multiplayer map as for a campaign, so a multiplayer map at the
 campaign's bound leaves the pool retail's worst case
 ([note](../../games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md)). [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6 has the details and

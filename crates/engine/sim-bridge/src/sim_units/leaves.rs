@@ -173,7 +173,6 @@ pub(super) fn seats_next(host: &UnitCalls, it: u32) -> bool {
 /// The five run no guest body: [`REPLACED`]'s guest code is left out of the
 /// lift.
 pub(crate) fn install(b: &mut Builder) {
-    super::after_root::install(b);
     b.raw()
         .implement_async(&points::UNIT_IMPORT_FRACTION, LABEL, |cx| -> EntryFuture { Box::pin(import_fraction_entry(cx)) })
         .replaces_guest();

@@ -10,6 +10,8 @@
 //!   into the guest's `u16` fields, refusing ([`Narrow`]) what does not fit.
 //! - [`limits`]: [`GeoLimits`], the counts a level may reach, and
 //!   [`GeoLimits::RETAIL`]; [`GeoCaps`], the `wgeo` blocks a build reads.
+//! - [`paths`]: the `wgeo` path refs block, each wide structure surface's
+//!   pathfinding ref, and the retail refs it is written from.
 //! - [`physics`]: the type 7 physics key and [`StructureGeo`], a wide
 //!   structure's collidables and their polygons.
 //! - [`render`]: render sections with `u32` indices and ranges.
@@ -18,10 +20,12 @@
 //! - [`store`]: a structure's `wgeo` tag read from its map file, held to
 //!   the `sbsp`'s part table, and the sections a map-file reader takes.
 //! - [`twin`]: a map's wide twin written: its structures' sections moved
-//!   into `wgeo` tags.
+//!   into `wgeo` tags, with their collision, path refs and type 7 MOPP when
+//!   a collision writer is given.
 
 pub mod ids;
 pub mod limits;
+pub mod paths;
 pub mod physics;
 #[cfg(feature = "sections")]
 pub mod render;

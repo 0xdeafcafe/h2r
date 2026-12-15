@@ -1,7 +1,10 @@
 //! The wide twin over an invented map: one structure in a BSP region with
 //! two clusters (the second with no geometry) and one instanced
-//! definition, each section a raw block of this map. Every byte is made up
-//! here.
+//! definition, each section a raw block of this map, with a structure
+//! collision BSP header, a definition's, a pathfinding block, a MOPP and a
+//! second program. Every byte is made up here; the collision writer is a
+//! stand-in (the real one, `sim_collision_bridge::wide_twin`, is tested
+//! there and on the disc).
 
 use std::io::Cursor;
 
@@ -11,9 +14,11 @@ use tags::geometry::{BlockResource, RawSource, ResourceKind, Section, TagView};
 use tags::geometry_write::{ResourceData, SectionData, encode_section};
 use tags::structure::{STRUCTURE_SECTION, StructureRender};
 
-use super::write;
+use super::{Collision, CollisionTwin, CollisionWriter, write};
+use crate::limits::GeoLimits;
+use crate::paths;
 use crate::render::WideSection;
-use crate::store::{StructureSections, render_block, structure_geo};
+use crate::store::{Error, StructureSections, render_block, structure_geo};
 use crate::wgeo;
 
 /// Raw blocks of one map file held in memory.
@@ -111,8 +116,23 @@ fn invented() -> (Vec<u8>, TagId) {
     let a = set.add_raw(a, 0x200);
     let b = set.add_raw(b, 0x200);
 
-    let mut root = Block::zeroed(0x200);
+    let mut root = Block::zeroed(0x290);
     root.put_u32(8, 0x00c0_ffee);
+    // The structure collision BSP: three surfaces, four edges, six vertices
+    // (header blocks 5, 6, 7); the other blocks empty.
+    let mut header = Block::zeroed(0x40);
+    header
+        .block(8 * 5, 3, Block::new(vec![0x11; 3 * 8]))
+        .block(8 * 6, 4, Block::new(vec![0x22; 4 * 12]))
+        .block(8 * 7, 6, Block::new(vec![0x33; 6 * 16]));
+    root.block(0x14, 1, header);
+    // The pathfinding block: refs for the first two of the three surfaces.
+    let mut pf = Block::zeroed(0x48);
+    pf.block(0x10, 2, Block::new([9u32, 0x8000_0001].iter().flat_map(|r| r.to_le_bytes()).collect()));
+    root.block(0xc4, 1, pf);
+    // The old program and the second.
+    root.block(0x1e0, 0x20, Block::new(vec![0x55; 0x20]));
+    root.block(0x204, 0x10, Block::new(vec![0x99; 0x10]));
     // Two leaves of cluster 0 with runs of one and two triangles, three
     // surface references.
     let mut leaves = Block::zeroed(16);
@@ -125,6 +145,8 @@ fn invented() -> (Vec<u8>, TagId) {
     root.put_u32(0xa4, 1);
     let mut d = geometry(0xc8, bsp, Some((RawRef::Local(b), b_len, b_table)));
     d.block(0xb8, 1, Block::new(vec![0, 0, 1, 0, 0, 0, 0, 0])).block(0xc0, 1, Block::new(vec![0x66; 8]));
+    // The definition's collision BSP: one surface.
+    d.block(0x70 + 8 * 5, 1, Block::new(vec![0x44; 8]));
     root.block(0x138, 1, d);
     set.tag_mut(bsp).unwrap().payload = TagPayload::Built(root);
     let region = set.add_bsp(bsp, None);
@@ -159,11 +181,12 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     let before = sections(&source, bsp);
     assert!(before[0].is_some() && before[1].is_none() && before[2].is_some());
 
-    let twin = write(&mut Map::from_reader(Cursor::new(&source[..])).unwrap()).unwrap();
+    let twin = write(&mut Map::from_reader(Cursor::new(&source[..])).unwrap(), None).unwrap();
     assert_eq!(twin.structures.len(), 1);
     let s = &twin.structures[0];
     assert_eq!((s.slot, s.bsp, s.sections, s.vertices, s.indices), (0, bsp, 3, 8, 18));
     assert!(s.undecoded.is_empty());
+    assert_eq!(s.collision, None, "a render twin");
 
     // The file reads, its checksum holds, and it has one wgeo tag.
     let mut map = Map::from_reader(Cursor::new(&twin.bytes[..])).unwrap();
@@ -175,15 +198,18 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     let root_bytes = map.read_tag_bytes(wgeo_tags[0].id).unwrap();
     let root = wgeo::Root::decode(TagView::new(&root_bytes, loc.address).at(0, wgeo::SIZE).unwrap()).unwrap();
     assert_eq!((root.structure, root.section_count, root.limits.section_parts), (0, 3, 256));
+    assert_eq!((root.collision, root.path_refs), (wgeo::RawRef::NONE, wgeo::RawRef::NONE));
 
-    // The wgeo decodes to the source's sections, widened.
+    // The wgeo decodes to the source's sections, widened, each with its
+    // owner's opaque-vertex count (the invented info's 4).
     let mut raw = Bytes(&twin.bytes);
     let geo = structure_geo(&mut map, &mut raw, bsp).unwrap().expect("the structure is wide");
     let want: Vec<WideSection> = before
         .iter()
-        .map(|s| s.as_ref().map_or_else(WideSection::none, WideSection::from_retail))
+        .map(|s| s.as_ref().map_or_else(WideSection::none, |s| WideSection::from_retail(s).with_opaque_vertices(4)))
         .collect();
     assert_eq!(geo.sections, want);
+    assert_eq!(geo.sections.iter().map(|s| s.opaque_vertices).collect::<Vec<_>>(), [4, 0, 4]);
 
     // The sbsp keeps each part table, its ranges zero, and no vertices or
     // indices; an owner with no geometry still has none.
@@ -229,7 +255,15 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     let mut nothing = Bytes(&[]);
     let h = held.definition(0, &structure.instance_definitions[0].geometry, &mut nothing, Some(1)).unwrap().unwrap();
     assert_eq!(h.indices, d.indices);
-    assert_eq!(read.opaque_vertices(&structure.instance_definitions[0].geometry), None);
+    // The twin's sbsp keeps the count zero; the store answers the source's.
+    let twin_header = &structure.instance_definitions[0].geometry;
+    assert_eq!(twin_header.info.unknown_0c, 0);
+    assert_eq!(read.opaque_vertices(0, twin_header), Some(4));
+    assert_eq!(read.opaque_vertices(1, twin_header), None, "no such definition");
+    // A render twin leaves the guest's collision as it was.
+    assert_ne!(word(0x14), 0);
+    let header = off(word(0x18));
+    assert_eq!(word(header + 8 * 5), 3);
 
     // The twin's structure is wide and names its render block; the source's is not.
     let (pointer, size) = render_block(&mut map, bsp).unwrap().expect("a render block");
@@ -239,9 +273,157 @@ fn the_twin_moves_every_section_into_its_wgeo_tag() {
     let retail = StructureSections::read(&mut source_map, &mut Bytes(&source), bsp).unwrap();
     let source_structure = StructureRender::read(&mut source_map, bsp).unwrap();
     let header = &source_structure.instance_definitions[0].geometry;
-    assert_eq!(retail.opaque_vertices(header), Some(usize::from(header.info.unknown_0c)));
+    assert_eq!(retail.opaque_vertices(0, header), Some(usize::from(header.info.unknown_0c)));
+    assert_eq!(header.info.unknown_0c, 4);
 
     // A twin is not twinned again.
-    let e = write(&mut map).unwrap_err();
+    let e = write(&mut map, None).unwrap_err();
     assert_eq!(e.to_string(), "map twin already has a wgeo tag");
+}
+
+/// A stand-in collision writer: a block of invented bytes and a program of
+/// `mopp` bytes, for a structure of three surfaces.
+struct Stand {
+    mopp: usize,
+}
+
+impl CollisionWriter for Stand {
+    fn write(&self, sbsp: &[u8], _address: u32, limits: &GeoLimits) -> Result<Collision, Error> {
+        assert_eq!(limits.section_parts, 256);
+        // The writer sees the source's bytes: the guest collision is there.
+        assert_eq!(u32::from_le_bytes(sbsp[0x14..0x18].try_into().unwrap()), 1);
+        Ok(Collision {
+            block: (0..100u8).collect(),
+            mopp: vec![0xe7; self.mopp],
+            surfaces: 3,
+            collidables: 4,
+            keyed: 4,
+            breakable: 1,
+            ringless: 0,
+        })
+    }
+}
+
+/// A writer that refuses.
+struct Refuses;
+
+impl CollisionWriter for Refuses {
+    fn write(&self, _: &[u8], _: u32, _: &GeoLimits) -> Result<Collision, Error> {
+        Err("geo: surface: breakable 2".into())
+    }
+}
+
+/// The `sbsp`'s payload in the map file `bytes`, and its guest address.
+fn sbsp_bytes(bytes: &[u8], bsp: TagId) -> (Vec<u8>, u32) {
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let at = map.tag(bsp).unwrap().location.unwrap().address;
+    (map.read_tag_bytes(bsp).unwrap(), at)
+}
+
+fn u32_of(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+}
+
+#[test]
+fn the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program() {
+    let (source, bsp) = invented();
+    let twin = write(&mut Map::from_reader(Cursor::new(&source[..])).unwrap(), Some(&Stand { mopp: 0x30 })).unwrap();
+    let s = &twin.structures[0];
+    let c = s.collision.clone().expect("the twin carries the collision");
+    assert_eq!(
+        c,
+        CollisionTwin {
+            block_bytes: 100,
+            mopp_bytes: 0x30,
+            mopp_address: c.mopp_address,
+            surfaces: 3,
+            collidables: 4,
+            keyed: 4,
+            breakable: 1,
+            ringless: 0,
+            path_refs: Some(3),
+        }
+    );
+    assert_eq!(c.mopp_address % 16, 0, "the program is 16-byte aligned");
+
+    // The wgeo root places the collision and path refs blocks, which hold
+    // the writer's bytes and the pathfinding block's refs.
+    let mut map = Map::from_reader(Cursor::new(&twin.bytes[..])).unwrap();
+    map.validate_checksum().unwrap();
+    let tag = map.tags().iter().find(|t| t.group.0 == wgeo::GROUP).cloned().unwrap();
+    let root_bytes = map.read_tag_bytes(tag.id).unwrap();
+    let root = wgeo::Root::decode(TagView::new(&root_bytes, tag.location.unwrap().address).at(0, wgeo::SIZE).unwrap()).unwrap();
+    let read = |r: wgeo::RawRef| {
+        let p = RawPointer::decode(r.offset).expect("a placed block");
+        Bytes(&twin.bytes).read_raw(p, r.size).unwrap()
+    };
+    assert_eq!(read(root.collision), (0..100u8).collect::<Vec<_>>());
+    let refs = paths::decode(&read(root.path_refs), &root.limits).unwrap();
+    assert_eq!(refs, [9, 0x8000_0001, paths::NONE], "each surface's ref; none past the array");
+    // The render block is as a render twin's; the loader refuses the tag
+    // until the build reads a collision block (admission).
+    assert_eq!(wgeo::decode_render(&read(root.render), &root.limits).unwrap().len(), 3);
+    let mut raw = Bytes(&twin.bytes);
+    let e = structure_geo(&mut map, &mut raw, bsp).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "map twin: the wgeo tag of structure 0 is refused (wgeo: the collision block has no reader in this build)"
+    );
+
+    // The sbsp: every collision header keeps its place with no block; the
+    // arrays they named are zero; the program is the writer's, in them.
+    let (before, at) = sbsp_bytes(&source, bsp);
+    let (after, at2) = sbsp_bytes(&twin.bytes, bsp);
+    assert_eq!(at, at2);
+    let off = |a: u32| (a - at) as usize;
+    let header = off(u32_of(&before, 0x18));
+    assert_eq!(u32_of(&after, 0x14), 1, "the header is still there");
+    assert_eq!(u32_of(&after, 0x18), u32_of(&before, 0x18), "at the same address");
+    assert_eq!(after[header..header + 0x40], [0; 0x40]);
+    let d = off(u32_of(&before, 0x13c)) + 0x70;
+    assert_eq!(after[d..d + 0x40], [0; 0x40]);
+    assert_eq!((u32_of(&after, 0x1e0), u32_of(&after, 0x1e4)), (0x30, c.mopp_address));
+    assert_eq!((u32_of(&after, 0x204), u32_of(&after, 0x208)), (0, 0), "no second program");
+    let program = off(c.mopp_address)..off(c.mopp_address) + 0x30;
+    assert_eq!(after[program.clone()], [0xe7; 0x30]);
+    let freed: Vec<std::ops::Range<usize>> = [
+        (header + 8 * 5, 8),
+        (header + 8 * 6, 12),
+        (header + 8 * 7, 16),
+        (d + 8 * 5, 8),
+    ]
+    .into_iter()
+    .map(|(field, stride)| (u32_of(&before, field + 4), u32_of(&before, field) as usize * stride))
+    .chain([(u32_of(&before, 0x1e4), 0x20)])
+    .map(|(pointer, len)| off(pointer)..off(pointer) + len)
+    .collect();
+    for r in &freed {
+        assert!(before[r.clone()].iter().all(|&b| b != 0), "the source's array at {:#x} has bytes", at + r.start as u32);
+        for i in r.clone().filter(|i| !program.contains(i)) {
+            assert_eq!(after[i], 0, "the freed byte at {:#x}", at + i as u32);
+        }
+    }
+    // Every byte of the program was one of the freed arrays'.
+    for i in program.clone() {
+        assert!(freed.iter().any(|r| r.contains(&i)), "the program's byte at {:#x} was not freed", at + i as u32);
+    }
+    // The second program's bytes stay; only its reference goes.
+    let second = off(u32_of(&before, 0x208));
+    assert_eq!(after[second..second + 0x10], [0x99; 0x10]);
+    // The pathfinding block is the guest's still.
+    assert_eq!(u32_of(&after, 0xc4), 1);
+}
+
+#[test]
+fn a_collision_the_twin_cannot_carry_is_refused_by_name() {
+    let (source, _) = invented();
+    let map = || Map::from_reader(Cursor::new(&source[..])).unwrap();
+    let e = write(&mut map(), Some(&Refuses)).unwrap_err();
+    assert_eq!(e.to_string(), "map twin structure 0: the collision: geo: surface: breakable 2");
+    // A program larger than every byte the guest collision frees.
+    let e = write(&mut map(), Some(&Stand { mopp: 0x1000 })).unwrap_err();
+    assert!(
+        e.to_string().starts_with("map twin structure 0: the type 7 MOPP (4096 bytes) has no room in the sbsp: "),
+        "{e}"
+    );
 }

@@ -278,18 +278,19 @@ pub(in crate::lighting) fn structure_sections<R: Read + Seek>(
 }
 
 /// Instanced definition `index`'s opaque-vertex count (section info
-/// `+0xc`), which sizes a placement's lightmap bucket run. Refused on a
-/// wide twin, whose `sbsp` keeps the count zero and whose `wgeo` tag
-/// carries none (`StructureSections::opaque_vertices`).
+/// `+0xc`), which sizes a placement's lightmap bucket run: the `sbsp`'s on
+/// a retail structure, the `wgeo` render block's on a wide twin
+/// (`StructureSections::opaque_vertices`). Refused when the render block
+/// has no section for the definition.
 pub(in crate::lighting) fn opaque_vertices(
     sections: &StructureSections,
     header: &tags::structure::GeometryHeader,
     index: usize,
 ) -> Result<usize> {
-    sections.opaque_vertices(header).with_context(|| {
+    sections.opaque_vertices(index, header).with_context(|| {
         format!(
-            "instanced definition {index}: the map is a wide twin, which keeps no opaque-vertex count \
-             (section info +0xc) for a placement's lightmap bucket run"
+            "instanced definition {index}: the wgeo render block has no section for it, so no opaque-vertex \
+             count for a placement's lightmap bucket run"
         )
     })
 }

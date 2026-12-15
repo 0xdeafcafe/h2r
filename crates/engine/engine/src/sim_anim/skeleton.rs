@@ -24,10 +24,17 @@
 //! an unreadable page or a written range overlaps a read one (physically,
 //! so aliased mappings count), when a read faults, or when a parent index
 //! is outside the matrices.
+//!
+//! [`walk`] runs over any guest [`Memory`]: the port's runtime guest, and
+//! the memory of the typed `bd090` entry (`sim_bridge::sim_post_pose`), which
+//! enters it with a CPU of its own at retail's frame. The alias test takes
+//! physical pages from [`Memory::physical_read`]; a memory that does not
+//! translate them compares virtual ranges.
 use crate::function_eval::constant::{ONE, SMALL};
 use crate::sim_native::pose::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
 use ::sim_anim::{Constants, Record, Walk, build_matrices_guest};
-use runtime::{CpuAbi, Guest, GuestFault};
+use crate::sim_native::Memory;
+use runtime::{CpuAbi, GuestFault};
 use sim_core::lanes::Vec4;
 use sim_core::math::NodeMatrix;
 use crate::sim_native::spans::Spans;
@@ -102,7 +109,7 @@ fn read<T>(r: Result<T, GuestFault>) -> Step<T> {
 
 /// `len` bytes from `start` as physical pieces, one lookup per page
 /// (`sim_native::spans`).
-fn physical(g: &Guest, start: u32, len: u32) -> Step<Spans> {
+fn physical(g: &impl Memory, start: u32, len: u32) -> Step<Spans> {
     Spans::of(g, start, len as usize).ok_or(Decline::Alias)
 }
 
@@ -151,7 +158,7 @@ impl Plan {
     }
 }
 
-fn plan(c: &CpuAbi, g: &Guest) -> Step<Plan> {
+fn plan(c: &CpuAbi, g: &impl Memory) -> Step<Plan> {
     let sp = c.esp;
     let slot = |off: u32| read(g.u32(sp.wrapping_add(off)));
     let (definition, orientations, matrices) =
@@ -247,7 +254,7 @@ fn plan(c: &CpuAbi, g: &Guest) -> Step<Plan> {
 }
 
 /// The loop's own writes, from the plan.
-fn scatter(c: &mut CpuAbi, g: &mut Guest, p: &Plan) -> Result<(), GuestFault> {
+fn scatter(c: &mut CpuAbi, g: &mut impl Memory, p: &Plan) -> Result<(), GuestFault> {
     if let Some(last) = p.walk.last {
         if !p.initialised {
             let flags = g.u32(POSE_INIT_FLAGS)?;
@@ -293,9 +300,9 @@ fn scatter(c: &mut CpuAbi, g: &mut Guest, p: &Plan) -> Result<(), GuestFault> {
 /// slots set). `Ok(false)`: declined, nothing written; the caller runs
 /// the loop. A fault in the scatter is the guest's own: every address it
 /// writes was read or checked first, so only a read-only page gets there.
-pub fn walk(c: &mut CpuAbi, g: &mut Guest) -> Result<bool, GuestFault> {
+pub fn walk(c: &mut CpuAbi, g: &mut impl Memory) -> Result<bool, GuestFault> {
     debug_assert_eq!(c.esi, 1, "the walk starts at node 1");
-    let Ok(p) = plan(c, g) else {
+    let Ok(p) = plan(c, &*g) else {
         return Ok(false);
     };
     scatter(c, g, &p)?;

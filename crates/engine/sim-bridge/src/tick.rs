@@ -312,7 +312,7 @@ impl sim_tick::Seam for WorldSeam {
             crate::world::import_tick_close(world, &mut *m)?;
             // The object functions that step every tick, read or not
             // (docs/engine/sim-objects/object-functions-native.md).
-            engine::sim_objects::functions::arm::tick(&*m);
+            engine::sim_objects::functions::library::tick(&*m);
         } else if row.entry == sim_tick::EFFECTS {
             // First-person slot notifications (168896 -> 166992) install
             // reload and switch clips in the arena during the object

@@ -66,10 +66,14 @@ pub const CLUSTER_MARKS: u32 = 0x004e_7418;
 pub const VISIT_ACTIVE: u32 = 0x004d_e2f8;
 /// `u32`: the object visit's generation, bumped once per visit.
 pub const VISIT_GENERATION: u32 = 0x004d_e2fc;
-/// One `u32` mark per object slot (the handle's low half).
+/// Retail's object marks: one `u32` per object slot (the handle's low
+/// half). The visits take the array and its slot count from
+/// `sim_objects::marks` (passed in as `VisitQuery::object_marks` and
+/// `slots`), which a pool past 2,048 slots moves elsewhere.
 pub const OBJECT_MARKS: u32 = 0x004d_e300;
-/// Object mark slots the native visit writes. A higher slot's mark would
-/// reach the structure globals at `0x004e_033c`; the visit declines it.
+/// Retail's object mark slots. A higher slot's mark in retail's array
+/// would reach `[0x4e0300]` and the structure globals after it; a visit
+/// declines a slot past the slots it is given.
 pub const OBJECT_MARK_SLOTS: u32 = 0x800;
 /// The collideable reference list: the per-cluster head table pointer and
 /// the datum array header pointer (`0x000b8940`).

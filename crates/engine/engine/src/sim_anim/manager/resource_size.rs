@@ -40,8 +40,8 @@ const MAX_DEPTH: u32 = 4;
 /// `XPhysicalProtect(base, bytes, protect)`, stdcall.
 const PROTECT: u32 = 0x002d_15da;
 /// `0x13d8b0(eax allocator, stack pages)`: frees entries past the new page
-/// count and stores it at `+0x30`.
-const RESIZE: u32 = 0x0013_d8b0;
+/// count and stores it at `+0x30` (a Rust entry, `sim_bridge::sim_page_pool`).
+const RESIZE: u32 = guest_layout::points::PAGE_POOL_RESIZE.base;
 /// The allocator's page count.
 const ALLOCATOR_PAGES: u32 = 0x30;
 /// The allocator's entry array (a datum array of `0x18`-byte entries).

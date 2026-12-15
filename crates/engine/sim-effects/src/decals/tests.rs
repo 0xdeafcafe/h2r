@@ -73,6 +73,9 @@ fn retail_limits() {
     assert_eq!(l.groups_bytes(), 0x3c2c);
     assert_eq!((l.records, l.kept_low, l.kept_high), (0x400, 128, 256));
     assert_eq!((l.work_vertices, l.clip_points, l.bucket_clusters, l.vertex_bytes), (0x400, 12, 0x200, 0x14000));
+    // `0x43890`: 0x500 units of 64 bytes, 0x400 blocks in a 0x613c-byte record.
+    assert_eq!((l.pool_units(), l.pool_shift, l.allocations), (0x500, 6, 0x400));
+    assert_eq!(crate::page_pool::record_bytes(l.allocations as u32), 0x613c);
 }
 
 #[test]

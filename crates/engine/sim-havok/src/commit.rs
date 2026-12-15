@@ -16,9 +16,10 @@
 //!   contact's removal, then the impulse seed. Contact listeners and the
 //!   removal go through [`Calls`] when it answers them; the activation and
 //!   constraint listeners are always guest calls ([`Callout`]). A contact
-//!   listener answered in Rust may itself stop at a guest call it does not
-//!   port ([`Calls::listener_resumable`], [`Step::Guest`]): the walk
-//!   resumes it after the guest's call by replaying it ([`Resume`]).
+//!   listener or the removal answered in Rust may itself stop at a guest
+//!   call it does not port ([`Calls::listener_resumable`],
+//!   [`Calls::remove_resumable`], [`Step::Guest`]): the walk resumes it
+//!   after the guest's call by replaying it ([`Resume`]).
 //! - [`add`]: [`Commit`] on one journal, a guest call a decline.
 //!
 //! The array growth (`0x002d9160`, `0x002d91d0`) runs the memory system's
@@ -679,6 +680,24 @@ pub trait Calls {
         let _ = resume;
         self.listener(j, listener, event, esp).map(|()| None)
     }
+    /// [`Calls::remove`] as a walk that may stop at a guest call inside the
+    /// removal (a listener it does not transcribe, a contact's effect code,
+    /// a constraint's destructor), kept across the call in `resume` as
+    /// [`Calls::listener_resumable`] keeps a listener. The default answers
+    /// the whole removal at once.
+    fn remove_resumable(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32, resume: &mut Resume) -> Result<Removed, Fallback> {
+        let _ = resume;
+        self.remove(j, manager, id, esp).map(Removed::Done)
+    }
+}
+
+/// What [`Calls::remove_resumable`] got to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removed {
+    /// The removal returned this eax.
+    Done(u32),
+    /// The removal stopped at this guest call.
+    Guest(GuestCall),
 }
 
 /// A call a Rust listener makes into guest code it does not port: the
@@ -1138,6 +1157,9 @@ enum Stage {
     /// guest call ([`Step::Guest`]).
     Listening(Head, u8, Listeners, u32),
     Settle(Head),
+    /// The removal of manager `m`, answered in Rust, stopped at a guest
+    /// call ([`Step::Guest`]).
+    Unlinking(Head, u32),
     Removing,
     Done,
 }
@@ -1146,7 +1168,8 @@ enum Stage {
 /// Rust: the activation and constraint listeners of a first point's world
 /// add ([`WorldAdd`]), a contact listener [`Calls::answers`] refuses, and
 /// a removal [`Calls::answers_removal`] refuses, and a guest call inside a
-/// contact listener answered in Rust ([`Calls::listener_resumable`]).
+/// contact listener or the removal answered in Rust
+/// ([`Calls::listener_resumable`], [`Calls::remove_resumable`]).
 /// State is plain values; each advance may use a new journal over the
 /// guest's memory as the call out left it. A decline after a call out is
 /// the caller's to handle: the guest's call has run.
@@ -1272,8 +1295,8 @@ impl Commit {
                         // One push and the return address.
                         let esp = f.wrapping_sub(8);
                         if calls.answers_removal(j, m) {
-                            let eax = calls.remove(j, m, h.id, esp)?;
-                            return Ok(Step::Done(self.removed(eax)));
+                            self.stage = Stage::Unlinking(h, m);
+                            continue;
                         }
                         let call = Callout::new(j, m, 8, h.id, esp, site::REMOVE)?;
                         call.push(j)?;
@@ -1283,6 +1306,20 @@ impl Commit {
                     let done = seed(j, &a, &h, fpu)?;
                     self.stage = Stage::Done;
                     return Ok(Step::Done(done));
+                }
+                Stage::Unlinking(h, m) => {
+                    // One push and the return address.
+                    let esp = h.frame.wrapping_sub(8);
+                    match calls.remove_resumable(j, m, h.id, esp, &mut self.resume)? {
+                        Removed::Done(eax) => {
+                            self.resume = Resume::default();
+                            return Ok(Step::Done(self.removed(eax)));
+                        }
+                        Removed::Guest(call) => {
+                            self.awaiting = true;
+                            return Ok(Step::Guest(call));
+                        }
+                    }
                 }
                 Stage::Removing | Stage::Done => return Err(Fallback::Unobserved),
             }

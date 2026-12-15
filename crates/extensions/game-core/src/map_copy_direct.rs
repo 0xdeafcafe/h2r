@@ -58,6 +58,17 @@ pub const DIRECT: &str = "map-copy.direct";
 /// arm.
 pub const ALIAS: &str = "map-copy.alias";
 
+/// Whether `switches` turn slot views on: the copy machine's feature
+/// ([`crate::map_copy::FEATURE`]), [`DIRECT`] and [`ALIAS`], each at its
+/// default. The boot reads it before the feature is built, to size the
+/// slot rows (`campaign_cache::configure`).
+pub fn alias_enabled(switches: &hooks::Switches) -> bool {
+    let copy = hooks::Feature::manifest(&crate::map_copy::MapCopy).default_on;
+    switches.feature(crate::map_copy::FEATURE, copy)
+        && switches.feature(DIRECT, true)
+        && switches.feature(ALIAS, true)
+}
+
 /// Whether the kernel's files bind slot views ([`ALIAS`]), as the
 /// feature's build set it ([`set_alias`]).
 static ALIAS_ON: AtomicBool = AtomicBool::new(false);
@@ -156,18 +167,32 @@ type ChecksumKey = (String, u32, u32);
 
 /// The XOR of every whole qword of a payload (`0x800..total`, the qwords
 /// counted from `0x800`), unseeded and not folded, by source: read once,
-/// the first time a source is copied into a slot view.
+/// the first time a source is copied into a slot view, and kept by the
+/// files ([`PayloadFiles::stored_checksum`], `vfs::Vfs::slot_checksum`) for
+/// the next process.
 static CHECKSUMS: Mutex<Option<HashMap<ChecksumKey, u64>>> = Mutex::new(None);
 
-fn cached_checksum(key: &ChecksumKey) -> Option<u64> {
-    CHECKSUMS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(key).copied()
+/// A checksum key as the files store it: `<v<SLOT_FORMAT> identity> <from> <to>`.
+fn stored_key(key: &ChecksumKey) -> String {
+    format!("{} {:#x} {:#x}", key.0, key.1, key.2)
 }
 
-fn cache_checksum(key: ChecksumKey, xor: u64) {
+fn cached_checksum(files: &dyn PayloadFiles, key: &ChecksumKey) -> Option<u64> {
+    if let Some(xor) = CHECKSUMS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(key).copied()) {
+        return Some(xor);
+    }
+    let xor = files.stored_checksum(&stored_key(key))?;
+    CHECKSUMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(key.clone(), xor);
+    Some(xor)
+}
+
+fn cache_checksum(files: &dyn PayloadFiles, key: ChecksumKey, xor: u64) {
+    files.store_checksum(&stored_key(&key), Some(xor));
     CHECKSUMS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(key, xor);
 }
 
-fn forget_checksum(key: &ChecksumKey) {
+fn forget_checksum(files: &dyn PayloadFiles, key: &ChecksumKey) {
+    files.store_checksum(&stored_key(key), None);
     if let Some(map) = CHECKSUMS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         map.remove(key);
     }
@@ -212,6 +237,17 @@ pub trait PayloadFiles: Send + Sync {
         let _ = slot;
         None
     }
+    /// A whole-payload checksum an earlier process stored under `key`
+    /// (`vfs::Vfs::slot_checksum`).
+    fn stored_checksum(&self, key: &str) -> Option<u64> {
+        let _ = key;
+        None
+    }
+    /// Stores the checksum under `key` for later processes, or forgets it
+    /// (`vfs::Vfs::set_slot_checksum`).
+    fn store_checksum(&self, key: &str, xor: Option<u64>) {
+        let _ = (key, xor);
+    }
 }
 
 impl PayloadFiles for Weak<kernel::Kernel> {
@@ -245,6 +281,14 @@ impl PayloadFiles for Weak<kernel::Kernel> {
     }
     fn view_changed(&self, slot: u32) -> Option<String> {
         self.upgrade()?.slot_view_changed(slot)
+    }
+    fn stored_checksum(&self, key: &str) -> Option<u64> {
+        self.upgrade()?.slot_checksum(key)
+    }
+    fn store_checksum(&self, key: &str, xor: Option<u64>) {
+        if let Some(k) = self.upgrade() {
+            k.set_slot_checksum(key, xor);
+        }
     }
 }
 
@@ -715,7 +759,7 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
     // The cached checksum is used only for the source the view holds now.
     let mut cached = match (&view, start) {
         (Some(v), Some(_)) if p.chunk % 8 == 0 => {
-            v.checksum.clone().and_then(|k| cached_checksum(&k).map(|xor| (k, xor)))
+            v.checksum.clone().and_then(|k| cached_checksum(files, &k).map(|xor| (k, xor)))
         }
         _ => None,
     };
@@ -723,7 +767,7 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
         && let Some(why) = files.view_changed(p.slot_file)
     {
         logging::info!(target: "map_copy", "slot {}: {why}; bound again and its checksum read again", p.slot);
-        forget_checksum(&k);
+        forget_checksum(files, &k);
         cached = None;
         set_view(key, None);
         view = bind(cx, files, &p, key)?;
@@ -794,7 +838,7 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
             if let Ok(n) = files.read_at(p.source, u64::from(p.offset), &mut last)
                 && n == last.len()
             {
-                cache_checksum(k, v.xor ^ xor_qwords(&last));
+                cache_checksum(files, k, v.xor ^ xor_qwords(&last));
                 note_alias(key, n as u64, false);
             }
         }
@@ -903,6 +947,8 @@ mod tests {
         changed: Option<String>,
         /// Payload bytes (past the header) written into `slot`, by anyone.
         slot_payload_writes: u64,
+        /// The checksums the files keep for later processes, by key.
+        stored: HashMap<String, u64>,
     }
 
     impl Disk {
@@ -946,7 +992,10 @@ mod tests {
             if d.bind_fails {
                 return Err("NotSupported".into());
             }
-            assert!(capacity as usize >= d.source.len(), "bound at the slot's capacity");
+            // As `Vfs::bind_slot_view`: a source past the capacity is not bound.
+            if (capacity as usize) < d.source.len() {
+                return Err("FileTooLarge".into());
+            }
             d.bound = true;
             d.bound_capacity = capacity;
             Ok(Some(d.identity.clone()))
@@ -960,6 +1009,16 @@ mod tests {
         }
         fn view_changed(&self, _slot: u32) -> Option<String> {
             self.0.lock().unwrap().changed.take()
+        }
+        fn stored_checksum(&self, key: &str) -> Option<u64> {
+            self.0.lock().unwrap().stored.get(key).copied()
+        }
+        fn store_checksum(&self, key: &str, xor: Option<u64>) {
+            let mut d = self.0.lock().unwrap();
+            match xor {
+                Some(xor) => d.stored.insert(key.to_owned(), xor),
+                None => d.stored.remove(key),
+            };
         }
         fn read_at(&self, handle: u32, offset: u64, out: &mut [u8]) -> Result<usize, String> {
             let mut d = self.0.lock().unwrap();
@@ -1370,6 +1429,87 @@ mod tests {
         assert_eq!(d.slot_payload_writes, p.slot_payload_writes);
         assert!(!d.bound);
         assert_eq!(d.binds, 1, "tried once");
+    }
+
+    /// The first copy of a source stores its checksum with the files; a new
+    /// process (nothing in memory) whose files hold it reads only the last
+    /// chunk, as a cached copy does, and ends as retail.
+    #[test]
+    fn a_stored_checksum_makes_a_new_processes_first_copy_instant() {
+        let len = 14 * MIB as usize + 0x800 + 23;
+        let (_, plain_g, _) = load(len, false, None);
+        let (first, _, _) = frames_with(len, true, STEPS, None, viewing("stored-first"));
+        let stored = first.disk.0.lock().unwrap().stored.clone();
+        assert_eq!(stored.len(), 1, "{stored:?}");
+        let key = stored.keys().next().unwrap().clone();
+        assert!(key.starts_with(&format!("v{} stored-first", vfs::SLOT_FORMAT)), "{key}");
+        // A new process: its memory holds no checksum.
+        if let Some(map) = CHECKSUMS.lock().unwrap().as_mut() {
+            map.retain(|k, _| k.0 != format!("v{} stored-first", vfs::SLOT_FORMAT));
+        }
+        let (next, next_g, _) = frames_with(len, true, STEPS, None, |d: &mut Disk| {
+            viewing("stored-first")(d);
+            d.stored = stored.clone();
+        });
+        assert_eq!(globals(&next_g), globals(&plain_g));
+        assert_eq!(next.result, Some(true));
+        let d = next.disk.0.lock().unwrap();
+        assert_eq!((d.host_reads, d.slot_payload_writes), (1, 0), "the checksum came from the files");
+    }
+
+    /// A source larger than the campaign row as the slot files hold it
+    /// (`CAPACITY` here; 640 MiB in the game) loads once the row is raised
+    /// past them (`campaign_cache`, docs/runtime/cache-slots.md "Rows past
+    /// the host files"): bound at the raised row, nothing written for the
+    /// payload, the machine as the game's own steps leave it. At the row
+    /// unraised the bind is refused and the copy is the game's.
+    #[test]
+    fn a_source_past_the_held_row_is_bound_at_the_raised_row() {
+        const RAISED: u32 = 2 * CAPACITY;
+        // The row unraised: refused, tried once, copied into the slot file.
+        // (A failed bind is kept for its payload's key, so this payload's
+        // total differs from the raised one's.)
+        let unraised = CAPACITY as usize + 8 * MIB as usize + 0x800 + 91;
+        let (plain, plain_g, _) = load(unraised, false, None);
+        let (copied, copied_g, _) = frames_with(unraised, true, STEPS, None, viewing("past-held-unraised"));
+        assert_eq!(globals(&copied_g), globals(&plain_g));
+        assert_eq!((copied.result, plain.result), (Some(true), Some(true)));
+        let d = copied.disk.0.lock().unwrap();
+        assert!(!d.bound && d.binds == 1);
+        assert_eq!(d.slot, plain.disk.0.lock().unwrap().slot);
+        drop(d);
+        drop((plain, copied));
+        // The row raised before the copy, as the boot does.
+        let len = CAPACITY as usize + 8 * MIB as usize + 0x800 + 99;
+        let (plain, plain_g, _) = load(len, false, None);
+        assert_eq!(plain.result, Some(true));
+        drop(plain);
+        let (mut m, mut g) = Machine::new(len);
+        viewing("past-held-raised")(&mut m.disk.0.lock().unwrap());
+        g.put_u32(CAMPAIGN_ROW + 8, RAISED);
+        assert_eq!(slot_capacity(&g, SLOT), Some(RAISED));
+        let files: Arc<dyn PayloadFiles> = Arc::new(m.disk.clone());
+        let mut frames = 0;
+        while g.u32(addr::STATE).unwrap() != 13 {
+            frames += 1;
+            assert!(frames < 10_000, "the copy never finished");
+            if g.u8(JOB_DONE).unwrap() != 0 {
+                let files = Some(files.clone());
+                let body = move |cx| -> EntryFuture { Box::pin(steps_within(cx, STEPS, YIELDS, None, files.clone())) };
+                let run = testing::run(&body, g, Regs::default(), |c, mem| m.callee(c, mem));
+                assert_eq!(run.result, Ok(Ret::new(1, 0)));
+                g = run.guest;
+            }
+            m.yield_(&mut g);
+        }
+        assert_eq!(globals(&g), globals(&plain_g));
+        assert_eq!(m.result, Some(true));
+        assert_eq!(m.trace, [11, 12], "the game takes the last chunk");
+        let d = m.disk.0.lock().unwrap();
+        assert!(d.bound && d.binds == 1);
+        assert_eq!(d.bound_capacity, RAISED);
+        assert_eq!(d.slot_payload_writes, 0, "no payload bytes written");
+        assert_eq!(d.served()[0x800..], d.source[0x800..]);
     }
 
     /// The slot table row holding a slot gives its capacity.

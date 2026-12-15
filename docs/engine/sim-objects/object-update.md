@@ -30,13 +30,13 @@ The tag-function curve evaluator `13b390` is answered by the idiomatic kernel `s
 
 ## The walks in Rust
 
-The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (`bd090` or a type callback) is counted as `float_env` and the Rust still answers. The post-update shell `bc5e0`, `bef30` and `be1d0` are typed entries (`sim_bridge::sim_post_pose`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Post-update shell and node matrices"), guest calls from the walk bodies; the node matrices `bd090` stay a table body, with a typed kernel that is built and not installed. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
+The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (a type callback) is counted as `float_env` and the Rust still answers. The post-update shell `bc5e0`, `bef30` and `be1d0` are typed entries (`sim_bridge::sim_post_pose`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Post-update shell and node matrices"), guest calls from the walk bodies, and so are the node matrices `bd090` (same module): its pose leaves and its skeleton walk run in Rust, and the installed table leaves its body out. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
 
 The node-matrix lookup, four node-mask operations, animation and attachment checks, typed object lookup, the four wake leaves and the early-mover wake are typed entries (`sim_bridge::sim_wake_getters` over `sim_objects::object_getters` and `sim_objects::wake`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Wake leaves and getters"). The installer marks these entries as complete replacements, so the shared image leaves out their lifted bodies, and the body table leaves out their register-level bodies.
 
 | In Rust | The guest's |
 |---|---|
-| walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts"), the object delete group `b8540`, `b83b0` and `b8460` (typed entries) | change colours `be8e0` (a typed entry, `sim_bridge::sim_function_values`), the rest of the post-update shell (`bdef0`), functions, lights; finalize's `fd910` |
+| walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the node matrices `bd090` (the typed entry's oracle, left out of the installed table), the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts"), the object delete group `b8540`, `b83b0` and `b8460` (typed entries) | change colours `be8e0` (a typed entry, `sim_bridge::sim_function_values`), the rest of the post-update shell (`bdef0`), functions, lights; finalize's `fd910` |
 | type callbacks (`native_walk::TYPES`): the unit update `c6b30` (slot `+40` of `unit`, which bipeds and vehicles inherit) with every body of slices 6a, 6b and 6c, the aim update `c7840` among them; the biped post-physics update `dd990` (slot `+44`) with every body of slice 7b (the biped update `dd360` is the typed entry `sim_bridge::sim_biped::update`); the weapon update `fdfb0` (slot `+40`, slice 9); the item level `10b4d0` (slot `+40` of `item`, run first by weapons, equipment and garbage, which have no other slot); the vehicle update `efde0` with `f1320` and `f06c0` (slice 10); the projectile update `f8de0` with its step `f8eb0`, the crate update `11bce0` and the creature update `118700` (slot `+40`) and post-physics update `118b80` (slot `+44`) (slice 11); the vehicle and device pose slots `f0f50` and `107000` (slot `+6c`, "Slot pose callees"), the after-root slots `112dc0` (`unit`) and `10a390` (`scen`) | the unit tree's own guest callees ([object-update-bodies-units.md](object-update-bodies-units.md)), the creature's AI calls, the machine's slot `+48` query `115a40` (no dispatcher calls it), the unit pose `112070`, the pose slots' own callees `f0760` and `1c6f60` |
 
 Units, bipeds and weapons first because a multiplayer game is mostly
@@ -59,16 +59,16 @@ slot `+40` and `+44` callback is then Rust.
 - **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table.
 ```
 entry or site of a table body at pc
-  float-free body (the walk bodies but bd090)  -> Rust, fused into each next table body
-  bd090 or a type callback, float env holds   -> Rust, fused the same way
-  bd090 or a type callback, float env fails   -> refused: float_env; the guest runs that call
+  float-free body (the walk bodies)             -> Rust, fused into each next table body
+  a type callback, float env holds            -> Rust, fused the same way
+  a type callback, float env fails            -> refused: float_env; the guest runs that call
                                                  (entry) or the rest of it (site), and the
                                                  caller's Rust frame resumes at its site
 ```
 
 - **Answers:** the Rust runs every segment it is given. Nothing is predicted or compared; the disc differential harness is the proof, in `crates/engine/engine/tests/sim_objects_differential.rs`, at the default float environment and with flush to zero and denormals as zero: `walk_table_roots` (the five walk roots over the walk table, finalize over 24 cases with its deletion events counted) and `walk_table_types` (the roots `c6b30` over the slice 6a, 6b and 6c dressings, `c60c0` with and without `c7840`, `fdfb0`, `dd990`, `10b4d0`, `efde0`, `f8de0`, `f8eb0`, `cba50` and `111650` over their dressings, `11bce0`, `118700` and `118b80` over the slice 11 dressing, and the two dispatchers over a biped, a vehicle, every type, and every type with its machines, controls and light fixtures device-dressed, with every body outside the table a callout); `walk_table_getters` and `node_matrix_getters` run each `bd090` leaf as a root over the dressed pool, against the lifted original's registers, flags and memory.
-- **Float-free bodies:** the walks (finalize too), the updates and the dispatchers make no float instruction, so `Table::float_free` marks them and `Table::supports_at` lets them run whatever MXCSR and the x87 hold. `bd090` and the type callbacks check `engine::sim_objects::supported`.
-- **The `bd090` leaves** (`sim_objects::object_getters`, entries in `sim_bridge::sim_wake_getters`): `bd090` calls up to 15 guest functions per object. Eight are small leaves that call nothing and make no float instruction, so each is a typed entry that `bd090` and the guest's own callers reach through its hook. Each makes the memory stores retail does, the pushes below its entry `esp` included (`ebx` and `edi` for `bfed0`, `esi` and `edi` for `badc0`), and answers retail's `eax`, upper bytes included where retail sets only `al`; `ecx`, `edx` and the flags are not answered (no site in the [liveness scan](object-update-liveness.md) reads them). `bfed0`'s clear runs upwards: the direction flag is clear at every call, as the ABI has it.
+- **Float-free bodies:** the walks (finalize too), the updates and the dispatchers make no float instruction, so `Table::float_free` marks them and `Table::supports_at` lets them run whatever MXCSR and the x87 hold. The type callbacks check `engine::sim_objects::supported`.
+- **The `bd090` leaves** (`sim_objects::object_getters`, entries in `sim_bridge::sim_wake_getters`): `bd090` calls up to 15 guest functions per object. Eight are small leaves that call nothing and make no float instruction, so each is a typed entry the guest's own callers reach through its hook, and the typed `bd090` runs its kernel in place (`sim_bridge::sim_post_pose`). Each makes the memory stores retail does, the pushes below its entry `esp` included (`ebx` and `edi` for `bfed0`, `esi` and `edi` for `badc0`), and answers retail's `eax`, upper bytes included where retail sets only `al`; `ecx`, `edx` and the flags are not answered (no site in the [liveness scan](object-update-liveness.md) reads them). `bfed0`'s clear runs upwards: the direction flag is clear at every call, as the ABI has it.
 
 | Entry | Point | In | Out |
 |---|---|---|---|
@@ -172,8 +172,8 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `1152e0` `MACHINE_UPDATE` | `sim_objects::machine::update` | `sim_machine::MachineCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_machine/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its x87 sums (the cycling rate, the door's `fistp` word) run on the `x87` crate under control word `0x027f`, and the callouts that fill a block use retail's frame addresses under the entry's `ESP`. `115a40` (slot `+48`) is the lifted body's |
 | `109660` `OBJECT_EARLY_MOVER_RECORD` | `sim_objects::mover_record::update` | `sim_mover_record::MoverCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_mover_record/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its record is stored before each callout and reloaded after, and the callees use retail's `0x58`-byte frame under the entry's `ESP` (the inverse's output at `+24`) |
 | `d5de0` `OBJECT_DAMAGE_UPDATE` | `sim_objects::damage_update::update` | `sim_damage_update::DamageCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_damage_update/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; the Halo 1 health model's `before` and `after` run around it by the point's chain. The body is stored before each callout and reloaded after, the callees that take pointers get retail's `0x80`-byte frame under the entry's `ESP` (the damage owner at `+34` and `+40`, the origin block at `+28`, `da110`'s result block at `+4c`; `d9f70` and `da110` run as the Rust `damage::section` kernels, entered under the frame), and the dword `d8b50` is passed is built over the frame slot at `+24` as retail leaves it |
-| `f0f50` `VEHICLE_POSE`, `107000` `DEVICE_POSE`, `10a390` `SCENERY_AFTER_ROOT`, `11bce0` `CRATE_UPDATE` | `sim_objects::poses_crate::{vehicle_pose, device_pose, scenery_after_root, crate_update}` over `SlotHost` | `sim_poses_crate::Host` | `engine::sim_objects::{slot_pose, after_root, bloc}`, which stay only for the native walk table; `sim-bridge/src/sim_poses_crate/tests.rs` runs each entry against the lifted body through `lifted_diff`. The entries are `replaces_guest` ([lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Pose slots, scenery after-root and crate") |
-| `bc470` `OBJECT_PRE_UPDATE`, `bc820` `OBJECT_POST_UPDATE`, `108cd0` `OBJECT_TYPE_POST_UPDATE`, `109050` `OBJECT_TYPE_POSE`, `1090d0` `OBJECT_TYPE_AFTER_ROOT` | `sim_objects::object_update::{pre, post, type_post_update, type_pose, type_after_root}` over `UpdateHost` | `sim_object_update::Host` | `engine::sim_objects::object`, which stays only for the native walk table; `sim-bridge/src/sim_object_update/tests.rs` runs each entry against the lifted body through `lifted_diff`. The entries are `replaces_guest`. Each callee is a guest call with retail's registers at retail's `ESP`, a type slot the indirect call through the level's descriptor, or the slot's typed kernel run as Rust where the object's `Kind` level and the retail address say so (`f0f50`, `107000`, `10a390`, `118b80`; `object_update::rust_slot`); the two updates recurse into the children as Rust at the child's retail `ESP`, and `bc820` runs `108cd0` as Rust ([lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Per-object updates and type dispatchers") |
+| `f0f50` `VEHICLE_POSE`, `107000` `DEVICE_POSE`, `10a390` `SCENERY_AFTER_ROOT`, `11bce0` `CRATE_UPDATE`; `112070` `SIM_UNIT_POSE`, `112dc0` `UNIT_AFTER_ROOT` | `sim_objects::poses_crate::{vehicle_pose, device_pose, scenery_after_root, crate_update}` over `SlotHost`; `sim_objects::unit_slots::{unit_pose, unit_after_root}` | `sim_poses_crate::Host` | `engine::sim_objects::{slot_pose, after_root, bloc}`, which stay only for the native walk table; `sim-bridge/src/sim_poses_crate/tests.rs` runs each entry against the lifted body through `lifted_diff`. The entries are `replaces_guest` ([lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Pose slots, scenery after-root and crate") |
+| `bc470` `OBJECT_PRE_UPDATE`, `bc820` `OBJECT_POST_UPDATE`, `108cd0` `OBJECT_TYPE_POST_UPDATE`, `109050` `OBJECT_TYPE_POSE`, `1090d0` `OBJECT_TYPE_AFTER_ROOT` | `sim_objects::object_update::{pre, post, type_post_update, type_pose, type_after_root}` over `UpdateHost` | `sim_object_update::Host` | `engine::sim_objects::object`, which stays only for the native walk table; `sim-bridge/src/sim_object_update/tests.rs` runs each entry against the lifted body through `lifted_diff`. The entries are `replaces_guest`. Each callee is a guest call with retail's registers at retail's `ESP`, a type slot the indirect call through the level's descriptor, or the slot's typed kernel run as Rust where the object's `Kind` level and the retail address say so (`f0f50`, `107000`, `10a390`, `118b80`, `dd990`, `112070`, `112dc0`; `object_update::rust_slot`; `dd990` through `UpdateHost::biped_post_update` over `sim_biped::BipedCalls::nested`); the two updates recurse into the children as Rust at the child's retail `ESP`, and `bc820` runs `108cd0` as Rust ([lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Per-object updates and type dispatchers") |
 | `a9570` `OBJECT_REPLICATED_TRANSFORM`, `108a90` `OBJECT_TYPE_NEW`, `fd910` `WEAPONS_DEFERRED_FIRE`, `bf380` `OBJECTS_COLLECT`, `bb050` `OBJECT_SPATIAL_VISIT` | `sim_objects::object_callouts::{replicated_transform, type_new, deferred_fire, collect, spatial_visit}` over `Callout` | `sim_object_callouts::Host` | `engine::sim_objects::callouts`, whose five bodies stay only for the native walk table; `sim-bridge/src/sim_object_callouts/tests.rs` runs each entry against the lifted body through `lifted_diff`. The entries are `replaces_guest`; each guest call reserves retail's frame below the entry's `ESP` ([lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Walk callouts") |
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
@@ -289,9 +289,93 @@ pick no mode, the gate's no answers that end a run, and the passes'
 `CACHE_TAGS_LOAD` observer). The agent API reads them with the pool's
 fill in [`sim.pools`](../../extensions/agent/agent-api-world.md#simpools).
 
-The pool's storage is retail's: `b67c0` sizes the array and the heap,
-and the visit marks at `0x4de300` hold 2,048 slots; `ObjectLimits`
-sizes neither.
+The pool's storage is sized from `LIMITS` too ("Object storage").
+
+## Object storage
+
+`b67c0` (`objects_initialize`) is a typed entry marked `replaces_guest`
+(`sim_bridge::sim_object_callouts`, point `OBJECTS_INITIALIZE`) over
+`sim_objects::object_storage::initialize`, which takes an
+`ObjectLimits`; the entry passes `LIMITS`. Everything comes from the
+game-state block (`[0x4e6080]`, cursor `[0x4e6084]`, top `[0x4e6088]`):
+
+| Piece | Retail | Sized by |
+|---|---|---|
+| objects array `[0x4e0300]` | `data_new(0x800, 0xc)` (`16b570`) | `slots` |
+| body heap `[0x4de2ec]` | `game_state_pool_new(0x100000)` (`123dd0`) | `heap_bytes` |
+| phase state `[0x4de2f4]` | `0x84` bytes, cleared | fixed |
+| marks' words `0x4de2f8..0x4e0300` | cleared | fixed (retail's array) |
+| handle table `[0x4de2d0]` | `0xa00` bytes (640 words) | fixed |
+| cluster tables `[0x4de2e0]`, `[0x4de2d4]` | `1cabc0`: `0x800` bytes of heads, `cluster <name>` and `<name> cluster` arrays of `0x800` | heads fixed; both arrays `slots` |
+| a raised pool's marks | none | `4 * slots`, the block's last take |
+
+`1cabc0` runs in Rust for the objects (its guest calls `163ba0`,
+`11c9c0`, `296270`); the lights' table still calls it. Its
+`mov ebx, 0x800` sizes both the heads and the arrays, but the heads are
+one word per structure cluster (`bb430` indexes them by cluster), so only
+the arrays scale.
+
+Past retail's size the entry first checks the block
+(`object_storage::check_room`): the pool's bytes
+(`object_storage::arena_bytes`, with `data_new`'s and
+`game_state_pool_new`'s rounding) against `0x3fe000 - used - top`, and
+the marks at the cursor against `marks::check`. A refusal logs one gap
+and the pool is made at `RETAIL`. A raised pool's marks are installed
+(`marks::install`); at `RETAIL` the entry resets them to retail's array.
+`LIMITS` is `RETAIL`, so only the tests reach the raised path.
+
+At `RETAIL` the entry matches the lifted body, which runs both `1cabc0`
+calls (`the_typed_objects_initialize_matches_b67c0`: the block's image,
+its cursor, the globals, the cleared marks). The unit tests in
+`object_storage` run `scaled(4096, 0x200000)`: the array's count, the
+2 MiB heap, the marks' place, and a block without room.
+
+## Visit marks
+
+A walk that must reach each object once bumps a generation and stamps
+each object it reaches with it. Retail's layout (`b67c0` clears all
+`0x802` words from `0x4de2f8`):
+
+```text
+0x4de2f8  u8   in-use byte, 1 while a walk marks   OBJECT_MARKS_ACTIVE
+0x4de2fc  u32  generation, bumped per walk          OBJECT_MARKS_GENERATION
+0x4de300  u32  mark of slot n at +4n, 2,048 slots   OBJECT_MARKS
+0x4e0300       [OBJECTS], then the structure globals to 0x4e0340
+```
+
+Retail's readers do not check the index: it is the handle's low 16 bits,
+so in retail's array a slot at 2,048 or above would overwrite
+`[0x4e0300]`. `sim_objects::marks` owns
+where the marks are:
+
+| Item | What it is |
+|---|---|
+| `Marks { active, generation, base, slots }` | one placement; `at(handle)` is `base + 4 * (handle & 0xffff)`, `None` past `slots` |
+| `Marks::RETAIL` | `0x4de300`, 2,048 slots: retail's array |
+| `Marks::sized(base, &limits)` | `limits.slots` marks at `base`; the in-use byte and the generation stay at retail's addresses |
+| `install(m)`, `current()`, `reset()` | the placement the entries hand the kernels; `install` refuses (`marks::Refusal`) more than `0x7fff` slots, more than 2,048 in retail's array, an unaligned or wrapping array, or one that overlaps `0x4de2f8..0x4e0340` |
+| `at_or_gap(m, handle, walk)` | a reader's mark address; past the array a gap (logged once per walk) and `None`, which the walk treats as marked |
+
+The `b67c0` entry allocates and clears a larger pool's array, then calls
+`install` ("Object storage"). The Rust readers take every mark from the installed
+placement:
+
+| Reader | Retail | Code |
+|---|---|---|
+| object spatial visit | `bb050` | `object_callouts::spatial_visit` (`Query::marks`); the register model `engine::sim_physics::visit` |
+| visit kernel H, query J | `bb050`, `1697c0` | `sim_collision_bridge::clusters` (`VisitQuery::object_marks`, `slots`), `queries::query::clusters`, the prediction spans in `queries::query::native` |
+| volume query | `16a440` | `sim_collision_bridge::queries::volume_query::object` |
+| view object rows | `1320f0` | `render_bridge::native_scene_lists::object_rows` |
+| AI clump marks | `263210`, `269250`..`26a740` | `sim_ai::clumps::{upkeep::mark, membership::visit}` |
+| entry J's render sample | | `engine::sim_lightmap::VisitMarks` |
+| cluster objects, mark object, marker children, aim candidates, players' BSP pass | `bb430`, `bec70`, `13c5a0`, `1a54a0`, `14b6a0` | `sim_objects::mark_walks` (typed entries in `sim_bridge::sim_object_callouts`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Marks readers") |
+
+No lifted code reads or writes the marks array.
+
+`sim_collision::layout::OBJECT_MARKS` and `OBJECT_MARK_SLOTS` name
+retail's array for the kernels' tests; the kernels take the array and the
+slot count as arguments. `sim_collision::wide_level::MAX_HELD_HITS` (one
+held hit per item) is the handle ceiling `0x7fff`, not the pool size.
 
 ## Entries
 
@@ -316,7 +400,7 @@ lists them.
 | `108cd0` | `OBJECT_TYPE_POST_UPDATE` | `(object: edi)`; `ret`. Slot `+44`, called `(object)`. `eax` at return is the address of the last ancestry entry, not a result | segment (indirect callout) |
 | `109050` | `OBJECT_TYPE_POSE` | `(object: ebx, stack 0, stack 1, stack 2)`; `ret 0c`. Slot `+6c`, called `(object, s0, s1, s2)` | segment (indirect callout) |
 | `1090d0` | `OBJECT_TYPE_AFTER_ROOT` | `(object: ebx, matrix: stack 0)`; `ret 4`. Slot `+70`, called `(object, matrix)` | segment (indirect callout) |
-| `112dc0` | `UNIT_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `unit`; a typed entry (`sim_bridge::sim_units::after_root`) | typed |
+| `112dc0` | `UNIT_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `unit`, which bipeds and vehicles inherit; a typed entry (`sim_bridge::sim_poses_crate`, kernel `sim_objects::unit_slots::unit_after_root`) the type after-root dispatcher also runs as Rust | typed |
 | `10a390` | `SCENERY_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `scen`; a typed entry (`sim_bridge::sim_poses_crate`, kernel `sim_objects::poses_crate::scenery_after_root`) | typed |
 | `b7360` | `OBJECT_WAKE` | `(object: eax)`; `ret` | typed leaf (`sim_bridge::sim_wake_getters`) |
 | `baf80` | `OBJECT_ROOT` | `(object: ecx) -> eax` root ancestor (none in, none out); `ret`; clobbers `ecx`, `edx` | typed leaf |
@@ -330,7 +414,7 @@ How the slice 1 bodies keep the contract is in "Slice 1 bodies" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `bab40` | `OBJECT_FUNCTION_VALUE` | `(object: stack 0, name: stack 1, value: stack 2) -> al`; `ret 0c` | segment; the Rust evaluator `sim-objects/src/functions/evaluator.rs` answers at the entry (`functions/arm.rs`): the answer stores the value, sets `al`, `ecx`'s top byte (the frame's result byte) and `xmm0`'s low lane where retail leaves the value there, pops the frame, flags undefined; `eax` above `al`, `edx`, the other `xmm` state and the x87 status are untouched |
+| `bab40` | `OBJECT_FUNCTION_VALUE` | `(object: stack 0, name: stack 1, value: stack 2) -> al`; `ret 0c` | typed entry (`sim_bridge::sim_function_values`, kernel `sim_objects::functions::values::value`): the override `10aac0`, the import `108d90`, each export's `ba8c0` and the parent's `bab40` are guest calls at retail's `esp` and registers; a native export (flag bit 31) asks `engine::sim_objects::functions::library`; it stores the value and the frame's result byte and answers `al`, `xmm0`'s low lane where retail leaves the value there, and pops the frame; `ecx` is the entry's with the result byte on top, as retail pops it |
 | `ba8c0` | `OBJECT_FUNCTION_EVALUATE` | `(record: eax, object: stack 0, value out: stack 1) -> al`; `ret 8`; stores the `f32` at `[stack 1]` on every path except a scripted override | typed entry (`sim_bridge::sim_function_values`, kernel `sim_objects::functions::values::evaluate`); `xmm0` the value stored |
 | `108d90` | `OBJECT_FUNCTION_IMPORT` | `(object: stack 0, name: stack 1, value: ebx, active: edi) -> al`; `ret 8`. Stores 0 to `[ebx]` and `[edi]` first, then calls slot `+4c` per ancestry level as `(object, name, value, active)` until one returns non-zero. Clobbers `xmm0` | typed entry (`sim_bridge::sim_function_values`, kernel `sim_objects::functions::values::import`; the slot calls are guest calls); `xmm0` 0 when no level answers |
 | `bcc20` | `BASE_OBJECT_IMPORT` | `(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al`; `ret 10` | typed entry (`sim_bridge::sim_type_imports_a::base_entry` over `sim_objects::base_import`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Function imports") |
@@ -348,7 +432,7 @@ How the slice 1 bodies keep the contract is in "Slice 1 bodies" below.
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
 | `bc5e0` | `OBJECT_COMPONENT_TRANSFORM` | `(object: stack 0)`; `ret 4` | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::component_transform`) |
-| `bd090` | `OBJECT_NODE_MATRICES` | `(object: stack 0)`; `ret 4`. Calls `1090d0` after the root node matrix (`bd507`) | segment; shared with phase 1b |
+| `bd090` | `OBJECT_NODE_MATRICES` | `(object: stack 0)`; `ret 4`. Calls `1090d0` after the root node matrix (`bd507`) | typed entry (`sim_bridge::sim_post_pose`); the body is its oracle; shared with phase 1b |
 | `bdef0` | `OBJECT_BOUNDS` | `(object: stack 0) -> al`; `ret 4` | typed entry (`sim_bridge::sim_transforms`) |
 | `bef30` | `OBJECT_ATTACHMENTS` | `(object: stack 0, lights: stack 1, lists: stack 2, recurse: stack 3, keep: stack 4)`; `ret 14`. `bc820` passes `(object, 1, 1, 0, 0)` | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::attachments`) |
 | `be1d0` | `OBJECT_NODES_NOTIFY` | `(object: eax)`; `ret`. Calls `b8c00`, then `109140` (below) | typed entry (`sim_bridge::sim_post_pose`, kernel `sim_objects::post_pose::nodes_notify`) |
@@ -552,7 +636,7 @@ How the bodies keep the contract is in "Slice 7a bodies" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `dd990` | `BIPED_POST_UPDATE` | `(object: stack 0)`; `ret 4`. Slot `+44` of `bipd` | segment |
+| `dd990` | `BIPED_POST_UPDATE` | `(object: stack 0)`; `ret 4`. Slot `+44` of `bipd`; the type post update dispatcher runs its kernel as Rust (`UpdateHost::biped_post_update`) | segment |
 | `dd7d0` | `BIPED_CROUCH_STEP` | `(object: eax) -> xmm0`; `ret` | segment |
 | `dd8e0` | `BIPED_CROUCH_HEIGHT` | `(object: edi, out: stack 0) -> al`; `ret 4` | segment |
 | `e0dc0` | `BIPED_CROUCH_FORCED` | `(object: eax) -> al`; `ret` | leaf |

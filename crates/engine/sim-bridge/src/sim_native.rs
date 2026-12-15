@@ -55,11 +55,6 @@ pub(crate) const ENTRIES: &[(&points::Point, &str, Body)] = &[
         sim::pose_matrix,
     ),
     (
-        &points::SIM_UNIT_POSE,
-        "sim.port.unit_pose",
-        sim::unit::pose,
-    ),
-    (
         &points::SIM_MARKER_TRANSFORMS,
         "sim.port.marker_transforms",
         sim::marker::transforms,
@@ -195,12 +190,9 @@ struct AnimBody {
     run: AnimRun,
 }
 
-const POSE_BODIES: [AnimBody; 3] = [
-    AnimBody {
-        point: &points::SIM_UNIT_POSE,
-        sites: sim::unit::SITES,
-        run: AnimRun::Pose(sim::unit::run),
-    },
+// The unit pose `112070` is a typed entry (`crate::sim_poses_crate`,
+// `sim_objects::unit_slots`), not a pose body here.
+const POSE_BODIES: [AnimBody; 2] = [
     AnimBody {
         point: &points::UNIT_AIM_UPDATE,
         sites: engine::sim_anim::UNIT_AIM_SITES,
@@ -1051,9 +1043,10 @@ mod tests {
             }
         }
         // The transform composition, root transform and pose matrix have
-        // no subsystem body; the unit pose and marker lookup are anim's.
+        // no subsystem body; the marker lookup is anim's; the unit pose is
+        // a typed entry (`crate::sim_poses_crate`).
         assert!(!owns_anim(points::OBJECT_TRANSFORM_COMPOSE.base));
-        assert!(owns_anim(points::SIM_UNIT_POSE.base) && owns_anim(points::SIM_MARKER_TRANSFORMS.base));
+        assert!(!owns_anim(points::SIM_UNIT_POSE.base) && owns_anim(points::SIM_MARKER_TRANSFORMS.base));
         // The per-function switches are gone.
         for key in [
             "impl.sim.native_transform_compose",
@@ -1082,10 +1075,10 @@ mod tests {
             assert!(chain.implement.is_none());
             assert!(chain.observe_before.iter().any(|h| h.label == label), "{label}");
         }
+        // The unit pose is the typed entry's.
         let pose = plan.chains[&points::SIM_UNIT_POSE.base].implement.as_ref().unwrap();
-        assert_eq!(pose.label, ANIM);
+        assert_eq!(pose.label, crate::sim_poses_crate::LABEL);
         assert!(pose.replaces_guest());
-        assert!(pose.continuation_sites().0.is_empty());
         // The graph walk is the body's, with no compare hooks.
         let walk = &plan.chains[&points::ANIM_GRAPH_MATRICES.base];
         assert_eq!(walk.implement.as_ref().unwrap().label, ANIM);
@@ -1253,7 +1246,7 @@ mod tests {
     /// A row another feature's hook shares is never entered directly.
     #[test]
     fn a_shared_row_is_not_entered_directly() {
-        // The unit pose is a pose body, not a manager row; the resource
+        // The unit pose is a typed entry, not a manager row; the resource
         // data row `1dd7c0` is one no other test here enters directly.
         assert!(direct_row(points::SIM_UNIT_POSE.base).is_none());
         assert!(direct_row(0x1dd7c0).is_some());

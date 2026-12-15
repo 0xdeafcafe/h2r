@@ -465,6 +465,10 @@ bytes(count) = 0x4c + 0xf + count * 0xa0 + ceil(count / 32) * 4
 
 The game runs at `PhysicsLimits::RETAIL` (`PHYSICS_LIMITS`), with no switch.
 A count outside `1..=0x7fff` logs a `gap` once and the array stays at 512.
+A raised count the allocator refuses (`0x0011ca20` answers 0 when
+`VirtualAlloc` fails) is a `gap`, logged once and counted in
+`physics_components::REFUSED`; the allocator is asked again for 512. At
+512 a refusal is retail's: one call, the global 0.
 
 The allocator is a `VirtualAlloc` of the bytes asked (`0x0011ca20`:
 `0x003312cc` with `MEM_COMMIT | MEM_TOP_DOWN`). The array is outside the
@@ -472,15 +476,32 @@ game-state arena, so a larger count asks the allocator for more bytes and
 leaves the arena's layout and checksum as retail's. A revert keeps the array as it is and rebuilds the objects' bodies
 ([havok-step.md](havok-step.md)). The teardown `0x001c2600` clears the
 header and frees the block through the allocator the header names, at any
-size. The readers reach the array through its header. `0x001c38a0`, the
-one reader suspected of a `0x200` compare, has none; the other lifted
-readers wait on the census run
+size.
+
+### Readers of the array
+
+Every lifted function that names `[0x0051e9b8]` (127 in the lifted C,
+`/Volumes/Builds/h2recomp/image/src`, stamp 12-14) was searched for
+`0x200`, `0x1ff`, `0x1fe`, `0x201`, `0x27f`, `0x280`, `0x14000`, `0x14040`
+and `0x1409b` as an instruction operand; the lifter's flag masks
+(`0x200` is IF) and its call metadata do not count. The Rust that names
+the array holds no count either.
+
+| Class | Functions | What they do |
+|---|---|---|
+| (a) follow the header | 126: `0x0b8840`, `0x0b8890`, `0x0b9ef0`, `0x0ba1d0`, `0x0bc470`, `0x0bc5e0`, `0x0bc820`, `0x0bdef0`, `0x0c5460`, `0x0cc460`, `0x0d74e0`, `0x0dbb40`, `0x0dbc80`, `0x0e0c70`, `0x0e0e00`, `0x0e16b0`, `0x0e1a80`, `0x0e1b60`, `0x0e1c40`, `0x0e23e0`, `0x0e5300`, `0x0ec4f0`, `0x0efde0`, `0x0f0fd0`, `0x0f6670`, `0x0f6bd0`, `0x109a00`, `0x11bce0`, `0x11bd60`, `0x181bd0`, `0x182020`, `0x1821d0`, `0x182b90`, `0x183670`, `0x183910`, `0x183c60`, `0x185f87`, `0x18604b`, `0x1860b0`, `0x1a68a0`, `0x1c2600`, `0x1c2690`, `0x1c35f0`, `0x1c3770`, `0x1c3850`, `0x1c38a0`, `0x1c3930`, `0x1c3f30`, `0x1c4040`, `0x1c4260`, `0x1c4590`, `0x1c4a20`, `0x1c4a80`, `0x1c4c50`, `0x1c4fc0`, `0x1c5040`, `0x1c54b0`, `0x1c5690`, `0x1cec80`, `0x1cf0b0`, `0x1cf120`, `0x1cf220`, `0x1cf520`, `0x1cf8b0`, `0x1d1910`, `0x1d1d00`, `0x1d1e40`, `0x1d2070`, `0x1d24a0`, `0x1d96d0`, `0x1da550`, `0x1da6d0`, `0x1da9e0`, `0x1e55d0`, `0x1e5bb0`, `0x1eb220`, `0x1eb2a0`, `0x1ec690`, `0x1ed340`, `0x1ed4a0`, `0x1f0450`, `0x1f19c0`, `0x1f1df0`, `0x1f1ee0`, `0x1f2250`, `0x1f2a80`, `0x1fc350`, `0x2056e0`, `0x205be0`, `0x206090`, `0x20741e`, `0x2078f0`, `0x2079f0`, `0x2264a0`, `0x2266a0`, `0x226a60`, `0x226ce0`, `0x226f80`, `0x2273d0`, `0x2276d0`, `0x227810`, `0x227990`, `0x227af0`, `0x2281a0`, `0x2283e0`, `0x2284c0`, `0x2285d0`, `0x228770`, `0x228f30`, `0x2294a0`, `0x22a110`, `0x22a4b0`, `0x2778e0`, `0x277990`, `0x277b80`, `0x277ec0`, `0x278030`, `0x278100`, `0x278200`, `0x278370`, `0x2789f0`, `0x278a70`, `0x278f00`, `0x279410`, `0x279670`, `0x2c0d60` | reach elements through the header (data `+0x44`, element `0xa0`, index the handle's low word), bound or walk by its fields; a raised count needs nothing |
+| (b) hold 512 or a size from it | `0x001cec30` (`mov ebx, 0x200`, `push 0x1409b`) | the setup itself, a typed entry at `PhysicsLimits::components` (above) |
+
+`0x00182b90`'s one hit, `lea eax, [ecx+0x280]` (`0x00182ce2`), is a field
+offset. `0x001c38a0` has no `0x200` compare
 ([census](../sim-objects/notes/2026-12-15-slot-count-census.md), row B2).
+So class (b) needs no port past the setup.
 
 Proof: `sim_physics_components/tests.rs` runs the entry against the lifted
 `0x001cec30` at `RETAIL` (`lifted_diff`, the allocator a stub, `0x16b5f0`
 lifted), with a block and with an allocator answering 0, and runs the entry
-alone at 2,048 components.
+alone at 2,048 components and at a raised count the allocator refuses
+once and twice.
 
 ## Open
 
