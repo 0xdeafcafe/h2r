@@ -183,6 +183,9 @@ pub struct Definition {
     pub engine_top: f32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
+    /// Its Halo 2 vehicle body's counts ([`crate::vehicle_body`]): whether
+    /// a pinning step keeps it ([`crate::steps::MovementSteps::vehicle_model`]).
+    pub body: crate::vehicle_body::Halo2Body,
 }
 
 /// One element of the definition block at `+2f4` (stride `4c`): the word
@@ -851,16 +854,16 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
-    // A step that pins its format's vehicles keeps them; otherwise
-    // Gameplay, or the definition's game under Native or scripted motion,
-    // selects the vehicle's game. The step claims the definition by the
-    // record it carries.
+    // A step that pins its format's vehicles keeps those whose definition
+    // has no complete Halo 2 body; otherwise Gameplay, or the definition's
+    // game under Native or scripted motion, selects the vehicle's game.
+    // The step claims the definition by the record it carries.
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let format = host.definition_format(datum);
     let model = host.movement_model();
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
     let steps = host.movement_steps();
-    let game = steps.vehicle_model(model, host.own_game() || scripted, format);
+    let game = steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete());
     let claim = with_view(host, body, game, datum, |view| steps.claim_vehicle(game, datum, view));
     match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),

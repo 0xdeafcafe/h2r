@@ -307,6 +307,29 @@ retail frame in guest memory, with the guest callees as callouts.
 caller's buffer, through `ba1d0`, `1d0b20`, `1d0bb0`, `ba160`, `30bf0`,
 `b8d30`, `1cfac0` and `1cfb90`.
 
+### The vehicle body a definition needs
+
+Halo 2's update drives a vehicle on what its `vehi` holds beside the
+drive words. `sim_objects::vehicle_body::Halo2Body` reads those counts
+from the definition and `complete` says whether they are enough; the
+vehicle update (`MovementSteps::vehicle_model`), Halo 1's contact filter
+and the agent API's `drive.body` all ask it.
+
+| Halo 2 reads | Where (E) | Without it |
+|---|---|---|
+| the wheel phantom, one sphere per friction point, sphere `i` for point `i` | physics creation builds it from `phantom_shapes[0]` (`+0x38` sets of `+0x60 + 0x90 n`, each `+0xc` spheres, up to eight; `0x1d5776..0x1d5808`) at the component's `+0x98`; the loader `0x205550` fills the shape headers from `+0x38`; the friction loop casts it once (`0x1821d0`, called at `0x2067b8`) and reads result `i` for point `i` (`0x2067dd`, `0x207ab0`: compression = radius less the sphere's ground distance) | every result stays "no contact" (`0x182229`): no point touches the ground, no spring and no grip, and the body rests on its hull |
+| the lift box, for anti-gravity points | `0x205510` copies `phantom_shapes[0]`'s box (`+0x48..+0x5c`) when flags bit 0 is set; `0x1d58ff` builds the phantom at the component's `+0x9c` | the hover loop skips each point's lift (`0x2063e6`) |
+| a powered seat (`unit +0x1b8`) | the unit update raises the driver's power at body `+0x25c` (`0xc5f85`); the hover type scales thrust and lift by it (`0xf3055`, `0xf401e`, `0xf40ea`), the fighter its thrust (`0xf51cf`, `0xf5a91`) | the power stays 0 |
+| at most 16 friction points | the loop's result buffer holds 16 (`0x206786..0x20679b`) | the cast writes past it |
+
+`complete`: a tread or wheeled vehicle (0, 1) has friction points and a
+sphere for each; a boat, plane, hover vehicle or flier (2 to 5) has a
+powered seat, a sphere for each friction point and, with anti-gravity
+points, the box; a turret has no drive and never is. Retail's warthog
+(four points, one set of four, flags 3), scorpion (twelve, sets of eight
+and four), ghost (three lift points, flags 1) and banshee (no points)
+each are. Tests: `vehicle_body::tests`.
+
 ### Biped impact
 
 `biped::impact::fall_impact` (`e4d90`) and `impact_effects` (`188180`) play

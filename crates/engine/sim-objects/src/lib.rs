@@ -81,6 +81,7 @@ pub mod unit_part;
 pub mod unit_update;
 pub mod object_position;
 pub mod vehicle;
+pub mod vehicle_body;
 pub mod vehicle_contact_sound;
 pub mod vehicle_effects;
 pub mod vehicle_follow;

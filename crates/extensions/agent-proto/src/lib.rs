@@ -1034,6 +1034,33 @@ pub struct Drive {
     /// on the tick just run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_tick: Option<u32>,
+    /// What the definition holds of Halo 2's vehicle body
+    /// (`sim_objects::vehicle_body`). Absent when the definition can't be
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<DriveBody>,
+}
+
+/// A vehicle definition's Halo 2 body counts, and whether Halo 2's update
+/// can drive it on them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveBody {
+    /// `vehi +0x2f0`.
+    pub friction_points: u32,
+    /// `vehi +0x2e8`.
+    pub anti_gravity_points: u32,
+    /// The wheel phantom's spheres (`phantom_shapes[0]`, every set): sphere
+    /// `i` is friction point `i`'s ground contact.
+    pub phantom_spheres: u32,
+    /// `phantom_shapes[0]` flags bit 0: the box the lift rays are cast in.
+    pub phantom_box: bool,
+    /// `unit +0x1b8`: a hover vehicle's and a flier's thrust and lift
+    /// scale by the driver's power, which needs one.
+    pub powered_seats: u32,
+    /// Halo 2's update can drive it on this body; a Halo 1 vehicle with
+    /// it is not pinned to Halo 1's step.
+    pub complete: bool,
 }
 
 /// One tyre's drive words.

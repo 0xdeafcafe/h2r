@@ -662,8 +662,8 @@ pub trait MovementStep: Send + Sync {
         false
     }
     /// Whether the vehicles of the format this step claims ([`Self::claims`])
-    /// run this step under every gameplay model: their Halo 2 drive does
-    /// not drive them ([`MovementSteps::vehicle_model`]).
+    /// run this step under every gameplay model unless their definition
+    /// carries a complete Halo 2 body ([`MovementSteps::vehicle_model`]).
     fn pins_vehicles(&self) -> bool {
         false
     }
@@ -738,10 +738,13 @@ impl MovementSteps {
 
     /// The game whose step a vehicle in `format` runs: a sole registered
     /// owner of the format that pins its vehicles
-    /// ([`MovementStep::pins_vehicles`]), else [`crate::movement::vehicle_game`]'s.
-    pub fn vehicle_model(&self, model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
+    /// ([`MovementStep::pins_vehicles`]) when the definition has no
+    /// complete Halo 2 body (`halo2_body`,
+    /// [`crate::vehicle_body::Halo2Body::complete`]), else
+    /// [`crate::movement::vehicle_game`]'s.
+    pub fn vehicle_model(&self, model: MovementModel, own_game: bool, format: TagFormat, halo2_body: bool) -> MovementModel {
         match self.model_for(Kind::Vehicle, format) {
-            Some(owner) if self.for_model(owner).is_some_and(|s| s.pins_vehicles()) => owner,
+            Some(owner) if !halo2_body && self.for_model(owner).is_some_and(|s| s.pins_vehicles()) => owner,
             _ => crate::movement::vehicle_game(model, own_game, format),
         }
     }
@@ -1181,16 +1184,19 @@ mod tests {
     #[test]
     fn a_pinned_format_keeps_its_vehicles_under_every_gameplay_with_a_sole_owner() {
         let mut steps = MovementSteps::default();
-        let select = |steps: &MovementSteps, model| steps.vehicle_model(model, false, TagFormat::Halo1);
+        let select = |steps: &MovementSteps, model| steps.vehicle_model(model, false, TagFormat::Halo1, false);
         assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);
         steps.register(Arc::new(Pinning(MovementModel::Halo1, false)));
         assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);
         steps.register(Arc::new(Pinning(MovementModel::Halo1, true)));
         for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
             assert_eq!(select(&steps, model), MovementModel::Halo1, "{model}");
+            // A complete Halo 2 body lifts the pin: the gameplay's game.
+            assert_eq!(steps.vehicle_model(model, false, TagFormat::Halo1, true), model, "{model}");
         }
-        assert_eq!(steps.vehicle_model(MovementModel::Halo2, false, TagFormat::Halo2), MovementModel::Halo2);
-        assert_eq!(steps.vehicle_model(MovementModel::Halo1, true, TagFormat::Halo2), MovementModel::Halo2);
+        assert_eq!(steps.vehicle_model(MovementModel::Halo2, true, TagFormat::Halo1, true), MovementModel::Halo1);
+        assert_eq!(steps.vehicle_model(MovementModel::Halo2, false, TagFormat::Halo2, false), MovementModel::Halo2);
+        assert_eq!(steps.vehicle_model(MovementModel::Halo1, true, TagFormat::Halo2, false), MovementModel::Halo2);
         // Two owners of the format: neither pins by registration order.
         steps.register(Arc::new(Pinning(MovementModel::Halo3, true)));
         assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);

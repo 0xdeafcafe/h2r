@@ -676,6 +676,7 @@ impl VehicleHost for VehicleCalls {
             contacts: self.u32_at(d + 0x2e8) as i32,
             engine_top: self.f32_at(d + 0x264),
             blocks,
+            body: sim_objects::vehicle_body::Halo2Body::read(|a| self.cx.read(|m| m.u32(a)).ok(), d).unwrap_or_default(),
         }
     }
 
