@@ -1783,7 +1783,9 @@ waits for the return to World.
 | Cmd+/ | Everywhere | The shortcut sheet |
 
 The sheet (Cmd+/, **Help > Keyboard shortcuts**) is drawn from the table,
-a section per context. The menus take their key text from the table
+a section per context. It stays inside the work area with a 12 pt inset
+at any size, restored or dragged (`interact::fit_sheet`), and its table
+scrolls under the fixed note. The menus take their key text from the table
 (`shortcuts::text`), and `shortcut.list` returns the rows.
 
 ### Interaction over the API
