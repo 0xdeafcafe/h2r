@@ -105,9 +105,16 @@ in a vehicle, every hit takes the short flash. Test:
 
 A retail `jpt!` keeps Halo 2's flash.
 
+Halo 1 draws its fade as Halo 2 does: Halo 1's `0x0006bf30` (mode
+`[0x2fc8f8]`, fraction `[0x2fc8fc]`, colour ARGB `[0x2fc900]`) packs the
+colour times the fraction and draws lighten source one, destination one
+less source alpha, with the same combiner words (`0x11200000`,
+`0x01200000`). So a Halo 1 colour's alpha covers in Halo 1 too, and its
+flash shown here as written is the one Halo 1 draws.
+
 | Source | What its converter writes | What shows |
 |---|---|---|
-| Halo 1 | Halo 1's flash words as they stand into all three responses (`h1_objects::arsenal::damage`, its screen flash paragraph in [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md)) | Halo 1's flash. The pistol bullet: lighten, 0.4 s, fade 3 (`x^2` of the ticks left), 0.8, ARGB (0, 1, 1, 1): white added over the scene, nothing covered, 12 ticks |
+| Halo 1 | Halo 1's flash words as they stand into all three responses (`h1_objects::arsenal::damage`, its screen flash paragraph in [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md)) | Halo 1's flash. The pistol bullet: lighten, 0.4 s, fade 3 (`x^2` of the ticks left), 0.8, ARGB (1, 1, 1, 1): white covering 80% of the scene at the hit, 12 ticks |
 | Halo 3 | the damage response's classes first, then the effect's own responses with no flash ([weapons.md](../../games/h3/weapons.md), "Damage responses") | the class's full-screen flash, intensity 0 on the disc's maps: none. The hit shows as the HUD's glow ([hud.md](../../games/h3/hud.md), "Damage glow") |
 | Halo 2 | | Halo 2's own, the table above |
 
@@ -115,8 +122,8 @@ The read: `hud.damage`'s `flash` (`damage_flash::showing`, with the cover drawn)
 
 ## Not verified
 
-- No game run has shown a converted effect's flash, nor a Halo 1 hit
-  next to Halo 1 itself: how Halo 1 draws a lighten flash with alpha 0 is
-  read from Halo 2's draw, not Halo 1's.
+- Halo 1's damage feedback (what it takes from the `jpt!` and whether it
+  scales the intensity by the hit) is not read; the flash is written with
+  the tag's intensity times Halo 2's scale transition.
 - The scale for an area hit (its falloff in the packet's `+0x54`) is not
   read in a run.
