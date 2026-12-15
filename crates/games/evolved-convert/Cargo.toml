@@ -1,0 +1,14 @@
+[package]
+name = "evolved-convert"
+description = "Campaign Evolved scenario conversion inputs"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+collision-build = { path = "../../tools/collision-build" }
+level-geo = { path = "../../engine/level-geo" }
+tags.workspace = true
