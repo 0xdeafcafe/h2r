@@ -71,9 +71,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut Map
             None
         }
         Ok(l) if l.is_empty() => {
-            controls::view_state(
+            controls::view_state_marked(
                 ui,
                 ViewState::Empty,
+                theme::type_glyph::fonts_page().0,
                 "This folder holds no fonts",
                 "Halo 2's fonts sit in maps/fonts, beside font_table.txt.",
                 None,
@@ -171,9 +172,9 @@ fn header(ui: &Ui, app: &mut App, dialogs: bool) {
     ];
     let shown: &[HeadAction<'_>] = if open.is_some() { &actions } else { &[] };
     let clicked = controls::page_header(ui, &PageHead {
-        glyph: (icon::PENCIL_RULER, theme::DIM),
+        glyph: theme::type_glyph::fonts_page(),
         title: &title,
-        kind: "font",
+        kind: "",
         path: &path,
         write,
         actions: shown,

@@ -29,8 +29,10 @@ use crate::ui::states;
 use crate::viewport::Gpu;
 use ::workspace::pixels::FORMATS;
 
-/// A bar's height, points.
-const BAR_H: f32 = 22.0;
+/// The brush's Size and Hardness bars and the fill's Tolerance bar, each
+/// with its number's well, points.
+const BRUSH_W: f32 = 150.0;
+const TOLERANCE_W: f32 = 160.0;
 /// The narrowest the image keeps beside **In use**.
 const CANVAS_MIN: f32 = 480.0;
 /// **In use**'s width beside the image, and its share of the room.
@@ -231,77 +233,6 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
     }
 }
 
-/// A bar whose fill is `value` between `lo` and `hi`, `label` inside it:
-/// a drag sets it, the number shows only while it is dragged, a
-/// double-click types one. Answers whether it changed.
-fn bar(ui: &Ui, id: &str, label: &str, value: &mut f32, lo: f32, hi: f32, width: f32) -> bool {
-    let origin = ui.cursor_screen_pos();
-    ui.invisible_button(format!("##{id}"), [width, BAR_H]);
-    let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
-    let mut changed = false;
-    if active {
-        let x = ((ui.io().mouse_pos()[0] - origin[0]) / width).clamp(0.0, 1.0);
-        let next = lo + (hi - lo) * x;
-        changed = next != *value;
-        *value = next;
-        ui.tooltip_text(format!("{:.2}", *value));
-    }
-    let popup = format!("##{id}-exact");
-    if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
-    }
-    let dl = ui.get_window_draw_list();
-    let max = [origin[0] + width, origin[1] + BAR_H];
-    dl.add_rect(origin, max, theme::INPUT)
-        .rounding(3.0)
-        .filled(true)
-        .build();
-    let f = if hi > lo {
-        ((*value - lo) / (hi - lo)).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let fill = [
-        theme::ACCENT[0],
-        theme::ACCENT[1],
-        theme::ACCENT[2],
-        if hovered || active { 0.55 } else { 0.4 },
-    ];
-    if f > 0.0 {
-        dl.add_rect(origin, [origin[0] + width * f, max[1]], fill)
-            .rounding(3.0)
-            .filled(true)
-            .build();
-    }
-    let border = if hovered || active {
-        theme::BOX_HOVER
-    } else {
-        theme::HAIRLINE
-    };
-    dl.add_rect(origin, max, border).rounding(3.0).build();
-    dl.add_text(
-        [
-            origin[0] + 6.0,
-            origin[1] + (BAR_H - ui.text_line_height()) * 0.5,
-        ],
-        theme::TEXT,
-        label,
-    );
-    drop(dl);
-    if let Some(_open) = ui.begin_popup(&popup) {
-        let mut x = *value;
-        ui.set_next_item_width(96.0);
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        if ui.input_float("##exact", &mut x) && x.is_finite() {
-            *value = x.clamp(lo, hi);
-            changed = true;
-        }
-    }
-    changed
-}
-
 fn tools(ui: &Ui, app: &mut App) {
     // One tool strip: pen, undo and redo, then the brush as bars and a
     // swatch.
@@ -343,23 +274,30 @@ fn tools(ui: &Ui, app: &mut App) {
     let b = &mut app.pixels.brush;
     ui.same_line();
     // The brush takes a second row when the first has no room for it.
+    // The bars are the shared value bar, `control_h` high as the pen
+    // buttons are, each with its number in a well the fill never runs
+    // under.
+    let swatch = theme::control_h();
+    let gap = theme::space().item_spacing[0];
     let brush_width = if app.pixels.pen == Pen::Fill {
-        180.0
+        TOLERANCE_W + gap + swatch
     } else {
-        290.0
+        2.0 * BRUSH_W + 2.0 * gap + swatch
     };
     if ui.content_region_avail()[0] < brush_width {
         ui.new_line();
     }
     if app.pixels.pen == Pen::Fill {
-        let mut t = f32::from(app.pixels.tolerance);
-        if bar(ui, "px-tol", "Tolerance", &mut t, 0.0, 255.0, 140.0) {
-            app.pixels.tolerance = t.round().clamp(0.0, 255.0) as u8;
+        let mut t = u32::from(app.pixels.tolerance);
+        if controls::count_bar(ui, "px-tol", "Tolerance", &mut t, 0, 255, TOLERANCE_W) {
+            app.pixels.tolerance = t.min(255) as u8;
         }
     } else {
-        bar(ui, "px-size", "Size", &mut b.size, 1.0, 128.0, 120.0);
+        let size = theme::ValueBar { label: "Size", lo: 1.0, hi: 128.0, decimals: 0, unit: "px" };
+        controls::value_bar(ui, "px-size", &mut b.size, BRUSH_W, size);
         ui.same_line();
-        bar(ui, "px-hard", "Hardness", &mut b.hardness, 0.0, 1.0, 120.0);
+        let hardness = theme::ValueBar { label: "Hardness", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+        controls::value_bar(ui, "px-hard", &mut b.hardness, BRUSH_W, hardness);
         b.size = b.size.clamp(1.0, 128.0);
         b.hardness = b.hardness.clamp(0.0, 1.0);
     }
@@ -368,7 +306,7 @@ fn tools(ui: &Ui, app: &mut App) {
     ui.same_line();
     if ui
         .color_button_config("Colour##px-colour", c)
-        .size([BAR_H + 2.0, BAR_H + 2.0])
+        .size([swatch, swatch])
         .build()
     {
         ui.open_popup("##px-colour-popup");

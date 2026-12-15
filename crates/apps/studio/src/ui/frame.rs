@@ -1048,7 +1048,7 @@ impl Studio {
                             }
                             None
                         } else if missing == Some(true) {
-                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            theme::empty_state(ui, theme::type_glyph::tags_home().0, "Building the tag index", "Tags open here once it is read.");
                             None
                         } else if missing == Some(false) {
                             theme::empty_state_action(

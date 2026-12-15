@@ -62,7 +62,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Item | Place |
 |---|---|
 | Menus (Content, Engine, Live, Package, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
-| Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button |
+| Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button. The button stays at rest while the page is open: the strip's tab is the one mark of the open page (`ui::bar`) |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
 | Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |

@@ -350,8 +350,10 @@ pub const CONTROL_BORDER_HOVER: [f32; 4] = grey(88);
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
 pub const TEXT: [f32; 4] = grey(236);
-/// Placeholders, disabled text, counts, units. Never a sentence.
-pub const FAINT: [f32; 4] = grey(144);
+/// Placeholders, disabled text, counts, units. Never a sentence. Bright
+/// enough for 4.5:1 on every surface it lands on: 4.9:1 on [`RAISED`],
+/// 5.4:1 on [`POPUP`].
+pub const FAINT: [f32; 4] = grey(160);
 /// A low-chroma blue separates persistent selection from neutral hover.
 pub const SELECT: [f32; 4] = rgb(40, 55, 72);
 /// A selected row under the pointer. Opaque, so hover and selection never
@@ -937,7 +939,11 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
 /// the controls beside it and the same as the write chip's outline. It
 /// takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
+    let [x, line_top] = ui.cursor_screen_pos();
+    // On a line of controls, centred on their text line rather than hung
+    // from the line's top.
+    let base = line_text_offset();
+    let y = if base > 0.0 { line_top + (base + ui.text_line_height() * 0.5 - BADGE_H * 0.5).round().max(0.0) } else { line_top };
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
     badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
@@ -1491,6 +1497,43 @@ fn pop_vars(n: i32) {
 
 /// An invisible button of `size` under `label` (its `##` rules hold):
 /// whether it was clicked, is hovered and is held.
+/// The current line's text baseline offset: 0 at a line's start or beside
+/// plain text, the controls' text line beside a control
+/// ([`control_baseline`], `align_text_to_frame_padding`).
+fn line_text_offset() -> f32 {
+    // SAFETY: reads the current window on the UI thread; null outside one.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if window.is_null() { 0.0 } else { (*window).DC.CurrLineTextBaseOffset }
+    }
+}
+
+/// The tallest control whose line [`control_baseline`] sets: a control,
+/// not a card or a tile.
+const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
+
+/// A painted control `h` high gives its line the text baseline a framed
+/// widget gives (its label's [`text_top`]), so plain text after it on the
+/// same line sits on the control's text line instead of at its top
+/// (design-standards.md, "Geometry", Baseline). An invisible button sets
+/// none of its own. Taller items (cards, tiles) leave the line as it is.
+fn control_baseline(ui: &Ui, h: f32) {
+    if h > BASELINE_MAX_H {
+        return;
+    }
+    let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window. Writes the line state the item
+    // just submitted left for a `same_line` after it.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let dc = &mut (*window).DC;
+            dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
 pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
     let clicked = ui.invisible_button_flags(
         label,
@@ -1499,6 +1542,7 @@ pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bo
     );
     #[cfg(feature = "native")]
     crate::probe::label_last_item(label);
+    control_baseline(ui, size[1]);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {
@@ -3191,7 +3235,10 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     if !row.explain.is_empty() {
         let explain = fit_caption(ui, row.explain, room);
         cut |= explain != row.explain;
-        caption_text(ui, &dl, [left, title_y + line + 2.0], ink(DIM), &explain);
+        // A row that is off says why in place of its explainer: the fade
+        // stays on the command, the reason keeps readable ink.
+        let why = if style_alpha() < 1.0 { FAINT } else { ink(DIM) };
+        caption_text(ui, &dl, [left, title_y + line + 2.0], why, &explain);
     }
     let mut right = x + width - MENU_PAD_X;
     if row.checked {
@@ -3368,6 +3415,12 @@ pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
 /// header's title. `None`, and the current font, before [`load_fonts`].
 pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// Push the Medium font while the token lives: an active tab's label, as
+/// the document tabs'. `None`, and the current font, before [`load_fonts`].
+pub(crate) fn push_medium(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
 /// Push the bold font (SemiBold 13) while the token lives.

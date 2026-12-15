@@ -74,6 +74,18 @@ const TITLE_MIN: f32 = 160.0;
 /// shorter) before the path takes a line of its own.
 const PATH_MIN: f32 = 120.0;
 
+/// A page whose data has a readable width (a table of names) draws its
+/// header, rows and data in one column at most `max_w` wide from the left,
+/// so the header's commands end where the data ends however wide the
+/// window. The column grows with its contents and does not scroll alone.
+pub fn page_column(ui: &Ui, id: &str, max_w: f32, body: impl FnOnce()) {
+    let w = ui.content_region_avail()[0].min(max_w).max(1.0);
+    ui.child_window(id)
+        .size([w, 0.0])
+        .child_flags(dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y)
+        .build(ui, body);
+}
+
 /// A page's header, as the transform editor's: the type glyph and the
 /// title in the title font, the write chip and the page's commands at the
 /// right; under them the type chip and the path, then a rule. A title cut
@@ -111,15 +123,19 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let mut clicked = None;
     if beside && actions_w > 0.0 {
         ui.same_line_with_pos(left + avail - actions_w);
-        // Centre the chip and commands on the title's line.
+        // Centre the chip and commands on the title's line: one row y for
+        // every one of them (a `same_line` goes back to the line's top,
+        // which would leave the first alone lower).
         let [cx, cy] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([cx, cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round()]);
+        let row_y = cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round();
+        ui.set_cursor_screen_pos([cx, row_y]);
         if let (Some(w), Some(cw)) = (head.write, chip_w) {
             write_chip(ui, &w, cw);
         }
         for (i, a) in head.actions.iter().enumerate() {
             if i > 0 || chip_w.is_some() {
                 ui.same_line_with_spacing(0.0, gap);
+                ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], row_y]);
             }
             if head_action(ui, a) {
                 clicked = Some(i);
@@ -382,9 +398,16 @@ impl ViewState {
 /// is the next valid step (its text and stable id). Whether the action
 /// was pressed.
 pub fn view_state(ui: &Ui, state: ViewState, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
+    view_state_marked(ui, state, state.glyph(), title, detail, action)
+}
+
+/// [`view_state`] under the page's own mark (`theme::type_glyph::fonts_page`),
+/// so a page with no source or nothing in it shows the shape its tab and
+/// header show rather than the generic file. A band keeps its state's glyph.
+pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
-        Look::Centred => theme::empty_inline(ui, state.glyph(), title, detail, label.as_deref()),
+        Look::Centred => theme::empty_inline(ui, mark, title, detail, label.as_deref()),
         Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
     }
 }

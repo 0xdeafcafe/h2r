@@ -178,6 +178,14 @@ fn snapped(r: [i32; 4], g: Grip, id: &str, view: &View) -> [i32; 4] {
     out
 }
 
+/// How the Selected rectangle's four edge fields lay out in `avail`: two
+/// a row while each field, beside its `name_w` label, is at least
+/// `needed` wide, else one a row; and each field's width.
+fn rect_fields(avail: f32, name_w: f32, needed: f32, gap: f32) -> (bool, f32) {
+    let half = ((avail - gap) * 0.5 - name_w).floor();
+    if half >= needed { (true, half) } else { (false, (avail - name_w).floor().max(1.0)) }
+}
+
 fn clamp16(r: [i32; 4]) -> [i16; 4] {
     r.map(|v| v.clamp(i16::MIN.into(), i16::MAX.into()) as i16)
 }
@@ -430,16 +438,19 @@ pub fn selected(
             ui.text(format!("{}  ({:?}, alpha {})", w.id, w.layer, w.alpha));
             let mut r = w.rect.map(i32::from);
             let before = r;
-            // Two edges a row, each field the half of the inspector its
-            // name leaves.
+            // Two edges a row while each field's text keeps room for a
+            // signed five-digit value beside its steppers, else one a row:
+            // a clipped coordinate would read as another valid number.
             let names = ["Top", "Left", "Bottom", "Right"];
             let space = theme::space();
             let name_w = names.iter().map(|n| ui.calc_text_size(n)[0]).fold(0.0, f32::max) + space.item_inner_spacing[0];
-            let field_w = ((ui.content_region_avail()[0] - space.item_spacing[0]) * 0.5 - name_w).max(1.0);
+            let steppers = 2.0 * (ui.frame_height() + space.item_inner_spacing[0]);
+            let needed = ui.calc_text_size("-00000")[0] + 2.0 * space.frame_padding[0] + steppers;
+            let (pairs, field_w) = rect_fields(ui.content_region_avail()[0], name_w, needed, space.item_spacing[0]);
             for (i, name) in names.iter().enumerate() {
                 ui.set_next_item_width(field_w);
                 ui.input_int(format!("{name}##ui-sel-{name}"), &mut r[i]);
-                if i % 2 == 0 {
+                if pairs && i % 2 == 0 {
                     ui.same_line();
                 }
             }
@@ -551,7 +562,14 @@ pub fn selected(
         Sink::Ours => {
             let ours = &app.ui_screens.edit.ours;
             match ours.checkout_path() {
-                Some(c) => controls::note(ui, &format!("saves into {}", c.join(crate::app::ui_screens::edit::ours::SCREENS_DIR).display()), None),
+                // The checkout-relative folder; the whole path on hover.
+                Some(c) => {
+                    let dir = crate::app::ui_screens::edit::ours::SCREENS_DIR;
+                    controls::note(ui, &format!("Saves into {dir}"), None);
+                    if ui.is_item_hovered() {
+                        ui.set_item_tooltip(c.join(dir).display().to_string());
+                    }
+                }
                 None => controls::note(ui, "no checkout found: edits stay in memory; Save needs Studio started from an h2recomp checkout", None),
             }
             let changed = ours.changed_on_disk();
@@ -709,6 +727,14 @@ fn bitmap_images(ui: &Ui, app: &mut App, bitmap: &str, shown: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edge_fields_go_one_a_row_before_a_digit_is_hidden() {
+        // Wide: two a row, each the half its label leaves.
+        assert_eq!(rect_fields(400.0, 50.0, 110.0, 6.0), (true, 147.0));
+        // Too narrow for two whole values: one a row, the whole width.
+        assert_eq!(rect_fields(300.0, 50.0, 110.0, 6.0), (false, 250.0));
+    }
 
     #[test]
     fn a_body_moves_whole_and_a_handle_its_edges() {

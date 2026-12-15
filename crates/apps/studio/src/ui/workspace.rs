@@ -130,12 +130,16 @@ pub(super) fn first_start(
             Page::Extract => "Set up tag library",
             Page::Maps => "Maps",
         };
-        {
+        let title_h = {
             let _font = ui.push_font(fonts.title);
             ui.text(title);
-        }
+            ui.item_rect_size()[1]
+        };
         if !matches!(st.page, Page::Home) {
+            // The link centred on the title's line, not hung from its top.
             ui.same_line();
+            let [x, y] = ui.cursor_pos();
+            ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
             if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
                 st.home();
                 return;
