@@ -139,7 +139,7 @@ impl Payload {
 }
 
 /// The pinned prefix's bytes at file offset `offset`, `len` of them.
-fn prefix(set: &mut TagSet, offset: u64, len: usize, what: &str) -> Result<&mut [u8], Error> {
+fn prefix<'a>(set: &'a mut TagSet, offset: u64, len: usize, what: &str) -> Result<&'a mut [u8], Error> {
     let file = &mut set.pinned.as_mut().ok_or("the set is not pinned")?.file;
     let Some(start) = offset
         .checked_sub(HEADER)
