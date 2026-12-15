@@ -714,3 +714,55 @@ mod seat_aim {
         }
     }
 }
+
+// Items: `10b360`.
+
+mod item {
+    use super::*;
+    use crate::lifted_diff::fill;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::item::upright::addr as up;
+
+    const VECS: u32 = 0x0060_3400;
+
+    fn e_upright(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::upright_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_upright_matches_10b360() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=400u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            put(&mut writes, BODY + 0x14, r.pick(&[NONE, NONE, 3]));
+            put(&mut writes, BODY + 4, r.pick(&[0, 0, 0x80]));
+            writes.push((DEF + 0xbc, vec![r.pick(&[1, 1, 0]) as u8]));
+            putf(&mut writes, BODY + 0x84, f32::from_bits(r.pick(&[1.0f32.to_bits(), 1.5f32.to_bits(), 0.25f32.to_bits()])));
+            fill(&mut writes, BODY + 0x64, 0x24, &mut r);
+            if r.next() % 4 == 0 {
+                for off in [0x70, 0x74, 0x78] {
+                    put(&mut writes, BODY + off, 0);
+                }
+            }
+            put(&mut writes, up::UP, VECS);
+            put(&mut writes, up::FORWARD, VECS + 0x10);
+            fill(&mut writes, VECS, 0x20, &mut r);
+            for at in [up::K_ONE, up::SMALL, up::ZERO] {
+                put(&mut writes, at, image_word(at)?);
+            }
+            let stubs = [Stub::new(up::SET_FRAME, 3, 0xc, r.next())];
+            let case = Case {
+                point: 0x0010_b360,
+                writes: &writes,
+                regs: Regs::default(),
+                stack: &[UNIT],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE)],
+            };
+            check_balanced(&format!("10b360 seed {seed}"), &case, &e_upright, 0);
+        }
+    }
+}

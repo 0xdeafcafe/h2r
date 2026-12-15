@@ -3647,6 +3647,9 @@ points! { ALL;
     /// The seat aim pull: `point` moved toward the body's targets by a
     /// weight from `from`'s height.
     BIPED_SEAT_AIM @ 0x000d_f380: [fn(object: eax, point: stack 0, from: stack 1, arg: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's upright frame: the up from the image, the forward squared
+    /// to it, then the frame set.
+    ITEM_UPRIGHT @ 0x0010_b360: [fn(item: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";

@@ -69,6 +69,7 @@ pub mod follow;
 mod follow_hit;
 mod follow_turn;
 pub mod spin;
+pub mod upright;
 
 const NONE: u32 = u32::MAX;
 

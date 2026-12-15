@@ -10,6 +10,7 @@
 //! | `e6f90` | `eax` object | `eax` | `biped::state_steps::state4_finish` | `ec0d0`, at `E-4` |
 //! | `e5930` | `eax` object | `eax` | `biped::state_steps::state_timer` | `e5980` at `E-4`; `1e54d0` at `E-8`, `e5750` or `e5790` at `E-4` |
 //! | `df380` | `eax` object, stack: point, from, arg; `ret 0xc` | | `biped::seat_aim::seat_aim` | `a74c0` (twice), `322bd8`, `17ca10`, `de080`, at `E-38` |
+//! | `10b360` | stack: item; `ret 4` | | `item::upright::upright` (`30bf0` as Rust) | `b75a0`, at `E-10` |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
 //! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
@@ -20,6 +21,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{clearance, fallback, seat_aim, state_steps};
+use sim_objects::item::upright;
 use sim_objects::unit_update::anim_notice;
 
 use super::kernels::Rt;
@@ -28,12 +30,13 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
     &points::BIPED_CLEARANCE,
     &points::BIPED_STATE_FALLBACK,
     &points::BIPED_STATE4_FINISH,
     &points::BIPED_STATE_TIMER,
     &points::BIPED_SEAT_AIM,
+    &points::ITEM_UPRIGHT,
 ];
 
 /// The guest functions the kernels call.
@@ -59,6 +62,7 @@ pub const GUEST_CALLS: &[u32] = &[
     seat_aim::addr::ACOS,
     seat_aim::addr::CURVE,
     seat_aim::addr::BASIS,
+    upright::addr::SET_FRAME,
 ];
 
 /// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
@@ -104,6 +108,15 @@ pub async fn seat_aim_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 12))
 }
 
+/// `10b360 (item: stack 0)`; `ret 4`.
+pub async fn upright_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let item = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(upright::FRAME));
+    let eax = upright::upright(&mut rt, item).await;
+    Ok(Ret::new(eax, 4))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
@@ -112,4 +125,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_STATE4_FINISH, LABEL, |cx| -> EntryFuture { Box::pin(state4_finish_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_STATE_TIMER, LABEL, |cx| -> EntryFuture { Box::pin(state_timer_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_SEAT_AIM, LABEL, |cx| -> EntryFuture { Box::pin(seat_aim_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_UPRIGHT, LABEL, |cx| -> EntryFuture { Box::pin(upright_entry(cx)) }).replaces_guest();
 }
