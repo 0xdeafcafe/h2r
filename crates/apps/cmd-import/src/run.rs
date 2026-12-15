@@ -85,7 +85,7 @@ pub static HELP: Help = Help {
     usage: &[
         "h2 import [--disc DIR] [--list] [--yes]",
         "h2 import halo1|halo2|halo3 [OPTIONS]",
-        "h2 import evolved [e10] [--data DIR]",
+        "h2 import evolved [e10] [--data DIR] [--container FILE --definitions DIR]",
     ],
     summary: "Show what the disc folder holds and import what is picked.",
     commands: &[

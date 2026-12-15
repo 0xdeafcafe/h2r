@@ -3207,11 +3207,15 @@ name = "evolved-import"
 version = "0.1.0"
 dependencies = [
  "content-kit",
+ "evolved-map",
+ "evolved-tags",
  "h1-campaign",
  "h1-convert",
  "h1-store",
  "level-store",
  "map",
+ "serde",
+ "serde_json",
  "structure-import",
  "tag-repo-build",
  "tags",

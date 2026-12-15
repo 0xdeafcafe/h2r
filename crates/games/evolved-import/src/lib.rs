@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod geometry;
+pub mod source;
 mod writer;
 
 pub use geometry::{BspGeometry, LevelGeometry, MaterialGeometry, e10_stand_in};
