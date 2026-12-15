@@ -90,7 +90,7 @@ pub static HELP: Help = Help {
     summary: "Show what the disc folder holds and import what is picked.",
     commands: &[
         ("halo1|halo2|halo3", "import one source, with its own options (h2 import halo1 --help)"),
-        ("evolved", "install the Campaign Evolved E10 stand-in"),
+        ("evolved", "install the Campaign Evolved E10 level"),
     ],
     options: &[
         ("--disc <DIR>", "the folder to look in (default: the folder of $H2_DISC, else disc/)"),

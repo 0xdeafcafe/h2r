@@ -1,6 +1,6 @@
 //! E10's decoded scenario inputs, independent of the structure writer.
 
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use evolved_map::Container;
 use evolved_tags::{Definitions, Struct, TagRef, Value};
@@ -14,8 +14,11 @@ pub struct SourceScenario {
     pub zones: Vec<SourceZone>,
     pub starts: Vec<SourceStart>,
     pub volumes: Vec<SourceVolume>,
+    pub kill_triggers: Vec<SourceKillTrigger>,
     pub object_names: Vec<Option<u32>>,
     pub placements: Vec<SourcePlacement>,
+    /// Source blocks and script string bytes that still need a campaign port.
+    pub campaign: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,6 +56,12 @@ pub struct SourceVolume {
 }
 
 #[derive(Debug, Serialize)]
+pub struct SourceKillTrigger {
+    pub volume: i64,
+    pub flags: u64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct SourcePlacement {
     pub block: &'static str,
     pub index: usize,
@@ -61,6 +70,7 @@ pub struct SourcePlacement {
     pub position: [f32; 3],
     pub rotation: [f32; 3],
     pub scale: f32,
+    pub placement_flags: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -150,8 +160,34 @@ pub fn read_e10_scenario(container: &Path, definitions: &Path) -> Result<SourceS
                 })?,
             })
         })?,
+        kill_triggers: rows(root, "scenario kill triggers", |row| {
+            Ok(SourceKillTrigger {
+                volume: integer(row, "trigger volume")?,
+                flags: row.flags("flags").ok_or_else(|| missing("flags"))?,
+            })
+        })?,
         object_names: rows(root, "object names", |row| Ok(name_id(row)))?,
         placements: placements(root)?,
+        campaign: [
+            "insertion points",
+            "scripts",
+            "script string data",
+            "scripting data",
+            "mission dialogue",
+            "cinematics",
+            "zone set switch trigger volumes",
+            "scenario safe zone triggers",
+            "squads",
+        ]
+        .into_iter()
+        .filter_map(|name| {
+            let count = root
+                .block(name)
+                .map(<[Struct]>::len)
+                .or_else(|| root.data(name).map(<[u8]>::len))?;
+            Some((name.to_owned(), count))
+        })
+        .collect(),
     })
 }
 
@@ -190,6 +226,9 @@ fn placements(root: &Struct) -> Result<Vec<SourcePlacement>, String> {
                     position: point(data, "position")?,
                     rotation: *rotation,
                     scale: real(data, "scale")?,
+                    placement_flags: data
+                        .flags("placement flags")
+                        .ok_or_else(|| missing("placement flags"))?,
                 })
             };
             placements.push(placement().map_err(|e| format!("{block}[{index}]: {e}"))?);

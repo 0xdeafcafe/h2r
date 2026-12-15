@@ -16,6 +16,8 @@ use map::{CacheType, FourCC, TagId};
 use tags::repo::{TagKey, TagRepo};
 
 use crate::geometry::slug;
+use crate::scenario;
+use crate::source::SourceScenario;
 use crate::{GAME, LevelGeometry};
 
 const STEM: &str = "e10";
@@ -30,16 +32,65 @@ pub struct ImportReport {
     pub triangles: usize,
     pub collision_surfaces: usize,
     pub revision: String,
+    /// Omitted records, grouped by source class and reason.
+    pub losses: BTreeMap<String, usize>,
+    /// Matched and omitted placements by source class.
+    pub placements: BTreeMap<&'static str, PlacementCount>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PlacementCount {
+    pub placed: usize,
+    pub omitted: usize,
 }
 
 /// Compile E10's plain geometry with the authored structure writer, then
 /// publish its scenario and the level's tag variants in the store.
 pub fn import_e10(store: &Path, geometry: &LevelGeometry) -> Result<ImportReport, String> {
+    import(store, geometry, None)
+}
+
+/// Compile geometry and install the decoded E10 scenario in its coordinate frame.
+pub fn import_e10_with_scenario(
+    store: &Path,
+    geometry: &LevelGeometry,
+    source: &SourceScenario,
+) -> Result<ImportReport, String> {
+    import(store, geometry, Some(source))
+}
+
+fn import(
+    store: &Path,
+    geometry: &LevelGeometry,
+    source: Option<&SourceScenario>,
+) -> Result<ImportReport, String> {
     let count = geometry.bsps.len();
     if !(1..=MAX_BSPS).contains(&count) {
         return Err(format!("E10: {count} BSPs, expected 1 to {MAX_BSPS}"));
     }
-    let spawn = geometry.bsps[0].spawn()?;
+    let order = if let Some(source) = source {
+        let names = |bsp: &crate::source::SourceBsp| scenario::bsp_name(&bsp.structure).to_owned();
+        if source.bsps.len() != count
+            || source
+                .bsps
+                .iter()
+                .zip(&geometry.bsps)
+                .any(|(s, g)| !names(s).eq_ignore_ascii_case(&g.name))
+        {
+            return Err("E10 geometry must match the source BSP names in source order".into());
+        }
+        let opening = scenario::starts(source)
+            .into_iter()
+            .next()
+            .and_then(|start| scenario::bsp_at(source, start.position))
+            .ok_or("E10 has no opening start inside a source BSP")?;
+        // Halo 2 opens BSP zero. Keep the remaining BSPs in source order.
+        std::iter::once(opening)
+            .chain((0..count).filter(|&i| i != opening))
+            .collect::<Vec<_>>()
+    } else {
+        (0..count).collect()
+    };
     // The tag extractor and concurrent imports share the repository's raw
     // and tag paths. Keep the write and the index publication under its lock.
     let lock = OpenOptions::new()
@@ -80,12 +131,15 @@ pub fn import_e10(store: &Path, geometry: &LevelGeometry) -> Result<ImportReport
         triangles: 0,
         collision_surfaces: 0,
         revision: String::new(),
+        losses: BTreeMap::new(),
+        placements: BTreeMap::new(),
     };
     let options = structure_import::Options {
         scale: Some(1.0),
         ..Default::default()
     };
-    for (i, bsp) in geometry.bsps.iter().enumerate() {
+    for (i, &source_index) in order.iter().enumerate() {
+        let bsp = &geometry.bsps[source_index];
         let scene = bsp.scene()?;
         let built = structure_import::build(&scene, &options, &|_| None)
             .map_err(|e| format!("E10 BSP {}: {e}", bsp.name))?;
@@ -104,7 +158,17 @@ pub fn import_e10(store: &Path, geometry: &LevelGeometry) -> Result<ImportReport
         report.collision_surfaces += installed.surfaces;
         sections.push(installed);
     }
-    let root = scenario_root(&set, &sections, spawn)?;
+    let mut root = scenario_root(&set, &sections)?;
+    if let Some(source) = source {
+        scenario::write(&mut root, &mut set, &repo, source, &order, &mut report)?;
+    } else {
+        let spawn = geometry.bsps[0].spawn()?;
+        let mut start = Block::zeroed(STARTING_LOCATION);
+        for (axis, coordinate) in spawn.into_iter().enumerate() {
+            start.put_f32(axis * 4, coordinate);
+        }
+        root.block(STARTING_LOCATIONS, 1, start);
+    }
     add(&mut set, &scenario, TagPayload::Built(root))?;
 
     // Convert the writer's temporary datums and resource IDs to store keys
@@ -159,7 +223,7 @@ fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn add(set: &mut TagSet, key: &TagKey, payload: TagPayload) -> Result<TagId, String> {
+pub(crate) fn add(set: &mut TagSet, key: &TagKey, payload: TagPayload) -> Result<TagId, String> {
     set.add_group(key.group, None, None);
     set.add_tag(key.group, &key.path, payload).map_err(err)
 }
@@ -187,20 +251,11 @@ fn store_tags(set: &TagSet) -> Result<Vec<Built>, String> {
         .collect()
 }
 
-/// A campaign scenario with a start and the ordered structure regions.
-fn scenario_root(
-    set: &TagSet,
-    sections: &[kit::Installed],
-    spawn: [f32; 3],
-) -> Result<Block, String> {
+/// A campaign scenario with the ordered structure regions.
+fn scenario_root(set: &TagSet, sections: &[kit::Installed]) -> Result<Block, String> {
     let mut root = fresh_root();
     root.put_u16(0x10, 0); // campaign
     sky::name_sky(&mut root, sections[0].sky);
-    let mut start = Block::zeroed(STARTING_LOCATION);
-    for (axis, coordinate) in spawn.into_iter().enumerate() {
-        start.put_f32(axis * 4, coordinate);
-    }
-    root.block(STARTING_LOCATIONS, 1, start);
 
     let count = sections.len() as u32;
     let mut descriptors = Block::zeroed(sections.len() * BSP);

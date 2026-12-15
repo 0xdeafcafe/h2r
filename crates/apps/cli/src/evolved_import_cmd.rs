@@ -8,7 +8,7 @@ use std::path::PathBuf;
 static IMPORT_HELP: Help = Help {
     name: "h2 import evolved",
     usage: &["h2 import evolved [e10] [--data DIR] [--container FILE --definitions DIR]"],
-    summary: "Install the Campaign Evolved E10 stand-in in the tag store.",
+    summary: "Install Campaign Evolved E10 in the tag store.",
     commands: &[],
     options: &[
         (
@@ -62,14 +62,34 @@ pub(super) fn import(args: &[String]) -> Result<()> {
         (None, Some(_)) => return Err(IMPORT_HELP.error("--definitions needs --container FILE")),
         (None, None) => None,
     };
-    let report = evolved_import::import_e10(&store, &evolved_import::e10_stand_in())
-        .map_err(anyhow::Error::msg)?;
+    let (report, geometry) = if let Some(source) = &scenario {
+        let geometry = evolved_import::e10_scenario_preview(source);
+        (
+            evolved_import::import_e10_with_scenario(&store, &geometry, source),
+            "scenario preview",
+        )
+    } else {
+        (
+            evolved_import::import_e10(&store, &evolved_import::e10_stand_in()),
+            "stand-in",
+        )
+    };
+    let report = report.map_err(anyhow::Error::msg)?;
     let count = boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index)
         .map_err(anyhow::Error::msg)?;
     println!(
-        "Installed evolved/e10 stand-in ({} BSPs, {} triangles, {} collision surfaces)",
+        "Installed evolved/e10 {geometry} ({} BSPs, {} triangles, {} collision surfaces)",
         report.bsps, report.triangles, report.collision_surfaces,
     );
+    for (class, count) in &report.placements {
+        println!(
+            "{class}: {} placed, {} omitted",
+            count.placed, count.omitted
+        );
+    }
+    for (reason, count) in &report.losses {
+        println!("Omitted {count} {reason}");
+    }
     println!("Rebuilt the store levels index ({count} tags)");
     if let Some(scenario) = scenario {
         store_e10_scenario(&store, &scenario).map_err(anyhow::Error::msg)?;

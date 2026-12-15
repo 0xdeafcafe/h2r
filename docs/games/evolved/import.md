@@ -1,6 +1,6 @@
 # Campaign Evolved in the tag store
 
-Status: Partly built. E10 uses a stand-in structure and the Halo 2 campaign player.
+Status: Partly built. E10 has a stand-in and a source-scenario preview with diagnostic floors. Both use the Halo 2 campaign player.
 Code: `crates/games/evolved-import` (geometry input and store writer), `crates/apps/cli/src/evolved_import_cmd.rs` (`h2 import evolved`), `crates/tools/workspace/src/level_sandbox.rs` (build on load).
 Switch: `--data DIR` selects the data root. `H2_LEVEL` selects the level in `h2 serve` or `h2 run` ([switches](../../runtime/switches.md)).
 
@@ -43,18 +43,34 @@ import needs only the Halo 2 store. [Campaign Evolved containers](containers.md)
 
 ## Source scenario
 
-Pass the container and the runtime definitions directory to read the
-source scenario alongside the stand-in.
+Pass the container and the runtime definitions directory to import the
+source scenario with diagnostic floors in source coordinates. Extract
+Halo 1 into the same store with `h2 import halo1` to supply object
+counterparts. [Halo 1 campaign conversion](../h1/campaign/campaign-levels.md)
 
 ```sh
 h2 import evolved e10 --container "$EVOLVED_UTOC" --definitions "$EVOLVED_DEFINITIONS" --data "$H2_DATA"
 ```
 
 `evolved_import::source` uses the [typed decoder](tags.md) to file
-`<data>/tags/evolved/levels/e10/source-scenario.json`. This file carries
-the BSP order and bounds, zone masks, starts, placements with resolved
-palette references, and trigger volumes. The stand-in's playable scenario
-keeps its generated start until the matching source structures are available.
+`<data>/tags/evolved/levels/e10/source-scenario.json`. It carries source BSP
+order and bounds, zone masks, starts, placements and trigger volumes. The
+writer opens the BSP containing insertion zero's first player at Halo 2
+BSP slot zero and keeps the remaining BSPs in source order. It writes the
+source start positions, yaw and BSP indices.
+
+The writer binds placement palette paths to the installed `halo1\` tag
+namespace. It tries the source path, its CE spelling, and specific path
+aliases for renamed CE objects. The command reports placed and omitted
+counts by source class, with each missing counterpart named by path.
+Boxes with valid attachments become Halo 2 trigger volumes. The writer
+links immediate kill triggers to their converted boxes and uses generated
+labels for numeric source object and trigger names.
+
+The report names sector volumes, missing attachments, delayed kill
+triggers, safe zones and unsupported start metadata. It also names each
+zone set. Zone sets describe resident BSP masks, while Halo 2 transitions
+need a volume with explicit source and destination BSP indices.
 
 The source scenario's `structure bsps` block orders the structure
 references. `player starting locations` provides position, facing and
@@ -69,6 +85,28 @@ optional sector points. Object placement blocks such as `scenery` and
 | Container and tag framing | [IoStore reader](containers.md) and [level survey](notes/2026-12-15-level-survey.md) |
 | E10 store route | Stand-in floor and walls with collision, a generated spawn and placeholder materials |
 | Decoded E10 geometry | Consume the structure produced by `evolved-convert` on the [wide geometry path](../../engine/wide-geometry.md) |
-| Source scenario | Starts, placements and volumes read through `evolved-tags`; host scenario conversion needs the matching source structures |
+| Source scenario | Source starts, matched placements and box volumes written to Halo 2 scenario tags; diagnostic floors supply geometry for inspection |
 | Studio | Route the installed store entry through Studio's level opener |
 | Campaign content | Decode textures, lighting, scripting, encounters, audio and mission progression |
+
+## What is left
+
+The source scenario has insertion points, zone transitions, scripts and
+script string data, mission dialogue, cinematics and squads. Checkpoint
+behavior and insertion selection need the campaign script and transition
+port. Dialogue and cinematics need their referenced assets. Squad behavior
+needs the AI and object ports. The real-level game check needs the wide
+structure BSPs in place of the preview floors.
+
+## Stand-in game proof
+
+The clang stand-in reached campaign gameplay and the controller probe walked
+three world units with an upward ground normal on all 60 sampled ticks.
+
+The debug guest live-in checker stopped the placement respawn hook at its
+call to the object collector (`bf380`). The analysis marks EBX live because
+the collector saves it on entry. The collector initializes BL before the
+collection loop uses it, so this diagnostic comes from the call boundary
+and applies regardless of the spawn or placements. The proof ran with
+`H2_GUEST_LIVE_IN=warn`, which reports the diagnostic and continues. Release
+builds omit the checker. [Runtime switches](../../runtime/switches.md)

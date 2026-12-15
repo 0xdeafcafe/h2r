@@ -2,6 +2,8 @@
 
 use structure_import::{Material, Mesh, Picture, Scene, Triangle, Up};
 
+use crate::{scenario, source::SourceScenario};
+
 /// The BSPs of a level in scenario order. BSP 0 is the opening.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelGeometry {
@@ -53,6 +55,33 @@ pub fn e10_stand_in() -> LevelGeometry {
             ],
         }],
     }
+}
+
+/// One diagnostic floor per BSP, in source coordinates. A BSP with starts
+/// takes its first start's elevation so the opening start has a floor.
+pub fn e10_scenario_preview(source: &SourceScenario) -> LevelGeometry {
+    let starts = scenario::starts(source);
+    let bsps = source
+        .bsps
+        .iter()
+        .enumerate()
+        .map(|(i, bsp)| {
+            let [[x0, x1], [y0, y1], [bottom, _]] = bsp.bounds;
+            let z = starts
+                .iter()
+                .find(|start| scenario::bsp_at(source, start.position) == Some(i))
+                .map_or(bottom, |start| start.position[2] - 0.125);
+            let [a, b, c, d] = [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]];
+            BspGeometry {
+                name: scenario::bsp_name(&bsp.structure).to_owned(),
+                materials: vec![MaterialGeometry {
+                    name: "preview floor".to_owned(),
+                    triangles: vec![[a, b, c], [a, c, d]],
+                }],
+            }
+        })
+        .collect();
+    LevelGeometry { bsps }
 }
 
 /// A safe leaf for source data in a store key or a mesh name. The ordinal
