@@ -676,6 +676,30 @@ pub fn waveform_picture(peaks: &[[i16; 2]], width: u32, height: u32) -> Picture 
     Picture { width: w as u32, height: h as u32, rgba }
 }
 
+// ---- The first tag ever opened (docs/apps/studio/editor-tags.md, "Empty and first-run states") ----
+
+/// The one line over the first tag form ever opened, with **Got it**.
+pub const FIRST_TAG_HINT: &str = "\u{2318}F finds a field \u{b7} \u{2318}[ goes back \u{b7} \u{2318}S saves";
+
+/// The marker **Got it** leaves under the data root.
+fn first_tag_marker(data: &Path) -> PathBuf {
+    data.join("studio").join("hints").join("first-tag")
+}
+
+/// Whether the first-tag line was dismissed under `data`.
+pub fn first_tag_seen(data: &Path) -> bool {
+    first_tag_marker(data).exists()
+}
+
+/// **Got it**: the line never shows again under `data`.
+pub fn dismiss_first_tag(data: &Path) -> std::io::Result<()> {
+    let marker = first_tag_marker(data);
+    if let Some(dir) = marker.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(marker, b"")
+}
+
 // ---- The Tags tab with no tag open (docs/apps/studio/editor-tags.md, "Empty and first-run states") ----
 
 /// The tag library as the Tags tab finds it.
@@ -798,6 +822,21 @@ impl TagsEmpty {
     pub fn list_quiet(&self) -> bool {
         !matches!(self, TagsEmpty::PickTag)
     }
+}
+
+/// A tab whose tag the open map does not hold: its title and hint
+/// (docs/apps/studio/editor-tags.md, "Empty and first-run states").
+pub fn lost_tag(map: &str) -> (String, String) {
+    (format!("This tag is not in {map}"), "Its map was closed, or it was never in this one.".to_owned())
+}
+
+/// The lost tab's actions, the primary first: close it, or find the tag
+/// by its name.
+pub const LOST_ACTIONS: [&str; 2] = ["Close tab###tag-lost-close", "Find by name###tag-lost-find"];
+
+/// The name **Find by name** searches for: the path's last part.
+pub fn lost_query(path: &str) -> &str {
+    path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path)
 }
 
 /// `n` with a comma between thousands (`4,505`).
@@ -1017,5 +1056,30 @@ mod tests {
             let words = format!("{} {} {:?}", s.title(), s.hint(true), s.actions());
             assert!(!words.contains("Set up Tags") && !words.contains("repository"), "{words}");
         }
+    }
+
+    /// The first-tag line shows until **Got it**, then never under that
+    /// data root.
+    #[test]
+    fn the_first_tag_line_shows_until_got_it() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-first-tag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!first_tag_seen(&dir));
+        dismiss_first_tag(&dir).unwrap();
+        assert!(first_tag_seen(&dir));
+        assert!(FIRST_TAG_HINT.contains("\u{2318}F") && FIRST_TAG_HINT.contains("\u{2318}S"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lost tab names the map, offers Close tab first and finds the tag
+    /// by its last name.
+    #[test]
+    fn a_lost_tab_names_the_map_and_finds_by_name() {
+        let (title, hint) = lost_tag("ascension");
+        assert_eq!(title, "This tag is not in ascension");
+        assert!(!hint.is_empty());
+        assert!(LOST_ACTIONS[0].starts_with("Close tab###"));
+        assert_eq!(lost_query(r"objects\weapons\rifle\battle_rifle"), "battle_rifle");
+        assert_eq!(lost_query("rifle"), "rifle");
     }
 }
