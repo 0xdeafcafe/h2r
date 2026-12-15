@@ -501,7 +501,9 @@ impl Walk<'_> {
                 Key::Saved(a) => Some(*a),
                 Key::New(_) => None,
             };
-            if twin.is_none() {
+            // A new element's bytes are its lines'; a Saved one somewhere
+            // else is the block lines', its fields compared with its twin.
+            if twin != Some(at) {
                 self.covered.push((at, size));
             }
             self.element(at, twin, child, &path.element(i as u32), guarded && twin == Some(at));

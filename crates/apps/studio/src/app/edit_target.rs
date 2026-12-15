@@ -286,7 +286,8 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
                     merge: None,
                 });
             }
-            run_on(doc, tag_api::set_field(doc, tag, &l.path, &v)?)
+            let action = tag_api::set_field(doc, tag, &l.path, &v)?;
+            run_on(doc, action)
         })();
         if let Err(why) = r {
             failed.push(format!("{} {}: {why}", e.tag, l.path));
