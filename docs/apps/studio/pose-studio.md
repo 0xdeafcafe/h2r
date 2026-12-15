@@ -19,7 +19,8 @@ samples and composes it; the page forks none of it.
 ## How it works
 
 ```
- Tools > Pose ─► page:pose ─► Choose character... (grouped, searchable dialog)
+ Tools > Pose ─► page:pose ─► every map's characters (body, or the dialog)
+                                   │ pose_pick(map, object): map shown read only
                                    │ pose_open(object)
                                    ▼
    object ─► hlmt ─► mode + jmad ──► one-frame AnimDoc (kept per map + object)
@@ -31,7 +32,8 @@ samples and composes it; the page forks none of it.
 
 | Step | Code |
 |---|---|
-| The picker lists every object of the shown map whose model names a graph, grouped bipeds, creatures, vehicles, weapons, then the rest; the search matches name and group | `App::pose_characters`, `pose::grouped` |
+| The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the page body is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
+| A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
@@ -134,6 +136,10 @@ call the functions the page's controls call and share its state.
   ⌘Z of its own.
 - A pose is kept while Studio runs, per map and object; it is not saved as
   an animation.
+- The list covers the source's maps (disc or maps folder); levels of the
+  tag store (`h2 import` levels) are not listed.
+- Showing another map's character changes what the Tags tool shows; the
+  pose follows the map shown.
 
 ## Not verified
 
