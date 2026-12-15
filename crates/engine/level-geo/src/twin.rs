@@ -1,6 +1,6 @@
 //! A map's wide twin (docs/engine/wide-geometry.md, "What the guest keeps"
-//! and "Verification", "Render twin"): the same map with each structure's
-//! render sections moved into a `wgeo` tag's render block.
+//! and "The twin"): the same map with each structure's render sections moved
+//! into a `wgeo` tag's render block.
 //!
 //! [`write`] decomposes the map ([`TagSet::from_map`], every tag pinned
 //! where it was) and, per scenario structure slot:
@@ -18,8 +18,29 @@
 //!   and each definition's leaves and references (`+0xb8`, `+0xc0`) have no
 //!   elements;
 //! - adds a `wgeo` tag whose root names the slot, its render block every
-//!   section, clusters then definitions, under [`GeoLimits::RETAIL`] with
-//!   [`GUEST_PARTS`] parts a section.
+//!   section, clusters then definitions, each with its owner's
+//!   opaque-vertex count, under [`GeoLimits::RETAIL`] with [`GUEST_PARTS`]
+//!   parts a section.
+//!
+//! Given a [`CollisionWriter`] (this crate has no collision codec:
+//! `sim-collision` depends on it; `h2 maps widen` passes
+//! `sim_collision_bridge::wide_twin`), the twin carries the structure's
+//! collision as well:
+//!
+//! - the `wgeo` collision block: the structure BSP and each instanced
+//!   definition's, as the writer encodes them from the source `sbsp`;
+//! - the `wgeo` path refs block: each structure surface's pathfinding ref,
+//!   read from the `sbsp`'s pathfinding block ([`paths::retail_refs`]);
+//!   none when the structure has no pathfinding block;
+//! - the guest's collision emptied: the structure BSP's header (the one
+//!   element of `sbsp+0x14`) and each definition's (`+0x70`) keep their
+//!   place with every block count and pointer zero, so each address still
+//!   names its wide BSP; the old MOPP (`+0x1e0`) and the second program
+//!   (`+0x204`) are none. The arrays the headers and the old program named
+//!   are zeroed;
+//! - the writer's MOPP over the collidables keyed type 7, placed in those
+//!   freed bytes (16-byte aligned, the smallest run it fits) and named by
+//!   `+0x1e0`.
 //!
 //! The map is then built again, its checksum with it. A section that does
 //! not decode is left out of both: its owner has no geometry in the twin,
@@ -27,6 +48,7 @@
 //! report names it.
 
 use std::io::{Read, Seek};
+use std::ops::Range;
 
 use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, Map, RawPointer, ResourceFile, TagId};
@@ -35,6 +57,7 @@ use tags::geometry_write::{SectionData, encode_section};
 use tags::structure::{GeometryHeader, STRUCTURE_SECTION, StructureRender};
 
 use crate::limits::GeoLimits;
+use crate::paths;
 use crate::render::WideSection;
 use crate::store::{Error, GUEST_PARTS, owner_name, scenario_bsps};
 use crate::wgeo;
@@ -61,6 +84,78 @@ const PART_RANGES: std::ops::Range<usize> = 6..0xe;
 /// The section info's length; the block info follows it.
 const INFO: usize = 0x28;
 
+/// In the `sbsp`: the collision BSP block (count; the pointer follows), one
+/// header of [`BSP_HEADER`] bytes per element.
+const COLLISION_BSPS: usize = 0x14;
+/// A collision BSP header: eight blocks, each a count and a pointer, with
+/// the strides `tags::collision::BSP_STRIDES`.
+const BSP_HEADER: usize = 0x40;
+/// The instanced geometry definitions (count; pointer), `0xc8` bytes each,
+/// the definition's collision BSP header at `+0x70`.
+const DEFINITIONS: usize = 0x138;
+const DEFINITION: usize = 0xc8;
+const DEFINITION_BSP: usize = 0x70;
+/// The MOPP block (count in bytes; pointer), docs/formats/mopp/mopp.md.
+const MOPP: usize = 0x1e0;
+/// The second program (count; pointer), skipped when its count is not
+/// above 0 (docs/formats/mopp/mopp.md, "Where it lives").
+const SECOND_MOPP: usize = 0x204;
+/// The alignment of the MOPP code object in guest memory.
+const MOPP_ALIGN: usize = 16;
+
+/// One structure's collision as the twin carries it, from a
+/// [`CollisionWriter`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Collision {
+    /// The `wgeo` collision block: the structure BSP, then each instanced
+    /// definition's in index order (`sim_collision::bsp::wide::encode_collision`).
+    pub block: Vec<u8>,
+    /// The `sbsp+0x1e0` block: a MOPP code object over the structure's
+    /// collidables, each keyed type 7 in `physics::order`
+    /// (`mopp::build` over `StructureGeo::keyed_polygons`).
+    pub mopp: Vec<u8>,
+    /// Surfaces of the structure BSP (the block's BSP 0): the path refs
+    /// block holds one ref each.
+    pub surfaces: u32,
+    /// Collidables in key order, and those with a polygon, which the MOPP
+    /// keys.
+    pub collidables: u32,
+    pub keyed: u32,
+    /// Surfaces whose breakable flag the writer cleared: a wide BSP holds
+    /// no breakable surface (`Bsp::from_wide`), so they are solid.
+    pub breakable: u32,
+    /// Surfaces whose ring the guest decode could not read: in the block
+    /// with no ring, keyed by no polygon.
+    pub ringless: u32,
+}
+
+/// What writes a structure's collision for the twin. This crate has no
+/// collision codec (`sim-collision` depends on it), so the caller hands
+/// one in: `sim_collision_bridge::wide_twin` through `h2 maps widen`.
+pub trait CollisionWriter {
+    /// The collision of the structure whose `sbsp` payload is `sbsp`,
+    /// starting at guest address `address`, under the twin's `limits`. An
+    /// error names what was refused.
+    fn write(&self, sbsp: &[u8], address: u32, limits: &GeoLimits) -> Result<Collision, Error>;
+}
+
+/// What the twin did with one structure's collision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollisionTwin {
+    pub block_bytes: usize,
+    pub mopp_bytes: usize,
+    /// The MOPP's guest address in the `sbsp`.
+    pub mopp_address: u32,
+    pub surfaces: u32,
+    pub collidables: u32,
+    pub keyed: u32,
+    pub breakable: u32,
+    pub ringless: u32,
+    /// Refs in the path refs block; none when the structure has no
+    /// pathfinding block and the twin writes no block.
+    pub path_refs: Option<usize>,
+}
+
 /// One structure of the twin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructureTwin {
@@ -75,6 +170,9 @@ pub struct StructureTwin {
     /// Owners whose section did not decode, with why: no geometry in the
     /// twin.
     pub undecoded: Vec<String>,
+    /// The collision the twin carries; none for a render twin (no
+    /// [`CollisionWriter`]).
+    pub collision: Option<CollisionTwin>,
 }
 
 /// A written twin: the map file's bytes and what moved.
@@ -151,11 +249,15 @@ fn prefix<'a>(set: &'a mut TagSet, offset: u64, len: usize, what: &str) -> Resul
     Ok(&mut file[start..start + len])
 }
 
-/// The map's wide twin (module docs). Refused, naming the structure and the
-/// section, for a map that already has a `wgeo` tag, a section whose block
-/// is in another map file, a section of more than [`GUEST_PARTS`] parts, or
-/// a map the builder cannot lay out again.
-pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
+/// The map's wide twin (module docs), with each structure's collision when
+/// `collision` is given. Refused, naming the structure and the section, for
+/// a map that already has a `wgeo` tag, a section whose block is in another
+/// map file, a section of more than [`GUEST_PARTS`] parts, or a map the
+/// builder cannot lay out again; with `collision`, for a collision the
+/// writer refuses, an `sbsp` with other than one structure collision BSP,
+/// a pathfinding or collision array outside the `sbsp`, or a MOPP the freed
+/// bytes cannot hold.
+pub fn write<R: Read + Seek>(map: &mut Map<R>, collision: Option<&dyn CollisionWriter>) -> Result<Twin, Error> {
     let name = map.header().name.clone();
     if map.tags().iter().any(|t| t.group.0 == wgeo::GROUP) {
         return Err(format!("map {name} already has a wgeo tag").into());
@@ -185,6 +287,14 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
         };
         let structure = StructureRender::decode(bsp, &TagView::new(&sbsp.bytes, location.address))
             .map_err(|e| format!("{what}: the sbsp does not read ({e})"))?;
+        // From the source's bytes, before the twin cuts anything.
+        let written = match collision {
+            Some(w) => Some(
+                w.write(&sbsp.bytes, location.address, &limits)
+                    .map_err(|e| format!("{what}: the collision: {e}"))?,
+            ),
+            None => None,
+        };
         let materials = Some(structure.material_count as usize);
         let clusters = structure.clusters.len();
         let owners: Vec<(usize, &GeometryHeader)> = (0..clusters)
@@ -207,6 +317,7 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
             indices: 0,
             render_bytes: 0,
             undecoded: Vec::new(),
+            collision: None,
         };
         let mut wide = Vec::with_capacity(owners.len());
         for (i, (record, header)) in owners.into_iter().enumerate() {
@@ -238,7 +349,7 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
                 )
                 .into());
             }
-            let w = WideSection::from_retail(&section);
+            let w = WideSection::from_retail(&section).with_opaque_vertices(header.info.unknown_0c.into());
             w.fits(&limits).map_err(|e| format!("{owner}: {e}"))?;
             out.vertices += u64::from(w.vertex_count);
             out.indices += w.indices.len() as u64;
@@ -284,6 +395,28 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
         }
         empty_leaf_runs(&mut sbsp, structure.instance_definitions.len())?;
 
+        // The collision: the path refs read, then the guest's emptied and the
+        // type 7 program put in the bytes it freed.
+        let refs = match &written {
+            Some(c) => {
+                let refs = paths::retail_refs(&sbsp.bytes, location.address, c.surfaces).map_err(|e| format!("{what}: {e}"))?;
+                let mopp_address = empty_guest_collision(&mut sbsp, structure.instance_definitions.len(), &c.mopp)?;
+                out.collision = Some(CollisionTwin {
+                    block_bytes: c.block.len(),
+                    mopp_bytes: c.mopp.len(),
+                    mopp_address,
+                    surfaces: c.surfaces,
+                    collidables: c.collidables,
+                    keyed: c.keyed,
+                    breakable: c.breakable,
+                    ringless: c.ringless,
+                    path_refs: refs.as_ref().map(Vec::len),
+                });
+                refs
+            }
+            None => None,
+        };
+
         // The sbsp's bytes back where they were.
         if Some(location.space) == metadata {
             match set.tag_mut(bsp).map(|t| &mut t.payload) {
@@ -302,9 +435,22 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>) -> Result<Twin, Error> {
         let mut root = wgeo::Root::new(limits, wide.len() as u32);
         root.structure = slot as u32;
         root.render = wgeo::RawRef { offset: 0, size };
-        let render_raw = wgeo::RAW[0].2 as u32;
+        let mut placed = vec![(wgeo::RAW[0].2, raw)];
+        if let Some(c) = written {
+            let size = u32::try_from(c.block.len()).map_err(|_| format!("{what}: the collision block is past 4 GiB"))?;
+            placed.push((wgeo::RAW[1].2, set.add_raw(c.block, RAW_ALIGN)));
+            root.collision = wgeo::RawRef { offset: 0, size };
+            if let Some(refs) = &refs {
+                let bytes = paths::encode(refs);
+                let size = u32::try_from(bytes.len()).map_err(|_| format!("{what}: the path refs block is past 4 GiB"))?;
+                placed.push((wgeo::RAW[2].2, set.add_raw(bytes, RAW_ALIGN)));
+                root.path_refs = wgeo::RawRef { offset: 0, size };
+            }
+        }
         let mut block = Block::new(root.encode());
-        block.raw(render_raw, map::build::RawRef::Local(raw));
+        for (at, raw) in placed {
+            block.raw(at as u32, map::build::RawRef::Local(raw));
+        }
         let tag_name = tag.name.clone().unwrap_or_else(|| format!("structure_{slot}"));
         set.add_tag(FourCC(wgeo::GROUP), &tag_name, TagPayload::Built(block))
             .map_err(|e| format!("{what}: the wgeo tag: {e}"))?;
@@ -351,6 +497,87 @@ fn empty_leaf_runs(sbsp: &mut Payload, definitions: usize) -> Result<(), Error> 
         sbsp.put32(at + 0xc0, 0);
     }
     Ok(())
+}
+
+/// The guest's collision emptied and `mopp` put in the bytes it freed
+/// (module docs); the program's guest address. The structure's one
+/// collision BSP header (`+0x14`) and each of the `definitions`' (`+0x70`)
+/// keep their place with every block count and pointer zero; the old
+/// program (`+0x1e0`) and the second (`+0x204`) are none. Every array the
+/// headers and the old program named is zeroed, and `mopp` goes in the
+/// smallest run of those bytes that holds it on a [`MOPP_ALIGN`] guest
+/// address. Refused, naming it, for other than one structure collision BSP,
+/// an array outside the `sbsp`, or a program no run holds.
+fn empty_guest_collision(sbsp: &mut Payload, definitions: usize, mopp: &[u8]) -> Result<u32, Error> {
+    let what = sbsp.what.clone();
+    let count = u32_at(&sbsp.bytes, COLLISION_BSPS);
+    if count != 1 {
+        return Err(format!("{what}: the sbsp has {count} structure collision BSPs; a twin's collision block holds one").into());
+    }
+    let mut headers = vec![sbsp.element(COLLISION_BSPS, 0, BSP_HEADER)?];
+    for d in 0..definitions {
+        headers.push(sbsp.element(DEFINITIONS, d, DEFINITION)? + DEFINITION_BSP);
+    }
+    let mut freed: Vec<Range<usize>> = Vec::new();
+    let mut free = |sbsp: &mut Payload, field: usize, stride: usize, name: &str| -> Result<(), Error> {
+        let n = u32_at(&sbsp.bytes, field) as usize;
+        if n > 0 {
+            let len = n
+                .checked_mul(stride)
+                .ok_or_else(|| format!("{what}: {name}: {n} elements are past 4 GiB"))?;
+            let at = sbsp.at(u32_at(&sbsp.bytes, field + 4), len)?;
+            freed.push(at..at + len);
+        }
+        sbsp.put32(field, 0);
+        sbsp.put32(field + 4, 0);
+        Ok(())
+    };
+    for (i, &h) in headers.iter().enumerate() {
+        let name = match i {
+            0 => "the structure collision BSP".to_owned(),
+            d => format!("instanced definition {}'s collision BSP", d - 1),
+        };
+        for (k, &stride) in tags::collision::BSP_STRIDES.iter().enumerate() {
+            free(sbsp, h + 8 * k, stride, &name)?;
+        }
+    }
+    free(sbsp, MOPP, 1, "the MOPP")?;
+    // The second program's bytes stay: only its reference goes.
+    sbsp.put32(SECOND_MOPP, 0);
+    sbsp.put32(SECOND_MOPP + 4, 0);
+    for r in &freed {
+        sbsp.bytes[r.clone()].fill(0);
+    }
+    freed.sort_by_key(|r| r.start);
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for r in freed {
+        match runs.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => runs.push(r),
+        }
+    }
+    let base = sbsp.address as usize;
+    let need = mopp.len();
+    let best = runs
+        .iter()
+        .filter_map(|r| {
+            let start = (base + r.start).next_multiple_of(MOPP_ALIGN) - base;
+            (start.checked_add(need)? <= r.end).then_some((r.end - r.start, start))
+        })
+        .min();
+    let Some((_, start)) = best else {
+        let total: usize = runs.iter().map(|r| r.len()).sum();
+        let longest = runs.iter().map(|r| r.len()).max().unwrap_or(0);
+        return Err(format!(
+            "{what}: the type 7 MOPP ({need} bytes) has no room in the sbsp: the freed collision arrays and old program are {total} bytes, the longest run {longest}"
+        )
+        .into());
+    };
+    sbsp.bytes[start..start + need].copy_from_slice(mopp);
+    let address = sbsp.address + start as u32;
+    sbsp.put32(MOPP, need as u32);
+    sbsp.put32(MOPP + 4, address);
+    Ok(address)
 }
 
 #[cfg(test)]

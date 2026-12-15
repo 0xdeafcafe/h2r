@@ -16,3 +16,4 @@ pub mod replay;
 pub mod source_audit;
 pub mod sources;
 pub mod wide_install;
+pub mod wide_twin;

@@ -134,6 +134,32 @@ fn a_level_takes_a_block_whole_or_not_at_all() {
     assert!(level.bsp(1).is_some_and(|b| b.is_wide() && b.addr() == 0));
 }
 
+#[test]
+fn a_level_answers_each_structure_surface_s_path_ref() {
+    const AT: u32 = 0x1000;
+    let b = synth::wall(0);
+    let mut img = Image::new(0, AT as usize + b.size() as usize);
+    b.write(AT, |a, d| img.put(a, d));
+    let header = Bsp::read_header(&img, AT).unwrap();
+    let wide = Bsp::decode(&img, AT, header, &CONSTS).unwrap().wide(&img).unwrap();
+    let n = wide.surfaces.len();
+    let block = encode_collision(&[wide.clone(), wide]);
+    let mut level = WideLevel::new();
+    assert_eq!(level.path_ref(0, 0), None, "no block");
+    let first = level.add_block(&block, &GeoLimits::RETAIL, &CONSTS, &[]).unwrap();
+    // One ref per surface, or nothing is set.
+    let e = level.set_path_refs(first, vec![1; n + 1]).unwrap_err();
+    assert_eq!(e.to_string(), format!("geo: path refs: surfaces {}", n + 1));
+    assert_eq!(level.set_path_refs(9, vec![1; n]).unwrap_err().to_string(), "geo: path refs: bsp 9");
+    let refs: Vec<u32> = (0..n as u32).map(|s| if s == 1 { level_geo::paths::NONE } else { 0x8000_0000 | s }).collect();
+    level.set_path_refs(first, refs.clone()).unwrap();
+    for (s, &r) in refs.iter().enumerate() {
+        assert_eq!(level.path_ref(first, s as u32), Some(r));
+    }
+    assert_eq!(level.path_ref(first, n as u32), None, "past the surfaces");
+    assert_eq!(level.path_ref(first + 1, 0), None, "a definition's BSP has no refs");
+}
+
 /// The one test of the installed level, so no other test of this crate
 /// sees a level installed: the readers, J's held hits and the world's
 /// lookup. The name is an address no other test's BSP lies at.

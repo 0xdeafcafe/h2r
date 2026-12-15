@@ -272,6 +272,41 @@ workspace_test(
 )
 
 workspace_test(
+    name = "slot_view",
+    crate = "slot_view",
+    crate_root = "crates/runtime/vfs/tests/slot_view.rs",
+    description = "",
+    features = [],
+    manifest = "crates/runtime/vfs",
+    package = "vfs",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:memmap2",
+        "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
+        "//crates/formats/content:content",
+        "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/hostfs:hostfs",
+        "//crates/formats/tags:tags",
+        "//crates/formats/xiso:xiso",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        ":vfs",
+    ] + select({
+        "config//os:linux": [
+            "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
+        ],
+        "config//os:macos": [
+            "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
     name = "state",
     crate = "state",
     crate_root = "crates/runtime/vfs/tests/state.rs",

@@ -456,6 +456,28 @@ fn the_impulse_snaps_onto_the_held_wide_plane_after_the_tick_moved_on() {
     assert_eq!(placed, Some(want));
 }
 
+/// On a wide map the sector's refs are the installed level's path refs
+/// block, one per structure surface, past 16 bits too.
+#[test]
+fn the_level_refs_answer_from_the_installed_path_refs_block() {
+    const WIDE: u32 = 0x0065_0000;
+    let mut l = level(WIDE);
+    let n = l.bsp(0).unwrap().surfaces.len() as u32;
+    let refs: Vec<u32> = (0..n).map(|s| s ^ 0x8000_0000).collect();
+    l.set_path_refs(0, refs).unwrap();
+
+    let _one = LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    let before = sector::level_refs().surface_ref(0, past_caps::HIGH);
+    wide_level::install(l);
+    let high = sector::level_refs().surface_ref(0, past_caps::HIGH);
+    let past = sector::level_refs().surface_ref(0, n);
+    wide_level::install(WideLevel::new());
+
+    assert_eq!(before, None, "no level installed");
+    assert_eq!(high, Some(past_caps::HIGH ^ 0x8000_0000));
+    assert_eq!(past, None, "past the structure's surfaces");
+}
+
 /// The sector sites take a wide hit only when the record names no object,
 /// no instance and no surface.
 #[test]
