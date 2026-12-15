@@ -358,7 +358,7 @@ fn a_reference_rows_open_goes_through_app_go() {
     assert_eq!(browsed, Action::Tag(crate::app::TagAction::Select(kit)));
 }
 
-/// A row's **Reset to file value** runs `tag_api::reset`: the file's value
+/// A row's **Reset to saved** runs `tag_api::reset`: the file's value
 /// back in one undo step, and nothing to do (the menu item off) once it
 /// has it.
 #[test]

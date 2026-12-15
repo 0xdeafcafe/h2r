@@ -654,7 +654,7 @@ fn empty_list(r: &Row) -> bool {
 const GAP: f32 = 8.0;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
-/// Why a row's **Reset to file value** is off on a field that has its
+/// Why a row's **Reset to saved** is off on a field that has its
 /// value in the loaded file.
 const UNCHANGED: &str = "It has its value in the loaded file.";
 /// Why **Reset to disc** is off where no package changes the field.
@@ -898,7 +898,7 @@ struct Cx<'a, 'm> {
     /// as**.
     trailing: f32,
     /// The label column the rows drawn now share ([`Cx::column_of`]): the
-    /// section's, measured from the label's start past the edited dot.
+    /// section's, measured from the label's start past the change bar.
     column: f32,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
@@ -1255,7 +1255,7 @@ impl Cx<'_, '_> {
     }
 
     /// Where a tree-node row labelled `label` puts its parts, from the
-    /// cursor past its edited dot, in the section's label column.
+    /// cursor past its change bar, in the section's label column.
     fn node_lead(&self, label: &str) -> NodeLead {
         let ui = self.ui;
         NodeLead::measured(
@@ -1343,7 +1343,7 @@ impl Cx<'_, '_> {
             ui.set_next_item_open(true);
         }
         // Its summary at the group's value column, as its rows' values (it
-        // has no edited dot, so its column takes the dot's too).
+        // has no change bar, so its column takes the bar's too).
         let full = row::group_label(group.len());
         let lead = NodeLead::measured(
             ui.cursor_pos()[0],

@@ -97,16 +97,29 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 | `named` | Whether a definition names the field. | `Field::named` |
 | `type_words` | One of the words in the type table. | `Kind`, `Hint` |
 | `unit` | A unit word or none. | `Field::unit` (below) |
-| `value`, `file_value` | The value, and the value in the loaded file when they differ. | `tag_api::value`, `TagDoc::read_source` |
+| `value`, `file_value` | The value, and the value in the loaded file when they differ. An angle's are degrees, its stored radians in `raw` (`raw_unit: "radians"`). | `tag_api::value`, `TagDoc::read_source`, `row::degrees_json` |
+| `mark` | The change bar: `unsaved` (the draft differs from Saved), `edited` (Saved differs from Disc: a package changes it), `unknown` (a choice value nothing names), or none. | `row::mark` |
 | `read_only` | None, or the reason as a sentence. | `TagDoc::refusal`, `Kind::is_structural`, the scenario owner rule |
 | `effect` | When a change takes effect (below). | `tag_sync::effect` |
 | `live` | With a game connected and the field changed: sent, waiting, or refused, with why. | `play::issues::IssueIndex` |
 | `description`, `evidence` | The definition's `doc` and its meaning text. | `Field::doc`, `Field::meaning` |
 
-A row is one line: an edited dot, the label, the widget, the unit, and at
-the right edge the effect or live state when there is one. The
-description, type, offset, address and evidence are in the tooltip and in
-the Field details pane, not on the row.
+A row is a Sheet row ([design-standards.md](design-standards.md#the-sheet-row)):
+the change bar, the label cut to its column with `?`, the control at its
+width class, the unit in its own column, the effect or live chip, and
+`⋯`. The description, type, storage and range, path, offset and length,
+the Disc and Saved values (`row::values`) and the evidence are in the `?`
+popover and the Field details pane, not on the row; a field the preview
+reads (`row::fed_by`: an object's model, a model's render model) carries
+an eye there. Saved is the loaded file's value (`row::saved_bytes`, the
+seam the change records fill), so Edited and **Reset to disc** wait on
+packages that change a field.
+
+The row menu (`⋯`, or a right-click on the label) holds **Copy value**
+(the whole value, an angle in degrees), **Copy path**, **Copy n fields**
+and **Paste**, **Reset to saved** (`tag.reset`), **Reset to disc**, **View
+as** for a float run, **Show as...** for an unnamed value and **Show in
+Bytes**.
 
 Type words, shown in tooltips, details and `tag.fields`:
 
@@ -128,8 +141,8 @@ Type words, shown in tooltips, details and `tag.fields`:
 | `Pad` | `Padding` |
 
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
-default to `min` and `max`. Labels appear beside their numbers when
-space permits and on hover in narrow rows. `tag.fields` returns these
+default to `min` and `max`. Each label is faint inside its box's left
+(`X Y Z`, `min max`), never a coloured bar. `tag.fields` returns these
 names in `axes`.
 
 ### When it takes effect
@@ -272,44 +285,58 @@ Cancel. In the search box, Up and Down highlight matches and Enter
 applies the highlighted result. An empty result never clears a reference.
 Choose **No tag** explicitly to clear it.
 
-- **Choice (enum).** The row shows the value's name. The picker lists
-  every named value. A value named by a tag group's code (`weap`) shows
-  the group's kind name (`Weapon`). A value with no name is the current
-  one's number and `unnamed` in the row (the row model's text, and the
-  picker's, is `Value 7 (not named)`), and **Enter a number...** sets any value
-  the field's width holds.
-- **Switches (flags).** The row shows the switches that are on as small
-  chips after the label (`Loud` `Quiet`, then `+2` with the rest in its
-  tooltip when they do not fit), or `none on`
-  (`row::flag_chip_texts`). The row model's `summary` keeps the long text
-  (`2 of 9 on: Loud, Quiet`) for `tag.fields`. Expanded, named bits are
-  checkboxes in two columns, then `Unnamed bits` folded (`3 on`), with
-  every remaining bit as `Bit 7`, set or not. The hex word is in details.
-- **Tag reference.** The row shows the kind and the tag's last path
-  segment (`Model  blaster`), the whole path in the tooltip, and its
-  actions. Click the value for the picker, **Open** to follow the reference
-  with Back, or **Clear** to remove the reference. **More** offers
-  **Import...** on the Tags form
-  ([editor-tags.md](editor-tags.md), "The windows and the panel"). The picker lists the map's tags of the allowed groups
+- **Choice (enum).** The row shows the value's name in an M well. The
+  picker lists every named value. A value named by a tag group's code
+  (`weap`) shows the group's kind name (`Weapon`). A value with no name
+  reads `Unknown (7)` with an amber bar, kept until it is changed (the row
+  model's text, and the picker's, is `Value 7 (not named)`), and **Enter a
+  number...** sets any value the field's width holds.
+- **Switches (flags).** The row is an L well that counts named and
+  unnamed apart (`2 of 13 on: Does not cast shadow, Hidden +1 unnamed`,
+  `row::flags_well_text`); a click opens the check list under the row,
+  from the control's x, and closes it again. Named bits are checkboxes in
+  two columns, then **Unnamed bits (n)** folded (`3 on`), with every
+  remaining bit as `Bit 7`, set or not. Over 16 switches the list leads
+  with a filter box. The row model's `summary` keeps the long text for
+  `tag.fields`. The hex word is in details.
+- **Tag reference.** The row is an L well: the kind's glyph, the tag's
+  name and kind, the whole path in the tooltip, then **Open** and
+  **Clear** at fixed x. Click the well for the picker, **Open** to follow
+  the reference with Back, or **Clear** to set it to the format's empty
+  value (`0xffffffff`, its kind word kept). **More** offers **Import...**
+  on the Tags form ([editor-tags.md](editor-tags.md), "The windows and the
+  panel"). A reference is in one of four states (`reference::State`,
+  `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
+  the format keeps where a definition has a bare datum over an empty
+  block's address, shown only, with no Clear (`clear` refuses it); or a
+  tag the map lacks, a red well naming its kind and id with **Copy** in
+  Open's place. The picker lists the map's tags of the allowed groups
   with no cap (clipped), searched by words as the tag tree is
   (`tag_tree::search`), with **No tag** first. When several kinds are
   allowed, a `Kind` row at the top opens a second picker.
-- **Name (string ID).** Text, as built. A name the map lacks shows `New
-  name, added on save` beside the field before Enter is pressed.
+- **Name (string ID).** An M text box. Text the map lacks says `New
+  string` inside the box before it is committed; **Add as new string
+  ID** writes it.
 
 ### Number runs
 
-A run of fixed numbers is a compact row of boxes, not one stretched over
-the sheet: a lone number is 120 points wide, a pair 104, three or four
-floats 84 each (whole numbers 72), five or six 76 (whole numbers 56)
-(`fields::run_box`). Six whole zero fields (a model's LOD section groups)
-are about 350 points.
+A number is an S box (96 points), scrubbed by a drag or typed after a
+double-click. A whole number refuses a fraction: `2.75` stays in the box,
+outlined in the error tone, with `2.75 is not a whole number` under the
+row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
+too. Its range is the storage type's (`row::int_range`, shown in `?`).
+An angle is stored in radians and shown in degrees with the `°` unit;
+`tag.fields` answers `value` in degrees and `raw` in radians, and
+`tag.set` takes degrees unless `raw: true`. A run of two or three is an M
+control of 64 point boxes, each with its axis letter inside; a longer run
+takes the row. A range whose min is above its max is saved as it is,
+with an amber note under it.
 
 ### View as and the math popover
 
 Any run of 2 to 6 floats (a vector, `Position bounds` of 6, `Texcoord
-bounds` of 4) has a **View as** menu after its boxes (`fields/view_as.rs`,
-`fields/view_as_ui.rs`):
+bounds` of 4) has a **View as** submenu in its row menu, never a button
+on the row (`fields/view_as.rs`, `fields/view_as_ui.rs`):
 
 | View | Fits | Reads as |
 |---|---|---|
@@ -326,7 +353,7 @@ its indices and the field's name, `mode:sections.bounds`,
 `[Studio][Tags]` section, as `ViewAs=<key>=<id>`; it holds for every tag of
 the kind and every element of a list. **Numbers** clears it. A viewed row
 shows the summary line in a field in place of the boxes; a click on it
-opens the math popover, as **Math...** in the menu does.
+opens the math popover, as **Math...** in the row menu does.
 
 The popover (`Cx::math_popover`) holds a working copy of the run
 (`view_as::Draft`):
