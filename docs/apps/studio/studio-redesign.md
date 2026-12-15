@@ -385,10 +385,15 @@ have no right column and no Game):
 destinations (`ui/palette.rs` over `command.list` and `command.run`).
 Cmd/Ctrl+P opens the same bar with destinations selected. One input sits
 over one list of sections, each a dim header with its row count.
+Text that no row names goes to the agent: an **Ask the agent** row sends
+it to the Agent panel's conversation, the bar being the one place to type
+([studio-chat.md](studio-chat.md#one-bar), `shell.command`).
 
 With a tag open (the Tags tool or a tag document in front) its fields
 come first, then the other sections in the order of their best row.
-Recent places and successful commands rise among fuzzy matches. The
+Recent places and successful commands rise among fuzzy matches; with
+several words, each must start a word of the row (fields and tags keep
+their own matching). The
 query's words are drawn in the accent colour wherever they match.
 
 ```text

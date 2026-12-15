@@ -1062,3 +1062,58 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let unknown = api.call(&mut app, m::SHELL_OPEN, json!({"page": "engine"})).unwrap_err();
     assert_eq!(unknown.code, code::INVALID_PARAMS);
 }
+
+/// `shell.command` is the bar's Enter (docs/apps/studio/studio-chat.md,
+/// "One bar"): a row that names the text runs and says which; anything
+/// else goes to the Chat's session, named first when there is none, and
+/// opens the Agent panel. The Chat's own socket may not use it.
+#[test]
+fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
+    use crate::app::chat_session::{ChatLink, SendState};
+    let dir = Temp::new("shell-command");
+    let mut app = app(&dir);
+    let mut api = Api::new();
+    // A match runs, as command.run runs it.
+    let ran = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": ":scene outliner"}));
+    assert_eq!(ran["kind"], "panel", "{ran}");
+    assert!(ran["ran"].as_str().is_some_and(|id| !id.is_empty()), "{ran}");
+    assert_eq!(ran["result"]["panel"], "outliner");
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Outliner));
+    assert!(!app.has_chat_messages(), "a match sends nothing");
+
+    // Anything else is the agent's: a new session, named in the answer.
+    assert_eq!(app.chat_session(), None);
+    let text = "Make the grunts in this level more aggressive";
+    let sent = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": text}));
+    let session = sent["sent"]["session"].as_str().unwrap().to_owned();
+    assert!(crate::app::chat_session::is_uuid(&session), "{sent}");
+    assert_eq!(sent["sent"]["short"], crate::app::chat_session::short_id(&session));
+    assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(1)));
+    assert_eq!(sent["sent"]["panel"], "agent");
+    assert!(sent.get("ran").is_none());
+    assert_eq!(app.chat_session(), Some(session.as_str()));
+    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Agent panel opens");
+    let last = app.chat_sent.clone().unwrap();
+    assert_eq!((last.text.as_str(), last.state), (text, SendState::Queued));
+    // The next goes to the same session, after the first.
+    let again = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": "and give them plasma pistols"}));
+    assert_eq!((again["sent"]["session"].as_str(), again["sent"]["new"].clone()), (Some(session.as_str()), json!(false)));
+    assert_eq!(again["sent"]["queued"], 2);
+    assert_eq!(app.next_chat_message().as_deref(), Some(text));
+
+    // Nothing to route, or an agent waiting on the owner, is refused.
+    assert_eq!(code_of(api.call(&mut app, m::SHELL_COMMAND, json!({"text": "  "}))), code::INVALID_PARAMS);
+    app.chat_link = ChatLink::NeedsYou;
+    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": "carry on"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(e.data.unwrap()["why"], "needs_you");
+
+    // The Chat's socket: the owner's bar would send to itself.
+    let e = crate::api::scope::chat_call_refusal(&agent_proto::Request::new(1, m::SHELL_COMMAND, json!({"text": text})))
+        .expect("refused for the Chat");
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(e.data.unwrap()["why"], "owner_bar");
+    // And the bar never lists itself as a method row.
+    let rows = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query": "> shell.command"}));
+    assert!(!rows["entries"].as_array().unwrap().iter().any(|r| r["id"] == "method:shell.command"));
+}

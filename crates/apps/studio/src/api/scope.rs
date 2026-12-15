@@ -191,6 +191,17 @@ pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
         e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
         return Some(e);
     }
+    // The owner's bar sends what it does not run to this very session, and
+    // runs commands past the Agent request's gate: the Chat calls the
+    // method itself (`command.run`, or the method a row names).
+    if method == m::SHELL_COMMAND {
+        let mut e = err(
+            code::REFUSED,
+            "shell.command is the owner's command bar: call command.run or the method itself",
+        );
+        e.data = Some(json!({"scope": "chat", "why": "owner_bar", "method": method}));
+        return Some(e);
+    }
     chat_refusal(method)
 }
 

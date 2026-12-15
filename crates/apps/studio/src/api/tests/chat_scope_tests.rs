@@ -70,3 +70,60 @@ fn chat_refusal_names_only_the_owners_verdicts() {
         assert!(crate::api::scope::chat_refusal(m).is_none(), "{m}");
     }
 }
+
+/// `command.run` is no way round the Chat's scope: a row whose method is
+/// an owner's verdict is refused to the Chat as the method itself is, and
+/// still runs for the owner.
+#[test]
+fn chat_command_run_of_an_owners_verdict_is_refused() {
+    let t = Temp::new("chat-scope-run");
+    let mut app = App::new();
+    let mut api = Api::new();
+    // The verdicts the bar lists as rows (`method:<name>`).
+    let mut listed = Vec::new();
+    for method in OWNER_ONLY {
+        let rows = api.call(&mut app, m::COMMAND_LIST, json!({"query": format!(">{method}"), "limit": 500})).unwrap();
+        let id = format!("method:{method}");
+        if rows["entries"].as_array().unwrap().iter().any(|e| e["id"] == id.as_str()) {
+            listed.push(*method);
+        }
+    }
+    assert!(listed.contains(&m::REVIEW_RESOLVE), "{listed:?}");
+    // The owner's command.run reaches the method (its own answer, not the Chat's refusal).
+    let owner = api.call(&mut app, m::COMMAND_RUN, json!({"id": format!("method:{}", m::REVIEW_RESOLVE), "query": format!(">{}", m::REVIEW_RESOLVE)}));
+    if let Err(e) = &owner {
+        assert_ne!(e.data.as_ref().map(|d| d["scope"].clone()), Some(json!("chat")), "{e:?}");
+    }
+    let (ordinary, rx) = server::listen(&t.path("o.sock")).unwrap();
+    let sock = t.path("o-chat.sock");
+    let _chat = ordinary.chat(&sock).unwrap();
+    let calls = listed.clone();
+    let h = std::thread::spawn(move || {
+        let mut c = studio_proto::cli::connect(&sock).unwrap();
+        c.set_timeout(Some(Duration::from_secs(30))).unwrap();
+        calls
+            .iter()
+            .map(|method| {
+                let params = json!({"id": format!("method:{method}"), "query": format!(">{method}"), "params": {}});
+                (*method, c.call(m::COMMAND_RUN, params))
+            })
+            .collect::<Vec<_>>()
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !h.is_finished() {
+        api.pump(&mut app, &rx);
+        assert!(Instant::now() < deadline, "the calls were not answered");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    for (method, r) in h.join().unwrap() {
+        let Err(CallError::Rpc(e)) = r else {
+            panic!("{method}: expected a refusal, got {r:?}");
+        };
+        assert_eq!(e.code, code::REFUSED, "{method}: {e:?}");
+        let data = e.data.as_ref().unwrap();
+        assert_eq!((data["scope"].as_str(), data["why"].as_str()), (Some("chat"), Some("owner_only")), "{method}: {e:?}");
+        assert_eq!(data["method"], method);
+    }
+    // The flag is the call's only: the owner's next call is the owner's.
+    assert!(!api.commands.chat);
+}

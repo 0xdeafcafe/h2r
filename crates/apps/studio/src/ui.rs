@@ -2066,6 +2066,13 @@ impl Studio {
         }
     }
 
+    /// A Chat that runs `rush` (at `rush`, never looked for) through `run`:
+    /// the captures' fake sessions.
+    #[cfg(test)]
+    pub(crate) fn fake_chat(&mut self, run: crate::app::rush_run::Runner, rush: std::path::PathBuf) {
+        self.console.fake_chat(run, rush);
+    }
+
     /// Open the Chat in the Console drawer, as View > Chat does when it is
     /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
     pub fn open_chat(&mut self) {
