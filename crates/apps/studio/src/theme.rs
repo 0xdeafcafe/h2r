@@ -3076,18 +3076,40 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
     changed || cleared
 }
 
-/// The scrub handle at a number box's right end: drag it to change the
-/// value. The box itself only ever types.
-pub const SCRUB_HANDLE: f32 = 14.0;
+/// How far a press on a number box moves before it is a scrub, not a
+/// click that types.
+pub const SCRUB_SLOP: f32 = 3.0;
 
 thread_local! {
     /// The number box being typed in: its item id and its text so far.
     static NUMBER_EDIT: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
-    /// The scrub in progress: the handle's id, the value it started from
-    /// and the pointer's travel since.
-    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32)>> = const { Cell::new(None) };
+    /// The press in progress on a box at rest: its id, the value it
+    /// started from, the pointer's travel since, and whether it is a scrub
+    /// (it moved past [`SCRUB_SLOP`]) or was cancelled with Escape.
+    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32, Scrub)>> = const { Cell::new(None) };
+    /// A scrub that changed its value ended this frame: the caller closes
+    /// the undo step ([`number_settled`]).
+    static NUMBER_SETTLED: Cell<bool> = const { Cell::new(false) };
     /// The box an arrow key stepped: it takes the keys back next frame.
     static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// What a press on a number box at rest has become.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scrub {
+    /// Not yet past [`SCRUB_SLOP`]: a release types.
+    Press,
+    /// Moving the value.
+    Moving,
+    /// Escape put the value back; the press ends with the release.
+    Cancelled,
+}
+
+/// Whether a number box's scrub that changed its value ended this frame,
+/// taken once: the caller closes its undo step, as it does when a typed
+/// value is committed (`is_item_deactivated_after_edit`).
+pub fn number_settled() -> bool {
+    NUMBER_SETTLED.with(|s| s.replace(false))
 }
 
 /// The step an Up or Down press makes: 1, or 10 with Shift.
@@ -3120,13 +3142,14 @@ struct NumberBox<'a> {
     set: &'a dyn Fn(f64) -> bool,
 }
 
-/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a
-/// text box that one click puts the caret in with the value selected,
-/// ready to type. Enter, Tab or a click away commits what was typed;
-/// Escape puts the value back. Up and Down step it by one (Shift: ten).
-/// The value is scrubbed only on its handle, the [`SCRUB_HANDLE`] at the
-/// box's right end, never on the text. `letter` names a run's component
-/// faint inside the box's left (`X`, `min`). Whether the value changed.
+/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a click puts the caret in it with the
+/// value selected, ready to type; a press dragged sideways past
+/// [`SCRUB_SLOP`] scrubs the value instead (Shift ten times faster, Alt a
+/// tenth), Escape during the drag putting back the value it started
+/// from. Enter, Tab or a click away commits what was typed; Escape puts
+/// the value back. Up and Down step it by one (Shift: ten). The wheel
+/// does nothing to it. `letter` names a run's component faint inside the
+/// box's left (`X`, `min`). Whether the value changed.
 fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<'_>) -> bool {
     use dear_imgui_rs::Key;
     let label = hidden(id).into_owned();
@@ -3134,42 +3157,69 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let h = control_h();
     let [x, y] = ui.cursor_screen_pos();
     let mut changed = false;
-    // The handle first, so it keeps the pointer over its square. A
-    // read-only box has none.
-    if w >= 3.0 * SCRUB_HANDLE && !read_only_now() {
-        let hx = x + w - SCRUB_HANDLE;
-        ui.set_cursor_screen_pos([hx, y]);
-        ui.invisible_button(format!("{label}-scrub"), [SCRUB_HANDLE, h]);
-        let handle = ui.item_id().raw();
-        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
-        if hot || held {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-            ui.set_item_tooltip("Drag to change");
-        }
-        if ui.is_item_activated() {
-            NUMBER_SCRUB.with(|s| s.set(Some((handle, n.value, 0.0))));
-        }
-        if held && let Some((at, start, travel)) = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == handle) {
-            let travel = travel + ui.io().mouse_delta()[0];
-            NUMBER_SCRUB.with(|s| s.set(Some((at, start, travel))));
-            let v = scrub_value(start, travel, n.speed, n.whole);
-            if v != n.value {
-                changed |= (n.set)(v);
-            }
-        } else if ui.is_item_deactivated() {
-            NUMBER_SCRUB.with(|s| s.set(None));
-        }
-        let ink_at = if hot || held { TEXT } else { FAINT };
-        let cy = y + h * 0.5;
-        let dl = paint();
-        chevron_on(&dl, [hx + 4.0, cy], Chevron::Left, 3.0, ink_at);
-        chevron_on(&dl, [hx + 9.0, cy], Chevron::Right, 3.0, ink_at);
-        ui.set_cursor_screen_pos([x, y]);
-    }
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
     // input below does.
     let item = unsafe { dear_imgui_rs::sys::igGetID_Str(cid.as_ptr()) };
+    // While the box is typed in, the text box takes the pointer (the caret,
+    // a selection). At rest a press over the whole box is ours first: a
+    // release where it was pressed types, a drag scrubs.
+    let typing = NUMBER_REFOCUS.with(Cell::get) == Some(item)
+        || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    if !typing && !read_only_now() {
+        ui.invisible_button(format!("{label}-press"), [w, h]);
+        let press = ui.item_id().raw();
+        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
+        let mut state = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == press);
+        if ui.is_item_activated() {
+            state = Some((press, n.value, 0.0, Scrub::Press));
+        }
+        if held && let Some((at, start, travel, mode)) = state {
+            let io = ui.io();
+            let rate = if io.key_shift() { 10.0 } else if io.key_alt() { 0.1 } else { 1.0 };
+            let travel = travel + io.mouse_delta()[0] * rate;
+            let mode = match mode {
+                Scrub::Press if travel.abs() > SCRUB_SLOP => Scrub::Moving,
+                m => m,
+            };
+            let mode = if mode == Scrub::Moving && ui.is_key_pressed(Key::Escape) {
+                changed |= (n.set)(start);
+                Scrub::Cancelled
+            } else {
+                mode
+            };
+            if mode == Scrub::Moving {
+                let v = scrub_value(start, travel, n.speed, n.whole);
+                if v != n.value {
+                    changed |= (n.set)(v);
+                }
+            }
+            state = Some((at, start, travel, mode));
+        }
+        if ui.is_item_deactivated() {
+            match state.map(|s| s.3) {
+                // A click: the text box takes the keys, the value selected.
+                Some(Scrub::Press) => NUMBER_REFOCUS.with(|r| r.set(Some(item))),
+                Some(Scrub::Moving) => NUMBER_SETTLED.with(|s| s.set(true)),
+                _ => {}
+            }
+            state = None;
+        }
+        if held && state.is_some_and(|s| s.3 == Scrub::Moving) {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        } else if hot || held {
+            ui.set_mouse_cursor(Some(MouseCursor::TextInput));
+        }
+        match state {
+            Some(s) => NUMBER_SCRUB.with(|c| c.set(Some(s))),
+            None => NUMBER_SCRUB.with(|c| {
+                if c.get().is_some_and(|s| s.0 == press) {
+                    c.set(None);
+                }
+            }),
+        }
+        ui.set_cursor_screen_pos([x, y]);
+    }
     if NUMBER_REFOCUS.with(Cell::get) == Some(item) {
         NUMBER_REFOCUS.with(|r| r.set(None));
         ui.set_keyboard_focus_here();

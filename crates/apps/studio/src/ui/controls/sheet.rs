@@ -3,17 +3,16 @@
 //! form first.
 //!
 //! ```text
-//! ▌ │ Label ......... ? │ value: room up to 280 · wide: room up to 560 │ unit 48 │ ⋯ 24
+//! ▌ │ Label ......... ? │ number 96 · value: room up to 280 · wide: room up to 560 │ unit 48 │ ⋯ 24
 //! ```
 //!
 //! A row leads with a 2 pt bar in its change mark's colour ([`Mark`]) in
 //! the gutter left of the grid's edge, its label in the section's column
 //! (as wide as its widest label needs, from 96 pt up to 200, 180 on a page
 //! under 1100 pt, 132 in a side panel) with `?` at the column's right
-//! edge, the control at one x and one width rule ([`Size`]: every value
-//! the room up to [`VALUE`], a reference, curve or data the room up to
-//! [`WIDE`]), the unit in a column of its own so numbers align whatever
-//! the unit, and `⋯` (the row's menu) at the right edge on hover or focus. [`Grid`] is the
+//! edge, the control at one x and one width rule ([`Size`]: a number [`S`]
+//! wide, every other value the room up to [`VALUE`], a reference, curve or
+//! data the room up to [`WIDE`]), the unit 6 after the control, and `⋯` (the row's menu) at the right edge on hover or focus. [`Grid`] is the
 //! geometry, pure; the draw helpers here paint its parts. A row that does
 //! not fit beside its label puts its control under the label (and in a
 //! side panel an L control always goes under), so nothing is cut but the
@@ -38,16 +37,23 @@ pub const LABEL_SMALL: f32 = 180.0;
 pub const LABEL_PANEL: f32 = 132.0;
 /// The `?` slot at the label column's right edge.
 pub const HELP: f32 = 16.0;
-/// The least room a control keeps beside its label before it goes under.
+/// One number's control: always this wide, beside its label or under it.
 pub const S: f32 = 96.0;
-/// Every value's control (a number, a choice, switches, a name, a colour,
-/// a vector's boxes together): the room up to this, so a number is as wide
-/// as a choice and no control runs the page's width.
+/// Every other value's control (a choice, switches, a name, a colour, a
+/// vector's boxes together): the room up to this, so no control runs the
+/// page's width.
 pub const VALUE: f32 = 280.0;
+/// The least room a [`VALUE`] control keeps beside its label before it
+/// goes under.
+pub const VALUE_MIN: f32 = 160.0;
 /// The width of a short text control (a name and its suggestions).
 pub const M: f32 = VALUE;
 /// A reference, a curve or data: the room up to this.
 pub const WIDE: f32 = 560.0;
+/// The least room a [`WIDE`] control keeps beside its label.
+pub const WIDE_MIN: f32 = 200.0;
+/// Between a control and its unit.
+pub const UNIT_GAP: f32 = 6.0;
 /// The unit column on a page, and in a side panel.
 pub const UNIT: f32 = 48.0;
 pub const UNIT_PANEL: f32 = 32.0;
@@ -60,7 +66,8 @@ pub const PANEL_MAX: f32 = 440.0;
 /// A page under this wide takes [`LABEL_SMALL`].
 pub const SMALL_PAGE: f32 = 1100.0;
 
-/// A control's width class: S and M take [`VALUE`], L [`WIDE`].
+/// A control's width class: S is [`S`] (96), M the room up to [`VALUE`]
+/// (280), L the room up to [`WIDE`] (560).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
     /// One number.
@@ -193,26 +200,44 @@ impl Grid {
     }
 
     /// Where a control of `size` goes: beside its label at
-    /// [`Grid::control_x`] while the room there holds [`S`], the room up to
-    /// [`VALUE`] (S, M) or [`WIDE`] (L); else under the label. In a side
-    /// panel an L control always goes under.
+    /// [`Grid::control_x`] while the room there holds its class's least
+    /// ([`min_room`]: S 96, M 160, L 200), [`S`] wide or the room up to
+    /// [`VALUE`] (M) or [`WIDE`] (L); else under the label at the label's
+    /// x. In a side panel an L control always goes under.
     pub fn place(&self, size: Size) -> Place {
-        let room = self.room();
-        let beside = room >= S && !(self.form == Form::Panel && size == Size::L);
+        let room = if size == Size::L { self.room_wide() } else { self.room() };
+        let beside = room >= min_room(size) && !(self.form == Form::Panel && size == Size::L);
         if beside {
-            let room = if size == Size::L { self.room_wide() } else { room };
             return Place { x: self.control_x, w: width(size, room), under: false };
         }
         let under = if size == Size::L { self.room_under_wide() } else { self.room_under() };
         Place { x: self.label_x, w: width(size, under), under: true }
     }
+
+    /// Where the unit of a control at `place` goes: [`UNIT_GAP`] after it,
+    /// so a value and its unit read together, kept before the row's menu.
+    pub fn unit_at(&self, place: Place) -> f32 {
+        (place.x + place.w + UNIT_GAP).min((self.menu_x - self.unit_w).max(0.0))
+    }
 }
 
-/// A control's width in `room`: the room up to [`VALUE`], or [`WIDE`] for
-/// an L.
+/// The least room a control of `size` keeps beside its label.
+pub fn min_room(size: Size) -> f32 {
+    match size {
+        Size::S => S,
+        Size::M => VALUE_MIN,
+        Size::L => WIDE_MIN,
+    }
+}
+
+/// A control's width in `room`: [`S`] for a number (never wider, narrower
+/// only where the row itself is), the room up to [`VALUE`], or up to
+/// [`WIDE`] for an L. Every control is one of the three widths wherever
+/// the row has the room.
 pub fn width(size: Size, room: f32) -> f32 {
     match size {
-        Size::S | Size::M => VALUE.min(room),
+        Size::S => S.min(room),
+        Size::M => VALUE.min(room),
         Size::L => WIDE.min(room),
     }
 }
@@ -483,7 +508,7 @@ mod tests {
         let panel = Grid::of(320.0, 1280.0);
         assert!(panel.place(Size::L).under, "an L wraps in a side panel");
         assert!(!panel.place(Size::S).under);
-        assert_eq!(panel.place(Size::S).w, VALUE.min(panel.room()));
+        assert_eq!(panel.place(Size::S).w, S);
     }
 
     /// The parts never overlap: label, control, unit and menu, at every
@@ -506,10 +531,11 @@ mod tests {
         }
         // Too narrow for a number beside the label: under it.
         assert!(Grid::of(170.0, 1280.0).place(Size::S).under);
-        // A number is as wide as a choice; a reference takes the room up
-        // to its most, on a page.
+        // A number is 96, a choice 280; a reference takes the room up to
+        // its most, on a page.
         let g = Grid::of(760.0, 1280.0);
-        assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (VALUE, VALUE));
+        assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (S, VALUE));
+        assert_eq!(g.unit_at(g.place(Size::S)), g.control_x + S + UNIT_GAP, "the unit follows the number");
         assert_eq!(g.place(Size::L).w, WIDE.min(g.room_wide()));
         assert_eq!(g.unit_x, g.control_x + VALUE + GAP, "the unit follows the value");
         let wide = Grid::of(1600.0, 1920.0);

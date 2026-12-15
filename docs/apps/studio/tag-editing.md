@@ -407,10 +407,11 @@ Choose **No tag** explicitly to clear it.
 
 ### Number runs
 
-A number is a value-width box (the room up to 280 points, as a choice),
+A number is a 96 point box (`sheet::S`; a choice, a vector or a range
+takes the room up to 280, a reference up to 560), its unit 6 after it,
 typed after one click, stepped with Up and Down (Shift: ten) and
-scrubbed only on its `‹›` handle (design-standards.md, "Control
-states"). A whole number refuses a fraction: `2.75` stays in the box,
+scrubbed by a sideways drag past 3 points (design-standards.md,
+"Control states"). A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
 too. Its range is the storage type's (`row::int_range`, shown in `?`).

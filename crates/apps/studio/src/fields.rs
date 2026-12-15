@@ -648,9 +648,9 @@ const EMPTY_FOLD: usize = 3;
 const RUN_GAP: f32 = 4.0;
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
-/// is S; a choice, switches, a name, a colour, a range and a vector of up
-/// to three are M (S and M are one width, [`sheet::VALUE`]); a reference,
-/// a longer run and internal words are L ([`sheet::WIDE`]).
+/// is S ([`sheet::S`], 96); a choice, switches, a name, a colour, a range
+/// and a vector of up to three are M ([`sheet::VALUE`], 280); a reference,
+/// a longer run and internal words are L ([`sheet::WIDE`], 560).
 fn size_of(f: &Field) -> sheet::Size {
     use sheet::Size;
     if colour::form(f).is_some() {
@@ -1151,9 +1151,10 @@ impl Cx<'_, '_> {
         self.actions.push(write_action(self.tag, address, bytes, label));
     }
 
-    /// After a widget: seal the drag when it ends.
+    /// After a widget: seal the edit when it ends (a committed typing, or
+    /// a number box's scrub, `theme::number_settled`).
     fn after(&mut self) {
-        if self.ui.is_item_deactivated_after_edit() {
+        if self.ui.is_item_deactivated_after_edit() || theme::number_settled() {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
     }
@@ -1553,7 +1554,7 @@ impl Cx<'_, '_> {
             (Some(row), Some(unit)) => {
                 let h = ui.calc_text_size(unit)[1];
                 let y = (row.control_y + (theme::control_h() - h) * 0.5).round();
-                ui.get_window_draw_list().add_text([row.x + row.grid.unit_x, y], theme::FAINT, unit);
+                ui.get_window_draw_list().add_text([row.x + row.grid.unit_at(row.place), y], theme::FAINT, unit);
             }
             (None, Some(unit)) => {
                 ui.same_line();
@@ -2106,7 +2107,7 @@ impl Cx<'_, '_> {
                 ui.set_item_tooltip(axis);
             }
             refused = refused.or(got.refused);
-            seal |= ui.is_item_deactivated_after_edit();
+            seal |= ui.is_item_deactivated_after_edit() || theme::number_settled();
         }
         if changed {
             let mut bytes = Vec::with_capacity(b.len());
@@ -3201,7 +3202,7 @@ mod tests {
         }
 
         /// The Tags tool's form, in the whole studio: a drag on Speed is one
-        /// undo step; a double-click types a value that Tab keeps; and the
+        /// undo step; one click types a value that Tab keeps; and the
         /// edit is there, marked, after a trip to another tab and back.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
@@ -3229,7 +3230,8 @@ mod tests {
             app.dispatch(Action::Undo);
             assert_eq!(speed(&app), 2.5, "the drag is one undo step");
 
-            h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Double)).unwrap();
+            h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Wait(1)).unwrap();
             h.step(&mut app, &Step::Type("4".into())).unwrap();
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
             assert_eq!(speed(&app), 4.0, "Tab keeps the typed value");

@@ -175,8 +175,9 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 `Cx::tail`):
 
 ```
-▌ │ Label ......... ? │ value: the room up to 280 │ unit 48 │ ⋯ 24
-▌ │ Label ......... ? │ wide: the room up to 560            │ ⋯ 24
+▌ │ Label ......... ? │ number 96 │ unit                         │ ⋯ 24
+▌ │ Label ......... ? │ value: the room up to 280 │ unit         │ ⋯ 24
+▌ │ Label ......... ? │ wide: the room up to 560                 │ ⋯ 24
 ```
 
 | Part | Rule |
@@ -184,8 +185,8 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 | Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.data` answers the same `mark` |
 | Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
-| Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
-| Unit | A column of its own right after the value column (48 pt, 32 in a side panel), faint, so numbers align whatever their unit and each unit reads beside its value. An HDR colour's multiplier sits there |
+| Control | One x for every control, after the label column, and three widths (`sheet::Size`, `sheet::width`): a number is 96 pt (`sheet::S`); every other value (a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 (`sheet::VALUE`); a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less room beside its label than its class's least (96, 160, 200: `sheet::min_room`) puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
+| Unit | 6 pt after the control (`Grid::unit_at`, `sheet::UNIT_GAP`), faint, kept before the row's menu, so each unit reads beside its value. An HDR colour's multiplier sits there |
 | `⋯` | The row menu at the right edge, on hover: Copy value, Copy path, copy and paste fields, Reset to saved, Reset to disc, View as (a float run), Show in Bytes. A right-click on the label opens it too |
 | Notes | Under the control, from its x: a refused input in the error tone, a reversed range in amber. Each row is one group, so the next row starts under its tallest part at any scale |
 
@@ -824,12 +825,14 @@ the ring while editing.
 A number field is a text box (`theme::number_box`): one click puts the
 caret in with the value selected, ready to type. Enter, Tab or a click
 away commits; Escape puts the value back; Up and Down step it by one,
-ten with Shift. Only its handle, the 14 pt `‹›` at its right end, scrubs
-the value by a drag; the text never does.
+ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
+scrubs the value instead, the pointer an east-west arrow (Shift ten times
+faster, Alt a tenth); Escape during the drag puts back the value it
+started from. The wheel never changes it. A whole drag or one committed
+typing is one undo step (`theme::number_settled`).
 
 A value that cannot change is read only (`theme::read_only`), never an
-input that refuses: its text faint, no frame and no hover, no scrub
-handle, and the not-allowed cursor over it. A field button in the scope
+input that refuses: its text faint, no frame and no hover, no scrub, and the not-allowed cursor over it. A field button in the scope
 draws no face and no chevron.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
