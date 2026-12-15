@@ -31,8 +31,13 @@ move, resize or retype its widgets.
   the tiles; **All states** shows every state of our screens instead of
   the first. Pictures draw as they scroll into view. Click a tile to open
   that screen; the names above its picture take you back to the grid.
-- **Preview** (centre): the screen at the game's 640 by 480. **Zoom**
-  makes it bigger. **Rects** outlines every widget, **Title safe** the
+- **Preview** (centre): the screen at the game's 640 by 480. **Fit**
+  shows it whole and centred in the room under the toolbar (the tool
+  opens in Fit); **100%** draws a picture pixel to a point, and the
+  **Zoom** bar any scale from 25% to 300%, its number the scale shown.
+  Larger than the room, the picture scrolls under the toolbar and the
+  transport, which stay in view. The toolbar wraps rather than cut a
+  control. **Rects** outlines every widget, **Title safe** the
   area a TV always shows (green), and **Reserved** the areas a screen
   must leave alone (amber). Widgets a check complains about are outlined
   in red. Hover a widget to see its name. With a disc open the pictures
@@ -40,8 +45,8 @@ move, resize or retype its widgets.
   ("synthetic"), and the checks that need the art are skipped.
   - **Transport** (the row above the picture): pick **Open** or
     **Close** and press **Play** to watch the screen's transition.
-    **Loop** repeats it, the slider scrubs it by tick, **Speed** runs it
-    at 0.25 to 2 times, and **Onion** outlines the widgets a moment
+    **Loop** repeats it, the **Tick** bar scrubs it (its number the
+    seconds in), **Speed** runs it at 0.25 to 2 times, and **Onion** outlines the widgets a moment
     before and after. **Rest** shows the screen settled.
   - **Editing**: click a widget to select it. Drag it to move it, or drag
     one of its eight handles to resize it. It snaps to other widgets'
@@ -54,7 +59,8 @@ move, resize or retype its widgets.
 - **Inspector** (right):
   - **Page**: what the screen shows, and a pad: **Up**, **Down**,
     **Left**, **Right**, **A**, **B**, **X**, **Y**, **Start** and
-    **Back**. Each press steps the screen as the game would, and the
+    **Back**, in equal columns across the inspector (four while the
+    widest key fits). Each press steps the screen as the game would, and the
     line under the pad says what it did (`Down: Focus(1)`,
     `A: Submit("120000")`). Press as many as you like; picking the state
     again on the left starts over. The screens change nothing on your
@@ -259,7 +265,7 @@ count spilling out of its box.
 - **HUD** (centre): the HUD on a 640 by 480 screen.
 
 ```text
- [Full|Half|Quarter] | [Zoom ####....] | (rects)(frame)
+ [Full|Half|Quarter] [Fit|100%] [Zoom ##.. 75%] (rects)(frame)
  +----------------------------------------------+
  |  the HUD at 640 x 480, widgets outlined;     |
  |  click one, drag it to move it               |
@@ -272,8 +278,9 @@ count spilling out of its box.
 ```
 
   - The first row picks **Full**, **Half** or **Quarter** screen (split
-    screen; each widget has its own placement for each), **Zoom** (a bar)
-    and two icon toggles: **Outline every widget** (blue: this HUD;
+    screen; each widget has its own placement for each), **Fit**, **100%**
+    and the **Zoom** bar as in UI Screens (Fit keeps the state rows under
+    the picture in view), and two icon toggles: **Outline every widget** (blue: this HUD;
     amber: a HUD drawn with it; grey: hidden by its state flags) and
     **Draw the HUD frame**, the frame the game hangs widgets from
     (green): its corners and centre are the anchors.

@@ -2276,8 +2276,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
 /// changed `on`.
 pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     let text = shown(label);
-    let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { 16.0 } else { 24.0 + tw };
+    let width = checkbox_width(ui, label);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     if clicked {
         *on = !*on;
@@ -2303,6 +2302,13 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     drop(dl);
     nav_ring(ui);
     clicked
+}
+
+/// The width a [`checkbox`] labelled `label` takes: the box, and its text
+/// 8 pt after it.
+pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
+    let text = shown(label);
+    if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.

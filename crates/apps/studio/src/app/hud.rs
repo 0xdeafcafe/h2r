@@ -32,7 +32,8 @@ pub struct HudTool {
     pub opened: Option<String>,
     pub state: HudState,
     pub selected: Option<WidgetKey>,
-    pub zoom: f32,
+    /// How the preview frames the picture: Fit when the tool opens.
+    pub framing: crate::ui::controls::Framing,
     pub show_rects: bool,
     pub show_frame: bool,
     /// The open map's tags for the generic field panel: loaded with the
@@ -50,7 +51,7 @@ impl Default for HudTool {
             opened: None,
             state: HudState::default(),
             selected: None,
-            zoom: 1.0,
+            framing: crate::ui::controls::Framing::Fit,
             show_rects: true,
             show_frame: true,
             fields: TagDoc::default(),

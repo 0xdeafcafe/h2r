@@ -71,7 +71,13 @@ pub struct HudUi {
     filter: String,
     /// The filter over the HUD and widget lists.
     list_filter: String,
+    /// The state panel's height under the picture last frame: Fit leaves
+    /// it in view.
+    state_h: f32,
 }
+
+/// The HUD's picture, in its pixels.
+const PICTURE: [f32; 2] = [640.0, 480.0];
 
 /// The outliner: the map open (a combo of the source's maps and the
 /// packages, so the lists below keep the height), the open map's HUDs by
@@ -216,11 +222,9 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
 }
 
 /// The picture with its overlays, the toolbar above it and the state below.
+/// The toolbar wraps at the pane's edge; the picture is framed
+/// (`controls::Framing`) in the room the toolbar and the state leave.
 pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
-    preview_at(ui, app, st, fonts, gpu, actions, false);
-}
-
-pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>, fit: bool) {
     let panel = app.panel_state(Panel::HudPreview);
     if panel != State::Ready {
         states::draw(ui, &panel, true);
@@ -231,44 +235,71 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
         return;
     }
     let mut state = app.hud.state.clone();
+    let shown = st.shown.map_or(1.0, |(_, zoom)| zoom);
     let h = &mut app.hud;
     // Fullscreen, half and quarter screen (split screen), by their short names.
     let labels = ["Full", "Half", "Quarter"];
+    let modes: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
     let at = Mode::ALL.iter().position(|m| *m == state.mode).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "hud-mode", at) {
-        state.mode = Mode::ALL[i];
-    }
-    controls::strip_rule(ui);
-    let mut zoom_now = h.zoom;
-    let bar = ValueBar { label: "Zoom", lo: 0.5, hi: 3.0, decimals: 2, unit: "x" };
-    if controls::value_bar(ui, "hud-zoom", &mut zoom_now, 140.0, bar) {
-        h.zoom = zoom_now;
-    }
-    controls::strip_rule(ui);
-    controls::icon_toggle(ui, Mark::Font(icon::BOX), "hud-rects", "Outline every widget", &mut h.show_rects);
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    controls::icon_toggle(ui, Mark::Font(icon::FOCUS), "hud-frame", "Draw the HUD frame", &mut h.show_frame);
-    let zoom = if fit { (ui.content_region_avail()[0] / 640.0).clamp(0.01, 1.0) * h.zoom } else { h.zoom };
-    let (rects, frame) = (h.show_rects, h.show_frame);
-    let selected = h.selected;
-    let hot: Vec<(usize, WidgetKey)> = st
-        .hot
-        .and_then(|i| h.shot().and_then(|s| s.findings.get(i)).map(|f| f.widgets.clone()))
-        .unwrap_or_default();
-    let Some(shot) = h.shot() else {
+    controls::action_group(ui, |row| {
+        let modes_w = controls::segmented_width(row.ui(), &modes);
+        if let Some(i) = row.item(modes_w, |ui| controls::segmented(ui, &labels, "hud-mode", at)) {
+            state.mode = Mode::ALL[i];
+        }
+        controls::framing_items(row, "hud", &mut h.framing, shown);
+        let tool = theme::control_h();
+        row.item(tool, |ui| controls::icon_toggle(ui, Mark::Font(icon::BOX), "hud-rects", "Outline every widget", &mut h.show_rects));
+        row.item(tool, |ui| controls::icon_toggle(ui, Mark::Font(icon::FOCUS), "hud-frame", "Draw the HUD frame", &mut h.show_frame));
+    });
+    if h.shot().is_none() {
         crate::theme::empty_state(ui, icon::SLIDERS, "Choose a HUD from the list", "");
         state_panel(ui, &mut state, fonts, None);
         if state != app.hud.state {
             actions.push(Action::HudState(Box::new(state)));
         }
         return;
-    };
+    }
+    // Fit keeps the state under the picture in view: the picture's room is
+    // the pane's less the state's height last frame, at least half of it.
+    let [w, hgt] = controls::picture_room(ui);
+    let room = [w, (hgt - st.state_h).max(hgt * 0.5)];
+    let framing = h.framing;
+    let zoom = framing.scale(room, PICTURE);
+    let size = [PICTURE[0] * zoom, PICTURE[1] * zoom];
+    let bar = if size[0] > w { ui.clone_style().scrollbar_size() } else { 0.0 };
+    ui.child_window("##hud-canvas")
+        .size([w, (size[1] + bar).min(room[1])])
+        .flags(controls::framing_flags(framing))
+        .build(ui, || canvas(ui, app, st, gpu, actions, zoom));
+    let top = ui.cursor_pos()[1];
+    state_panel(ui, &mut state, fonts, app.hud.session.as_ref().and_then(|s| s.hud()));
+    st.state_h = ui.cursor_pos()[1] - top;
+    if state != app.hud.state {
+        actions.push(Action::HudState(Box::new(state)));
+    }
+}
+
+/// The picture at `zoom` with its overlays, centred in the canvas where it
+/// is smaller: a click selects a widget, a drag moves it, the pointer says
+/// where it is.
+fn canvas(ui: &Ui, app: &mut App, st: &mut HudUi, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>, zoom: f32) {
+    let h = &mut app.hud;
+    let (rects, frame) = (h.show_rects, h.show_frame);
+    let selected = h.selected;
+    let hot: Vec<(usize, WidgetKey)> = st
+        .hot
+        .and_then(|i| h.shot().and_then(|s| s.findings.get(i)).map(|f| f.widgets.clone()))
+        .unwrap_or_default();
+    let Some(shot) = h.shot() else { return };
     let Some(texture) = upload(st, gpu, shot) else {
         states::failed(ui, "The HUD could not be drawn", "the GPU gave the preview no texture");
         return;
     };
-    let size = [640.0 * zoom, 480.0 * zoom];
-    let origin = ui.cursor_screen_pos();
+    let size = [PICTURE[0] * zoom, PICTURE[1] * zoom];
+    let [x, y] = ui.cursor_screen_pos();
+    let [dx, dy] = controls::centred(controls::picture_room(ui), size);
+    let origin = [x + dx, y + dy];
+    ui.set_cursor_screen_pos(origin);
     ui.image(texture, size);
     let hovered = ui.is_item_hovered();
     st.shown = Some((origin, zoom));
@@ -353,10 +384,6 @@ pub(super) fn preview_at(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, 
             px[1],
             name.map(|n| format!("  {n}")).unwrap_or_default()
         ));
-    }
-    state_panel(ui, &mut state, fonts, app.hud.session.as_ref().and_then(|s| s.hud()));
-    if state != app.hud.state {
-        actions.push(Action::HudState(Box::new(state)));
     }
 }
 

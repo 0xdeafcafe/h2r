@@ -30,6 +30,8 @@ mod pane;
 pub use pane::*;
 mod page;
 pub use page::*;
+mod framing;
+pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
