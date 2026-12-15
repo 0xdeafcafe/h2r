@@ -311,7 +311,7 @@ have no right column and no Game):
   | Part | Shows | A click |
   |---|---|---|
   | Chip | where the document lives: `Disc · not in a project`, `pogo · edited`, `pogo · new`, a package's name; a `*` and an amber dot with unsaved edits | lists its path, kind and edit target, **Show in Browser**, **New from this...** and **Add to package** |
-  | **Add to project** | only while the document is in no package | with no edit target, opens the first-edit picker (`Action::PickEditTarget`); with one, adds the document as an item of it. With a target selected, field writes go to its map journal ("Editing a disc asset") |
+  | **Add to project** | only while the document is in no package | with no edit target, opens the first-edit picker (`Action::PickEditTarget`); with one, adds the document as an item of it. With a target selected, Save files field writes there ("Editing a disc asset") |
   | Transform | Move, Rotate, Scale, local or world axes | W, E, R and X do the same |
   | Snap | one button, lit while grid or angle snapping is on, and the tool options | a popover with both switches and their steps |
   | Place | Place, trigger volume, Delete, Duplicate | Place lists what can be placed |
@@ -526,25 +526,20 @@ map selection. Structural changes, such as growing a block, require an
 edit target. **Export map...** writes a whole map for use outside the game,
 a copy: Save keeps its destination (`Action::ExportMap`).
 
-With an edit target set, Studio also journals changes to that package. The tag editor holds the bytes
-(`TagDoc`); after every write, undo and redo `app::edit_lines` says what
-differs from the file as `set` lines by field path, and the lines go to
-the target as `edits/<map>.yaml`, an `edits` item for that map
-(`package_doc::put_edits`, which locks the package). The window's field
-row and `tag.set` both write bytes through `TagDoc`, so a field set either
-way is the same line; the file is the journal, so an undo that returns a
-field to the file's value takes its line out, after a save too. The
-journal takes out only lines it wrote to that package; a line already
-there stays, also on a tag the session changes. Choosing another write
-target writes nothing: the lines held until then are the earlier
-package's, and the new target gets only the edits made after the switch
-(`edit_target::sync_edit_lines`). What a `set`
-line cannot say (a list that grew, shrank or moved, a data reference's
-bytes, a field the definition does not name) is reported once in the log
-and is not written; those edits are not in the package yet. The edit
-target is `<data>/packages/target.txt`. Studio sets
+Tag edits stay in the map's draft until Save ([editor-tags.md](editor-tags.md),
+"The document"). The tag editor holds the bytes (`TagDoc`); after every
+write, undo and redo `app::edit_lines` says what differs from Saved (the
+disc with the enabled packages' patches) as edit lines by field path, and
+the lines go to the recovery file `<data>/drafts/<map>.yaml`. The window's
+field row and `tag.set` both write bytes through `TagDoc`, so a field set
+either way is the same line. Save files the lines as patches in the edit
+target, else `scratch` (`App::save_tags`), and verifies them in the
+package's build receipt for the map: a line it skips, one that is off and
+a change no line can say (Export map) are named and stay in the draft.
+Choosing another edit target moves nothing: the next Save files the whole
+draft there. The edit target is `<data>/packages/target.txt`. Studio sets
 `App::edits_to_target`; a document held by a test does not write into
-`<data>/packages/`.
+`<data>/packages/` or `<data>/drafts/`.
 
 ### Preview and the game session
 

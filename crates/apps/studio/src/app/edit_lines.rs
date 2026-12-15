@@ -1,21 +1,32 @@
-//! The open map's changes as edit lines (docs/apps/studio/studio-redesign.md,
-//! "Editing a disc asset"; the format is docs/tools/workspace/tag-workspace.md,
-//! "Edits are data"). The tag editor holds the bytes; this is the same
-//! change said by field path, as `tag.set` takes it. The window's field
-//! rows and `tag.set` both write bytes through `TagDoc`, so the lines come
-//! from the document's state, not from which of them wrote: the same field
-//! set either way is the same line.
+//! The draft's changes as edit lines (docs/apps/studio/editor-tags.md, "The
+//! document"; the format is docs/tools/workspace/tag-workspace.md, "Edits
+//! are data"). The tag editor holds the bytes; this is the same change
+//! said by field path, as `tag.set` takes it. The window's field rows and
+//! `tag.set` both write bytes through `TagDoc`, so the lines come from the
+//! document's state, not from which of them wrote: the same field set
+//! either way is the same line.
 //!
-//! A change a `set` line cannot say is named in [`Lines::skipped`], never
-//! dropped quietly: a list that grew, shrank or moved, a data reference's
-//! bytes (its pair or the payload it points at, a curve's), a field with no
-//! name in the definition, and a changed byte of the tag no field line says.
+//! The lines say the draft against Saved (the disc and the enabled
+//! packages, `TagDoc::fold_base`): only what Save has yet to write. A
+//! list's elements are matched to Saved's by their origins
+//! (`TagDoc::origins_at`): what was removed, added and moved is the tag's
+//! `block` lines, in that order, then each field that differs is a `set`
+//! line by its address (`app/field_addr.rs`): a named field by its value,
+//! a field with no name as `+0x<offset>` hex bytes, a data reference's
+//! payload as `#data` hex. A line's `from` is the disc's value, given only
+//! where the path reaches the same element on the disc.
+//!
+//! A change no line can say is named in [`Lines::skipped`], never dropped
+//! quietly: a raw pointer, a word or a BSP descriptor, and a changed byte
+//! of the tag no line says.
 use std::collections::BTreeSet;
 
-use ::workspace::{SetLine, TagEdit};
+use ::workspace::{BlockLine, Op, SetLine, TagEdit, hex_text};
 use map::TagId;
-use tags::registry::{Field, Kind, Layout};
+use serde_json::{Value, json};
+use tags::registry::{Kind, Layout};
 
+use super::field_addr::{FieldAddr, FieldPath};
 use super::tag_api;
 use super::tag_doc::{Access, TagDoc};
 
@@ -24,10 +35,42 @@ use super::tag_doc::{Access, TagDoc};
 pub struct Lines {
     /// One entry per changed tag that has at least one line, by tag.
     pub edits: Vec<TagEdit>,
-    /// Every tag that is changed, whether or not it has a line.
+    /// Every tag with an unsaved change, whether or not it has a line.
     pub changed: BTreeSet<String>,
     /// What a line cannot say, with the tag and the field.
     pub skipped: Vec<String>,
+    /// Each change with its address and three values, in walk order: what
+    /// the Changes account (`app/tag_changes.rs`) and Save's receipt read.
+    pub items: Vec<Item>,
+}
+
+/// What kind of line says an [`Item`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    /// A `set` line (field, `+0x` bytes or `#data` payload).
+    Set,
+    /// One of the tag's `block` lines.
+    Block,
+    /// No line: [`Item::needs_export`] says why.
+    None,
+}
+
+/// One change of the draft against Saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    /// `<group>:<path>`.
+    pub tag_ref: String,
+    pub addr: FieldAddr,
+    pub kind: LineKind,
+    /// The line's path: the `set` line's, or the list's for a block line.
+    pub line: String,
+    pub disc: Value,
+    pub saved: Value,
+    pub draft: Value,
+    /// The draft is the disc's value again: Save takes the field out of the
+    /// package where it can.
+    pub reset: bool,
+    pub needs_export: Option<String>,
 }
 
 /// `<group>:<path>`, the form an edit line names a tag by; none for a tag
@@ -37,7 +80,7 @@ pub fn tag_ref(doc: &TagDoc, id: TagId) -> Option<String> {
     (!t.name.starts_with('#')).then(|| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name))
 }
 
-/// The edit lines of every changed tag of `doc`.
+/// The edit lines of every tag of `doc` with an unsaved change.
 pub fn of_doc(doc: &TagDoc) -> Lines {
     let mut out = Lines::default();
     for t in doc.tags() {
@@ -49,13 +92,18 @@ pub fn of_doc(doc: &TagDoc) -> Lines {
     out
 }
 
-/// The named field edits that can be packaged from one tag document.
-pub fn of_tag(doc: &TagDoc, id: TagId) -> Option<TagEdit> {
+/// The edit lines of one tag's unsaved changes, with what they leave out.
+pub fn of_one(doc: &TagDoc, id: TagId) -> Lines {
     let mut out = Lines::default();
     if doc.is_changed(id) {
         collect_tag(doc, id, &mut out);
     }
-    out.edits.pop()
+    out
+}
+
+/// The named field edits that can be packaged from one tag document.
+pub fn of_tag(doc: &TagDoc, id: TagId) -> Option<TagEdit> {
+    of_one(doc, id).edits.pop()
 }
 
 fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
@@ -70,38 +118,61 @@ fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
         return;
     }
     let Some(layout) = doc.layout(id) else { return };
+    let Some(region) = doc.region_of(id) else { return };
     let mut walk = Walk {
         doc,
         tag: id,
         name: &name,
+        region,
         sets: Vec::new(),
+        blocks: Vec::new(),
         skipped: Vec::new(),
         covered: Vec::new(),
+        items: Vec::new(),
     };
-    walk.element(tag.address, layout, "");
+    walk.element(tag.address, Some(tag.address), layout, &FieldPath::root(), true);
     if walk.skipped.is_empty() {
         // Every changed byte of the tag's own payload is a line's: one no
-        // field said (padding, bytes no walk reaches) is not in the package.
+        // line says (padding, bytes no walk reaches) is not in the package.
         let left: Vec<u32> = doc
             .changed_addresses(id)
             .into_iter()
             .filter(|&a| !walk.covered.iter().any(|&(at, len)| a >= at && a - at < len))
             .collect();
-        if let Some(first) = left.first() {
+        if let Some(&first) = left.first() {
             let n = left.len();
-            walk.skipped.push(format!(
-                "{name}: {n} changed byte{} from +{:#x} that no field line says",
+            let why = format!(
+                "{n} changed byte{} from +{:#x} that no field line says",
                 if n == 1 { "" } else { "s" },
                 first - tag.address
-            ));
+            );
+            walk.skipped.push(format!("{name}: {why}"));
+            walk.items.push(Item {
+                tag_ref: name.clone(),
+                addr: FieldAddr {
+                    tag: id,
+                    path: FieldPath::new(format!("+{:#x}", first - tag.address)),
+                    region,
+                    at: first,
+                    len: 1,
+                },
+                kind: LineKind::None,
+                line: String::new(),
+                disc: Value::Null,
+                saved: Value::Null,
+                draft: Value::Null,
+                reset: false,
+                needs_export: Some(why),
+            });
         }
     }
     out.skipped.extend(walk.skipped);
-    if !walk.sets.is_empty() {
+    out.items.extend(walk.items);
+    if !walk.sets.is_empty() || !walk.blocks.is_empty() {
         out.edits.push(TagEdit {
             tag: name.clone(),
             was: None,
-            block: Vec::new(),
+            block: walk.blocks,
             set: walk.sets,
         });
     }
@@ -111,119 +182,331 @@ struct Walk<'a> {
     doc: &'a TagDoc,
     tag: TagId,
     name: &'a str,
+    region: super::field_addr::Region,
     sets: Vec<SetLine>,
+    blocks: Vec<BlockLine>,
     skipped: Vec<String>,
-    /// The `(address, length)` of every field a line says.
+    /// The `(address, length)` of every byte a line says.
     covered: Vec<(u32, u32)>,
+    items: Vec<Item>,
 }
 
-/// A field's name in a definition path: inside the embedded structs it
-/// sits in, as `section.field`.
-fn path_name(f: &Field) -> String {
-    if f.section.is_empty() {
-        f.name.clone()
-    } else {
-        format!("{}.{}", f.section, f.name)
-    }
+/// An element of a list matched across Saved and the draft: Saved's by
+/// its address there, one the draft made by its draft index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Saved(u32),
+    New(usize),
+}
+
+fn u32_at(b: &[u8]) -> u32 {
+    u32::from_le_bytes(b[..4].try_into().unwrap())
 }
 
 impl Walk<'_> {
-    /// Whether the bytes at `a` are not the file's.
-    fn differs(&self, a: u32, w: u32) -> bool {
-        match (
-            self.doc.read(self.tag, a, w),
-            self.doc.read_source(self.tag, a, w),
-        ) {
-            (Some(now), Some(then)) => now != then,
-            (Some(_), None) => true,
-            _ => false,
-        }
+    fn addr(&self, path: FieldPath, at: u32, len: u32) -> FieldAddr {
+        FieldAddr { tag: self.tag, path, region: self.region, at, len }
     }
 
-    fn skip(&mut self, label: &str, why: &str) {
-        self.skipped.push(format!("{}: {label}: {why}", self.name));
+    fn skip(&mut self, path: &FieldPath, at: u32, len: u32, why: &str) {
+        self.skipped.push(format!("{}: {path}: {why}", self.name));
+        let addr = self.addr(path.clone(), at, len);
+        self.items.push(Item {
+            tag_ref: self.name.to_owned(),
+            addr,
+            kind: LineKind::None,
+            line: String::new(),
+            disc: Value::Null,
+            saved: Value::Null,
+            draft: Value::Null,
+            reset: false,
+            needs_export: Some(why.to_owned()),
+        });
     }
 
-    fn element(&mut self, at: u32, layout: &Layout, prefix: &str) {
+    /// A list's element that a `block` line adds, removes or moves.
+    fn block_item(&mut self, path: FieldPath, at: u32, len: u32, saved: Value, draft: Value) {
+        let line = path.as_str().rsplit_once('[').map_or(path.as_str(), |(l, _)| l).to_owned();
+        let addr = self.addr(path, at, len);
+        self.items.push(Item {
+            tag_ref: self.name.to_owned(),
+            addr,
+            kind: LineKind::Block,
+            line,
+            disc: Value::Null,
+            saved,
+            draft,
+            reset: false,
+            needs_export: None,
+        });
+    }
+
+    /// A `(count, address)` pair as Saved holds it at `twin`.
+    fn saved_pair(&self, twin: Option<u32>) -> (u32, u32) {
+        twin.and_then(|t| self.doc.read_source(self.tag, t, 8))
+            .map_or((0, 0), |b| (u32_at(b), u32_at(&b[4..])))
+    }
+
+    /// The element at `at` (laid out as `layout`, path `prefix`) against
+    /// Saved's at `twin` (`None`: the draft made it). `guarded`: the path
+    /// reaches the same element on the disc, so a line may name the disc's
+    /// value as its `from`.
+    fn element(&mut self, at: u32, twin: Option<u32>, layout: &Layout, prefix: &FieldPath, guarded: bool) {
+        let fresh = twin.is_none();
         for f in &layout.fields {
             let a = at + f.offset;
             let w = f.kind.width();
-            let own = path_name(f);
-            let label = if prefix.is_empty() {
-                own
-            } else {
-                format!("{prefix}.{own}")
+            let tw = twin.map(|t| t + f.offset);
+            let path = match f.kind {
+                // Bytes nothing describes are said by their offset, hex.
+                Kind::Unknown { .. } => prefix.child(&format!("+{:#x}", f.offset)),
+                _ => prefix.of_field(layout, f),
             };
             match &f.kind {
                 Kind::Pad { .. } => {}
                 Kind::Block(child) => {
-                    if self.differs(a, w) {
-                        self.skip(
-                            &label,
-                            "the list changed length or moved, which a set line cannot say",
-                        );
-                        continue;
-                    }
-                    let Some((n, first)) = self.doc.block(self.tag, a, child) else {
+                    let Some(draft) = self.doc.block(self.tag, a, child) else {
                         continue;
                     };
-                    for i in 0..n {
-                        self.element(first + i * child.size, child, &format!("{label}[{i}]"));
-                    }
+                    let saved = self.saved_pair(tw);
+                    self.list(&path, a, child, draft, saved, twin.is_some(), guarded);
                 }
-                Kind::Data => {
-                    // The pair, or the bytes it points at (a curve's
-                    // payload keeps its pair): neither is a `set` line.
-                    let payload = !self.differs(a, w)
-                        && self
-                            .doc
-                            .pair(self.tag, a)
-                            .is_some_and(|(n, start)| n > 0 && self.differs(start, n));
-                    if payload || self.differs(a, w) {
-                        self.skip(&label, "a data reference's bytes are not an edit line");
-                    }
-                }
+                Kind::Data => self.data(&path, a, tw, guarded, fresh),
                 Kind::Int { .. }
                 | Kind::Float { .. }
                 | Kind::Enum { .. }
                 | Kind::Flags { .. }
                 | Kind::StringId
                 | Kind::TagRef { .. }
-                | Kind::Datum { .. } => {
-                    if !self.differs(a, w) {
-                        continue;
-                    }
-                    if !f.named {
-                        self.skip(&label, "the field has no name in the definition");
-                        continue;
-                    }
-                    let Some(bytes) = self.doc.read(self.tag, a, w) else {
-                        continue;
-                    };
-                    let value = tag_api::value_of(self.doc, self.tag, at, f, &bytes);
-                    match SetLine::from_json(&label, &value) {
-                        Ok(mut line) => {
-                            // The guard: the value the file holds, which the
-                            // line replaces. A map that holds another value
-                            // keeps it (`workspace::edits::guard`).
-                            line.from = self
-                                .doc
-                                .read_source(self.tag, a, w)
-                                .map(|then| tag_api::value_of(self.doc, self.tag, at, f, then))
-                                .and_then(|v| SetLine::from_json(&label, &v).ok())
-                                .map(|l| l.value);
-                            self.sets.push(line);
-                            self.covered.push((a, w));
-                        }
-                        Err(why) => self.skip(&label, &why),
-                    }
-                }
+                | Kind::Datum { .. }
+                | Kind::Unknown { .. } => self.field(&path, at, f, tw, guarded),
                 _ => {
-                    if self.differs(a, w) {
-                        self.skip(&label, "the field's kind is not an edit line yet");
+                    let now = self.doc.read(self.tag, a, w);
+                    let then = tw.and_then(|t| self.doc.read_source(self.tag, t, w).map(<[u8]>::to_vec));
+                    if fresh || now != then {
+                        if fresh && now.as_deref().is_some_and(|b| b.iter().all(|&x| x == 0)) {
+                            continue;
+                        }
+                        self.skip(&path, a, w, "the field's kind is not an edit line yet");
                     }
                 }
             }
+        }
+    }
+
+    /// A plain field: a `set` line when the draft differs from Saved (every
+    /// field of a new element that a line can say).
+    fn field(&mut self, path: &FieldPath, at: u32, f: &tags::registry::Field, tw: Option<u32>, guarded: bool) {
+        let a = at + f.offset;
+        let w = f.kind.width();
+        let Some(now) = self.doc.read(self.tag, a, w) else {
+            return;
+        };
+        let then = tw.and_then(|t| self.doc.read_source(self.tag, t, w).map(<[u8]>::to_vec));
+        // A field the definition does not name, or whose bytes nothing
+        // describes, is its bytes at its offset (`+0x<offset>`, hex).
+        let raw = path.last().starts_with("+0x");
+        match &then {
+            Some(t) if *t == now => return,
+            // A new element: its zero bytes are the defaults.
+            None if raw && now.iter().all(|&b| b == 0) => return,
+            _ => {}
+        }
+        let disc = if guarded && tw == Some(a) { self.doc.read_disc(self.tag, a, w) } else { None };
+        let (doc, tag) = (self.doc, self.tag);
+        let shown = |b: &[u8]| -> Value {
+            if raw { json!(hex_text(b)) } else { tag_api::value_of(doc, tag, at, f, b) }
+        };
+        let value = shown(&now);
+        let line = SetLine::from_json(path.as_str(), &value).map(|mut line| {
+            line.from = disc
+                .as_deref()
+                .and_then(|d| SetLine::from_json(path.as_str(), &shown(d)).ok())
+                .map(|l| l.value);
+            line
+        });
+        match line {
+            Ok(line) => {
+                self.sets.push(line);
+                self.covered.push((a, w));
+                let addr = self.addr(path.clone(), a, w);
+                self.items.push(Item {
+                    tag_ref: self.name.to_owned(),
+                    addr,
+                    kind: LineKind::Set,
+                    line: path.as_str().to_owned(),
+                    disc: disc.as_deref().map_or(Value::Null, &shown),
+                    saved: then.as_deref().map_or(Value::Null, &shown),
+                    draft: value,
+                    reset: disc.as_deref() == Some(now.as_slice()),
+                    needs_export: None,
+                });
+            }
+            Err(why) => self.skip(path, a, w, &why),
+        }
+    }
+
+    /// A data reference's payload: a `#data` line when its bytes or length
+    /// differ from Saved's.
+    fn data(&mut self, path: &FieldPath, a: u32, tw: Option<u32>, guarded: bool, fresh: bool) {
+        let Some((n, start)) = self.doc.pair(self.tag, a) else {
+            return;
+        };
+        let now = if n == 0 { Some(Vec::new()) } else { self.doc.read(self.tag, start, n) };
+        let Some(now) = now else {
+            return;
+        };
+        let (sn, sstart) = self.saved_pair(tw);
+        let then = match tw {
+            Some(_) if sn == 0 => Some(Vec::new()),
+            Some(_) => self.doc.read_source(self.tag, sstart, sn).map(<[u8]>::to_vec),
+            None => None,
+        };
+        if then.as_deref() == Some(now.as_slice()) || (fresh && now.is_empty()) {
+            if then.is_some() && (n, start) != (sn, sstart) {
+                // The same bytes somewhere else (a grown copy): no line.
+                self.covered.push((a, 8));
+            }
+            return;
+        }
+        let disc = (guarded && tw == Some(a))
+            .then(|| self.doc.read_disc(self.tag, a, 8))
+            .flatten()
+            .and_then(|p| {
+                let (dn, ds) = (u32_at(&p), u32_at(&p[4..]));
+                if dn == 0 { Some(Vec::new()) } else { self.doc.read_disc(self.tag, ds, dn) }
+            });
+        let payload = path.data();
+        let mut line = match SetLine::from_json(payload.as_str(), &json!(hex_text(&now))) {
+            Ok(line) => line,
+            Err(why) => return self.skip(path, a, 8, &why),
+        };
+        // The guard: the disc payload's SHA-256 (`workspace` edit.rs,
+        // `Special::Data`).
+        line.from = disc
+            .as_deref()
+            .and_then(|d| SetLine::from_json(payload.as_str(), &json!(content_hash::Sha256::of(d).to_string())).ok())
+            .map(|l| l.value);
+        self.sets.push(line);
+        self.covered.push((a, 8));
+        self.covered.push((start, n));
+        // A payload's value in the account: its length and hash.
+        let shown = |b: &[u8]| -> Value {
+            json!({ "length": b.len(), "sha256": content_hash::Sha256::of(b).to_string() })
+        };
+        let addr = self.addr(payload.clone(), start, n);
+        self.items.push(Item {
+            tag_ref: self.name.to_owned(),
+            addr,
+            kind: LineKind::Set,
+            line: payload.as_str().to_owned(),
+            disc: disc.as_deref().map_or(Value::Null, shown),
+            saved: then.as_deref().map_or(Value::Null, shown),
+            draft: shown(&now),
+            reset: disc.as_deref() == Some(now.as_slice()),
+            needs_export: None,
+        });
+    }
+
+    /// A list: its elements matched to Saved's, the `block` lines that make
+    /// Saved's into the draft's (removes, then adds, then moves), then each
+    /// element against its match.
+    #[allow(clippy::too_many_arguments)]
+    fn list(
+        &mut self,
+        path: &FieldPath,
+        pair: u32,
+        child: &std::sync::Arc<Layout>,
+        (n, first): (u32, u32),
+        (sn, sfirst): (u32, u32),
+        has_twin: bool,
+        guarded: bool,
+    ) {
+        let size = child.size;
+        let saved: Vec<Key> = (0..sn).map(|j| Key::Saved(sfirst + j * size)).collect();
+        let origins: Vec<Option<u32>> = match self.doc.origins_at(self.tag, first) {
+            Some(o) => {
+                let mut o = o.to_vec();
+                o.resize(n as usize, None);
+                o
+            }
+            // No block operation recorded where its elements came from: each
+            // is the Saved element at its address, or new.
+            None => (0..n)
+                .map(|i| {
+                    has_twin
+                        .then(|| self.doc.element_origin(self.tag, first + i * size).ok())
+                        .flatten()
+                })
+                .collect(),
+        };
+        let draft: Vec<Key> = origins
+            .iter()
+            .enumerate()
+            .map(|(i, o)| match o {
+                Some(a) if saved.contains(&Key::Saved(*a)) => Key::Saved(*a),
+                _ => Key::New(i),
+            })
+            .collect();
+        let list = path.as_str().to_owned();
+        let mut now = saved.clone();
+        let mut lines: Vec<BlockLine> = Vec::new();
+        let line = |op: Op, index: Option<usize>, to: Option<usize>| BlockLine {
+            path: list.clone(),
+            op,
+            like: None,
+            index,
+            to,
+        };
+        for j in (0..saved.len()).rev() {
+            if !draft.contains(&saved[j]) {
+                lines.push(line(Op::Remove, Some(j), None));
+                now.remove(j);
+                self.block_item(path.element(j as u32), sfirst + j as u32 * size, size, json!({ "element": j }), json!({ "element": "removed" }));
+            }
+        }
+        for (i, k) in draft.iter().enumerate() {
+            if let Key::New(_) = k {
+                lines.push(line(Op::Add, None, None));
+                now.push(*k);
+                self.block_item(path.element(i as u32), first + i as u32 * size, size, Value::Null, json!({ "element": "added" }));
+            }
+        }
+        for (p, k) in draft.iter().enumerate() {
+            let Some(c) = now.iter().position(|x| x == k) else { continue };
+            if c != p {
+                lines.push(line(Op::Move, Some(c), Some(p)));
+                let e = now.remove(c);
+                now.insert(p, e);
+                if let Key::Saved(_) = k {
+                    self.block_item(path.element(p as u32), first + p as u32 * size, size, json!({ "index": c }), json!({ "index": p }));
+                }
+            }
+        }
+        let changed = !lines.is_empty();
+        if changed || (n, first) != (sn, sfirst) {
+            self.covered.push((pair, 8));
+        }
+        self.blocks.extend(lines);
+        // A `from` names the disc's element only while the list is where
+        // the disc has it, as the disc has it.
+        let same_on_disc = self
+            .doc
+            .read_disc(self.tag, pair, 8)
+            .is_some_and(|d| (u32_at(&d), u32_at(&d[4..])) == (sn, sfirst));
+        let guarded = guarded && !changed && first == sfirst && same_on_disc;
+        for (i, k) in draft.iter().enumerate() {
+            let at = first + i as u32 * size;
+            let twin = match k {
+                Key::Saved(a) => Some(*a),
+                Key::New(_) => None,
+            };
+            // A new element's bytes are its lines'; a Saved one somewhere
+            // else is the block lines', its fields compared with its twin.
+            if twin != Some(at) {
+                self.covered.push((at, size));
+            }
+            self.element(at, twin, child, &path.element(i as u32), guarded && twin == Some(at));
         }
     }
 }
