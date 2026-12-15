@@ -151,7 +151,7 @@ const TITLE: &str = "SANDBOX";
 const TITLE_ID: u32 = IDS.base;
 const MAX_CHOICES: u32 = 5;
 const PER_ROW: u32 = 2 + MAX_CHOICES;
-const _: () = assert!(PER_ROW * CAMPAIGN.len() as u32 < IDS.len);
+const _: () = assert!((PER_ROW * CAMPAIGN.len() as u32) < IDS.len);
 
 /// A label, help and a value for each choice.
 fn row_id(index: usize) -> u32 {

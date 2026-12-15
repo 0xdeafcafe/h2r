@@ -734,7 +734,7 @@ impl Store {
         let model = self.active()?;
         let want = normal(source);
         let of_model = move || self.slots.iter().enumerate().filter(move |(_, s)| s.origin.model == model && ring.is_none_or(|r| s.ring == r));
-        if let Some((i, _)) = of_model().filter(|(_, s)| s.name == want).next_back() {
+        if let Some((i, _)) = of_model().rfind(|(_, s)| s.name == want) {
             return Some(i);
         }
         if !want.contains('\\') {
