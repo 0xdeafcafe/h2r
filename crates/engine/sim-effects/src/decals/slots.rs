@@ -30,7 +30,7 @@ pub struct Slots {
     /// `+0x29`: set by the map's reset, cleared at its end.
     pub valid: bool,
     /// What a handle past the array answers ([`Self::at`]): no salt, every link none.
-    void: DecalRecord,
+    pub(crate) void: DecalRecord,
 }
 
 impl Slots {
