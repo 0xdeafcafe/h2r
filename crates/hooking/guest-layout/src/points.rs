@@ -3459,6 +3459,35 @@ points! { ALL;
     ANIMATION_CHANNEL_EVALUATE @ 0x001c_6f60: [fn(channel: ebx, weight: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16]; "docs/engine/sim-objects/object-update.md";
     /// Physics component update: the component record (`0xa0` bytes) stepped by `value` (the crate update `0x11bce0` passes 1.0).
     PHYSICS_COMPONENT_UPDATE @ 0x001d_24a0: [fn(component: stack 0, value: stack 1) ret 8]; "docs/engine/sim-objects/object-update.md";
+    // The unit pose `0x112070`'s guest callees (`sim_objects::unit_slots`).
+    /// The unit's action animation record (`ecx` the unit; `eax` the record, `+1c` its weight, or 0).
+    UNIT_ACTION_ANIMATION @ 0x000c_8fc0: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Whether the unit's action takes its record's weight (`eax` the unit; `al`).
+    UNIT_ACTION_WEIGHTED @ 0x0010_f890: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Binds an overlay animation into a channel record (`eax` the channel, `edx` the mask; handle, four -1; `al`; `ret 14`).
+    ANIMATION_CHANNEL_BIND @ 0x001c_6470: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// The animation block's scale animation into `esi` (`eax` the block).
+    ANIMATION_BLOCK_SCALE @ 0x001c_c150: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Sets a channel record from a handle (`eax` the block, `ebx` the flags; channel, handle; `al`; `ret 8`).
+    ANIMATION_CHANNEL_SET @ 0x001c_b490: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Evaluates an overlay channel (`ebx` the channel, `edx` s0; weight, 1.0, s1, s2; `ret 10`).
+    ANIMATION_CHANNEL_OVERLAY @ 0x001c_7200: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// An aim track of the graph (`eax` the graph's definition; handle; `eax` the track or 0; `ret 4`).
+    ANIM_GRAPH_TRACK @ 0x001d_af30: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// The unit pose's track gate (`eax` the unit; 4 the aim, 5 the look; `al`; `ret 4`).
+    UNIT_TRACK_GATE @ 0x0011_1590: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// A blend state's weight (`eax` the state; `xmm0`).
+    ANIMATION_STATE_WEIGHT @ 0x001d_9370: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Clears a channel record (`ecx` the channel).
+    ANIMATION_CHANNEL_INIT @ 0x001c_62f0: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Evaluates an aim channel at a yaw and pitch (`esi` the channel; yaw, pitch, weight, s0, s1, s2; `ret 18`).
+    ANIMATION_CHANNEL_AIM @ 0x001c_7100: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Steps a blend state (`ecx` the state; rate; `ret 4`).
+    ANIMATION_STATE_STEP @ 0x001d_9240: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// A vector's yaw and pitch (`eax` the out pair, `ecx` the vector; keeps `edx`).
+    VECTOR_ANGLES @ 0x0011_df30: [opaque]; "docs/engine/sim-objects/object-update.md";
+    /// Sets a channel record from a handle with flags (`eax` the block, `ebx` the flags; channel, handle, four -1; `al`; `ret 18`).
+    ANIMATION_CHANNEL_SET_FLAGS @ 0x001c_b410: [opaque]; "docs/engine/sim-objects/object-update.md";
     // Slice 6b of docs/engine/sim-objects/sim-rewrite-objects.md: the unit update's state
     // children (`UNIT_CONTROL_REFRESH`, `ce0c0`, is named above).
     /// Unit control: desired aim and look, timed bits, the two linked objects (`UNIT_UPDATE`'s first call).

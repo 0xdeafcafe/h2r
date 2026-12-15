@@ -314,7 +314,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [palette.md](engine/engine/palette.md): the first-person bone palette of `16760c` (the identity fill and the model-node overlay) as one Rust call, `sim_anim::palette`, native only
 - [animation-manager.md](engine/sim-anim/animation-manager.md): channel advance, graph lookup, preload and selector fallback
 - [animation-cache.md](engine/sim-anim/animation-cache.md): the animation cache's data store: retail's carve `0x123230` and the per-map store sized to the loaded map's largest resource
-- [unit-pose.md](engine/engine/unit-pose.md): the unit pose entry, aim channels, angle projection, overlay callouts and return-site fallback
+- [unit-pose.md](engine/engine/unit-pose.md): the unit pose kernel, aim channels, angle projection and overlay callouts
 - [first-person-filters.md](engine/engine/first-person-filters.md): the first-person seat and weapon-slot update `166d75`, including the inline axis filter `11eed0`
 - [sim-effects.md](engine/sim-effects/sim-effects.md): phase 6 effects, particles and contrails ports, always installed, and their parity arm
 - [object-functions-native.md](engine/sim-objects/object-functions-native.md): object function exports another game evaluates with its own formulas (flag bit 31), and Halo 1's evaluator behind the seam; research in [the note](games/h1/objects/notes/2026-12-07-h1-function-evaluator.md)
