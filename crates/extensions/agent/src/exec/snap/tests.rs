@@ -139,6 +139,48 @@ fn none(rx: &Receiver<String>) {
     assert!(rx.try_recv().is_err(), "nothing more expected");
 }
 
+/// An editor game at rest draws frames and runs no tick. A boundary inside
+/// a frame is never quiet (the renderer's hooks wait on guest calls), so
+/// its saves wait for the frame gate, not every slice: the start a seek
+/// takes in a held game ran out of tries in a few frames before
+/// ("continuation ... 300 slice boundaries").
+#[test]
+fn a_save_in_a_game_at_rest_waits_for_the_frame_gate() {
+    let (a, mut m) = agent();
+    let (c, rx) = client(&a);
+    let mut g = Game(43);
+    a.set_unmounted(true);
+    ask(&a, c, 1, state::SAVE, json!({"name": "start"}));
+    // The gate has come before: slices inside the frame are not tries.
+    assert!(a.at_rest_gate(), "due at the gate: the slice ends there");
+    a.run_snapshots(&mut m);
+    assert_eq!(m.calls, ["blockers", "save start"]);
+    assert_eq!(next(&rx)["result"]["name"], "start");
+    m.calls.clear();
+    ask(&a, c, 2, state::SAVE, json!({"name": "later", "max_ticks": 2}));
+    for _ in 0..10 {
+        a.between_slices(&mut g, 44);
+        a.run_snapshots(&mut m);
+    }
+    assert!(m.calls.is_empty(), "no try between gates: {:?}", m.calls);
+    assert!(a.snapshot_pending());
+    // Busy at both gates: the answer says what held it, in words.
+    m.busy = 2;
+    for _ in 0..2 {
+        assert!(a.at_rest_gate());
+        a.run_snapshots(&mut m);
+    }
+    let v = next(&rx);
+    assert_eq!(v["error"]["code"], code::BUSY, "{v}");
+    let msg = v["error"]["message"].as_str().unwrap();
+    assert!(msg.contains("busy at each of the 2 points") && msg.contains("d3d: inside Begin/End"), "{msg}");
+    // A mounted game's jobs are its ticks': the gate arms nothing.
+    a.set_unmounted(false);
+    ask(&a, c, 3, state::SAVE, json!({"name": "mounted"}));
+    assert!(!a.at_rest_gate());
+    none(&rx);
+}
+
 #[test]
 fn a_save_waits_for_a_tick_and_runs_between_slices() {
     let (a, mut m) = agent();

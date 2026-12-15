@@ -442,6 +442,9 @@ struct State {
     snapshots: Option<Box<dyn Snapshots>>,
     /// Saves and loads waiting for a quiescent slice boundary.
     snap_jobs: VecDeque<snap::Job>,
+    /// When an unmounted simulation last passed its frame gate
+    /// ([`Agent::at_rest_gate`]): the boundary its snapshots wait for.
+    rest_gate: Option<Instant>,
     /// Game methods' answers still coming ([`GameCtx::defer`]).
     deferred: Vec<Deferred>,
     /// Work run at every tick ([`Agent::add_ticker`]), by name.
