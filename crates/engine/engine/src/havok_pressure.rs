@@ -169,7 +169,7 @@ pub fn pages() -> ClassPages {
 /// are a share of retail's heap (`[0x45dc34]` = 1/118 of its pages,
 /// `[0x45dc24]` = 1/(118 * 0x2000) of its bytes), so the levels fire at
 /// the same share of a larger heap.
-fn scale(bits: u32, pages: ClassPages) -> f32 {
+pub fn scale(bits: u32, pages: ClassPages) -> f32 {
     if pages.is_retail() {
         f(bits)
     } else {

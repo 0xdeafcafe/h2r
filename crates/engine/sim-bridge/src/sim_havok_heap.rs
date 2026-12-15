@@ -3,9 +3,9 @@
 //! (docs/engine/sim-havok/havok-step.md, "Page limit"): the class pool's
 //! allocate `0x22c830` over `sim_havok::mem::class_allocate_in`; the
 //! dispatcher's three frees `0x147160`, `0x147240` and `0x147320`, which
-//! route a block by address to its pool's free; and the pressure level
-//! `0x146fd0` over `engine::havok_pressure::level`. None runs the lifted
-//! body.
+//! route a block by address to its pool's free; the pressure level
+//! `0x146fd0` over `engine::havok_pressure::level`; and the class report
+//! `0x22cb00`. None runs the lifted body.
 //!
 //! The limit is read from the heap: the usable size `0x146b30` stores
 //! below the base (`mem::pages_in_effect`). A heap whose header names no
@@ -18,7 +18,7 @@
 //! | all three | `0x146e30`, the overflow pool, for a block no range holds | none | `eax` the pool |
 //! | all three | the overflow pool's slot | `ecx` and `eax` the pool, `edx` its vtable; the same stack | `eax` |
 //!
-//! `0x22c830` and `0x146fd0` call nothing. A call the model declines (a vtable that is
+//! `0x22c830`, `0x146fd0` and `0x22cb00` call nothing. A call the model declines (a vtable that is
 //! not the class pool's, a size whose class is out of range, an unreadable
 //! word) is a gap, logged once, and answers 0, retail's null: the caller
 //! takes its overflow path.
@@ -35,6 +35,7 @@ pub const LABEL_FREE: &str = "havok heap: dispatcher free 147320";
 pub const LABEL_FREE_HEADED: &str = "havok heap: dispatcher free 147160";
 pub const LABEL_FREE_ALIGNED: &str = "havok heap: dispatcher free 147240";
 pub const LABEL_PRESSURE: &str = "havok heap: pressure level 146fd0";
+pub const LABEL_REPORT: &str = "havok heap: class report 22cb00";
 
 /// The free entry's frame below its `ESP`: retail's saved `esi`.
 const LOCALS: u32 = 4;
@@ -225,6 +226,57 @@ pub async fn pressure_level_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(level as u32, 0))
 }
 
+/// Retail's class pool from its base to the end of its counters, the
+/// report's first word (`mov [edx], 0xf03d0` at `0x22cb00`).
+const REPORT_RETAIL_BYTES: u32 = 0xf03d0;
+/// The report's usage scale, 1/(118 * `0x2000`) (`[0x45dc24]`).
+const USAGE_SCALE: u32 = 0x0045_dc24;
+/// The report's zeroed tail: `0x40` words from `+0x18`, then `+0x118` = 0
+/// and `+0x11c` = 16.
+const REPORT_ZEROED: u32 = 0x18;
+const REPORT_WORDS: u32 = 0x40;
+
+/// The class report for a pool at `pages`: the words `0x22cb00` writes,
+/// from `+0`, with the limit's sizes for a raised heap. Retail's at
+/// retail's limit: the pool's bytes `0xf03d0`, `0x76` pages, the page
+/// count, the page size, the bump page's room `limit - cursor + 1`, the
+/// usage, then `0x40` zero words, 0 and 16.
+pub fn class_report(m: &dyn GuestMemory, pool: u32, pages: ClassPages) -> Result<Vec<(u32, u32)>, MemFault> {
+    let bytes = if pages.is_retail() { REPORT_RETAIL_BYTES } else { pages.page(0, pages.max) };
+    let room = m
+        .u32(pool.wrapping_add(l::CLASS_PAGE_LIMIT))?
+        .wrapping_sub(m.u32(pool.wrapping_add(l::CLASS_PAGE_CURSOR))?)
+        .wrapping_add(1);
+    let used = engine::havok_pressure::bytes_used(m, pool)? as f32;
+    let usage = used * engine::havok_pressure::scale(m.u32(USAGE_SCALE)?, pages);
+    let mut out = vec![
+        (0, bytes),
+        (4, pages.max),
+        (8, m.u32(pool.wrapping_add(l::CLASS_PAGE_COUNT))?),
+        (0xc, l::CLASS_PAGE_BYTES),
+        (0x10, room),
+        (0x14, usage.to_bits()),
+    ];
+    out.extend((0..REPORT_WORDS).map(|i| (REPORT_ZEROED + 4 * i, 0)));
+    out.extend([(0x118, 0), (0x11c, 0x10)]);
+    Ok(out)
+}
+
+/// `0x22cb00 (pool: eax, report: edx)`; `ret`, `eax` 0 as retail's
+/// `rep stosd` leaves it. The report at the limit the heap was made at.
+pub async fn class_report_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (pool, report) = (e.eax, e.edx);
+    cx.write(|m| -> Result<(), MemFault> {
+        let pages = pages_in_effect(&*m);
+        for (at, word) in class_report(&*m, pool, pages)? {
+            m.set_u32(report.wrapping_add(at), word)?;
+        }
+        Ok(())
+    })?;
+    Ok(Ret::new(0, 0))
+}
+
 /// The entries' fixed guest call; the pools' frees are read from their
 /// vtables.
 pub const GUEST_CALLS: &[u32] = &[points::HAVOK_OVERFLOW_POOL.base];
@@ -253,6 +305,9 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw()
         .implement_async(&points::HAVOK_PRESSURE_LEVEL, LABEL_PRESSURE, |cx| -> EntryFuture { Box::pin(pressure_level_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::HAVOK_CLASS_REPORT, LABEL_REPORT, |cx| -> EntryFuture { Box::pin(class_report_entry(cx)) })
         .replaces_guest();
 }
 
