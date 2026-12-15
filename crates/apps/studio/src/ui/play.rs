@@ -130,7 +130,7 @@ pub struct PlayUi {
     vr_picker: super::chain_row::LevelPicker,
     /// **Pair over lab**'s fields.
     lab: lab::LabPair,
-    /// Native file dialogs (**Locate game executable...**). Off in
+    /// Native file dialogs (**Locate h2...**). Off in
     /// headless renders and tests.
     pub dialogs: bool,
 }
@@ -941,19 +941,18 @@ impl PlayUi {
                 retry_off: off,
                 reload_off: app.pairing.resolver.may_replace_map().err(),
                 own_game: link.can_stop,
-                h2_missing: shown.reason().as_deref().is_some_and(play::no_h2)
-                    || app.pairing.start_failure.as_deref().is_some_and(play::no_h2),
             };
             match recovery::draw(ui, [x, y, w, h], &screen) {
                 Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
-                Some(recovery::Act::Locate) => {
+                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
+                Some(recovery::Act::Stop) => self.play.stop_world(app),
+                // The Game panel's h2 path (Advanced), then the start again.
+                Some(recovery::Act::LocateH2) => {
                     if self.locate_h2(app) {
                         self.play.retry_world(app, std::time::Instant::now());
                     }
                 }
-                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
-                Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
-                Some(recovery::Act::Stop) => self.play.stop_world(app),
                 None => {}
             }
             return;
@@ -970,15 +969,15 @@ impl PlayUi {
             loading::draw(ui, [x, y, w, h], &line);
             return;
         }
-        // No game executable: locating it is the one way out.
-        let missing = app.pairing.start_failure.as_deref().is_some_and(play::no_h2);
+        // No h2: locating it is the one way out.
+        let missing = app.pairing.start_failure.as_deref().is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
         let (glyph, title, hint, label, id) = if missing {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
-                "Studio can't find the game executable (h2). Locate it to start the live view.",
-                "Locate game executable\u{2026}",
-                "locate-h2",
+                "Studio can't find the game (h2). Locate it to start the live view.",
+                "Locate h2\u{2026}",
+                "world-locate-h2",
             )
         } else if let Some(why) = app.pairing.start_failure.as_deref() {
             (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
@@ -997,7 +996,7 @@ impl PlayUi {
         }
     }
 
-    /// **Locate game executable...**: the `h2` picked in the system's open
+    /// **Locate h2...**: the `h2` picked in the system's open
     /// window becomes the one Play runs (the Game panel's Advanced field).
     /// Answers whether one was picked. Without native dialogs the field is
     /// named instead.
@@ -1006,7 +1005,7 @@ impl PlayUi {
             app.error("name the h2 binary under Advanced in the Game panel");
             return false;
         }
-        let Some(path) = rfd::FileDialog::new().set_title("Locate the game executable (h2)").pick_file() else {
+        let Some(path) = rfd::FileDialog::new().set_title("Locate h2").pick_file() else {
             return false;
         };
         self.play.h2_path = path.display().to_string();

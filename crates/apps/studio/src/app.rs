@@ -56,6 +56,7 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod blockout;
@@ -1422,6 +1423,12 @@ impl App {
     /// The map open in the scenario tool.
     pub fn loaded_map(&self) -> Option<&str> {
         self.loaded.as_deref()
+    }
+    /// Name the loaded map without reading one, for tests of the calls
+    /// keyed on it.
+    #[cfg(test)]
+    pub(crate) fn set_loaded_map(&mut self, map: &str) {
+        self.loaded = Some(map.to_owned());
     }
     pub fn saved_path(&self) -> Option<&Path> {
         self.saved_path.as_deref()

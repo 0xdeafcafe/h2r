@@ -557,7 +557,19 @@ impl Studio {
             .ok()
             .and_then(|ix| ix.reach(&l.address))
             .map(|m| m.len());
-        let package = app.write_target_name();
+        // The write target as the page kit names it ("Local scratch"), and
+        // the last patch written there for this tag: shown apart from the
+        // map's own changes, which a save to a package never clears.
+        let target_id = app.write_target_name();
+        let package = crate::app::patch_store::package_label(&target_id).to_owned();
+        let patch = match &l.address {
+            Address::Tag { key, .. } => app
+                .edited_for(&::workspace::edits::key_text(key), &target_id)
+                .patches
+                .last()
+                .map(|p| p.id.clone()),
+            _ => None,
+        };
         let (target, unsaved) = {
             let doc = app.shown_tags();
             let entry = id.and_then(|id| doc.tag(id));
@@ -572,7 +584,12 @@ impl Studio {
         };
         let (chip, words) = match &target {
             Writes::To(scope) => (
-                controls::WriteChip::To { package: &package, scope: scope.as_str(), unsaved },
+                match patch.as_deref() {
+                    Some(patch) if unsaved != controls::UNCOUNTED => {
+                        controls::WriteChip::Patched { package: &package, scope: scope.as_str(), changes: unsaved, patch }
+                    }
+                    _ => controls::WriteChip::To { package: &package, scope: scope.as_str(), unsaved },
+                },
                 format!("{package} \u{b7} {scope}"),
             ),
             Writes::ReadOnly(why) => (controls::WriteChip::ReadOnly(why.as_str()), "Read only".to_owned()),

@@ -128,8 +128,12 @@ The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
 The Tags home lays out from the top left: the heading, the search and its
-filters, then the rows, with no centred block (an index still building or
-failed is a heading and a wrapped line from the same corner). **View by**
+filters, then the rows, with no centred block (an index still building is
+a heading and a wrapped line from the same corner). With no tag repository
+the heading says so, the reason follows dimmed, and **Set up repository**
+opens Home on Set up Tags (`App::frame.home_extract`); with a level open,
+**Browse this level's tags** beside it opens Scenario tags, which needs no
+repository. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each
 tag type's word. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
@@ -198,7 +202,7 @@ wide
 | Part | What it does |
 |---|---|
 | List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
-| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (named as the bar names it) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
+| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Local scratch** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
 | **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
 | **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
 | **Use game text…** | asks first, naming the package, the language, the other tags that hold the key and change too, and the unsaved edit it drops; **Remove package text** then runs `strings.reset`, which takes the package's line out and the draft with it, and the map's own text shows again. Off where the package holds no text for the string |

@@ -2389,7 +2389,8 @@ fn pair_status_carries_link_view() {
 /// rest is asked for, and the start's failure with why once it failed.
 #[test]
 fn live_view_pill_says_what_the_world_says() {
-    use crate::play::{LinkTone, NO_H2, Play, no_h2};
+    use crate::play::launch::{NO_H2, NO_H2_MARK};
+    use crate::play::{LinkTone, Play};
 
     let t = Temp::new("pill-world");
     let mut app = app(&t);
@@ -2403,7 +2404,7 @@ fn live_view_pill_says_what_the_world_says() {
     let view = play.link_view(&app);
     assert_eq!(view.text, "Live view couldn't start");
     assert_eq!(view.tone, LinkTone::Error);
-    assert!(view.why.as_deref().is_some_and(no_h2));
+    assert!(view.why.as_deref().is_some_and(|why| why.contains(NO_H2_MARK)));
 
     app.pairing.start_failure = None;
     app.pairing.live_world = false;

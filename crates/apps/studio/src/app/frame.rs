@@ -447,9 +447,9 @@ pub struct Frame {
     /// next draw clears the search, type, origin and map filters (and the
     /// Art bible mode) once.
     pub tags_show_all: bool,
-    /// A Tags pane with no tags tree asked for Home's Set up Tags page
-    /// (`ui/library.rs`): the next Home draw opens it once.
-    pub tag_setup: bool,
+    /// Home opens on its Set up Tags page next (the Tags home's **Set up
+    /// repository**); `ui/workspace.rs` `first_start` takes it once.
+    pub home_extract: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it

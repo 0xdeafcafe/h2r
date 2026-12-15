@@ -106,15 +106,14 @@ pub(super) fn first_start(
     pictures: &mut super::map_list::MapListUi,
     gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
+    if std::mem::take(&mut app.frame.home_extract) {
+        st.page = Page::Extract;
+    }
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();
     ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
-    // The Tags pane with no tags tree sent the user here to set them up.
-    if std::mem::take(&mut app.frame.tag_setup) {
-        st.page = Page::Extract;
-    }
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
@@ -698,7 +697,7 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The Tags home with no tags tree offers Set up Tags, which opens
+    /// The Tags home with no tags tree offers Set up repository, which opens
     /// Home's Set up Tags page, rather than a selection it cannot make.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
@@ -711,8 +710,8 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         app.show_tags_home();
         h.capture(&mut app, 3).unwrap();
-        assert!(h.scene.find("###library-tag-setup").is_ok());
-        h.step(&mut app, &Step::Click("###library-tag-setup".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Set up repository###tags-setup-repository").is_ok());
+        h.step(&mut app, &Step::Click("Set up repository###tags-setup-repository".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(app.frame.home);
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up Tags page");

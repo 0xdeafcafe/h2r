@@ -194,7 +194,10 @@ seen through three lenses:
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
 Each lens has its own dirty mark and its own Save (`App::game_type_save`).
-There is no save of all three. Opening another game type, or a new or
+There is no save of all three. A built-in or example script opens clean:
+it is dirty only once edited, so closing or quitting over an untouched one
+asks nothing. Until it is saved its Save reads **Save a copy** and writes
+it into the edit target (`RulesEditor::is_starter`). Opening another game type, or a new or
 opened script (New, Open, a starter), over a changed script asks
 **Save**, **Discard** or **Cancel** first (`App::rules_replace`,
 `RulesEditor::replacing`); the changed script comes forward to ask,

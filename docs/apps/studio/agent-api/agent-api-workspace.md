@@ -107,7 +107,7 @@ working directory, then in the tree that built the editor.
 | `{"op":"open","target":"quest"}` | Queues the target with Build selected and returns `{"opened":"quest"}`. Requires a Studio window to display. Starts nothing. |
 | `{"op":"preview","target":"tvos","action":"install","device":"Living Room"}` | The exact `command` and `checkout`. Starts nothing. |
 | `{"op":"start","target":"ios","action":"build"}` | Starts one local job and returns its status. A second concurrent start is refused. |
-| `{"op":"status"}` | The current or last job with its output. |
+| `{"op":"status"}` | The current or last job with its output. A finished Apple data job has `outcome: "staged"`: the files are in the app's Incoming folder, and the app accepts them only when it next opens. |
 | `{"op":"cancel","id":1}` | Stops that job's process group. A stale ID or a finished job is refused. |
 
 ### devices.list
@@ -146,6 +146,13 @@ sends custom maps as `custom=` with the look's data root as `customdata=`
 did not find is refused as missing and one listed with `why` (stale,
 incomplete) is refused with it. It is INVALID_PARAMS for a recipe that
 takes no content and for a Separate ISO build.
+
+An Apple data start needs an external app on the device
+(`device_build::data_refusal`): a Bundled app reads only its bundle and
+ignores transferred files. The mode is what a successful install from this
+Studio built on that device, else `installed` (`bundled` or `external`);
+an unknown or Bundled app is REFUSED. `installed` is INVALID_PARAMS on any
+other recipe.
 
 Targets are `ios` (iPhone and
 iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.

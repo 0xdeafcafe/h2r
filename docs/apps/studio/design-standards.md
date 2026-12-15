@@ -169,10 +169,12 @@ beside it.
 |---|---|---|
 | `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
 | `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
+| `WriteChip::Patched` | Green dot, `package · scope`, **saved p-0001 · 1 map change**; the tooltip says the map's changes stay until it is exported | A tag sheet whose write target holds a patch for the tag (`ui/frame/tag_header.rs`): the last patch written apart from how the open map still differs from its file, which a save to a package never clears. Whether the game has it is the sheet's Live menu beside the chip |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
-flag that can go stale. The scope names who the write reaches (**This
+flag that can go stale. The package is named by `patch_store::package_label`: the
+local `scratch` package is **Local scratch**. The scope names who the write reaches (**This
 map**, **All scenarios**), so two views that write to different places
 never show the same chip.
 
@@ -378,7 +380,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 |---|---|
 | A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no game executable found (`play::no_h2`) the one action is **Locate game executable…** instead of **Restart** |
+| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
 | The live view on another level | `Live view of <map>` with **Open in Studio** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |

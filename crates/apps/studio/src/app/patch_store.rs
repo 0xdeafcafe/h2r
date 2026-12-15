@@ -26,6 +26,16 @@ use crate::App;
 /// The package edits go to when none is chosen.
 pub const SCRATCH: &str = "scratch";
 
+/// What a page calls [`SCRATCH`]: a package on this Mac that is written,
+/// not a draft. A saved patch there is saved.
+pub const SCRATCH_LABEL: &str = "Local scratch";
+
+/// What a page calls package `id`: [`SCRATCH_LABEL`] for scratch, else
+/// the id.
+pub fn package_label(id: &str) -> &str {
+    if id == SCRATCH { SCRATCH_LABEL } else { id }
+}
+
 /// What the app keeps of the patch layer.
 #[derive(Default)]
 pub struct PatchState {

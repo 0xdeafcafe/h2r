@@ -1058,7 +1058,7 @@ impl Play {
             return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or(NO_H2)?;
+            .ok_or(launch::NO_H2)?;
         let disc = app
             .source()
             .and_then(launch::source_disc)
@@ -3153,15 +3153,6 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
     matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
-}
-
-/// Why a start fails with no `h2` binary found (`launch::find_h2`).
-pub const NO_H2: &str = "no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel";
-
-/// Whether a start failed for want of the `h2` binary: the way out is to
-/// locate it, not to start again.
-pub fn no_h2(why: &str) -> bool {
-    why.contains(NO_H2)
 }
 
 /// The World's one quiet line until the game's first frame of the level.

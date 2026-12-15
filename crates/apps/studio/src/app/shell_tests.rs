@@ -401,7 +401,7 @@ fn the_script_is_a_document_tab() {
     assert_eq!(app.surface(), Surface::Playlists);
     assert_eq!(app.doc_id(Doc::Rules), "rules");
     assert_eq!(app.doc_title(Doc::Rules), app.rules.title);
-    assert!(app.doc_dirty(Doc::Rules), "a starter has no file yet");
+    assert!(!app.doc_dirty(Doc::Rules), "an untouched starter is clean");
 
     let text = app.rules.text.clone();
     app.dispatch(Action::CloseDoc(Doc::Rules));

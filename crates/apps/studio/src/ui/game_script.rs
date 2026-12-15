@@ -342,10 +342,19 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
     ui.set_item_tooltip("Open a .rules file");
     ui.same_line();
-    if controls::ghost(ui, &format!("{} Save", icon::SAVE), "rules-save") {
+    // A built-in or example script, untouched or not, is no file of the
+    // user's: its Save writes a copy into the package.
+    let starter = app.rules.is_starter();
+    let save = if starter { "Save a copy" } else { "Save" };
+    if controls::ghost(ui, &format!("{} {save}", icon::SAVE), "rules-save") {
         app.dispatch(crate::app::Action::SaveRules);
     }
-    ui.set_item_tooltip(if app.rules.reload_on_save { "Save the script and reload it into the game (Cmd+S)" } else { "Save the script (Cmd+S)" });
+    ui.set_item_tooltip(match (starter, app.rules.reload_on_save) {
+        (true, true) => "Save this built-in script as your own copy in the package, and reload it into the game (Cmd+S)",
+        (true, false) => "Save this built-in script as your own copy in the package (Cmd+S)",
+        (false, true) => "Save the script and reload it into the game (Cmd+S)",
+        (false, false) => "Save the script (Cmd+S)",
+    });
 
     controls::strip_rule(ui);
     symbols_picker(ui, app);

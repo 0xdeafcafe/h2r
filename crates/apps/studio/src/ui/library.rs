@@ -590,31 +590,6 @@ pub fn draw(
         Err(e) => {
             // An index that is still building says how far, wrapped to the pane.
             let building = e.contains("is building");
-            if !building && map.is_none() {
-                // No index to browse: one explanation in the user's words,
-                // and the setup flow that makes one.
-                let status = app.index_status();
-                let (title, hint) = match status["state"].as_str() {
-                    Some("failed") => (
-                        "The tag index failed",
-                        format!(
-                            "{}. Set up Tags reads your Halo 2 disc into a tags folder again.",
-                            status["error"].as_str().unwrap_or(e.as_str())
-                        ),
-                    ),
-                    _ => (
-                        "No tags to browse yet",
-                        "Tags are browsed from a tags folder read from your Halo 2 disc, and there is none yet. Set up Tags makes one.".to_owned(),
-                    ),
-                };
-                theme::section(ui, title);
-                ui.text_wrapped(&hint);
-                if theme::button(ui, "Set up Tags\u{2026}###library-tag-setup", theme::ButtonKind::Primary) {
-                    app.frame.tag_setup = true;
-                    actions.push(Action::ShowHome);
-                }
-                return;
-            }
             let title = if building { "Building the tag index" } else { "Tags are unavailable" };
             let hint = if building {
                 e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
@@ -625,7 +600,29 @@ pub fn draw(
             let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
             // From the top left, as the tree is, not a block in the middle.
             theme::section(ui, title);
-            ui.text_wrapped(hint);
+            // A build under way or one that failed says so (`api::nodes::index_of`).
+            if building || e.starts_with("the Index failed") {
+                ui.text_wrapped(hint);
+                return;
+            }
+            // No repository: set one up (Home's Set up Tags), or browse the
+            // open level's tags, which need none.
+            let level = id != "map-tags" && app.session.is_open();
+            ui.text_wrapped(if level {
+                "The tag repository is not set up. Browse this level's tags now, or set up the repository to browse every map's."
+            } else {
+                "The tag repository is not set up. Set it up to browse every map's tags."
+            });
+            if super::controls::action(ui, "Set up repository", "tags-setup-repository") {
+                app.frame.home_extract = true;
+                actions.push(Action::ShowHome);
+            }
+            if level {
+                super::controls::same_line_if_fits(ui, "Browse this level's tags");
+                if super::controls::action(ui, "Browse this level's tags", "tags-browse-level") {
+                    actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                }
+            }
             return;
         }
     };

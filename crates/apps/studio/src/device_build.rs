@@ -3,14 +3,14 @@
 //! See docs/apps/studio/agent-api/agent-api-workspace.md.
 pub mod signing;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::app::jobs::ChildJob;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Target {
     #[default]
     Ios,
@@ -387,6 +387,94 @@ fn recipe(root: &Path) -> Command {
     cmd
 }
 
+/// How an installed Apple app carries its game content. Data stages files
+/// in the app's Incoming folder (ship/platform/apple/data.sh), which only
+/// an external build reads: a Bundled app reads its own bundle and skips
+/// Incoming (crates/apps/h2host/src/layout.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentMode {
+    Bundled,
+    External,
+}
+
+impl ContentMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bundled => "bundled",
+            Self::External => "external",
+        }
+    }
+}
+
+/// The external content mode in the words the page shows for `target`.
+pub fn external_words(target: Target) -> &'static str {
+    if target == Target::Ios { "ISO in Files" } else { "Separate ISO" }
+}
+
+/// Why Data cannot reach an app whose content mode is `mode` (`None`: not
+/// known), or `None` when it can. A transfer to a Bundled app copies files
+/// the app never reads, so it is refused, not reported as a success.
+pub fn data_refusal(target: Target, mode: Option<ContentMode>) -> Option<String> {
+    let external = external_words(target);
+    match mode {
+        Some(ContentMode::External) => None,
+        Some(ContentMode::Bundled) => Some(format!(
+            "A Bundled app reads only its own bundle and ignores transferred files. Install again with the maps selected, or install an {external} build first."
+        )),
+        None => Some(format!(
+            "Choose how the installed app was built. Data reaches only an {external} build."
+        )),
+    }
+}
+
+/// One part of what Data sends, with its size when it is known on this Mac.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub label: String,
+    pub bytes: Option<u64>,
+}
+
+/// What an Apple Data transfer stages on the device: the Halo 2 image
+/// (`iso`, else the recipe's `disc/halo2.iso` under `root`), then the maps
+/// the pack step adds. `custom_bytes` is the picked custom maps' size from
+/// the last look.
+pub fn payload(options: &Options, root: Option<&Path>, custom_bytes: u64) -> Vec<Part> {
+    let size = |path: &str| {
+        let path = Path::new(path.trim());
+        let path = match root {
+            Some(root) if path.is_relative() => root.join(path),
+            _ => path.to_owned(),
+        };
+        std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len())
+    };
+    let iso = if options.iso.trim().is_empty() { "disc/halo2.iso" } else { options.iso.as_str() };
+    let mut parts = vec![Part { label: "Halo 2 disc".into(), bytes: size(iso) }];
+    match options.mappack.trim() {
+        "off" | "false" | "no" | "0" => {}
+        "" => parts.push(Part { label: "Map Pack, if found".into(), bytes: None }),
+        path => parts.push(Part { label: "Map Pack".into(), bytes: size(path) }),
+    }
+    for (label, path) in [("Halo 1 levels", &options.halo1), ("Halo 3 levels", &options.halo3)] {
+        if !path.trim().is_empty() {
+            parts.push(Part { label: label.into(), bytes: None });
+        }
+    }
+    match options.custom.len() {
+        0 => {}
+        n => parts.push(Part {
+            label: if n == 1 { "1 custom map".into() } else { format!("{n} custom maps") },
+            bytes: Some(custom_bytes),
+        }),
+    }
+    parts
+}
+
+/// The known total of `parts`, and whether every part was known.
+pub fn payload_total(parts: &[Part]) -> (u64, bool) {
+    let known = parts.iter().filter_map(|p| p.bytes).sum();
+    (known, parts.iter().all(|p| p.bytes.is_some()))
+}
+
 #[derive(Default)]
 pub struct DeviceBuild {
     pub open_target: Option<Target>,
@@ -398,6 +486,11 @@ pub struct DeviceBuild {
     pub log: VecDeque<String>,
     /// Devices and content to pick from, looked up on a worker.
     pub scan: crate::device_discovery::Scan,
+    /// How each Apple app this Studio installed carries its game content,
+    /// by target and device: what Data checks before it stages files.
+    installed: HashMap<(Target, String), ContentMode>,
+    /// The install running now, recorded in `installed` when it succeeds.
+    installing: Option<((Target, String), ContentMode)>,
     child: Option<ChildJob>,
     // Drop the child before removing the Device Portal cookie jar and netrc.
     portal: Option<tempfile::TempDir>,
@@ -410,6 +503,17 @@ pub struct DeviceBuild {
 impl DeviceBuild {
     pub fn busy(&self) -> bool {
         self.child.is_some()
+    }
+
+    /// How the app this Studio last installed on `device` carries its
+    /// content; `None` when no install from here succeeded on it.
+    pub fn installed_mode(&self, target: Target, device: &str) -> Option<ContentMode> {
+        self.installed.get(&(target, device.trim().to_owned())).copied()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_install(&mut self, target: Target, device: &str, mode: ContentMode) {
+        self.installed.insert((target, device.trim().to_owned()), mode);
     }
 
     pub fn elapsed_s(&self) -> f64 {
@@ -456,6 +560,10 @@ impl DeviceBuild {
         let job = ChildJob::spawn_command(cmd, "just").map_err(|e| {
             format!("Could not start the device recipe. Check that just is installed. {e}")
         })?;
+        self.installing = (action == Action::Install && options.target.apple()).then(|| {
+            let mode = if options.external { ContentMode::External } else { ContentMode::Bundled };
+            ((options.target, options.device.trim().to_owned()), mode)
+        });
         self.id += 1;
         self.target = options.target;
         self.action = Some(action);
@@ -496,6 +604,11 @@ impl DeviceBuild {
                 State::Failed
             }
         };
+        if let Some((key, mode)) = self.installing.take()
+            && self.state == State::Succeeded
+        {
+            self.installed.insert(key, mode);
+        }
         self.elapsed = self.started.take().unwrap().elapsed();
         self.child = None;
         self.portal = None;
@@ -674,6 +787,75 @@ mod tests {
         }
         assert_eq!(job.state, State::Cancelled);
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_successful_apple_install_records_its_content_mode_for_data() {
+        let run = |external: bool, program: &str| {
+            let mut job = DeviceBuild { program: Some(program.into()), ..Default::default() };
+            let options = Options { target: Target::Ios, device: "UDID-1".into(), external, ..Default::default() };
+            job.start(options, Action::Install).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while job.busy() {
+                job.poll();
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            job
+        };
+        let job = run(true, "/usr/bin/true");
+        assert_eq!(job.state, State::Succeeded);
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), Some(ContentMode::External));
+        assert_eq!(job.installed_mode(Target::Tvos, "UDID-1"), None);
+        assert_eq!(job.installed_mode(Target::Ios, "other"), None);
+        assert!(data_refusal(Target::Ios, job.installed_mode(Target::Ios, "UDID-1")).is_none());
+        let job = run(false, "/usr/bin/true");
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), Some(ContentMode::Bundled));
+        // A failed install says nothing of what is on the device.
+        let job = run(true, "/usr/bin/false");
+        assert_eq!(job.state, State::Failed);
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), None);
+    }
+
+    #[test]
+    fn data_is_refused_for_a_bundled_or_unknown_app_and_names_the_mode() {
+        assert!(data_refusal(Target::Ios, Some(ContentMode::External)).is_none());
+        let bundled = data_refusal(Target::Ios, Some(ContentMode::Bundled)).unwrap();
+        assert!(bundled.contains("ignores transferred files"), "{bundled}");
+        assert!(bundled.contains("Install again with the maps selected"), "{bundled}");
+        let unknown = data_refusal(Target::Tvos, None).unwrap();
+        assert!(unknown.contains("Separate ISO"), "{unknown}");
+        assert!(data_refusal(Target::Ios, None).unwrap().contains("ISO in Files"));
+    }
+
+    #[test]
+    fn the_data_payload_sizes_the_disc_and_custom_maps_and_marks_unknown_parts() {
+        let dir = std::env::temp_dir().join(format!("h2s-payload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("disc")).unwrap();
+        std::fs::write(dir.join("disc/halo2.iso"), vec![0u8; 3000]).unwrap();
+        std::fs::write(dir.join("pack.iso"), vec![0u8; 500]).unwrap();
+        // The default disc, under the checkout, and the pack switched off.
+        let mut options = Options { target: Target::Ios, mappack: "off".into(), ..Default::default() };
+        let parts = payload(&options, Some(&dir), 0);
+        assert_eq!(parts, [Part { label: "Halo 2 disc".into(), bytes: Some(3000) }]);
+        assert_eq!(payload_total(&parts), (3000, true));
+        // A named pack and two custom maps add their sizes; an auto-detected
+        // pack or a level import has no size until the pack step runs.
+        options.mappack = dir.join("pack.iso").display().to_string();
+        options.custom = vec!["a".into(), "b".into()];
+        let parts = payload(&options, Some(&dir), 700);
+        assert_eq!(payload_total(&parts), (4200, true));
+        assert_eq!(parts[2].label, "2 custom maps");
+        options.mappack.clear();
+        options.halo1 = "/h1.iso".into();
+        let parts = payload(&options, Some(&dir), 700);
+        assert_eq!(payload_total(&parts), (3700, false));
+        // A disc that is not there is unknown, not zero.
+        options.iso = "missing.iso".into();
+        assert_eq!(payload(&options, Some(&dir), 0)[0].bytes, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

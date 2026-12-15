@@ -351,6 +351,9 @@ fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagK
         Access::Read(_) if browsing => {}
         Access::Read(why) => {
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Read only here", why, None);
+            if *why == crate::app::tag_doc::TOO_SHORT {
+                related_editable(ui, app, t);
+            }
         }
         Access::None(why) => {
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Not editable here", why, None);
@@ -358,6 +361,49 @@ fn access_band(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, key: &TagK
     }
     if t.access != Access::Edit || browsing {
         edit_elsewhere(ui, app, st, key, actions);
+    }
+}
+
+/// Whether `other` sits beside `this` by path: the same leaf name, a leaf
+/// that extends it (`flag_base_bump`), or the same folder. Where to edit an
+/// object whose own layout blocks it: its model, shaders and bitmaps.
+pub(crate) fn related_path(this: &str, other: &str) -> bool {
+    let split = |p: &str| p.rsplit_once('\\').unwrap_or(("", p));
+    let ((dir, leaf), (other_dir, other_leaf)) = (split(this), split(other));
+    let (leaf, other_leaf) = (leaf.to_ascii_lowercase(), other_leaf.to_ascii_lowercase());
+    other_leaf == leaf
+        || other_leaf.starts_with(&format!("{leaf}_"))
+        || (!dir.is_empty() && other_dir.eq_ignore_ascii_case(dir))
+}
+
+/// The most related tags the band lists.
+const RELATED_SHOWN: usize = 8;
+
+/// Under a band whose reason is the layout (`tag_doc::TOO_SHORT`): the
+/// editable tags beside this one by path (`related_path`), each opening
+/// as a tag list's click does.
+fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
+    let related: Vec<(String, String)> = app
+        .shown_tags()
+        .tags()
+        .iter()
+        .filter(|o| o.id != t.id && o.access == Access::Edit && !o.name.starts_with('#') && related_path(&t.name, &o.name))
+        .take(RELATED_SHOWN)
+        .map(|o| (Address::tag(&TagKey::new(o.group, &o.name)).to_string(), format!("{}  \u{b7}  {}", o.group_label(), o.name)))
+        .collect();
+    if related.is_empty() {
+        return;
+    }
+    super::controls::note(ui, "Editable tags beside it:", None);
+    let mut open = None;
+    for (i, (address, label)) in related.iter().enumerate() {
+        if ui.selectable_config(format!("{label}##tag-related-{i}")).build() {
+            open = Some(address.clone());
+        }
+    }
+    if let Some(address) = open {
+        let map = crate::app::places::here_map(app);
+        super::library::open_editor(app, &address, map.as_deref());
     }
 }
 
@@ -1379,4 +1425,25 @@ fn bsp_hex(ui: &Ui, fonts: &Fonts, bytes: &[u8]) {
         let row = &bytes[at..(at + 16).min(bytes.len())];
         ui.text(format!("{at:08x}  {}", fields::hex(row)));
     });
+}
+
+#[cfg(test)]
+mod related_tests {
+    use super::related_path;
+
+    #[test]
+    fn a_tag_is_related_by_its_leaf_its_extensions_and_its_folder() {
+        let scenery = "objects\\multi\\flag_base\\flag_base";
+        // The model, the bitmaps and the shader of the same object.
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\flag_base"));
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\bitmaps\\flag_base_bump"));
+        assert!(related_path(scenery, "shaders\\multi\\FLAG_BASE"));
+        assert!(related_path(scenery, "objects\\multi\\flag_base\\flag_stand"));
+        // Another object, and a name that only starts the same.
+        assert!(!related_path(scenery, "objects\\multi\\ball\\ball"));
+        assert!(!related_path(scenery, "objects\\multi\\flag_baseline\\x"));
+        // A tag at the root has no folder to share.
+        assert!(!related_path("flag", "other"));
+        assert!(related_path("flag", "flag_illum"));
+    }
 }

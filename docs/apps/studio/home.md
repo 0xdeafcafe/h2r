@@ -33,12 +33,13 @@ without knowing about tags, packages or scenarios.
 |---|---|
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
 | Safe start | After a run that did not end: the warning and **Start safe**. With no session left it says so, and the offer is withdrawn |
+| Unsaved text | Strings a run that did not end left unsaved, apart from Continue: each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
-| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose** and opens the source |
+| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose source**, which has the focus as the picker opens, and opens the source |
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag repo** (or its first-run Set up Tags, which the Tags home's **Set up Tags...** also opens while there is no tags tree to browse: `ui/library.rs`, `Frame::tag_setup`), **Disc and maps** (the Maps page below) |
+| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
 
 ### Continue
 
@@ -52,6 +53,25 @@ held, and on disk, until its level lands. A level that does not land
 brings Get Started back with why (`App::settle_continue`, each frame),
 so Continue can be tried again. **Forget** drops the held session.
 Opening anything else makes that the session saved at the next close.
+
+### Recover unsaved text
+
+A window run journals its unsaved string drafts as they change to
+`<data>/studio/drafts.json` (`app/draft_journal.rs`,
+`StringDrafts::persist`): each with its map, package, language, key, text
+and when it changed. The workspace session is written only at a clean
+close, so the journal is what carries typed text past a crash.
+
+| Step | Result |
+|---|---|
+| Next run starts (`App::begin_run`) | A journal with drafts is set aside as `<data>/studio/recovered/drafts-<newest change>.json`; an empty one is removed. This run journals afresh |
+| Get Started | Lists every set-aside draft, newest first, apart from Continue |
+| **Restore** | Puts the draft back among the unsaved strings with its own time (`App::settle_recovered`). Nothing is written to a package until it is saved |
+| **Discard** | Drops it |
+| Either | Takes it out of its file; the file goes with its last draft. A draft left unanswered is offered again at the next start |
+
+A second Studio on the same data folder (its run marker alive) neither
+sets the journal aside nor journals.
 
 A start that names what to show (`--map`, `--disc`, `--tool`, ...) skips
 Get Started. A restart's `--restore` applies at once. Agents read the
@@ -151,6 +171,9 @@ the look still stops the build. Levels whose disc image is not in the disc
 folder, folders of maps, loose `.map` files and content packages
 (`<data>/packages`) are listed with why they stay on the Mac. A Separate
 ISO build carries no levels or custom maps; use Data after installing.
+When the look finds no custom map, Install and Data say what makes one
+(a map package from **New scenario** or a block-out build, then
+**Refresh**) with a **New scenario…** button.
 The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
@@ -177,7 +200,7 @@ For Xbox, set up Device Portal in Developer Mode.
 | Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. Keep the headset awake while Standalone checks for a first frame. |
 | Run | Launches the installed app without rebuilding. |
 | Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
-| Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |
+| Data | Stages Apple disc images and maps for an external build, or copies the standalone Quest pack. The installed app stays in place. |
 | Reload | Sends a UI screen to a running Apple or Xbox development build. The change appears the next time the screen opens. |
 
 **Apple signing.** Choose an Apple Development identity’s team, use the
@@ -194,9 +217,27 @@ Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
 `maps=external` and need the game disc to generate code. **Install**
 launches the app without transferring the images.
 
-Close the app, choose **Data** and transfer the game disc and optional
-Map Pack. Choose **Run** to launch again. On iPhone and iPad you can also
-open the ISO from Files.
+Close the app, choose **Data** and send the game disc, the optional Map
+Pack and the custom maps picked. On iPhone and iPad you can also open the
+ISO from Files.
+
+Data copies files into the app's Incoming folder
+(`ship/platform/apple/data.sh`), which only an external build reads: a
+Bundled app reads its own bundle and skips Incoming
+(`crates/apps/h2host/src/layout.rs`). Studio checks the mode before it
+sends (`device_build::data_refusal`):
+
+| Installed app | Data |
+|---|---|
+| Installed by this Studio (a successful **Install** to that device) | Uses the mode it was built with. |
+| Not installed from here | Asks **How was the installed app built?** (**Not sure**, **Bundled**, **ISO in Files** or **Separate ISO**). Off until answered. |
+| Bundled | Off: the app ignores transferred files. **Install with these maps** switches to a Bundled **Install** with the disc and maps picked kept. |
+| External | Shows what it sends and the total, each part with its size (`device_build::payload`); a part sized only by the pack step (an auto-detected Map Pack, imported levels) makes the total "at least". |
+
+A finished transfer reads **Staged on the device**: the files are in
+Incoming, and the app accepts them only when it next opens. Choose
+**Run**, then look for the maps in the game; **Debug** shows the app's
+console.
 
 On **Quest**, close H2 Standalone and choose **Data** to copy the existing
 pack over USB. Use the pack built with the installed APK. To change the

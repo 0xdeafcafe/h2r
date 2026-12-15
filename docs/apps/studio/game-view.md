@@ -707,7 +707,7 @@ otherwise                       ─> none (the picture, or the idle card)
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
 | crashed | `The game crashed` (a signal) or `The game stopped` (a code), `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101`, why, the restarts spent; **Technical details** folds the log's last 10 lines and the crash report's name, exception and top 8 frames |
-| failed | `Live World couldn't start` and why. When Studio found no game executable (`play::no_h2`), the primary action is **Locate game executable…** (`recovery::LOCATE`), which names the `h2` binary and starts again |
+| failed | `Live World couldn't start` and why |
 | load_failed | `The level didn't load`, why, and that the game is still running on its menu |
 | retrying | `Starting the live view again…` and `Last attempt: <the last reason>` until a game is spawned (`Play::retrying`, cleared by the spawn or a new failure); after 8 s with nothing started, `Nothing has started after <t>` and **Try again** |
 
@@ -734,6 +734,7 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 | stopped, no game | **Start live view** | the same, and ends a stop |
 | stalled (a retry that spawned no game after 8 s) | **Try again** | the same, once more, keeping the last reason with a fresh clock. A stall is no start under way: nothing runs, so it is on unless `retry_off` refuses the start. The title reads "The live view didn't start" |
 | starting, waiting for the map | none | **Stop** is beside the steps |
+| exited, retry due, stopped or stalled, the reason no `h2` binary (`launch::NO_H2`, `names_no_h2`) | **Locate h2…** | picks the `h2` binary with the file chooser into the Game panel's h2 path (Advanced), then `Play::retry_world`. A retry would not find it either |
 
 | Button | On in | Does |
 |---|---|---|

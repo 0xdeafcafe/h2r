@@ -270,3 +270,9 @@ fn the_strip_and_the_chip_say_what_is_edited_and_where() {
     // Another tag has nothing.
     assert!(app.edited_for("jpt!:other", "br").patches.is_empty());
 }
+
+#[test]
+fn scratch_is_named_local_scratch_and_other_packages_by_their_id() {
+    assert_eq!(super::package_label(super::SCRATCH), "Local scratch");
+    assert_eq!(super::package_label("mine"), "mine");
+}

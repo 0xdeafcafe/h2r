@@ -587,16 +587,21 @@ impl RulesEditor {
     }
 
     /// A built-in or example by its [`starters`] label or its name, any
-    /// case. Unsaved: it has no path.
+    /// case. Clean until it is edited: it has no path, and Save writes a
+    /// copy into the package ([`Self::is_starter`]).
     pub fn open_starter(&mut self, name: &str) -> Result<(), String> {
         let Some((label, src)) = find_starter(name) else {
             let names: Vec<String> = starters().into_iter().map(|(l, _)| l).collect();
             return Err(format!("no built-in or example script named {name} (there are: {})", names.join(", ")));
         };
         self.replace(src.to_string(), None, label);
-        // Not saved anywhere yet.
-        self.saved.clear();
         Ok(())
+    }
+
+    /// A built-in or example script, opened and not yet saved anywhere:
+    /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
+    pub fn is_starter(&self) -> bool {
+        self.path.is_none() && find_starter(&self.title).is_some()
     }
 
     /// Opens a `.rules` file.

@@ -42,7 +42,7 @@ const LIST: MethodDef = def(
 const SET: MethodDef = def(
     m::STRINGS_SET,
     "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED. With stage true nothing is written: the text is a draft for that map, language, id and package, which the Text pane shows and strings.draft.save writes",
-    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)"}"#,
+    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed?":"boolean (false: the line already said it)","staged":"boolean","drafts?":"integer (drafts held, when staged)"}"#,
     r#"{"id":"0x08000001","language":"en","text":"Hello"}"#,
 );
@@ -50,7 +50,7 @@ const SET: MethodDef = def(
 const RESET: MethodDef = def(
     m::STRINGS_RESET,
     "Take one string's override out of the write target: the game's own text shows again. The file and its item go with the last line; a string with no override answers removed false",
-    r#"{"id":"string","language":"string","package?":"string (default the write target)"}"#,
+    r#"{"id":"string","language":"string","package?":"string (default the write target)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","removed":"boolean"}"#,
     r#"{"id":"0x08000001","language":"en"}"#,
 );
@@ -465,8 +465,9 @@ fn set(app: &mut App, p: &P) -> Reply {
     let text = p.str("text")?;
     check_text(text)?;
     let stage = p.bool("stage")?;
+    // A listing of another map is refused before its key is looked up.
+    same_map(p, &need_map(app)?)?;
     let map = check_key(app, id, language)?;
-    same_map(p, &map)?;
     let package = p
         .opt_str("package")?
         .map(str::to_owned)

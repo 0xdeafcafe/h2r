@@ -871,7 +871,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
     let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
     // The stage shows a start that failed or a game that stopped, with its
-    // one way out (Restart game, Locate game executable): no second Start
+    // one way out (Restart game, Locate h2): no second Start
     // game here.
     let stage_offers = !matches!(app.pairing.recovery, crate::play::recovery::Recovery::None)
         || app.pairing.start_failure.is_some();
