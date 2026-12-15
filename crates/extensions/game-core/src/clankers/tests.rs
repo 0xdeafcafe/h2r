@@ -344,11 +344,17 @@ struct FakeLive {
     /// The session each `players` call named.
     player_sessions: Mutex<Vec<Option<String>>>,
     clanker: Mutex<Option<(String, live_proto::hopper::clankers::ClankerHopper)>>,
+    /// Signed in to Live with no session hosted (System Link, Split
+    /// Screen); hosting one is signed in anyway.
+    signed_in: AtomicBool,
 }
 
 impl Rosters for FakeLive {
     fn session(&self) -> Option<String> {
         self.session.lock().unwrap().clone()
+    }
+    fn signed_in(&self) -> bool {
+        self.signed_in.load(Ordering::Relaxed) || self.session().is_some()
     }
     fn playlist(&self) -> Option<String> {
         self.playlist.lock().unwrap().clone()
@@ -408,19 +414,10 @@ fn with_live_every_phantom_is_a_server_bot_account() {
         }],
         "every bot at the page's difficulty"
     );
-    // Until the answer, host-made phantoms; the game record names none.
-    assert!(
-        ph.list()
-            .iter()
-            .all(|p| live_proto::bots::is_local_xuid(Xuid(p.identity.xuid)))
-    );
-    let before = d.bots_in_force().expect("the bots, as bots");
-    assert_eq!(before.session_id, None, "no roster yet: no session named");
-    assert_eq!(before.machines.len(), 5);
-    assert!(
-        before.machines.iter().all(|(_, x)| x.0 == 0),
-        "no xuid without a roster"
-    );
+    // Until the answer, no bot sits (signed in, the first seating waits
+    // for the roster); the game record names none.
+    assert!(ph.list().is_empty(), "held for the roster");
+    assert_eq!(d.bots_in_force(), None, "no roster yet: no session named");
 
     live.answer(0, Ok(roster(SESSION, 5, 0.67)));
     let l = ph.list();
@@ -559,14 +556,175 @@ fn a_failed_roster_leaves_host_made_bots_that_no_record_names() {
         phantoms.iter().map(|p| (p.machine, Xuid(0))).collect::<Vec<_>>(),
         "each host-made phantom keeps its machine ID and has no reported XUID"
     );
-    // A roster for another session is not taken.
+    // Seated once: a count change adds a host-made bot and asks nothing.
     s.set(COUNT.key, Value::Int(5)).unwrap();
-    live.answer(1, Ok(roster("fedcba9876543210", 2, 0.33)));
+    assert_eq!(live.requests().len(), 1);
+    assert_eq!(ph.list().len(), 5);
+    assert_eq!(ph.list()[..4], phantoms[..], "the first four stay");
     assert!(
         ph.list()
             .iter()
             .all(|p| d.local_names.contains(&p.identity.gamertag))
     );
+}
+
+/// A roster for another session is not taken: host-made bots, once.
+#[test]
+fn a_roster_for_another_session_is_not_taken() {
+    let (s, live, ph, _d) = rostered_driver(Some("0123456789abcdef"));
+    on(&s, 2, 1);
+    live.answer(0, Ok(roster("fedcba9876543210", 2, 0.33)));
+    let l = ph.list();
+    assert_eq!(l.len(), 2);
+    assert!(
+        l.iter()
+            .all(|p| live_proto::bots::is_local_xuid(Xuid(p.identity.xuid)))
+    );
+}
+
+// ---- Seated once a lobby (docs/live/bots/bots-game-run.md §13) ----
+
+/// The handles of the phantoms seated, in order: a second seating would
+/// give new handles.
+fn handles(ph: &Phantoms) -> Vec<PhantomHandle> {
+    ph.list().iter().map(|p| p.handle).collect()
+}
+
+#[test]
+fn clankers_signed_in_seat_once_on_the_rosters_answer() {
+    const SESSION: &str = "00000000000000a1";
+    let (s, live, ph, d) = rostered_driver(Some(SESSION));
+    on(&s, 7, 1);
+    assert!(ph.list().is_empty(), "held for the roster");
+    assert_eq!(live.requests().len(), 1, "asked once");
+    // Before the wait is up nothing changes.
+    let soon = timeline::host_clock::Instant::now() + ROSTER_WAIT / 2;
+    assert!(d.refresh_at(soon).is_empty());
+    assert!(ph.list().is_empty());
+    live.answer(0, Ok(roster(SESSION, 7, 0.33)));
+    let seated = handles(&ph);
+    assert_eq!(seated.len(), 7);
+    assert!(
+        ph.list()
+            .iter()
+            .all(|p| live_proto::bots::is_server_xuid(Xuid(p.identity.xuid))),
+        "the roster's bots, the first and only seating"
+    );
+    // Past the wait, and the session flapping away and back: the same bots.
+    let late = timeline::host_clock::Instant::now() + ROSTER_WAIT * 2;
+    assert!(d.refresh_at(late).is_empty());
+    *live.session.lock().unwrap() = None;
+    assert!(d.refresh_at(late).is_empty());
+    *live.session.lock().unwrap() = Some(SESSION.into());
+    assert!(d.refresh_at(late).is_empty());
+    assert_eq!(handles(&ph), seated);
+    assert_eq!(live.requests().len(), 1);
+}
+
+#[test]
+fn clankers_signed_in_seat_host_made_bots_once_on_a_refusal() {
+    const SESSION: &str = "00000000000000a2";
+    let (s, live, ph, d) = rostered_driver(Some(SESSION));
+    on(&s, 3, 1);
+    assert!(ph.list().is_empty());
+    live.answer(0, Err("the server refused: 0x80004005".into()));
+    let seated = handles(&ph);
+    assert_eq!(seated.len(), 3);
+    assert!(
+        ph.list()
+            .iter()
+            .all(|p| d.local_names.contains(&p.identity.gamertag))
+    );
+    // The lobby's session handed off to another: nothing asked, nobody
+    // re-seated.
+    *live.session.lock().unwrap() = Some("00000000000000b2".into());
+    assert!(d.refresh().is_empty());
+    assert_eq!(live.requests().len(), 1);
+    assert_eq!(handles(&ph), seated);
+}
+
+#[test]
+fn clankers_signed_in_seat_host_made_bots_once_when_the_roster_times_out() {
+    const SESSION: &str = "00000000000000a3";
+    let (s, live, ph, d) = rostered_driver(Some(SESSION));
+    on(&s, 4, 1);
+    let start = timeline::host_clock::Instant::now();
+    assert!(ph.list().is_empty());
+    let log = d.refresh_at(start + ROSTER_WAIT + std::time::Duration::from_secs(1));
+    assert!(
+        log.iter().any(|l| l
+            == &format!(
+                "no roster from Live for session {SESSION} in {} s: host-made bots, seated once for this lobby",
+                ROSTER_WAIT.as_secs()
+            )),
+        "{log:?}"
+    );
+    let seated = handles(&ph);
+    assert_eq!(seated.len(), 4);
+    assert!(
+        ph.list()
+            .iter()
+            .all(|p| live_proto::bots::is_local_xuid(Xuid(p.identity.xuid)))
+    );
+    assert_eq!(live.requests().len(), 1);
+}
+
+#[test]
+fn clankers_keep_the_host_made_bots_when_the_roster_comes_late() {
+    const SESSION: &str = "00000000000000a4";
+    let (s, live, ph, d) = rostered_driver(Some(SESSION));
+    on(&s, 5, 1);
+    let start = timeline::host_clock::Instant::now();
+    d.refresh_at(start + ROSTER_WAIT + std::time::Duration::from_secs(1));
+    let seated = ph.list();
+    assert_eq!(seated.len(), 5);
+    // The roster comes after the fallback: dropped, the bots stay.
+    live.answer(0, Ok(roster(SESSION, 5, 0.33)));
+    assert_eq!(ph.list(), seated);
+    let bots = d.bots_in_force().unwrap();
+    assert_eq!(bots.session_id, None, "the late roster is not in force");
+    assert!(bots.machines.iter().all(|(_, x)| x.0 == 0));
+    assert!(d.session_bots().is_empty());
+    // Clankers off and on again is a new seating, held again.
+    s.set(ENABLED.key, Value::Bool(false)).unwrap();
+    assert!(ph.list().is_empty());
+    s.set(ENABLED.key, Value::Bool(true)).unwrap();
+    assert!(ph.list().is_empty(), "held again");
+    assert_eq!(live.requests().len(), 2, "asked afresh");
+}
+
+/// Signed in to Live in a System Link or Split Screen lobby: no session
+/// to roster, so the hold runs out and host-made bots sit once.
+#[test]
+fn clankers_signed_in_without_a_live_session_wait_then_seat_host_made_once() {
+    let (s, live, ph, d) = rostered_driver(None);
+    live.signed_in.store(true, Ordering::Relaxed);
+    on(&s, 2, 1);
+    assert!(ph.list().is_empty(), "held");
+    assert!(live.requests().is_empty(), "no session: no ask");
+    let start = timeline::host_clock::Instant::now();
+    d.refresh_at(start + ROSTER_WAIT + std::time::Duration::from_secs(1));
+    let seated = handles(&ph);
+    assert_eq!(seated.len(), 2);
+    // A Live session hosted later does not re-seat them.
+    *live.session.lock().unwrap() = Some("00000000000000a5".into());
+    assert!(d.refresh().is_empty());
+    assert!(live.requests().is_empty());
+    assert_eq!(handles(&ph), seated);
+}
+
+/// Not signed in to Live: host-made bots at once, as without Live.
+#[test]
+fn clankers_offline_seat_at_once() {
+    let (s, live, ph, _d) = rostered_driver(None);
+    on(&s, 3, 1);
+    assert_eq!(ph.list().len(), 3);
+    assert!(live.requests().is_empty());
+    let plain_ph = Phantoms::default();
+    let plain_s = store();
+    let _plain = drive(&plain_s, Driver::new(plain_ph.clone()));
+    on(&plain_s, 3, 1);
+    assert_eq!(plain_ph.list().len(), 3);
 }
 
 /// The game record knows a phantom by its machine id (live-telemetry),

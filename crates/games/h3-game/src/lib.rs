@@ -54,7 +54,10 @@ impl Game for Halo3 {
             Capability::VehicleDetach => Reply::own("h3-sim Halo3Detach"),
             Capability::Machines => Reply::own("h3-sim machine rules"),
             Capability::Hud => Reply::own("planned from its chdt into nhdt (h3-convert hud.rs)"),
-            Capability::HudDualWield => Reply::host("Halo 2's dual panels; not checked on a converted HUD").owed(),
+            Capability::HudDualWield => Reply::host(
+                "Halo 2's dual panels; the converted HUD (h3-convert hud.rs gate) maps left_hand to the off hand but passes single_wielding always, drops dual_wielding widgets and keeps one crosshair",
+            )
+            .owed(),
             Capability::HudHealth => {
                 Reply::derive("the build's health meter fit (workspace::sandbox_health); not checked on Halo 3's HUD")
                     .owed()

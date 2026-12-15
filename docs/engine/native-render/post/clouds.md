@@ -464,7 +464,7 @@ Each game paints its clouds its own way, and a map's volumetric layer is its own
 | | Halo 1 | Halo 2 | Halo 3 |
 |---|---|---|---|
 | The game's clouds | one flat card: a mask times a picture of small puffs, six across the dome, alpha blended, unlit | flat cards: a coloured, shaded mask times a faint mottle tile, eight across the dome; soft, low in contrast, a quarter opaque; banks painted into the dome's horizon | cloud meshes at several depths (cumulus, a front-lit bank, a patchy layer, a horizon bank, additive wisps), lit by vertex colours, fogged by a scattering atmosphere |
-| Our layer | a thin sheet of small separate puffs | a thin, soft, see-through veil, placed by the painted mask | heaped cumulus bodies in the haze, wisps above |
+| Our layer | a thin, soft, half see-through veil, no crisp rims | a thin, soft, see-through veil, placed by the painted mask | heaped cumulus bodies in the haze, wisps above |
 | Where it is set | `h1_convert::sky_clouds::sheet` (the level's `clouds.yaml`) | `content/sky/tags/*.clds.yaml` | `content/sky/tags/valhalla.clds.yaml`, `content/halo3/levels/<stem>.toml` `[clouds]` |
 | `deck`, `cloud_type`, `style` | 1, 0.2, 0.3 | 1, 0.2, 0.4 to 1 | 0.25, 0.6, 0.1 |
 | `thickness` over the base's height | 0.12 | 0.12 to 0.13 | 0.72 |
@@ -481,7 +481,7 @@ All three take their colour from the sun and the sky alone (`paint` 0, `contrast
 
 #### The Halo 1 sheet
 
-Halo 1's layer is a card with one pattern: the tile's field of small puffs, seen through where the mask or the tile is thin ([sky.md](../../../games/h1/assets/sky.md), "Clouds"). The converted level's layer is a slab an eighth of its base's height deep, all deck, whose shape tile is 0.6 of that height (a puff about 9° overhead, as a picture tiled six times across the dome holds several puffs in its 30°). A fullest column is 0.9 opaque, so a puff has a core and a clear rim; the sun models each puff (`multi` 0.55, `silver` 0.55) at a strength that puts a lit rim at the tile's own brightness (`sheet_sun`), and the horizon lights it from below. The level's judged coverage places it; the mask as its weather map is not built. `the_layer_is_halo_1s_thin_sheet_of_puffs` (`h1_convert::sky_clouds`) holds it.
+Halo 1's layer is a card with one pattern: the tile's field of small puffs, seen through where the mask or the tile is thin ([sky.md](../../../games/h1/assets/sky.md), "Clouds"). The converted level's layer is a soft, low-contrast veil: a slab a fifth of its base's height deep, all deck, whose shape tile is as wide as that height (a soft patch about 14° overhead, the picture's broad mottling over the dome). A fullest column is half opaque, so the sky and its stars show through; its density rises over the whole patch (`softness` 0.9) and thins where little is kept (`thin` 0.6), and the detail takes little off the rim (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), so there are no crisp rims or strands. The sun lights it (`multi` 0.55) at a strength that puts a lit rim at the tile's own brightness (`sheet_sun`), its forward lobe and shafts (`silver` 0.65, `shafts` 0.6) make it glow towards the sun, and the horizon lights it from below. The level's judged coverage places it; the mask as its weather map is not built. `the_layer_is_halo_1s_soft_thin_veil` (`h1_convert::sky_clouds`) holds it.
 
 #### The Halo 2 veil
 
@@ -520,7 +520,7 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Outskirts, Metropolis | Halo 2 | `03a_oldmombasa`, `03b_newmombasa` | `tags/earth.clds.yaml` | veil of wisps | hazy streaks high over the city in a warm late sun: base 1400, 170 deep, `style` 1, `stretch` 3, cirrus 0.5 (stretch 8), sun 0.6 |
 | Ascension | Halo 2 | `ascension` | `tags/ascension.clds.yaml` | a cloud sea under the map, not a veil | the spire stands above a sea of cloud: deep sunlit tops and broken sheets below it (base -760, top 40), frayed rims, dark gaps; its painted cover (`ascension_cloudcover`) is its sky's colour and stays |
 | Valhalla | Halo 3 | `riverworld` | `tags/valhalla.clds.yaml` (the level's `[clouds]` holds the same values) | cumulus | heaped bodies over the valley, base 900, 650 deep, coverage 0.45, the sky's sun (heading 25, elevation 45), reach 16000, wisps at 3200; the sky's cloud meshes draw beside it |
-| Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | sheet of puffs | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 33 deep, shape tile 166, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
+| Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | soft veil | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 55 deep, shape tile 277, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
 
 Delta Tap (Sanctuary) has no `clds` tag: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have none; Halo 3's Guardian has none (a forest canopy). Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
 

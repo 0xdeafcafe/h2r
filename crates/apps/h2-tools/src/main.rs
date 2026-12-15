@@ -50,6 +50,11 @@ mod variants_cmd;
 fn main() -> Result<()> {
     // The tag definitions, before any command reads one.
     tags::defs::install(tag_defs_data::FILES);
+    // The games' manifests: a level build asks the Weapons axis's game
+    // whether the match dual wields (docs/dev/game-capabilities.md).
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
     let mut args = std::env::args().skip(1);
     let Some(mut cmd) = args.next() else {
         help_index::print_index(false)
