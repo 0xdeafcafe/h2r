@@ -481,7 +481,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, collection_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM => {
+        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM | m::TAG_TABLE => {
             // The invented weapon with two parts in a full block
             // (app/tag_tests.rs); an insert needs room made first.
             let map = t.path("weapon.map");
@@ -496,6 +496,25 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
             }
+        }
+        m::TAG_COPY_CHANGES => {
+            // The invented weapon, and package `first` holding a saved
+            // change of it for every map.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.sync_tags();
+            let tag = crate::app::edit_lines::tag_ref(&app.tags, crate::app::tag_tests::weap_id()).unwrap();
+            let data = app.data_root();
+            crate::app::package_doc::new(&data, "first", "First").unwrap();
+            crate::app::package_doc::new(&data, "second", "Second").unwrap();
+            let line = ::workspace::SetLine::from_json("speed", &json!(4.0)).unwrap();
+            let all = ::content::package::Maps::Scope(::content::package::MapScope::All);
+            app.patches_write("first", &[::workspace::patches::Patch::set("p-0001", &tag, all, line)]).unwrap();
+        }
+        m::TAG_CHECKPOINT_RESTORE => {
+            call(api, app, m::TAG_CHECKPOINT_ADD, json!({"tag": "itmc", "name": "before"}));
         }
         m::FUNCTION_READ | m::FUNCTION_SET | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS => {
             // A map whose weapon tag has invented function fields.

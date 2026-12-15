@@ -64,6 +64,7 @@ use cmd_drive::follow;
 use cmd_drive::watch;
 #[cfg(feature = "desktop")]
 mod fonts;
+mod evolved_cmd;
 #[cfg(feature = "desktop")]
 mod ghidra;
 #[cfg(feature = "desktop")]
@@ -276,6 +277,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "font" {
         return fonts::run(args.collect());
+    }
+    if cmd == "evolved" {
+        return evolved_cmd::run(args.collect());
     }
     if cmd == "ghidra" {
         return ghidra::run(args.collect());

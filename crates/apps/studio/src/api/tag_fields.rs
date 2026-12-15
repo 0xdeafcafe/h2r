@@ -17,7 +17,8 @@ use super::scenario::refused;
 use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
-use crate::app::interact::{ClipAction, Payload, Source, Target};
+use crate::app::interact::{ClipAction, Source};
+use crate::app::tag_structure::{self as structure, Op};
 use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
 use crate::fields as panel;
 use crate::fields::picker;
@@ -37,8 +38,8 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>",
-    params: r#"{"tag":"string","path":"string","value":"any"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\""}"#,
     result: r#"{"value":"any"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
@@ -709,11 +710,119 @@ const BLOCK_CLEAR: MethodDef = def(
 
 const BLOCK_MOVE: MethodDef = def(
     m::TAG_BLOCK_MOVE,
-    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step. Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
+    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step, the index fields into the list following their elements (`renumbered`). Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
     r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from":"integer","to":"integer"}"#,
     r#"{"count":"integer|null (the block's elements)","index":"integer (where the element is now)"}"#,
     r#"{"tag":"weap","path":"parts","from":0,"to":1}"#,
 );
+
+const TABLE: MethodDef = def(
+    m::TAG_TABLE,
+    "A page of a list's element table, as the Tags tool's form draws it (fields::table): the rows `from` to `from + count` in the table's order, each with its real index, its title (equal titles told apart by the first field that differs), its columns' values as tag.read gives them and whether it differs from the file. `columns` picks the fields shown (the first four one-value fields by default), `filter` keeps the rows whose index, title or columns hold every word (`=0.65` matches a value), `changed` only the changed elements, and `sort` orders by `index`, `title` or a field (a leading `-` sorts down); sorting is a view and the indices stay the list's. `matched` counts the rows kept; `opens` is how the form opens the list by its count (empty, element, chips under 9, table from 9). The head: `head` the count, range and room (`893 elements · 0–892   of 2,048`), `destination` where its commands' changes are kept (package or export_map), `full`, and `commands`, why Add, Insert, Duplicate and Delete at element `at` are off (null for one that is on). `index_fields` lists the fields that hold an index into the list. `compare: [a, b]` adds the two elements' fields side by side",
+    r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","columns?":"[string]","filter?":"string","changed?":"boolean","sort?":"string (index, title or a field name; -name sorts down)","from?":"integer","count?":"integer (default 50)","at?":"integer (the element the commands act on, default 0)","compare?":"[integer, integer]"}"#,
+    r#"{"count":"integer","capacity":"integer","matched":"integer","opens":"empty|element|chips|table","columns":"[string]","rows":"[{index,title,cells,changed}]","head":"string","destination":"package|export_map","full":"boolean","commands":"{add,insert,duplicate,delete: string|null}","index_fields":"[{path,value}]","compare?":"{differing,rows:[{field,label,left,right,differs}]}"}"#,
+    r#"{"tag":"weap","path":"parts"}"#,
+);
+
+/// `tag.table`: a page of a list's element table and its head.
+fn table(app: &mut App, p: &P) -> Reply {
+    use panel::table::{Sort, SortBy, View};
+    let tag = resolve(app, p)?;
+    let path = p.str("path")?;
+    let doc = app.shown_tags();
+    let bad = |e: String| err(code::INVALID_PARAMS, format!("{path}: {e}"));
+    let l = structure::list(doc, tag, path).map_err(bad)?;
+    let list = panel::row::List { count: l.count, address: l.address, capacity: l.capacity };
+    let mut view = View {
+        filter: p.opt_str("filter")?.unwrap_or_default().to_owned(),
+        changed_only: p.bool("changed")?,
+        ..View::default()
+    };
+    if let Some(columns) = p.get("columns") {
+        let names: Vec<String> = columns
+            .as_array()
+            .ok_or_else(|| bad("columns is a list of field names".into()))?
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| bad("columns is a list of field names".into())))
+            .collect::<Result<_, _>>()?;
+        if let Some(unknown) = names.iter().find(|n| !l.child.fields.iter().any(|f| &f.name == *n)) {
+            return Err(bad(format!("no field {unknown} in its elements")));
+        }
+        view.columns = Some(names);
+    }
+    if let Some(sort) = p.opt_str("sort")? {
+        let (descending, key) = match sort.strip_prefix('-') {
+            Some(key) => (true, key),
+            None => (false, sort),
+        };
+        let by = match key {
+            "index" => SortBy::Index,
+            "title" => SortBy::Title,
+            name if l.child.fields.iter().any(|f| f.name == name) => SortBy::Field(name.to_owned()),
+            name => return Err(bad(format!("sort by index, title or a field of its elements, not {name}"))),
+        };
+        view.sort = Some(Sort { by, descending });
+    }
+    let from = p.opt_usize("from")?.unwrap_or(0);
+    let count = p.opt_usize("count")?.unwrap_or(50);
+    let at = p.opt_usize("at")?.unwrap_or(0) as u32;
+    let page = panel::table::page(doc, tag, l.pair, &list, &l.child, &view, from, count);
+    let mut out = page.json();
+    let why = |op: BlockOp| structure::refusal(doc, tag, &l, &Op::Block(op));
+    out["head"] = json!(structure::count_words(l.count, l.capacity, structure::can_grow(doc, tag, &l)));
+    out["destination"] = json!(structure::destination(doc, tag, &l, &Op::Block(BlockOp::Add)).id());
+    out["full"] = json!(structure::is_full(doc, tag, &l));
+    out["commands"] = json!({
+        "add": why(BlockOp::Add),
+        "insert": why(BlockOp::Insert(at)),
+        "duplicate": why(BlockOp::Duplicate(at)),
+        "delete": why(BlockOp::Remove(at)),
+    });
+    out["index_fields"] = structure::index_refs(doc, tag, path)
+        .iter()
+        .map(|r| json!({ "path": r.path, "value": r.value }))
+        .collect();
+    if let Some(pair) = p.get("compare") {
+        let two: Vec<u32> = pair
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .map(|a| a.iter().filter_map(Value::as_u64).map(|i| i as u32).collect())
+            .unwrap_or_default();
+        let [a, b] = two[..] else {
+            return Err(bad("compare is two element indices".into()));
+        };
+        if a >= l.count || b >= l.count {
+            return Err(bad(format!("compare indices run from 0 to {}", l.count.saturating_sub(1))));
+        }
+        let side = |i: u32| panel::compare::Side { tag, at: l.address + i * l.child.size };
+        out["compare"] = panel::compare::json(&panel::compare::lines(doc, &l.child, side(a), side(b)));
+    }
+    Ok(out)
+}
+
+/// Run a list command the way the form's bar does (`app::tag_structure`:
+/// a deep copy, the index fields into the list renumbered, one undo step);
+/// a refusal is `REFUSED` with its reason and changes nothing.
+fn list_command(app: &mut App, tag: TagId, path: &str, op: Op) -> Result<structure::Outcome, agent_proto::RpcError> {
+    app.structure(structure::Command { tag, path: path.to_owned(), op })
+        .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))
+}
+
+/// A block method's reply with what the command did besides: `renumbered`
+/// index fields and what a copy `copied`, each only when there was any.
+fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
+    if done.renumbered > 0 {
+        reply["renumbered"] = json!(done.renumbered);
+    }
+    if !done.copied.is_empty() {
+        reply["copied"] = json!({
+            "lists": done.copied.lists,
+            "elements": done.copied.elements,
+            "data": done.copied.data,
+        });
+    }
+    reply
+}
 
 const REFERENCE: MethodDef = def(
     m::TAG_REFERENCE,
@@ -898,17 +1007,18 @@ impl Provider for TagFields {
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
-                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`)",
+                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`); one `index` renumbers the index fields into the list in the same step (`renumbered`), a signed one that named it set to -1",
                 r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
-                "Duplicate an element of a tag block",
+                "Duplicate an element of a tag block: a deep copy, its nested lists and data copied into new room of its own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
                 r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,
             BLOCK_MOVE,
+            TABLE,
             REFERENCE,
             FORM,
         ]
@@ -930,6 +1040,7 @@ impl Provider for TagFields {
             m::TAG_USES => return Some(uses(app, &p)),
             m::TAG_REFERENCE => return Some(reference(app, &p)),
             m::TAG_FORM => return Some(form(app, &p)),
+            m::TAG_TABLE => return Some(table(app, &p)),
             _ => {}
         }
         if ![
@@ -1000,22 +1111,37 @@ impl TagFields {
             m::TAG_SET => {
                 let path = p.str("path")?;
                 let value = p.get("value").cloned().unwrap_or(Value::Null);
+                // `shared: "both"`: the tab's answer Edit both, so a write into
+                // data another tag holds goes through (tag.owners names them).
+                match p.opt_str("shared")? {
+                    None => {}
+                    Some("both") => app.tags.allow_shared(id),
+                    Some(other) => {
+                        return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
+                    }
+                }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
                 perform(app, action)?;
-                let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
+                // A payload answers as its data reference reads: hex.
+                let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
+                let (at, _, f) = tag_api::resolve(&app.tags, id, field).map_err(failed)?;
                 Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
             }
             m::TAG_BLOCK_MOVE => {
                 no_target(app)?;
                 let path = p.str("path")?;
-                let (from, to) = (p.usize("from")?, p.usize("to")?);
-                let payload = Payload::Element { tag: id, path: format!("{path}[{from}]") };
-                let target = Target::Element { tag: id, path: format!("{path}[{to}]") };
-                app.drop_check(&payload, &target)
-                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
-                act(app, Action::Drop { payload, target })?;
-                Ok(json!({ "count": block_count(app, id, path), "index": to }))
+                let (from, to) = (p.usize("from")? as u32, p.usize("to")? as u32);
+                let n = block_count(app, id, path).unwrap_or(0) as u32;
+                if from >= n || to >= n {
+                    return Err(err(
+                        code::REFUSED,
+                        format!("{path}: no element {} in a list of {n}", from.max(to)),
+                    ));
+                }
+                let order = panel::form::moved_order(n, &[from], to);
+                let done = list_command(app, id, path, Op::Move(order))?;
+                Ok(with_outcome(json!({ "count": block_count(app, id, path), "index": to }), &done))
             }
             m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
                 no_target(app)?;
@@ -1045,15 +1171,14 @@ impl TagFields {
                     .and_then(|(at, _, f)| app.shown_tags().pair(id, at + f.offset))
                     .map(|(n, _)| n);
                 let asked = op.clone();
-                let action = tag_api::block(app.shown_tags(), id, path, op)
-                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
-                perform(app, action)?;
+                let done = list_command(app, id, path, Op::Block(op))?;
                 let count = block_count(app, id, path);
-                match asked {
-                    BlockOp::Insert(index) => Ok(json!({ "count": count, "index": index })),
-                    BlockOp::Clear => Ok(json!({ "count": count, "removed": before })),
-                    _ => Ok(json!({ "count": count })),
-                }
+                let reply = match asked {
+                    BlockOp::Insert(index) => json!({ "count": count, "index": index }),
+                    BlockOp::Clear => json!({ "count": count, "removed": before }),
+                    _ => json!({ "count": count }),
+                };
+                Ok(with_outcome(reply, &done))
             }
         }
     }

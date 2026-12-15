@@ -42,6 +42,9 @@ pub struct Shown {
     element: BTreeMap<u32, BTreeMap<String, u32>>,
     /// The index typed into a list's **Move to** box, until it is used.
     move_to: BTreeMap<(u32, String), String>,
+    /// Each list's element table and comparison, as it was left
+    /// ([`super::table::View`]); a list not in it has the defaults.
+    table: BTreeMap<(u32, String), super::table::View>,
 }
 
 impl Shown {
@@ -101,6 +104,22 @@ impl Shown {
             self.move_to.remove(&key);
         } else {
             self.move_to.insert(key, text);
+        }
+    }
+
+    /// The element table of the list at `path`, as it was left.
+    pub fn table(&self, tag: TagId, path: &str) -> super::table::View {
+        self.table.get(&(tag.0, path.to_owned())).cloned().unwrap_or_default()
+    }
+
+    /// Keep the element table of the list at `path`; the defaults keep
+    /// nothing.
+    pub fn set_table(&mut self, tag: TagId, path: &str, view: super::table::View) {
+        let key = (tag.0, path.to_owned());
+        if view == super::table::View::default() {
+            self.table.remove(&key);
+        } else {
+            self.table.insert(key, view);
         }
     }
 
@@ -246,6 +265,7 @@ impl Bar {
             "label": self.label,
             "count": self.count,
             "capacity": self.capacity,
+            "opens": super::table::Opens::of(self.count).id(),
             "open": self.open,
             "element": self.element.as_ref().map(|(i, _)| *i),
             "element_text": self.element.as_ref().map(|(_, text)| text.clone()),
@@ -498,6 +518,7 @@ mod tests {
             Buttons { add: full, insert: full, duplicate: full, delete: None, delete_all: None }
         );
         assert_eq!(bar.json()["position"], "1 of 2");
+        assert_eq!(bar.json()["opens"], "chips");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
 
         shown.set_open(weap, "parts", true);

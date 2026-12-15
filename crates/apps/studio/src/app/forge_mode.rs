@@ -122,7 +122,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
         Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
-        Action::Tag(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        Action::Tag(_) | Action::Structure(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
         Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
         Action::OpenSource(_)
         | Action::SelectMap(_)

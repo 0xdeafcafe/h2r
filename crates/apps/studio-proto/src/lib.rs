@@ -392,8 +392,19 @@ pub mod method {
     pub const TAG_BLOCK_INSERT: &str = "tag.block.insert";
     pub const TAG_BLOCK_CLEAR: &str = "tag.block.clear";
     pub const TAG_BLOCK_MOVE: &str = "tag.block.move";
+    // The tags' draft and Save: the Changes account, storage owners, Save of
+    // one tag, copies between packages and checkpoints (api/tag_draft.rs;
+    // docs/apps/studio/editor-tags.md, "The document").
+    pub const TAG_CHANGES: &str = "tag.changes";
+    pub const TAG_OWNERS: &str = "tag.owners";
+    pub const TAG_SAVE: &str = "tag.save";
+    pub const TAG_COPY_CHANGES: &str = "tag.copy_changes";
+    pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
+    pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
+    pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
+    pub const TAG_TABLE: &str = "tag.table";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";

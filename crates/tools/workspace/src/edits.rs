@@ -263,7 +263,7 @@ fn check_entry(origin: Origin, e: &TagEdit) -> Result<(), String> {
         check_block_line(def, b).map_err(|why| format!("block {:?}: {why}", b.path))?;
     }
     for s in &e.set {
-        field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
+        crate::edit::check_set_path(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
     }
     Ok(())
 }

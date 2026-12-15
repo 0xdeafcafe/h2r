@@ -115,6 +115,8 @@ const ENV_ABI: &[&str] = &[
     "H2_PAIR", "H2_PAIR_LD", "H2_PAIR_ST", "H2_SSE_RUN", "H2_SSE_RUN_NF", "H2_UNDEFF", "H2_WRITE_XMM", "H2_XFER",
     // A -D macro that only keys the compiler cache (emit/src/compile/pgo.rs).
     "H2_PGO_PROFILE",
+    // The generated C's guest RAM size, a -D macro (emit/src/compile.rs, `ram_size_flag`).
+    "H2_RAM_SIZE",
     // A placeholder in a usage message (`H2_NAME=VALUE`).
     "H2_NAME",
 ];
@@ -125,7 +127,7 @@ const MAX_LINES: usize = 600;
 
 /// docs/<group>/<crate>/...: a folder under a crate group's docs names a
 /// crate. These folders hold a family of crates, or code outside crates/.
-const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "live/web"];
+const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "games/evolved", "live/web"];
 /// Group-level folders that are not crates.
 const TREE_FOLDERS: &[&str] = &["notes"];
 /// Paths used as examples in doc comments, not citations.

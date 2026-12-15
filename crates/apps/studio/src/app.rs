@@ -131,6 +131,9 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_changes;
+pub mod tag_checkpoint;
+pub mod tag_structure;
 pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
@@ -717,6 +720,9 @@ pub enum Action {
     // Tags.
     /// A tag editor command: select a tag, write a field, change a block.
     Tag(TagAction),
+    /// A list command with what changes with it (a deep copy, index
+    /// fields renumbered), one undo step (`app::tag_structure`).
+    Structure(tag_structure::Command),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -2350,6 +2356,7 @@ impl App {
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
+            Action::Structure(c) => self.run_structure(c),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
@@ -2560,7 +2567,11 @@ impl App {
             .map_err(|e| e.to_string())
             .and_then(|mut m| self.tags.load(&mut m).map_err(|e| e.to_string()));
         match r {
-            Ok(()) => self.mark_elsewhere(),
+            Ok(()) => {
+                // Saved: the disc with what the enabled packages give the map.
+                self.apply_saved_baseline();
+                self.mark_elsewhere();
+            }
             Err(e) => {
                 self.tags.error = Some(e.clone());
                 self.error(format!("tags: {e}"));
@@ -2569,7 +2580,9 @@ impl App {
         self.tag_preview = None;
     }
 
-    /// Hand the tag editor's changed runs to the session, which saves them.
+    /// Hand the tag editor's changed runs to the session, which saves them
+    /// with the map, and write the draft's recovery file
+    /// (`App::sync_edit_lines`).
     fn push_tag_patches(&mut self) {
         if !self.tags.is_open() {
             return;
@@ -2981,59 +2994,46 @@ impl App {
         }
     }
 
-    /// File > Save for a map with no home of its own: the tag edits are
-    /// lines in package `id`, and the level geometry goes in as its map
-    /// patch (docs/apps/studio/bsp-editing.md, "Saving"). The other edits
-    /// (`Session::edits_beyond_lines`: placements first) are neither, so
-    /// Save names them as not saved and asks the window for Export map...
-    /// The map counts as saved only when the package holds every edit. The
-    /// tag edits counted are those the package's build receipt applies on
-    /// the map (`edit_target::tally`), not the lines asked for: a patch its
-    /// guard skips, that is off or that misses the map is named as not
-    /// saved.
-    /// Lines from before another package was chosen are looked for in the
-    /// package they were written to (`App::earlier_tally`) and named there;
-    /// the new target is never said to hold them.
+    /// File > Save for a map with no home of its own: the tags' draft is
+    /// filed as patches in package `id` (`App::save_tags`), and the level
+    /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
+    /// "Saving"). The other edits (`Session::edits_beyond_lines`:
+    /// placements first) are neither, so Save names them as not saved and
+    /// asks the window for Export map... The map counts as saved only when
+    /// the package holds every edit: the tag edits counted are those the
+    /// package's build receipt applies on the map, not the lines asked for;
+    /// a line its guard skips, that is off or misses the map, and a change
+    /// no line can say are named as not saved and stay in the draft.
     fn save_to_edit_target(&mut self, id: &str) {
         let mut held = Vec::new();
         let mut missed = Vec::new();
         let mut elsewhere = Vec::new();
         let map = self.session.map_name().unwrap_or("the map").to_owned();
-        match self.journal_edit_lines() {
-            Ok(j) => {
-                match self.target_tally(id, &map) {
-                    Ok(t) => {
-                        if t.applied > 0 {
-                            held.push(edit_target::tag_edits(t.applied));
-                        }
-                        missed.extend(t.skipped);
-                    }
-                    Err(e) => missed.push(format!("the tag edits ({e})")),
-                }
-                // Lines from before the target was chosen stay in the
-                // package they were written to: named there, checked there.
-                let (earlier, lost) = self.earlier_tally(id, &map);
-                for (pkg, n) in earlier {
-                    if pkg == id {
-                        held.push(edit_target::tag_edits(n));
-                    } else {
-                        elsewhere.push(format!("{pkg} holds {} made before edits went to {id}", edit_target::tag_edits(n)));
-                    }
-                }
-                missed.extend(lost);
-                if !j.held {
-                    missed.push(match j.skipped.first() {
-                        Some(why) => format!(
-                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
-                        ),
-                        None => "the tag changes (edits do not go to a package here)".to_owned(),
-                    });
-                    // The map stays unsaved: the whole map is the one file
-                    // that holds the change.
-                    self.offer_export();
-                }
+        if !self.edits.uses_target() {
+            // A test's document: its changes go to no package.
+            if !edit_lines::of_doc(&self.tags).changed.is_empty() {
+                missed.push("the tag changes (edits do not go to a package here)".to_owned());
             }
-            Err(e) => missed.push(format!("the tag edits ({e})")),
+        } else {
+            match self.save_tags(id, None, None) {
+                Ok(r) => {
+                    if r.applied > 0 {
+                        held.push(edit_target::tag_edits(r.applied));
+                    }
+                    missed.extend(r.skipped.iter().map(|s| format!("{s} (in {id})")));
+                    missed.extend(r.failed.iter().cloned());
+                    elsewhere.extend(r.elsewhere.iter().cloned());
+                    if let Some(why) = r.needs_export.first() {
+                        missed.push(format!(
+                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
+                        ));
+                        // The map stays unsaved: the whole map is the one
+                        // file that holds the change.
+                        self.offer_export();
+                    }
+                }
+                Err(e) => missed.push(format!("the tag edits ({e})")),
+            }
         }
         if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
             match self.save_bsp(Some(id)) {
