@@ -23,6 +23,13 @@
 //!   basis, the angle, sequence and radius draws, the sprite rectangle and
 //!   the residency refusal; with `sprite_rect` `0x17cb00`, `basis_from_plane`
 //!   `0x142390` and `VECTOR_PERPENDICULAR` `0x11d000`, which only setup calls.
+//! - [`frame`]: `frame_build` `0x17d9a0` (setup's last step), `plane_point`
+//!   `0x120790`, `surface_plane_reach` `0x17d900`, and the absorbed leaves
+//!   `0x120850` (dominant axis) and `0x11cf50` (angle).
+//! - [`clip`]: `clip_surface` `0x17dd80`, `clip_polygon` `0x23a6f0`, the
+//!   segment-sphere test `0x11e5e0`, the kind table `0x444a38`.
+//! - [`gather`]: `0x17fd20`, the flood over the seed's neighbours and the
+//!   bend round a shared edge.
 //!
 //! Floats follow decal-builder-port.md "Float rules": SSE sequences on
 //! [`sim_core::det::Fp`] in instruction order, x87 ones on
@@ -37,8 +44,13 @@ use sim_core::det::{Fp, St, X87};
 use crate::decals::DecalLimits;
 use crate::random;
 
+pub mod clip;
+pub mod frame;
+pub mod gather;
 pub mod setup;
 
+#[cfg(test)]
+mod geometry_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -212,6 +224,9 @@ pub struct Placement {
 pub struct DecalTag {
     /// `+0`, [`flags`].
     pub flags: u16,
+    /// `+2`, the type (scratch, splatter, burn, painted sign): the row of
+    /// [`clip::KINDS`] gather and the clip read.
+    pub kind: u16,
     /// `+4`: the record's mode, the bucket row it is linked in and the
     /// render layer.
     pub layer: u16,

@@ -73,6 +73,9 @@ pub struct DecalLimits {
     pub allocations: usize,
     /// Vertices (and polygons) of the builder's work list.
     pub work_vertices: usize,
+    /// Surfaces of each of gather's two lists: those reached and those to
+    /// bend onto.
+    pub work_surfaces: usize,
     /// Points a clipped polygon holds.
     pub clip_points: usize,
     /// Clusters a decal spreads to.
@@ -92,6 +95,7 @@ impl DecalLimits {
         bucket_clusters: 512,
         allocations: 0x400,
         work_vertices: 0x400,
+        work_surfaces: 0x400,
         clip_points: 12,
         spread_clusters: 0x200,
         vertex_bytes: 0x14000,
