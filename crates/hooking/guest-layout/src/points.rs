@@ -3568,6 +3568,11 @@ points! { ALL;
     /// The unit takes a weapon in the way `mode` (0 to 7) names; `al` whether
     /// it did.
     UNIT_ADD_WEAPON @ 0x000c_d0c0: [fn(unit: stack 0, weapon: stack 1, mode: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The camouflage switched on or off (the unit's mode, ticks, flag bit 3
+    /// and rate), then the state's sound (`c5890`).
+    UNIT_CAMO_SET @ 0x000c_5740: [fn(unit: eax, on: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The globals' sound for a unit state, played on the object in `esi`.
+    UNIT_STATE_SOUND @ 0x000c_5890: [fn(state: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";

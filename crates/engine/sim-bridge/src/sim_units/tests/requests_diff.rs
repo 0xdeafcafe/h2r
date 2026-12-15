@@ -352,3 +352,122 @@ mod notice {
         }
     }
 }
+
+// `c5740` and `c5890`.
+
+mod camo {
+    use super::*;
+    use crate::sim_units::requests;
+    use sim_objects::unit_update::camo_switch::addr as ca;
+
+    const PLAYERS_ARRAY: u32 = 0x0060_5000;
+    const PLAYERS_DATA: u32 = 0x0060_5100;
+    const GAME: u32 = 0x0060_6000;
+    const RATE: u32 = 0x0060_6200;
+    const GLOBALS: u32 = 0x0060_6400;
+    const SOUNDS: u32 = 0x0060_6800;
+
+    fn e_camo(cx: Cx) -> EntryFuture {
+        Box::pin(requests::camo_set_entry(cx))
+    }
+
+    fn e_sound(cx: Cx) -> EntryFuture {
+        Box::pin(requests::state_sound_entry(cx))
+    }
+
+    /// The globals' sounds by state (none or one), the scales from the
+    /// image, and the zeroed frames below the entry. `None` without the
+    /// image.
+    fn sounds(w: &mut Writes, r: &mut Rng) -> Option<()> {
+        put(w, ca::GLOBALS, GLOBALS);
+        w.push((GLOBALS, vec![0; 0x200]));
+        put(w, GLOBALS + 0x134, SOUNDS);
+        w.push((SOUNDS, vec![0; 0x140]));
+        for state in 0..8 {
+            put(w, SOUNDS + 8 * state + 0xe8, r.pick(&[NONE, 0x1234_0042]));
+        }
+        for at in [ca::K_ONE, ca::K_HARD, ca::K_LEGEND, ca::K_TICKS, ca::K_RATE_ON, ca::K_TICKS_OFF, ca::K_RATE_OFF] {
+            put(w, at, image_word(at)?);
+        }
+        w.push((STACK - 0x40, vec![0; 0x40]));
+        Some(())
+    }
+
+    /// The unit (slot 1) with its player link, the player's flag, the game
+    /// mode and difficulty, the Envy skull and the tick rate.
+    fn world(r: &mut Rng) -> Option<Writes> {
+        let mut w: Writes = Vec::new();
+        put(&mut w, points::OBJECTS.base, ARRAY);
+        put(&mut w, ARRAY + 0x44, DATA_PTR);
+        w.push((DATA_PTR, vec![0; 24]));
+        put(&mut w, DATA_PTR + 12 + 8, BODY);
+        let mut body = vec![0u8; BODY_SIZE as usize];
+        body[0x13c..0x140].copy_from_slice(&r.pick(&[NONE, 0x0007_0002, 0x0007_0002]).to_le_bytes());
+        body[0x1fc..0x1fe].copy_from_slice(&(r.pick(&[0xffff, 0xffff, 3]) as u16).to_le_bytes());
+        body[0x2bc] = r.pick(&[0, 1, 1, 2]) as u8;
+        body[0x2be..0x2c0].copy_from_slice(&0x5555u16.to_le_bytes());
+        body[0x134..0x138].copy_from_slice(&r.pick(&[0, 8, 0xffff_ffff]).to_le_bytes());
+        w.push((BODY, body));
+        put(&mut w, ca::PLAYERS, PLAYERS_ARRAY);
+        put(&mut w, PLAYERS_ARRAY + 0x44, PLAYERS_DATA);
+        w.push((PLAYERS_DATA + 2 * 0x21c + 0x88, vec![r.pick(&[0, 1, 1, 2]) as u8]));
+        put(&mut w, ca::GAME_GLOBALS, GAME);
+        w.push((GAME, vec![0; 0x140]));
+        put(&mut w, GAME + 8, r.pick(&[1, 1, 2]));
+        w.push((GAME + 0x132, (r.pick(&[0, 1, 2, 3]) as u16).to_le_bytes().to_vec()));
+        w.push((ca::ENVY, vec![r.pick(&[0, 1]) as u8]));
+        put(&mut w, ca::TICK_RATE, RATE);
+        w.push((RATE + 2, (r.pick(&[30, 60, 0xfff0, 0x7fff]) as u16).to_le_bytes().to_vec()));
+        sounds(&mut w, r)?;
+        Some(w)
+    }
+
+    #[test]
+    fn the_typed_camo_set_matches_c5740() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=600u32 {
+            let mut r = Rng::new(seed);
+            let Some(writes) = world(&mut r) else { return };
+            let stubs = [Stub::new(ca::SOUND, 0, 0, r.next())];
+            let regs = Regs { eax: UNIT, ecx: r.next(), ebx: r.next(), ..Default::default() };
+            let on = r.pick(&[0, 1, 0x100, 0xffff_ff01]);
+            let case = Case {
+                point: 0x000c_5740,
+                writes: &writes,
+                regs,
+                stack: &[on],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE), (STACK - 4, 4), (STACK + 4, 4), (STACK - 0x24, 8)],
+            };
+            check_balanced(&format!("c5740 seed {seed}"), &case, &e_camo, u32::MAX);
+        }
+    }
+
+    #[test]
+    fn the_typed_state_sound_matches_c5890() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=200u32 {
+            let mut r = Rng::new(seed);
+            let mut w: Writes = Vec::new();
+            if sounds(&mut w, &mut r).is_none() {
+                return;
+            }
+            let stubs = [Stub::new(ca::SOUND, 0, 0, r.next())];
+            let state = r.pick(&[0, 1, 2, 3, 4, 5, 7]) | (r.next() & 0xffff_0000);
+            let regs = Regs { eax: state, ebx: r.next(), esi: r.next(), edi: r.next(), ..Default::default() };
+            let case = Case {
+                point: 0x000c_5890,
+                writes: &w,
+                regs,
+                stack: &[],
+                stubs: &stubs,
+                watch: &[(STACK - 0x10, 0x10)],
+            };
+            check_balanced(&format!("c5890 seed {seed}"), &case, &e_sound, u32::MAX);
+        }
+    }
+}

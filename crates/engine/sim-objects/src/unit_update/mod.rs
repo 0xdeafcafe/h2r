@@ -33,6 +33,7 @@
 //! | `114330` | [`anim_request::channel_restart`], over a [`Callout`](crate::callout::Callout) host | [`anim_request`] |
 //! | `10f430` (with `1137b0`) | [`anim_notice::notice`], over a [`Callout`](crate::callout::Callout) host | [`anim_notice`] |
 //! | `cd0c0` | [`weapon_add::add_weapon`], over a [`Callout`](crate::callout::Callout) host | [`weapon_add`] |
+//! | `c5740` (with `c5340`), `c5890` | [`camo_switch::camo_set`], [`camo_switch::state_sound`], over a [`Callout`](crate::callout::Callout) host | [`camo_switch`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -65,6 +66,7 @@ pub mod anim_notice;
 pub mod anim_request;
 pub mod anim_state;
 pub mod camo;
+pub mod camo_switch;
 pub mod clamp;
 pub mod contact;
 pub mod control;
