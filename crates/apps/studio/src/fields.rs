@@ -213,6 +213,37 @@ impl Settings {
         }
         out
     }
+
+    /// Take the part of the settings that belongs to one tab's view (the
+    /// search, Changed only, the tab and the open bars), leaving defaults:
+    /// what a tag page parks when another tab comes to the front
+    /// (`app::tag_view`).
+    pub fn take_view(&mut self) -> ViewSettings {
+        ViewSettings {
+            search: std::mem::take(&mut self.search),
+            changed: std::mem::take(&mut self.changed),
+            tab: std::mem::take(&mut self.tab),
+            form: std::mem::take(&mut self.form),
+        }
+    }
+
+    /// Put a parked tab's view back.
+    pub fn put_view(&mut self, view: ViewSettings) {
+        self.search = view.search;
+        self.changed = view.changed;
+        self.tab = view.tab;
+        self.form = view.form;
+    }
+}
+
+/// The settings one tab's view owns ([`Settings::take_view`]); the rest of
+/// [`Settings`] is the user's, shared by every tab and saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ViewSettings {
+    pub search: String,
+    pub changed: bool,
+    pub tab: String,
+    pub form: form::Shown,
 }
 
 /// The key a `Show as` choice is kept by: the tag's group, the element's
@@ -337,12 +368,65 @@ pub struct PanelState {
     issues: Option<Arc<IssueIndex>>,
     /// The rows drawn this frame, in order (nested elements included).
     pub drawn: Vec<Drawn>,
+    /// The screen top of each row in [`Self::drawn`], index for index:
+    /// what the path bar reads to name the topmost visible row.
+    pub drawn_y: Vec<f32>,
     /// The tag, element prefix and list paths of the form drawn last: what
     /// the search row's expand and collapse buttons act on.
     expandable: Option<(TagId, String, Vec<String>)>,
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
+}
+
+/// The part of a [`PanelState`] one tab's view owns: the open elements,
+/// the selected row, the bytes shown, the lists' filters and folds. A tag
+/// page parks it with the tab when another comes to the front
+/// (`app::tag_view`).
+#[derive(Clone, Debug, Default)]
+pub struct PanelView {
+    index: HashMap<(TagId, u32), u32>,
+    pub selected: Option<Selected>,
+    pub bytes: Option<Element>,
+    auto_opened: HashSet<(TagId, u32)>,
+    filters: HashMap<(TagId, u32), String>,
+    show_empty: HashSet<(TagId, u32)>,
+}
+
+impl PanelState {
+    /// Take this tab's view out of the panel, leaving it as a fresh tab's.
+    pub fn take_view(&mut self) -> PanelView {
+        self.clear_field_focus();
+        self.text.clear();
+        self.math.clear();
+        self.problem = None;
+        PanelView {
+            index: std::mem::take(&mut self.index),
+            selected: self.selected.take(),
+            bytes: self.bytes.take(),
+            auto_opened: std::mem::take(&mut self.auto_opened),
+            filters: std::mem::take(&mut self.filters),
+            show_empty: std::mem::take(&mut self.show_empty),
+        }
+    }
+
+    /// Put a parked tab's view back into the panel.
+    pub fn put_view(&mut self, view: PanelView) {
+        self.index = view.index;
+        self.selected = view.selected;
+        self.bytes = view.bytes;
+        self.auto_opened = view.auto_opened;
+        self.filters = view.filters;
+        self.show_empty = view.show_empty;
+    }
+
+    /// The panel's settings were changed outside it (a parked tab's view
+    /// put back into [`App::tag_fields`]): the next [`Self::follow`] reads
+    /// them again.
+    pub fn reread_settings(&mut self, app: &App) {
+        self.settings = app.tag_fields.clone();
+        self.settings_changed = false;
+    }
 }
 
 impl PanelState {
@@ -732,6 +816,7 @@ fn panel_inner(
     only: Option<&'static [&'static str]>,
 ) {
     st.drawn.clear();
+    st.drawn_y.clear();
     st.expandable = None;
     st.keep_selection(doc);
     let Some((at, layout)) = doc.resolve(tag, path) else {
@@ -1217,6 +1302,7 @@ impl Cx<'_, '_> {
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
         self.st.drawn.push(r.drawn());
+        self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
         self.unit_shown = false;
         self.field(at, layout, r);
         (self.mark_field)(self.tag, r.address);

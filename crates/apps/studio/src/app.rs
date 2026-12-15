@@ -126,10 +126,12 @@ pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
 pub mod subject;
+pub mod field_addr;
 pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
 pub mod links;
@@ -1176,6 +1178,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// Each tag tab's view: the one in front and the parked ones
+    /// (`app::tag_view`).
+    pub tag_views: tag_view::TagViews,
     /// The selected tag's shared-map line, for the tag and revision.
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     /// Another map of the source shown read-only in the Tags tool (a
@@ -1384,6 +1389,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
             interact: Default::default(),
