@@ -115,6 +115,8 @@ const ENV_ABI: &[&str] = &[
     "H2_PAIR", "H2_PAIR_LD", "H2_PAIR_ST", "H2_SSE_RUN", "H2_SSE_RUN_NF", "H2_UNDEFF", "H2_WRITE_XMM", "H2_XFER",
     // A -D macro that only keys the compiler cache (emit/src/compile/pgo.rs).
     "H2_PGO_PROFILE",
+    // The generated C's guest RAM size, a -D macro (emit/src/compile.rs, `ram_size_flag`).
+    "H2_RAM_SIZE",
     // A placeholder in a usage message (`H2_NAME=VALUE`).
     "H2_NAME",
 ];

@@ -30,7 +30,8 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-mod directory;
+pub mod directory;
+pub mod finder;
 mod package;
 mod pak;
 mod tag;
