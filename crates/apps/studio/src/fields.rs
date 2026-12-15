@@ -1839,8 +1839,7 @@ impl Cx<'_, '_> {
         // it does not; a switches well opens to its list, whose boxes are off.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
         let well = matches!(f.kind, Kind::Flags { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);| Kind::Datum { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref);
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);
         // A line under the control: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
