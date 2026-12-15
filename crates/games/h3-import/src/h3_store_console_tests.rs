@@ -160,3 +160,31 @@ fn absent_takes_are_logged_with_each_local_slot_only() {
     assert!(console.digest(&report, true).console.join("\n").contains(&note(1305)));
     assert_eq!(report.rejection_count(), 0);
 }
+
+/// The imports of one run (one per map) share a console: a later map's
+/// console says none of an earlier map's errors, counts them, and keeps all
+/// of them in its log.
+#[test]
+fn a_run_says_each_error_once_across_its_imports() {
+    let console = Console::default();
+    let (first, second) = (report("docks"), report("chill"));
+    assert_eq!(console.listed(&first), 0);
+    let d1 = console.clone().digest(&first, false);
+    assert_eq!(d1.console.len(), 2, "{:?}", d1.console);
+    assert_eq!(console.listed(&second), 2);
+    let d2 = console.clone().digest(&second, false);
+    assert!(d2.console.is_empty(), "{:?}", d2.console);
+    assert!(d2.log.iter().any(|l| l.contains("did not convert")), "the log keeps every error");
+    let line = second.console_line(Duration::from_millis(16_600), console.listed(&second));
+    assert_eq!(line, "chill: 16.6 s, new 0, reused 0, 2 error(s) (2 already listed); tags converted");
+    assert_eq!(first.console_line(Duration::from_secs(1), 0), "docks: 1.0 s, new 0, reused 0, 2 error(s); tags converted");
+}
+
+#[test]
+fn a_menu_note_that_differs_only_by_map_name_is_said_once() {
+    let mut c = Console::default();
+    let note = |stem: &str| format!("menu data: {stem}.mapinfo: disc: file not found: maps/info/{stem}.mapinfo");
+    assert!(c.note(&note("docks"), "docks").is_some_and(|l| l.contains("docks.mapinfo")));
+    assert_eq!(c.note(&note("chill"), "chill"), None);
+    assert!(c.note("menu data: the disc: unreadable", "chill").is_some());
+}

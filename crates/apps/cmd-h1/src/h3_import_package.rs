@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, converter_version, disc_and_loose_maps, import};
+use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -215,8 +215,11 @@ impl Converter for Halo3 {
         if todo.is_empty() {
             return;
         }
+        // One memory for the run: a map's import says only the errors the
+        // maps before it did not (docs/games/h3/import.md, "Console and log").
+        let console = h3_import::h3_store_console::Console::default();
         let mut one = |maps: &[String], say: &mut dyn FnMut(String)| {
-            catch_unwind(AssertUnwindSafe(|| self.run(&input.path, maps, &mut *say)))
+            catch_unwind(AssertUnwindSafe(|| self.run_with(&input.path, maps, console.clone(), &mut *say)))
                 .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))))
         };
         // A forced run converts every map in one import: it starts the
@@ -272,11 +275,22 @@ impl Halo3 {
 
     /// Convert the selected maps without marking the whole disc as current.
     pub fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
+        self.run_with(h3, maps, Default::default(), say)
+    }
+
+    /// [`Halo3::run`] with the console memory of the run it belongs to.
+    pub fn run_with(
+        &self,
+        h3: &Path,
+        maps: &[String],
+        console: h3_import::h3_store_console::Console,
+        say: &mut dyn FnMut(String),
+    ) -> Result<Summary> {
         crate::safe_out::protect(h3);
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");
         let loose = self.loose_maps();
-        import(
+        import_with(
             &Request {
                 iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 loose: &loose,
@@ -287,6 +301,7 @@ impl Halo3 {
                 dry_run: false,
                 verbose: std::env::var_os("H2_IMPORT_VERBOSE").is_some_and(|v| v != "0"),
             },
+            console,
             &mut |s| say(format!("halo3: {s}")),
         )
     }

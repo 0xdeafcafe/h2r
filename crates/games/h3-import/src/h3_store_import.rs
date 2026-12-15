@@ -242,14 +242,21 @@ impl MapReport {
     /// The short line the console prints as the map's tags convert, in the
     /// Halo 1 import's shape ([`h1_import::console::map_line`]): name,
     /// time, keys new and reused (bitmaps, sounds and structures), errors so
-    /// far. The lightmap bundles and texture packs come after, and so do the
-    /// errors they add: those are in the log ([`MapReport::line`]).
-    pub fn console_line(&self, time: std::time::Duration) -> String {
+    /// far, and how many of them an earlier map of the run listed already
+    /// (`listed`, [`Console::listed`]; the console says each once). The
+    /// lightmap bundles and texture packs come after, and so do the errors
+    /// they add: those are in the log ([`MapReport::line`]).
+    pub fn console_line(&self, time: std::time::Duration, listed: usize) -> String {
         let (b, s) = (&self.bitmaps, &self.bsps);
         let snd = [&self.sounds.looping, &self.sounds.sounds, &self.sounds.environments];
         let new = b.new + s.new + snd.iter().map(|c| c.new).sum::<usize>();
         let reused = b.reused + s.reused + snd.iter().map(|c| c.reused + c.variant).sum::<usize>();
-        h1_import::console::map_line(&self.stem, time, new, reused, self.rejection_count(), "tags converted")
+        let line = h1_import::console::map_line(&self.stem, time, new, reused, self.rejection_count(), "tags converted");
+        if listed == 0 {
+            return line;
+        }
+        // "docks: 16.6 s, new 3, reused 9, 5 error(s) (4 already listed); tags converted"
+        line.replacen("; tags converted", &format!(" ({listed} already listed); tags converted"), 1)
     }
 
     /// The full line, for the log.
@@ -484,6 +491,12 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
 /// The import. `Err` only when nothing could start (the disc or a map
 /// unreadable); a tag that fails is in the report and the store.
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
+    import_with(r, Console::default(), say)
+}
+
+/// [`import`] with the console's memory of a run of several imports: an error
+/// an earlier import of the run said is not said again, only counted.
+pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let started = Instant::now();
     let root = content::store::tags_root(r.data);
     let repo = (!r.dry_run).then(|| TagRepo::open(&root)
@@ -501,7 +514,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let stale = begin_import(&mut store, &version, r.force)?;
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
-    let mut run = Run::default();
+    let mut run = Run { console, ..Run::default() };
     // What each sound converted to, from earlier imports (h3_store_memo).
     let halo3_dir = root.join(Game::Halo3.dir());
     run.sound_memo = Memo::load(&halo3_dir, r.force);
@@ -810,7 +823,6 @@ fn shared_cast(
         if let Some(sha) = &receipt
             && run.cast.current(stem, sha)
         {
-            say(format!("  shared campaign characters: {stem} ({} roles), exported already", units.len()));
             reports.push(MapReport::cached(store, &format!("shared-{stem}")));
             continue;
         }
@@ -1527,7 +1539,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // What the disc says of the level for the map list: its names,
     // descriptions and picture (docs/games/h3/level-info.md).
     for note in &menu.notes {
-        if let Some(line) = run.console.once(format!("  {note}")) {
+        if let Some(line) = run.console.note(note, &source.stem) {
             say(line);
         }
     }
@@ -1598,7 +1610,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         bsps: bsps.len(),
         objects: report.level.object_methods.iter().cloned().collect(),
     });
-    say(report.console_line(map_started.elapsed()));
+    say(report.console_line(map_started.elapsed(), run.console.listed(&report)));
     Ok(report)
 }
 
