@@ -68,7 +68,9 @@ fn f(v: f32) -> u32 {
 /// sharing the diagonal, and a third surface of another pane across an
 /// edge, which the flood leaves.
 fn bsp_writes(w: &mut Writes, header: u32) {
-    let mut words16 = vec![0u32; 16];
+    // The empty blocks point at the header: `wide_level`'s image starts
+    // there, and a read at 0 faults in it even for no bytes.
+    let mut words16: Vec<u32> = (0..16).map(|k| if k % 2 == 1 { header } else { 0 }).collect();
     words16[2..4].copy_from_slice(&[1, PLANES_AT]);
     words16[10..12].copy_from_slice(&[3, SURFACES_AT]);
     words16[12..14].copy_from_slice(&[7, EDGES_AT]);
@@ -386,7 +388,7 @@ fn on_a_wide_map_the_pane_breaks_as_on_the_guest_bsp() {
     for (at, len) in WATCH {
         assert_eq!(wide_guest.bytes(*at, *len as usize).unwrap(), guest.bytes(*at, *len as usize).unwrap(), "{at:#x}");
     }
-    assert_eq!(guest.bytes(MASK + 1, 1).unwrap(), [0], "the pane's bit is clear");
+    assert_eq!(guest.bytes(MASK + 1, 1).unwrap(), [!(1u8 << PANE)], "the pane's bit is clear, the others set");
 }
 
 /// A wide BSP with no surface of the pane breaks nothing: a gap, and the
@@ -537,7 +539,7 @@ fn on_a_wide_map_area_damage_breaks_the_pane_the_sphere_meets() {
     for (at, len) in WATCH {
         assert_eq!(area_guest.bytes(*at, *len as usize).unwrap(), direct_guest.bytes(*at, *len as usize).unwrap(), "{at:#x}");
     }
-    assert_eq!(area_guest.bytes(MASK + 1, 1).unwrap(), [0], "the pane's bit is clear");
+    assert_eq!(area_guest.bytes(MASK + 1, 1).unwrap(), [!(1u8 << PANE)], "the pane's bit is clear, the others set");
 }
 
 /// A sphere that meets no pane breaks nothing on a wide map.

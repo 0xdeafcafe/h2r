@@ -356,6 +356,9 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     }
     let s = g.u32(STRUCTURE);
     let (header, _) = header_of(&g, g.u32(s + 0x18), instance);
+    // The shatter floods from the seed found; peers get the caller's word
+    // as it came (`a87a0` below), `NONE` on a wide map.
+    let caller_seed = seed;
     let Some((seed, material)) = seed_surface(&cx, header, breakable, seed) else { return done() };
     let row = g.u32(s + 0x10).wrapping_add((material as u32).wrapping_mul(0x14));
     let global = u32::from(g.u16(row.wrapping_add(8)));
@@ -421,7 +424,7 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     let shatter_esp = frame.base.wrapping_sub(16 + 4);
     shatter(&cx, shatter_esp, Shatter { instance, breakable, packet, seed }).await;
     g.put_u8(MONITOR_BYTE, 0);
-    let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, seed]);
+    let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, caller_seed]);
     callouts::call(&cx, "pane break a87a0", frame.below(call)).await;
     callouts::call(&cx, "pane break a8ee0", frame.below(GuestCall::new(NOTIFY).edx(breakable).esi(instance))).await;
 
