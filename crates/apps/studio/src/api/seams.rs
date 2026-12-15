@@ -104,6 +104,7 @@ pub trait Provider {
 
 /// Registers every tool's provider. Each lane adds its line here.
 pub fn register(api: &mut Api) {
+    api.register(Box::new(super::campaign_evolved_scan::EvolvedScanApi));
     // studio-tags: every field of any tag through the Tags tool's commands.
     api.register(Box::new(super::tag_fields::TagFields));
     // The tags' draft, Save and checkpoints.

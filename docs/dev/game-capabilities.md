@@ -245,7 +245,7 @@ unaffected. This list replaces its slice 5.
 - That Halo 2's native vehicle update can be wrapped as a step without a frame-time cost. It runs from the recompiled code today.
 - The owed answers: `h2 games list` counts them per game; each note names what runs instead.
 - That the Halo 3 HUD takes the build's health meter fit and draws two weapons. Neither was run.
-- Halo: Campaign Evolved has a container reader (`campaign-evolved-map`, [containers.md](../games/campaign-evolved/containers.md)) and no converter, so it has no manifest yet; its answers wait on what the converter can read.
+- Campaign Evolved registers `campaign-evolved-game`, which answers every capability through its manifest.
 
 ## Decisions
 
