@@ -13,7 +13,9 @@
 //! answered in the interpreter; the model runs as a [`Commit`] that stops
 //! at each stub, which the test answers on the model's memory before the
 //! next advance. Registers, both logs and every byte outside the dead
-//! stack must agree. Without the image the tests return.
+//! stack must agree. The arm's tests add a stand-in contact listener
+//! answered in Rust that makes effect calls (`commit::Step::Guest`), run in
+//! place on the lifted side. Without the image the tests return.
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
@@ -167,6 +169,13 @@ fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
         if cpu.eip == STUB {
             let sp = cpu.gpr[4];
             stub(mem, cpu.gpr[1], sp);
+            cpu.eip = mem.read_u32(sp).unwrap();
+            cpu.gpr[4] = sp + 8;
+            continue;
+        }
+        if cpu.eip == FX_ENTRY {
+            let sp = cpu.gpr[4];
+            fx_lifted(mem, cpu.gpr[1], sp);
             cpu.eip = mem.read_u32(sp).unwrap();
             cpu.gpr[4] = sp + 8;
             continue;
@@ -542,10 +551,11 @@ fn entry_cpu(fpu: Fpu) -> runtime::CpuAbi {
 }
 
 /// The arm to its return on guest memory, each guest call answered by
-/// [`stub_guest`] as the runtime would make it. How it ended and the
-/// guest calls it made.
+/// [`stub_guest`] (a listener or the removal) or [`fx_guest`] (an effect
+/// call inside the [`fx_walk`] listener, answered in Rust) as the runtime
+/// would make it. How it ended and the guest calls it made.
 fn drive_arm(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, why: &str) -> (Committed, u32) {
-    let (mut drive, mut next) = Drive::begin(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+    let (mut drive, mut next) = Drive::begin_with(cpu, g, Some(fx())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
     assert_eq!(drive.target, EXIT, "{why}: the return address");
     loop {
         match next {
@@ -562,6 +572,10 @@ fn drive_arm(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, why: &str) -> (C
                 // them and scratches the rest.
                 cpu.ecx = 0xdead_0001;
                 cpu.edx = 0xdead_0002;
+                next = drive.resume(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?} after {} calls", drive.calls));
+            }
+            Next::Guest(call) => {
+                fx_guest(g, cpu, call, why);
                 next = drive.resume(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?} after {} calls", drive.calls));
             }
         }
@@ -630,6 +644,289 @@ fn a_decline_before_any_guest_call_leaves_the_call_to_the_lifted_body() {
     assert!(parity::status()[10].3 > declined, "counted on the arm");
     assert_eq!((cpu.esp, cpu.ecx, cpu.eax), (STACK, MANAGER, B), "the registers are the guest's");
     assert!(flat(&g, &base).bytes == mem.bytes, "nothing written");
+}
+
+// A contact listener answered in Rust that makes effect calls
+// (`commit::Step::Guest`), as Halo's `0x00277a00` does under its holds: the
+// stand-in [`fx_walk`] reads the listener and the event, calls the
+// effect code once or twice (`0x0018a6c0`'s convention, then
+// `0x00177260`'s) and reads back what each call stored. On the lifted
+// side the listener's slot is [`FX_ENTRY`], run in place with each effect
+// call made at once ([`Direct`]); in the arm it is a resumable listener
+// ([`Listener`]) whose effect calls the test makes as the runtime would
+// ([`fx_guest`]), reading the callee's inputs from the registers and the
+// stack the arm set.
+
+use engine::sim_physics::contact_commit::Listener;
+use engine::sim_physics::parity::CommitNext;
+use sim_havok::commit::GuestCall;
+use sim_havok::halo::Fallback as HaloFallback;
+use sim_havok::halo::activity_hold::Calls as HoldCalls;
+
+/// The stand-in listener's `vt[+0x00]`, its vtable and the listener.
+const FX_ENTRY: u32 = 0x0060_0fc0;
+const FX_VTABLE: u32 = 0x0075_5b00;
+const FX_LISTENER: u32 = 0x0075_5c00;
+/// The return address of the listener's effect call `n` is `FX_RET + n`.
+const FX_RET: u32 = 0x0060_0f00;
+/// The effect stub's log (count, then kind, handle, argument) and the word
+/// it stores for the listener to read back.
+const FX_LOG: u32 = 0x0075_e000;
+const FX_OUT: u32 = 0x0075_dff0;
+/// The two effect callees the stand-in calls.
+const ADOPT: u32 = 0x0018_a6c0;
+const DESTROY: u32 = 0x0017_7260;
+/// The listener's `+0x04`: the effect calls (1 or 2) in the low bits; it
+/// rejects the contact; it reads a word past guest memory after its first
+/// effect call.
+const REJECTS: u32 = 0x100;
+const STRANDS: u32 = 0x200;
+const PAST_RAM: u32 = 0x0100_0000;
+
+/// Guest memory as the effect stub sees it.
+trait Bus {
+    fn rd(&self, a: u32) -> u32;
+    fn wr(&mut self, a: u32, v: u32);
+}
+
+impl Bus for Journal<'_> {
+    fn rd(&self, a: u32) -> u32 {
+        self.get(a).unwrap()
+    }
+    fn wr(&mut self, a: u32, v: u32) {
+        self.put(a, v).unwrap();
+    }
+}
+
+impl Bus for runtime::Guest {
+    fn rd(&self, a: u32) -> u32 {
+        self.u32(a).unwrap()
+    }
+    fn wr(&mut self, a: u32, v: u32) {
+        self.set_u32(a, v).unwrap();
+    }
+}
+
+/// The effect callee on either side: logs `(kind, handle, argument)`,
+/// stores a word the listener reads back, returns the entry's number.
+fn fx(bus: &mut dyn Bus, kind: u32, handle: u32, arg: u32) -> u32 {
+    let n = bus.rd(FX_LOG);
+    for (k, v) in [kind, handle, arg].into_iter().enumerate() {
+        bus.wr(FX_LOG + 4 + 12 * n + 4 * k as u32, v);
+    }
+    bus.wr(FX_LOG, n + 1);
+    bus.wr(FX_OUT, handle.rotate_left(7) ^ 0x0100_0193u32.wrapping_mul(n + 1));
+    0x5500_0000 | n
+}
+
+fn rd(j: &Journal, a: u32) -> Result<u32, HaloFallback> {
+    j.get(a).ok_or(HaloFallback::Memory)
+}
+
+fn wr(j: &mut Journal, a: u32, v: u32) -> Result<(), HaloFallback> {
+    j.put(a, v).ok_or(HaloFallback::Memory)
+}
+
+/// The stand-in contact listener, thiscall `(event)`: a word of the
+/// listener and the event's ID to `+0x0c`; then each effect call, its
+/// site named first, the word it stored folded in and kept at `+0x10 +
+/// 4 n`; then the reject.
+fn fx_walk(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, this: u32, event: u32, esp: u32) -> Result<(), HaloFallback> {
+    let does = rd(j, this + 4)?;
+    let mut acc = rd(j, this + 8)? ^ (rd(j, event)? & 0xffff);
+    wr(j, this + 0x0c, acc)?;
+    for n in 0..does & 3 {
+        // `sub esp, 0xc` and the argument, then the return address.
+        calls.site(esp - 0x14, FX_RET + n);
+        if n == 0 {
+            let eax = calls.adopt_effect(j, fpu, acc | 1, this)?;
+            acc = acc.wrapping_add(eax);
+        } else {
+            calls.destroy_effect(j, fpu, acc, 1)?;
+        }
+        if does & STRANDS != 0 {
+            rd(j, PAST_RAM)?;
+        }
+        acc = acc.rotate_left(5) ^ rd(j, FX_OUT)?;
+        wr(j, this + 0x10 + 4 * n, acc)?;
+    }
+    if does & REJECTS != 0 {
+        wr(j, event + commit::event::REJECT, 1)?;
+    }
+    Ok(())
+}
+
+fn fx() -> Listener {
+    Listener { entry: FX_ENTRY, walk: fx_walk }
+}
+
+/// The lifted side's effect calls: each made at once on the journal.
+struct Direct;
+
+impl HoldCalls for Direct {
+    fn adopt_effect(&mut self, j: &mut Journal, _: Fpu, handle: u32, owner: u32) -> Result<u32, HaloFallback> {
+        Ok(fx(j, 1, handle, owner))
+    }
+    fn destroy_effect(&mut self, j: &mut Journal, _: Fpu, handle: u32, arg: u32) -> Result<(), HaloFallback> {
+        fx(j, 2, handle, arg);
+        Ok(())
+    }
+}
+
+/// The stand-in listener in the lifted run, at its entry `esp`.
+fn fx_lifted(m: &mut FlatMemory, this: u32, esp: u32) {
+    let event = m.read_u32(esp + 4).unwrap();
+    let before = m.clone();
+    let view = Flat(&before);
+    let mut j = Journal::new(&view);
+    fx_walk(&mut j, Fpu { mxcsr: 0x1f80, control: 0x027f }, &mut Direct, this, event, esp).unwrap();
+    apply(m, j);
+}
+
+/// An effect call the arm left at `call`, made as the runtime would: the
+/// return token where retail's return address is, the callee reading its
+/// registers and stack argument, popping it, eax its result, ecx and edx
+/// scratched.
+fn fx_guest(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, call: GuestCall, why: &str) {
+    assert_eq!(cpu.esp, call.esp + 4, "{why}: esp at the effect call");
+    assert_eq!(g.u32(call.esp).unwrap(), call.ret, "{why}: the effect call's return address");
+    assert!(call.ret == FX_RET || call.ret == FX_RET + 1, "{why}: the site named: {call:x?}");
+    assert_eq!(call.pop, 4, "{why}: one stack argument");
+    cpu.esp = call.esp;
+    let arg = g.u32(call.esp + 4).unwrap();
+    cpu.eax = match call.target {
+        ADOPT => {
+            assert_eq!(cpu.esi, cpu.eax, "{why}: 0x0018a6c0 takes the handle in eax and esi");
+            fx(g, 1, cpu.eax, arg)
+        }
+        DESTROY => {
+            fx(g, 2, cpu.edi, arg);
+            0xdead_0003
+        }
+        t => panic!("{why}: an effect call to {t:#x}"),
+    };
+    cpu.ecx = 0xdead_0001;
+    cpu.edx = 0xdead_0002;
+    cpu.esp = call.esp + 4 + call.pop;
+}
+
+/// The stand-in listener appended to the world's contact listeners (so
+/// the walk, last to first, calls it first), its `+0x04` `does`.
+fn fx_listener(r: &mut Rng, m: &mut FlatMemory, does: u32) {
+    word(m, FX_VTABLE, FX_ENTRY);
+    word(m, FX_LISTENER, FX_VTABLE);
+    word(m, FX_LISTENER + 4, does);
+    word(m, FX_LISTENER + 8, r.u32());
+    let data = m.read_u32(WORLD + 0xb4).unwrap();
+    let count = m.read_u32(WORLD + 0xb8).unwrap();
+    word(m, data + 4 * count, FX_LISTENER);
+    word(m, WORLD + 0xb8, count + 1);
+    word(m, FX_LOG, 0);
+}
+
+/// A first point of each class whose world contact walk meets the
+/// stand-in listener making one or two effect calls (and sometimes
+/// rejecting the contact, so the removal follows them), among stub
+/// listeners: through the arm every effect call is a `Next::Guest` with
+/// the callee's registers and stack argument, its eax and stores reach the
+/// listener's replay, and the registers and every byte outside the dead
+/// stack (the effect log, the words the listener kept) equal the lifted
+/// call's with the listener run in place.
+#[test]
+fn the_arm_runs_the_effect_calls_inside_a_rust_listener_as_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut made, mut rejected) = ([0u32; 2], 0);
+    for seed in 0..96u64 {
+        let mut r = Rng(0x318c_5000 + seed);
+        let mut mem = base.clone();
+        first_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize]);
+        let effects = 1 + ((seed / 3) % 2) as u32;
+        let rejects = if r.below(4) == 0 { REJECTS } else { 0 };
+        fx_listener(&mut r, &mut mem, effects | rejects);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {effects} effect calls {fpu:x?}");
+        let mut g = guest(&mem);
+        let mut regs = entry_cpu(fpu);
+        let (done, calls) = drive_arm(&mut g, &mut regs, &why);
+        assert_eq!(g.u32(FX_LOG).unwrap(), effects, "{why}: the effect calls made");
+        assert!(calls >= effects, "{why}: {calls} guest calls");
+        let mut cpu = lifted::cpu::to_interp(&entry_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        match done {
+            Committed::Added { .. } => assert_eq!((regs.eax, regs.ecx, regs.edx), (after.eax, after.ecx, after.edx), "{why}: added"),
+            Committed::Rejected { .. } => {
+                assert_eq!(regs.eax, after.eax, "{why}: rejected");
+                rejected += 1;
+            }
+            Committed::Full { .. } => panic!("{why}: a first point is never full"),
+        }
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        let mut model = flat(&g, &base);
+        clear_frame([&mut mem, &mut model]);
+        assert_eq!(first_difference(&mem, &model), None, "{why}: first different byte");
+        made[effects as usize - 1] += 1;
+    }
+    assert!(made.iter().all(|&n| n == 48) && rejected > 8, "made {made:?} rejected {rejected}");
+}
+
+/// The stand-in listener declining after its first effect call has run (a
+/// word past guest memory): the kernel's decline comes after a guest
+/// call, so the arm cannot leave the call to the lifted body. Through
+/// `parity::commit_resume` it is counted as stranded, logged as a gap (a
+/// panic under `H2_GAPS=panic`, caught here), and the call returns as a
+/// full manager's does, nothing of the declined advance written.
+#[test]
+fn a_decline_after_an_effect_call_strands_the_call() {
+    let Some((_, base)) = ram() else { return };
+    for seed in 0..12u64 {
+        let mut r = Rng(0x318c_5f00 + seed);
+        let mut mem = base.clone();
+        first_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize]);
+        let effects = 1 + ((seed / 3) % 2) as u32;
+        fx_listener(&mut r, &mut mem, effects | STRANDS);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {effects} effect calls {fpu:x?}");
+        let mut g = guest(&mem);
+        let mut cpu = entry_cpu(fpu);
+        // The probe stops at the first effect call, so the arm takes the call.
+        let (mut drive, mut next) = Drive::begin_with(&mut cpu, &mut g, Some(fx())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        loop {
+            match next {
+                Next::Call(call) => {
+                    cpu.esp = call.esp;
+                    stub_guest(&mut g, &mut cpu, call.esp);
+                    next = drive.resume(&mut cpu, &mut g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+                }
+                Next::Guest(call) => {
+                    assert_eq!(call.target, ADOPT, "{why}: the first effect call");
+                    fx_guest(&mut g, &mut cpu, call, &why);
+                    break;
+                }
+                Next::Done(_) => panic!("{why}: returned before the effect call"),
+            }
+        }
+        let held = flat(&g, &base);
+        let mut again = drive.clone();
+        let mut regs = cpu;
+        assert_eq!(again.resume(&mut regs, &mut g).err(), Some(commit::Fallback::Memory), "{why}: the replay past the call declines");
+        assert!(flat(&g, &base).bytes == held.bytes, "{why}: a declined resume writes nothing");
+        let stranded = parity::commit_counts().1;
+        let mut regs = cpu;
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parity::commit_resume(&mut drive, &mut regs, &mut g)));
+        assert!(parity::commit_counts().1 > stranded, "{why}: counted as stranded");
+        if let Ok(next) = got {
+            assert_eq!(next, CommitNext::Return { target: EXIT }, "{why}: the call returns");
+        }
+        assert_eq!(regs.eax, B | 0xffff, "{why}: a full manager's eax");
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        assert!(flat(&g, &base).bytes == held.bytes, "{why}: nothing of the declined advance written");
+        assert_eq!(g.u32(FX_LOG).unwrap(), 1, "{why}: the one effect call made");
+    }
 }
 
 /// The curve function a contact's response reads (`0x0013b390`), at a

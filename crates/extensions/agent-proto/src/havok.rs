@@ -264,8 +264,8 @@ pub struct Islands {
     pub point: TakeoverArm,
     /// The contact commit arm (`physics.contact.commit`).
     pub commit: TakeoverArm,
-    /// Guest calls the contact commit arm made (the listeners and removals
-    /// no port answers).
+    /// Guest calls the contact commit arm made (the effect calls inside
+    /// Halo's listener and the listeners and removals no port answers).
     pub commit_guest_calls: u64,
     /// Commit calls a kernel decline stopped after a guest call had run:
     /// counted as a gap, not given to the lifted body.

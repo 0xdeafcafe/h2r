@@ -192,8 +192,8 @@ fn physics_arms() -> Vec<Arm> {
     arms
 }
 
-/// The contact commit arm's guest calls (`answered`: the listeners and
-/// removals no port answers) and stranded calls (`declined`: a kernel
+/// The contact commit arm's guest calls (`answered`: the effect calls inside
+/// Halo's listener and the listeners and removals no port answers) and stranded calls (`declined`: a kernel
 /// decline after a guest call had run).
 fn commit_arms((guest_calls, stranded): (u64, u64)) -> Vec<Arm> {
     vec![
