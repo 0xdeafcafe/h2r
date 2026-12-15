@@ -350,8 +350,10 @@ pub const CONTROL_BORDER_HOVER: [f32; 4] = grey(88);
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
 pub const TEXT: [f32; 4] = grey(236);
-/// Placeholders, disabled text, counts, units. Never a sentence.
-pub const FAINT: [f32; 4] = grey(144);
+/// Placeholders, disabled text, counts, units. Never a sentence. Bright
+/// enough for 4.5:1 on every surface it lands on: 4.9:1 on [`RAISED`],
+/// 5.4:1 on [`POPUP`].
+pub const FAINT: [f32; 4] = grey(160);
 /// A low-chroma blue separates persistent selection from neutral hover.
 pub const SELECT: [f32; 4] = rgb(40, 55, 72);
 /// A selected row under the pointer. Opaque, so hover and selection never
@@ -3158,7 +3160,10 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     if !row.explain.is_empty() {
         let explain = fit_caption(ui, row.explain, room);
         cut |= explain != row.explain;
-        caption_text(ui, &dl, [left, title_y + line + 2.0], ink(DIM), &explain);
+        // A row that is off says why in place of its explainer: the fade
+        // stays on the command, the reason keeps readable ink.
+        let why = if style_alpha() < 1.0 { FAINT } else { ink(DIM) };
+        caption_text(ui, &dl, [left, title_y + line + 2.0], why, &explain);
     }
     let mut right = x + width - MENU_PAD_X;
     if row.checked {

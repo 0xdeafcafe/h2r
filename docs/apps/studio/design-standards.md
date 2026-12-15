@@ -211,7 +211,7 @@ visible.
 | Element | Treatment |
 |---|---|
 | Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas and dialog titles `#12151A`, wells `#1D1D1D`, panels `#232323`, popups `#272C34`, raised buttons `#323232`, internal rules `#343434` |
-| Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
+| Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units, counts and reasons `#A0A0A0`, which keeps 4.5:1 on popups and raised buttons. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
@@ -444,7 +444,7 @@ reads left to right:
 | Part | Rule |
 |---|---|
 | Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
-| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades and says why in place of its explainer. A cut title or explainer has the whole text as its tooltip |
+| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
 | Right side | the shortcut in faint caption text; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
 | Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
 | Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
@@ -494,7 +494,7 @@ shows the hand.
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
 | Primary (one per pane, Medium text) | `#2B5E94` and the drop edge | `#3169A5` | `#234D7B` | as rest | `#4A83BB`, accent under the pointer |
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
-| Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
+| Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#A0A0A0` held | as rest |
 
 Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and
 number fields keep the well and take the ring while editing.
