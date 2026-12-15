@@ -52,6 +52,10 @@ pub use sound_clips::{
 #[cfg(test)]
 pub(crate) use sound_clips::Raw as raw;
 
+#[path = "audition_read.rs"]
+mod read;
+pub use read::{HeldRead, SoundRead};
+
 /// Feeds one clip's samples (interleaved stereo at the sink's rate) to a
 /// sink, keeping [`Self::TARGET_MS`] of them queued. With a loop region it
 /// plays to the region's end and starts the region again until stopped.
@@ -361,6 +365,53 @@ pub struct PermInfo {
     pub skip_fraction: f32,
 }
 
+/// A sound's header and permutations as [`SoundInfo`] lists them.
+fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound) -> SoundInfo {
+    SoundInfo {
+        sample_rate: header.sample_rate.hz(),
+        encoding: format!("{:?}", header.encoding),
+        compression: format!("{:?}", header.compression),
+        max_play_time_ms: header.max_play_time,
+        flags: header.flags,
+        class: header.class,
+        playback: gestalt.playbacks.get(usize::from(header.playback_index)).copied(),
+        ranges: sound
+            .ranges
+            .iter()
+            .map(|r| {
+                r.permutations
+                    .iter()
+                    .map(|p| PermInfo {
+                        encoded_bytes: p.encoded_size,
+                        chunks: gestalt.chunks_of(p).len(),
+                        gain_db: p.gain_db(),
+                        skip_fraction: p.skip_fraction(),
+                    })
+                    .collect()
+            })
+            .collect(),
+    }
+}
+
+/// A sound read from the source map that holds it, not from a shown map
+/// ([`App::sound_held`]): what the Wave tab draws with no map open.
+#[derive(Clone)]
+pub struct HeldSound {
+    /// The map it was read from.
+    pub map: String,
+    pub info: SoundInfo,
+    /// Every permutation, pitch range by pitch range.
+    pub takes: Vec<HeldTake>,
+}
+
+/// One permutation of a [`HeldSound`]: its audio, or why it does not decode.
+#[derive(Clone)]
+pub struct HeldTake {
+    pub range: usize,
+    pub permutation: usize,
+    pub clip: Result<Arc<Clip>, String>,
+}
+
 /// One permutation's row in the sound document: its size, its levels
 /// (the numbers `sound.measure` gives it) or why they are not there, and
 /// the length of its mouth curve.
@@ -430,6 +481,8 @@ pub struct Audition {
     /// The codec tables, and the source they were read for.
     tables: Option<(String, Arc<wma::Tables>)>,
     loaded: Option<Loaded>,
+    /// The reads off the UI thread (`audition_read`).
+    reads: read::Reads,
     now: Option<(TagId, usize, usize)>,
     draft: Option<(String, String, Option<usize>, bool)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
@@ -443,6 +496,12 @@ impl Audition {
     /// rate (`crate::perf::Redraw`).
     pub fn is_playing(&self) -> bool {
         self.output.as_ref().is_some_and(Output::playing)
+    }
+
+    /// Whether a sound is being read off the UI thread: the window keeps
+    /// drawing until it lands (`audition_read`).
+    pub fn is_reading(&self) -> bool {
+        self.reads.busy()
     }
 
     fn output(&mut self) -> Result<&Output, SoundError> {
@@ -496,6 +555,7 @@ impl App {
 
     fn ensure_sound(&mut self, id: TagId) -> Result<(), SoundError> {
         let key = self.sound_key(id);
+        self.wait_for_read(&key);
         if self.audition.loaded.as_ref().is_some_and(|l| l.key == key) {
             return Ok(());
         }
@@ -535,31 +595,7 @@ impl App {
     pub fn sound_info(&mut self, id: TagId) -> Result<SoundInfo, SoundError> {
         self.ensure_sound(id)?;
         let l = self.audition.loaded.as_ref().expect("loaded");
-        Ok(SoundInfo {
-            sample_rate: l.header.sample_rate.hz(),
-            encoding: format!("{:?}", l.header.encoding),
-            compression: format!("{:?}", l.header.compression),
-            max_play_time_ms: l.header.max_play_time,
-            flags: l.header.flags,
-            class: l.header.class,
-            playback: l.gestalt.playbacks.get(usize::from(l.header.playback_index)).copied(),
-            ranges: l
-                .sound
-                .ranges
-                .iter()
-                .map(|r| {
-                    r.permutations
-                        .iter()
-                        .map(|p| PermInfo {
-                            encoded_bytes: p.encoded_size,
-                            chunks: l.gestalt.chunks_of(p).len(),
-                            gain_db: p.gain_db(),
-                            skip_fraction: p.skip_fraction(),
-                        })
-                        .collect()
-                })
-                .collect(),
-        })
+        Ok(info_of(&l.header, &l.gestalt, &l.sound))
     }
 
     /// The codec tables, from the source's executable (read once per
@@ -730,6 +766,9 @@ impl App {
     /// curve's length. A permutation that does not decode keeps its row
     /// with the reason.
     pub fn sound_rows(&mut self, id: TagId) -> Result<Vec<SoundRow>, SoundError> {
+        if let Some(rows) = self.read_rows(id) {
+            return Ok(rows);
+        }
         let info = self.sound_info(id)?;
         let mut rows = Vec::new();
         for (range, perms) in info.ranges.iter().enumerate() {

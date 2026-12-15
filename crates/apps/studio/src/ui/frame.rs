@@ -1120,6 +1120,14 @@ impl Studio {
     ) {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
+        // A sound's read starts when its page opens, on any tab: the Wave
+        // tab and the Fields tab's player find it read or reading.
+        if let Address::Tag { key, .. } = &l.address
+            && key.group.0 == *b"snd!"
+            && let Some(id) = super::sound::shown_id(app, key)
+        {
+            let _ = app.sound_read(id);
+        }
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") => {
@@ -1174,12 +1182,16 @@ impl Studio {
                     super::bsp_summary::draw(ui, app, key, actions);
                 });
             }
-            (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
+            (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
-                super::sound::window(ui, app, gpu, &mut self.sound);
-                // A looping sound's music editor (the sound editor draws
-                // nothing for one).
-                super::music::window(ui, app, &mut self.music);
+                match &key.group.0 {
+                    b"snd!" => super::sound::window(ui, app, gpu, &mut self.sound, key),
+                    b"lsnd" => super::music::window(ui, app, &mut self.music, key),
+                    // A dialogue tag is a list of its lines' sounds.
+                    _ => super::frame::pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
+                        theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Fields", || {});
+                    }),
+                }
             }
             (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
                 let tag = ::workspace::edits::key_text(key);

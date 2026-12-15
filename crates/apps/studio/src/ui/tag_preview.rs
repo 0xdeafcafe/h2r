@@ -446,7 +446,33 @@ impl Sound {
         }
     }
 
+    /// The player with its waveform (the command bar's preview).
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        self.draw_with(ui, app, id, looping, true);
+    }
+
+    /// The player alone: the play toggle and the length, no waveform (the
+    /// tag page's aside, beside the Wave tab that draws it whole).
+    pub(crate) fn draw_compact(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        self.draw_with(ui, app, id, looping, false);
+    }
+
+    fn draw_with(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool, wave: bool) {
+        // The read runs on a worker (`App::sound_read`), shared with the
+        // Wave tab: while it runs this says so rather than wait on it.
+        if !looping && self.is_cold(app, id) {
+            match app.sound_read(id) {
+                crate::app::audition::SoundRead::Reading { .. } => {
+                    crate::ui::states::loading_step(ui, "Reading the sound");
+                    return;
+                }
+                crate::app::audition::SoundRead::Failed(e) => {
+                    ui.text_wrapped(e.to_string());
+                    return;
+                }
+                crate::app::audition::SoundRead::Ready { .. } => {}
+            }
+        }
         self.load(app, id, looping);
         let Some((_, current)) = self.current.as_ref() else {
             return;
@@ -475,7 +501,9 @@ impl Sound {
         ui.same_line();
         ui.align_text_to_frame_padding();
         ui.text_disabled(seconds(audio.duration));
-        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+        if wave {
+            waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+        }
     }
 
     /// The waveform and length with no button: the hover card takes no clicks.
