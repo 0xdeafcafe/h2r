@@ -89,7 +89,7 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         ToolItem::new(
             Mark::Font(icon::FOLDER_OPEN),
             "playlist-open",
-            "Open a multiplayer_hopper.dat (a console image or a downloaded envelope)",
+            "Open a multiplayer_hopper.dat: the file a console caches or Live serves",
         ),
     ];
     match controls::icon_toolbar(ui, &[file.as_slice()]) {

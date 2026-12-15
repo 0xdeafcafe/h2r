@@ -20,8 +20,9 @@ camera points it flies between. One rule holds: Studio never guesses a time.
 A wait it cannot count is shown as open, and every tick after it as a lower
 bound.
 
-The page's **New cinematic** (in the outline, and on an empty timeline)
-makes a package cinematic from a template ([Package cinematics](#package-cinematics)).
+The page's **New cinematic** (at the top of the outline, or on an empty
+timeline while the outline is hidden) makes a package cinematic from a
+template ([Package cinematics](#package-cinematics)).
 
 **Go to → New cinematic** opens a source draft with its timeline in the
 Cinematics page's drafts. Drafts are stored in the Studio data directory. Open a
@@ -344,7 +345,7 @@ through as they do.
 
 | Action | Page | World | API |
 |---|---|---|---|
-| New from a template | **New cinematic** (outline, empty timeline): a form over the game view, a title and a template | | `cine.new` |
+| New from a template | **New cinematic** (outline; empty timeline when the outline is hidden): a form over the game view, a title and a template | | `cine.new` |
 | Camera point | **+ Point at view**, pick, **Remove** | a click picks it, the gizmo moves or turns it, a right click removes it or adds one at the view | `cinematic.point.add`, `.set`, `.remove` |
 | Cutscene flag | **+ Flag at view**, pick, **Remove** | as a point (a turn sets its yaw and pitch) | `cinematic.flag.add`, `.set`, `.remove` |
 | Title | **+ Title at playhead**, its text, **Move to playhead**, **Remove** | | `cinematic.title.set`, `.remove` |

@@ -1051,7 +1051,7 @@ impl Studio {
                                 theme::icon::FILE,
                                 "No tags yet",
                                 "Extract the tags from a Halo 2 source to browse them here.",
-                                "Set up Tags\u{2026}",
+                                "Set up Tags\u{2026}###tags-setup",
                             )
                             .then_some(EmptyBench::SetUpTags)
                         } else {

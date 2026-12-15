@@ -693,11 +693,14 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
+            // The entries in the middle ask for the file, once; the list
+            // (whose strip opens one) and the inspector wait quietly.
             P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
                 if self.hoppers.is_open() {
                     State::Ready
                 } else {
-                    State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist)
+                    let state = State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist);
+                    if panel == P::PlaylistEntries { state } else { state.quiet() }
                 }
             }
             P::ScreenList | P::HudList => State::Ready,
