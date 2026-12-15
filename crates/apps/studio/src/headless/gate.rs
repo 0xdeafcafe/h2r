@@ -295,7 +295,7 @@ fn check_level_tabs(h: &Headless, at: &str) {
 /// The width (points) of each shown label text among `items`, in the
 /// frame's body font: measured in a frame of its own, drawn after the
 /// frames checked so it disturbs none of them.
-fn text_widths<'a>(
+pub(super) fn text_widths<'a>(
     h: &mut Headless,
     items: impl Iterator<Item = &'a crate::probe::Item>,
 ) -> BTreeMap<String, f32> {
