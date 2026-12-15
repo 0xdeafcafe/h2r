@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | [`ITEM_REST_WRITE`] | `0x10b850`, the item's rest record copy (`0x10bd78..0x10bdcc`) | `ebp` the item's body, J's record at `esp+0x58`, the item's handle at `esp+0x140` |
 //! | [`PLACE_SECTOR`] | `0x26d100`, after J answers a hit (`0x26d1a9`) | `esi` J's record, the point at `esp+0x10` |
-//! | [`GROUND_SECTOR`] | `0xdfdb0`, after `0xdfba0` returns (`0xdfebf`) | `ebx` the body, `ebp` its ground surface word `+0x354`, J's record at `esp-0xc8`, the hit point at `esp+0x10` |
+//! | [`GROUND_SECTOR`] | `0xdfdb0`, the instruction after `0xdfba0`'s return (`0xdfec3`) | `ebx` the body, `ebp` its ground surface word `+0x354`, J's record at `esp-0xc8`, the hit point at `esp+0x10` |
 //! | [`VEHICLE_SECTOR`] | `0xf1070`, after J (`0xf11bc`) | `edi` the body, `eax` the surface word, `ecx` `+0x40`, J's record at `esp+0x24` |
 use super::{Point, Sig};
 
@@ -27,9 +27,13 @@ pub const PLACE_SECTOR: Point = Point::new("PLACE_SECTOR", 0x0026_d1a9, Sig::Sit
 /// The return from that call (`test ebx,ebx`): `eax` the sector.
 pub const PLACE_SECTOR_DONE: u32 = 0x0026_d1c1;
 
-/// `cmp dword ptr [ebp],0FFFFFFFFh`: `0xdfba0` has written the ground's
-/// surface, instance, object and key words, and returned its point.
-pub const GROUND_SECTOR: Point = Point::new("GROUND_SECTOR", 0x000d_febf, Sig::Site, DOC);
+/// `mov dword ptr [ebx+358h],0FFFFFFFFh`: `0xdfba0` has written the ground's
+/// surface, instance, object and key words, and returned its point. The
+/// return lands on `0xdfebf` (`cmp dword ptr [ebp],0FFFFFFFFh`), a call's
+/// continuation, where a return resumes the generated code and no hook
+/// runs, so the site is the next instruction. The compare's flags are live
+/// here (`jz 0xdfeed` at `0xdfecd`): a hook that continues leaves them.
+pub const GROUND_SECTOR: Point = Point::new("GROUND_SECTOR", 0x000d_fec3, Sig::Site, DOC);
 /// `mov eax,[ebx+358h]`: the cached sector's test.
 pub const GROUND_SECTOR_DONE: u32 = 0x000d_feed;
 

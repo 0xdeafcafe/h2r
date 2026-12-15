@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `ITEM_REST_WRITE` `0x10bd78` in `0x10b850` (an observer) | the item's handle `[esp+0x140]`, J's record `esp+0x58`, the body `ebp` | holds the hit for the item's handle (`WideHits::hold`); any other copy releases it |
 //! | `PLACE_SECTOR` `0x26d1a9` in `0x26d100` | J's record `esi`, the point `esp+0x10` | `eax` the sector ([`super::sector::wide_sector`]), on at `0x26d1c1` |
-//! | `GROUND_SECTOR` `0xdfebf` in `0xdfdb0` | the body `ebx`, its surface word `[ebp]` (`+0x354`), instance `+0x35c` and object `+0x360`, J's record `esp-0xc8`, the point `esp+0x10` | copies the point to `+0x368`, stores the sector at `+0x358`, on at `0xdfeed` (which keeps a sector that is not none) |
+//! | `GROUND_SECTOR` `0xdfec3` in `0xdfdb0` | the body `ebx`, its surface word `[ebp]` (`+0x354`), instance `+0x35c` and object `+0x360`, J's record `esp-0xc8`, the point `esp+0x10` | copies the point to `+0x368`, stores the sector at `+0x358`, on at `0xdfeed` (which keeps a sector that is not none) |
 //! | `VEHICLE_SECTOR` `0xf11bc` in `0xf1070` | the surface `eax`, the object `ecx`, the key `[esp+0x6c]`, the instance `[esp+0x60]`, J's record `esp+0x24`, the point `esp+0x2c` | the stores at `+0x3bc`, `+0x3c8`, `+0x3cc` as the lifted code makes them, the sector at `+0x3c0`, `eax` the sector, on at `0xf11f9` |
 //!
 //! A sector site acts only when the hit is on no object and no instance
