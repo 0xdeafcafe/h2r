@@ -9144,6 +9144,137 @@ fn the_closest_path_matches_the_lifted_process_call() {
     assert!(refreshed > 64 && cached > 16, "{refreshed} refreshed, {cached} cached, {removed} removed, declined {declined:?}");
 }
 
+/// [`closest_world`] with the pair a level child makes: A a sphere, a box
+/// or a convex vertices shape, B a polygon written as a wide structure's
+/// type 7 child ([`seed_wide_polygon`], its radius the polygon radius
+/// word), the agent's cached features re-seeded from their IDs. Returns
+/// A's kind (`seed_arm_shape`'s). For any test that needs a convex pair on
+/// a type 7 polygon.
+fn type7_polygon_pair(r: &mut Rng, m: &mut FlatMemory, seed: u64) -> u64 {
+    closest_world(r, m, seed);
+    let kind = [3, 5, 6][(seed % 3) as usize];
+    let ids_a = seed_arm_shape(r, m, QUERY_A, kind, seed);
+    word(m, QUERY_A + 0x0c, bits(r, 0.0, 0.3));
+    let ids_b = seed_wide_polygon(r, m, QUERY_B);
+    let mut pick = |ids: &[u16], most: usize| -> Vec<u16> {
+        let n = 1 + r.below(ids.len().min(most) as u32) as usize;
+        let start = r.below(ids.len() as u32) as usize;
+        (0..n).map(|k| ids[(start + k) % ids.len()]).collect()
+    };
+    let cached_a = pick(&ids_a, 3);
+    let cached_b = pick(&ids_b, 4 - cached_a.len());
+    let mut halves = [0u16; 8];
+    for (slot, id) in halves.iter_mut().zip(cached_a.iter().chain(&cached_b)) {
+        *slot = *id;
+    }
+    for i in 0..4 {
+        word(m, CL_AGENT + convex::field::FEATURES + 4 * i as u32, u32::from(halves[2 * i]) | u32::from(halves[2 * i + 1]) << 16);
+    }
+    let (max_a, max_b) = (2 + r.below(3), 2 + r.below(3));
+    word(m, CL_AGENT + convex::field::FEATURES + 8, cached_a.len() as u32 | (cached_b.len() as u32) << 8 | max_a << 16 | max_b << 24);
+    kind
+}
+
+/// The convex agent's whole call `0x002eeb40` on a type 7 polygon, the
+/// agent a level child gets against a sphere, a box or a convex shape
+/// (Halo registers its polygon, type `0x18`, as an alternate of the convex
+/// type 1): the model (`convex::process_full`, the arm's) against the
+/// lifted call over the contact, the manifold's add and refresh and the
+/// manager's add and removal (the harness's stubs on both sides, as in
+/// `the_closest_path_matches_the_lifted_process_call`), every byte outside
+/// the dead stack. A call that makes no manager call goes through the arm
+/// itself (`convex_arm::capture`), whose prediction must match the lifted
+/// answer.
+#[test]
+fn the_convex_agent_on_a_type_7_polygon_matches_the_lifted_process_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = closest_code(image);
+    let fpu = Fpu { mxcsr: 0x1f80, control: 0x027f };
+    let (mut added, mut armed) = (std::collections::BTreeMap::new(), 0);
+    let mut declined = std::collections::BTreeMap::new();
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x7eeb_0000 + seed);
+        let mut mem = base.clone();
+        let kind = type7_polygon_pair(&mut r, &mut mem, seed);
+        let why = format!("type 7 polygon seed {seed} (shape kind {kind})");
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let full = convex::Full { agent: CL_AGENT, a: CL_A, b: CL_B, input: CL_INPUT, collector: CL_COLLECTOR, esp: STACK };
+        let done = match convex::process_full(&mut j, &full, fpu, &mut ClosestStub) {
+            Ok(d) => d,
+            Err(f) => {
+                *declined.entry(format!("{f:?}")).or_insert(0) += 1;
+                continue;
+            }
+        };
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let after = run_this(&mut code, &mut mem, CONVEX, CL_AGENT, &CL_ARGS, fpu);
+        let lifted = mem.clone();
+        assert_eq!((after.eax, after.edx, after.esp), (done.eax, done.edx, STACK + 0x14), "{why}: eax, edx, ret 0x10");
+        assert_eq!(after.ecx, 0, "{why}: the monitor head");
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444), "{why}: kept");
+        for m in [&mut mem, &mut expected] {
+            m.bytes[(STACK - 0x1_0000) as usize..(STACK + 4 + 0x10) as usize].fill(0);
+        }
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+        if lifted.read_u32(ADD_LOG).unwrap() > 0 {
+            *added.entry(kind).or_insert(0) += 1;
+        } else if lifted.read_u32(REMOVE_LOG).unwrap() == 0 {
+            let mut cpu = runtime::CpuAbi { ecx: CL_AGENT, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            cpu.x87.control = fpu.control;
+            match convex_arm::capture(&cpu, &guest(&before)) {
+                Ok(prediction) => {
+                    assert!(prediction.matches(&after, &guest(&lifted)), "{why}: the arm's prediction matches the lifted answer");
+                    armed += 1;
+                }
+                // The manifold's reserve or the manager reached through `Halo`.
+                Err(ConvexDecline::Points) => *declined.entry("arm: Points".to_string()).or_insert(0) += 1,
+                Err(f) => panic!("{why}: the arm declined {f:?}"),
+            }
+        }
+    }
+    assert!(added.len() == 3 && added.values().all(|&n| n > 8) && armed > 16, "points added by kind {added:?}, {armed} through the arm, declined {declined:?}");
+}
+
+/// The sphere welding agent's candidate path, the sphere-triangle agent
+/// `0x2f0e70` with its closest feature `0x308d90`, is never reached from a
+/// level polygon, so a type 7 key cannot meet it: the image registers it
+/// for Havok types 4 (sphere) and 5 (triangle) only (`0x2f1ae8`, through
+/// `0x2e5d50`), Halo registers its convex polygon (type `0x18`, every
+/// level child) as an alternate of the convex type 1 (`0x1c3a40`, through
+/// `0x2e5e70`), and none of Havok's own alternates (`0x2e6190`) has the
+/// triangle as its parent. Read from the image's code bytes.
+#[test]
+fn a_level_polygon_never_meets_the_sphere_triangle_agent() {
+    let Some((_, base)) = ram() else { return };
+    let bytes = |a: u32, n: u32| base.bytes[a as usize..(a + n) as usize].to_vec();
+    let call = |at: u32| {
+        let b = bytes(at, 5);
+        assert_eq!(b[0], 0xe8, "a call at {at:#x}");
+        (at + 5).wrapping_add(u32::from_le_bytes([b[1], b[2], b[3], b[4]]))
+    };
+    // push 5; push 4 (types A 4, B 5); the function table's first word.
+    assert_eq!(bytes(0x002f_1ae8, 4), [0x6a, 0x05, 0x6a, 0x04]);
+    assert_eq!(bytes(0x002f_1af3, 8), [0xc7, 0x44, 0x24, 0x10, 0x70, 0x0e, 0x2f, 0x00]);
+    assert_eq!(call(0x002f_1b13), 0x002e_5d50);
+    // Halo: push 1; push 18h; mov ecx, esi; call: type 0x18's parent is 1.
+    assert_eq!(bytes(0x001c_3a40, 6), [0x6a, 0x01, 0x6a, 0x18, 0x8b, 0xce]);
+    assert_eq!(call(0x001c_3a46), 0x002e_5e70);
+    // Havok's alternates: `push parent; push type; mov ecx, esi; call 0x2e5e70`.
+    let mut pairs = Vec::new();
+    for at in 0x002e_6195..0x002e_6219u32 {
+        let b = bytes(at, 7);
+        if b[0] == 0x6a && b[2] == 0x6a && b[4..7] == [0x8b, 0xce, 0xe8] && call(at + 6) == 0x002e_5e70 {
+            pairs.push((b[3], b[1]));
+        }
+    }
+    assert_eq!(pairs.len(), 12, "{pairs:x?}");
+    assert!(pairs.iter().all(|&(_, parent)| parent != 5), "an alternate of the triangle: {pairs:x?}");
+    assert!(pairs.contains(&(5, 1)), "the triangle is itself an alternate of the convex type: {pairs:x?}");
+}
+
 /// The manager's delayed refresh, including non-contiguous IDs, world and
 /// entity listeners, the null-slot squeeze and both contact orientations.
 #[test]
