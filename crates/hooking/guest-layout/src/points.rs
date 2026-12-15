@@ -3280,6 +3280,20 @@ points! { ALL;
     BIPED_LANDING_UPDATE @ 0x000e_4330: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The contact object at body `+394` and its counter `+398`.
     BIPED_CONTACT_UPDATE @ 0x000e_2fa0: [fn(object: eax, contact: ebx, unused: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The seat rays of a biped riding a parent and the event (`54`, `55`
+    /// or `56`) they raise on its seat target (`1fb7e0`).
+    BIPED_SEAT_UPDATE @ 0x000e_3380: [fn(object: stack 0) ret 4], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The fall test of a biped in state 1: past the globals' falling
+    /// speed, the distance damage and the delete.
+    BIPED_SEAT_EXIT @ 0x000e_3700: [fn(object: eax) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The forward and up turned by the angular velocity over a tick.
+    BIPED_STATE3_TURN @ 0x000e_3910: [fn(object: eax) ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// `eax` 1 when the animation block has a name and a graph and
+    /// `0x10ee20` answers 0.
+    BIPED_POST_STATE @ 0x0011_3e40: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
+    /// The pose's root scale: the fade of body `+3ec` times `[45ded8]`
+    /// in state 3 with `+34b` set, else 0.
+    BIPED_ROOT_SCALE @ 0x000e_1670: [fn(object: eax) -> xmm0 ret 0], Hot; "docs/engine/sim-world/sim-world-design.md";
     // The rasterizer's start-up and shutdown in Rust, with no device
     // (docs/engine/render-bridge/guest-entries.md, "Start-up and shutdown").
     /// `boot_display_once`: the boot device made and released.

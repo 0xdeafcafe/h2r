@@ -62,8 +62,7 @@
 //! | `ba160` | `eax` object, stack: `&out` | the out block |
 //! | `1e68a0` | `eax` `&record`, `ecx` `&body[+3dc]`, `bl`, ten stack words | the record |
 //! | `1d0870` | `eax` index, `ecx` component record, `edi` `&out` | the out words |
-//! | `e3380` | stack: object | |
-//! | `e3700` | `eax` object | |
+//! | `e3380`, `e3700` | kernels: `sim_objects::biped::seat`, their callees in `callees` | |
 //! | `b8540` | stack: object (a registered step's removal) | |
 //! | `30bf0` | `eax` `&vector` | the vector, `xmm0` its length |
 //! | `e01d0` | stack: object, `&record` | `al` |
@@ -76,9 +75,9 @@
 //! | `1cc0a0` | `esi` block | `al` |
 //! | `ba350` | `esi` object, stack: rate | |
 //! | `113410` | stack: object | |
-//! | `e3910` | `eax` object | |
+//! | `e3910` | a kernel: `sim_objects::biped::turn` | |
 //! | `10f340` | `eax` object, stack: request, name | `al` |
-//! | `113e40` | `eax` object | `al` |
+//! | `113e40` | a kernel: `sim_objects::biped::queries::post_state` | `al` |
 //! | `b58c0` | stack: entity, flags | |
 //! | `111650` | stack: object, `&record` | `al` |
 //!
@@ -89,6 +88,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::impact;
+use sim_objects::biped::{queries, seat, turn};
 use sim_objects::biped::state3_step;
 use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
 use sim_objects::biped::{self, BipedHost};
@@ -98,6 +98,9 @@ use crate::callouts::{Scratch, call};
 use crate::object_writes::UpdateObjects;
 use crate::sim_damage_appliers::callees::Rt;
 
+mod callees;
+#[cfg(test)]
+mod callees_tests;
 #[cfg(test)]
 mod impact_tests;
 #[cfg(test)]
@@ -157,12 +160,8 @@ const STUCK_REPORT: u32 = 0x0011_4b60;
 const WORLD_MATRIX: u32 = 0x000b_a160;
 const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
-const SEAT_UPDATE: u32 = 0x000e_3380;
-const SEAT_EXIT: u32 = 0x000e_3700;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
-const STATE3_TURN: u32 = 0x000e_3910;
 const ANIMATION_READY: u32 = 0x0010_f340;
-const POST_STATE: u32 = 0x0011_3e40;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
 const NORMALIZE: u32 = 0x0003_0bf0;
 const NONE: u32 = u32::MAX;
@@ -292,6 +291,14 @@ impl BipedCalls {
         self.publish();
     }
 
+    /// A guest call made as the host's own callouts are: the table out
+    /// before, back after, below the frames this host holds. The outer
+    /// `dd360` differential stubs the kernels this host runs in place
+    /// (`e3380`, `e3700`, `e3910`, `113e40`) with it.
+    pub async fn guest(&mut self, what: &str, g: GuestCall) -> Regs {
+        self.go(what, g).await
+    }
+
     /// A nested damage update needs the movement stores even when the
     /// biped has no dirty slots.
     fn publish(&mut self) {
@@ -338,6 +345,15 @@ impl BipedCalls {
         let regs = call(&self.cx, what, g.reserve(reserve)).await;
         self.reload();
         regs
+    }
+
+    /// A kernel over guest memory run in place of a callout: the table goes
+    /// out, and the kernel's frame and guest calls go below the frames this
+    /// host holds. The caller reloads the table after the kernel.
+    fn kernel_rt(&mut self) -> (Rt, u32) {
+        self.publish();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        (Rt::new(&self.cx, entry), entry)
     }
 
     /// A block for one callout's pointers, below the kernel's frames.
@@ -660,10 +676,17 @@ impl BipedHost for BipedCalls {
     }
 
     async fn seat_update(&mut self, object: u32) {
-        self.go("biped seat update e3380", GuestCall::new(SEAT_UPDATE).args([object])).await;
+        // `e3380`: the kernel over guest memory (`sim_objects::biped::seat`),
+        // the table out before and back after, as `e01d0` below.
+        let (mut rt, entry) = self.kernel_rt();
+        seat::seat_update(&mut rt, entry, object).await;
+        self.reload();
     }
     async fn seat_exit(&mut self, object: u32) {
-        self.go("biped seat exit e3700", GuestCall::new(SEAT_EXIT).eax(object)).await;
+        // `e3700`, as `e3380` above.
+        let (mut rt, entry) = self.kernel_rt();
+        seat::seat_exit(&mut rt, entry, object).await;
+        self.reload();
     }
     async fn normalize(&mut self, vector: u32) -> u32 {
         self.go("biped normalize 30bf0", GuestCall::new(NORMALIZE).eax(vector)).await.xmm0 as u32
@@ -724,13 +747,20 @@ impl BipedHost for BipedCalls {
         al != 0
     }
     async fn state3_turn(&mut self, object: u32) {
-        self.go("biped state 3 turn e3910", GuestCall::new(STATE3_TURN).eax(object)).await;
+        // `e3910` (`sim_objects::biped::turn`), as `e3380` above.
+        let (mut rt, entry) = self.kernel_rt();
+        turn::state3_turn(&mut rt, entry, object).await;
+        self.reload();
     }
     async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
         self.go("biped animation ready 10f340", GuestCall::new(ANIMATION_READY).eax(object).args([request, name])).await.eax as u8 != 0
     }
     async fn post_state(&mut self, object: u32) -> bool {
-        self.go("biped post state 113e40", GuestCall::new(POST_STATE).eax(object)).await.eax as u8 != 0
+        // `113e40` (`sim_objects::biped::queries`), as `e3380` above.
+        let (mut rt, _) = self.kernel_rt();
+        let answer = queries::post_state(&mut rt, object).await;
+        self.reload();
+        answer
     }
     async fn entity_event(&mut self, entity: u32, flags: u32) {
         self.go("biped entity event b58c0", GuestCall::new(ENTITY_EVENT).args([entity, flags])).await;
@@ -1128,8 +1158,6 @@ const CALLS: &[u32] = &[
     WORLD_MATRIX,
     PHYSICS_PREPARE,
     BODY_VELOCITY,
-    SEAT_UPDATE,
-    SEAT_EXIT,
     NORMALIZE,
     sim_objects::biped::facing_update::addr::F_2B400,
     sim_objects::biped::facing_update::addr::F_BF5D0,
@@ -1184,9 +1212,7 @@ const CALLS: &[u32] = &[
     state3_step::addr::TICK,
     state3_step::addr::WAKE,
     state3_step::addr::REQUEST,
-    STATE3_TURN,
     ANIMATION_READY,
-    POST_STATE,
     ENTITY_EVENT,
     points::UNIT_ANIMATION_STATE.base,
 ];
@@ -1220,8 +1246,8 @@ pub async fn post_update(cx: Cx) -> EntryResult {
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
-    entries: &[(LABEL, &REPLACED)],
-    calls: &[CALLS],
+    entries: &[(LABEL, &REPLACED), (callees::LABEL, &callees::REPLACED)],
+    calls: &[CALLS, callees::CALLS],
     install,
 };
 
@@ -1239,6 +1265,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_JUMP, LABEL, |cx| -> EntryFuture { Box::pin(jump(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
+    callees::install(b);
 }
 /// Whether the full-speed ramp's timing changes the speed: the factor is
 /// `(multiplier - 1) * ramp + traits` (`h3_sim::ground::full_speed`), so a

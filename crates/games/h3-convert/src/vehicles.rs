@@ -301,9 +301,9 @@ pub fn seat_flag_unrun(name: &str) -> Option<&'static str> {
         "melee instant killable" | "blocks headshots" | "disallow AI shooting" | "prevents weapon stowing" => return None,
         "leader preference" => "the AI picks a vehicle seat in Halo 2's guest code (the vehicle entry, `0x274a50`), which has no seam to rank seats",
         "allows exit and detach" => {
-            "it gates the turret detach (a seat without it exits as a tap), but not a plain exit: Halo 2's seat exit (`e3700`, the exit action `e68c0`) runs in guest code"
+            "it gates the turret detach (a seat without it exits as a tap), but not a plain exit: Halo 2's exit action (`e68c0`) and fall test (`e3700`, `sim_objects::biped::seat`) have no seam for it"
         }
-        "exits to ground" => "the rider's landing is placed by Halo 2's seat exit (`e3700`), which runs in guest code and has no seam to pick the ground",
+        "exits to ground" => "the rider's landing is placed by Halo 2's exit action and fall test (`e68c0`, `e3700`), which have no seam to pick the ground",
         "closes early opens late" | "closes early opens early" | "closes late opens late" => {
             "Halo 2's seat has no door timing: the entry and exit animations decide when it opens and closes"
         }

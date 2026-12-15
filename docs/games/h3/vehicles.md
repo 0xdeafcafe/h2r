@@ -271,7 +271,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
   | disallow AI shooting (27) | an AI (a unit with an actor) in such a seat does not pull its weapon's trigger; for a vehicle's own weapons, an AI rider in a driver's or gunner's such seat holds them (a passenger's seat has no say over them). A player in the seat is not held | `weapon::triggers` (`WeaponHost::ai_fire_held`, answered by `sim_weapon` through `sim_seat::ai_fire_held`) |
   | prevents weapon stowing (30) | kept in full: a passenger seat gets Halo 2's `allows weapons` (bit 5), so the Warthog passenger keeps its weapon out; a driver's or gunner's weapon is the vehicle's own. A by-design line | the converter |
   | leader preference (21) | not run: the AI picks a seat in Halo 2's guest code (the vehicle entry `0x274a50`) with no seam to rank seats | none |
-  | exits to ground (24) | not run: the rider's landing is placed by Halo 2's seat exit (`e3700`, the exit action `e68c0`), which is guest code with no seam to pick the ground | none |
+  | exits to ground (24) | not run: the rider's landing is placed by Halo 2's exit action `e68c0` and fall test `e3700` (`sim_objects::biped::seat`), which have no seam to pick the ground | none |
   | closes early/late, opens early/late (25, 28, 29) | not run: Halo 2's seat has no door timing; the entry and exit animations decide it | none |
   | forward from attachment (26) | not run: Halo 2's seat aim is its own unit aim code with no seam to turn the seat's forward | none |
 
