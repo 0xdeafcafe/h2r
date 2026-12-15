@@ -325,8 +325,9 @@ fn leaves(cpu: &mut CpuAbi, c: &entry::GuestCall, m: &mut dyn GuestMemory) -> Re
 }
 
 const NODE_COUNT: u32 = 40;
-const ORIENTATIONS: u32 = 0x200;
-const MATRICES: u32 = 0x800;
+// The records and matrices past the body's fields (`+34b`, the biped's held pose, among them).
+const ORIENTATIONS: u32 = 0x400;
+const MATRICES: u32 = 0xa00;
 /// binary32 1e-4, the image's `[0x45dbdc]`.
 const SMALL_BITS: u32 = 0x38d1_b717;
 
