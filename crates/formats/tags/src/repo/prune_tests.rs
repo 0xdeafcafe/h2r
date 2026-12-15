@@ -129,3 +129,48 @@ fn an_unreadable_namer_stops_the_prune() {
     assert!(prune_raws(&root, std::slice::from_ref(&images), Duration::ZERO, false).is_err());
     assert!(root.join("raw").join(&orphan[..2]).join(&orphan).exists());
 }
+
+/// A texture pack index (`level_packs::texture_pack`'s layout) naming
+/// `hashes`.
+fn pack(hashes: &[&str]) -> Vec<u8> {
+    let mut b = b"H2TP".to_vec();
+    b.extend_from_slice(&PACK_VERSION.to_le_bytes());
+    b.extend_from_slice(&0x1234u32.to_le_bytes());
+    b.extend_from_slice(&(hashes.len() as u32).to_le_bytes());
+    for (i, h) in hashes.iter().enumerate() {
+        let mut e = vec![0u8; PACK_HASH_AT];
+        e[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        e.extend((0..32).map(|k| u8::from_str_radix(&h[2 * k..2 * k + 2], 16).unwrap()));
+        b.extend_from_slice(&e);
+    }
+    b
+}
+
+#[test]
+fn texture_packs_name_their_pixels_and_the_rest_goes() {
+    let t = Temp::new("packs");
+    let root = t.0.join("tags");
+    let shared = raw(&root, 0x21);
+    let own = raw(&root, 0x22);
+    let unnamed = raw(&root, 0x23);
+    let materials = t.0.join(TEXTURE_PACKS_DIR);
+    for (dir, hashes) in [("m-bsp0", vec![shared.as_str(), own.as_str()]), ("m-source-bsp0", vec![shared.as_str()])] {
+        std::fs::create_dir_all(materials.join(dir)).unwrap();
+        std::fs::write(materials.join(dir).join(PACK_FILE), pack(&hashes)).unwrap();
+    }
+    // A half-written pack beside them is not read.
+    std::fs::write(materials.join("m-bsp0/textures.h2tp.tmp"), b"partial").unwrap();
+    let named = named_raws(&root, &[]).unwrap();
+    assert!(named.contains(&shared) && named.contains(&own));
+    let done = prune_raws(&root, &[], Duration::ZERO, false).unwrap();
+    assert_eq!(done.removed, vec![unnamed.clone()]);
+    assert!(done.line().starts_with("removed 1 raw file(s) nothing names"));
+    for h in [&shared, &own] {
+        assert!(root.join("raw").join(&h[..2]).join(h).exists(), "{h} stays");
+    }
+    // An index that does not read stops the prune.
+    let orphan = raw(&root, 0x24);
+    std::fs::write(materials.join("m-bsp0").join(PACK_FILE), &pack(&[shared.as_str()])[..20]).unwrap();
+    assert!(prune_raws(&root, &[], Duration::ZERO, false).is_err());
+    assert!(root.join("raw").join(&orphan[..2]).join(&orphan).exists());
+}

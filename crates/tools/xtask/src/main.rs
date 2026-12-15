@@ -8,9 +8,11 @@ mod crate_graph;
 mod crate_table;
 mod docs_check;
 mod docs_move;
+mod generators;
 mod git;
 mod ledger;
 mod manifests;
+mod probe;
 mod proc;
 mod prune;
 mod report;
@@ -44,8 +46,11 @@ Commands:
              `prune --builds [--dry-run] [ROOT]` sweeps every target in
              /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
              superseded units and idle incremental dirs
+  probe      the research tables that read the disc, maps, XBE or call graph
+             (`cargo xtask probe` lists them)
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/engine/sim-tags/src/generated.rs) from the tag
+             definitions; `--check` only says whether the file is stale
   crate-graph  the crate graph: `sizes`, `closure PACKAGE [--features a,b] [--default]`,
              `modules CRATE/src [--closed a,b]`, `layers [--check]`, `game-split
              [--check]` (docs/dev/crate-structure.md); `crate-graph` alone says more
@@ -55,7 +60,7 @@ Commands:
              check the docs against the repository (docs/meta/docs-style.md)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
-             definitions; `--check` only says whether the file is stale
+  gen        run a generator for checked-in data (`cargo xtask gen` lists them)
   census-slots  the instructions in the retail image that hard-code the object
              pool or physics component counts beside their globals, as TSV
              (`--xbe PATH`, `--pruned PATH`, `--md PATH`, `--function ADDR`;
@@ -165,6 +170,28 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("probe") {
+        let code = match probe::run(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                eprintln!("xtask: {e:#}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("gen") {
+        let code = match generators::run(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                eprintln!("xtask: {e:#}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
     if let Some(code) = repo_command(&args) {
         std::process::exit(code);
     }

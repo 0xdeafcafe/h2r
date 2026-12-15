@@ -1,7 +1,7 @@
 # The overlay: what we run on top of the retail executable
 
 Status: Built. The measurements are from one graph build; the state of each group is the code at the commit below.
-Code: `scripts/sim-attribution/overlay_table.py` (the table), `crates/engine/sim-bridge/seam-ledger.toml` (seams), `crates/recompiler/analyze/src/prune.rs` (what is lifted), `crates/apps/boot/src/registration/profiles.rs` (`host_answers`), `crates/engine/engine/src/sim_tick.rs` (`SYSTEMS`). Tests: none for the page; the ledger is pinned by `seam_ratchet_does_not_grow`.
+Code: `crates/tools/xtask/src/probe/overlay_table.rs` (the table), `crates/engine/sim-bridge/seam-ledger.toml` (seams), `crates/recompiler/analyze/src/prune.rs` (what is lifted), `crates/apps/boot/src/registration/profiles.rs` (`host_answers`), `crates/engine/engine/src/sim_tick.rs` (`SYSTEMS`). Tests: none for the page; the ledger is pinned by `seam_ratchet_does_not_grow`.
 Switch: none.
 
 Measured at: `47a6f42a8a` (2026-11-30). The function and byte counts come from the call graph built at 07:19 that day (`h2 graph`, [graph.md](../apps/cli/graph.md)); 324 commits landed after it, 90 of them in `sim-ai`. Gap, seam and line counts are read from the tree at the commit.
@@ -32,7 +32,7 @@ All                             ███▓░░░░░░░░░░░░
 
 ## The table
 
-Functions / KB, from `scripts/sim-attribution/overlay_table.py`. The same rows, in the same group names, key the retail map, [engine-map](../retail/engine-map/README.md).
+Functions / KB, from `cargo xtask probe overlay-table`. The same rows, in the same group names, key the retail map, [engine-map](../retail/engine-map/README.md).
 
 | Group | Rust | Hooked | Lifted | Pruned | Host | Total |
 |---|---:|---:|---:|---:|---:|---:|
@@ -53,7 +53,7 @@ Functions / KB, from `scripts/sim-attribution/overlay_table.py`. The same rows, 
 | Maths/CRT/XDK | 3 / 0.7 | 9 / 1.0 | 3,397 / 437 | 92 / 26 | 7 / 1.3 | 3,508 / 466 |
 | **All** | **831 / 257** | **328 / 121** | **15,048 / 2,904** | **2,124 / 621** | **316 / 59** | **18,647 / 3,963** |
 
-Sizes are function bytes (the sum of each function's own length), so they are smaller than the address spans in [lifted-to-rust-map.md](sim-bridge/lifted-to-rust-map.md). The group of an address is the owner map's window (`scripts/sim-attribution/owner_map.py`) with `ai.hs` (the script builtins) counted as HaloScript; objects, units, weapons, vehicles, devices, damage, lights and models are one group, and XOnline, XNet, Bink, DirectSound, WMA, D3D8 and XPP sit in the group of their window (Network, UI/HUD, Sound, Render front-end).
+Sizes are function bytes (the sum of each function's own length), so they are smaller than the address spans in [lifted-to-rust-map.md](sim-bridge/lifted-to-rust-map.md). The group of an address is the owner map's window (`crates/tools/xtask/src/probe/owner_map.rs`) with `ai.hs` (the script builtins) counted as HaloScript; objects, units, weapons, vehicles, devices, damage, lights and models are one group, and XOnline, XNet, Bink, DirectSound, WMA, D3D8 and XPP sit in the group of their window (Network, UI/HUD, Sound, Render front-end).
 
 ## The picture
 
@@ -325,7 +325,7 @@ Each section: what Rust owns, what is still lifted, the seams, the gaps. Crate l
 
 | Fact | Label | Source |
 |---|---|---|
-| Per-group function and byte counts, the owner counts, the seam mechanism counts | **Run** | `python3 scripts/sim-attribution/overlay_table.py` over `~/Library/Caches/h2recomp/graph/h2.db` (built 2026-11-30 07:19, 18,647 functions) |
+| Per-group function and byte counts, the owner counts, the seam mechanism counts | **Run** | `cargo xtask probe overlay-table` over `~/Library/Caches/h2recomp/graph/h2.db` (built 2026-11-30 07:19, 18,647 functions) |
 | Row kinds of the tick (18 `World`, 6 `Port`, 3 `Guest`) | **Code** | `engine::sim_tick::SYSTEMS` |
 | Ledger lines | **Code** | `crates/engine/sim-bridge/seam-ledger.toml` |
 | Gap sites | **Code** | `rg -c 'gap!\(' -g '*.rs' crates/engine`, mapped to groups by module |

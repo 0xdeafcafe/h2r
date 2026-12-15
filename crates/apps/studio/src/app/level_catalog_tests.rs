@@ -217,6 +217,50 @@ fn the_finders_agree_with_the_installers_scan() {
     assert_eq!(from_finders, from_scan);
 }
 
+#[test]
+fn opening_a_container_only_folder_lists_evolved_campaign_levels() {
+    let t = Temp::new("catalog-campaign-evolved-utoc");
+    let paks = t.0.join("Paks");
+    std::fs::create_dir_all(&paks).unwrap();
+    let stems = [115, 130, 150, 230, 240, 310, 320, 345, 420, 440, 510, 520, 530];
+    for stem in stems {
+        let mut head = vec![0u8; 0x90];
+        head[..16].copy_from_slice(&[
+            0x2D, 0x3D, 0x3D, 0x2D, 0x2D, 0x3D, 0x3D, 0x2D,
+            0x2D, 0x3D, 0x3D, 0x2D, 0x2D, 0x3D, 0x3D, 0x2D,
+        ]);
+        head[0x18..0x1C].copy_from_slice(&253u32.to_le_bytes());
+        head[0x50] = 9;
+        std::fs::write(paks.join(format!("pakchunk{stem}-Windows.utoc")), head).unwrap();
+        std::fs::write(paks.join(format!("pakchunk{stem}-Windows.ucas")), []).unwrap();
+    }
+
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(paks.clone()));
+    assert_eq!(app.take_source_outcome(), Some(Ok(())));
+    assert!(app.content_wait(std::time::Duration::from_secs(10)));
+    let found = app.content().expect("the registry scan finishes asynchronously");
+    let evolved = found.levels.iter().find(|source| source.game == campaign_evolved_view::GAME).unwrap();
+    assert_eq!(evolved.path, paks);
+    assert_eq!(evolved.levels.len(), 13);
+    let mut actual: Vec<_> = evolved.levels.iter().map(|l| l.stem.as_str()).collect();
+    actual.sort_unstable();
+    let mut expected: Vec<_> = stems.iter().map(|n| format!("pakchunk{n}-windows")).collect();
+    expected.sort();
+    assert_eq!(actual, expected.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let catalog = app.level_catalog("");
+    let tab = catalog.tabs.iter().find(|tab| tab.key == campaign_evolved_view::GAME).unwrap();
+    let entries: Vec<_> = tab.groups.iter().flat_map(|group| &group.entries).collect();
+    assert_eq!(entries.len(), 13);
+    assert!(entries.iter().all(|entry| matches!(entry.what, What::Open(OpenWith::Evolved { .. }))));
+    let json = app.levels_json();
+    assert_eq!(json["sources"][0]["game"], campaign_evolved_view::GAME);
+    assert_eq!(json["sources"][0]["opens"], true);
+    assert_eq!(json["levels"].as_array().unwrap().len(), 13);
+}
+
 /// A level's picture is the one its game's finder reads from the user's own
 /// files at run time (here an invented store preview), and the card carries
 /// it; a level with none keeps its glyph.

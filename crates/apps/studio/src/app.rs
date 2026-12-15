@@ -51,6 +51,7 @@ mod library;
 pub mod loading;
 mod navigation;
 pub mod level_catalog;
+pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
 mod map_facts;
@@ -68,6 +69,7 @@ pub mod plan_draft;
 pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod rendered_bsp;
 pub mod bsp_edit;
 pub mod bsp_whole;
 pub mod geometry_kind;
@@ -76,6 +78,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
+pub mod lighting;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -88,6 +91,7 @@ pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
+pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod place_tools;
@@ -160,8 +164,10 @@ pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod rush_run;
+pub mod activity;
 pub mod jobs;
 pub mod imports;
+pub mod campaign_evolved_import;
 pub mod imports_titles;
 pub mod cross_game;
 pub mod light_bake;
@@ -352,6 +358,8 @@ pub enum Action {
     OpenMapPack(String),
     /// Show a map of the open Halo 1 source, read-only.
     SelectHalo1Map(String),
+    /// Show a Campaign Evolved container's inventory, read-only.
+    SelectEvolvedMap { path: PathBuf, map: String },
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
@@ -819,7 +827,7 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::SelectHalo1Map(_) => dirty_map(),
+            Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -918,6 +926,8 @@ pub const STATUS_INFO_SECS: f64 = 12.0;
 
 /// The whole studio state.
 pub struct App {
+    pub(crate) campaign_evolved_scan: Option<campaign_evolved_scan::Scan>,
+    pub(crate) campaign_evolved_scan_request: Option<Option<PathBuf>>,
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
     /// `shell.capture` asked of the window ([`window_capture`]).
     pub window_capture: window_capture::WindowCapture,
@@ -969,6 +979,9 @@ pub struct App {
     log: Vec<LogLine>,
     /// Lines ever logged (the log drops its oldest past [`LOG_LIMIT`]).
     logged: u64,
+    /// The newest error line nobody has seen: the footer keeps it until
+    /// it is opened or dismissed ([`App::error_seen`]).
+    unseen_error: Option<String>,
     started: std::time::Instant,
     quit: bool,
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
@@ -1023,6 +1036,9 @@ pub struct App {
     /// The Halo 1 map shown read-only, and its name.
     h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
+    /// The Campaign Evolved container shown read-only, and its source.
+    campaign_evolved_view: Option<campaign_evolved_view::EvolvedView>,
+    campaign_evolved_loaded: Option<(PathBuf, String)>,
     /// The store level shown (`halo3_guardian`), when the open level came from
     /// the tag store (`app::store_levels`).
     store_loaded: Option<String>,
@@ -1104,6 +1120,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
+    pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
     pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
@@ -1261,12 +1279,16 @@ impl Default for App {
 }
 
 impl App {
+    pub(crate) fn campaign_evolved_scan(&self) -> Option<&campaign_evolved_scan::Scan> { self.campaign_evolved_scan.as_ref() }
     pub fn new() -> Self {
+        ::campaign_evolved_import::register();
         let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
         }));
         Self {
+            campaign_evolved_scan: None,
+            campaign_evolved_scan_request: None,
             codex,
             imagegen,
             new_asset: Default::default(),
@@ -1286,6 +1308,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            lighting_tool: Default::default(),
             mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
@@ -1313,6 +1336,7 @@ impl App {
             hopper_preset: None,
             log: Vec::new(),
             logged: 0,
+            unseen_error: None,
             started: std::time::Instant::now(),
             quit: false,
             update: Default::default(),
@@ -1340,6 +1364,8 @@ impl App {
             h1_map_groups: HashMap::new(),
             h1_view: None,
             h1_loaded: None,
+            campaign_evolved_view: None,
+            campaign_evolved_loaded: None,
             store_loaded: None,
             store_card: None,
             compare: None,
@@ -1685,9 +1711,25 @@ impl App {
         let status = Status::Error(msg.into());
         if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
             self.logged += 1;
+            // Met again: it shows again, even when it was dismissed.
+            if let Status::Error(e) = status {
+                self.unseen_error = Some(e);
+            }
             return;
         }
         self.push(status, false);
+    }
+
+    /// The newest error the footer keeps until it is seen: opened in the
+    /// Console or dismissed ([`Self::error_seen`]).
+    pub fn unseen_error(&self) -> Option<&str> {
+        self.unseen_error.as_deref()
+    }
+
+    /// The footer's error was opened or dismissed: it leaves the footer
+    /// and stays in the Console.
+    pub fn error_seen(&mut self) {
+        self.unseen_error = None;
     }
     /// An error line that reports and does not refuse: the action it came
     /// from was done, and the line says what of it is not kept (a tag
@@ -1701,6 +1743,9 @@ impl App {
     }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
+        if let (Status::Error(e), false) = (&status, quiet) {
+            self.unseen_error = Some(e.clone());
+        }
         self.log.push(LogLine {
             status,
             at: self.started.elapsed().as_secs_f64(),
@@ -1868,8 +1913,9 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.campaign_evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
-            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
@@ -1937,6 +1983,10 @@ impl App {
             Action::SelectHalo1Map(name) => {
                 self.remember_level(tags_side::Opened::Halo1(name.clone()));
                 self.select_halo1_map(&name)
+            }
+            Action::SelectEvolvedMap { path, map } => {
+                self.remember_level(tags_side::Opened::Evolved { path: path.display().to_string(), map: map.clone() });
+                self.select_campaign_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
@@ -2634,6 +2684,7 @@ impl App {
         };
         // Held for the tab's Edit both when it meets shared data.
         let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
+        let named = tag_shared::action_tag(&action);
         let r = match action {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
@@ -2676,11 +2727,15 @@ impl App {
             }
         };
         match r {
-            Ok(()) => self.push_tag_patches(),
+            Ok(()) => {
+                self.note_tag_edit(named, None);
+                self.push_tag_patches()
+            }
             Err(e) => {
                 if let Some(a) = &held {
                     self.hold_shared(a, &e);
                 }
+                self.note_tag_edit(named, Some(&e));
                 self.error(e)
             }
         }
@@ -2831,6 +2886,7 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
+        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) { let definitions = self.campaign_evolved_scan_request.take().flatten(); self.set_content_folder(path.to_owned()); self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions)); self.imports_show(true, None); self.imports.tab = h1_store::key::Game::ALL.len(); self.imports.picked = None; self.imports.log = None; self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
@@ -2838,6 +2894,24 @@ impl App {
         }
         if self.try_open_halo1(path) {
             return Ok(());
+        }
+        if path.is_dir() {
+            let facts = level_sources::Facts::gather(path);
+            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
+            let has_evolved = level_catalog::registry().find(&facts).iter().any(|source| {
+                source.game == campaign_evolved_view::GAME && !source.levels.is_empty()
+            });
+            if no_maps && has_evolved {
+                self.set_content_folder(path.to_owned());
+                if !self.content_wait(std::time::Duration::from_secs(60)) {
+                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
+                }
+                let levels = self.content().map_or(0, |found| {
+                    found.levels.iter().filter(|source| source.game == campaign_evolved_view::GAME).map(|source| source.levels.len()).sum::<usize>()
+                });
+                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
+                return Ok(());
+            }
         }
         match MapSource::open(path) {
             Ok(source) => {

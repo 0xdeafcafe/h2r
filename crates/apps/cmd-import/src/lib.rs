@@ -130,26 +130,31 @@ pub enum Game {
     Halo2,
     Halo1,
     Halo3,
+    /// Halo: Campaign Evolved: its level containers, which Studio opens and
+    /// imports by themselves (no source kind of this importer).
+    CampaignEvolved,
 }
 
 impl Game {
-    pub const ALL: [Game; 3] = [Game::Halo2, Game::Halo1, Game::Halo3];
+    pub const ALL: [Game; 4] = [Game::Halo2, Game::Halo1, Game::Halo3, Game::CampaignEvolved];
 
     pub fn label(self) -> &'static str {
         match self {
             Game::Halo2 => "Halo 2",
             Game::Halo1 => "Halo 1",
             Game::Halo3 => "Halo 3",
+            Game::CampaignEvolved => "Campaign Evolved",
         }
     }
 
     /// Its key: the level finders' `GameInfo::key` and Studio's Open level
-    /// tab (`halo2`, `halo1`, `halo3`).
+    /// tab (`halo2`, `halo1`, `halo3`, `campaign-evolved`).
     pub fn key(self) -> &'static str {
         match self {
             Game::Halo2 => "halo2",
             Game::Halo1 => "halo1",
             Game::Halo3 => "halo3",
+            Game::CampaignEvolved => "campaign-evolved",
         }
     }
 }

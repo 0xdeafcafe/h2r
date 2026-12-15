@@ -90,7 +90,7 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     ("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret", "objects\\vehicles\\h_turret_ap\\h_turret_ap"),
     ("objects\\vehicles\\shade\\shade", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
-    // The Prowler (`mauler`, a scout type block, scripts/h3-sandbox-inventory.py)
+    // The Prowler (`mauler`, a scout type block, cargo xtask probe h3-sandbox-inventory)
     // on the Ghost; its gunner's turret on the Wraith's.
     ("objects\\vehicles\\mauler\\mauler", "objects\\vehicles\\ghost\\ghost"),
     (

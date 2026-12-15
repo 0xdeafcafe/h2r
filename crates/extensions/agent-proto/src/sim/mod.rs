@@ -66,8 +66,10 @@ pub mod method {
     /// Switch the structure BSP as HaloScript's `switch_bsp` does
     /// ([`super::BspSwitchParams`]): host only, never in a co-op session.
     pub const BSP_SWITCH: &str = "sim.bsp.switch";
-    /// The structure BSPs: `{loaded, active, count}` (indices, -1 for
-    /// none). A read; the debug menu's World > Switch BSP lists them.
+    /// The structure BSPs: `{loaded, active, count, pending}` (indices, -1
+    /// for none; `pending` the BSP of a switch not yet serviced, or null).
+    /// A read; the debug menu's World > Switch BSP and Studio's Rendered
+    /// BSP read it.
     pub const BSPS: &str = "sim.bsps";
     /// Resident map paths and checksums plus the active and copying slots.
     pub const MAP_CACHE: &str = "sim.map_cache";
@@ -662,6 +664,11 @@ pub struct GiveParams {
 pub struct BspSwitchParams {
     /// The index in the scenario's structure BSP block.
     pub bsp: u16,
+    /// Answer as soon as the request is stored (`{from, to, queued}`)
+    /// rather than after the switch; `sim.bsps` says when the game has
+    /// switched. An editor's link is not held through the load.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue: bool,
 }
 
 /// `audio.play`: a sound tag started at a player's unit by the game's own

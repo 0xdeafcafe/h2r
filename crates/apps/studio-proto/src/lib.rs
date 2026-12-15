@@ -254,6 +254,9 @@ pub mod method {
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
+    // The World's pick of anything the game drew: the hover, a click's
+    // selection and their records (api/world_pick.rs; docs/apps/studio/world-pick.md).
+    pub const WORLD_PICK: &str = "world.pick";
     pub const BENCH_ENGINE: &str = "bench.engine";
     // The Engine pages' live reads of the paired game: Session, Rendering
     // and Objects (api/bench.rs; docs/apps/studio/frame-world.md, "Engine pages").
@@ -293,6 +296,11 @@ pub mod method {
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
+    // The Lighting tool (api/lighting.rs; docs/apps/studio/lighting-editor.md):
+    // every light of the level, one edited, placements added and moved.
+    pub const LIGHT_LIST: &str = "light.list";
+    pub const LIGHT_EDIT: &str = "light.edit";
+    pub const LIGHT_PLACE: &str = "light.place";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
@@ -846,6 +854,9 @@ pub mod method {
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
+    // The BSP the paired game renders (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+    pub const AREA_RENDERED: &str = "area.rendered";
+    pub const AREA_RENDER: &str = "area.render";
     // Interaction: the one clipboard, drops and the shortcut table
     // (docs/apps/studio/studio-redesign.md, "Interaction").
     pub const CLIPBOARD_GET: &str = "clipboard.get";

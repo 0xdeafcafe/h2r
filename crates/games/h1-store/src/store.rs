@@ -32,7 +32,7 @@ use crate::{Error, Result};
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
 mod sweep;
-pub use sweep::{SWEEP_GRACE, Swept};
+pub use sweep::{RAW_GRACE, SWEEP_GRACE, Swept};
 
 /// What to do with a key before converting it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +125,8 @@ pub struct Store {
     reached: BTreeMap<String, BTreeSet<TagKey>>,
     /// The conversion memo ([`crate::memo`]).
     pub(crate) memo: crate::memo::Memo,
+    /// Every key put or reused since [`Store::log_puts`], while it is on.
+    put_log: Option<BTreeSet<TagKey>>,
 }
 
 fn corrupt(file: &str, why: impl Into<String>) -> Error {
@@ -203,6 +205,7 @@ impl Store {
             source_diagnostics: false,
             reached: BTreeMap::new(),
             memo: Default::default(),
+            put_log: None,
         };
         s.load()?;
         Ok(s)
@@ -735,7 +738,22 @@ impl Store {
             .retain(|e| !matches!(e, ErrLine::Error { level: l, .. } if l == level));
     }
 
+    /// Starts a log of every key put or reused from here (stored, reused,
+    /// generated): a step run again on its own learns which keys it gave,
+    /// whatever their outcome ([`Store::take_put_log`]).
+    pub fn log_puts(&mut self) {
+        self.put_log = Some(BTreeSet::new());
+    }
+
+    /// The keys put or reused since [`Store::log_puts`]; the log stops.
+    pub fn take_put_log(&mut self) -> BTreeSet<TagKey> {
+        self.put_log.take().unwrap_or_default()
+    }
+
     fn accept_key(&mut self, key: &TagKey) {
+        if let Some(log) = &mut self.put_log {
+            log.insert(key.clone());
+        }
         if !self.source_diagnostics {
             self.clear_errors(key);
         }

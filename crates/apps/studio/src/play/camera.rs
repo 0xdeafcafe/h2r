@@ -282,8 +282,9 @@ impl Sync {
 }
 
 /// The real game's link: the call goes to the link's thread and its answer
-/// is not held up for.
-struct Queued<'a>(&'a Play);
+/// is not held up for. A live move of a placed view goes on the camera's own
+/// connection instead (`play::camera_link`), never behind the link's calls.
+struct Queued<'a>(&'a Play, &'a super::camera_link::LiveCamera);
 
 impl Link for Queued<'_> {
     fn call(&mut self, name: &str, params: Value) -> Result<Value, String> {
@@ -293,6 +294,14 @@ impl Link for Queued<'_> {
         } else {
             name
         };
+        if name == method::RENDER_VIEW_LIVE && self.1.send(&params) {
+            return Ok(Value::Null);
+        }
+        // A placement (or a reset): the moves wait on the link until the
+        // game has answered it.
+        if name == method::RENDER_VIEW {
+            self.1.placed.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         // The newest pose replaces one the link has not sent yet (the
         // slots are per method: a placement and a live move are two).
         if let Some(l) = &self.0.link {
@@ -333,8 +342,19 @@ impl Play {
             && self.game_load().is_none()
             && !(app.pairing.held && self.world_cut.waiting())
             && self.camera_refused.is_none_or(|t| t.elapsed() >= RETRY);
+        // The camera's own connection stays open while the own game is
+        // paired, whether or not a move can go now (a load, a refusal).
+        let own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
+        let now = std::time::Instant::now();
+        app.pairing.live_camera.keep(self.endpoint().filter(|_| own), now);
+        if app.pairing.live_camera.take_refusal().is_some() {
+            // The game has no view to move (a map change or an activation
+            // released it): it is placed again on the link.
+            app.pairing.view.forget();
+        }
         if !up {
             app.pairing.view.forget();
+            app.pairing.live_camera.placed.store(false, std::sync::atomic::Ordering::Relaxed);
             return;
         }
         // At rest the editor camera flies free. The view mode was selected
@@ -347,10 +367,12 @@ impl Play {
             }
         }
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
-        match app.pairing.view.step(&mut Queued(self), eye) {
+        let pairing = &mut app.pairing;
+        let stepped = pairing.view.step(&mut Queued(self, &pairing.live_camera), eye);
+        match stepped {
             Ok(true) => {
                 if let Some(picture) = app.pairing.picture.as_mut() {
-                    picture.note_input(std::time::Instant::now());
+                    picture.note_input(now);
                 }
             }
             Ok(false) => {}

@@ -118,9 +118,20 @@ pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
+    excludes_outside(TERMINAL_SYMBOLS)
+}
+
+/// The arrows (U+2190 to U+21FF) the text fonts take from JetBrains Mono:
+/// the bundled Inter has none, and Dear ImGui would draw "?" for the `→`
+/// in a value change (`8.0 → 10.0`).
+pub const TEXT_ARROWS: &[(u32, u32)] = &[(0x2190, 0x21FF)];
+
+/// The 16-bit codepoints outside `keep` (sorted, disjoint), as inclusive
+/// ranges: what a merged font is told to leave out.
+fn excludes_outside(keep: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut next = 1u32;
-    for &(lo, hi) in TERMINAL_SYMBOLS {
+    for &(lo, hi) in keep {
         if lo > next {
             out.push((next, lo - 1));
         }
@@ -161,6 +172,11 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
     let text = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
     [source(LUCIDE, size), text]
+}
+
+/// JetBrains Mono merged into a text font for [`TEXT_ARROWS`] alone.
+fn arrows(size: f32) -> FontSource<'static> {
+    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_ARROWS)))
 }
 
 fn icons(size: f32) -> FontSource<'static> {
@@ -204,9 +220,11 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     use ab_glyph::{Font, FontRef};
     let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
     let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
+    let mono = FontRef::try_from_slice(MONO).expect("bundled JetBrains Mono");
+    let arrow = |c: char| TEXT_ARROWS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
     let mut out: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0)
+        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
         .collect();
     out.dedup();
     out
@@ -216,18 +234,18 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 /// [`load_fonts`] also sets this thread's bold and caption fonts, which
 /// must stay the main context's.
 pub fn load_body_font(ctx: &mut Context) -> FontId {
-    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)])
+    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)])
 }
 
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
-    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)]);
-    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE)]);
-    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE)]);
-    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE)]);
-    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
-    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
+    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE), arrows(CAPTION_SIZE)]);
+    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE), arrows(TITLE_SIZE)]);
+    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE), arrows(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
@@ -365,6 +383,8 @@ pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
 pub const HOVER: [f32; 4] = grey(45);
 /// A pressed row or ghost button: a step darker than its hover.
 pub const PRESS: [f32; 4] = grey(39);
+/// The words a filter matched, behind a row's title (the Outliner).
+pub const FILTER_MARK: [f32; 4] = rgba(150, 188, 242, 0.26);
 /// The scenario and model viewports' clear (sRGB).
 pub const VIEWPORT_BG: [f32; 4] = grey(30);
 /// The plate under text on the viewport.

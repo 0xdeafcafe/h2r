@@ -30,6 +30,13 @@ struct Frame {
     // Fixed jamb X and remaining lifetime for each opening.
     front: vec4<f32>,
     strength: vec4<f32>,
+    // The paint-in (`bodies::Formation::reveal`): x the front's distance
+    // from the join, y the span of the arrival keys, z the front's speed
+    // (units a second), w the noise seed. y zero: every piece drawn whole.
+    reveal: vec4<f32>,
+    // Its shape: x how far the wire leads the fill, y the light panels'
+    // width, z the noise on the front, w how far ground rises into place.
+    reveal_shape: vec4<f32>,
 };
 
 struct Instance {
@@ -102,7 +109,35 @@ struct V {
     @location(4) light: vec4<f32>,
     // The world position.
     @location(5) world: vec3<f32>,
+    // x the surface channel (`light.b`'s low four bits), y 1 for a
+    // vertex of the paint-in (`bodies::REVEAL_TAG`).
+    @location(6) @interpolate(flat) tags: vec2<u32>,
+    // The paint-in: xyz the face's outline functions (zero on an edge of
+    // its polygon, `reveal_corner`), w the arrival key's root, 0 to 1.
+    @location(7) reveal: vec4<f32>,
 };
+
+// A paint-in vertex's arrival key from its alpha (`bodies::RevealKeys`):
+// the low seven bits, the square root of its share of the span.
+fn sqrt_key(alpha: f32) -> f32 {
+    return f32(u32(round(alpha * 255.0)) & 127u) / 127.0;
+}
+
+// A corner class's outline functions. Over a face's fan (first corner,
+// second, any between, last) every edge of the polygon has one function
+// zero at both its ends, no diagonal does, and no function is zero on a
+// whole triangle, so `min` of the three is zero on the outline only.
+fn reveal_corner(corner: u32) -> vec3<f32> {
+    var e = vec3<f32>(1.0, 1.0, 0.0);
+    if (corner == 0u) {
+        e = vec3<f32>(0.0, 0.0, 1.0);
+    } else if (corner == 1u) {
+        e = vec3<f32>(0.0, 1.0, 0.0);
+    } else if (corner == 2u) {
+        e = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    return e;
+}
 
 @vertex
 fn vs_main(
@@ -132,7 +167,20 @@ fn vs_main(
         p = p + w * apply_point(world, apply_point(inv, position));
         n = n + w * apply_vector(world, apply_vector(inv, normal));
     }
+    // The stream's blue byte: the surface channel low, the paint-in's tag
+    // and corner class high (`bodies::Formation::tagged`).
+    let blue = u32(round(light.b * 255.0));
+    let tagged = (blue & 16u) != 0u;
+    let key = sqrt_key(light.a);
+    if (tagged && frame.reveal.y > 0.0 && frame.ambient.w > 0.0 && frame.depth.w < 0.5) {
+        // Ground swells up into place behind the fill.
+        let lead = frame.reveal.x - key * key * frame.reveal.y;
+        let shape = frame.reveal_shape;
+        p.z = p.z - shape.w * (1.0 - smoothstep(-shape.x, shape.y, lead));
+    }
     var out: V;
+    out.tags = vec2<u32>(blue & 15u, u32(tagged));
+    out.reveal = vec4<f32>(reveal_corner((blue >> 5u) & 3u), select(1.0, key, tagged));
     out.position = frame.view_proj * vec4<f32>(p, 1.0);
     // A rising patch moves its body, so the height coordinate must be
     // relative to the mesh like its XY coordinates.
@@ -274,11 +322,106 @@ fn shade_mesh(uv: vec2f, pixel: vec2f) -> vec4f {
     return vec4f(colour, select(1.0, 0.0, edge < 0.31 * resolved));
 }
 
+// The paint-in's noise: a hash and smooth value noise in -1..1, fixed by
+// the position and the seed alone, so a replay draws the same front.
+fn reveal_hash(c: vec3<i32>, seed: u32) -> f32 {
+    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u)
+          ^ (bitcast<u32>(c.z) * 0xcb1ab31fu) ^ (seed * 0x9e3779b9u);
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) / 16777215.0;
+}
+
+fn reveal_noise(p: vec3f, seed: u32) -> f32 {
+    let i = vec3<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(reveal_hash(i, seed), reveal_hash(i + vec3<i32>(1, 0, 0), seed), u.x);
+    let b = mix(reveal_hash(i + vec3<i32>(0, 1, 0), seed), reveal_hash(i + vec3<i32>(1, 1, 0), seed), u.x);
+    let c = mix(reveal_hash(i + vec3<i32>(0, 0, 1), seed), reveal_hash(i + vec3<i32>(1, 0, 1), seed), u.x);
+    let d = mix(reveal_hash(i + vec3<i32>(0, 1, 1), seed), reveal_hash(i + vec3<i32>(1, 1, 1), seed), u.x);
+    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z) * 2.0 - 1.0;
+}
+
+// The paint-in (docs/engine/native-render/objects/native-objects-programs.md,
+// "Incursion passage formation"). `lead` is how far the fill has passed
+// the fragment, in world units, noise included. Far ahead: nothing. Ahead:
+// a faint wire on the face outlines, flickering in. At the fill: a bright
+// band of faceted hard-light panels, screen-door translucent, with a
+// rising scan line and glowing seams. Behind: the panels cool into the
+// material and an edge trace fades. Alpha 0 discards. `widths` are the
+// outline functions' and the ground lattice's screen derivatives, taken
+// in uniform control flow.
+fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, lattice_width: vec2f) -> vec4f {
+    let r = frame.reveal;
+    let s = frame.reveal_shape;
+    let seed = u32(r.w);
+    let speed = max(r.z, 1e-3);
+    let t = r.x / speed;
+    let arrival = v.reveal.w * v.reveal.w * r.y;
+    let q = v.world * 0.21;
+    let wobble = 0.65 * reveal_noise(q, seed) + 0.35 * reveal_noise(q * 2.9 + vec3f(17.0), seed);
+    let lead = r.x - arrival + s.z * wobble;
+    if (lead < -s.x) {
+        return vec4f(c, 0.0);
+    }
+    // Pixels to the nearest outline: the face's polygon, or on ground a
+    // two-unit lattice that follows the heightfield.
+    var edge: f32;
+    if (terrain) {
+        let g = v.world.xy * 0.5;
+        let d = (0.5 - abs(fract(g) - 0.5)) / max(lattice_width, vec2f(1e-5));
+        edge = min(d.x, d.y);
+    } else {
+        let d = v.reveal.xyz / max(outline_width, vec3f(1e-5));
+        edge = min(d.x, min(d.y, d.z));
+    }
+    let wire = 1.0 - smoothstep(0.5, 1.75, edge);
+    // A fixed pattern a screen pixel (interleaved gradient noise): the
+    // panels' translucency is a steady screen door, not a shimmer.
+    let px = floor(v.position.xy);
+    let door = fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
+    let ice = vec3f(0.42, 0.88, 1.0);
+    let white = vec3f(0.86, 0.98, 1.0);
+    if (lead < 0.0) {
+        let near = 1.0 + lead / max(s.x, 1e-3);
+        // Each stretch of wire lights at its own moment and flickers
+        // until the fill reaches it.
+        let flick = reveal_hash(vec3<i32>(i32(floor(arrival * 0.5)), i32(floor(t * 20.0)), 3), seed);
+        let on = select(0.25, 1.0, flick < near * 1.4);
+        if (wire * on < 0.3) {
+            return vec4f(c, 0.0);
+        }
+        return vec4f(ice * (0.25 + 1.6 * near * near) * on, 1.0);
+    }
+    let band = max(s.y, 1e-3);
+    if (lead < band) {
+        let k = lead / band;
+        // The facets catch a fixed key light; the scan line sweeps up.
+        let facet = 0.45 + 0.55 * abs(dot(n, vec3f(0.36, -0.48, 0.80)));
+        let scan = pow(0.5 + 0.5 * sin(v.world.z * 4.0 - t * 12.0), 12.0);
+        let panel = ice * facet * (0.7 + 1.8 * scan);
+        // Translucent at the fill, solid by the back of the band.
+        if (wire < 0.5 && door > 0.3 + 0.7 * smoothstep(0.0, 0.7, k)) {
+            return vec4f(c, 0.0);
+        }
+        let hot = 1.0 - smoothstep(0.0, 0.2, k);
+        let body = mix(panel, c, smoothstep(0.35, 1.0, k));
+        return vec4f(body + white * (2.4 * hot + wire * (2.2 - 1.4 * k)), 1.0);
+    }
+    // Behind the band: the material, its edge trace and glow cooling off.
+    let age = (lead - band) / speed;
+    return vec4f(c + ice * (wire * 1.6 * exp(-age * 2.2) + 0.2 * exp(-age * 4.0)), 1.0);
+}
+
 @fragment
 fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     var base = textureSample(base_map, linear, v.uv.xy);
-    let channel = u32(round(v.light.b * 255.0));
+    let channel = v.tags.x;
     let pixel = fwidth(v.uv.xy);
+    let outline_width = fwidth(v.reveal.xyz);
+    let lattice_width = fwidth(v.world.xy * 0.5);
     var hole = false;
     let len = length(v.normal);
     var n = vec3<f32>(0.0, 0.0, 1.0);
@@ -338,6 +481,11 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
                               channel > 4u, dot(n, frame.light.xyz), footprint);
             }
         }
+    }
+    if (mode < 0.5 && v.tags.y == 1u && frame.reveal.y > 0.0) {
+        let painted = reveal_paint(c, v, n, frame.ambient.w > 0.0, outline_width, lattice_width);
+        c = painted.rgb;
+        hole = hole || painted.a == 0.0;
     }
     let depth = w_depth(v.position);
     if (hole) {

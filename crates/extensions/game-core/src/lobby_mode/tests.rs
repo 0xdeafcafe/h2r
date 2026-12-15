@@ -862,7 +862,7 @@ fn the_gate_text_names_the_first_problem_and_counts_the_rest() {
 #[cfg(feature = "rules")]
 mod gate {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use ::rules::ir::{Ir, LabelDef, LabelKind, label_flags};
     use ::rules::labels::Census;
@@ -928,6 +928,8 @@ mod gate {
         blob: Vec<u8>,
         prefix: [u8; 8],
         reads: AtomicU32,
+        /// What `Sources::ready` answers: the map's level reads now.
+        ready: AtomicBool,
         forge_maps: Mutex<Vec<Option<String>>>,
         /// The layout script each census read named.
         layouts: Mutex<Vec<Option<String>>>,
@@ -940,6 +942,7 @@ mod gate {
                 blob: ir.encode(),
                 prefix: prefix(ir),
                 reads: AtomicU32::new(0),
+                ready: AtomicBool::new(true),
                 forge_maps: Mutex::new(Vec::new()),
                 layouts: Mutex::new(Vec::new()),
             }
@@ -967,6 +970,10 @@ mod gate {
 
         fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
             (prefix == self.prefix).then(|| self.blob.clone())
+        }
+
+        fn ready(&self, _map: u32) -> bool {
+            self.ready.load(Ordering::SeqCst)
         }
     }
 
@@ -1007,8 +1014,47 @@ mod gate {
         }
     }
 
+    /// The start gate runs on the game thread (the lobby's panel, the
+    /// Xbox Live menu's Custom Game lobby included): a map whose level is
+    /// not ready gets no census there and no verdict, and is checked at
+    /// the first refresh after it is ready.
+    #[test]
+    fn the_gate_reads_no_census_until_the_map_is_ready() {
+        fresh(Some(Mode::Multiplayer));
+        let ir = script();
+        let fake = Fake::new(territory_map(), &ir);
+        fake.ready.store(false, Ordering::SeqCst);
+        let m = lobby(MAP, prefix(&ir), false);
+        refresh(&m, None, &fake);
+        refresh(&m, None, &fake);
+        assert_eq!(fake.reads(), 0, "no census of a map not ready");
+        assert_eq!(g::with_lobby(|gate| gate.verdict().clone()), Verdict::Clear);
+        fake.ready.store(true, Ordering::SeqCst);
+        refresh(&m, None, &fake);
+        refresh(&m, None, &fake);
+        assert_eq!(fake.reads(), 1, "checked once it is ready, then kept");
+    }
+
+    /// A script's map filter (the picker, on the game thread) offers a map
+    /// whose level is not ready without reading its census.
+    #[test]
+    fn the_map_filter_offers_a_map_not_ready_without_a_census() {
+        let ir = script();
+        let fake = Fake::new(territory_map(), &ir);
+        let m = lobby(MAP, prefix(&ir), false);
+        let mut bytes = [0u8; variants::record::RECORD_SIZE];
+        guest_layout::GuestMemory::read(&m, VARIANT, &mut bytes).unwrap();
+        let record = variants::GameVariant::from_bytes(&bytes).unwrap();
+        fake.ready.store(false, Ordering::SeqCst);
+
+        let accepts = g::map_filter_using(&record, &fake).expect("a script with labels filters");
+        assert!(accepts(MAP), "offered while not ready");
+        assert_eq!(fake.reads(), 0);
+    }
+
     #[test]
     fn a_changed_map_forge_map_or_variant_runs_the_check_once() {
+
         fresh(Some(Mode::Multiplayer));
         let ir = script();
         let p = prefix(&ir);

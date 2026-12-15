@@ -104,6 +104,7 @@ pub trait Provider {
 
 /// Registers every tool's provider. Each lane adds its line here.
 pub fn register(api: &mut Api) {
+    api.register(Box::new(super::campaign_evolved_scan::EvolvedScanApi));
     // studio-tags: every field of any tag through the Tags tool's commands.
     api.register(Box::new(super::tag_fields::TagFields));
     // The tags' draft, Save and checkpoints.
@@ -138,6 +139,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
     api.register(Box::new(super::imports::ImportsApi));
+    api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
@@ -146,6 +148,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::world::WorldApi));
     // The Environment tool's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
+    // The Lighting tool: every light of the level, one edited, placements.
+    api.register(Box::new(super::lighting::LightingApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
@@ -161,6 +165,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tag_search::TagSearch));
     // The Inspect tool's pick, the Face lens's Draft and the strip's time.
     api.register(Box::new(super::inspect::InspectApi));
+    // world.pick: the World's hover and click of anything the game drew.
+    api.register(Box::new(super::world_pick::WorldPickApi));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
     // studio.update and studio.restart: a newer Studio or game on disk.

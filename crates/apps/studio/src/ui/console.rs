@@ -95,6 +95,9 @@ pub(super) struct ConsoleUi {
     shell_focused: bool,
     selected: Option<u64>,
     reveal: Option<u64>,
+    /// A Studio task picked (`app::activity::Task::key`): shown beside
+    /// the list in place of a job's log.
+    task: Option<String>,
     focus: u8,
     log: log::Stream,
     form: form::Form,
@@ -133,6 +136,7 @@ impl ConsoleUi {
     pub(super) fn select_job(&mut self, id: u64, line: Option<u64>) {
         self.selected = Some(id);
         self.reveal = line;
+        self.task = None;
     }
 
     pub fn shortcut(&mut self, ui: &Ui, app: &mut App) -> bool {
@@ -178,6 +182,14 @@ impl ConsoleUi {
     pub(super) fn jobs_window(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         if let Some((id, seq)) = app.jobs.reveal.take() {
             self.select_job(id, Some(seq));
+            self.focus = 3;
+        }
+        // The footer's activity element was clicked: its task, or its job.
+        if let Some(key) = app.jobs.focus.take() {
+            match key.strip_prefix("job:").and_then(|n| n.parse().ok()) {
+                Some(id) => self.select_job(id, None),
+                None => self.task = Some(key),
+            }
             self.focus = 3;
         }
         self.shell_focused = false;
@@ -243,16 +255,23 @@ impl ConsoleUi {
         let mark = drawer::mark(app, Drawer::Jobs);
         let jobs = app.jobs.list();
         let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
+        // Everything running (`App::activity`): the Jobs entries take
+        // their share from it, the rest are listed under Running in Studio.
+        let tasks = app.activity();
+        let studio: Vec<_> = tasks.iter().filter(|t| t.job.is_none()).collect();
+        let task_of = |job: &serde_json::Value| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
+        if self.task.as_ref().is_some_and(|k| !studio.iter().any(|t| &t.key == k)) {
+            self.task = None;
+        }
         let mut head = drawer::head(ui, "Jobs", Some(&mark));
-        if !rows.is_empty() {
-            let running = app.jobs.running_count();
+        if !rows.is_empty() || !tasks.is_empty() {
             let failed = rows.iter().filter(|job| job["state"] == "failed").count();
             let mut parts = vec![(format!("{} total", rows.len()), theme::FAINT)];
             if failed > 0 {
                 parts.insert(0, (format!("{failed} failed"), theme::ERROR));
             }
-            if running > 0 {
-                parts.insert(0, (format!("{running} running"), theme::ACCENT));
+            if !tasks.is_empty() {
+                parts.insert(0, (format!("{} running", tasks.len()), theme::ACCENT));
             }
             head.summary(&parts);
         }
@@ -266,25 +285,45 @@ impl ConsoleUi {
             self.selected = rows.last().and_then(|job| job["id"].as_u64());
             self.reveal = None;
         }
-        if rows.is_empty() {
+        if rows.is_empty() && studio.is_empty() {
             drawer::empty(
                 ui,
                 icon::LOG,
                 "No jobs yet",
-                "Run job\u{2026} starts a Studio task; imports and lighting bakes show here too, each with its state and log.",
+                "Run job\u{2026} starts a Studio task; imports, lighting bakes, a level opening and the disc read show here too, each with its progress.",
                 None,
             );
             return;
         }
+        if rows.is_empty() && self.task.is_none() {
+            self.task = studio.first().map(|t| t.key.clone());
+        }
+        let studio_rows = |console: &mut Self, ui: &Ui| {
+            if studio.is_empty() {
+                return;
+            }
+            drawer::section(ui, "Running in Studio", Some(studio.len()));
+            for task in &studio {
+                if jobs::task_row(ui, task, console.task.as_ref() == Some(&task.key)) {
+                    console.task = Some(task.key.clone());
+                }
+            }
+            if !rows.is_empty() {
+                drawer::section(ui, "Jobs", Some(rows.len()));
+            }
+        };
         let room = ui.content_region_avail()[0];
         if room < 560.0 {
+            studio_rows(self, ui);
             let title = jobs::summary;
             let preview = rows.iter().find(|job| job["id"].as_u64() == self.selected)
                 .map(title).unwrap_or_default();
-            if let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0)) {
+            if !rows.is_empty()
+                && let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0))
+            {
                 for job in rows.iter().rev() {
                     let Some(id) = job["id"].as_u64() else { continue };
-                    if controls::option_row(ui, title(job), self.selected == Some(id)) {
+                    if controls::option_row(ui, title(job), self.selected == Some(id) && self.task.is_none()) {
                         self.select_job(id, None);
                     }
                 }
@@ -292,9 +331,10 @@ impl ConsoleUi {
         } else {
             let list = (room * 0.32).clamp(215.0, 310.0);
             theme::panel_pane(ui, "##console-jobs", list, WindowFlags::empty(), || {
+                studio_rows(self, ui);
                 for job in rows.iter().rev() {
                     let id = job["id"].as_u64().expect("job id");
-                    if jobs::job_row(ui, job, self.selected == Some(id)) {
+                    if jobs::job_row(ui, job, self.selected == Some(id) && self.task.is_none(), task_of(job)) {
                         self.select_job(id, None);
                     }
                     if let Some(_menu) = ui.begin_popup_context_item()
@@ -312,7 +352,9 @@ impl ConsoleUi {
             drawer::beside(ui);
         }
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
-            if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
+            if let Some(task) = studio.iter().find(|t| self.task.as_ref() == Some(&t.key)) {
+                jobs::task_view(ui, app, task);
+            } else if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
             }
         });

@@ -958,7 +958,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         mirrored: Option<mirror::Replay<'_>>,
     ) {
         if crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
-            || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
+            || crate::glow_lights::skips_replaced(stage.campaign_evolved_replaced(), self.options.lighting)
         {
             return;
         }

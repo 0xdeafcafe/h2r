@@ -81,6 +81,12 @@ pub trait Host: Send + Sync {
         Err("this world host holds no resident world".into())
     }
 
+    /// The parts of the resident world the water renderer draws instead
+    /// of the layers (`world.pick` names them water); none without a world.
+    fn water_parts(&self, _mem: &dyn GuestMemory) -> Vec<(Owner, u32)> {
+        Vec::new()
+    }
+
     /// Release the displaced BSP before any stage asks for new resources.
     fn retire_bsp(&self) {}
 
@@ -150,6 +156,12 @@ pub fn pick_parts(
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     host.ok_or_else(|| "no native world host is installed (headless run: nothing is drawn)".to_owned())?
         .pick_parts(mem, origin, dir, max, extra)
+}
+
+/// The resident world's water parts (`world.pick`): none with no host.
+pub fn water_parts(mem: &dyn GuestMemory) -> Vec<(Owner, u32)> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    host.map(|h| h.water_parts(mem)).unwrap_or_default()
 }
 
 /// Detach the renderer.

@@ -36,6 +36,13 @@ use agent_proto::{Client, ConnectionShutdown, Endpoint};
 
 /// No new frame for this long and the picture is stalled.
 pub const STALL: Duration = Duration::from_secs(2);
+/// How long after a picture died (a busy game left its open unanswered, or
+/// closed it) it is opened again (`Play::drive_picture`).
+pub const REOPEN: Duration = Duration::from_secs(1);
+/// A gap between frames taken this long, with the camera or input sent
+/// during it, is a hitch ([`Stats::hitches`]): the user moved and the
+/// picture did not.
+pub const HITCH: Duration = Duration::from_millis(250);
 /// The frame rate is counted over this window.
 const RATE_WINDOW: Duration = Duration::from_secs(1);
 /// How long the game may take to answer `render.picture.open`.
@@ -171,6 +178,13 @@ pub struct Stats {
     /// first frame taken that the game drew after it arrived; `None`
     /// before one was measured.
     pub input_to_photon_ms: Option<f64>,
+    /// Gaps of [`HITCH`] or more between frames taken while the camera or
+    /// input was being sent, since the pane last came back on screen.
+    pub hitches: u64,
+    /// The longest such gap, in milliseconds.
+    pub hitch_max_ms: u64,
+    /// The gap before the newest frame taken, in milliseconds.
+    pub gap_ms: Option<u64>,
     /// Less than a second of frames since the pane last came back on
     /// screen: the rates are not yet over a whole second, so the World's
     /// line says none.
@@ -328,6 +342,11 @@ pub struct Picture {
     /// When the game's tick last moved.
     tick_moved: Option<Instant>,
     latency_ms: Option<f64>,
+    /// When the newest frame was taken, for the gap before the next.
+    last_taken: Option<Instant>,
+    gap: Option<Duration>,
+    hitches: u64,
+    hitch_max: Duration,
 }
 
 impl std::fmt::Debug for Picture {
@@ -365,6 +384,10 @@ impl Picture {
             last_input: None,
             tick_moved: None,
             latency_ms: None,
+            last_taken: None,
+            gap: None,
+            hitches: 0,
+            hitch_max: Duration::ZERO,
         }
     }
 
@@ -383,6 +406,8 @@ impl Picture {
             // for: the next frame's gap is not counted.
             self.skip_gap = true;
             self.rates_from = Some(now);
+            self.hitches = 0;
+            self.hitch_max = Duration::ZERO;
         }
         self.shown = Some(now);
     }
@@ -603,7 +628,18 @@ impl Picture {
         if number <= self.last_number {
             return false;
         }
-        if !std::mem::take(&mut self.skip_gap) && self.last_number > 0 && number > self.last_number + 1 {
+        let skip = std::mem::take(&mut self.skip_gap);
+        if let Some(before) = self.last_taken.filter(|_| !skip) {
+            let gap = now.saturating_duration_since(before);
+            self.gap = Some(gap);
+            // The user moved (a camera or input went) and no frame came.
+            if gap >= HITCH && self.last_input.is_some_and(|t| t >= before) {
+                self.hitches += 1;
+                self.hitch_max = self.hitch_max.max(gap);
+            }
+        }
+        self.last_taken = Some(now);
+        if !skip && self.last_number > 0 && number > self.last_number + 1 {
             let gap = number - self.last_number - 1;
             self.dropped += gap;
             self.drops.push_back((now, gap));
@@ -790,6 +826,9 @@ impl Picture {
             events,
             game_fps: self.game_fps(),
             input_to_photon_ms: self.latency_ms,
+            hitches: self.hitches,
+            hitch_max_ms: self.hitch_max.as_millis() as u64,
+            gap_ms: self.gap.map(|g| g.as_millis() as u64),
             measuring: self.rates_from.is_none_or(|t| now.saturating_duration_since(t) < RATE_WINDOW),
         }
     }
@@ -903,6 +942,15 @@ fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<
             Ok(reply) => {
                 break serde_json::from_value::<Opened>(reply)
                     .map_err(|e| format!("{}'s reply: {e}", wire::OPEN))?;
+            }
+            // No answer is a busy game (a load, a world reload), not a
+            // refusal of the surface: the picture is opened again, surface
+            // first, once it answers (`Play::drive_picture`).
+            Err(e) if e.is_timeout() => {
+                return Err(format!("{}: no answer in {OPEN_TIMEOUT:?}; the game is busy", wire::OPEN));
+            }
+            Err(agent_proto::CallError::Rpc(e)) if e.code == agent_proto::code::LOADING => {
+                return Err(format!("{}: {e}", wire::OPEN));
             }
             Err(e) => match after_refusal(asked) {
                 Some(next) => {

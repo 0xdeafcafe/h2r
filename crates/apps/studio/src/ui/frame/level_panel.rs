@@ -91,6 +91,10 @@ impl Studio {
                 let clouds_ui = &mut self.tags.clouds;
                 window.build(|| super::super::light::draw(ui, app, light, gpu, clouds_ui));
             }
+            LevelTab::Lighting => {
+                let window = pinned(ui.window("Lighting###level-lighting"), body, WindowFlags::empty());
+                window.build(|| super::super::lighting::draw(ui, app));
+            }
             LevelTab::Geometry => {
                 let window = pinned(ui.window("Geometry###level-geometry"), body, WindowFlags::empty());
                 window.build(|| self.level_bsp(ui, app, gpu, actions));

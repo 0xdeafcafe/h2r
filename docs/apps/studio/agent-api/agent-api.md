@@ -324,6 +324,16 @@ It also lists what the Open level picker offers from the disc folder (`content.s
 - `map_pack` and `packages` entries also report `group` (`map_pack`, `packages` or `halo1_sandbox`) and use display-name order within each group.
 - `maps` remains the array of Halo 2 file stems in source order.
 
+`campaign-evolved.scan.open {path, definitions?, discard?}` starts a read-only inventory of a Campaign Evolved container folder on a worker. `path` is the folder and `definitions` is the optional directory of owner-supplied tag definition JSON. If omitted, Studio uses `H2_EVOLVED_DEFS` when set. It returns an initial scan state. Invalid folders answer `INVALID_PARAMS`. As with `source.open`, unsaved edits answer `REFUSED` unless `discard` is true; opening another source cancels the scan. Opening a container folder with `source.open` starts the same scan.
+
+Indexes are read before tag payloads. Level containers precede the shared pool, with scenario, BSP and lighting tags first. The worker eagerly decodes tag payloads up to 32 MiB when their definitions are present; larger payloads and tags without a definition are marked deferred to bound eager work. File paths and sizes remain available for those entries.
+
+`campaign-evolved.scan.state {cursor?}` returns `id`, `cursor`, `done`, `has_more`, `containers_found`, `containers_indexed`, `assets_total`, `assets_processed`, `assets_decoded`, `opens_pending`, `current` and `events`. The cursor defaults to zero: pass the returned cursor on the next poll to receive the next page of events; keep polling while `has_more` is true even after `done`. Processed includes errors and deferred assets; decoded counts successful typed decodes. Container events carry `path`, `format`, `status` and, when available, `entries`, `mount` or `error`; file events carry `path` and `files` with `name` and `size`; asset events carry `container`, `name`, `class`, `size`, and, when available, `group`, `version`, `facts`, `deferred` or `error`. A general error event has `kind`, `error` and sometimes `path`. `current` is the path being read or null; an out-of-range cursor resets to zero. Status changes and errors are events, so clients retain and update earlier rows. `NO_DOCUMENT` means no scan is open.
+
+`campaign-evolved.scan.asset.open {container, name}` schedules an indexed tag for on-demand decoding. Both strings come from an asset event: `container` is the container path and `name` the asset name. It returns `{id, container, name, status: "scheduled"}`; poll `campaign-evolved.scan.state` for an `asset` event with `status: "opening"` followed by `status: "opened"`, with `error` on failure. `opens_pending` counts outstanding on-demand reads; `done` describes the initial scan and does not wait for these reads. Up to four reads can be in flight. A missing scan answers `NO_DOCUMENT`; an unknown or unavailable asset answers `REFUSED`. Opening another source cancels the read.
+
+The focused `api::campaign_evolved_scan::tests` and `app::campaign_evolved_scan::tests` cover method validation, cursor paging, container errors, cancellation and on-demand reads.
+
 ## Go to anything
 
 Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination mode. The prefix filters and keyboard controls are in [The shell](../studio-redesign.md#the-shell).
@@ -645,6 +655,28 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package
 ### Errors
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).
+
+## Campaign Evolved imports
+
+`campaign-evolved.import` starts a level import on a worker and immediately returns
+`{"id": integer}`. Its parameters are `container` (the source `.utoc`),
+`stem` (the level stem), optional `data` (the tag store root; defaults to
+Studio’s data root), and optional `definitions` (the directory of public
+Campaign Evolved definitions). When supplied, `data` also selects Studio’s data root for opening the result. Studio remembers a supplied definitions path
+for subsequent imports and saves it under the selected data root for later Studio sessions. Only `e10` is supported. With no definitions path set,
+the method returns `REFUSED`.
+
+`campaign-evolved.import.progress` takes `{"id": integer}` and returns `id`,
+`status` (`running`, `done` or `failed`), `stage`, `done` and `total`
+(stage counts), `losses` (reason to count), `error` (null or a message),
+and `level`. Once tag writing finishes, `counts` also holds BSP, triangle,
+collision-surface, placement and substitution counts. `cleanup_warning` is
+present if removal of superseded files fails. The stages are `read_scenario`, `write_tags`, `sweep`, `index`,
+`store_scenario`, and `done`. An unknown id returns `REFUSED`. When done,
+open the imported level with `imports.open {"game":"campaign-evolved","map":"e10"}`.
+The provider tests in `crates/apps/studio/src/api/campaign_evolved_import.rs` cover
+missing parameters and unknown job ids.
+
 
 ## The Content tree
 

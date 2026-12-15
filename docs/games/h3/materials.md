@@ -143,20 +143,18 @@ The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and th
 
 ## The texture pack
 
-For a composed campaign zone, `h3_convert::textures::pack_zone` collects
-render methods from both structures and the level's objects before decoding
-images. Shared methods are read once. Animated maps keep the union of
-requested frames. The pack uses the combined structure's checksum, matching
-its lighting bundle.
+For a composed campaign zone, `h3_convert::textures::pack_zone` collects render methods from both structures and the level's objects before decoding images. Shared methods are read once. Animated maps keep the union of requested frames. The pack uses the combined structure's checksum, matching its lighting bundle.
 
 The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
+| File | an index, little-endian: `H2TP`, version 2, the BSP's structure checksum, the map count, then 52 bytes a map: key (u64), width, height (u32 each), format, curve, level count, a zero byte, and the SHA-256 of its pixels (`texture_pack::Entry`, `parse_index`). A version 1 pack held its pixels; a reader opening one (`Index::open`, `Pack::read`) and every Halo 3 import rewrite it as an index first (`texture_pack::upgrade`; [import.md](import.md), "Texture packs share their pixels") |
+| Pixels | each map's levels, level 0 first, tight, as a raw file of the store, `<data>/tags/raw/<hh>/<sha256>` (`texture_pack::raw_path`): a map that several BSPs, source BSPs or levels read is on disk once ([import.md](import.md), "Texture packs share their pixels"). `Pack::write` stores the pixels the store lacks, then the index; `Pack::read` and `Index::read` read them by hash and check their length against the layout. The raw prune counts every pack's hashes as named ([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources") |
 | Written by | `h2 import halo3`, `texture packs` step after the level: `h3_convert::textures::pack` over the maps of every BSP material a family draws and of the level's object materials ("Object materials") |
 | BSP lookup | `halo3_textures` in the game glue selects a pack with the BSP's structure checksum |
-| Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads headers on first use and seeks to the requested image and its mips. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
+| Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads the index on first use and the requested image's raw file, its mips with it. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
 | Keys | `map_key` of the bitmap path; image `i` of a framed bitmap ("Map frames") `frame_key(map_key, i)` |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
 | Levels | contiguous from 0 as the bitmap reader gives |
@@ -383,7 +381,7 @@ offset = ( (fract(1.37552 s) - 0.5) wave(1.88679 (fx + 3) + T),
 position += offset * fract(u) * animation_amplitude_horizontal       world units, after the node transform
 ```
 
-Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 python3 -I scripts/h3-render-method-dump.py <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
+Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 cargo xtask probe h3-render-method <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
 
 Foliage draws in the opaque pass with an alpha test (`structure::part_kind`, `model::transparent`). Structure and object [shadow casters](../../engine/native-render/lighting/native-shadows.md#cutout-casters) read the same leaf mask. The `rmfl` root uses the `rmsh` layout (`h3-map/src/defs/rmfl.txt`).
 

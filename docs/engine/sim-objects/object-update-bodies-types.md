@@ -329,7 +329,7 @@ and the x87 state are retail's at every call and return, and every store
 retail makes is made, stack stores included (the `push 1` arguments of
 `10f720`, the record `189210` takes, the flag word `c58f0` stores as a
 word and reads back as a dword with the stale upper half). Flags are
-left undefined at every transfer: `scripts/sim-liveness.py` shows no
+left undefined at every transfer: `cargo xtask probe sim-liveness` shows no
 caller and no callee of the four reading a flag before writing it (and
 `d1080` reads only DF, which no body touches). x87: `c49b0`'s `fld;
 fistp` (`c4c08`, `c4c0c`) and `ce0c0`'s three `fld; fabs; fstp`

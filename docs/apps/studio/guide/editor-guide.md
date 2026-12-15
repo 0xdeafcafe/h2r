@@ -169,10 +169,11 @@ World shows the running game. You can browse tags and edit files offline.
 
 Run `h2 studio` with `h2` and `h2-editor` installed together. The launcher
 [prepares the game](../editor-play.md#launching-studio) and opens Studio.
-From the repository, build and launch both with one command.
+From the repository, build and launch both with one command. It opens
+`disc/halo2.iso` (or `$H2_DISC`); `--disc` picks another image.
 
 ```sh
-cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
+cargo h2 studio
 ```
 
 To start without a disc, run `h2 studio --no-disc`.

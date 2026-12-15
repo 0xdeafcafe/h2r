@@ -38,8 +38,13 @@ object creation each biped and vehicle looks for that model's data:
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
 | `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` (a vehicle's native or made by the level build, whatever its format) | the Halo 1 vehicle or biped step | a biped follows the actor rule below; a vehicle: a named gap (`movement::Gaps`), then Halo 2's update |
-| `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`); a converted Halo 1 vehicle runs the Halo 1 step (below) | |
-| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)); a converted Halo 1 vehicle runs the Halo 1 step (below) | a biped as `halo1`; a vehicle: Halo 2's update, no gap (Halo 3 has no vehicle step) |
+| `halo2` | a vehicle: a Halo 2 drive; a biped: none | a vehicle: Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`, run in place); a biped: Halo 2's update (`sim_objects::biped`); a converted Halo 1 vehicle runs the Halo 1 step (below) | a vehicle: a named gap, then Halo 2's update |
+| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's step (its update) with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)); a converted Halo 1 vehicle runs the Halo 1 step (below) | a biped as `halo1`; a vehicle: Halo 3's step moves bipeds only, so Halo 2's step drives it, as under `halo2` |
+
+The dispatch (`sim_objects::movement::route`) has no game arm. A model
+with no step registered, or a bipeds-only game's vehicle with no Halo 2
+step registered to drive it, is a named gap, then Halo 2's update; the
+composition root (`boot`) registers Halo 2's step beside the others.
 
 A vehicle's game is `MovementSteps::vehicle_model`'s. A sole registered
 step that pins its format's vehicles (`MovementStep::pins_vehicles`)
@@ -60,7 +65,7 @@ Any other vehicle's game is
 `movement::vehicle_game`'s: the match's model, or its definition's game
 when Gameplay is set to Native (`movement::own_game`) or scripted motion
 is active. That game's registered step claims the vehicle by the data its
-definition carries, never by its format (`MovementSteps::claim_vehicle`,
+definition carries, never by its format (`MovementSteps::vehicle_claim`,
 `MovementStep::claims_vehicle`): Halo 1's step
 (`h1_sim::seam::Halo1Movement`) claims a vehicle whose definition names a
 readable `h1mv` entry, the mark a converter or the level build's

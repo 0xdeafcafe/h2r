@@ -1,7 +1,6 @@
 //! The active structure's pack owns its variants. A sandbox object can
 //! name other exported images by the same bitmap and frame keys.
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::PathBuf;
 
 use h3_tags::shader::{FrameInput, Halo3Shader, frame_key};
@@ -11,14 +10,14 @@ pub(super) const MAX_FRAMES: u32 = 64;
 
 struct Export {
     path: PathBuf,
-    index: Option<Result<Index<File>, PackError>>,
+    index: Option<Result<Index, PackError>>,
 }
 
 impl Export {
     fn read(&mut self, key: u64) -> Option<Texture> {
         let path = &self.path;
         let index = self.index.get_or_insert_with(|| {
-            File::open(path).map_err(PackError::from).and_then(Index::new).inspect_err(|e| {
+            Index::open(path).inspect_err(|e| {
                 logging::warn!(target: "native_render", "{}: object texture index: {e}", path.display());
             })
         }).as_mut().ok()?;

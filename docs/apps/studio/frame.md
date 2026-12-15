@@ -36,11 +36,12 @@ The words, one each across the window and the guide:
  +-------------------------------------+-------------------------------------+
  | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Level size · BSPs · faces           |
- |                                     | Scripts · cinematics                |
- |                                     |   ▸ Weapons                      12 |
- |                                     | Properties                          |
- | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
+ |          Scenario viewport          | ▣ Regret  5 BSPs · 93,509 faces     |
+ |                                     | [ Filter placements             ]   |
+ |                                     | ▸ ⌖ Level details                   |
+ |                                     | ▸ ⚔ Weapons                     54  |
+ |                                     | ─── Properties ──────────────────── |
+ | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | Wind y ▬▬▬▬▬▬▬○▬▬                   |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
  | Console   Problems   Jobs   Pending edits   Imports   Review                                        |
@@ -332,15 +333,19 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 `layout.get` and `layout.set` read and set the regions
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
-While a tag of an open level is on the Bench, the World and the tag tree take
-no room (`ui/frame.rs` `parks_home`): the editor has the width; Back, Forward
-and their history menu, and the **Scenario tags** tool (Cmd+L), are its
-navigators. The game, the camera
-and the selection are untouched, so going back to the level finds them as they
-were, and a parked World releases captured input.
+While a tag of an open level is on the Bench, the World stays beside it at the
+class's share (`ui/frame.rs` `parks_home`), so an edit to the tag shows in the
+paired game as it is made. The tag head's **World beside** switch turned off
+parks the World and the tag tree: the editor has the width; Back, Forward and
+their history menu, and the **Scenario tags** tool (Cmd+L), are its
+navigators. The game, the camera and the selection are untouched either way,
+so going back to the level finds them as they were, and a parked World
+releases captured input. A share set for the class in front (below) turns the
+switch back to unset, which shows the World.
 
-The tag head's **World
-beside** switch shows it next to the tag to compare. A share set for the class in front (below) also shows the World.
+The Inspector beside the World edits a placement's tags in place
+([editor-tags.md](editor-tags.md#the-side-inspector)): no edit there opens
+another page.
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.
@@ -444,8 +449,8 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom. Each tab shows its panel's mark (`controls::drawer::mark`): the open tab's glyph takes the accent and its label the Medium face, and its count is the same pill the panel's head shows ([Drawer panels](design-standards.md#drawer-panels)). The read-out is the current document's state only (`App::status_bar`): a line logged with another tab in front, or an information line older than 12 s, is left to the Console |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
-| Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Library with a Type chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Outliner](#the-outliner)) |
 
 The UI gate and frame shots run `controls::check` and `controls::check_chips`.
 They check that labelled chrome uses a control kind, follows that kind's
@@ -608,8 +613,8 @@ each level in the session.
 
 | Tool | In the column |
 |---|---|
-| Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Counts stay visible beside shortened names. Expand a kind for instances and applicable teams. In a narrow table, hover a named instance for its type. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
+| Outliner | The level's card, the filter, then the tree: **Level details**, then the placements by kind, volumes, block-out brushes and AI labels. Pick a row to select and frame it. **Properties** edits the selection below a grip ([The Outliner](#the-outliner)) |
+| Scenario tags | Every tag the map holds, and the picked tag's fields under the list ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
 | Playtests and Simulations | The test's start, its checks and results |
@@ -621,32 +626,111 @@ Scripts and Cinematics use the document area. World returns to the level
 outliner. **Devices** stays available on Home and displays the active
 build status while you work.
 
-Opening a tag from Scenario tags or a reference brings its editor to
+A tag picked in Scenario tags is edited under its list, beside the World
+([Map tags](#map-tags)); a reference opened elsewhere brings its editor to
 the Bench. Selecting a block-out brush or plan mark in the viewport
 shows its properties in the column until the selection changes.
+
+### The Outliner
+
+The Outliner (`ui/outliner.rs`, the tree in `ui/outliner/tree.rs`, the
+lines built by `ui.rs::placement_tree`) is one designed column: the
+level's card, the filter, then one pane that scrolls. With something
+selected, Properties take the lower part under a grip. The panel itself
+never scrolls, so no two scrollbars stand side by side.
+
+```text
+ ▣ Regret                     5 BSPs · 93,509 faces
+   You heard the lady. Locate the Prophet, take…
+ [⌕ Filter placements                          ]
+ ▸ ⌖  Level details               size, scripts, file
+ ▾ ⛰  Scenery                                    312     ← pinned while its rows scroll
+     ⛰  fleet01                cov_fleet_shi…_delta
+   ▸ ⛰  cooke_cutter_1x1                         ×11
+     ⛰  ancient_sculpture                       #295
+ ▸ ⚔  Weapons                                  54   ◉
+ ════════════════════ grip ═══════════════════════
+ Properties ────────────────────────────────────────
+ (the selection's fields, full width, scrolling here)
+```
+
+| Part | Rule |
+|---|---|
+| Card | Thumbnail, the name in bold, BSPs and faces, the description's first two lines (whole on hover). A narrow column drops the thumbnail |
+| Filter | Matches names, tag paths, types, kind names and `#index`. Groups and folds with a hit open; a closed one stays closed until the words change. The matched words are marked in each row (`tree::match_ranges`, `drawer::Row::marks`) |
+| Level details | The tree's first row. Size, dimensions, BSPs, faces, scripts and cinematics, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); scenario path, checksum and game types under **File** |
+| Rows | Every row is a `drawer::Row` ([Drawer panels](design-standards.md#drawer-panels)): one height, one indent step, the drawer's hover and selection. A group shows its glyph, name and count; a placement its kind glyph, its script name (else its type, dim, with `#index`) and its tag faint at the right, cut by `theme::fit_key` so the distinctive end shows. The whole tag path and team are on hover |
+| Folds | Unnamed placements of one tag fold under one row with `×n` (`outliner::folds`); named ones keep their rows. The chevron opens a fold; a click selects all it holds |
+| Pinned head | While a group's rows scroll, its head stays at the pane's top; a click closes the group (`tree::sticky`) |
+| Keys | Up and Down move along the rows and select a placement; Right opens a fold or steps in; Left closes it or goes to its head (`tree::step`) |
+| Eye | A group's eye shows or hides the kind in the World (`LayerId::Placement`, the volume layers, the block-out layer). Single placements have no eye or lock: the World hides by kind |
+| Properties | A split under the tree: the tree keeps 38 % until the grip is dragged, never under five rows; Properties keep at least 280 points (`outliner::split_height`) |
+| Elsewhere | The placing options are the toolbar's **Options**; **Scatter** and **Launcher** are in the toolbar's **Add placement** list; **Modeling** is in the Place inspector and the Geometry tool |
+
+Agent-API labels: a group is `{name}###block-{Kind}` (`Volumes###block-volumes`,
+`###block-blockout`, `###block-ground`), a fold `###fold-{Kind}-{tag id}`, a
+placement `{title}###{Kind}-{index}`, a volume `###volume-{i}`, a brush
+`###brush-{id}`, a label `###label-{i}`; the tree's pane is
+`##placement-hierarchy`, Properties `##outliner-properties`, the grip
+`##outliner-split`, the details row `###outliner-level-details`. The
+selection stays `app.session` (`Action::Select`, `SelectMany`,
+`ToggleSelect`): a selection made in the World opens its group and fold
+and scrolls its row into view.
 
 ### Map tags
 
 The **Scenario tags** tool lists every tag the open map holds
-(`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`). The scenario
-tag is one row of it.
+(`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`), and edits the
+tag picked in it under the list, beside the World. The scenario tag is one
+row of it.
+
+```text
+05b_deltatowers ─────────────────────── 7,970 tags
+[ Path, type · h1 / h3                            ]
+[ Type | Path | Related | Similar ]
+[All] [◆ Weapon] [◆ Vehicle] [◆ Biped] [+12]
+┌ one scroll ─────────────────────────────────────┐
+│ Recent ───────────────────────────────────────  │
+│    ◆  battle_rifle                     12.3 KB  │
+│ Edited 1 ─────────────────────────────────────  │
+│    ◆  delta_sky  Edited                 2.1 KB  │
+│ This level ───────────────────────────────────  │
+│    ◆  05b_deltatowers                  1.2 MB   │
+│    ◆  05b_deltatowers_bsp0             8.4 MB   │
+│ ›  ◆  Weapons  14                      2.6 MB   │
+│ ⌄  ◆  Vehicles  6                      1.9 MB   │
+│           ghost                        310 KB   │
+│ All types 58 ─────────────────────────────────  │
+│ ›  ◆  Bitmaps  1,019                  42.0 MB   │
+└─────────────────────────────────────────────────┘
+─────────────────────────────────────────────────── (while a tag is picked)
+‹  ◆ ghost                                  ⤢  ✕
+   Vehicle · 310 KB · objects\vehicles\ghost\ghost
+┌ the tag's fields, a scroll of their own ────────┐
+```
 
 | Part | Behaviour |
 |---|---|
-| Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`), shared by the tool and the column. The chips, filter and Find uses apply to all four |
-| Type | One group per tag group, with its toned-down type glyph, plural name and count, in name order. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`sidebar_tags.rs` `group_title`). The type shows in the header only; a row has the name and the size. The first opens on first use; a path filter opens every group with a match |
+| Head | The map's name and how many tags it holds, on the drawer kit's section rule (`drawer::section_note`) |
+| Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`) in the drawer kit's segments (`drawer::segments`; a panel too narrow for them gets the compact segmented control). The chips, filter and Find uses apply to all four |
+| List | One scroll region, every line one row high, drawn by one clipper; no group scrolls on its own. Rows are the drawer kit's (`drawer::Row`): hover fill, the select fill with a 2 pt accent rule, one left edge |
+| Type, at first | With no words, chip or Find uses: **Recent** (the last five tags picked, `App::saved_tags`), **Edited** (the tags changed in this session, `TagDoc::is_changed`), **This level** (the scenario, structure and sky tags one by one, then the Weapons, Vehicles and Bipeds groups folded), then **All types**, every other group folded, in name order (`sidebar_tags.rs` `lines`) |
+| Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
+| Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, the faint count and, at the right, the group's total size. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
+| Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
 | Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). A filter opens every folder with a match; one closed under a filter opens again when the words change. A newly active tag has its folders opened and is scrolled to; **Reveal current** does it again |
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
-| Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
-| Chips | One row: **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
+| Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
+| Chips | One row, 6 points apart (`drawer::GAP`): **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
 | Filter | Every word is in the tag's path (either slash) or names its type (group code, kind or file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
-| Row | The path's last part, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A list under 400 points wide (the column) drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
+| Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
-| Click | Opens the tag in its editor on the Bench (`library::open_editor`) in the preview tab ([Opening tags](#opening-tags)); the scenario tag shows its fields. A double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one, Alt-click or **Open as Fields** on the row's menu shows the fields |
+| Click | Edits the tag under the list, beside the World (`sidebar_tags.rs` `edit_pane`): no page, tab or focus changes. The row stays selected and the tag becomes the map's selected tag (`TagAction::Select`, kept among the recent ones). Cmd/Ctrl-click opens a kept tab beside the front one instead |
+| Editor | Under the list, 60% of the tool's height. Its head has Back (after a reference was opened), the type glyph and name, **Open in a tab** (the whole editor in a kept tab, [Opening tags](#opening-tags)) and Close, over a faint line of type, size and path, and why a tag cannot be written when it cannot. The tag's fields (`fields::panel`) scroll on their own. Every edit goes to the open map's document as the inspector's do (`Action::InspectorTag`), so the World shows it live. A reference's **Open** moves the editor to that tag in place; Back returns |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
-| Right-click | **Open as Fields**, **Show Related to this**, **Show Similar to this**, **Copy path**, **Open in Tags** (the Tags home at the tag, its scope All maps), **Find uses** |
+| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the Tags home at the tag, its scope All maps), **Find uses**, **Show Related to this**, **Show Similar to this** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
@@ -682,7 +766,7 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Scenario tags, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (the Tags home, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 
@@ -706,7 +790,6 @@ without editable geometry expose their tag fields.
 The viewport status line shows the pointer's world hit, camera coordinates,
 fly speed, selection count and viewport dimensions. An absent hit shows a dash.
 Narrow viewports omit whole fields. Hover over the line for all readings.
-**Placement tool** and the toolbar options share the same settings.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
 In the selected volume's Inspector, use **Link BSPs** to choose the source

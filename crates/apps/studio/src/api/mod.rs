@@ -55,6 +55,8 @@ pub(crate) mod stage_checks;
 mod collision;
 mod colours;
 mod command;
+mod campaign_evolved_import;
+mod campaign_evolved_scan;
 pub(crate) mod command_methods;
 mod shader;
 mod h1_look;
@@ -101,12 +103,14 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod lighting;
 mod physics_lab;
 mod environment;
 mod sky;
 mod place;
 mod water;
 mod inspect;
+mod world_pick;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
@@ -359,6 +363,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
         r#"{"level_sources":"[{id,game,game_label,source,edition,path,state,availability,opens,levels}]","levels":"[{game,source,edition,mode,map,label,path,state,availability,opens}]","levels_scanning":"bool","source":"string|null","maps":"[string]","map_entries":"[{map,label,group}]","halo1_maps":"[{map,label,group}]","map_pack":"[{map,label,group}]","loaded":"string|null","packages":"[{key,map,label,group}]"}"#,
         "null",
+    ),
+    def(
+        "campaign-evolved.open",
+        "Open one Campaign Evolved container as a read-only source inventory. Path is a .utoc, legacy .pak or containing folder; inventory includes the directory index and level facts. Uses the same SelectEvolvedMap action as a picker card; reads the user's container data only",
+        r#"{"path":"string (a .utoc, legacy .pak or discovered Paks source folder)","map":"string (a container stem, e.g. pakchunk510-windows)","discard?":"boolean"}"#,
+        r#"{"map":"string","source":"string","log":"[string]","inventory":"{mount_point,directories,unreal,tags,scenario}"}"#,
+        r#"{"path":"$PAKS","map":"pakchunk510-windows"}"#,
     ),
     def(
         m::ASSET_LIST,
@@ -719,14 +730,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LAYOUT_GET,
-        "The window's three fixed regions for the workspace in front (map or repository): the main region (world or library, the Tags home), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches, imports or review, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null follows the share). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
+        "The window's three fixed regions for the workspace in front (map or repository): the main region (world or library, the Tags home), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches, imports or review, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
         "{}",
         r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as View → Layout, View → Panels and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its six panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null follows the share). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        "Set the layout, as View → Layout, View → Panels and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its six panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
         r#"{"side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|imports|null","drawer_height?":"number|null","world_mode?":"string","world_beside?":"boolean|null"}"#,
         r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
@@ -1502,6 +1513,12 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
+            "campaign-evolved" if method == "campaign-evolved.open" => {
+                let path = std::path::PathBuf::from(p.str("path")?);
+                let map = p.str("map")?.to_owned();
+                let log = app.perform(crate::app::Action::SelectEvolvedMap { path: path.clone(), map: map.clone() }, p.bool("discard")?).map_err(|why| err(code::REFUSED, why.to_string()))?;
+                Ok(json!({"map": map, "source": path.display().to_string(), "log": log, "inventory": app.campaign_evolved_view().map(serde_json::to_value).transpose().map_err(|e| err(code::FAILED, e.to_string()))?}))
+            }
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),

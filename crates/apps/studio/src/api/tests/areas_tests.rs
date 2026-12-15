@@ -225,3 +225,30 @@ fn the_collision_view_is_set_and_read_through_area_mode() {
 fn r_mode(api: &mut Api, app: &mut App) -> String {
     call(api, app, m::AREA_MODE, json!({}))["mode"].as_str().unwrap().to_owned()
 }
+
+/// The rendered BSP with no game paired: the list is the scenario's BSP
+/// block in the game's order, nothing is rendered or loading, and a pick
+/// frames the camera and says why nothing switched; a BSP the level does
+/// not have is refused (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+#[test]
+fn the_rendered_bsp_reads_no_game_and_a_pick_frames_without_switching() {
+    let t = Temp::new("area-rendered");
+    let (mut api, mut app) = plain(&t);
+    let r = call(&mut api, &mut app, m::AREA_RENDERED, json!({}));
+    let bsps = r["bsps"].as_array().unwrap();
+    assert_eq!(bsps.len(), 1, "{r}");
+    assert_eq!(bsps[0]["index"], 0);
+    assert_eq!(bsps[0]["name"], "floor");
+    assert!(bsps[0]["bounds"].is_null(), "one BSP reads no bounds: {r}");
+    assert_eq!((r["rendered"].clone(), r["loading"].clone(), r["on_level"].clone()), (Value::Null, Value::Null, json!(false)));
+    assert_eq!(r["label"], "Rendered BSP: no game");
+    assert_eq!(r["refusal"], "no game runs this level");
+    assert_eq!(r["follow"], true);
+
+    let picked = call(&mut api, &mut app, m::AREA_RENDER, json!({"bsp": "floor", "follow": false}));
+    assert_eq!((picked["queued"].clone(), picked["follow"].clone()), (json!(false), json!(false)), "{picked}");
+    assert!(app.areas.rendered.switch.is_none(), "no game: nothing waits to be sent");
+    let e = api.call(&mut app, m::AREA_RENDER, json!({"bsp": 3})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains("floor"), "the refusal names the level's BSPs: {e}");
+}

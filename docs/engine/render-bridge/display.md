@@ -209,7 +209,7 @@ The draw is `native_render::ocean_gpu`:
 | `c[50..53]` | the grid's rows (`0x000151c0` over `0x004c1b38`) |
 | `c[21..25]`, bump matrices of stages 1 to 3, fog colour | the definition's parameter block (`frame_scene::StructureParameters`; `0x0003bf00`: `0x0003c650`, `0x0003d000`) |
 | stages | map bitmaps; engine textures 14 and 15 the rasterizer's; 19 and 20 targets `0x15` and `0x16`, sampled in place at their guest size (`ocean_gpu::sampled_target`) |
-| Reflections Full | the same pass compiled again with stage 19's fetch blended over the colour by the angle it is seen at (`ocean_gpu::OceanProgram::full`; [graphics-options.md](../native-render/post/graphics-options.md#the-oceans-fresnel)) |
+| Reflections Planar and Full | the same pass compiled again with its reflection stage read at the pixel plus the bump, weighed and fogged by the retail combiners ([graphics-options.md](../native-render/post/graphics-options.md#the-oceans-mirror)) |
 | geometry | the stream's vertices (the buffer's `+4` in the contiguous alias, plus the record's `+0x10`) and the quads as triangles on the Xbox diagonal (`ocean_gpu::quad_triangles`) |
 
 It is a `Stage::Water` scene stage on the bound target (`Device::external_stage_now`), its pass and grid kept for a replay.

@@ -49,7 +49,7 @@ callers, not a census.
 
 **Owner.** Every sampled guest function (1,968 of them) gets one code family
 from an address-range map
-([owner_map.py](../../../scripts/sim-attribution/owner_map.py)). The image is
+([owner_map.rs](../../../crates/tools/xtask/src/probe/owner_map.rs)). The image is
 linked in translation-unit order, so a family is a handful of ranges. Range
 edges come from named points, the engine map, the 68-slot lifecycle table at
 `0x440dd8`, the object type descriptors at `0x468630`, Havok's timer names
@@ -63,8 +63,8 @@ AI code has its own owners, one per layer, named `ai.<layer>`: `ai.top`
 movement), `ai.squads` (squads, orders, swarms, flocks), `ai.dialogue`,
 `ai.recanim`, `ai.path` (path build, object refs, search `0x2c0bf0`) and
 `ai.hs` (script builtins for AI, low confidence). The ranges come from the
-AI census's per-function list; `scripts/sim-attribution/test_owner_map.py`
-pins them (`python3 -I scripts/sim-attribution/test_owner_map.py`).
+AI census's per-function list; `owner_map.rs`'s tests
+pin them (`cargo xtask test -p xtask`).
 
 **Driver.** Shared helpers (math, CRT, datum arrays, tag functions) and
 service families (collision, animation, cache, model lookups) are also
@@ -96,7 +96,7 @@ borrows its caller's. So acquire samples count runner entries per function.
 
 ```sh
 h2 analyze --functions "$TMPDIR/attr/functions.txt"
-python3 -I scripts/sim-attribution/attribute.py --xbe "$H2_XBE" \
+cargo xtask probe attribute --xbe "$H2_XBE" \
     --functions "$TMPDIR/attr/functions.txt" --profile "$PROFILE_DIR" \
     --work "$TMPDIR/attr/work" --objdump "$(brew --prefix llvm@22)/bin/llvm-objdump" \
     --ms 14.12 --log "$RUN_LOG"
@@ -398,7 +398,7 @@ Then, for each roster:
 
 ```bash
 h2 analyze --functions "$out/functions.txt"
-python3 -I scripts/sim-attribution/attribute.py --xbe "${H2_XBE:?}" \
+cargo xtask probe attribute --xbe "${H2_XBE:?}" \
     --functions "$out/functions.txt" --profile "$out/prof-ww-$roster" \
     --work "$out/work" --objdump "$(brew --prefix llvm@22)/bin/llvm-objdump" \
     --ms "$median" --log "$out/ww-$roster-profile.log" > "$out/attribution-ww-$roster.txt"
@@ -502,7 +502,7 @@ weapon HUD and target state, called UI).
    category for `bots::`, `boot::`, `feature::`, `sim::`, `input::`,
    `engine::`, `live_telemetry::` frames; update the tests beside it and
    the table in profiling.md.
-2. **Attribution in the tool.** Port `attribute.py` to `h2 profile attribute`
+2. **Attribution in the tool.** Port `cargo xtask probe attribute` to `h2 profile attribute`
    in `crates/tools/perf`, reading the owner map as data, so a census prints this
    page's tables.
 3. **Map status poll.** Built, always on: the read and

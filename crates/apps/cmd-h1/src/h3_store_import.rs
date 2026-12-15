@@ -40,7 +40,7 @@ static HELP: Help = Help {
             &[
                 ("Halo 2 first", "extract Halo 2 into the store first (`h2 tags extract`)"),
                 ("errors", "unresolved conversions return a nonzero exit status, including cached and shared errors. See tags/halo3/errors.txt"),
-                ("skipped", "a map whose SHA-256 is recorded under this converter"),
+                ("skipped", "a map whose SHA-256 is recorded and whose parts are all current; one whose HUD or strings part alone changed runs that step alone"),
             ],
         ),
         ("EXIT STATUS", &[("0", "no map failed and no named conversion errors remain"), ("1", "a map failed or a conversion error remains")]),

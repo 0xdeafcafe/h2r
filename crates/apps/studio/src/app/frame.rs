@@ -434,7 +434,7 @@ pub struct Frame {
     /// The tab the next tag opened from a tag list gets.
     pub tab_open: TabOpen,
     /// The tag head's **World beside** switch (`ui/frame.rs`
-    /// `parks_home`): unset follows the user's share for the bench.
+    /// `parks_home`): unset or on keeps the World beside a tag; off parks it.
     pub world_beside: Option<bool>,
     /// The widths the user dragged (the Map home's tool panel, the tag
     /// sheet's Links), kept by the session.

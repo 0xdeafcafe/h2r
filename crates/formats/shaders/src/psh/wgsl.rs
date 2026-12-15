@@ -193,11 +193,12 @@ pub struct PixelOptions {
     /// byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_probe: bool,
-    /// Stages (bit `i` for stage `i`) whose fetch is the water's planar
-    /// mirror, weighed over the pass's own colour by Schlick's Fresnel
-    /// term of the angle the fragment is seen at ([`super::water_fresnel`],
-    /// Reflections Full): the first marked stage with a texture. The
-    /// module then reads [`super::water_fresnel::BINDING`] in group 0.
+    /// Stages (bit `i` for stage `i`) whose fetch is the ocean's planar
+    /// mirror drawn from the view's own camera (Reflections Planar and
+    /// Full, [`super::water_fresnel`]): the first marked stage with a
+    /// texture reads it at the fragment's pixel moved by the bump, and the
+    /// pass's combiners weigh and fog it as they do retail's. The module
+    /// then reads [`super::water_fresnel::BINDING`] in group 0.
     /// Zero (the default) is the program without it, byte for byte, and
     /// is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -2356,14 +2357,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             s.push_str(super::ssr::WGSL_POOL_CUBE);
         }
     }
-    // The water's mirror weighed by the angle it is seen at: the first
-    // marked stage with a texture.
+    // The ocean's projected mirror: the first marked stage with a texture.
     let fresnel = (0..4).find(|&i| options.water_fresnel & (1 << i) != 0 && textures[i].is_some());
     if fresnel.is_some() {
         s.push_str(super::water_fresnel::WGSL);
     }
     // The fragment's position, which the sun lookup, the march and the
-    // water's Fresnel read.
+    // ocean's mirror read.
     if ssr_group || sun_frag || fresnel.is_some() {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
@@ -2826,12 +2826,6 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * {}, t{i}.a);", Shine::factor(shine.reflection));
             }
         }
-        if fresnel == Some(i) {
-            let _ = writeln!(s, "    xps_mirror_refl = t{i};");
-            if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
-                let _ = writeln!(s, "    xps_mirror_bump = {src}.rg;");
-            }
-        }
         if options.alpha_kill[i] && textures[i].is_some() {
             let _ = writeln!(s, "    kill = kill || (t{i}.a == 0.0);");
             kills = true;
@@ -3007,11 +3001,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         }
         None => {}
     }
-    if fresnel.is_some() {
-        s.push_str("    return XpsResult(xps_mirror_blend(color, xps_frag.xy), kill);\n}\n");
-    } else {
-        s.push_str("    return XpsResult(color, kill);\n}\n");
-    }
+    s.push_str("    return XpsResult(color, kill);\n}\n");
 
     if options.w_buffer {
         // position.w is 1/w interpolated linearly in screen space, so its

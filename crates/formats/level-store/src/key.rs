@@ -1,5 +1,9 @@
 //! The game folders, tag prefixes and level names used in the store.
-use tags::repo::TagKey;
+use std::sync::RwLock;
+
+use tags::repo::{TagFormat, TagKey};
+
+static REGISTERED: RwLock<Vec<Game>> = RwLock::new(Vec::new());
 
 /// The game whose tags a store holds under a key prefix and a folder of its
 /// own (`<store>/<dir>/`): the prefix of own keys, and what the bridge does
@@ -11,18 +15,77 @@ pub enum Game {
     Halo1,
     /// `halo3\`, `<store>/halo3/`.
     Halo3,
+    /// A guest descriptor supplied by an app.
+    Registered(Descriptor),
+}
+
+/// Store addressing and tag layout for an app-registered guest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Descriptor {
+    dir: &'static str,
+    prefix: &'static str,
+    format: TagFormat,
+    label: &'static str,
 }
 
 impl Game {
-    /// Every game a store holds a folder for, in the order level entries
-    /// are looked up: a stem two games hold is the first's.
+    /// The built-in descriptors, in lookup order.
     pub const ALL: [Game; 2] = [Game::Halo1, Game::Halo3];
+
+    /// Describe a guest. The directory is a lowercase ASCII slug and
+    /// the tag prefix is that same slug followed by a backslash.
+    pub const fn new(
+        dir: &'static str,
+        prefix: &'static str,
+        format: TagFormat,
+        label: &'static str,
+    ) -> Self {
+        Self::Registered(Descriptor { dir, prefix, format, label })
+    }
+
+    /// Make the guest discoverable from store and map names. Apps call
+    /// this before querying the store. A second identical call is harmless.
+    ///
+    /// Panics if the descriptor has an invalid or conflicting slug.
+    pub fn register(game: Game) {
+        let Self::Registered(descriptor) = game else { return };
+        let dir = descriptor.dir;
+        assert!(
+            !dir.is_empty()
+                && dir.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                && dir != "halo2"
+                && descriptor.prefix.strip_suffix('\\') == Some(dir),
+            "invalid store game descriptor: {game:?}",
+        );
+        let mut registered = REGISTERED.write().expect("store game registry poisoned");
+        if let Some(other) = Self::ALL.into_iter().chain(registered.iter().copied())
+            .find(|other| other.dir() == dir)
+        {
+            assert_eq!(other, game, "conflicting store game descriptor for {dir}");
+            return;
+        }
+        registered.push(game);
+    }
+
+    /// Store games in lookup order. For a stem two games hold, the first
+    /// wins. The built-ins retain their order and registered guests follow.
+    pub fn all() -> Vec<Game> {
+        let registered = REGISTERED.read().expect("store game registry poisoned");
+        Self::ALL.into_iter().chain(registered.iter().copied()).collect()
+    }
+
+    fn find(matches: impl Fn(&Game) -> bool) -> Option<Game> {
+        Self::ALL.into_iter().find(&matches).or_else(|| {
+            REGISTERED.read().expect("store game registry poisoned").iter().copied().find(matches)
+        })
+    }
 
     /// The prefix of every key of this game.
     pub const fn prefix(self) -> &'static str {
         match self {
             Game::Halo1 => "halo1\\",
             Game::Halo3 => "halo3\\",
+            Game::Registered(game) => game.prefix,
         }
     }
 
@@ -31,12 +94,27 @@ impl Game {
         match self {
             Game::Halo1 => "halo1",
             Game::Halo3 => "halo3",
+            Game::Registered(game) => game.dir,
         }
     }
 
-    /// The game whose store folder is `dir` (`halo1`, `halo3`), any case.
+    /// The game whose store folder is `dir`, any case.
     pub fn from_dir(dir: &str) -> Option<Game> {
-        Game::ALL.into_iter().find(|g| g.dir().eq_ignore_ascii_case(dir))
+        Self::find(|g| g.dir().eq_ignore_ascii_case(dir))
+    }
+
+    /// The game whose prefix owns the tag key.
+    pub fn of_key(key: &TagKey) -> Option<Game> {
+        Self::find(|g| g.owns(key))
+    }
+
+    /// The game's display name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Game::Halo1 => "Halo 1",
+            Game::Halo3 => "Halo 3",
+            Game::Registered(game) => game.label,
+        }
     }
 
     /// The name of this game's multiplayer level `stem` as a map file:
@@ -55,10 +133,11 @@ impl Game {
     /// The format marker every tag of this game's store carries
     /// (`tags::repo::TagFormat`; docs/formats/tags/source-formats.md):
     /// the importer sets this when storing a tag.
-    pub const fn format(self) -> tags::repo::TagFormat {
+    pub const fn format(self) -> TagFormat {
         match self {
-            Game::Halo1 => tags::repo::TagFormat::Halo1,
-            Game::Halo3 => tags::repo::TagFormat::Halo3,
+            Game::Halo1 => TagFormat::Halo1,
+            Game::Halo3 => TagFormat::Halo3,
+            Game::Registered(game) => game.format,
         }
     }
 }

@@ -1,7 +1,7 @@
 # Halo 2 retail Xbox engine map
 
 Status: Reference. Static analysis of the retail XBE, **not an observed frame trace**.
-Code: `scripts/sim-attribution/engine_map.py` (the graph numbers), `scripts/sim-attribution/owner_map.py` (who owns an address). Tests: `scripts/sim-attribution/test_owner_map.py`.
+Code: `crates/tools/xtask/src/probe/engine_map.rs` (the graph numbers, `cargo xtask probe engine-map`), `crates/tools/xtask/src/probe/owner_map.rs` (who owns an address). Tests: `owner_map.rs` (`cargo xtask test -p xtask`).
 Switch: none.
 
 Measured at: graph database built 2026-11-30 07:19 (master `60d64ce0b1`), owner map at `47a6f42a8a`; method and figures in [the note](../notes/2026-11-30-engine-map-graph.md).
@@ -91,7 +91,7 @@ The full matrix is in [Size, coupling, and rewrite priority](#size-coupling-and-
 
 ### Groups and how a function gets one
 
-A function's group is its owner-map window (`scripts/sim-attribution/owner_map.py`,
+A function's group is its owner-map window (`crates/tools/xtask/src/probe/owner_map.rs`,
 confidence H, M or L per window), folded into the fifteen groups of
 [lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md#the-target-tree),
 with three rules: the library sections (`D3D`, `DSOUND`, `WMADEC`, `XNET`,
@@ -439,8 +439,8 @@ scripts/ghidra x-ref to 0x4e3b44
 target/release/h2 symbols disc/default.xbe --list --no-xcheck
 h2 graph callers 0x1c83c0            # who calls a function, by edge kind
 h2 graph touches 0x4e0300            # who reads and writes a global
-python3 scripts/sim-attribution/engine_map.py group "AI"
-python3 scripts/sim-attribution/engine_map.py order 0x12b450
+cargo xtask probe engine-map group "AI"
+cargo xtask probe engine-map order 0x12b450
 ```
 
 The first survey joined Ghidra instruction references to function owners
@@ -448,7 +448,7 @@ and inspected selected decompilations, then used `h2 disasm` for absent
 entries and switch arms. Raw pointer scans were only candidate generators;
 relevant candidates were checked against instructions. The group counts,
 matrices and orders come from the graph database through
-`engine_map.py`; group membership is by window, not by transitive
+`cargo xtask probe engine-map`; group membership is by window, not by transitive
 reachability.
 
 ## Not verified

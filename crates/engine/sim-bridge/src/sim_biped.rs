@@ -900,7 +900,9 @@ impl BipedHost for BipedCalls {
         let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
-        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, held, s.at(0x10), s.at(0x1c)]));
+        // `16a8e0` saves and restores ebx, esi and edi (sphere_contact.rs):
+        // they carry nothing in, and are set so the live-in check sees that.
+        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).ebx(0).esi(0).edi(0).args([flags, s.at(0), radius.to_bits(), ignore, held, s.at(0x10), s.at(0x1c)]));
         if self.go("biped step sphere 16a8e0", g).await.eax as u8 == 0 {
             return None;
         }

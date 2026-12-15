@@ -27,6 +27,10 @@ pub mod method {
     /// What the raw overlay holds: `{entries, bytes, appended,
     /// appended_bytes, owners}`.
     pub const EDIT_OVERLAY: &str = "edit.overlay";
+    /// How the native copies took live edits since the game started, by
+    /// path: `{in_place, refresh, reload, skipped}`
+    /// (docs/apps/studio/realtime-edits.md, "Applied paths").
+    pub const EDIT_PATHS: &str = "edit.paths";
     /// The edit arena: `{base, len, mapped, used, largest_free,
     /// physical_free, physical_floor, moves}` (docs/extensions/agent/agent-api.md,
     /// "Block moves").
@@ -161,6 +165,7 @@ pub mod method {
         EDIT_RAW_APPEND,
         EDIT_STAGE_PUT,
         EDIT_OVERLAY,
+        EDIT_PATHS,
         EDIT_ARENA,
         EDIT_COLLISION_STAGE,
         EDIT_COLLISION_COMMIT,

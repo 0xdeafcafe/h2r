@@ -325,6 +325,24 @@ pub fn with_endpoint<S: xapi::Storage>(
         let store = Some(crate::lights_agent::store_handles());
         crate::lights_agent::answer(&params, guest, store, tick, crate::lights_agent::glow_rows())
     });
+    // The one thing under a point of a view, with its pick ID and source
+    // (world_pick_agent.rs; docs/extensions/agent/agent-api-render-checks.md, "world.pick").
+    #[cfg(feature = "gpu")]
+    agent.add_game_method(agent_proto_render::method::WORLD_PICK, Access::Read, |params, ctx| {
+        let p: agent_proto_render::WorldPickParams = serde_json::from_value(params)
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
+        let finite = p.x.is_finite() && p.y.is_finite() && p.x >= 0.0 && p.y >= 0.0;
+        if !finite || p.radius.is_some_and(|r| !(r.is_finite() && r >= 0.0)) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "x, y and radius are finite and not negative"));
+        }
+        if !matches!(p.unit.as_deref(), None | Some("pixels") | Some("fraction")) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "unit is pixels or fraction"));
+        }
+        let answer = ctx.with_guest(|m| {
+            crate::world_pick_agent::answer(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+        })?;
+        serde_json::to_value(answer).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
+    });
     // A structure BSP's breakable glass: which pieces are broken
     // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the
     // glass"), to check the bots' break step in a game.

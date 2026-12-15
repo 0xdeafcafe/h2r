@@ -7,8 +7,6 @@
 //! native draw parts that share its material, named as `render.toggle`
 //! takes them (`structure.*`).
 
-use std::collections::HashMap;
-
 use agent_proto_render::{PickHit, PickPart, PickTransparent, RenderPick, RenderPickParams, pick_kind};
 use frame_scene::{FrameScene, LayerOwner, RenderCamera};
 use guest_layout::GuestMemory;
@@ -25,7 +23,7 @@ pub fn install() {
     crate::render_agent::set_pick_source(source);
 }
 
-fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, String> {
+pub(crate) fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, String> {
     let scene = render_bridge::scene_step::last().ok_or("no scene has sealed yet")?;
     let index = view_index(&scene, p.view.as_deref())?;
     let view = &scene.views[index];
@@ -55,7 +53,7 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
         })
         .collect();
     let map = crate::health::loaded_map_name(m).ok();
-    let names = map.map(|map| tag_names(&map)).unwrap_or_default();
+    let names = map.map(|map| crate::world_pick_agent::tag_names(&map)).unwrap_or_default();
     let layers = layer_parts(&scene, index);
     let scene_id = scene.id.frame;
     let opaque = structure.as_ref().ok().and_then(|pick| {
@@ -106,12 +104,12 @@ const TRANSPARENT_LAYER: u8 = 15;
 
 /// The display lens the frame draws a view through: its projection factor
 /// widens the guest's. Under it a window point is where the pixel is.
-fn display_lens(camera: RenderCamera) -> RenderCamera {
+pub(crate) fn display_lens(camera: RenderCamera) -> RenderCamera {
     native_render::camera::display_camera(camera, crate::native_world_glue::projection_factor())
 }
 
 /// The scene's view `name` (a view key), or the main player view.
-fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
+pub(crate) fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
     match name {
         None => crate::render_object::main_view(scene)
             .ok_or_else(|| "the sealed scene has no game view".to_owned()),
@@ -131,17 +129,6 @@ fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
                 )
             }),
     }
-}
-
-/// Tag names of the loaded map by tag index (a stripped map has none).
-fn tag_names(map: &str) -> HashMap<u32, String> {
-    let Ok((map, _files)) = crate::native_map::open(map) else {
-        return HashMap::new();
-    };
-    map.tags()
-        .iter()
-        .filter_map(|t| Some((t.id.0 & 0xffff, t.name.clone()?)))
-        .collect()
 }
 
 /// The structure's items of each layer pass of the view: `(layer, owner,

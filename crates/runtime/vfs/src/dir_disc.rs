@@ -304,6 +304,10 @@ impl Backend for AnyDisc {
     fn resolves_on_use(&mut self, path: &str) -> bool {
         either!(self, d => d.resolves_on_use(path))
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        either!(self, d => d.prepare(path))
+    }
+
     fn cleanup(&mut self, path: &str, write_access: bool) -> Result<()> {
         either!(self, d => d.cleanup(path, write_access))
     }

@@ -1061,38 +1061,83 @@ fn pack(checksum: u32, key: u64) -> level_packs::texture_pack::Pack {
     Pack { structure_checksum: checksum, textures: vec![texture] }
 }
 
-// 100_citadel and Outskirts: slot packs of one zone, 394 MB each, matched
-// from byte 12 on. The second is a clone with its own checksum.
+// 100_citadel and Outskirts: slot packs of one zone hold the same maps
+// (394 MB each before packs were indexes). The pixels are stored once; each
+// pack is an index with its own checksum, and the raw prune keeps them.
 #[test]
-fn a_cloned_texture_pack_reads_back_identical_to_a_full_write() {
-    use crate::h3_store_packs::{PackFiles, Written};
-    use level_packs::texture_pack::{Pack, path_for};
+fn texture_packs_of_the_same_maps_store_their_pixels_once() {
+    use crate::h3_store_packs::PackFiles;
+    use level_packs::texture_pack::{Pack, Wrote, path_for};
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path();
     let files = PackFiles::default();
     let (slot1, slot2) = (pack(0x1111, 7), pack(0xc5ca1d67, 7));
     let (p1, p2) = (path_for(data, "100_citadel", 1), path_for(data, "100_citadel", 2));
-    assert_eq!(files.write(&slot1, &p1).unwrap(), Written::Full);
-    assert_eq!(files.write(&slot2, &p2).unwrap(), Written::Cloned(p1.clone()));
-    let full = data.join("full").join("textures.h2tp");
-    slot2.write(&full).unwrap();
-    assert_eq!(std::fs::read(&p2).unwrap(), std::fs::read(&full).unwrap());
-    assert_eq!(Pack::read(&p2).unwrap(), slot2);
-    // The source keeps its own checksum, and no temporary file is left.
-    assert_eq!(Pack::read(&p1).unwrap(), slot1);
-    assert!(!p2.with_extension("h2tp.tmp").exists());
-    // A source pack of the same maps clones too; other maps are written.
+    let bytes = slot1.bytes() as u64;
+    assert_eq!(files.write(&slot1, &p1).unwrap(), Wrote { bytes, new: bytes });
+    assert_eq!(files.write(&slot2, &p2).unwrap(), Wrote { bytes, new: 0 });
+    // A source pack of the same maps stores nothing new either.
     let source = path_for(data, "100_citadel-source", 9);
-    assert!(matches!(files.write(&pack(0x9, 7), &source).unwrap(), Written::Cloned(_)));
-    assert_eq!(Pack::read(&source).unwrap(), pack(0x9, 7));
-    let other = path_for(data, "100_citadel", 3);
-    assert_eq!(files.write(&pack(0x3, 8), &other).unwrap(), Written::Full);
-    // A file written over with other maps is no clone source any more.
-    let again = PackFiles::default();
-    assert_eq!(again.write(&slot1, &p1).unwrap(), Written::Full);
-    assert_eq!(again.write(&pack(0x3, 8), &p1).unwrap(), Written::Full);
-    assert_eq!(again.write(&slot2, &p2).unwrap(), Written::Full);
+    assert_eq!(files.write(&pack(0x9, 7), &source).unwrap().new, 0);
+    assert_eq!(files.totals(), Wrote { bytes: 3 * bytes, new: bytes });
+    for (path, p) in [(&p1, &slot1), (&p2, &slot2), (&source, &pack(0x9, 7))] {
+        assert_eq!(&Pack::read(path).unwrap(), p);
+        assert!(std::fs::metadata(path).unwrap().len() < 100, "{} is an index", path.display());
+    }
+    // The raw prune counts the packs' hashes as named: the pixels stay, and
+    // a raw file nothing names goes.
+    let tags = content::store::tags_root(data);
+    let stray = level_packs::texture_pack::raw_dir(data).join("00").join("00".repeat(32));
+    std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
+    std::fs::write(&stray, b"stray").unwrap();
+    let named = tags::repo::prune::named_raws(&tags, &[]).unwrap();
+    assert!(named.contains(&slot1.textures[0].pixel_hash().to_string()));
+    let pruned = tags::repo::prune::prune_raws(&tags, &[], std::time::Duration::ZERO, false).unwrap();
+    assert_eq!(pruned.removed, ["00".repeat(32)]);
     assert_eq!(Pack::read(&p2).unwrap(), slot2);
+}
+
+// A store imported before packs were indexes: its version 1 packs are
+// rewritten in place and read back the same, with no map converted again.
+#[test]
+fn version_1_texture_packs_upgrade_without_converting_their_maps() {
+    use crate::h3_store_packs::{PackFiles, upgrade_all};
+    use level_packs::texture_pack::{Pack, path_for};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let old = pack(0x5, 7);
+    let mut v1 = b"H2TP".to_vec();
+    for w in [1, old.structure_checksum, 1] {
+        v1.extend_from_slice(&w.to_le_bytes());
+    }
+    let t = &old.textures[0];
+    v1.extend_from_slice(&t.key.to_le_bytes());
+    v1.extend_from_slice(&t.width.to_le_bytes());
+    v1.extend_from_slice(&t.height.to_le_bytes());
+    v1.extend_from_slice(&[t.format as u8, t.curve as u8, t.levels.len() as u8, 0]);
+    for l in &t.levels {
+        v1.extend_from_slice(&(l.len() as u32).to_le_bytes());
+        v1.extend_from_slice(l);
+    }
+    let (p0, p1) = (path_for(data, "030_outskirts", 0), path_for(data, "030_outskirts-source", 1));
+    for p in [&p0, &p1] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, &v1).unwrap();
+    }
+    let broken = path_for(data, "030_outskirts", 2);
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+    std::fs::write(&broken, &v1[..v1.len() - 1]).unwrap();
+    let files = PackFiles::default();
+    let (upgraded, failed) = upgrade_all(data, &files);
+    assert_eq!(upgraded, 2);
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].starts_with(&broken.display().to_string()), "{failed:?}");
+    let bytes = old.bytes() as u64;
+    assert_eq!((files.totals().bytes, files.totals().new), (2 * bytes, bytes), "the two packs share one copy");
+    assert_eq!(Pack::read(&p0).unwrap(), old);
+    assert_eq!(Pack::read(&p1).unwrap(), old);
+    // A second run finds nothing to do.
+    assert_eq!(upgrade_all(data, &PackFiles::default()).0, 0);
 }
 
 #[test]
@@ -1106,7 +1151,7 @@ fn a_texture_pack_that_does_not_write_names_its_path_and_leaves_no_temporary() {
     // A file where the pack's directory should be: the write fails.
     let blocked = path_for(dir.path(), "120_halo", 1);
     std::fs::write(blocked.parent().unwrap(), b"not a directory").unwrap();
-    // Once as a clone of the first pack, once in full.
+    // The pixels store; the index does not.
     for (checksum, key) in [(0x2, 7), (0x3, 9)] {
         let why = files.write(&pack(checksum, key), &blocked).unwrap_err();
         assert!(why.starts_with(&format!("{}: ", blocked.display())), "{why}");
@@ -1447,4 +1492,22 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
     for name in ["skipped", "failed", "incomplete", "absent"] {
         assert!(cast_sounds(&rows, name, &mut cast).is_none());
     }
+}
+
+/// A step run again on its own learns every key it gave, stored or
+/// reused (`refresh`); the log stops when taken.
+#[test]
+fn the_put_log_names_stored_and_reused_keys_until_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let src = source_of("guardian", LevelKind::Multiplayer);
+    let (a, b) = (built(Game::Halo3, "ui\\chud\\a", 1), built(Game::Halo3, "ui\\chud\\b", 2));
+    store.put_built(&src, CONVERTER, &a).unwrap();
+    store.log_puts();
+    assert_eq!(store.put_built(&src, CONVERTER, &a).unwrap(), Outcome::Reused { variant: None });
+    assert_eq!(store.put_built(&src, CONVERTER, &b).unwrap(), Outcome::New);
+    let log = store.take_put_log();
+    assert_eq!(log, [a.tag.key.clone(), b.tag.key.clone()].into_iter().collect());
+    store.put_built(&src, CONVERTER, &built(Game::Halo3, "ui\\chud\\c", 3)).unwrap();
+    assert!(store.take_put_log().is_empty());
 }

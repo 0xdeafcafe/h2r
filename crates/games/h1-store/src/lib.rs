@@ -35,4 +35,4 @@ pub use inputs::{Inputs, InputsHash};
 pub use memo::{Fingerprint, MemoOut};
 pub use level_store::{CLOUDS_FILE, LevelEntry, LevelInfo, MENU_PICTURE, PREVIEW_FILES, RallyPoint, View, clouds_path, level_dir, preview_path};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
-pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, SWEEP_GRACE, SourceInfo, Store, Swept, level_own};
+pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, RAW_GRACE, SWEEP_GRACE, SourceInfo, Store, Swept, level_own};

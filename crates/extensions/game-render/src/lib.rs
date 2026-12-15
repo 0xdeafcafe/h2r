@@ -154,6 +154,8 @@ pub mod render_effects;
 #[cfg(feature = "gpu")]
 pub mod render_pick;
 #[cfg(feature = "gpu")]
+pub mod world_pick_agent;
+#[cfg(feature = "gpu")]
 pub mod render_target;
 #[cfg(feature = "desktop-runtime")]
 pub mod render_probe;
