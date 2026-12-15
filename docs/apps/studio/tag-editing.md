@@ -241,9 +241,26 @@ Cut, Paste before, after and over, the moves, Delete, and the list's own
 commands. The menu acts on the element shown. The picker accepts a filter
 past 12 elements.
 
-A list with one element has no chip strip. A short list's chips (`0  kit`)
-follow the stepper on the line when all of them fit, else they are the
-strip under it. An empty list keeps **Add** and **Paste** on its line.
+The list line reads the count, the indices and the room apart
+(`893 elements · 0–892   of 2,048`). An open list shows by its count
+(`fields::table::Opens`):
+
+| Elements | Opens as |
+|---|---|
+| 0 | `No elements`, with **Add** and **Paste** on its line |
+| 1 | the element's rows, no strip |
+| 2 to 8 | chips (`0  kit`) on the line when they fit, else under it, and the element's rows |
+| 9 and up | the element table, 8 rows tall, with the element's rows under it |
+
+The element table builds only the rows in view, so a list of 19,365
+costs what 8 rows do. It has a filter (`=0.65` matches a value), a jump
+box, header sorts that keep the real indices, changed marks, picked
+rows and typed cells. Equal titles are told apart by the first field
+that differs (`fields::titles`). The toolbar says where a list change is
+kept, labels a full list's commands `Add (full)`, and runs each command
+as one undo step that copies nested lists deep and renumbers the fields
+holding an index into the list (`app/tag_structure.rs`).
+[The form](editor-tags.md#the-form) lists each control.
 
 Embedded tool panels show elements in rows labelled `index  title`.
 
