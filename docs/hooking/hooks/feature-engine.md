@@ -265,8 +265,14 @@ preempted must unwind to the scheduler. A body that calls guest code is an
   body's own `cx.read` and `cx.write` do. A chain runs only the links at
   the address the guest reached (`install::place`). A profile frame under
   these is the body's work or the wrapped original, not the driver.
+- A body answers `Ret` (`eax`, the bytes popped). `Ret::tail(eax,
+  target)` is retail's tail jump: the registers go back as for a return,
+  `ESP` stays the entry's with the caller's return address on top, and the
+  guest jumps to `target`, whose `ret` returns to the caller
+  (`hooks::entry::transfer`, `TransferAbi::jump`).
 - `engine::entry::testing::run` drives a body in a test against fake
-  callees on a `FakeGuest` and records the calls.
+  callees on a `FakeGuest` and records the calls; a tail is answered as
+  the last call, at the entry's `ESP`.
 - A future parked across a guest call holds a continuation slot
   (`crates/runtime/runtime/src/continuation.rs`) and blocks whole-machine forks while
   pending, so deeply recursive entries stay sync or stay recompiled.

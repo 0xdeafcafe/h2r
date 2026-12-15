@@ -286,11 +286,22 @@ pub struct Ret {
     /// it pops, such as `bab40`'s saved `ecx` carrying its result byte).
     /// `None` leaves `ecx` as the body's guest calls left it.
     pub ecx: Option<u32>,
+    /// A tail transfer (retail's `jmp` to another function after its frame
+    /// is gone): the registers go back as for a return, but `ESP` stays the
+    /// entry's, the return address still on the stack, and execution jumps
+    /// to this address, whose own `ret` returns to the caller. `pop` must
+    /// be 0.
+    pub tail: Option<u32>,
 }
 
 impl Ret {
     pub fn new(eax: u32, pop: u16) -> Self {
-        Ret { eax, pop, esi: None, xmm0: None, ecx: None }
+        Ret { eax, pop, esi: None, xmm0: None, ecx: None, tail: None }
+    }
+
+    /// Jumps to `target` with `ESP` at the entry's ([`Ret::tail`]).
+    pub fn tail(eax: u32, target: u32) -> Self {
+        Ret { tail: Some(target), ..Ret::new(eax, 0) }
     }
 
     /// Returns `v` in `xmm0` (`movss`: the upper bits zero).
@@ -581,6 +592,15 @@ pub mod testing {
         let mut calls = Vec::new();
         let result = loop {
             match poll(&mut fut, &cx) {
+                Step::Done(Ok(ret)) if ret.tail.is_some() => {
+                    // The tail transfer, answered as a call made at the entry's
+                    // `ESP`: the callee's `eax` and pops are the entry's.
+                    let t = ret.tail.unwrap_or_default();
+                    let c = GuestCall::new(t).eax(ret.eax).ebx(regs.ebx).esi(ret.esi.unwrap_or(regs.esi)).edi(regs.edi);
+                    let out = callee(&c, &mut *mem.lock().unwrap());
+                    calls.push(c);
+                    break Ok(Ret { eax: out.eax, tail: None, ..ret });
+                }
                 Step::Done(r) => break r,
                 Step::Call(c) => {
                     let out = {
@@ -751,6 +771,21 @@ mod tests {
         };
         let run = testing::run(&f, g, regs, |_, _| unreachable!());
         assert_eq!(run.result, Ok(Ret::new(2, 8)));
+    }
+
+    /// A tail transfer is the last call, made with the entry's `eax`,
+    /// `ebx`, `esi` and `edi`; its `eax` is the entry's answer.
+    #[test]
+    fn a_tail_transfer_is_answered_as_the_last_call() {
+        let f = boxed(|_cx| Box::pin(async move { Ok(Ret::tail(5, 0x1234)) }));
+        let regs = Regs { ebx: 1, esi: 2, edi: 3, esp: 0x7000, ..Default::default() };
+        let run = testing::run(&f, FakeGuest::new(), regs, |c, _| {
+            assert_eq!((c.target, c.eax, c.ebx, c.esi, c.edi), (0x1234, Some(5), Some(1), Some(2), Some(3)));
+            Regs { eax: 9, ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(9, 0)));
+        assert_eq!(run.calls.len(), 1);
+        assert_eq!(run.calls[0].reserve, 0);
     }
 
     #[test]

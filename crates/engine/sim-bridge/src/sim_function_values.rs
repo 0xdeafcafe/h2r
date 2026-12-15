@@ -135,7 +135,7 @@ impl NativeExports for Host {
 }
 
 fn ret(a: Answer, pop: u16) -> Ret {
-    Ret { eax: a.eax, pop, esi: None, xmm0: a.xmm0, ecx: None }
+    Ret { eax: a.eax, pop, esi: None, xmm0: a.xmm0, ecx: None, tail: None }
 }
 
 /// `108d90 (object: stack 0, name: stack 1, value: ebx, active: edi) -> al`; `ret 8`.

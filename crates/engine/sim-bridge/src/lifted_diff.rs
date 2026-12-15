@@ -170,6 +170,30 @@ pub struct Typed<'a> {
     pub compare: &'a dyn Fn(&ir::interp::FlatMemory, &FakeGuest),
 }
 
+/// [`check_balanced`] with [`Typed`]'s memory and comparison.
+pub fn check_balanced_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
+    run(name, case, entry, mask, true, Some(typed)).is_some()
+}
+
+/// Asserts the stack words in `[from, to)` agree after both sides ran,
+/// but for a return address: a word the typed side left as a guest call's
+/// ([`testing::RETURN`]) where the lifted side has retail's (the byte five
+/// before it a `call rel32`) is a return address on both, which differ by
+/// construction. A [`Typed::compare`] for a body whose frame, or a
+/// kernel it runs inline, is to match retail's below the entry `ESP`.
+pub fn stack_matches(name: &str, ram: &ir::interp::FlatMemory, guest: &FakeGuest, from: u32, to: u32) {
+    for at in (from..to).step_by(4) {
+        let lifted = ram.read_u32(at).unwrap_or_else(|| panic!("{name}: lifted stack {at:#x}"));
+        let b = guest.bytes(at, 4).unwrap_or_else(|e| panic!("{name}: typed stack {at:#x}: {e:?}"));
+        let typed = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let call = ram.read_u32(lifted.wrapping_sub(5)).is_some_and(|w| w & 0xff == 0xe8);
+        if typed == testing::RETURN && call {
+            continue;
+        }
+        assert_eq!(typed, lifted, "{name}: stack word {at:#x} (E-{:#x})", STACK - at);
+    }
+}
+
 /// [`check_masked`] with [`Typed`]'s memory and comparison.
 pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
     run(name, case, entry, mask, false, Some(typed)).is_some()
@@ -196,6 +220,9 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
     // 64-bit one.
     cpu.x87.control = 0x027f;
     cpu.gpr = [r.eax, r.ecx, r.edx, r.ebx, STACK, r.ebp, r.esi, r.edi];
+    // `xmm3..xmm7` as the typed side gets them (`10b010` takes its scale
+    // in `xmm6`).
+    cpu.xmm[3..].copy_from_slice(&r.xmm_hi);
     let x87_start = (cpu.x87.control, cpu.x87.status & 0x3800, cpu.x87.tag, cpu.mxcsr & !0x3f);
     let mut lifted_calls = Vec::new();
     let mut steps = 0;

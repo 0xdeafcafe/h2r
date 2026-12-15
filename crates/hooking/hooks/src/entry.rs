@@ -341,6 +341,11 @@ fn transfer(
             if let Some(x) = ret.xmm0 {
                 cpu.xmm[0] = u128::from(x).to_le_bytes();
             }
+            if let Some(t) = ret.tail {
+                // Retail's `jmp` after its epilogue: `ESP` is the entry's, the
+                // caller's return address on top, and `t` returns through it.
+                return Ok(TransferAbi::jump(t));
+            }
             mem.ret(cpu, u32::from(ret.pop))
         }
         Step::Done(Err(e)) => {
