@@ -63,6 +63,8 @@ fn bad_files_say_the_line_and_why() {
 }
 
 #[test]
+// The retail track's quaternions as stored, not the std constant.
+#[allow(clippy::approx_constant)]
 fn the_retail_pitch_form_matches_the_warthog_driver_track() {
     // V: camera\warthog_d_camera's second point, (0, -0.5, 0, -0.866) at -60.
     let q = pitch_orientation((-60.0f32).to_radians());
@@ -117,6 +119,8 @@ fn import_refuses_an_unnamed_camera_among_many_nodes() {
 
 /// Halo 2's `globals\default_unit_camera_track` as stored (V: the tag
 /// repository's copy; positions rounded): its pitch falls from +90 to -90.
+// The track as the retail tag stores it, digits and all.
+#[allow(clippy::approx_constant)]
 fn default_track() -> Vec<Point> {
     let rows: [([f32; 3], [f32; 4]); 3] = [
         ([0.239, -0.006, 3.886], [0.0, -0.7071068, 0.0, 0.7071068]),
@@ -148,4 +152,22 @@ fn the_check_refuses_too_few_points_and_long_quaternions() {
     let mut two = vec![Point::at_pitch([0.0, 0.0, 1.0], -1.0), Point::at_pitch([0.0; 3], 1.0)];
     two[1].orientation = [0.0, 0.0, 0.0, 2.0];
     assert!(check(&two).iter().any(|f| f.code == "unit" && f.point == Some(1)));
+}
+
+#[test]
+fn the_camera_frames_are_read_in_order_and_turn_into_yaw_pitch_and_roll() {
+    let j = parse(&invented(9)).unwrap();
+    let read = camera_track::camera_frames(&j, &ImportOptions::default()).unwrap();
+    assert_eq!((read.node.as_str(), read.frames.len(), read.poses.len()), ("camera", 9, 9));
+    // In frame order, not turned round as a track's points are: the third
+    // frame looks 45 degrees down.
+    let third = camera_track::yaw_pitch_roll(read.poses[2].1);
+    assert!(close(third[1], -std::f32::consts::FRAC_PI_4), "{third:?}");
+    let ypr = camera_track::yaw_pitch_roll(pitch_orientation(0.4));
+    assert!(close(ypr[0], 0.0) && close(ypr[1], 0.4) && close(ypr[2], 0.0), "{ypr:?}");
+    let (h, r) = (0.3f32, 0.2f32);
+    let yaw = [0.0, 0.0, h.sin(), h.cos()];
+    assert!(close(camera_track::yaw_pitch_roll(yaw)[0], 0.6));
+    let roll = [r.sin(), 0.0, 0.0, r.cos()];
+    assert!(close(camera_track::yaw_pitch_roll(roll)[2], 0.4));
 }

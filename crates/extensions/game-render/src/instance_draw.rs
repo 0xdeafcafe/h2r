@@ -515,7 +515,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         .filter_map(|(light, group)| {
             let model = group.set.models.first()?;
             let b = model.model.bounds.as_ref()?;
-            Some(Item { key: Key::Group(*light), model: Arc::clone(model), lattice: None, lo: b.min, hi: b.max })
+            Some(Item { key: Key::Group(light), model: Arc::clone(model), lattice: None, lo: b.min, hi: b.max })
         })
         .collect();
     let lit_groups = items.len();

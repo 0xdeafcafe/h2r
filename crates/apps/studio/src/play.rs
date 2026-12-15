@@ -641,9 +641,17 @@ impl Play {
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
         // `waiting` (a world-rev bump while the level loads cancels a reload).
+        let failure = app.pairing.start_failure.as_deref().filter(|_| !paired);
+        // The World says "Preparing the live view of <level>…" from the
+        // moment it is asked for (`ui::play::render_wait_line`): the pill
+        // says the same, not "No live view".
+        let asked = failure.is_none()
+            && !paired
+            && (app.pairing.live_world || app.pairing.play_state != warm::PlayState::Idle);
         let starting = (self.child.is_some() && !paired)
             .then(|| self.own_game.as_ref().map(|(level, _)| preparing(level)))
-            .flatten();
+            .flatten()
+            .or_else(|| asked.then(|| app.session.map_name().map(preparing)).flatten());
         let (state, tone, text, why) = match &self.conn {
             Conn::Off if starting.is_some() => (
                 State::NoGame,
@@ -656,6 +664,13 @@ impl Play {
                 Tone::Idle,
                 starting.clone().unwrap_or_default(),
                 None,
+            ),
+            // The World says the start failed: the pill too, with why.
+            Conn::Off if failure.is_some() => (
+                State::NoGame,
+                Tone::Error,
+                "Live view couldn't start".into(),
+                failure.map(str::to_owned),
             ),
             Conn::Off => match self.notice(app) {
                 Some(n) => (
@@ -1043,7 +1058,7 @@ impl Play {
             return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;
+            .ok_or(launch::NO_H2)?;
         let disc = app
             .source()
             .and_then(launch::source_disc)
@@ -1178,10 +1193,12 @@ impl Play {
         // A game booted at rest (held) has no player to place: its launch
         // is done when the level is up, not when a Spartan reaches a spawn
         // (which a held or H3 level may never give). Play places him.
-        let spawn = if document && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
+        // The main menu has no player either: its menu is the level.
+        let menu = launch::is_main_menu(&l.level);
+        let spawn = if document && !menu && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if document && !menu && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -1206,6 +1223,7 @@ impl Play {
                 }
                 self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
+                self.world_cut.expect_menu(menu);
                 self.own_lobby = l.bots.is_some();
                 app.pairing.bots_seated = l.bots.is_some();
                 app.pairing.sim_speed = l.sim_speed;
@@ -1277,7 +1295,7 @@ impl Play {
             return;
         }
         let Some(at) = self.status.as_ref().map(|s| &s.at) else { return };
-        if world_cut::in_level(at) {
+        if self.world_cut.reached(at) {
             self.own_reached = true;
             if std::mem::take(&mut self.menu_failure) {
                 app.pairing.start_failure = None;
@@ -1538,7 +1556,9 @@ impl Play {
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.restarts = 0;
-        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why));
+        // Try again on a stalled retry keeps that retry's reason, with a
+        // fresh clock.
+        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why)).or_else(|| self.retrying.take().map(|(why, _)| why));
         app.pairing.exited = None;
         self.retrying = why.map(|why| (why, Instant::now()));
     }

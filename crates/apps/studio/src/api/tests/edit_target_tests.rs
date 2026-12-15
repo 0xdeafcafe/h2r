@@ -201,3 +201,39 @@ fn patches_of_tags_this_session_has_not_changed_stay() {
     assert!(tags.contains(&weap_ref(&app).as_str()));
     assert_eq!(list[1].id, "p-0002");
 }
+
+#[test]
+fn choosing_another_package_keeps_the_edits_it_has() {
+    use ::workspace::patches::{Patch, parse};
+    let t = Temp::new("edit-switch");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    // Package `other` already sets another field of the same tag here.
+    let data = app.data_root();
+    package_doc::new(&data, "other", "Other").unwrap();
+    let mode = ::workspace::SetLine::from_json("mode", &json!("on")).unwrap();
+    let here = ::content::package::Maps::Names(vec!["example".into()]);
+    app.patches_write("other", &[Patch::set("p-0001", &weap_ref(&app), here, mode)]).unwrap();
+    let other = |app: &App| parse(&read(&app.data_root().join("packages/other/patches.yaml"))).unwrap();
+    let paths = |list: &[Patch]| -> Vec<String> {
+        list.iter().flat_map(|p| p.set.iter().map(|l| l.path.clone())).collect()
+    };
+
+    // The switch writes nothing: other keeps its line and gets none of mine's.
+    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("other".into())));
+    assert_eq!(app.edit_target().as_deref(), Some("other"));
+    assert_eq!(paths(&other(&app)), ["mode"]);
+    assert!(read(&edits_path(&app)).contains("speed"), "mine keeps its edit");
+
+    // A later edit of the same tag goes to other beside its own line.
+    api_set_speed(&mut app, 6.0).unwrap();
+    let list = other(&app);
+    assert_eq!(paths(&list), ["mode", "speed"]);
+    assert_eq!(list[1].set[0].value.as_f64(), Some(6.0));
+    let mine = parse(&read(&edits_path(&app))).unwrap();
+    assert_eq!(mine[0].set[0].value.as_f64(), Some(4.0), "mine is not rewritten");
+
+    // Undoing that edit takes out only the line the window wrote to other.
+    app.dispatch(Action::Undo);
+    assert_eq!(paths(&other(&app)), ["mode"]);
+}

@@ -32,10 +32,9 @@ impl Tab {
             .content_progress()
             .filter(|p| p.finished.is_none())
             .map(|p| {
-                if p.total > 0 {
-                    format!("{}%", (p.done * 100 / p.total).min(100))
-                } else {
-                    "…".into()
+                match (p.done * 100).checked_div(p.total) {
+                    Some(share) => format!("{}%", share.min(100)),
+                    None => "…".into(),
                 }
             });
         [
@@ -209,7 +208,7 @@ impl Studio {
                 return;
             }
             let tabs = Tab::all(app);
-            let (alert, note) = match (app.workspace.progress(), app.status()) {
+            let (alert, note) = match (app.workspace.progress(), app.status_bar()) {
                 (Some((frac, line)), _) => (false, format!("{line}  {:.0}%", frac * 100.0)),
                 (_, Some(editor_core::Status::Error(s))) => (true, s.clone()),
                 (_, Some(editor_core::Status::Info(s))) => (false, s.clone()),

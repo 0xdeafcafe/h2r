@@ -123,6 +123,13 @@ Then, on offsets still free:
    `spas` implementation, so `+0x30` spans two `PSConstant0` colours.
    In `03b_newmombasa` the colours `0` and `0x00808080` in
    `decal_simple_double_multiply` put `0x80800000` in that word.
+   `infer::mark_level_text` marks every word of the wide text in a
+   scenario's level records (`scnr +0x398`: nine names of 32 characters
+   and nine descriptions of 128, from `+0x10` of a campaign record and
+   `+0xc` of a multiplayer one). Two CJK characters make an address
+   (U+53CD then U+800C reads `0x800c53cd`), and a level whose text is not
+   retail's puts such a pair at any word
+   (`schema::tests::level_text_is_plain_words_whatever_its_characters`).
 7. **Raw sizes**: after the layouts settle, each raw pointer is paired
    with the free word of its element that, in every instance with a
    non-null pointer, is nonzero and no larger than the distance to the

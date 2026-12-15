@@ -14,6 +14,7 @@ use prepare::Opts;
 
 pub mod discovery;
 pub mod prepare;
+pub mod vista;
 
 /// The disc folder: the one `H2_DISC` names (or holds), else `fallback`
 /// (the checkout's `disc/`, which each front end finds its own way).
@@ -33,6 +34,8 @@ pub struct Import {
     /// The loose Halo 3 maps the scan found (`h3x/`); `None`: the
     /// converter looks beside the game disc.
     halo3_maps: Option<Vec<PathBuf>>,
+    /// The folder of Halo 2 Vista maps the scan found.
+    halo2_vista: Option<PathBuf>,
     force: bool,
     pub notes: Vec<String>,
 }
@@ -44,6 +47,7 @@ impl Import {
             data,
             halo3_iso,
             halo3_maps: None,
+            halo2_vista: None,
             force: false,
             notes: Vec::new(),
         }
@@ -56,6 +60,7 @@ impl Import {
             snapshot.halo3_disc.clone(),
         );
         import.halo3_maps = Some(snapshot.halo3_maps.clone());
+        import.halo2_vista = snapshot.halo2_vista.clone();
         import
     }
 
@@ -65,6 +70,8 @@ impl Import {
             halo1: part == Part::Halo1,
             halo3: part == Part::Halo3,
             map_pack: part == Part::MapPack,
+            halo2_vista: part == Part::Halo2Vista,
+            halo2_vista_dir: self.halo2_vista.clone(),
             halo3_iso: self.halo3_iso.clone(),
             halo3_maps: self.halo3_maps.clone(),
         }
@@ -194,6 +201,7 @@ impl Ark {
         match picked.kind {
             Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
             Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
+            Kind::Halo2Pc => ark.work.halo2_vista = Some(picked.path.clone()),
             _ => {}
         }
         Ok(ark)
@@ -384,6 +392,10 @@ mod tests {
         run.force = true;
         let o = run.opts(Part::MapPack);
         assert!(!o.halo3 && !o.halo1 && o.map_pack && o.force);
+        run.halo2_vista = Some("vista".into());
+        let o = run.opts(Part::Halo2Vista);
+        assert!(o.halo2_vista && !o.map_pack && !o.halo1 && !o.halo3);
+        assert_eq!(o.halo2_vista_dir, Some(PathBuf::from("vista")));
     }
 
     #[test]

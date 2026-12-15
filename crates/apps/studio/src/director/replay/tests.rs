@@ -94,14 +94,15 @@ fn the_clock_maps_milliseconds_to_ticks_through_the_obs_rows() {
     assert_eq!(words["items"][1]["tick"], 190);
 
     let row = |ms: u32| {
+        let decision = format!(
+            r#"{{"kind":"decision","id":1,"source":"rush","push":null,"trigger":"t","latency_ms":1,"replied_ms":{ms},"reply":{{"actions":[]}}}}"#
+        );
         format!(
             "{}\n{}\n{}\n{}",
             r#"{"kind":"run","run":"r","source":"rush"}"#,
             r#"{"kind":"obs","t":10,"tick":400}"#,
             r#"{"kind":"obs","t":0,"tick":100}"#,
-            format!(
-                r#"{{"kind":"decision","id":1,"source":"rush","push":null,"trigger":"t","latency_ms":1,"replied_ms":{ms},"reply":{{"actions":[]}}}}"#
-            )
+            decision
         )
     };
     let tick = |ms: u32| data(&page(&row(ms), None).unwrap())["cards"][0]["tick"].as_i64().unwrap();

@@ -1,23 +1,33 @@
-//! The unsaved-edits dialog that Quit, Restart, another map, Close scenario
-//! and Open show (`app/pending_edits.rs`): one row an edit, each with
-//! Review, the reason a row did not save under it, then Cancel, Discard and
-//! Save all. Drawn inside the open unsaved-changes popup.
+//! The unsaved-edits dialog that Quit, Restart, another map, a tab's Close
+//! (named in it) and Open show (`app/pending_edits.rs`): one row an edit, each with Save
+//! (where the list can save it) and Review, the reason a row did not save
+//! or could not be reviewed under it, then Cancel, Discard and Save all.
+//! Drawn inside the open unsaved-changes popup.
 
 use dear_imgui_rs::{Key, Ui};
 
 use super::controls;
 use crate::app::pending_edits::PendingEdit;
-use crate::app::{Action, Answer, App};
+use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
 
-/// What the held action is, in the dialog's words.
-fn doing(action: Option<&Action>) -> (&'static str, &'static str) {
+/// What the held action is, in the dialog's words: a close names the tab
+/// it closes (the scenario by its map, another tab by its title).
+fn doing(app: &App, action: Option<&Action>) -> (String, &'static str) {
     match action {
-        Some(Action::Quit) => ("quitting", "Discard and quit"),
-        Some(Action::RestartStudio) => ("restarting", "Discard and restart"),
-        Some(Action::CloseDoc(_)) => ("closing the scenario", "Discard and close"),
-        _ => ("opening another map", "Discard and open"),
+        Some(Action::Quit) => ("quitting".into(), "Discard and quit"),
+        Some(Action::RestartStudio) => ("restarting".into(), "Discard and restart"),
+        Some(Action::CloseDoc(Doc::Map)) => (format!("closing the scenario {}", app.doc_title(Doc::Map)), "Discard and close"),
+        Some(Action::CloseDoc(doc)) => (format!("closing the {} tab", app.doc_title(*doc)), "Discard and close"),
+        Some(Action::OpenFont(_)) => ("opening another font".into(), "Discard and open"),
+        _ => ("opening another map".into(), "Discard and open"),
     }
+}
+
+/// A row's button, answered after the list is drawn.
+enum RowPick {
+    Save(PendingEdit),
+    Review(PendingEdit),
 }
 
 /// The dialog's body; the caller closes the popup once nothing is held.
@@ -25,39 +35,56 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let Some(list) = app.pending_list().cloned() else {
         return;
     };
-    let (what, discard_label) = doing(app.pending());
+    let (what, discard_label) = doing(app, app.pending());
     let width = controls::dialog_width(ui, 460.0);
     let n = list.edits.len();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
-    ui.text_disabled("Save all writes what it can here; Review opens a row's editor.");
+    ui.text_disabled("Save writes a row here; Review opens it in its editor.");
     drop(wrap);
-    let rows = list.edits.len() + list.failed.len();
+    let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
+    let rows = list.edits.len() + notes;
     let labels: Vec<String> = list.edits.iter().map(|e| e.label(app)).collect();
-    let mut review: Option<PendingEdit> = None;
+    let mut pick: Option<RowPick> = None;
+    let style = ui.clone_style();
+    // The Save button beside Review: its caption, its padding and the gap.
+    let save_w = theme::caption_width(ui, "Save") + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
     theme::bounded_list(ui, "##pending-edits", width, theme::row_h(), rows, 10, || {
         for (i, (edit, label)) in list.edits.iter().zip(&labels).enumerate() {
-            let button = "Review";
-            let room = width - theme::caption_width(ui, button) - 32.0;
+            let saves = edit.saves_here();
+            let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
+            let room = width - buttons - 32.0;
             ui.align_text_to_frame_padding();
             ui.text(controls::fit_text(ui, label, room.max(40.0)));
             if ui.is_item_hovered() {
                 ui.tooltip_text(label);
             }
-            ui.same_line_with_pos((width - theme::caption_width(ui, button) - 24.0).max(0.0));
-            if controls::ghost(ui, button, &format!("pending-review-{i}")) {
-                review = Some(edit.clone());
+            ui.same_line_with_pos((width - buttons - 24.0).max(0.0));
+            if saves {
+                if controls::ghost(ui, "Save", &format!("pending-save-{i}")) {
+                    pick = Some(RowPick::Save(edit.clone()));
+                }
+                ui.same_line();
             }
-            if !edit.saves_here() {
-                ui.set_item_tooltip("Saved in its own editor: Review opens it");
+            if controls::ghost(ui, "Review", &format!("pending-review-{i}")) {
+                pick = Some(RowPick::Review(edit.clone()));
+            }
+            if !saves {
+                ui.set_item_tooltip(edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
             }
             if let Some(why) = list.failure(edit) {
                 controls::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
             }
+            if let Some(why) = list.review_failure(edit) {
+                controls::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
+            }
         }
     });
-    if let Some(edit) = review {
-        app.review_pending(&edit);
+    if let Some(pick) = pick {
+        match pick {
+            RowPick::Review(edit) => app.review_pending(&edit),
+            RowPick::Save(edit) => app.save_pending_row(&edit),
+        }
         return;
     }
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
@@ -77,5 +104,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     });
     if let Some(a) = answer {
         app.resolve(a);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The dialog names the tab a close takes: the scenario by its map,
+    /// another tab by its title.
+    #[test]
+    fn a_close_names_its_tab() {
+        let app = App::new();
+        let (what, discard) = doing(&app, Some(&Action::CloseDoc(Doc::Skulls)));
+        assert_eq!((what.as_str(), discard), ("closing the Skulls tab", "Discard and close"));
+        let (what, _) = doing(&app, Some(&Action::CloseDoc(Doc::GameVariants)));
+        assert_eq!(what, "closing the Game variants tab");
+        assert!(doing(&app, Some(&Action::CloseDoc(Doc::Map))).0.starts_with("closing the scenario "));
+        assert_eq!(doing(&app, Some(&Action::Quit)).0, "quitting");
     }
 }

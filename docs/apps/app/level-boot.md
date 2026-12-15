@@ -99,6 +99,21 @@ have: the load fails and the game falls back to the main menu
 route instead. `maps.load` queues the same slot path
 (`test_maps::request`).
 
+### The main menu as a level
+
+`--level mainmenu` (or `halo2/mainmenu`, `level_boot::names_main_menu`)
+asks for the main menu itself. Studio starts it this way to preview the
+menu's flythrough ([cinematics.md](../studio/cinematics.md#the-main-menu)).
+
+| Step | What happens |
+|---|---|
+| Resolve | `level_boot::main_menu_request` reads `mainmenu.map`'s header from the disc (cache type 2, main menu) and takes its scenario path. A disc without it is refused |
+| Install | no menu replacement: the game's own first `request_mainmenu` loads it, from the `H2_MAP_DIR` copy when there is one |
+| Loaded mark | its activation (mode 3, its scenario) is the wanted game (`is_wanted`), so an `--editor-hold` game holds on the menu as on a level |
+
+It has no variant, Forge or bots (each needs a multiplayer level), and the
+run says `play: starting mainmenu main menu (...)`.
+
 A film's game plays the same way: `level_boot::Request::recorded` takes the
 options block the film holds (`film::start::GameStart::options`) and the
 first map request queues it byte for byte, with no defaults built under it

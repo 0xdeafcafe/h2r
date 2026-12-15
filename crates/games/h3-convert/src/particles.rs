@@ -87,7 +87,7 @@ const SHAPES: [&str; 11] = [
 /// Halo 2's particle format has no slot for it.
 pub const BY_DESIGN: &str = "by design: ";
 
-fn named<'a>(lost: &'a [Vec<String>], design: bool) -> Vec<&'a str> {
+fn named(lost: &[Vec<String>], design: bool) -> Vec<&str> {
     let mut all: Vec<&str> = Vec::new();
     for l in lost.iter().flatten() {
         if l.starts_with(BY_DESIGN) == design && !all.contains(&l.as_str()) {

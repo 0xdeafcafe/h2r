@@ -2480,7 +2480,7 @@ fn a_ship_flies_to_a_point_and_its_unload_and_leaving_are_the_hosts_entries() {
     let mut game = open_game();
     let mut host = start(Role::Host, &game);
     host.set_held(true).unwrap();
-    let sent = host.append(1, drop_at(3, Arrival::Phantom, ShipKind::Phantom)).unwrap();
+    host.append(1, drop_at(3, Arrival::Phantom, ShipKind::Phantom)).unwrap();
     assert!(host.pre_tick(1, &mut game).is_empty());
     // The point is nearest the volume's +y side: the Phantom comes in from
     // it, 6 wu over the point, and goes on the same way.

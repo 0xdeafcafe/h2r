@@ -10,7 +10,6 @@ use crate::physics::Pose;
 use crate::state::{Body, H1Object, VehicleState};
 use crate::vehicle::{self, Control, Input, Outcome, Tail};
 use h1_contract::physics::tail::TailWords;
-use sim_objects::steps::{Marker, StepEvent};
 use crate::world::Plane;
 
 fn words() -> Vehicle {

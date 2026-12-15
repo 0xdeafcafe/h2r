@@ -1,7 +1,8 @@
+| Halo 2 Vista | none (the picker, `--yes`, at start) | the `halo2-vista` converter: each Vista campaign or multiplayer map the store lacks, over the Halo 2 store ([In the product](../../formats/map/vista-import.md#in-the-product)) | its converter version, a map's name, size or header checksum, or a Vista shared cache changed |
 # h2 import
 
 Status: Built. One import per source, the picker, and the import `h2 play` does at start.
-Code: `crates/apps/cli/src/import_cmd.rs` (arguments and launch), `crates/apps/cmd-import/src/schedule.rs` (parts and progress), `crates/apps/ark-install/src/discovery.rs` (snapshot), `crates/apps/ark-install/src/lib.rs` (probes and finishing), `crates/apps/ark-install/src/prepare.rs` (converters), `crates/extensions/game-core/src/finish_stamp.rs` (stamp). Tests: `import_cmd::tests`, `cmd_import::schedule::tests`, `ark_install::discovery::tests`, `workspace::convert_tests`.
+Code: `crates/apps/cli/src/import_cmd.rs` (arguments and launch), `crates/apps/cmd-import/src/schedule.rs` (parts and progress), `crates/apps/ark-install/src/discovery.rs` (snapshot), `crates/apps/ark-install/src/lib.rs` (probes and finishing), `crates/apps/ark-install/src/prepare.rs` (converters), `crates/apps/ark-install/src/vista.rs` (the Vista converter), `crates/extensions/game-core/src/finish_stamp.rs` (stamp). Tests: `import_cmd::tests`, `cmd_import::schedule::tests`, `ark_install::discovery::tests`, `ark_install::vista::tests`, `workspace::convert_tests`.
 Switch: `H2_DISC` names the default folder; `--no-import`, `H2_IMPORT=0` skip the import at start ([switches](../../runtime/switches.md)).
 
 `h2 import` is the one way disc content gets into the data root. Every source
@@ -19,7 +20,7 @@ A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml
 `workspace::pending`): each unit's key covers the converter's version, the
 input's identity and the unit's own key, so raising any source's version makes
 every unit of it stale and the next import converts them again. The Halo 2
-extract is first, since Halo 1 and Halo 3 read its store.
+extract is first, since the Vista maps, Halo 1 and Halo 3 read its store.
 
 ## Command
 
@@ -62,7 +63,9 @@ lists paths in order. Studio groups the same sources by game and edition.
 An explicit base disc takes precedence over the first matching path.
 
 The Halo 3 converter uses the selected disc in both its probe and its
-write, including a renamed image in a subfolder. The other converters look
+write, including a renamed image in a subfolder. The Vista converter uses
+the first folder of Vista maps (`Snapshot::halo2_vista`), or the row Studio
+picked. The other converters look
 beside the base disc. The installer rechecks inputs before writing from an
 open picker and asks for a refresh on a change.
 
@@ -99,8 +102,7 @@ two folders of Custom Edition maps are one row. Rows:
 | Row | Shown as |
 |---|---|
 | Halo 2 disc, Map Pack, h2x DLC | automatic; `✓ installed` when up to date. Enter imports the ones not up to date |
-| Halo 1 Xbox disc, Halo PC levels, Custom Edition maps, Halo 3 disc | a checkbox, the size, the map count and `new`, `stale` or `up to date`. New and stale rows start ticked |
-| Halo 2 Vista maps | `not supported yet`, never ticked |
+| Halo 1 Xbox disc, Halo PC levels, Custom Edition maps, Halo 2 Vista maps, Halo 3 disc | a checkbox, the size, the map count and `new`, `stale` or `up to date`. New and stale rows start ticked |
 | Unknown files | dimmed at the bottom, with the reason |
 
 | Key | Action |
@@ -128,7 +130,7 @@ until the run ends; then any other key quits.
 `TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
 (`state`, `install`) is implemented by `ark_install::Ark` over `ark_install::Import`, which `h2 import
 halo2` and the import at start use too. A kind maps to its part (`Part::of`:
-`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo1Xbox|Pc|Ce` to Halo 1,
+`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo2Pc` to Halo 2 Vista, `Halo1Xbox|Pc|Ce` to Halo 1,
 `Halo3Xbox` and `Halo3XboxDlc` to Halo 3); its state is that part's staleness; a picked part runs
 `Work::import`, which is the converter's own skip-what-is-current.
 
@@ -201,7 +203,7 @@ disc.
 | folder of `.map`, `daeh` v`7` | cache version (`h1_map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
 | folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
 | folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
-| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Unsupported |
+| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Supported, over the Halo 2 store |
 | folder of `.map`, `head` v`11` (an `h3x/`) | cache version (`h3_map::finder`) | `Halo3XboxDlc` | Supported, with the Halo 3 disc |
 
 A folder holding maps of two kinds gives one `Source` per kind. A source's

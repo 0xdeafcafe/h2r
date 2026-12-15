@@ -57,6 +57,26 @@ fn p8_bump_widens_through_the_given_table_only() {
 }
 
 #[test]
+fn p8_bump_is_x8r8g8b8_when_every_texel_is_opaque() {
+    // An invented table: entry 1 opaque, entry 2 clear.
+    let mut table = [0u32; 256];
+    table[1] = 0xff80_80ff;
+    table[2] = 0x0080_80ff;
+    // 2x2 swizzled: any order reads the same when every index is one value.
+    let bump = |index: u8| image(2, 2, 1, TextureKind::D2, PixelFormat::P8Bump, 0, FLAG_SWIZZLED | FLAG_PALETTIZED, vec![index; 4]);
+    let pc = to_pc_with_bump_palette(&bump(1), &table).unwrap();
+    assert_eq!(pc.format, PixelFormat::Xrgb8888);
+    assert_eq!(pc.pixels, [0xffu8, 0x80, 0x80, 0xff].repeat(4));
+    assert_eq!(pc.flags & (FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_PC), FLAG_PC);
+    // One clear texel keeps the alpha.
+    let mut mixed = bump(1);
+    mixed.pixels[3] = 2;
+    let pc = to_pc_with_bump_palette(&mixed, &table).unwrap();
+    assert_eq!(pc.format, PixelFormat::Argb8888);
+    assert_eq!(pc.pixels.iter().skip(3).step_by(4).filter(|&&a| a == 0).count(), 1);
+}
+
+#[test]
 fn dxt_stays_and_keeps_the_stored_levels() {
     // 16x16 DXT1 declaring 5 levels: the Xbox stores 16, 8 and 4.
     let blocks: Vec<u8> = (0..(16 + 4 + 1) * 8).map(|i| i as u8).collect();

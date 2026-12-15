@@ -586,7 +586,7 @@ fn largest_caches(log: &mut impl Write) -> Result<()> {
             found.push((size(&path).unwrap_or(0), path));
         }
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (bytes, path) in found.into_iter().take(12) {
         writeln!(log, "lab: holds {} GiB: {}", gib(bytes), path.display())?;
     }

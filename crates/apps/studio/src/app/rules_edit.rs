@@ -455,15 +455,34 @@ impl crate::app::App {
     pub fn rules_replace(&mut self, next: Replacement) -> Result<bool, String> {
         if self.rules.busy() {
             self.rules.replacing = Some(next);
+            // The question is the script's: its tab comes forward to ask,
+            // reopened when it was closed with its edits kept.
+            if (!self.rules.opened || self.front_doc() != Some(crate::app::Doc::Rules))
+                && let Err(why) = self.open_page("rules")
+            {
+                self.error(why);
+            }
             return Ok(false);
         }
         self.rules.replace_with(&next)?;
         Ok(true)
     }
 
-    /// Answers the waiting replacement ([`Resolve`]).
+    /// Answers the waiting replacement ([`Resolve`]), and the game type
+    /// request held on it ([`crate::app::App::game_type_settle`]): opened
+    /// when the replacement went through, put back on Cancel or a
+    /// replacement that failed. A save that fails keeps both waiting.
     pub fn rules_resolve(&mut self, choice: Resolve) -> Result<(), String> {
         let Some(next) = self.rules.replacing.take() else { return Ok(()) };
+        let done = self.rules_replace_now(choice, next);
+        if self.rules.replacing.is_none() {
+            let opened = choice != Resolve::Cancel && done.is_ok();
+            self.game_type_settle(opened)?;
+        }
+        done
+    }
+
+    fn rules_replace_now(&mut self, choice: Resolve, next: Replacement) -> Result<(), String> {
         match choice {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.rules.replace_with(&next),
@@ -556,22 +575,33 @@ impl RulesEditor {
         }
     }
 
+    /// Drop the unsaved edits: the text as last opened or saved (a closed
+    /// tab's Discard, `app::pending_edits`).
+    pub fn revert(&mut self) {
+        self.set_text(self.saved.clone());
+    }
+
     /// A blank script.
     pub fn new_blank(&mut self) {
         self.replace(BLANK.to_string(), None, "Untitled".into());
     }
 
     /// A built-in or example by its [`starters`] label or its name, any
-    /// case. Unsaved: it has no path.
+    /// case. Clean until it is edited: it has no path, and Save writes a
+    /// copy into the package ([`Self::is_starter`]).
     pub fn open_starter(&mut self, name: &str) -> Result<(), String> {
         let Some((label, src)) = find_starter(name) else {
             let names: Vec<String> = starters().into_iter().map(|(l, _)| l).collect();
             return Err(format!("no built-in or example script named {name} (there are: {})", names.join(", ")));
         };
         self.replace(src.to_string(), None, label);
-        // Not saved anywhere yet.
-        self.saved.clear();
         Ok(())
+    }
+
+    /// A built-in or example script, opened and not yet saved anywhere:
+    /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
+    pub fn is_starter(&self) -> bool {
+        self.path.is_none() && find_starter(&self.title).is_some()
     }
 
     /// Opens a `.rules` file.

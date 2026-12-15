@@ -1446,41 +1446,6 @@ fn bind_lobby_map<'a>(
     Ok(())
 }
 
-/// The installed Firefight kit package a match file names, as the lobby's
-/// map select lists it: by its package directory (`firefight-<map>`, as
-/// `h2 firefight kit` installs it) or its list name (`Firefight · <map>`).
-/// The request is its map list slot.
-fn kit_request(name: &str) -> Option<level_boot::Request> {
-    let catalogue = crate::map_select::current()?;
-    let map = kit_map_named(catalogue.all(), name)?;
-    Some(level_boot::Request {
-        name: map.short_name(),
-        // The game options' scenario path for a package is its slot path.
-        scenario: map.path.clone(),
-        campaign: u32::MAX,
-        map: map.id,
-        difficulty: level_boot::Difficulty::Normal,
-        kind: level_boot::Kind::Multiplayer,
-        variant: None,
-        options: None,
-    })
-}
-
-/// The kit map among `maps` that `name` names ([`kit_request`]).
-fn kit_map_named<'a>(
-    mut maps: impl Iterator<Item = &'a crate::map_select::Map>,
-    name: &str,
-) -> Option<&'a crate::map_select::Map> {
-    let name = name.trim().trim_end_matches(".map");
-    let lower = name.to_ascii_lowercase();
-    let dir_base = lower.strip_prefix("firefight-");
-    maps.find(|m| {
-        crate::lobby_start::kit_base(&m.name).is_some_and(|base| {
-            m.name.eq_ignore_ascii_case(name) || dir_base.is_some_and(|d| crate::lobby_start::same_map(base, d))
-        })
-    })
-}
-
 /// Called by the ordered verifier on the bytes used for this tick's hash.
 /// No guest reads, raw bytes in the report or changes to equality.
 fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {

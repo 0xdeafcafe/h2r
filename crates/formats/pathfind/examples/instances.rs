@@ -13,6 +13,8 @@ use tags::geometry::TagView;
 use tags::pathfinding::{PathfindingData, RefTarget};
 use tags::structure::{InstancedGeometryDefinition, InstancedGeometryInstance};
 
+// cos 45 degrees to four places, as the walkable test has always used it.
+#[allow(clippy::approx_constant)]
 const WALKABLE_Z: f32 = 0.7071;
 const TOP: usize = 40;
 

@@ -1,0 +1,17 @@
+[package]
+format = 1
+id = "halo2-vista"
+name = "Halo 2 Vista maps"
+description = "The campaign and multiplayer maps of your own Halo 2 Vista install that the Xbox disc does not have, converted over the Halo 2 tag store."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+
+# The Halo 2 Vista import as a recipe. The maps come from the folder of
+# Vista maps `h2 import` finds in the disc folder; each converted map stays
+# a level of the data root's tag store. With no folder and nothing
+# converted before, the package is off and says why.
+
+[[item]]
+kind = "convert"
+source = "convert/halo2-vista.convert.toml"

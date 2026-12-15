@@ -320,16 +320,14 @@ impl WholeInput {
                     app.dispatch(whole(WholeAction::SelectDrag(WholeSelect::Sphere { centre: h.point, radius: tools.select_radius, how })));
                 }
             }
-            Some(Gesture::Paint) if down => {
-                if hit.is_some() {
-                    // A face with nothing to paint ends the stroke and says why.
-                    if let Err(why) = app.perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir }), false) {
-                        self.hint = Some(why.to_string());
-                        self.gesture = None;
-                        app.dispatch(whole(WholeAction::PaintEnd));
-                    } else {
-                        self.hint = None;
-                    }
+            Some(Gesture::Paint) if down && hit.is_some() => {
+                // A face with nothing to paint ends the stroke and says why.
+                if let Err(why) = app.perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir }), false) {
+                    self.hint = Some(why.to_string());
+                    self.gesture = None;
+                    app.dispatch(whole(WholeAction::PaintEnd));
+                } else {
+                    self.hint = None;
                 }
             }
             _ => {}

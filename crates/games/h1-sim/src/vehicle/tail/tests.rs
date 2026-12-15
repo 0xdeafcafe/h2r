@@ -217,7 +217,7 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     material_effects(&[slide, slide], &p, &t, &mut events);
     material_effects(&[slow, air], &p, &t, &mut events);
     assert_eq!(events.len(), 2);
-    let StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling } = events[0].clone() else {
+    let StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling, point: _ } = events[0].clone() else {
         panic!("a material effect: {:?}", events[0]);
     };
     assert_eq!(material, Some("hard_terrain_stone"));
@@ -247,6 +247,14 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
         })
         .collect();
     assert_eq!(rolls, [false, true, false, false], "the metal point never rolls");
+    let points: Vec<u8> = events
+        .iter()
+        .map(|e| match e {
+            StepEvent::MaterialEffect { point, .. } => *point,
+            _ => panic!("{e:?}"),
+        })
+        .collect();
+    assert_eq!(points, [0, 1, 0, 1], "each effect names its mass point");
 
     // None named: nothing.
     events.clear();

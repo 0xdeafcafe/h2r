@@ -1158,6 +1158,15 @@ pub struct FogSet {
 }
 
 impl FogSet {
+    /// Whether every pass of `material` only adds light
+    /// (`crate::surface_depth::adds_light`) or writes no colour: such a
+    /// transparent hides nothing behind it, so it is no surface for the
+    /// soft particles. `None` for a material the set does not hold.
+    pub(crate) fn adds_light(&self, material: u16) -> Option<bool> {
+        let m = self.materials.get(&material)?;
+        Some(m.passes.iter().all(|(_, s, _)| s.color_writes.is_empty() || crate::surface_depth::adds_light(s.blend)))
+    }
+
     /// Binds each material's page and frame groups again when the Texture
     /// Filtering row's clamp is not the one they were built with, so a
     /// change of the row reaches the layer's stages at the next draw
@@ -1468,17 +1477,14 @@ impl FogSet {
                 let counts = m.frame_views[n].each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
                 let choices = frame_choices(counts).ok_or("a pass's frame choices pass the limit")?;
                 for &lightmap in &pages_used {
-                    let page = match lightmap.and_then(|k| pages.get(&k).map(|t| (k, t))) {
-                        Some((k, t)) => Some(match page_views.get(&k) {
-                            Some((held, view)) if held == t => view.clone(),
-                            _ => {
-                                let view = t.create_view(&wgpu::TextureViewDescriptor::default());
-                                page_views.insert(k, (t.clone(), view.clone()));
-                                view
-                            }
-                        }),
-                        None => None,
-                    };
+                    let page = lightmap.and_then(|k| pages.get(&k).map(|t| (k, t))).map(|(k, t)| match page_views.get(&k) {
+                        Some((held, view)) if held == t => view.clone(),
+                        _ => {
+                            let view = t.create_view(&wgpu::TextureViewDescriptor::default());
+                            page_views.insert(k, (t.clone(), view.clone()));
+                            view
+                        }
+                    });
                     for choice in &choices {
                         let chosen = std::array::from_fn(|k| choice[k].and_then(|i| m.frame_views[n][k].get(i as usize)));
                         let key = (lightmap, n, *choice);

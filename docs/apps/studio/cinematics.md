@@ -1,15 +1,16 @@
 # Cinematics in Studio
 
-Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, and the main menu's flythrough; title and flag edits and an in-game seek are slices 4 and 5.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source); the map's own title and flag edits and an in-game seek are slices 4 and 5.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
 |---|---|---|---|
 | The cutscene | a script (`hs` tables) | decompiled source, as a timeline and a set piece | a shot's length, travel and cut style, an added shot, a call's tick, a take's cue |
 | Camera points | scenario block | name, position, orientation | position, orientation |
-| Cutscene flags | scenario block | name, position, facing | slice 4 |
-| Titles | scenario block | name string ID, fade in, up, fade out | slice 4 |
+| Cutscene flags | scenario block | name, position, facing | a package cinematic's own ([Package cinematics](#package-cinematics)); the map's, slice 4 |
+| Titles | scenario block | name string ID, fade in, up, fade out | a package cinematic's own; the map's, slice 4 |
+| A package cinematic | a `cinematics/<map>/<script>.cine.yaml` item of the edit target | its document | everything: [Package cinematics](#package-cinematics) |
 | Recordings | scenario block | the Recordings tool ([rich-editors.md](rich-editors.md), "Recordings") | a take ([Possess and record](#possess-and-record)) |
 | Field of view | the script's `camera_set_field_of_view` call | on the timeline | slice 3 |
 
@@ -19,10 +20,18 @@ camera points it flies between. One rule holds: Studio never guesses a time.
 A wait it cannot count is shown as open, and every tick after it as a lower
 bound.
 
-**Go to → New cinematic** opens a source draft with its timeline before
-a scenario is chosen. Drafts are stored in the Studio data directory. Open a
+The page's **New cinematic** (in the outline, and on an empty timeline)
+makes a package cinematic from a template ([Package cinematics](#package-cinematics)).
+
+**Go to → New cinematic** opens a source draft with its timeline in the
+Cinematics page's drafts. Drafts are stored in the Studio data directory. Open a
 scenario and use **Compile into** to install the script in the open editor
-map. Its cues then appear in that scenario's Cinematics view.
+map. Its cues then appear in that scenario's Cinematics view. The cue being
+typed is written into the draft before **Compile into**, another cue or
+another draft (`App::cinematic_cue_apply`); where its span no longer holds
+what it was picked from, the text stays and the panel says why. **Compile
+into** is offered once a dry compile shows the open map takes the draft
+(`App::cinematic_draft_fit`); else the map's reason shows in its place.
 
 ## How it works
 
@@ -47,16 +56,50 @@ walks them in order with a clock of ticks (30 a second).
 | Form | Effect on the walk |
 |---|---|
 | `(sleep N)`, `N` a literal | the clock moves `N` ticks |
-| `(sleep <expression>)`, `(sleep_until ...)` | an event on the `wait` track; `open` is counted |
+| `(sleep <expression>)` the walk can count (`cinematic::sleep_ticks`) | the clock moves that many ticks; under 0 is 0 |
+| any other `(sleep <expression>)`, `(sleep_until ...)` | an event on the `wait` track; `open` is counted |
 | `(begin ...)` | each form after the one before |
 | `(if ...)`, `(cond ...)` holding a cutscene call | its calls show at the branch's tick; `open` is counted |
-| a known call (`hs::cinematic::CALLS`) | an event on its track; an argument that is a tick count gives its length |
+| a known call (`hs::cinematic::CALLS`) | an event on its track; an argument that is a tick count gives its length, else its animation's frames (`cinematic::animation_ticks`) |
 | a call to another script of the map | an event on the `script` track; its body is not walked |
 
 Tracks: `control`, `camera`, `title`, `fade`, `recording`, `script`, `wait`.
 A script is a cutscene when it holds one of `hs::cinematic::MARKERS` (the
 calls that frame a cinematic or take the camera). The length is the clock's
 end, or the end of the longest timed effect past it.
+
+`timeline` walks with no map facts; `timeline_in(source, name, lookup)`
+takes a `cinematic::Lookup`: animation frame counts by graph and name,
+and the number globals no script sets. Studio builds it from the open map
+(`app::cinematics::Facts`, read once a map in `App::sync_cinematics`).
+
+### Halo 2's own cutscenes
+
+A Halo 2 scene does not `camera_set` and `sleep`. It starts a camera
+animation at a cutscene flag and waits on what is left of it:
+
+```
+(camera_set_animation_relative "...\\01_outro\\01_outro" 01_outro_06 none anchor_flag_outro1)
+(custom_animation_relative chief "...\\masterchief\\01_outro\\01_outro" chief_06 false anchor_outro1)
+(sleep (- (camera_time) sound_offset))
+(sound_impulse_predict "...c01_outro_07_fol")
+(sleep (camera_time))
+(fade_out 0.0 0.0 0.0 0)
+(sleep 69)
+```
+
+| Piece | Read from | Gives |
+|---|---|---|
+| Camera or actor animation length | the `jmad` tag the call names, its animation's `frame_count` (`tags::anim::AnimationGraph`) | the event's `ticks`: one frame a tick |
+| Which argument names the animation | `cinematic::ANIMATIONS`: the graph and the animation, and a start frame for the `_at_frame` calls (the length is the frames left) | |
+| `(camera_time)` | the last camera move's end, less the ticks since it started (`camera_set` travel, or a camera animation's frames) | ticks, 0 past the end |
+| `sound_offset`, `prediction_offset` and other globals | the map's number globals that no script `set`s (`cinematic::constants`) | their value |
+| Arithmetic | `+`, `-`, `*`, `min`, `max` over the above (`cinematic::value`) | a count, else the sleep stays open |
+
+So `c01_outro_scene_06` (01b) reads with `open` 0: its camera event lasts
+`01_outro_06`'s frames, the two sleeps end on that frame, and the scene is
+those frames and the 69-tick fade after them. An animation the map lacks,
+or a global some script sets, leaves the sleep open as before.
 
 ### Play and stop
 
@@ -166,24 +209,47 @@ real end.
 | Edit | Path |
 |---|---|
 | Fields in the panel, `cinematic.point.set` | `App::cinematic_point_set`, one undo step |
-| Gizmo drag in the viewport | `ViewportView::camera_point_gizmo`, `CinematicAction::Gesture`, one undo step a drag |
+| Gizmo drag in the viewport | the shared camera-keys gizmo (`ViewportView::camera_key_gizmo`, `viewport::cinematics::PointKey`), `CinematicAction::Gesture`, one undo step a drag |
 | To the map | `Level::patches` (24 bytes a changed point) to `scenario_edit::Session::set_cinematic_changes` |
 | To the paired game | the game's `cinematic.point.set`, at the end of a drag and after each set |
 
 The viewport draws every point with the way it looks, the shown cutscene's
-path through them and the playhead's camera
-(`crates/apps/studio/src/viewport/cinematics.rs`). The picked point takes
-the move and rotate gizmo. In a multiplayer level, Studio opens the viewport
-on the first authored point with its default lens ([Opening a level](frame.md#opening-a-level)).
+camera path and the playhead's camera
+(`crates/apps/studio/src/viewport/cinematics.rs`):
+
+| Mark | What it is | From |
+|---|---|---|
+| Camera path | a polyline through the points the `camera_set`s visit, in order; a repeat adds nothing, a point the map lacks is left out | `viewport::cinematics::polyline` over `app::cinematics::path` |
+| Playhead camera | a frustum at the playhead's camera: the eye, a near face at 0.15 and a far face at 1.2 world units, at 16:9, and a tick on top for up | `viewport::cinematics::Frustum`, `shot` |
+| Its lens | the script's `camera_set_field_of_view` at the playhead, else the game's default (`play::camera::DEFAULT_FOV`, horizontal degrees across 4:3) | `app::cinematics::lens_at` |
+
+A package cinematic's animation shot is drawn the same way: it compiles to
+sampled points and a `camera_set` each (`app::cinematics::authored::camera_points`).
+A Halo 2 `camera_set_animation(_relative)` shot has no path and no frustum:
+Studio does not sample the camera clip of its jmad.
+
+Who draws them:
+
+| Stage | Drawn by |
+|---|---|
+| The game's picture shows here | the game, as world marks (`viewport::cinematics::world`); Studio keeps the names |
+| No game, or no frame of it yet | Studio, over its own view from the World camera, which flies as over the game's picture (`ui::level_editors` `Stage::Studio`, `viewport::cinematics::overlay`) |
+
+The picked point takes the move and rotate gizmo. In a multiplayer level,
+Studio opens the viewport on the first authored point with its default lens
+([Opening a level](frame.md#opening-a-level)).
 
 ### Scrub and look through
 
 The playhead is Studio's. `app::cinematics::pose_at` gives the camera at a
 tick: the last `camera_set`'s point, or the straight line to it from the one
-before while its ticks run. With **Look through** on, Studio's own game draws
-from that camera through the Game panel's free view
-(`play::camera::Sync::choose`), and from the picked point while one is
-picked, so a drag shows in the game as it happens.
+before while its ticks run. `app::cinematics::lens_at` gives the lens the
+same way: the last `camera_set_field_of_view`'s angle, or the straight line
+to it while its ticks run. Scrubbing moves the frustum and its lens on the
+stage, with or without a game. With **Look through** on, Studio's own game
+draws from that camera through the Game panel's free view
+(`play::camera::Sync::choose`) at the default lens, and from the picked point
+while one is picked, so a drag shows in the game as it happens.
 
 ## Set pieces
 
@@ -200,7 +266,12 @@ source as it is now), drawn under the timeline as rows:
 The walk is the timeline's and keeps what the timeline drops: where each
 literal `(sleep N)` is, and whether it sits on the script's own sequence
 (not in a branch or an argument). A shot is open when an untimed wait or
-a branch makes its start or length a lower bound.
+a branch makes its start or length a lower bound. A camera animation's
+shot ends at its last frame, or at the next shot when that comes first; an
+animation cue carries its frames as its length (`Cue::ticks`). An
+expression sleep the walk counts is a call on the `sleep` track
+(`set_piece::COUNTED`) with its ticks, and the clock moves past it as for
+a literal one.
 
 ### Editing shots
 
@@ -209,17 +280,23 @@ a branch makes its start or length a lower bound.
 | Drag a shot's right edge | the shot's last literal sleep on the script's own sequence, by the difference | `set_piece::retime`, `CinematicAction::Retime` when the drag ends |
 | **Add shot** (a camera point) | `(camera_set point travel)` and `(sleep ticks)` before the next shot's camera call, or after the last shot's sleep | `set_piece::add_shot`, `CinematicAction::AddShot` |
 | Camera key | the point's position and orientation, by the viewport's gizmo or the fields | as [Camera points](#camera-points) |
-| **Undo shot edit** | the last retime or added shot | `App::cinematic_shot_undo` |
+| **Undo** | the cinematic's newest edit ([Undo](#undo)) | `CinematicAction::Undo` |
 
 A shot edit is a source edit of the script. `App::cinematic_source_edit`
 compiles it into the map's script tables as `script.compile` does
-(`App::script_compile`, one undo step of the Scripts tool, unsaved). Where
-the compile does not take it (no executable, growth off, a source the
-compiler refuses), the edit is held as the cutscene's pending source
-(`CinematicsTool::pending`): the panel says why, the timeline and the
-playhead's camera follow the pending source, and the map keeps its own
-until a compile goes through. A shot no literal sleep times, and a length
-its sleep cannot reach, are refused. A shot cuts only to a camera point the
+(`App::script_compile`, unsaved). Where the compile does not take it (no
+executable, growth off, a source the compiler refuses), the edit is kept
+as the cutscene's draft (`CinematicsTool::pending`): the panel says why,
+the timeline and the playhead's camera follow the draft, and the map keeps
+its own source until a compile goes through. A draft is never dropped
+quietly: it is a row of the unsaved-edits list (`App::cinematic_draft_rows`,
+"Cinematic draft · <name> · <map> (did not compile: <why>)") that Quit,
+another map and Close scenario ask about, with Review opening the
+Cinematics page on it ([studio-flow.md](studio-flow.md)). The list cannot
+save it; Discard drops it. A shot no literal sleep times (a camera
+animation's shot among them: its length is the animation's), and a length
+its sleep cannot reach, are refused. A call placed inside a counted
+expression sleep is refused: the sleep has no number to split. A shot cuts only to a camera point the
 map has: a new point grows the scenario's camera point block, which Studio
 does not write.
 
@@ -235,14 +312,85 @@ animation's root movement is not read, so nothing moves an actor between
 those. A recording cue's bar runs for the recording's own length from the
 Recordings tool.
 
+## Package cinematics
+
+A cinematic made in Studio is a package item, not an edit of the map's
+scripts: `cinematics/<map>/<script>.cine.yaml` in the edit target, an item
+of kind `cinematic` scoped to its map (`workspace::cinematic`, built by the
+`Cinematic` builder, which changes no map). Its document holds a title, the
+script name, the map, camera points, cutscene flags, titles and shots.
+
+```yaml
+format: 1
+title: The arrival
+script: the_arrival
+map: example
+points: [{name: a, position: [0, 0, 2], orientation: [0, 0, 0]}]
+flags: [{name: mark, position: [4, 0, 0], facing: [0, 0]}]
+titles: [{name: title_0, text: Chapter one, tick: 30, seconds: [0.5, 2, 0.5]}]
+shots:
+- {kind: cut, point: a, ticks: 75, travel: 0}
+- {kind: animation, source: dolly.jma, anchor: mark, keys: [...]}
+```
+
+`Cinematic::compiled` turns it into the script the page times and plays:
+`cinematic_start`, the camera taken, each shot's `camera_set` at its tick,
+each title's `cinematic_set_title`, sleeps between, then the camera given
+back and `cinematic_stop`. An animation shot's keys (one a tick) are
+sampled every 5 ticks and at its last, as points named
+`<script>_<shot>_<n>` the camera travels between. The row is listed with
+the map's cutscenes, timed from that script, and plays, scrubs and looks
+through as they do.
+
+| Action | Page | World | API |
+|---|---|---|---|
+| New from a template | **New cinematic** (outline, empty timeline): a form over the game view, a title and a template | | `cine.new` |
+| Camera point | **+ Point at view**, pick, **Remove** | a click picks it, the gizmo moves or turns it, a right click removes it or adds one at the view | `cinematic.point.add`, `.set`, `.remove` |
+| Cutscene flag | **+ Flag at view**, pick, **Remove** | as a point (a turn sets its yaw and pitch) | `cinematic.flag.add`, `.set`, `.remove` |
+| Title | **+ Title at playhead**, its text, **Move to playhead**, **Remove** | | `cinematic.title.set`, `.remove` |
+| Shot | **+ Cut**, length nudges; the timeline's drag, travel and cut style | | `cine.set {shot, add_shot, travel, style}` |
+| JMA shot | a path and **Import JMA** (at the picked flag) | | `cine.shot.import` |
+| Save | **Save**, or the unsaved-edits list | | `cine.save` |
+
+| Template | Starts with |
+|---|---|
+| `empty` | nothing |
+| `establishing` (default) | a point at the World view, held 90 ticks |
+| `two-shot` | the view, then a cut to a point 6 units to its left looking at what the view looks at, 75 ticks each |
+| `orbit` | a flag 6 units ahead of the view and four points round it, a cut then three travelled shots of 60 ticks |
+
+Every edit is one step of the shared camera keys (`KeyHistory`) over the
+map's documents and one entry of the cinematic's history ([Undo](#undo));
+a World drag is one step however many frames it moves. A point a cut names
+and a flag an animation is anchored at are not removed, and a document
+that would not check (a title past the end, a repeated name) is refused.
+A document that differs from what the package holds is a row of the
+unsaved-edits list ("Cinematic · <title> · <map> (package source,
+unsaved)"): its Save writes it, Discard puts back the package's (a new one
+goes), Review opens the page on it. The documents are read from the edit
+target when the map opens, and again when it is opened anew.
+
+A JMA shot reads the file with the camera track import's reader
+(`jma::camera_track::camera_frames`): the camera node (`node`, else the one
+named for the camera, else the only node), in `marker`'s frame when named,
+one key a tick at 30 a second from the nearest frame, each key's yaw,
+pitch and roll from the node's rotation (`yaw_pitch_roll`). With `anchor`
+the keys are in that flag's frame: the flag's position, turned by its yaw.
+
 ## The document
 
 `ui::cinematics::document(ui, app, rect, actions, stage)` draws the shown
-cutscene as one page in a pinned window at `rect` (screen points).
-**Cinematics** opens this document from the workspace strip.
-`ui/level_editors.rs` passes the 16:9 stage to the same game view as World,
-without the World toolbar or status line. Raw Halo 1 camera tracks open in
-the read-only panel.
+cutscene as one page in a pinned window at `rect` (screen points). It is
+Studio's one cutscene editor:
+
+| Opened from | What shows |
+|---|---|
+| **Cinematics** in the workspace strip | the page; `ui/level_editors.rs` passes the 16:9 stage to the same game view as World, without the World toolbar or status line |
+| A level dock's **Cinematics** tab (`Studio::cinematics_tool`) | the page, its stage a note: the game view is the World panel's, not drawn twice |
+| A `cine:<map>/<name>` bench address | a card whose **Open Cinematics** picks that cutscene and opens the page |
+| **Go to → New cinematic** | the page's drafts (`App::open_cinematic_drafts`); with no map open, a note to open one |
+
+Raw Halo 1 camera tracks show as read-only rows on the dock's tab.
 
 ```
 +----------+----------------------------+-------------+
@@ -264,9 +412,9 @@ the read-only panel.
 
 | Region | Size at `[x, y, w, h]` (`regions`) | Holds |
 |---|---|---|
-| Outline | 17% of `w`, 150 to 240 points; none under 520 | scenes (cutscene scripts) and, under the shown one, its shots, helpers, drafts and camera points |
+| Outline | 17% of `w`, 150 to 240 points; none under 520 | **New cinematic**, scenes (cutscene scripts and package cinematics) and, under the shown one, its shots, helpers, drafts and camera points |
 | Game view | the room between the columns, fitted 16:9 (`fit_16_9`) | the caller's picture |
-| Inspector | 22% of `w`, 220 to 320 points; none under 760 | properties of the picked thing, then its verbs |
+| Inspector | 22% of `w`, 220 to 320 points; none under 760 | a package cinematic's lists and **Save**, then properties of the picked thing and its verbs |
 | Transport | full `w`, 34 points | step, play, loop, snap, fit, zoom, readout, the game's verbs, **View** menu (`transport_tier`) |
 | Timeline | full `w`, 44% of `h` (200 to 460) | the tracks and the curve editor ([The timeline panel](#the-timeline-panel)) |
 
@@ -277,14 +425,22 @@ gives up controls to the **View** menu as it narrows:
 
 | Strip width | On the strip | In **View** |
 |---|---|---|
-| 900 or more | everything | the look, follow, points, and the camera point and shot edit undo |
+| 900 or more | everything | the look, follow, points, Undo and Redo |
 | 700 to 900 | all but snap, fit and zoom | those |
 | 520 to 700 | also not the readout and the game's verbs | those too |
 | under 520 | Start and Play | step, end, loop too |
 
-The camera point undo and redo and **Undo shot edit** of the compact panel are
-in **View**, so the document keeps those actions. `document` returns the
-game request (**Start game**) from the one transport pane a frame.
+**Undo** and **Redo** of the cinematic's history are in **View**.
+`document` returns the game request (**Start game**) from the one transport
+pane a frame. The outline ends with the scene's verbs
+(`cinematic_timeline::scene_verbs`): **Main menu**, or **Props** on the
+menu's flythrough, and the possessed actor with **Record**, **Release** or
+**Stop take**.
+While the stage shows a recovery action (a failed or lost live view), the
+transport and **View** leave out **Start game**, so the stage's action is the
+one instruction. A level with no cutscenes says so once, in the outline, with
+**Open another level…**; the timeline and inspector stay empty rather than ask
+for a selection (`ui/cinematics.rs`, `no_scenes`).
 
 | Outline group | A script is in it when |
 |---|---|
@@ -345,11 +501,13 @@ button does not fit.
 
 The panel draws the shown set piece as tracks
 (`timeline::tracks`, `ui::cinematic_timeline`) under a ruler in seconds
-and ticks:
+and ticks. Items of a track that start on the same tick stack in sub-rows,
+18 points each, the first on the track's own row (`levels`, `level_row`);
+the track grows to hold its deepest stack.
 
 | Track | Items | Click | Drag |
 |---|---|---|---|
-| Camera | a block a shot: its point, cut style glyph and travel | playhead to its start, its point picked | the right edge: the shot's length |
+| Camera | a block a shot: its point, cut style glyph and travel; a camera animation's shot is one solid block its frames long | playhead to its start, its point picked | the right edge: the shot's length |
 | Actor (one each) | a badge (R recording, A animation, O object, AI squad), then its recordings (their own length), animations, teleports, creates | the actor: Possess, Record | a cue on the script's own sequence |
 | Dialogue | lines and titles by name | the call | the call |
 | Sound | sound starts by file | the call | the call |
@@ -362,10 +520,11 @@ and ticks:
 | Ruler | click or drag scrubs |
 | Ctrl/Cmd + wheel | zoom about the pointer (`View::zoom_at`) |
 | Shift + wheel, side wheel, middle drag | pan |
-| **Snap** | a drag lands on another item's edge within 6 points, else on the ruler's minor step (`View::snapped`) |
-| **Fit** | the whole cutscene across the panel |
-| **Preview** / **Pause** | Studio plays the cutscene from the playhead in real time; a continuous script loops |
-| **Follow camera** | the Scene viewport looks through the playhead's camera (`App::cinematic_show`, `camera_at`) |
+| Drag an item | it keeps the point it was grabbed by under the pointer |
+| **Snap** (transport) | a drag lands on another item's edge within 6 points, else on the ruler's minor step (`View::snapped`) |
+| **Fit** (transport) | the whole cutscene across the panel |
+| **Preview** / **Pause** (transport) | Studio plays the cutscene from the playhead in real time; a continuous script loops |
+| **Follow camera** (**View**) | the Scene viewport looks through the playhead's camera (`App::cinematic_show`, `camera_at`) |
 | Inspector, shot | cut style (Cut, Ease, Travel), travel ±1 and ±15 ticks, its point's fields |
 | Inspector, call | its source, ±1 and ±15 ticks, **To playhead** |
 | Inspector, prop | position and scale, as scenario field edits |
@@ -526,6 +685,15 @@ prop is a track whose inspector edits its position and scale. The
 progress symbol's own animation is its tag's (`jmad`), not the script's: the
 timeline shows no animation for it.
 
+The live view starts on `mainmenu` as on any level, through the same
+launch (`play::launch::prepare_map`): the play copy, edits included, is
+the override's `mainmenu.map`, and the game is asked for `halo2/mainmenu`,
+which its level boot reads as the menu's own start
+([level-boot.md](../app/level-boot.md#the-main-menu-as-a-level)). The
+menu is that game's level ([Follow the open
+map](game-view.md#follow-the-open-map)), so the flythrough plays in it
+with no player placed (`the_main_menu_launches_as_a_level_for_its_flythrough`).
+
 The disc image is needed: `mainmenu.map` and its executable come from it
 (`disc_main_menu_flythrough_on_the_timeline`, ignored without it).
 
@@ -537,15 +705,35 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | Method | Params | Answers |
 |---|---|---|
 | `cinematic.list` | none | cutscenes, camera points, flags, titles, the panel's state |
-| `cinematic.read` | `{name}` | the timeline's events with ticks, tracks and source spans |
+| `cinematic.read` | `{name}` | the timeline's events with ticks, tracks and source spans, timed with the map's animation frames and constants |
 | `cinematic.play` | `{name}` | the game's answer; `REFUSED` without a paired, running game |
 | `cinematic.stop` | `{name?}` | `{stopped, note}`; after a seek `{stopped, note, restored: true}` |
 | `cinematic.scrub` | `{name?, tick, look_through?}` | the playhead and the camera there |
-| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)) |
+| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}`; with `tick`, `game_camera?: true` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)); with `game_camera`, `game_camera: {eye, yaw, pitch, fov, off}`: the game's drawn camera (`render.view.current`) and `off` (`distance`, `yaw`, `pitch` in degrees) from the timeline's camera at the playhead, null where it has none (`api::cinematics::camera_off`) |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: `started: {capture, played}`, the game capturing the player's unit and playing the recording on it; stop: `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}`, the capture against the open map's stream (`app::recording_check::compare`; throttle 0.01, directions 0.5 degrees, flags and weapons exact) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |
 | `cine.set` | `{name?}` with one of `{recording: {name, channel, keys: [{tick, value, interp?}]}}` (one channel's keys replaced, no cutscene needed; answers the recording's channels; `cine.read`'s actors carry `recording` with every channel's keys), or one of `{shot, ticks}`, `{add_shot: {after, point, ticks, travel?}}`, `{point: {name, position?, orientation?}}`, `{undo: true}`, `{travel: {shot, ticks}}`, `{style: {shot, style}}`, `{move: {span, tick}}`, `{possess: actor}`, `{release: true}`, `{record: start or stop}`, `{preview: bool}`, `{follow: bool}`, `{menu: true}`, `{prop: {block, index, on?}}` | `{landed, why?, changed?, game?, take?, piece}` |
+| `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`; at the World view by default |
+| `cinematic.point.remove` | `{cinematic?, index or name}` | `{index, cinematic}` |
+| `cinematic.flag.add` | `{cinematic?, name?, position?, facing?}` | `{index, cinematic}`; at the World view by default |
+| `cinematic.flag.set` | `{cinematic?, index or name, position?, facing?}` | `{index, cinematic}` |
+| `cinematic.flag.remove` | `{cinematic?, index or name}` | `{index, cinematic}` |
+| `cinematic.title.set` | `{cinematic?, index?, name?, text?, tick?, seconds?}` | `{index, cinematic}`; no `index` adds one |
+| `cinematic.title.remove` | `{cinematic?, index}` | `{index, cinematic}` |
+| `cine.new` | `{title, template?, map?}` | `{name, cinematic}` |
+| `cine.save` | `{name?}` | `{name, package, source, saved, cinematic}`; `NO_TARGET` without an edit target |
+| `cine.shot.import` | `{name?, file, node?, marker?, anchor?, after?}` | `{shot, ticks, source, anchor, frames, frame_rate, node, marker, conjugated, cinematic}` |
+
+On a package cinematic (`cinematic` names it for the point, flag and title
+methods, `name` for `cine.*`; else the shown one): `cinematic.list` lists
+it under `authored` as well as with the cutscenes, `cine.read` adds its
+document as `authored`, `cinematic.point.set` and `cinematic.undo` edit
+and step its document, and `cine.set`'s `shot`, `add_shot`, `travel` and
+`style` land `document` (`move` is refused). `cinematic` in an answer is
+the document: `{name, title, map, source, package, saved, ticks, points,
+flags, titles, shots}`.
 
 The game's API (`crates/extensions/agent/src/cinematic.rs`,
 [agent-api-input.md](../../extensions/agent/agent-api-input.md#cinematic-play-a-cutscene)):
@@ -554,6 +742,116 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 `unit.capture.status` (`crates/extensions/agent/src/sim/possess.rs`,
 [agent-api-input.md](../../extensions/agent/agent-api-input.md#unit-possess-and-capture)).
+
+## Checks against the game
+
+The owner runs these against Studio's own game. Each step is one call whose
+answer says what happened. Studio is `h2 studio <method> '<json>'`. The game
+is `h2 agent <method> '<json>'` on the socket `game.status` names, for reads
+only. Start Studio on the disc (`h2-editor --disc <iso> --pick <map>`), open
+the Cinematics page, and start the live view with `game.start {}`. Leave
+`game.status` until it says `connected`.
+
+| Check | Map, cutscene |
+|---|---|
+| [Play](#play-check) | `01b_spacestation`, `c01_outro_scene_06` |
+| [Seek](#seek-check) | the same, then `mainmenu`, `mainmenu_flythrough` for the camera |
+| [Take playback](#take-playback-check) | a cutscene with an actor that `cine.read` gives `named: true` |
+| [Recording curves](#recording-curves-check) | any recording `recording.list` lists |
+| [The main menu](#main-menu-check) | `mainmenu` |
+
+### Play check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cinematic.read '{"name":"c01_outro_scene_06"}'` | `ticks` (T) and `open` 0 |
+| 2 | `h2 studio cinematic.play '{"name":"c01_outro_scene_06"}'` | `{name, script, kind, slot, tick}`: the thread slot and the game tick it started at. `REFUSED` says why (no game, paused, co-op) |
+| 3 | `h2 agent cinematic.list` | the cutscene's `state` is `running` or `sleeping`. `h2 agent session.status` gives `phase` `cinematic` |
+| 4 | after T/30 seconds, `h2 agent cinematic.list` | `state` `idle` |
+| 5 | `h2 studio cinematic.stop '{}'` | `{stopped, note}` |
+
+Pass: the cutscene starts, runs and is idle about T ticks later.
+
+### Seek check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cinematic.scrub '{"name":"c01_outro_scene_06","in_game":true,"tick":300,"game_camera":true}'` | `game.tick` 300, `game.held` true, `game.saved` (the start). `game_camera` is the game's drawn camera. `off` is null here: a camera animation's shot has no camera on Studio's timeline yet |
+| 2 | the same with `"tick":100` | `game.loaded` true (a checkpoint loaded), `game.tick` 100 |
+| 3 | the same with `"tick":600` | `game.checkpoints` grows, `game.skipped` lists any that a busy boundary skipped |
+| 4 | `h2 studio shell.capture '{"out":"/tmp/seek-600.png"}'` | the page with the game's picture at tick 600 |
+| 5 | `h2 studio cinematic.stop '{}'` | `restored: true` |
+| 6 | on `mainmenu` ([The main menu](#main-menu-check)): `h2 studio cinematic.scrub '{"name":"mainmenu_flythrough","in_game":true,"tick":400,"game_camera":true}'` | `game_camera.off`: `distance`, `yaw`, `pitch` between the game's camera and the timeline's |
+
+Pass: each `game.tick` is the tick asked for. On the flythrough, `off` is
+small while a shot holds (a `camera_set` that has arrived). The game eases a
+move and Studio's line does not, so a tick inside a travel differs.
+
+### Take playback check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cine.set '{"possess":"<actor>"}'` | `game`: the unit the player now drives |
+| 2 | `h2 studio cine.set '{"record":"start"}'` | `take: {actor, tick, recording}` |
+| 3 | drive the unit in the game for a few seconds | |
+| 4 | `h2 studio cine.set '{"record":"stop"}'` | `take: {recording, index, ticks, samples, cue}` |
+| 5 | `h2 studio cine.set '{"release":true}'` | the player's own unit back |
+| 6 | `h2 studio game.start '{}'` | the game starts again on the edited copy, which holds the take's stream and its cue |
+| 7 | `h2 studio recording.check '{"name":"<recording>"}'` | `started.capture` and `started.played`: the game captures player 0's unit and plays the take on it |
+| 8 | after `ticks`/30 seconds, `h2 studio recording.check '{"name":"<recording>","stop":true}'` | `matches`, `lead`, `compared` and each channel's `max` and `first_off` |
+| 9 | `h2 studio recording.path '{}'` | the positions the unit went through (`count`, `points`) |
+
+Pass: `matches` true. Otherwise `first_off` names the first tick where a
+channel's playback leaves the take.
+
+### Recording curves check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2 studio cine.set '{"recording":{"name":"<recording>","channel":"throttle_x","keys":[{"tick":0,"value":0},{"tick":30,"value":1,"interp":"linear"},{"tick":90,"value":1},{"tick":120,"value":0,"interp":"smooth"}]}}'` | the recording's channels, `throttle_x` as given |
+| 2 | `h2 studio game.start '{}'` | the game on the edited copy |
+| 3 | `h2 studio recording.check '{"name":"<recording>"}'`, wait its `ticks`/30 seconds, then the same with `"stop":true` | `matches`, and `throttle`'s `max` and `first_off` |
+| 4 | `h2 studio recording.path '{}'` | the unit moves forward from tick 30 to 120 and stands still outside that range |
+
+Pass: `matches` true.
+
+### Main menu check
+
+| Step | Call | Answer to read |
+|---|---|---|
+| 1 | `h2-editor --disc <iso> --pick mainmenu`, Cinematics page, `h2 studio game.start '{}'` | `game.status` `connected`, with no `did not open in the live view` |
+| 2 | `h2 agent session.status` | `map` `mainmenu`, `mode` `main_menu` |
+| 3 | `h2 studio cine.set '{"menu":true}'` | the flythrough on the timeline |
+| 4 | the seek check's step 6 | as there |
+
+Pass: the live view shows the menu, and the flythrough plays and seeks.
+
+## Undo
+
+A cinematic has one history (`app/cinematics/history.rs`): the order of
+its edits across the four stacks that hold them.
+
+| Edit | Its stack | Undo puts back |
+|---|---|---|
+| A camera point set or dragged | the shared camera keys (`app/camera_keys.rs`, `KeyHistory`) | the points before it, written to the session and the paired game |
+| A shot edit | `CinematicsTool::shot_undo`, a `ShotStep` each | the cutscene's source in the map and its draft, both as before |
+| A recording's keys | the Recordings tool's undo | the stream before it |
+| A package cinematic's edit | the shared camera keys over the map's documents (`Authored::keys`) | the documents before it |
+
+The page's **Undo** and **Redo**, and the Edit menu's (Cmd-Z,
+Shift-Cmd-Z, `doc.undo`) while the Cinematics page is in front, run the
+same call, `App::cinematic_history_step`: the newest edit, from whichever
+stack holds it. The Edit menu names it "Undo in <cutscene>"
+(`EditOwner::Cinematic`, [studio-flow.md](studio-flow.md)). With no step
+left, Undo falls to the stacks the map's unsaved mark counts, and brings
+that editor forward and names it, as on any page. `shell.tabs` gives the
+Cinematics strip page `can_undo` and `can_redo`.
+
+A shot's undo takes back its own compile. Each Scripts compile carries a
+stamp (`script_edit::Doc::top`); while the shot's compile is on top of the
+Scripts stack it is popped, else the cutscene's source from before is
+compiled anew, so a later compile made in the Scripts tool stays. Redo is
+the same the other way.
 
 ## Rules and limits
 
@@ -565,10 +863,11 @@ and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 | A paused game | Studio refuses before calling: the call would answer on the next tick |
 | Stop | the script's own `cinematic_stop` and `camera_control` do not run: the camera and letterbox stay as it left them, unless a seek took a snapshot first: Stop then loads it |
 | Look through | Studio's own game only; no roll; pitch held short of straight up and down |
-| Undo | the panel's buttons and `cinematic.undo`; the stack is the camera points' own |
+| Undo | one history for the points, shots, curves and package cinematics ([Undo](#undo)); `cinematic.undo` steps the camera points alone, `cine.set {undo}` the shots alone |
 | Possess | a named biped or vehicle the scenario's object names place, alive in the game; not the player's own unit; one at a time |
 | Take | at most 18000 ticks (10 minutes); stops when the unit dies or the map changes |
 | Preview | Studio's playhead only: the game is not played; `cine.set {preview}` from an agent moves only while the panel draws |
+| A package cinematic | for the open map only; saved only to the edit target (`NO_TARGET` without one); its shots cut to its own points, so the map's camera point block never grows; not yet played in the game |
 
 ## Slices
 
@@ -579,6 +878,7 @@ and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 | 3 | Edit the script from the timeline: retime a shot (rewrite its `sleep`) and add a shot through the Scripts tool's compiler ([rich-editors.md](rich-editors.md), "Scripts"); the set piece's actors, lines and calls | built |
 | 3b | Move any call in time, a `camera_set`'s travel and cut style; the timeline panel | built; a shot's point and field of view open |
 | 4 | Cutscene flags and titles: gizmo and fields, add and remove (the blocks grow), title text from the string list | open |
+| 4a | Package cinematics: new from a template on the page, points, flags and titles added, moved and removed on the page and in World, JMA shots, saved as package source ([Package cinematics](#package-cinematics)) | built; not yet played in the game |
 | 5 | Seek in the game: play from a tick, pause and step a cutscene, and put the camera and letterbox back after a stop | built; not yet run against the game |
 | 6 | Recordings on the timeline as bars with their own length; possess an actor and record a take; the main menu's flythrough | built; picking a camera point in the viewport open |
 | 7 | A recording as keyframed curves: lanes under an actor, a curve editor, flag blocks, and `cine.read` and `cine.set {recording}` ([Recording curves](#recording-curves)) | built; not yet played in the game |
@@ -608,6 +908,10 @@ and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
   against the executable's parameter table.
 - A shot edit compiled from a disc map's decompiled source has not been
   played in the game.
+- `(camera_time)` as the ticks left of the last camera move, and one
+  animation frame a tick, are read from how the scenes use them, not from
+  the executable; no scene's counted length has been timed against the
+  game yet.
 
 - The game eases a timed `camera_set`; the scrubbed camera travels a straight
   line at an even rate, so the two differ between points.
@@ -619,6 +923,12 @@ and `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop`,
 - Possession keeps the unit's AI actor: the AI may steer it between the
   player's inputs. The control fields' offsets are read from the
   executable, not checked on a running game.
-- A recorded take has not been played back in the game.
+- A recorded take, and a recording written from curves, have not been
+  played back in the game: `recording.check` is that check ([Checks
+  against the game](#checks-against-the-game)) and has run only against a
+  fake game.
+- The live view on `mainmenu` has not been started: whether the menu's
+  session takes `cinematic.seek` and `sim.mount` as a level's does is the
+  [main menu check](#main-menu-check).
 - Whether the menu scene places `progress_symbol` (the blue hologram the
   owner calls "the blue tiny"), and where, is not read from the disc yet.

@@ -355,7 +355,9 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ### Finding a field
 
-The filter row sits above the rows:
+The search sits on the Bench head's view row ([The tag sheet](#the-tag-sheet)); a sheet
+with no tag head, or a head too narrow for it, draws it above the rows
+(`tags::search_row`):
 
 ```text
 [ Search fields                         ] [ Filter v ]
@@ -416,46 +418,46 @@ reads `tag · breadcrumb · reason`, without addresses.
 
 ### The tag sheet
 
-The Bench header names the tag and says where edits go. Its Fields lens
-(`ui/tags.rs`, `fields`) shows editable fields and their references.
+The Bench head names the tag, says where edits go and holds the page's
+one view switch and one search (`ui/frame/tag_header.rs`), so the form
+starts right under it. At the reference size (1280 x 800) the first
+editable row sits within 200 points of the page's top
+(`headless::tests::the_tag_page_starts_its_form_near_the_top_at_the_reference_size`).
 
 ```text
- Scenario tags 212 x | [#] weap > objects\test\blaster [copy]   Shared · edits reach all 9 maps · saved in street-pass
- [Filter tags...   ] |     blaster                                 < >   Tag actions v   Ask Agent
- All Bitmap Weapon   | ---------------------------------------------------------------------------
-                     | Fields  VR poses  Bytes  Live  Patches
- v Weapons  (14)     | 8.2 KB - 1 unsaved                      [All scenarios] [>] [Tag v]
- | blaster       weap|
- | flare         weap+--------------------------------+----------------------------+
- v Bitmaps  (96)     | [Search fields] [ ] Changed ...| preview (model, bitmap)    |
- | ...               | Object type      [ Weap     ]  | Links                      |
-                     | Model  blaster      [Open] ... | [All] [Uses 39] [Used by 2]|
-                     | ...                            | > History  > Resources     |
-                     +--------------------------------+----------------------------+
+ Scenario tags 212 x | [#] weap > objects\test\blaster [copy]      (o street-pass . all 9 maps 1 unsaved) [Live edits v]
+ [Filter tags...   ] |     blaster                                         < >   Tag actions v   Ask Agent
+ All Bitmap Weapon   | ----------------------------------------------------------------------------------------
+                     | Fields  VR poses  Bytes  Live  Patches          [ Search fields      ] [Filter v]  [>]
+ v Weapons  (14)     +-----------------------------------------------+-----------------------------+
+ | blaster       weap| Object type      [ Weap     ]                  | preview (model, bitmap)     |
+ | flare         weap| Model  blaster      [Open] ...                 | Links                       |
+ v Bitmaps  (96)     | ...                                            | [All] [Uses 39] [Used by 2] |
+ | ...               |                                                | > History  > Resources      |
+                     +-----------------------------------------------+-----------------------------+
 ```
 
 The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags-column)).
 
 | Part | What it holds |
 |---|---|
-| Bench head | A coloured type icon spans the breadcrumb and title (`ui/frame/tag_header.rs`). Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right or below the title in narrow panes. Hover a shortened request for its full status or click to review it |
-| Tag actions | [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. The menu keeps its chevron on narrow panes |
-| Path | The group code and selectable path sit above the title. Long paths wrap at a separator, then scroll within the second line. **Copy** takes the entire path |
-| Destination | The right of the breadcrumb or a separate row shows **Read-only** with the reason, **Editable**, or **Shared** with how many maps it reaches and the package it is saved in. The lens tabs sit under the header |
-| Size row | The size, unsaved count and BSP share a row with scope, **Open scenario** for scenario tags, the wide sheet's preview toggle and **Tag**. The menu holds favourite, **Export...** with its two options and **Import over this tag...**. Use the lens tabs for each type's own editor |
-| Scope | Click **This scenario** or **All scenarios** to switch where edits go. Hover for the affected maps and package. The tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). The document tab reflects that choice. When browsing a map read-only, the Bench head names the map and **Edit in a map** offers writable destinations |
-| Status chips | Below the size row, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
-| Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
+| Identity | A coloured type mark spans the path row and the title. The group code and the selectable path sit above the name. Long paths wrap at a separator, then scroll within the second line. **Copy** takes the entire path |
+| Commands | Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right of the name, or below it in narrow panes. Hover a shortened request for its full status or click to review it |
+| Destination | The page kit's write chip (`controls::write_chip`, [design-standards.md](design-standards.md)): the package edits are saved in and the maps they reach (**<map> only**, **all n maps**), with a dot and the unsaved count while the tag differs from its file; **Read only** for a tag this map may not write or a map browsed, the whole reason its tooltip. Beside it, how edits reach a game: **Draft** with no game, **Live edits**, **View only**, **Pending**, **Reload needed** or **Blocked**, a menu with the details and **Show pending edits**. It sits at the right of the path row when that row has 320 points to spare, else on a row of its own, and cuts its words in the middle before it is ever left out |
+| View row | The view switch at the left: the lenses (Fields, Bytes, Live, Patches, and a type's own editor), segmented while they fit, else one picker. A group with tag views (`fields::rich`) shows them in place of its Fields lens: **Fields**, then each view as its editor (a shader's is **Program**). While the form shows, its one **Search fields** and **Filter** sit at the right, then, on a wide sheet, the chevron that folds the preview and Links away. Too narrow for the search, the sheet draws it above the rows |
+| Tag actions | The size and BSP (the datum, the address and the layout's coverage on hover) and a shared map's note; where edits reach, **This scenario only** or **All scenarios** (`TagsUi::set_scope`, the link's `Scope`; the tag keeps the choice while the map is open and the document tab reflects it); **Open scenario** for a scenario's tag lenses; [World beside](frame.md#docking), return to the map or the link before, **New from this** and **Bring into**; favourite, **Export...** with its two options and **Import over this tag...**. The menu keeps its chevron on narrow panes |
+| Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does; then **Edit in a map**, which lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope. A map browsed read-only has no band: the chip names it |
+| Form | The rows, editable as soon as the tag opens. It scrolls on its own |
 | Preview | The tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
-| Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field |
-| History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn. The datum, the address and the layout's coverage are the tooltip of the size on the size row |
+| Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
+| History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn |
 
-A sheet narrower than 760 points stacks them: the preview (200 points),
-the form, then Links, History and Resources. On a wide sheet
+A sheet narrower than 760 points stacks them: the form first, then the
+preview, Links, History and Resources. On a wide sheet
 `tags::form_and_aside` lays out the two panes one point short of the height
 left, so the sheet itself never scrolls, with a grip between them: a drag
-sets the aside's width. The chevron beside **Tag** folds the aside away
-and brings it back in the same place. The session keeps both
+sets the aside's width. The chevron at the end of the view row folds the
+aside away and brings it back in the same place. The session keeps both
 (`Frame::widths`).
 
 ### The designed panel
@@ -520,7 +522,7 @@ fails on any outside `theme.rs`):
 | UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
-| Tags fields, `tags::fields` | the two rows of the header, then the form and the aside as `tags::form_and_aside` panes; narrow, no child, the header scrolls with the rows | 1 |
+| Tags fields, `tags::fields` | a read-only band only when one is due, then the form and the aside as `tags::form_and_aside` panes; narrow, no child, the preview and Links scroll under the rows | 1 |
 | The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |

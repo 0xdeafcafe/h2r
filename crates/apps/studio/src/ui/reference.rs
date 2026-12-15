@@ -270,6 +270,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                     }
                 }
                 Line::Source { title, detail, url } => {
+                    let title = plain_title(title);
                     theme::tree_row(
                         ui,
                         &format!("##bible-{id}-source-{title}-{url}"),
@@ -278,13 +279,13 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                             open: None,
                             selected: false,
                             icon: Some((icon::FILE, theme::DIM)),
-                            label: title,
+                            label: &title,
                             note: (!detail.is_empty()).then_some(detail.as_str()),
                             trailing: None,
                         },
                     );
                     if ui.is_item_hovered() && !url.is_empty() {
-                        ui.set_item_tooltip(&theme::fit(ui, url, 520.0));
+                        ui.set_item_tooltip(theme::fit(ui, url, 520.0));
                     }
                 }
                 Line::Retro(note) => {
@@ -322,11 +323,16 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     if let Some(row) = open {
         open_row(app, &row);
     }
+    // The bench beside the list asks for a card while none is open.
     if broken > 0 {
         ui.text_colored(theme::WARN, format!("{broken} files do not read"));
-    } else {
-        ui.text_disabled("Click a card or an article to read it");
     }
+}
+
+/// A source's title as plain words: Markdown's strong and code marks
+/// (`**`, `__`, backticks) dropped.
+fn plain_title(title: &str) -> String {
+    title.replace("**", "").replace("__", "").replace('`', "")
 }
 
 /// The **Style** aside: the cards that apply to `uses` (plan tips, and for
@@ -694,7 +700,7 @@ fn sources(ui: &Ui, p: &Page) {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
         theme::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
-            ui.set_item_tooltip(&theme::fit(ui, url, 520.0));
+            ui.set_item_tooltip(theme::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
             ui.text_disabled(observation);
@@ -723,6 +729,12 @@ fn applications(ui: &Ui, app: &mut App, p: &Page) {
 mod tests {
     use super::*;
     use reference_kit::card::{Faction, Kind};
+
+    #[test]
+    fn a_source_title_drops_its_markup() {
+        assert_eq!(plain_title("**Halo 2** art book, `p. 12`"), "Halo 2 art book, p. 12");
+        assert_eq!(plain_title("Plain"), "Plain");
+    }
 
     fn card(id: &str, faction: Faction, state: State) -> Entry {
         Entry {

@@ -9,6 +9,8 @@ pub enum Part {
     Halo2,
     /// The Halo 2 Multiplayer Map Pack.
     MapPack,
+    /// The Halo 2 Vista maps, converted over the Halo 2 store.
+    Halo2Vista,
     Halo1,
     Halo3,
 }
@@ -19,6 +21,7 @@ impl Part {
         match self {
             Part::Halo2 => "halo2",
             Part::MapPack => "halo2 map pack",
+            Part::Halo2Vista => "halo2 vista",
             Part::Halo1 => "halo1",
             Part::Halo3 => "halo3",
         }
@@ -31,7 +34,7 @@ impl Part {
             Kind::MapPack => Some(Part::MapPack),
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Some(Part::Halo1),
             Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some(Part::Halo3),
-            Kind::Halo2Pc => None,
+            Kind::Halo2Pc => Some(Part::Halo2Vista),
         }
     }
 }
@@ -201,7 +204,7 @@ mod tests {
         }
     }
 
-    const ALL: [Part; 4] = [Part::Halo2, Part::MapPack, Part::Halo1, Part::Halo3];
+    const ALL: [Part; 5] = [Part::Halo2, Part::MapPack, Part::Halo2Vista, Part::Halo1, Part::Halo3];
 
     #[test]
     fn only_the_stale_source_runs_and_each_source_is_a_line() {
@@ -209,20 +212,21 @@ mod tests {
         let mut w = Fake::new(&[
             (Part::Halo2, Install::UpToDate),
             (Part::MapPack, Install::UpToDate),
+            (Part::Halo2Vista, Install::UpToDate),
             (Part::Halo1, Install::UpToDate),
             (Part::Halo3, Install::Stale),
         ]);
         let rep = run_stale(&ALL, &mut w, &mut |_| {});
         assert_eq!(w.ran, [Part::Halo3]);
         assert_eq!(rep.imported, [Part::Halo3]);
-        assert_eq!(rep.current, [Part::Halo2, Part::MapPack, Part::Halo1]);
-        assert_eq!(rep.lines.len(), 4);
+        assert_eq!(rep.current, [Part::Halo2, Part::MapPack, Part::Halo2Vista, Part::Halo1]);
+        assert_eq!(rep.lines.len(), 5);
         assert!(rep.lines.contains(&"halo3: imported".to_owned()));
         // Again: everything is current, nothing runs.
         let rep = run_stale(&ALL, &mut w, &mut |_| {});
         assert_eq!(w.ran, [Part::Halo3]);
         assert!(rep.imported.is_empty() && rep.failed.is_empty());
-        assert_eq!(rep.current.len(), 4);
+        assert_eq!(rep.current.len(), 5);
     }
 
     #[test]
@@ -260,7 +264,7 @@ mod tests {
         assert_eq!(parts_of("halo3"), Some(&[Part::Halo3][..]));
         assert_eq!(parts_of("ark"), None);
         assert_eq!(Part::of(Kind::Halo1Pc), Some(Part::Halo1));
-        assert_eq!(Part::of(Kind::Halo2Pc), None);
+        assert_eq!(Part::of(Kind::Halo2Pc), Some(Part::Halo2Vista));
     }
 
     #[test]

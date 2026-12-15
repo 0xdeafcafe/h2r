@@ -69,7 +69,7 @@ pub struct Spike {
 impl Spike {
     /// The block of a projectile, `None` when the source had none.
     pub fn of(p: &Proj) -> Option<Spike> {
-        (p.h3_blocks & BRUTE_GRENADE != 0).then(|| Spike {
+        (p.h3_blocks & BRUTE_GRENADE != 0).then_some(Spike {
             min_spin: p.brute_grenade_minimum_angular_velocity,
             max_spin: p.brute_grenade_maximum_angular_velocity,
             settle_spin: p.brute_grenade_spin_angular_velocity,
@@ -155,7 +155,7 @@ pub struct Firebomb {
 
 impl Firebomb {
     pub fn of(p: &Proj) -> Option<Firebomb> {
-        (p.h3_blocks & FIRE_BOMB != 0).then(|| Firebomb { projection_offset: p.fire_bomb_projection_offset })
+        (p.h3_blocks & FIRE_BOMB != 0).then_some(Firebomb { projection_offset: p.fire_bomb_projection_offset })
     }
 
     /// Where the detonation plays: `projection_offset` from the hit along

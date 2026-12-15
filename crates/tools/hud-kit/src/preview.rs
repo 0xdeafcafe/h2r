@@ -19,7 +19,7 @@ use serde_json::{Value as Json, json};
 
 use crate::compile::{AsHudEdit, Compiled};
 use crate::model::{
-    Describe as _, Element, Font, GAUGE_FONT, Glyphs, Hud, Kind, NAVPOINT_FONT, Style, Value,
+    Element, Font, GAUGE_FONT, Glyphs, Hud, Kind, NAVPOINT_FONT, Style, Value,
     Values, WORLD_FONT,
 };
 use hud_kit_core::world::{self, Pose, Shape};

@@ -25,7 +25,6 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use agent_proto::hot::{decode_base64, encode_base64, method};
 use agent_proto::sim::SessionView;
-use agent_proto::{RpcError, code};
 use runtime::Guest;
 use serde_json::{Value, json};
 use sim_collision::patches::{self as terrain, CELLS, Grid, SAMPLES, SIZE, Z_UNITS};

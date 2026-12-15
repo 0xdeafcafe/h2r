@@ -2239,7 +2239,7 @@ mod frame_scene_tests {
             .filter(|s| p.filter.as_deref().is_none_or(|f| s.prt3.as_deref().unwrap_or("").contains(f)))
             .take(p.limit.unwrap_or(50) as usize)
             .collect();
-        Ok(agent_proto_render::RenderParticles { total: 2, systems: kept })
+        Ok(agent_proto_render::RenderParticles { total: 2, systems: kept, surface_parts: None })
     }
 
     #[test]

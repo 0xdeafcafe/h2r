@@ -43,7 +43,6 @@ pub fn section_tabs(ui: &Ui, id: &str, names: &[&str], selected: usize) -> Optio
         if on {
             dl.add_rect([x + 6.0, y0 + h - 2.0], [x + w - 6.0, y0 + h], ink(ui, theme::ACCENT)).filled(true).build();
         }
-        drop(dl);
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if clicked && !on {
@@ -105,7 +104,6 @@ pub fn dot_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, dot: Dot) -> 
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + pad + 12.0, ty], ink(ui, colour), text);
     theme::chevron_on(&dl, [x + w - pad - 3.0, y + h * 0.5], theme::Chevron::Down, 6.0, ink(ui, theme::DIM));
-    drop(dl);
     theme::nav_ring(ui);
     if clicked {
         ui.open_popup(&list);
@@ -246,7 +244,6 @@ pub fn sparkline(ui: &Ui, width: f32, height: f32, times: &[u64], series: &[Opti
             dl.add_circle(*last, 2.0, colour).filled(true).build();
         }
     }
-    drop(dl);
     ui.dummy([width, height]);
 }
 
@@ -268,7 +265,6 @@ pub fn capture_cell(ui: &Ui, id: &str, text: &str, listening: bool, width: f32) 
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     let colour = if listening { theme::ACCENT } else { theme::TEXT };
     dl.add_text([x + 8.0, ty], ink(ui, colour), theme::fit(ui, text, width - 16.0));
-    drop(dl);
     theme::nav_ring(ui);
     record(Kind::Tool, &label);
     clicked

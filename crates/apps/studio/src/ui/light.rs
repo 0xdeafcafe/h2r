@@ -19,7 +19,7 @@
 //! it would change and writes them on **Write**.
 use dear_imgui_rs::{Key, Ui};
 
-use super::controls::{self, Mark, ToolItem};
+use super::controls::{self, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::{clouds, sky_tags, world_tag};
 use crate::play::engine::Lighting;
@@ -65,7 +65,7 @@ impl Tab {
             Tab::Sky => "Sky",
             Tab::Clouds => "Clouds",
             Tab::World => "World",
-            Tab::Bounce => "Bounce",
+            Tab::Bounce => "Lightmaps",
             Tab::Bake => "Bake",
             Tab::More => "More",
         }
@@ -96,8 +96,8 @@ impl Tab {
             Tab::Sun => "Where the sun stands and the light it gives",
             Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
             Tab::Clouds => "The cloud layer: styles, cover and wind",
-            Tab::World => "The world's moon, stars and horizon, and its water",
-            Tab::Bounce => "The lightmap dials",
+            Tab::World => "What the map stands on (a planet or a ring), its night, exposure and water",
+            Tab::Bounce => "How bright the level's baked light is, and which set it shows",
             Tab::Bake => "Bake the level's lightmaps and edit their recipe",
             Tab::More => "Every other value, and A/B compare",
         }
@@ -135,14 +135,20 @@ pub struct LightUi {
     /// The save shown for review: which, and its plan or why there is none.
     plan: Option<(Saving, Result<SavePlan, String>)>,
     opening: bool,
-    /// The last save's outcome, under the button.
+    /// What the last add, remove or sky change said, at the foot.
     said: Option<String>,
+    /// What the last Write of the clouds, the world or the sky light did,
+    /// under its Save ([`wrote_line`]).
+    wrote: Option<Wrote>,
     /// The Quick row, A/B and term views (`ui::light_ab`).
     ab: super::light_ab::AbUi,
     /// The clouds' and the world's rows (`ui::light_sky`).
     sky: super::light_sky::SkyTagsUi,
     /// The BSPs' atlas thumbnails in Bake (`ui::light_bake`).
     pics: super::map_list::MapListUi,
+    /// Why the last Save of the environment failed, shown as a Failed band
+    /// under the header until a save goes through or nothing is unsaved.
+    failed: Option<String>,
 }
 
 /// Whether a dial has a value to show: one the game has not said draws
@@ -169,7 +175,7 @@ pub fn draw(
             .collect::<Vec<&Dial>>()
     };
 
-    head(ui, app);
+    head(ui, app, st);
 
     // The subject: the day's sky, and the times of day as tiles.
     super::light_env::day(ui, app, &mut st.clock);
@@ -227,15 +233,17 @@ pub fn draw(
             }
             super::light_env::night_controls(ui, app);
             // Water is the level's own (docs/apps/studio/water.md): the
-            // World tab is its home, with the tool's own off reason.
+            // World tab is its home. What Place water does, where the
+            // water is kept, and why it is off when it is.
             theme::group_header(ui, "Water");
-            match app.water_off() {
-                Some(why) => controls::note(ui, &why, Some(theme::FAINT)),
-                None => {
-                    if controls::ghost(ui, "Place water", "env-place-water") {
-                        app.dispatch(crate::app::Action::PlaceWater);
-                    }
-                }
+            let target = app.water_target();
+            controls::note(ui, &water_about(target.as_ref().ok().map(|(p, m)| (p.as_str(), m.as_str()))), Some(theme::DIM));
+            let off = target.err();
+            if controls::action_off(ui, "Place water", "env-place-water", off.as_deref()) {
+                app.dispatch(crate::app::Action::PlaceWater);
+            }
+            if let Some(why) = &off {
+                controls::note(ui, &format!("Off: {why}"), Some(theme::WARN));
             }
         }
         Tab::Sky | Tab::Bounce => {
@@ -289,21 +297,66 @@ pub fn draw(
     }
 }
 
-/// The head row: the lighting as segments, then Save environment and
-/// Revert as icons.
-fn head(ui: &Ui, app: &mut App) {
-    let chosen = Some(app.pairing.engine.lighting_shown());
+/// The other lighting: the one a mode is compared against.
+pub(super) fn other_lighting(l: Lighting) -> Lighting {
+    match l {
+        Lighting::Retail => Lighting::Dynamic,
+        Lighting::Dynamic => Lighting::Retail,
+    }
+}
+
+/// What a lighting draws, in a few plain words.
+pub(super) fn lighting_words(l: Lighting) -> &'static str {
+    match l {
+        Lighting::Retail => "the game's own lighting, as it shipped",
+        Lighting::Dynamic => "a live sun that follows the time of day, over the level's lightmaps",
+    }
+}
+
+/// The line under the lighting choice: the mode shown, what it draws, and
+/// the mode it is compared against.
+pub(super) fn mode_line(shown: Lighting) -> String {
+    let other = other_lighting(shown);
+    format!(
+        "{}: {}. Compared against {}: {}.",
+        shown.label(),
+        lighting_words(shown),
+        other.label(),
+        lighting_words(other),
+    )
+}
+
+/// The head: the kit's header (the tool's name, the environment's file,
+/// the write chip, Save, Revert and Reset to game; a failed save's band),
+/// then the lighting as named segments with the line that says what the
+/// one shown draws and what it is compared against.
+fn head(ui: &Ui, app: &mut App, st: &mut LightUi) {
+    super::light_env::header(ui, app, &mut st.failed);
+    let shown = app.pairing.engine.lighting_shown();
     let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
-    let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
+    let mut at = Lighting::ALL.iter().position(|l| *l == shown).unwrap_or(usize::MAX);
     if theme::segmented(ui, "light-lighting", &names, &mut at)
         && let Some(l) = Lighting::ALL.get(at)
     {
         app.pairing.engine.choose_lighting(*l);
     }
-    // Each lighting in a line; Dynamic's says what it turns on.
-    let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
-    ui.set_item_tooltip(about.join(" \u{b7} "));
-    super::light_env::save_tools(ui, app);
+    // The label sits on the segments' centre line, not their top.
+    let ([_, top], h) = (ui.item_rect_min(), ui.item_rect_size()[1]);
+    ui.same_line();
+    let [x, _] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x, top + ((h - theme::CAPTION_SIZE) * 0.5).round()]);
+    theme::caption_label(ui, "Lighting");
+    controls::note(ui, &mode_line(app.pairing.engine.lighting_shown()), Some(theme::DIM));
+}
+
+/// What **Place water** does, and where the water is kept when the level
+/// can take it (`target`: the package and the map, `App::water_target`).
+fn water_about(target: Option<(&str, &str)>) -> String {
+    let what = "Puts the water tool in hand: drag a rectangle on the ground in the World for a surface, then drag its height and pick its look. The game draws it at once";
+    match target {
+        Some((package, map)) => format!("{what}. Kept in {package}/{}.", level_packs::water_authored::file_for(map)),
+        None => format!("{what}."),
+    }
 }
 
 /// A section with no dial to draw: one quiet line.
@@ -372,7 +425,7 @@ fn rows(ui: &Ui, app: &mut App, list: &[&Dial], all: &[Dial]) {
 pub(super) fn dial_or_colour(ui: &Ui, app: &mut App, d: &Dial, all: &[Dial], quick: bool) {
     let Some(rgb) = triple(d, all) else {
         if quick {
-            dial_as(ui, app, d, &format!("quick-{}", d.name), &d.name, false);
+            dial_as(ui, app, d, &format!("quick-{}", d.name), &d.label, false);
         } else {
             dial_as(ui, app, d, &format!("dial-{}", d.name), &d.label, true);
         }
@@ -388,7 +441,7 @@ pub(super) fn dial_or_colour(ui: &Ui, app: &mut App, d: &Dial, all: &[Dial], qui
 fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3], quick: bool) {
     let stem = channel(&rgb[0].name).map_or(rgb[0].name.as_str(), |(s, _)| s);
     let id = format!("{}-{stem}", if quick { "quick" } else { "dial" });
-    let name = if quick { stem } else { channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n) };
+    let name = channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n);
     let now = rgb.map(|d| d.value.unwrap_or(0.0) as f32);
     let (mut shown, scale) = swatch_scale(now);
     if controls::swatch(ui, &id, &mut shown, &format!("{name}: click to pick")) {
@@ -423,7 +476,8 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
         Control::Slider { min, max } => {
             let width = (ui.content_region_avail()[0] - room).clamp(80.0, BAR_MAX);
             let mut v = value as f32;
-            let bar = ValueBar { label, lo: *min as f32, hi: *max as f32, decimals: decimals(*min, *max), unit: "" };
+            let unit = look::unit_of(&d.name);
+            let bar = ValueBar { label, lo: *min as f32, hi: *max as f32, decimals: decimals(*min, *max), unit };
             if controls::value_bar(ui, id, &mut v, width, bar) {
                 set = Some(f64::from(v));
             }
@@ -477,8 +531,101 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
     }
 }
 
+/// What the last Write of a section's save did, shown under its Save.
+#[derive(Clone, Debug, PartialEq)]
+enum Wrote {
+    /// Written: the package and file it went to (`package_file`), the
+    /// map that reads it, and what the save covered (the sky light's set
+    /// dials), so a later edit takes the line away.
+    Saved { which: Saving, to: String, map: String, covered: serde_json::Value },
+    /// Not written, and why.
+    Failed { which: Saving, why: String },
+}
+
+impl Saving {
+    /// What the save writes, as its lines name it.
+    const fn noun(self) -> &'static str {
+        match self {
+            Saving::Clouds => "The clouds",
+            Saving::World => "The world",
+            Saving::SkyLight => "The sky light",
+        }
+    }
+}
+
+/// `path` as `<package>/<path in it>`, the package being the folder above
+/// it that holds a manifest (`content/sky`'s `package.toml`); its file name
+/// where none does.
+fn package_file(path: &std::path::Path) -> String {
+    let root = path.ancestors().skip(1).find(|d| d.join(content::package::MANIFEST_FILE).is_file());
+    let named = root.and_then(|r| Some((r.file_name()?.to_string_lossy().into_owned(), path.strip_prefix(r).ok()?)));
+    match named {
+        Some((package, inner)) => format!("{package}/{}", inner.to_string_lossy().replace('\\', "/")),
+        None => file_name(&path.to_string_lossy()).to_owned(),
+    }
+}
+
+/// What a sky light save covers now: the dials set over its item.
+fn sky_light_covered(app: &App) -> serde_json::Value {
+    app.pairing.engine.cloud_layer.as_ref().map_or(serde_json::Value::Null, |l| l["sky_light"]["overrides"].clone())
+}
+
+/// Whether what `which` wrote still stands: nothing changed since.
+fn still_saved(app: &mut App, which: Saving, covered: &serde_json::Value) -> bool {
+    match which {
+        Saving::Clouds => clouds::pending(app).is_err(),
+        Saving::World => world_tag::pending(app).is_err(),
+        Saving::SkyLight => sky_light_covered(app) == *covered,
+    }
+}
+
+/// The plan of `which`'s save, for the review.
+fn plan_of(app: &mut App, which: Saving) -> Option<Result<SavePlan, String>> {
+    match which {
+        Saving::Clouds => Some(clouds::plan_save(app)),
+        Saving::World => Some(world_tag::plan_save(app)),
+        Saving::SkyLight => {
+            let e = &app.pairing.engine;
+            e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()))
+        }
+    }
+}
+
+/// Opens the review of `which`'s save.
+fn review(app: &mut App, st: &mut LightUi, which: Saving) {
+    st.plan = plan_of(app, which).map(|p| (which, p));
+    st.opening = true;
+    st.wrote = None;
+}
+
+/// Under a section's Save, what its last Write did: **Saved to
+/// <package>/<file>** while nothing has changed since (an edit takes the
+/// line away, so a draft never reads as saved), or a Failed band with the
+/// reason and **Review again**.
+fn wrote_line(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
+    let again = match &st.wrote {
+        Some(Wrote::Saved { which: w, to, map, covered }) if *w == which => {
+            if still_saved(app, which, covered) {
+                controls::note(ui, &format!("Saved to {to}. The next load of {map} reads it."), Some(theme::DIM));
+            } else {
+                st.wrote = None;
+            }
+            false
+        }
+        Some(Wrote::Failed { which: w, why }) if *w == which => {
+            let title = format!("{} was not saved", which.noun());
+            controls::view_state(ui, ViewState::Failed, &title, why, Some(("Review again", "light-save-again")))
+        }
+        _ => false,
+    };
+    if again {
+        review(app, st, which);
+    }
+}
+
 /// **Save clouds** or **Save world**: the review of the save into the
-/// tag's source, off with its reason (nothing changed, no item).
+/// tag's source, off with its reason (nothing changed, no item); under
+/// it what the last Write did.
 fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
     let (label, id, pending) = match which {
         Saving::Clouds => ("Save clouds", "light-save-clouds", clouds::pending(app)),
@@ -490,42 +637,43 @@ fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
         ui.set_item_tooltip(format!("Write {} into {}; shows the change first", fields.join(", "), file.display()));
     }
     if clicked && off.is_none() {
-        let plan = match which {
-            Saving::Clouds => clouds::plan_save(app),
-            _ => world_tag::plan_save(app),
-        };
-        st.plan = Some((which, plan));
-        st.opening = true;
-        st.said = None;
+        review(app, st, which);
     }
+    wrote_line(ui, app, st, which);
 }
 
-/// **Save to map…** for the sky light as an icon, off with its reason,
-/// beside the item it writes.
-fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
+/// **Save to scenario…** for the sky light as an icon, off with its
+/// reason, beside the item it would write; under it what the last Write
+/// did.
+fn save_row(ui: &Ui, app: &mut App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
     let tip = "Save to scenario\u{2026} Writes the sky and atmosphere fields to this scenario's content/sky item; shows the change first";
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
     if controls::icon_tool(ui, &save) {
-        let e = &app.pairing.engine;
-        st.plan = e.cloud_layer.as_ref().map(|layer| (Saving::SkyLight, look::plan_save_all(layer, e.sky_dir().as_deref())));
-        st.opening = true;
-        st.said = None;
+        review(app, st, Saving::SkyLight);
     }
     if let Some(layer) = app.pairing.engine.cloud_layer.as_ref() {
         let map = layer["map"].as_str().unwrap_or("no map");
-        let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-            (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
-            (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-            _ => "no item yet: the save adds one".to_owned(),
+        let to = match (layer["source"].as_str(), layer["path"].as_str()) {
+            (Some("package"), Some(p)) => format!("writes {map}'s content/sky/{}", file_name(p)),
+            (Some("level"), Some(p)) => format!("writes over the level's {}", file_name(p)),
+            _ => format!("adds {map} an item of its own in content/sky"),
         };
         ui.same_line();
-        controls::note(ui, &format!("{map} \u{b7} {from}"), None);
+        let line = format!("Save {to}");
+        let room = ui.content_region_avail()[0].max(1.0);
+        controls::note(ui, &controls::fit_text(ui, &line, room), None);
+        ui.set_item_tooltip(&line);
     }
+    wrote_line(ui, app, st, Saving::SkyLight);
 }
 
+/// The widest a file's path grows in the review before it is cut in the
+/// middle (whole on hover).
+const PATH_MAX: f32 = 460.0;
+
 /// The save's review: each file and the fields it changes, Write and
-/// Cancel.
+/// Cancel. A Write's outcome is the section's [`wrote_line`].
 fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
     if std::mem::take(&mut st.opening) {
         ui.open_popup(SAVE_TITLE);
@@ -548,7 +696,10 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
-                controls::note(ui, &format!("{}  ({what})", f.path.display()), None);
+                let path = f.path.display().to_string();
+                let room = (PATH_MAX - ui.calc_text_size(&format!("  ({what})"))[0]).max(80.0);
+                controls::note(ui, &format!("{}  ({what})", theme::fit_middle(ui, &path, room)), None);
+                ui.set_item_tooltip(&path);
             }
             if plan.new_item {
                 ui.text_wrapped(format!(
@@ -567,18 +718,20 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             close |= controls::ghost(ui, "Cancel", "light-save-cancel");
             ui.same_line();
             if controls::primary_action_off(ui, "Write", "light-save-write", None) && !close {
+                let which = *which;
                 let written = match which {
                     Saving::SkyLight => look::write(plan),
                     Saving::Clouds => sky_tags::write(plan).map(|()| clouds::wrote(app)),
                     Saving::World => sky_tags::write(plan).map(|()| world_tag::wrote(app)),
                 };
-                st.said = Some(match written {
-                    Ok(()) => format!(
-                        "Saved to {}. The next load of {} reads it.",
-                        file_name(&plan.file.to_string_lossy()),
-                        plan.map
-                    ),
-                    Err(why) => why,
+                st.wrote = Some(match written {
+                    Ok(()) => Wrote::Saved {
+                        which,
+                        to: package_file(&plan.file),
+                        map: plan.map.clone(),
+                        covered: if which == Saving::SkyLight { sky_light_covered(app) } else { serde_json::Value::Null },
+                    },
+                    Err(why) => Wrote::Failed { which, why },
                 });
                 close = true;
             }
@@ -656,5 +809,53 @@ mod tests {
         for t in Tab::ALL {
             assert!(!t.about().is_empty() && t.about().len() <= 90, "{}", t.label());
         }
+    }
+
+    /// Each lighting is named on screen with what it draws and the one it
+    /// is compared against, and the compare goes to that other one.
+    #[test]
+    fn each_lighting_names_what_it_is_compared_against() {
+        for l in Lighting::ALL {
+            let other = other_lighting(l);
+            assert_ne!(other, l);
+            assert_eq!(other_lighting(other), l);
+            let line = mode_line(l);
+            assert!(line.starts_with(&format!("{}: ", l.label())), "{line}");
+            assert!(line.contains(&format!("Compared against {}: {}", other.label(), lighting_words(other))), "{line}");
+        }
+    }
+
+    /// A Write names where it went as `<package>/<file in it>`, the package
+    /// the folder above that holds a manifest; a file in none by its name.
+    #[test]
+    fn a_save_names_its_package_and_file() {
+        let root = std::env::temp_dir().join(format!("c8-package-file-{}", std::process::id()));
+        let sky = root.join("content").join("sky");
+        std::fs::create_dir_all(sky.join("tags")).unwrap();
+        std::fs::write(sky.join(content::package::MANIFEST_FILE), "").unwrap();
+        assert_eq!(package_file(&sky.join("tags").join("ascension.clds.yaml")), "sky/tags/ascension.clds.yaml");
+        assert_eq!(package_file(&sky.join("ascension.light.yaml")), "sky/ascension.light.yaml");
+        assert_eq!(package_file(&root.join("loose.yaml")), "loose.yaml");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Place water says what it does, and where the water is kept once the
+    /// level can take it.
+    #[test]
+    fn place_water_says_what_it_does_and_where_it_goes() {
+        let open = water_about(Some(("my_mod", "ascension")));
+        assert!(open.starts_with("Puts the water tool in hand"), "{open}");
+        assert!(open.ends_with(&format!("Kept in my_mod/{}.", level_packs::water_authored::file_for("ascension"))), "{open}");
+        let closed = water_about(None);
+        assert!(closed.starts_with("Puts the water tool in hand") && !closed.contains("Kept in"), "{closed}");
+    }
+
+    /// Each save names what it writes in its outcome lines.
+    #[test]
+    fn each_save_names_what_it_writes() {
+        let nouns = [Saving::Clouds, Saving::World, Saving::SkyLight].map(Saving::noun);
+        assert!(nouns.iter().all(|n| n.starts_with("The ")));
+        assert_ne!(nouns[0], nouns[1]);
+        assert_ne!(nouns[1], nouns[2]);
     }
 }

@@ -902,10 +902,10 @@ mod tests {
         assert!(!boxes.iter().any(|x| box_near(*x, far.bounds())), "nine cells off is not");
         // An instance set, changed and removed is its box each time.
         let (one, moved) = (cube("i", [0.0; 3], [1.0; 3]), cube("i", [5.0; 3], [6.0; 3]));
-        assert_eq!(changed(&old, &old.clone(), &[], &[one.clone()]).len(), 1);
-        assert_eq!(changed(&old, &old.clone(), &[one.clone()], &[moved]).len(), 2);
-        assert_eq!(changed(&old, &old.clone(), &[one.clone()], &[]).len(), 1);
-        assert!(changed(&old, &old.clone(), &[one.clone()], &[one]).is_empty());
+        assert_eq!(changed(&old, &old.clone(), &[], std::slice::from_ref(&one)).len(), 1);
+        assert_eq!(changed(&old, &old.clone(), std::slice::from_ref(&one), &[moved]).len(), 2);
+        assert_eq!(changed(&old, &old.clone(), std::slice::from_ref(&one), &[]).len(), 1);
+        assert!(changed(&old, &old.clone(), std::slice::from_ref(&one), std::slice::from_ref(&one)).is_empty());
     }
 
     #[test]

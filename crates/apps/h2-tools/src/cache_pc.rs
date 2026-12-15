@@ -1,7 +1,7 @@
 //! `h2 cache export|check --target vista|mcc`: an Xbox map's tags written as
 //! a Halo 2 Vista or MCC cache (docs/formats/map/cache-targets.md, "Vista
-//! and MCC"). The Xbox map is read as tags with its shared caches beside
-//! it; shader templates, passes and the cursor come from the PC maps of
+//! and MCC"). The Xbox map is read as tags with its shared caches (beside
+//! it, in `--caches`' folder or on the disc image `--caches` names); shader templates, passes and the cursor come from the PC maps of
 //! `--pc-maps`.
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -12,7 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use map::{CacheTarget, FourCC, Map, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
-use pc_tags::export::{ExportOptions, ExportReport, to_pc_map};
+use pc_tags::export::{ExportOptions, ExportReport, Refitted, to_pc_map};
+use pc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tag_repo_build::{MapSource, SharedFiles};
 use tags::repo::TagKey;
@@ -101,6 +102,25 @@ fn shared_slots(donors: &[(PathBuf, PcMap)]) -> Result<Vec<(TagKey, TagId)>> {
     Ok(seen.into_iter().map(|(k, (id, _))| (k, id)).collect())
 }
 
+/// The game's bump palette, which P8 bump images widen through: the
+/// scene palette of the Xbox disc's `default.xbe`
+/// (`tags::lighting::scene_palette`), from `disc` (an image or the XBE),
+/// else the default disc. A `disc` given that does not give one is an
+/// error; with no default disc there is none, and each P8 bump image is
+/// refused saying to pass `--disc`.
+fn bump_palette(disc: Option<&Path>) -> Result<Option<[u32; 256]>> {
+    let read = |path: &Path| -> Result<[u32; 256]> {
+        let bytes = crate::load_xbe(path)?;
+        let xbe = xbe::Xbe::parse(&bytes).with_context(|| format!("reading the XBE of {}", path.display()))?;
+        tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok())
+            .map_err(|e| anyhow!("{}: {e}", path.display()))
+    };
+    match disc {
+        Some(path) => read(path).map(Some).context("--disc gives no bump palette"),
+        None => Ok(crate::default_disc().ok().and_then(|path| read(&path).ok())),
+    }
+}
+
 /// The export of `args.map`, and its report; nothing is written.
 fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
     let kind = kind_of(args.target);
@@ -136,10 +156,28 @@ fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
 
     let caches = args.caches.as_deref().or(args.map.parent()).unwrap_or(Path::new("."));
     let mut files = SharedFiles::default();
-    for (name, file) in CACHES {
-        let path = caches.join(name);
-        if path.is_file() {
-            files.set(schema, file, open(&path)?)?;
+    if caches.is_file() {
+        // A disc image: each cache is a region of it.
+        let image = || File::open(caches).with_context(|| format!("opening {}", caches.display()));
+        let mut iso = xiso::Xiso::open(BufReader::new(image()?))
+            .with_context(|| format!("{} is neither a folder nor an Xbox disc image", caches.display()))?;
+        let partition = iso.partition_offset();
+        for e in iso.entries()? {
+            let name = e.path.rsplit(['/', '\\']).next().unwrap_or("");
+            let Some((_, file)) = CACHES.iter().find(|(n, _)| !e.is_dir && name.eq_ignore_ascii_case(n)) else {
+                continue;
+            };
+            let base = partition + u64::from(e.sector) * xiso::SECTOR;
+            let cache = Map::from_region(BufReader::new(image()?), base, e.size.into())
+                .with_context(|| format!("reading {name} on {}", caches.display()))?;
+            files.set(schema, *file, cache)?;
+        }
+    } else {
+        for (name, file) in CACHES {
+            let path = caches.join(name);
+            if path.is_file() {
+                files.set(schema, file, open(&path)?)?;
+            }
         }
     }
     let mut src = MapSource::new(schema, map, &mut files)?;
@@ -154,6 +192,7 @@ fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
         strings,
         donors: &maps,
         shared,
+        bump_palette: bump_palette(args.disc.as_deref())?,
     };
     to_pc_map(&mut src, &roots, &opts).map_err(|e| anyhow!("{e}"))
 }
@@ -176,11 +215,65 @@ pub(crate) fn report_text(r: &ExportReport) -> String {
     listed(&mut out, "taken from the PC maps", &r.from_donor);
     listed(&mut out, "left to the shared map", &r.shared);
     listed(&mut out, "removed (this engine's groups)", &r.removed);
+    if !r.refitted.is_empty() {
+        out.push_str(&format!(
+            "  refitted onto another Vista template (no PC map at hand holds their own): {}\n",
+            r.refitted.len()
+        ));
+        // Every one, by name: its look is the donor template's, and a
+        // defaulted slot is a guess.
+        for f in &r.refitted {
+            out.push_str(&format!("    {}\n", refit_line(f)));
+        }
+    }
     out.push_str("  carried as the Xbox map had them (no conversion yet):\n");
     for line in CARRIED {
         out.push_str(&format!("    {line}\n"));
     }
     out
+}
+
+/// One refitted shader: its own template, the one it took and how.
+fn refit_line(f: &Refitted) -> String {
+    let how = match f.how {
+        How::Approximated {
+            resolved,
+            by_role,
+            defaulted,
+            dropped_animations,
+        } => format!(
+            "approximated: {resolved} slots from its own, {by_role} from its own maps, {defaulted} defaulted to the PC maps' usual, {dropped_animations} animations dropped"
+        ),
+        How::Reslotted { dropped_animations } => format!("re-slotted: {dropped_animations} animations dropped"),
+        h => h.word().to_ascii_lowercase(),
+    };
+    format!("{}: {} onto {}, {how}", f.shader, f.own, f.onto)
+}
+
+/// One refitted shader for `--json`: the rule's word and its counts.
+fn refit_json(f: &Refitted) -> Value {
+    let mut v = json!({
+        "tag": f.shader.to_string(),
+        "own": f.own.to_string(),
+        "onto": f.onto.to_string(),
+        "how": f.how.word(),
+    });
+    match f.how {
+        How::Approximated {
+            resolved,
+            by_role,
+            defaulted,
+            dropped_animations,
+        } => {
+            v["resolved"] = json!(resolved);
+            v["by_role"] = json!(by_role);
+            v["defaulted"] = json!(defaulted);
+            v["dropped_animations"] = json!(dropped_animations);
+        }
+        How::Reslotted { dropped_animations } => v["dropped_animations"] = json!(dropped_animations),
+        How::Copied | How::Recoloured => {}
+    }
+    v
 }
 
 pub(crate) fn report_json(r: &ExportReport) -> Value {
@@ -190,6 +283,7 @@ pub(crate) fn report_json(r: &ExportReport) -> Value {
         "from_donor": keys(&r.from_donor),
         "shared": keys(&r.shared),
         "removed": keys(&r.removed),
+        "refitted": r.refitted.iter().map(refit_json).collect::<Vec<_>>(),
         "carried": CARRIED,
     })
 }
@@ -241,17 +335,35 @@ mod tests {
             from_donor: vec![key(b"stem", "invented\\template")],
             shared: Vec::new(),
             removed: (0..14).map(|i| key(b"clds", &format!("invented\\sky {i}"))).collect(),
+            refitted: vec![Refitted {
+                shader: key(b"shad", "invented\\shader"),
+                own: key(b"stem", "invented\\xbox template"),
+                onto: key(b"stem", "invented\\vista template"),
+                how: How::Approximated {
+                    resolved: 2,
+                    by_role: 1,
+                    defaulted: 3,
+                    dropped_animations: 0,
+                },
+            }],
             refused: Vec::new(),
         };
         let t = report_text(&r);
         assert!(t.starts_with("  converted 7 tags\n  taken from the PC maps: 1\n"), "{t}");
         assert!(!t.contains("left to the shared map"), "{t}");
         assert!(t.contains("removed (this engine's groups): 14") && t.contains("and 2 more"), "{t}");
+        assert!(t.contains("refitted onto another Vista template (no PC map at hand holds their own): 1"), "{t}");
+        assert!(
+            t.contains("invented\\shader.shad: invented\\xbox template.stem onto invented\\vista template.stem, approximated: 2 slots from its own, 1 from its own maps, 3 defaulted"),
+            "{t}"
+        );
         for line in CARRIED {
             assert!(t.contains(line), "{t}");
         }
         let v = report_json(&r);
         assert_eq!((v["converted"].clone(), v["removed"].as_array().unwrap().len()), (json!(7), 14));
+        assert_eq!(v["refitted"][0]["onto"], json!(r.refitted[0].onto.to_string()));
+        assert_eq!((v["refitted"][0]["how"].clone(), v["refitted"][0]["defaulted"].clone()), (json!("Approximated"), json!(3)));
     }
 
     #[test]

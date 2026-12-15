@@ -1,0 +1,5 @@
+# The Halo 2 Vista converter (crates/apps/ark-install/src/vista.rs): one
+# unit per Vista campaign or multiplayer map whose stem the tag store does
+# not hold (docs/formats/map/vista-import.md, "In the product"). It takes
+# no settings.
+converter = "halo2-vista"

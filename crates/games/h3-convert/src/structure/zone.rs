@@ -443,10 +443,8 @@ fn compact_definitions(c: &mut Converted) -> Result<()> {
         })?;
         *slot = Some(0i16);
     }
-    let mut next = 0usize;
-    for slot in remap.iter_mut().flatten() {
+    for (next, slot) in remap.iter_mut().flatten().enumerate() {
         *slot = i16::try_from(next).map_err(|_| invalid("too many zone instance definitions"))?;
-        next += 1;
     }
     let originals = c
         .definitions

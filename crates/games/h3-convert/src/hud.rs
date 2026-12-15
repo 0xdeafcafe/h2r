@@ -142,6 +142,9 @@ pub struct Widget {
     pub sequence: u8,
     /// The path of the animation it plays while active, if it names one.
     pub active_animation: Option<String>,
+    /// The path of the animation it plays while its flash state is on
+    /// (`non_weapon_flash`, `weapon_flash`), if it names one.
+    pub flashing_animation: Option<String>,
     /// The path of its base animation, if it names one.
     pub animation: Option<String>,
     /// The text's input string (`chud_out_a`, ...).
@@ -221,6 +224,7 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3_map::tag::Struct, text: bool) -> 
         bitmap: w.tag_ref("bitmap").filter(|r| !r.datum.is_none()).map(|r| r.datum),
         sequence: w.int("sequence_index").unwrap_or(0).clamp(0, 255) as u8,
         active_animation: named("active_animation"),
+        flashing_animation: named("flashing_animation"),
         animation: named("animation"),
         string: if text { w.int("input_string").and_then(|v| m.string_id(v as u32)).map(str::to_owned) } else { None },
         font: if text { w.enum_name("font").map(str::to_owned) } else { None },
@@ -362,6 +366,10 @@ pub enum Role {
     /// and placement, the retail widget's inputs, special type, shader,
     /// state words and string ([`Retail`], [`plan_scoreboard`]).
     Retail(&'static Retail),
+    /// The glow around an empty shield (Halo 3's `flahsy`): the sprite's
+    /// alpha in the glow's colour, shown and pulsed by the walk while the
+    /// shield is empty ([`GLOW_SPECIAL`], [`glow`]).
+    Glow,
 }
 
 impl Role {
@@ -817,6 +825,38 @@ const OVERSHIELD_LAYERS: [&str; 3] =
 /// while an over shield stands, as the retail sheet's overshield state is
 /// input 16 at 2.0, `hud-kit`'s `retail_states`) and shows on word A `0x1000`
 /// at every level, so no state word selects a layer.
+/// The bitmap special type of the empty shield's glow
+/// (`hud_kit_core::walk::DEPLETION_GLOW`): the walk shows it only while
+/// its first input, the shield, is empty, and draws its texels' alpha in
+/// `#ff1111`, from a tenth to all of it on the warning flash, the HUD clock
+/// on its second input.
+pub const GLOW_SPECIAL: u16 = 0x0810;
+
+/// The shader the glow draws through: `widget_gradient_flash`, whose
+/// colour and alpha scale the walk sets (`hud_kit_core::walk::target_colour`;
+/// docs/engine/native-render/ui/native-hud-overlay.md, "Target reticles").
+pub const GLOW_SHADER: &str = "ui\\hud\\shaders\\widget_gradient_flash";
+
+/// Whether `w` is the glow Halo 3 draws around an empty shield (V
+/// `ui\chud\spartan`, `elite`: `flahsy`; docs/games/h3/notes/2026-12-15-shield-empty-evidence.md):
+/// `chud_meter` on the shield, invisible while active, shown by the
+/// `shields_out` flash on `non_weapon_flash.shield_empty`.
+pub fn glow(w: &Widget) -> bool {
+    let ends = |a: &Option<String>, tail: &str| a.as_deref().is_some_and(|a| a.ends_with(tail));
+    w.shader == "meter"
+        && w.input_a == "shield_amount"
+        && w.states.contains("non_weapon_flash.shield_empty")
+        && ends(&w.active_animation, "\\invisible")
+        && ends(&w.flashing_animation, "\\shields_out")
+}
+
+/// Whether a glow's colour is the one the walk draws it in: its unfilled
+/// colour output (`chud_meter`'s c and d) is custom colour a, `#ff1111`.
+fn glow_colour_is_halo_3s(w: &Widget) -> bool {
+    let r = &w.render;
+    r.colours[2] == "custom_color_a" && r.colours[3] == "custom_color_a" && r.custom[0] == [0xff, 0x11, 0x11]
+}
+
 pub const OVERSHIELD_REASON: &str = "Halo 2's HUD draws an over shield on its one shield meter (input 16 past 1, shown on word A 0x1000 at every level), so Halo 3's stacked layer has no widget of its own";
 
 /// Fields outside the positive gates: hidden-state words (weapon zoom
@@ -990,9 +1030,10 @@ fn in_view(c: &Collection, w: &Widget) -> bool {
 }
 
 /// The unit HUD's pieces from `chud` (the player's: `spartan`): the shield
-/// meter and its border, the motion tracker's frame and range label, and
-/// all four grenade types with their counts, each
-/// type at its own anchor and its highlight shown while it is selected.
+/// meter, its border and the glow around it while it is empty
+/// ([`glow`]), the motion tracker's frame and range label, and all four
+/// grenade types with their counts, each type at its own anchor and its
+/// highlight shown while it is selected.
 /// The shield's overshield layers, the helmet frame, messages,
 /// widgets gated by states Halo 2 has no word for and the other views are
 /// losses.
@@ -1058,6 +1099,13 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             }
             if shield && !w.states.contains("unit_misc_state.shield_available") {
                 lose(&mut plan, c, w, format_args!("an overshield layer: {OVERSHIELD_REASON}"));
+                continue;
+            }
+            if shield && glow(w) {
+                if !glow_colour_is_halo_3s(w) {
+                    lose(&mut plan, c, w, format_args!("its colour {:?}: drawn in #ff1111, the Spartan's", w.render.colours[2]));
+                }
+                push(&mut plan, c, w, Role::Glow, state);
                 continue;
             }
             if w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible")) {
@@ -1592,7 +1640,8 @@ impl Default for Shaders {
 /// (`h3_assets::ramp`). A meter it gives none for is left out and named in
 /// the second result. For a row's backing it gives the art at Halo 3's
 /// unfilled alpha ([`backing_texels`]); one it gives none for is left
-/// out and named too. For a static piece it gives the art baked in the
+/// out and named too. For the empty shield's glow it gives a copy of the
+/// sprite; none draws the art. For a static piece it gives the art baked in the
 /// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
 /// as the bitmap's one image; none draws the art through the plain
 /// shader.
@@ -1705,6 +1754,21 @@ pub fn nhdt<R: Read + Seek>(
             Role::Retail(x) => {
                 special = x.special;
                 (x.inputs, refs.id(&retail_shader(x)), own)
+            }
+            // The empty shield's glow: Halo 3's art as it is (its alpha is
+            // the glow), coloured and shown by the walk ([`GLOW_SPECIAL`]);
+            // the sprite's own copy when `ramp` gives one, else the art.
+            Role::Glow => {
+                special = GLOW_SPECIAL;
+                let shader = refs.id(&TagKey::new(FourCC(*b"shad"), GLOW_SHADER.to_owned()));
+                let art = match ramp(p, &own) {
+                    Some(copy) => {
+                        sequence = 0;
+                        copy
+                    }
+                    None => own,
+                };
+                ([input::SHIELD, h1_convert::health_hud::INPUT_CLOCK, 0, 0], shader, art)
             }
         };
         widgets.push(h1hud::Widget {

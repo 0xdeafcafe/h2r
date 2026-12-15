@@ -643,7 +643,7 @@ pub fn convex_faces(points: &[[f32; 3]]) -> Result<Vec<Vec<[f32; 3]>>> {
     }
     // A face whose points all lie on a larger face is that face again,
     // found through a plane tilted inside the tolerance.
-    faces.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    faces.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
     let mut kept: Vec<(V, Vec<usize>)> = Vec::new();
     for f in faces {
         if !kept.iter().any(|k| f.1.iter().all(|i| k.1.contains(i))) {

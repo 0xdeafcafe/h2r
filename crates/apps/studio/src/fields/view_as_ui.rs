@@ -262,7 +262,7 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
     let centre = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
     let reach = (size[0].min(size[1]) * 0.5 - pad).max(1.0);
     match kind {
-        ViewAs::Rgb | ViewAs::Rgba => return, // The picker draws its own preview.
+        ViewAs::Rgb | ViewAs::Rgba => {} // The picker draws its own preview.
         ViewAs::Vector2 | ViewAs::Vector3 | ViewAs::Vector4 | ViewAs::Quaternion => {
             let (x, y) = if kind == ViewAs::Quaternion {
                 // Where the x axis points after the rotation.

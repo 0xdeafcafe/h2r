@@ -66,6 +66,11 @@ impl Item {
         self.dir.join(&self.source)
     }
 
+    /// The package, in words: its folder's name (`sky`).
+    pub fn package(&self) -> String {
+        self.dir.file_name().map_or_else(|| self.dir.display().to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
     /// The other maps the item takes, in words; `None` for this map alone.
     pub fn shared(&self, map: &str) -> Option<String> {
         match &self.maps {
@@ -96,12 +101,11 @@ pub fn item_of(dir: &Path, map: &str, group: Group) -> Result<Option<Item>, Stri
     Ok(manifest
         .items
         .iter()
-        .filter(|i| {
+        .rfind(|i| {
             i.kind == Kind::Tag
                 && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix))
                 && look::takes(&i.maps, &map)
         })
-        .last()
         .map(|i| Item { dir: dir.to_path_buf(), source: i.source.clone().unwrap_or_default(), maps: i.maps.clone() }))
 }
 
@@ -313,8 +317,7 @@ pub fn plan_remove(map: &str, item: &Item, group: Group) -> Result<SavePlan, Str
     let still = parsed
         .items
         .iter()
-        .filter(|i| i.kind == Kind::Tag && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix)) && look::takes(&i.maps, map))
-        .last()
+        .rfind(|i| i.kind == Kind::Tag && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix)) && look::takes(&i.maps, map))
         .and_then(|i| i.source.clone());
     let mut changes = vec![match item.shared(map) {
         Some(others) => format!("{map} no longer takes {} ({others} keep it)", item.source),

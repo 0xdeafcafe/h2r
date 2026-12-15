@@ -207,6 +207,14 @@ fn active_drawer(app: &App) -> Option<Drawer> {
     app.frame.drawer
 }
 
+/// The one action an empty bench offers.
+#[derive(Clone, Copy)]
+enum EmptyBench {
+    OpenScenario,
+    /// Home's Set up Tags page: no tags tree to list.
+    SetUpTags,
+}
+
 /// The workspace uses the repository layout when the global browser is
 /// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
@@ -515,9 +523,10 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     clicked
 }
 
-/// One hop along the chain from the bench in front.
+/// One hop along the chain from the bench in front, through the one
+/// resolver ([`App::hop_to`]).
 pub(super) fn hop(app: &mut App, a: Address) {
-    hop_lens(app, a, "primary");
+    app.hop_lens_to(a, "primary");
 }
 
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
@@ -527,14 +536,6 @@ pub(super) fn open(app: &mut App, a: Address) {
     let ask = app.frame.repository.then_some("repository");
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
-/// One hop along the chain, the bench open on `lens`.
-pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
-    app.frame.home = false;
-    let ask = app.frame.repository.then_some("repository");
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
-    app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
 impl Studio {
@@ -798,6 +799,10 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
+            // The Packages bench owns its one title (`package_bar::stack_screen`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
+            // Strings and Fonts own their one title (`controls::page_header`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -844,16 +849,6 @@ impl Studio {
             Bench::Empty => {}
             Bench::Level => {}
             Bench::Link(l) => {
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Text");
-                    return;
-                }
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "font") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Fonts");
-                    return;
-                }
                 if tag_head(l) {
                     self.tag_head_rows(ui, app, l, actions);
                     return;
@@ -1029,7 +1024,11 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 let no_map = app.loaded_map().is_none();
-                let open_one = window
+                // The prompt follows what the sidebar shows: the art
+                // bible's list, tags not there yet, or the tag tree.
+                let bible = self.library.showing_bible();
+                let missing = self.library.tags_missing();
+                let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
                             theme::empty_state_action(
@@ -1039,34 +1038,53 @@ impl Studio {
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
                             )
-                        } else {
-                            theme::empty_state(
+                            .then_some(EmptyBench::OpenScenario)
+                        } else if bible {
+                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            None
+                        } else if missing == Some(true) {
+                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            None
+                        } else if missing == Some(false) {
+                            theme::empty_state_action(
                                 ui,
                                 theme::icon::FILE,
-                                "No tag open",
-                                "Select a folder to browse its contents or a tag to inspect it.",
-                            );
-                            false
+                                "No tags yet",
+                                "Extract the tags from a Halo 2 source to browse them here.",
+                                "Set up Tags\u{2026}",
+                            )
+                            .then_some(EmptyBench::SetUpTags)
+                        } else {
+                            // With no index there is nothing to select: the
+                            // list beside says why and offers Set up Tags.
+                            let hint = if !repository(app) || app.index_now().is_some() {
+                                "Select a folder to browse its contents or a tag to inspect it."
+                            } else if app.index_status()["state"] == "building" {
+                                "Tags open here once the index is built."
+                            } else {
+                                "Tags open here once the list beside has them."
+                            };
+                            theme::empty_state(ui, theme::icon::FILE, "No tag open", hint);
+                            None
                         }
                     })
-                    .unwrap_or(false);
-                if open_one {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    .flatten();
+                match pressed {
+                    Some(EmptyBench::OpenScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    }
+                    Some(EmptyBench::SetUpTags) => {
+                        self.workspace.set_up_tags();
+                        actions.push(Action::ShowHome);
+                    }
+                    None => {}
                 }
             }
             // The level outside the Map home's column (`level_panel`).
             Bench::Level => self.scenario_window(ui, app, gpu, r, actions),
             Bench::Link(l) => self.link_body(ui, app, gpu, l, r, actions),
             Bench::Tool => {}
-        }
-    }
-
-    fn cinematic_request(&mut self, request: Option<super::cinematics::GameRequest>) {
-        use crate::play::pair::Request;
-        match request {
-            Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
-            None => {}
         }
     }
 
@@ -1112,7 +1130,7 @@ impl Studio {
             }
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
@@ -1187,22 +1205,30 @@ impl Studio {
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
             (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
+                let dialogs = self.dialogs;
+                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
             }
-            (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
-                let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
-                window.build(|| super::cinematic_drafts::draw(ui, app, actions));
-            }
-            (Address::Other { kind, .. }, _) if kind == "cine" => {
-                app.sync_cinematics();
-                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(request);
+            // A cutscene and the drafts are the Cinematics page's: the
+            // panel has that one UI (docs/apps/studio/cinematics.md).
+            (Address::Other { kind, rest }, _) if kind == "cine" => {
+                let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
+                        if controls::action(ui, "Open Cinematics", "bench-cine-open") {
+                            if let Some((_, name)) = rest.split_once('/') {
+                                actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
+                                    name.to_owned(),
+                                )));
+                            }
+                            app.choose_level_tab(crate::app::level_tab::LevelTab::Cinematics);
+                        }
+                    });
+                });
             }
             (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
                 let dialogs = self.dialogs;
@@ -1363,7 +1389,9 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
-            (Some(Doc::GameSetup), _) => self.game_setup_windows(ui, app, three, actions),
+            (Some(doc @ (Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent)), _) => {
+                self.game_setup_windows(ui, app, doc, three, actions);
+            }
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1485,11 +1513,6 @@ fn script_panes(r: Rect) -> (Rect, Rect) {
     }
 }
 
-/// The level's Scripts page is in front ([`App::front_page`]).
-pub(super) fn scripts_in_front(app: &App) -> bool {
-    app.front_page() == Page::Scripts
-}
-
 /// The level's Cinematics page is in front ([`App::front_page`]).
 pub(super) fn cinematics_in_front(app: &App) -> bool {
     app.front_page() == Page::Cinematics
@@ -1599,10 +1622,11 @@ mod page_tests {
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
-        // Workspace > Home shows Home, and again leaves it there.
+        // Go > Get Started shows Home, and again leaves it there.
         for _ in 0..2 {
-            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
-            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            let home = crate::app::commands::catalogue::get("home");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Home);
             agrees(&app, "first_start");

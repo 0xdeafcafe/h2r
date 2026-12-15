@@ -33,8 +33,12 @@ pub struct Doc {
     pub base: u32,
     /// The first `0x240` bytes of the payload.
     pub header: Vec<u8>,
-    undo: Vec<Scenario>,
-    redo: Vec<Scenario>,
+    /// The tables before each compile (on Redo, after each undone one),
+    /// with the compile's stamp.
+    undo: Vec<(u64, Scenario)>,
+    redo: Vec<(u64, Scenario)>,
+    /// The last compile's stamp.
+    stamp: u64,
 }
 
 impl Doc {
@@ -45,12 +49,22 @@ impl Doc {
             header,
             undo: Vec::new(),
             redo: Vec::new(),
+            stamp: 0,
         }
     }
 
     /// Compiles that can be undone, and undone ones that can be redone.
     pub fn depth(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())
+    }
+
+    /// The stamp of the compile Undo would take back (`redo`: Redo would
+    /// put again). A compile keeps its stamp as it moves between the
+    /// stacks, so an editor that compiled can tell whether the step on top
+    /// is still its own (the Cinematics panel's shot edits).
+    pub fn top(&self, redo: bool) -> Option<u64> {
+        let stack = if redo { &self.redo } else { &self.undo };
+        stack.last().map(|(stamp, _)| *stamp)
     }
 }
 
@@ -221,7 +235,8 @@ impl super::App {
         let Some(Ok(l)) = &mut self.scripts.state else {
             unreachable!("read above");
         };
-        doc.undo.push(std::mem::replace(l, next).tables);
+        doc.stamp += 1;
+        doc.undo.push((doc.stamp, std::mem::replace(l, next).tables));
         doc.redo.clear();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
@@ -237,12 +252,12 @@ impl super::App {
             .edit
             .as_mut()
             .ok_or_else(|| Refusal::refused("open a scenario to compile into it"))?;
-        let Some(target) = (if redo { doc.redo.pop() } else { doc.undo.pop() }) else {
+        let Some((stamp, target)) = (if redo { doc.redo.pop() } else { doc.undo.pop() }) else {
             return Ok(false);
         };
         let put_back = |doc: &mut Doc, target: Scenario| {
             let stack = if redo { &mut doc.redo } else { &mut doc.undo };
-            stack.push(target);
+            stack.push((stamp, target));
         };
         let l = match &self.scripts.state {
             Some(Ok(l)) => l,
@@ -271,7 +286,7 @@ impl super::App {
         };
         let now = std::mem::replace(l, next).tables;
         let stack = if redo { &mut doc.undo } else { &mut doc.redo };
-        stack.push(now);
+        stack.push((stamp, now));
         self.cinematics.for_rev = None;
         self.working_copy_follows();
         Ok(true)

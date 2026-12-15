@@ -15,8 +15,6 @@ use crate::App;
 use crate::app::encounters::{EncounterAction, FillSource, Refusal, fresh_name};
 use crate::app::encounters_live::paired_endpoint;
 
-const TARGET: &str = r#"{"kind":"group|squad|start|zone|area|position|order","index":"integer","squad?":"integer (start)","zone?":"integer (area, position)"}"#;
-
 const LIST: MethodDef = def(
     m::ENCOUNTERS_LIST,
     "The open level's encounters: squad groups, squads with their starting locations (each with its character and weapon, its own or the squad's), zones with their areas and firing positions, orders with the areas they send squads to, the character and weapon palettes, the selection and the armed place tool. search keeps the squads whose name, character or weapon has every word, and the zones whose name or an area's has. error says why the blocks did not read; a multiplayer map has none",
@@ -433,10 +431,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
         "unsaved": state(app)?.is_modified(),
     });
     if let (Some(n), Some(Target::Position(z, _))) = (before, made) {
-        let run = state(app)?.now.zones[z].area_positions(match p.usize("area") {
-            Ok(a) => a,
-            Err(_) => 0,
-        });
+        let run = state(app)?.now.zones[z].area_positions(p.usize("area").unwrap_or_default());
         out["added"] = json!(run[n.min(run.len())..].iter().map(|&k| target_json(Target::Position(z, k))).collect::<Vec<_>>());
     }
     Ok(out)

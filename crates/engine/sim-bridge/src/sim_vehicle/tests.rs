@@ -312,12 +312,17 @@ fn the_pose_callback_looks_up_its_animation_and_samples_it() {
 }
 
 #[test]
-fn a_stepped_vehicles_slide_starts_once_and_again_after_a_tick_without() {
-    // One object number no other test uses.
-    let object = 0xe7a1_0f31;
-    assert!(slide_starts(object, 100), "the first sliding tick");
-    assert!(!slide_starts(object, 100), "another point on the same tick");
-    assert!(!slide_starts(object, 101), "the next tick of the same slide");
-    assert!(slide_starts(object, 103), "after a tick without, a new slide");
-    assert!(slide_starts(object ^ 1, 103), "each vehicle its own");
+fn a_stepped_vehicles_contacts_end_when_not_asked_for_or_stale() {
+    // Object numbers no other test uses.
+    let (a, b) = (0xe7a1_0f31, 0xe7a1_0f33);
+    let held = |tick| Contact { kind: ROLLING, material: 4, rows: [NONE; 2], effects: [NONE; 2], tick };
+    contacts::put((a, 0), held(100));
+    contacts::put((a, 1), held(99));
+    contacts::put((b, 0), held(99));
+    let ended = contacts::ended(a, 100);
+    assert_eq!(ended, [held(99)], "a's point 1 was not asked for at 100; b's waits for its own step");
+    assert_eq!(contacts::take((a, 0)), Some(held(100)), "a's point 0 holds");
+    assert!(contacts::ended(a, 101).is_empty(), "nothing of a's left");
+    assert_eq!(contacts::ended(a, 99 + contacts::STALE + 1), [held(99)], "b has not stepped for longer than the stale ticks");
+    assert_eq!(contacts::take((b, 0)), None);
 }

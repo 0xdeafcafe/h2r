@@ -351,7 +351,7 @@ fn candidate(
         match c.job.and_then(|id| app.imagegen.job(id)) {
             Some(job) => match job.error() {
                 Some(e) => {
-                    crate::ui::message::line(ui, "review-1", &icon::ALERT, theme::ERROR);
+                    crate::ui::message::line(ui, "review-1", icon::ALERT, theme::ERROR);
                     ui.same_line();
                     ui.text_wrapped(format!("The candidate failed: {}", e.message()));
                 }

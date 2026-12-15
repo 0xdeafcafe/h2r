@@ -136,7 +136,10 @@ fn starters_open_by_name_and_files_save_and_open() {
     ed.open_starter("slayer").unwrap();
     assert_eq!(ed.text, rules::builtin::SLAYER);
     assert_eq!(ed.title, "Slayer (built in)");
-    assert!(ed.path.is_none() && ed.dirty());
+    // An untouched starter is clean: Save writes a copy.
+    assert!(ed.path.is_none() && !ed.dirty() && ed.is_starter());
+    ed.text.push_str("\n");
+    assert!(ed.dirty() && ed.is_starter());
     ed.open_starter("Infection (example)").unwrap();
     assert!(ed.text.contains("Infection"));
     assert!(ed.open_starter("no such").unwrap_err().contains("Slayer (built in)"));

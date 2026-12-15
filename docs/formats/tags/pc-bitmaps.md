@@ -1,7 +1,7 @@
 # Bitmap pixels on Halo 2 PC
 
 Status: Partly built. Pixels convert both ways and both PC containers pack and unpack; the element's layout change (MCC 0xa8) and MCC's pixel storage are not covered.
-Code: `crates/formats/tags/src/pc_bitmap.rs` (`to_pc`, `from_pc`, `pack_vista`, `pack_mcc`). Tests: `crates/formats/tags/src/pc_bitmap_tests.rs`.
+Code: `crates/formats/tags/src/pc_bitmap.rs` (`to_pc`, `to_pc_with_bump_palette`, `from_pc`, `pack_vista`, `pack_mcc`). Tests: `crates/formats/tags/src/pc_bitmap_tests.rs`.
 Switch: none.
 
 `tags::pc_bitmap` turns one LOD chain of a bitmap image between the Xbox cache form and the form Halo 2 Vista and MCC store. An `Image` carries the Xbox element's field meanings (`records::BitmapImage`) and the chain's bytes; the element's own layout is not this module's.
@@ -34,7 +34,7 @@ Swizzling hands address bits out from the bottom, round-robin x, y, z, skipping 
 | A4R4G4B4 | A8R8G8B8 | each nibble `n` to `n * 17` | **S** same-named bitmaps; **Test** `a4r4g4b4_widens_by_repeating_nibbles` |
 | A1R5G5B5 | A8R8G8B8 | alpha 0 or 255; 5 bits `v` to `v << 3 \| v >> 2` | **S**; **Test** `a1r5g5b5_widens_with_alpha_all_or_nothing` |
 | R5G6B5 | A8R8G8B8 | alpha 255; 6 bits `v` to `v << 2 \| v >> 4` | **S**; **Test** `r5g6b5_widens_opaque` |
-| P8 bump | A8R8G8B8 | the game's bump colour table, given by the caller (`to_pc_with_bump_palette`); `to_pc` refuses | **S**; **Test** `p8_bump_widens_through_the_given_table_only` |
+| P8 bump | X8R8G8B8 when every texel takes an opaque entry, else A8R8G8B8 | each index becomes its entry of the game's bump palette, given by the caller (`to_pc_with_bump_palette`; the scene palette of the disc's `default.xbe`, `tags::lighting::scene_palette`, which the Xbox binds at the scene's stages); `to_pc` refuses | **V** [P8 bump on Vista](#p8-bump-on-vista); **Test** `p8_bump_widens_through_the_given_table_only`, `p8_bump_is_x8r8g8b8_when_every_texel_is_opaque` |
 | AY8 | A8Y8 | the byte as both luminance (low) and alpha (high) | **S**; **Test** `ay8_becomes_a8y8_with_both_bytes` |
 | DXT1, DXT3, DXT5 | same | blocks copied | **S**; **Test** `dxt_stays_and_keeps_the_stored_levels` |
 | A8, Y8, A8Y8, X8R8G8B8, A8R8G8B8, V8U8, G8B8 | same | copied | **Design** |
@@ -42,6 +42,25 @@ Swizzling hands address bits out from the bottom, round-robin x, y, z, skipping 
 | float formats | refused | | **Design** |
 
 The **S** rows rest on bitmaps of the same name changing format between the Xbox and Vista maps (compared on the owner's Xbox and Vista maps), not on a read of the PC engine's loader.
+
+### P8 bump on Vista
+
+The Xbox game samples a P8 bump image through the palette bound at its
+stage, the scene palette `0x00015b70` binds from `default.xbe`
+([native-objects-programs.md](../../engine/native-render/objects/native-objects-programs.md)).
+Vista keeps no palette: its own bitmaps of the same names are 32-bit or DXT1.
+Counts from the [2026-12-15 note](notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md):
+
+| Vista image of an Xbox P8 bump image | Images | Level 0 against the Xbox indices through the scene palette |
+|---|---|---|
+| X8R8G8B8 | 47 (46 the same size) | every texel's palette entry opaque (46 of 46); the palette entry nearest each Vista texel is the Xbox index's entry for 98.1% of 4,556,800 texels |
+| A8R8G8B8 | 4 | each takes a clear entry (4 of 4); alpha equal on 97.3% and nearest entry on 81.2% of 70,656 texels |
+| DXT1 | 3 | not compared |
+
+The palette's alphas are 255 or 0. Vista's pictures are the unquantised
+normals the Xbox indices were chosen from, so widening through the
+palette gives each texel the nearest normal the Xbox had, not Vista's
+bytes.
 
 ## PC containers
 
@@ -70,6 +89,7 @@ The **S** rows rest on bitmaps of the same name changing format between the Xbox
 - Whether the PC engine needs bit 13 or bit 9, and what bit 9 means.
 - The Xbox chain layout of DXT volumes, and of uncompressed volumes beyond the per-level 3D swizzle.
 - `from_pc` output read by this engine on a running game.
+- What Vista makes of a P8 (not bump) image: no Vista map here holds a bitmap of the name of one, so `to_pc` still refuses it.
 
 ## Related
 

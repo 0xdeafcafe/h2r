@@ -552,14 +552,14 @@ impl Phases {
         let at = |l: &Value| l["at"].as_u64().unwrap_or(0);
         let text = |l: &Value| l["text"].as_str().unwrap_or_default().to_owned();
         let system = |l: &&Value| l["stream"] == "system";
-        let started_ms = lines.iter().filter(system).find(|l| text(*l).contains(STARTED)).map(at);
+        let started_ms = lines.iter().filter(system).find(|l| text(l).contains(STARTED)).map(at);
         let stderr: Vec<&Value> = lines.iter().filter(|l| l["stream"] == "stderr").collect();
-        let panic = stderr.iter().position(|l| text(*l).contains("panicked at")).map(|i| {
+        let panic = stderr.iter().position(|l| text(l).contains("panicked at")).map(|i| {
             let line = text(stderr[i]);
             // Rust writes the message on the next line when the location
             // ends with a colon.
             let message = match stderr.get(i + 1) {
-                Some(next) if line.trim_end().ends_with(':') => format!("{} {}", line.trim_end(), text(*next)),
+                Some(next) if line.trim_end().ends_with(':') => format!("{} {}", line.trim_end(), text(next)),
                 _ => line,
             };
             (at(stderr[i]), message)
@@ -567,8 +567,7 @@ impl Phases {
         let cleanup = lines
             .iter()
             .filter(system)
-            .filter(|l| matches!(l["text"].as_str(), Some("success" | "failed" | "stopped")))
-            .last()
+            .rfind(|l| matches!(l["text"].as_str(), Some("success" | "failed" | "stopped")))
             .map(|l| (at(l), text(l)));
         let output = bsps.iter().filter_map(|b| b.bundle.clone()).collect();
         Phases { started_ms, panic, cleanup, output }
@@ -790,8 +789,8 @@ impl App {
                 .filter(|l| l["stream"] == "system")
                 .filter_map(|l| l["text"].as_str())
                 .filter_map(|t| t.strip_prefix("error: "))
-                .last();
-            let stderr = lines.iter().filter(|l| l["stream"] == "stderr").filter_map(|l| l["text"].as_str()).last();
+                .next_back();
+            let stderr = lines.iter().filter(|l| l["stream"] == "stderr").filter_map(|l| l["text"].as_str()).next_back();
             match (stderr, system) {
                 (Some(e), _) if !e.trim().is_empty() => e.to_owned(),
                 (_, Some(e)) => e.to_owned(),

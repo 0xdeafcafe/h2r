@@ -5,12 +5,17 @@
 //! of the maps one at a time and writes [`TSV`]; a bundle of the state at
 //! the tier already there is kept (`--resume`), so a stopped job, run again,
 //! carries on where it was.
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
+#[cfg(test)]
 use anyhow::{Context, Result};
 use cli_help::Help;
 
-use super::proto::{self, BakeReq};
+use super::proto::BakeReq;
+#[cfg(test)]
+use super::proto;
 
 pub(crate) static HELP_BAKE: Help = Help {
     name: "h2 lab bake",
@@ -45,6 +50,7 @@ pub(crate) static HELP_BAKE: Help = Help {
 pub const TSV: &str = "bake.tsv";
 
 /// What `h2 lab bake` was asked, less its build source.
+#[cfg(test)]
 #[derive(Debug, PartialEq)]
 pub struct Parsed {
     pub req: BakeReq,
@@ -54,6 +60,7 @@ pub struct Parsed {
 
 /// `h2 lab bake`'s flags once `--branch`, `--rev`, `--current` and
 /// `--no-sync` are taken.
+#[cfg(test)]
 pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
     let mut req = BakeReq::default();
     let (mut wait, mut to, mut name) = (false, None, None);

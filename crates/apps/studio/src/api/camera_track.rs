@@ -61,7 +61,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CAMERA_TRACK_SELECT,
-        "The camera track editor: open a package track (track), select a point (point; deselect clears it), set the placement it rides on in World (anchor: selection for the selected placement's position and yaw, or {position, yaw}), turn live preview on onto a track the paired game has loaded (live: a trak path) or off (live_off), or close it. The window's list, side view and World handles show the same selection",
+        "The camera track editor: open a package track (track), select a point (point; deselect clears it), set the placement it rides on in World (anchor: selection for the selected placement's position and yaw, or {position, yaw}), turn live preview on onto a track the paired game has loaded (live: a trak path) or off (live_off), or close it. The anchor and live preview are the open track's: opening another keeps them for it and gives the other its own (none until set). The window's list, side view and World handles show the same selection",
         r#"{"track?":"string","point?":"integer","deselect?":"boolean","anchor?":"selection|{position,yaw}","live?":"string","live_off?":"boolean","close?":"boolean"}"#,
         r#"{"open":"string|null","selected":"integer|null","pitch":"number","anchor":"{position,yaw}|null","live":"string|null","undo":"integer","redo":"integer","said":"string|null"}"#,
         r#"{"track":"item:track-test:0","point":2,"anchor":{"position":[0.0,0.0,0.0],"yaw":0.0}}"#,
@@ -126,8 +126,8 @@ pub(crate) fn editor_json() -> Value {
             "pitch": e.pitch,
             "anchor": e.anchor.map(|a| json!({"position": a.position, "yaw": a.yaw})),
             "live": e.live,
-            "undo": e.undo.len(),
-            "redo": e.redo.len(),
+            "undo": e.keys.depth().0,
+            "redo": e.keys.depth().1,
             "said": e.said,
         })
     })
