@@ -27,3 +27,14 @@ change: `native_world_glue::halo3_textures`, the web runtime's content
 ([web-content.md](../../../apps/web-runtime/web-content.md)) and live art
 (`live_store_looks`). Raw pruning (`named_raws`) would also have to count
 pack keys as references.
+
+## 2026-12-15
+
+Built as proposed: a pack is an index of raw keys (pack version 2, with no
+CONVERTER raise; an import rewrites version 1 packs in place) and the raw
+prune counts its hashes ([import.md](../import.md), "Texture
+packs share their pixels"). Not re-measured on a full store yet; by the
+table above a full disc's packs should take about 3.3 GB of pixels (16.8
+less the 13.5 GB of repeats) plus 52 bytes a map for the indexes. The
+import's `texture packs: <n> MiB of maps, <m> MiB of it new in the store`
+line gives the figure for a run.

@@ -4966,7 +4966,6 @@ dependencies = [
  "h3-tags",
  "hostfs",
  "level-packs",
- "libc",
  "map",
  "sha2 0.10.9",
  "sky-clouds",

@@ -3,35 +3,51 @@
 //! pack").
 //!
 //! A stored Halo 3 shader names its maps by a 64-bit key
-//! (`h3_tags::shader::map_key`); the pack holds each map's pixels under
-//! that key. The game reads it beside the map, so the map's cache budget
+//! (`h3_tags::shader::map_key`). The pack is an index from that key to the
+//! map's layout and the hash of its pixels; the pixels are a raw file of
+//! the store, `<data>/tags/raw/<hh>/<sha256>` (docs/formats/tags/tag-repo.md),
+//! so a map that several BSPs, levels or source BSPs read is on disk once.
+//! The game reads the pack beside the map, so the map's cache budget
 //! carries none of them.
 //!
-//! File, little-endian: the magic [`MAGIC`], the version (u32), the
+//! Index file, little-endian: the magic [`MAGIC`], the version (u32), the
 //! structure checksum of the BSP (u32), the texture count (u32), then per
-//! texture its key (u64), width and height (u32 each), [`Format`] (u8),
-//! [`Curve`] (u8), level count (u8), a zero byte, and per level its byte
-//! length (u32) and bytes. Level `m` is `max(1, size >> m)` on each side,
-//! as rows of texels ([`Format::Rgba8`]) or of 4x4 blocks, tight.
+//! texture [`ENTRY_LEN`] bytes: its key (u64), width and height (u32
+//! each), [`Format`] (u8), [`Curve`] (u8), level count (u8), a zero byte
+//! and the SHA-256 of its pixels (32 bytes). The pixels: every level,
+//! level 0 first, tight; level `m` is `max(1, size >> m)` on each side, as
+//! rows of texels ([`Format::Rgba8`]) or of 4x4 blocks.
+//!
+//! The raw prune (`tags::repo::prune`) counts every pack's hashes as
+//! named.
 
 use hostfs as fs;
+use hostfs::PathExt as _;
 use std::{
     collections::HashMap,
     io,
-    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+use content_hash::{Hasher, Sha256};
 
 use crate::relight::sun_directory;
 
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2TP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The directory under the data root that holds the packs.
 pub const DIRECTORY: &str = "materials";
 /// A pack's file name in its BSP's directory.
 pub const FILE: &str = "textures.h2tp";
+/// The bytes of the index's header.
+pub const HEADER_LEN: usize = 16;
+/// The bytes of one texture's index entry.
+pub const ENTRY_LEN: usize = 52;
+/// Where in an entry the pixels' hash starts.
+pub const HASH_AT: usize = 20;
 
 const MAX_LEVELS: usize = 16;
 const MAX_SIDE: u32 = 1 << 14;
@@ -39,6 +55,25 @@ const MAX_SIDE: u32 = 1 << 14;
 /// The pack of `map`'s BSP `bsp`: `<data>/materials/<map>-bsp<N>/textures.h2tp`.
 pub fn path_for(data_root: &Path, map: &str, bsp: u16) -> PathBuf {
     data_root.join(DIRECTORY).join(sun_directory(map, bsp)).join(FILE)
+}
+
+/// The store's raw files under `data_root`: `<data>/tags/raw`, where a
+/// pack's pixels are.
+pub fn raw_dir(data_root: &Path) -> PathBuf {
+    content::store::tags_root(data_root).join("raw")
+}
+
+/// The raw file of `hash` under `raws` ([`raw_dir`]): `<hh>/<hash>`, the
+/// tag store's layout.
+pub fn raw_path(raws: &Path, hash: &Sha256) -> PathBuf {
+    let hex = hash.to_string();
+    raws.join(&hex[..2]).join(hex)
+}
+
+/// The raw folder of the pack at `path` (`<data>/materials/<dir>/<file>`).
+fn raws_of(path: &Path) -> Result<PathBuf, PackError> {
+    let data = path.parent().and_then(Path::parent).and_then(Path::parent);
+    data.map(raw_dir).ok_or_else(|| invalid(format!("{}: not under <data>/{DIRECTORY}/<bsp>/", path.display())))
 }
 
 /// How a texture's levels are stored.
@@ -196,93 +231,190 @@ impl Texture {
     }
 }
 
-/// A seekable pack. Index only the texture headers so a model can read
-/// its own maps without loading the structure's pixels. Keep the file
-/// open so an atomic replacement cannot invalidate the offsets.
-pub struct Index<R> {
-    reader: R,
-    offsets: HashMap<u64, u64>,
-}
 
-impl<R: Read + Seek> Index<R> {
-    pub fn new(mut reader: R) -> Result<Self, PackError> {
-        let len = reader.seek(SeekFrom::End(0))?;
-        reader.rewind()?;
-        let mut head = [0; 16];
-        reader.read_exact(&mut head)?;
-        let (_, count) = pack_header(&head)?;
-        let mut offsets = HashMap::new();
-        let mut offset = 16;
-        for _ in 0..count {
-            reader.seek(SeekFrom::Start(offset))?;
-            let (t, n) = texture_header(&mut reader)?;
-            offsets.entry(t.key).or_insert(offset);
-            offset += 20;
-            for m in 0..n {
-                let (w, h) = t.level_size(m);
-                offset += 4 + t.format.level_len(w, h) as u64;
-            }
-            if offset > len {
-                return Err(invalid("short file"));
-            }
+impl Texture {
+    /// The SHA-256 of the pixels: every level, level 0 first.
+    pub fn pixel_hash(&self) -> Sha256 {
+        let mut h = Hasher::default();
+        for l in &self.levels {
+            h.update(l);
         }
-        if offset != len {
-            return Err(invalid(format!("{} bytes past the last texture", len - offset)));
-        }
-        Ok(Self { reader, offsets })
+        h.finish()
     }
 
-    /// Read and validate only the requested texture, including its mips.
-    pub fn read(&mut self, key: u64) -> Result<Option<Texture>, PackError> {
-        let Some(&offset) = self.offsets.get(&key) else { return Ok(None) };
-        self.reader.seek(SeekFrom::Start(offset))?;
-        let (mut t, n) = texture_header(&mut self.reader)?;
-        if t.key != key {
-            return Err(invalid("indexed texture changed"));
+    fn entry(&self, hash: &Sha256) -> Entry {
+        Entry {
+            key: self.key,
+            width: self.width,
+            height: self.height,
+            format: self.format,
+            curve: self.curve,
+            levels: self.levels.len(),
+            hash: *hash,
         }
-        t.levels.reserve(n);
-        for m in 0..n {
-            let mut bytes = [0; 4];
-            self.reader.read_exact(&mut bytes)?;
-            let (w, h) = t.level_size(m);
-            let len = t.format.level_len(w, h);
-            if u32::from_le_bytes(bytes) as usize != len {
-                return Err(invalid(format!("{key:#x} level {m}: expected {len} bytes")));
-            }
-            let mut level = vec![0; len];
-            self.reader.read_exact(&mut level)?;
-            t.levels.push(level);
-        }
-        Ok(Some(t))
     }
 }
 
-fn pack_header(b: &[u8]) -> Result<(u32, usize), PackError> {
+/// One texture of an index: its layout and the hash of its pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub key: u64,
+    pub width: u32,
+    pub height: u32,
+    pub format: Format,
+    pub curve: Curve,
+    /// Level count, 1 to 16.
+    pub levels: usize,
+    pub hash: Sha256,
+}
+
+impl Entry {
+    /// Level `m`'s width and height.
+    fn level_size(&self, m: usize) -> (u32, u32) {
+        ((self.width >> m).max(1), (self.height >> m).max(1))
+    }
+
+    /// The bytes of the pixels: every level's.
+    pub fn pixel_len(&self) -> usize {
+        (0..self.levels)
+            .map(|m| {
+                let (w, h) = self.level_size(m);
+                self.format.level_len(w, h)
+            })
+            .sum()
+    }
+
+    /// The texture from its pixels, which must be [`Entry::pixel_len`]
+    /// bytes.
+    fn texture(&self, pixels: &[u8]) -> Result<Texture, PackError> {
+        if pixels.len() != self.pixel_len() {
+            return Err(invalid(format!("{:#x}: raw {} holds {} bytes, the layout {}", self.key, self.hash, pixels.len(), self.pixel_len())));
+        }
+        let mut levels = Vec::with_capacity(self.levels);
+        let mut at = 0;
+        for m in 0..self.levels {
+            let (w, h) = self.level_size(m);
+            let len = self.format.level_len(w, h);
+            levels.push(pixels[at..at + len].to_vec());
+            at += len;
+        }
+        Ok(Texture { key: self.key, width: self.width, height: self.height, format: self.format, curve: self.curve, levels })
+    }
+
+    fn write_to(self, b: &mut Vec<u8>) {
+        b.extend_from_slice(&self.key.to_le_bytes());
+        b.extend_from_slice(&self.width.to_le_bytes());
+        b.extend_from_slice(&self.height.to_le_bytes());
+        b.extend_from_slice(&[self.format as u8, self.curve as u8, self.levels as u8, 0]);
+        b.extend_from_slice(&self.hash.0);
+    }
+
+    fn parse(b: &[u8; ENTRY_LEN]) -> Result<Self, PackError> {
+        let key = u64::from_le_bytes(b[..8].try_into().unwrap());
+        let width = u32::from_le_bytes(b[8..12].try_into().unwrap());
+        let height = u32::from_le_bytes(b[12..16].try_into().unwrap());
+        let format = Format::from_raw(b[16]).ok_or_else(|| invalid(format!("{key:#x}: format {}", b[16])))?;
+        let curve = Curve::from_raw(b[17]).ok_or_else(|| invalid(format!("{key:#x}: curve {}", b[17])))?;
+        let levels = usize::from(b[18]);
+        if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) || !(1..=MAX_LEVELS).contains(&levels) {
+            return Err(invalid(format!("{key:#x}: size {width}x{height} with {levels} levels")));
+        }
+        let hash = Sha256(b[HASH_AT..].try_into().unwrap());
+        Ok(Self { key, width, height, format, curve, levels, hash })
+    }
+}
+
+/// An index file's checksum and entries, in file order.
+pub fn parse_index(b: &[u8]) -> Result<(u32, Vec<Entry>), PackError> {
     if b.get(..4) != Some(MAGIC.as_slice()) {
         return Err(PackError::BadMagic);
     }
-    let mut bytes = b[4..].chunks_exact(4);
-    let mut word = || bytes.next().map(|v| u32::from_le_bytes(v.try_into().unwrap())).ok_or_else(|| invalid("short file"));
-    let version = word()?;
-    if version != VERSION {
-        return Err(PackError::Version(version));
+    let head = b.get(..HEADER_LEN).ok_or_else(|| invalid("short file"))?;
+    let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+    if word(4) != VERSION {
+        return Err(PackError::Version(word(4)));
     }
-    Ok((word()?, word()? as usize))
+    let (checksum, count) = (word(8), word(12) as usize);
+    let body = &b[HEADER_LEN..];
+    if body.len() != count.saturating_mul(ENTRY_LEN) {
+        return Err(invalid(format!("{count} textures in {} bytes", body.len())));
+    }
+    let entries = body.as_chunks::<ENTRY_LEN>().0.iter().map(Entry::parse).collect::<Result<_, _>>()?;
+    Ok((checksum, entries))
 }
 
-fn texture_header(reader: &mut impl Read) -> Result<(Texture, usize), PackError> {
-    let mut b = [0; 20];
-    reader.read_exact(&mut b)?;
-    let key = u64::from_le_bytes(b[..8].try_into().unwrap());
-    let width = u32::from_le_bytes(b[8..12].try_into().unwrap());
-    let height = u32::from_le_bytes(b[12..16].try_into().unwrap());
-    let format = Format::from_raw(b[16]).ok_or_else(|| invalid(format!("{key:#x}: format {}", b[16])))?;
-    let curve = Curve::from_raw(b[17]).ok_or_else(|| invalid(format!("{key:#x}: curve {}", b[17])))?;
-    let n = usize::from(b[18]);
-    if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) || !(1..=MAX_LEVELS).contains(&n) {
-        return Err(invalid(format!("{key:#x}: size {width}x{height} with {n} levels")));
+/// A pack's index, opened: a model reads its own maps without loading the
+/// structure's pixels.
+pub struct Index {
+    raws: PathBuf,
+    structure_checksum: u32,
+    entries: HashMap<u64, Entry>,
+}
+
+impl Index {
+    /// The index at `path`, whose pixels are under its data root's
+    /// [`raw_dir`].
+    pub fn open(path: &Path) -> Result<Self, PackError> {
+        let raws = raws_of(path)?;
+        let (structure_checksum, list) = parse_index(&fs::read(path)?)?;
+        let mut entries = HashMap::new();
+        for e in list {
+            entries.entry(e.key).or_insert(e);
+        }
+        Ok(Self { raws, structure_checksum, entries })
     }
-    Ok((Texture { key, width, height, format, curve, levels: Vec::new() }, n))
+
+    /// The structure checksum of the BSP the pack is for.
+    pub fn structure_checksum(&self) -> u32 {
+        self.structure_checksum
+    }
+
+    /// Reads only the texture of `key`, with its mips. `Ok(None)` when the
+    /// pack has no such key; `Err` when its pixels do not read.
+    pub fn read(&mut self, key: u64) -> Result<Option<Texture>, PackError> {
+        let Some(e) = self.entries.get(&key) else { return Ok(None) };
+        let path = raw_path(&self.raws, &e.hash);
+        let pixels = fs::read(&path).map_err(|err| PackError::Io(io::Error::new(err.kind(), format!("{}: {err}", path.display()))))?;
+        e.texture(&pixels).map(Some)
+    }
+}
+
+/// What [`Pack::write`] wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wrote {
+    /// The bytes of every texture's pixels.
+    pub bytes: u64,
+    /// Of those, the bytes written as new raw files: the rest were in the
+    /// store already, written by an earlier pack.
+    pub new: u64,
+}
+
+/// A writer's temporary file name: unique in the process, so two threads
+/// storing the same pixels at once do not share one.
+fn temporary(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".tmp{}-{n}", hostfs::tmp_id()));
+    path.with_file_name(name)
+}
+
+/// Stores `bytes`, whose SHA-256 is `hash`, under `raws` unless a file of
+/// that hash is there. Returns whether it wrote one.
+pub fn put_raw(raws: &Path, hash: &Sha256, bytes: &[u8]) -> io::Result<bool> {
+    let path = raw_path(raws, hash);
+    if path.fs_is_file() {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = temporary(&path);
+    let done = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done.map(|()| true)
 }
 
 impl Pack {
@@ -296,61 +428,124 @@ impl Pack {
         self.textures.iter().map(Texture::bytes).sum()
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>, PackError> {
-        let mut b = Vec::with_capacity(16 + self.bytes() + self.textures.len() * 96);
+    /// Checks every texture's sizes: a side of 1 to 16384, 1 to 16 levels,
+    /// each its level's length.
+    pub fn check(&self) -> Result<(), PackError> {
+        self.textures.iter().try_for_each(Texture::check)
+    }
+
+    /// The index file of this pack, and each texture's hash in order.
+    pub fn index_bytes(&self) -> Result<(Vec<u8>, Vec<Sha256>), PackError> {
+        self.check()?;
+        let hashes: Vec<Sha256> = self.textures.iter().map(Texture::pixel_hash).collect();
+        let mut b = Vec::with_capacity(HEADER_LEN + self.textures.len() * ENTRY_LEN);
         b.extend_from_slice(&MAGIC);
         b.extend_from_slice(&VERSION.to_le_bytes());
         b.extend_from_slice(&self.structure_checksum.to_le_bytes());
         b.extend_from_slice(&(self.textures.len() as u32).to_le_bytes());
-        for t in &self.textures {
-            t.check()?;
-            b.extend_from_slice(&t.key.to_le_bytes());
-            b.extend_from_slice(&t.width.to_le_bytes());
-            b.extend_from_slice(&t.height.to_le_bytes());
-            b.extend_from_slice(&[t.format as u8, t.curve as u8, t.levels.len() as u8, 0]);
-            for l in &t.levels {
-                b.extend_from_slice(&(l.len() as u32).to_le_bytes());
-                b.extend_from_slice(l);
-            }
+        for (t, h) in self.textures.iter().zip(&hashes) {
+            t.entry(h).write_to(&mut b);
         }
-        Ok(b)
+        Ok((b, hashes))
     }
 
-    pub fn parse(b: &[u8]) -> Result<Self, PackError> {
-        let (structure_checksum, count) = pack_header(b)?;
-        let mut at = 16usize;
-        let mut take = |n: usize| -> Result<&[u8], PackError> {
-            let s = b.get(at..at + n).ok_or_else(|| invalid("short file"))?;
-            at += n;
-            Ok(s)
-        };
-        let u32_of = |s: &[u8]| u32::from_le_bytes(s.try_into().expect("4 bytes"));
-        let mut textures = Vec::with_capacity(count.min(4096));
-        for _ in 0..count {
-            let (mut t, n) = texture_header(&mut take(20)?)?;
-            t.levels.reserve(n);
-            for _ in 0..n {
-                let len = u32_of(take(4)?) as usize;
-                t.levels.push(take(len)?.to_vec());
+    /// Writes the pack to `path` (`<data>/materials/<dir>/textures.h2tp`,
+    /// [`path_for`]): each texture's pixels to the store's raw files
+    /// ([`raw_dir`]) unless there already, then the index, making its
+    /// directory. The index is written last, so a pack never names pixels
+    /// that are not stored.
+    pub fn write(&self, path: &Path) -> Result<Wrote, PackError> {
+        let raws = raws_of(path)?;
+        let (index, hashes) = self.index_bytes()?;
+        let mut wrote = Wrote::default();
+        let mut pixels = Vec::new();
+        for (t, h) in self.textures.iter().zip(&hashes) {
+            wrote.bytes += t.bytes() as u64;
+            if raw_path(&raws, h).fs_is_file() {
+                continue;
             }
-            t.check()?;
-            textures.push(t);
+            pixels.clear();
+            for l in &t.levels {
+                pixels.extend_from_slice(l);
+            }
+            if put_raw(&raws, h, &pixels)? {
+                wrote.new += pixels.len() as u64;
+            }
         }
-        if at != b.len() {
-            return Err(invalid(format!("{} bytes past the last texture", b.len() - at)));
+        crate::write_whole(path, "h2tp.tmp", &index)?;
+        Ok(wrote)
+    }
+
+    /// The pack at `path`, every texture's pixels read from the store.
+    pub fn read(path: &Path) -> Result<Self, PackError> {
+        let raws = raws_of(path)?;
+        let (structure_checksum, entries) = parse_index(&fs::read(path)?)?;
+        let mut textures = Vec::with_capacity(entries.len());
+        for e in &entries {
+            let raw = raw_path(&raws, &e.hash);
+            let pixels = fs::read(&raw).map_err(|err| PackError::Io(io::Error::new(err.kind(), format!("{}: {err}", raw.display()))))?;
+            textures.push(e.texture(&pixels)?);
         }
         Ok(Self { structure_checksum, textures })
     }
+}
 
-    /// Writes the pack to `path`, making its directory.
-    pub fn write(&self, path: &Path) -> Result<(), PackError> {
-        let bytes = self.to_bytes()?;
-        crate::write_whole(path, "h2tp.tmp", &bytes)?;
-        Ok(())
+/// The layout of version 1, which held each map's pixels in the pack:
+/// after the header, per texture the 20 bytes of an entry's layout (no
+/// hash), then per level its byte length (u32) and bytes. Only
+/// [`upgrade`] reads it; the game's readers refuse it.
+const INLINE_VERSION: u32 = 1;
+
+fn parse_inline(b: &[u8]) -> Result<Pack, PackError> {
+    let short = || invalid("short file");
+    let head = b.get(..HEADER_LEN).ok_or_else(short)?;
+    let word = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap());
+    let (structure_checksum, count) = (word(8), word(12) as usize);
+    let mut at = HEADER_LEN;
+    let mut take = |n: usize| -> Result<&[u8], PackError> {
+        let s = b.get(at..at + n).ok_or_else(short)?;
+        at += n;
+        Ok(s)
+    };
+    let mut textures = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let mut layout = [0u8; ENTRY_LEN];
+        layout[..HASH_AT].copy_from_slice(take(HASH_AT)?);
+        let e = Entry::parse(&layout)?;
+        let mut levels = Vec::with_capacity(e.levels);
+        for _ in 0..e.levels {
+            let len = u32::from_le_bytes(take(4)?.try_into().unwrap()) as usize;
+            levels.push(take(len)?.to_vec());
+        }
+        let t = Texture { key: e.key, width: e.width, height: e.height, format: e.format, curve: e.curve, levels };
+        t.check()?;
+        textures.push(t);
     }
+    if at != b.len() {
+        return Err(invalid(format!("{} bytes past the last texture", b.len() - at)));
+    }
+    Ok(Pack { structure_checksum, textures })
+}
 
-    pub fn read(path: &Path) -> Result<Self, PackError> {
-        Self::parse(&fs::read(path)?)
+/// Rewrites the pack at `path` in this layout when it is of version 1,
+/// which held its maps' pixels itself: the same maps and checksum, the
+/// pixels moved to the store's raw files ([`Pack::write`]). A store whose
+/// packs predate the index needs only this, not its maps converted again.
+/// `Ok(None)` for a pack of this version.
+pub fn upgrade(path: &Path) -> Result<Option<Wrote>, PackError> {
+    let bytes = fs::read(path)?;
+    if bytes.get(..4) != Some(MAGIC.as_slice()) {
+        return Err(PackError::BadMagic);
+    }
+    let version = bytes.get(4..8).map(|w| u32::from_le_bytes(w.try_into().unwrap())).ok_or_else(|| invalid("short file"))?;
+    match version {
+        VERSION => Ok(None),
+        INLINE_VERSION => {
+            let pack = parse_inline(&bytes)?;
+            drop(bytes);
+            pack.write(path).map(Some)
+        }
+        v => Err(PackError::Version(v)),
     }
 }
 

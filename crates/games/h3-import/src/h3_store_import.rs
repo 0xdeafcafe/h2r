@@ -18,7 +18,7 @@
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert`; run for every map after the tags, on up to [`MAX_WORKERS`] threads ([`finish_deferred`]) | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
 //! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3_convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3_convert::arsenal`), its vehicles (`h3_convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3_convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` (with the level's names, descriptions and teams per game type, [`crate::h3_store_info`]), `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`), `halo3/levels/<stem>/preview.jpg` (the disc's picture), `halo3\level_pictures\<stem>.bitm` (the same picture, the one the built map carries) |
 //! | water packs | [`water_pack`]: each structure BSP's cluster and instance water surfaces and their looks through `h3_convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
-//! | texture packs | [`texture_packs`], in the same parallel step: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack`; a pack of the same maps as an earlier one is a clone of its file ([`crate::h3_store_packs`]) | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
+//! | texture packs | [`texture_packs`], in the same parallel step: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack`; each pack an index whose maps' pixels are the store's raw files, stored once however many packs name them ([`crate::h3_store_packs`]) | `<data>/materials/<stem>-bsp<N>/textures.h2tp`, `<data>/tags/raw/<hh>/<sha256>` |
 //!
 //! A tag that does not convert (a format Halo 2 has no form for, a BSP the
 //! writer refuses) is a named error recorded under its key and the map's
@@ -61,7 +61,7 @@ use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
 use crate::h3_store_maps::Maps;
-use crate::h3_store_packs::{PackFiles, Written};
+use crate::h3_store_packs::PackFiles;
 use crate::h3_store_memo::{Memo, Receipt};
 
 /// Raised when this import's output changes for the same source. Part of
@@ -528,7 +528,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     // Bundle and pack jobs read only the source streams and write their
     // own files. The shared cast and glyphs can use that time on the writer.
     let jobs = std::mem::take(&mut run.jobs);
-    // The level steps' slot packs are in it: a source pack can clone one.
+    // The level steps' slot packs are in its totals.
     let packs = std::mem::take(&mut run.packs);
     if !jobs.is_empty() {
         say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
@@ -566,6 +566,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         written?;
         run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", elapsed);
         finish_deferred(&mut store, &mut run, &mut maps, &jobs, outs, say)?;
+        let wrote = packs.totals();
+        if wrote.bytes != 0 {
+            let mib = |b: u64| b as f64 / f64::from(1 << 20);
+            say(format!("texture packs: {:.1} MiB of maps, {:.1} MiB of it new in the store", mib(wrote.bytes), mib(wrote.new)));
+        }
     }
     // Show new errors after the deferred jobs have finished.
     for m in maps.iter_mut().chain(&mut cast).filter(|m| !m.skipped && m.failed.is_none()) {
@@ -611,6 +616,21 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let log = root.join(Game::Halo3.dir()).join("errors.txt");
         say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
     }
+    // Packs of the layout before the index, of maps this run did not
+    // convert: rewritten as indexes, no map converted again
+    // (docs/games/h3/import.md, "Texture packs share their pixels").
+    let t = Instant::now();
+    let upgrades = PackFiles::default();
+    let (upgraded, failed) = crate::h3_store_packs::upgrade_all(r.data, &upgrades);
+    if upgraded != 0 {
+        let wrote = upgrades.totals();
+        let mib = |b: u64| b as f64 / f64::from(1 << 20);
+        say(format!("texture packs: {upgraded} rewritten as indexes, {:.1} MiB of maps, {:.1} MiB of it new in the store", mib(wrote.bytes), mib(wrote.new)));
+        run.timings.add("texture pack upgrades", t.elapsed());
+    }
+    for why in failed {
+        say(format!("texture pack not upgraded: {why}"));
+    }
     let committing = Instant::now();
     store.commit().map_err(|e| anyhow!("{e}"))?;
     // After the commit: a receipt names tags the index holds.
@@ -630,6 +650,13 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
         Ok(_) => {}
         Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
+    // The raw files the swept tags and any rewritten texture pack were the
+    // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
+    match store.prune_raws(h1_store::RAW_GRACE) {
+        Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
     }
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
@@ -914,8 +941,7 @@ struct Run {
     cast: CastReceipts,
     /// Each map's lightmaps and texture packs, built after the tags.
     jobs: Vec<Job>,
-    /// The texture packs written so far, which a pack of the same maps
-    /// clones ([`PackFiles`]).
+    /// The texture packs written so far, totalled ([`PackFiles`]).
     packs: PackFiles,
 }
 
@@ -2319,7 +2345,7 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
 /// level's object materials (`objects`, render method paths), as the BSP's
 /// texture pack, `<data>/materials/<stem>-bsp<N>/`: beside the map, not in
 /// it (docs/games/h3/materials.md, "The texture pack"), through `files`
-/// (a clone of an earlier pack of the same maps, [`PackFiles`]).
+/// ([`PackFiles`]: each map's pixels stored once, in the store's raw files).
 /// `checksums` are [`lightmaps`]'; a BSP with none has no pack and keeps
 /// its bundle's error. A pack that does not write, and each map it leaves
 /// out, is a named error under the BSP's `ltmp` key. Returns per BSP the
@@ -2351,21 +2377,19 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
             let p = packs.build(n, checksum, objects).map_err(|e| e.to_string())?;
             let path = level_packs::texture_pack::path_for(data, stem, n as u16);
             let how = files.write(&p.pack, &path)?;
-            Ok::<_, String>((path, how, p.maps.len(), p.pack.bytes(), p.losses.clone()))
+            Ok::<_, String>((path, how, p.maps.len(), p.losses.clone()))
         }))
         .unwrap_or_else(|_| Err("the texture pack panicked".into()));
         match packed {
-            Ok((path, how, maps, bytes, losses)) => {
+            Ok((path, how, maps, losses)) => {
                 packed_checksums.insert(n, Ok(checksum));
-                let cloned = match how {
-                    Written::Full => String::new(),
-                    Written::Cloned(from) => format!(", cloned from {}", from.display()),
-                };
+                let mib = |b: u64| b as f64 / f64::from(1 << 20);
                 report.lightmaps.push(format!(
-                    "{key}: texture pack {} ({} maps, {:.1} MiB{cloned})",
+                    "{key}: texture pack {} ({} maps, {:.1} MiB, {:.1} MiB of it new in the store)",
                     path.display(),
                     maps,
-                    bytes as f64 / f64::from(1 << 20)
+                    mib(how.bytes),
+                    mib(how.new)
                 ));
                 for why in losses {
                     // A by-design difference (an image no map of the disc

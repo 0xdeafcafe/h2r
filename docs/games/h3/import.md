@@ -438,7 +438,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`; the maps share only the table of written packs a pack of the same maps clones ("Texture pack copies"); their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, and pixels to the store's raw files, which the maps share ("Texture packs share their pixels"); their errors are recorded in the store afterwards, in map order |
 | shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Its bitmap and sound errors are retained under both scopes and counted once when the source map is requested. A cached selection that omits that map still reports the shared errors. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. A source exported with no error under this converter, from a map of the same SHA-256 for the same roles, is not exported again (`<store>/halo3/cast`, `CastReceipts`, written after the store commits; `--force` exports it again). |
 | bitmaps | the import thread reads each tag and inflates its pages in tag order (`h3_assets::store::read_bitmap`); one worker per core untiles and converts (`ReadBitmap::convert`); the import thread puts each in tag order, so pages kept, variants and outcomes are those of a serial run |
 | particle gradients | a `prt3` palette gradient is read once per map set (`MapSet::sprites`, `h3_convert::particles::palette_texels`): its bitmap sits on a page of up to 60 MB, and a level's weapons, vehicles and effects name the same few gradients again and again |
@@ -468,20 +468,20 @@ Neither fingerprint holds the import's `CONVERTER`, so a converter change that l
 
 The files are rewritten whole after the store commits. A line that does not read is left out. Tested by `a_sound_receipt_outlives_a_converter_change_and_the_run` and `a_bitmap_fingerprint_names_its_disc_map_and_path`.
 
-### Texture pack copies
+### Texture packs share their pixels
 
-A composed campaign writes one texture pack per collision slot of a zone (`<stem>-bsp<N>`) and one per source BSP (`<stem>-source-bsp<N>`). The slots of one zone, and often a source BSP and a slot, hold the same maps, so their files differ only in the structure checksum (bytes 8 to 12 of the [pack header](materials.md#the-texture-pack)). Outskirts' slot 1 and slot 2 packs are 394 MB each and match from byte 12 on.
+A composed campaign writes one texture pack per collision slot of a zone (`<stem>-bsp<N>`) and one per source BSP (`<stem>-source-bsp<N>`). Neighbouring slots, and a source BSP and its slot, read mostly the same maps: of the 16.8 GB of maps a full disc's packs name, 13.5 GB are repeats ([the measurement](notes/2026-12-14-texture-pack-duplication.md)).
 
-`h3_store_packs::PackFiles` writes every pack of one import. It keeps the SHA-256 of each written pack's bytes without the checksum.
+A pack is an index ([materials.md](materials.md#the-texture-pack)); each map's pixels are a raw file of the store named by their SHA-256, `<data>/tags/raw/<hh>/<sha256>`, written once however many packs, BSPs or levels name them.
 
-| A pack whose bytes | Is written as |
+| Step | What happens |
 |---|---|
-| match an earlier pack's apart from the checksum | a clone of that file to `textures.h2tp.tmp` beside the target (APFS `clonefile`, so the two share their blocks; a plain copy on a volume or system without clones), its own checksum written over the clone's, renamed into place |
-| match no earlier pack | in full, to the same temporary file, renamed into place |
+| write a pack (`h3_store_packs::PackFiles::write`, `texture_pack::Pack::write`) | each map whose raw file the store lacks is written to a temporary beside it (unique in the process, so two jobs storing the same map do not share one) and renamed in; then the index is written to `textures.h2tp.tmp` and renamed into place, so an index never names pixels that are not stored |
+| report | a pack's line in `import.log` gives its maps, their MiB and the MiB of it new in the store; after the jobs the import says the totals (`texture packs: <n> MiB of maps, <m> MiB of it new in the store`) |
+| upgrade | a pack of version 1 held its maps' pixels itself; each import rewrites every such pack under `<data>/materials` in place as an index (`h3_store_packs::upgrade_all`, `texture_pack::upgrade`): the same maps and checksum, the pixels moved to the raw files, no map converted again and `CONVERTER` untouched. It says `texture packs: <n> rewritten as indexes, ...`, and `texture pack not upgraded: <file>: <why>` for one that does not read, which stays as it is (its BSP then draws its materials' default maps) |
+| prune | after the commit and the sweep the import runs the raw prune (`Store::prune_raws`, a one-hour grace), which counts every pack's hashes as named: pixels no pack and no tag names any more go ([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources") |
 
-Each slot and source keeps a file of its own, because readers open packs by path. A file written over with other maps stops being a clone source. The browser's file system has no clones, so there every pack is written in full. The pack's line in `import.log` names the file it was cloned from.
-
-The regression test is `a_cloned_texture_pack_reads_back_identical_to_a_full_write`.
+Tested by `texture_packs_of_the_same_maps_store_their_pixels_once`, `version_1_texture_packs_upgrade_without_converting_their_maps` and, in `level-packs`, `two_packs_sharing_a_texture_store_its_pixels_once`, `an_index_reads_individual_textures_through_their_hashes` and `a_version_1_pack_upgrades_in_place_to_an_index`.
 
 ### Write failures
 

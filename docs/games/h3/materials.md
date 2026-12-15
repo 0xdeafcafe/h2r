@@ -143,20 +143,18 @@ The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and th
 
 ## The texture pack
 
-For a composed campaign zone, `h3_convert::textures::pack_zone` collects
-render methods from both structures and the level's objects before decoding
-images. Shared methods are read once. Animated maps keep the union of
-requested frames. The pack uses the combined structure's checksum, matching
-its lighting bundle.
+For a composed campaign zone, `h3_convert::textures::pack_zone` collects render methods from both structures and the level's objects before decoding images. Shared methods are read once. Animated maps keep the union of requested frames. The pack uses the combined structure's checksum, matching its lighting bundle.
 
 The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
+| File | an index, little-endian: `H2TP`, version 2, the BSP's structure checksum, the map count, then 52 bytes a map: key (u64), width, height (u32 each), format, curve, level count, a zero byte, and the SHA-256 of its pixels (`texture_pack::Entry`, `parse_index`). The readers refuse a version 1 pack, which held its pixels; the import rewrites one as an index ([import.md](import.md), "Texture packs share their pixels") |
+| Pixels | each map's levels, level 0 first, tight, as a raw file of the store, `<data>/tags/raw/<hh>/<sha256>` (`texture_pack::raw_path`): a map that several BSPs, source BSPs or levels read is on disk once ([import.md](import.md), "Texture packs share their pixels"). `Pack::write` stores the pixels the store lacks, then the index; `Pack::read` and `Index::read` read them by hash and check their length against the layout. The raw prune counts every pack's hashes as named ([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources") |
 | Written by | `h2 import halo3`, `texture packs` step after the level: `h3_convert::textures::pack` over the maps of every BSP material a family draws and of the level's object materials ("Object materials") |
 | BSP lookup | `halo3_textures` in the game glue selects a pack with the BSP's structure checksum |
-| Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads headers on first use and seeks to the requested image and its mips. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
+| Object lookup | The model loader searches extra packs by map stem and numeric BSP index. `texture_pack::Index` reads the index on first use and the requested image's raw file, its mips with it. The loader caches hits and misses. All animation frames come from the pack supplying image 0. |
 | Keys | `map_key` of the bitmap path; image `i` of a framed bitmap ("Map frames") `frame_key(map_key, i)` |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
 | Levels | contiguous from 0 as the bitmap reader gives |
