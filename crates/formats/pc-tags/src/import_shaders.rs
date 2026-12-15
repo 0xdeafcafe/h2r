@@ -322,13 +322,13 @@ impl Usual {
         Ok(self.learned.as_ref().and_then(|m| m.get(template)))
     }
 
-    /// Learned from `shaders` alone.
     /// What was learned for `template`, without reading a store; `None`
     /// before the first [`Usual::of`] or when no shader names it.
     pub fn learned(&self, template: &TagKey) -> Option<&Learned> {
         self.learned.as_ref().and_then(|m| m.get(template))
     }
 
+    /// Learned from `shaders` alone.
     pub fn from_shaders<'t>(shaders: impl IntoIterator<Item = &'t LooseTag>) -> Self {
         let mut t = Tallies::default();
         for s in shaders {

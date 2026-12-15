@@ -144,7 +144,7 @@ fn report_line(stem: &str, r: &ImportReport) -> String {
         "halo2 vista: {stem}: {} converted, {} from the store, {} sounds",
         r.converted,
         r.from_base.len(),
-        r.sounds
+        r.sounds + r.store_sounds
     );
     if !r.vista_shaders.is_empty() {
         let mut how: BTreeMap<String, usize> = BTreeMap::new();
@@ -335,6 +335,7 @@ mod tests {
                 (key(b"scen", "invented\\tree"), key(b"scnr", "invented\\level")),
             ],
             sounds: 2,
+            store_sounds: 0,
         };
         assert_eq!(
             report_line("invented", &r),

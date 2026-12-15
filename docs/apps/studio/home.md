@@ -1,6 +1,6 @@
 # Studio Get Started
 
-Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
+Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps and Halo 2 Vista maps list and install but do not open in Studio. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
 Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
@@ -208,8 +208,7 @@ and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
  [ Lockout ] [ Ascension ] [ Midship ] [ Zanzibar ] ...
  (o) Halo 2 Multiplayer Map Pack (Xbox disc)  2.0 GB · 9 maps [Out of date] Update
  [ Warlock ] [ Sanctuary ] ...
- [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not supported]
-    Halo 2 Vista maps are not supported
+ [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not installed] Install
  [ lockout ] [ ascension ] ...                       (dimmed)
 
  Halo 1
@@ -308,8 +307,9 @@ App::content() -> ui::content_home::draw
   Halo 1 level with `"halo1:a10"` (the card opens Halo 1 in its own
   read-only viewer instead).
 - Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
-  reads Xbox and Custom Edition maps), Halo 2 Vista (not supported
-  anywhere). Their cards stay, dimmed.
+  reads Xbox and Custom Edition maps), Halo 2 Vista (Install converts
+  them for the game, [vista-import.md](../../formats/map/vista-import.md)).
+  Their cards stay, dimmed.
 - The install state is per converter, as `h2 import` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
   store's ([import](../cli/import.md#discovery-and-execution)).

@@ -1,6 +1,6 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
-Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
+Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back; no imported map has been loaded by the game. Shaders no rule fits are approximated, and tags only Vista's shared map holds are left out.
 Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
@@ -129,9 +129,13 @@ store at `store`:
 | `index_word_14` | the shared map's |
 | `header_template`, `low_detail` | none: every low-detail picture is laid into the new map's own region |
 
-A main menu has no gameplay view and is refused. A `snd!` taken from the
-base that the shared map's manifest does not list would index another
-map's gestalt: the call fails naming each.
+A main menu has no gameplay view and is refused.
+
+| A `snd!` taken from the base that | Result |
+|---|---|
+| the Xbox shared map's manifest lists | its indices are the base gestalt's: kept |
+| another Xbox map of the store lists (Vista's shared map holds sounds the Xbox one leaves to its levels) | read as that map reads it (`TagRepo::for_map`) and settled from that map's gestalt, as an own sound is ([Sounds](#sounds)); counted in `store_sounds` |
+| no map of the store with a gestalt lists | the call fails naming each |
 
 | `ImportReport` field | Holds |
 |---|---|
@@ -142,6 +146,7 @@ map's gestalt: the call fails naming each.
 | `refused` | tags that did not import, with the reason |
 | `absent` | tags only Vista's shared map holds, left out, each with the tag naming it |
 | `sounds` | own sounds settled into the map's gestalt ([Sounds](#sounds)) |
+| `store_sounds` | sounds of other Xbox maps settled into it (`to_xbox_map_over_store`) |
 
 ## Sounds
 
@@ -224,31 +229,39 @@ keeps the levels it converted before, or is off and says why.
 
 ## Checked on the owner's maps
 
-The ignored `the_owners_multiplayer_maps_import` walks `closure(roots())`
-of each map of `H2_PC_MAPS` other than the main menu and shared caches,
-through `VistaImport` over the store at `H2_TAGS`
-([switches](../../runtime/switches.md)). It prints per group the tags
-converted, taken from the base and refused, with the first reason, and
-fails on a refusal in a group outside its `KNOWN_REFUSED` list (`shad` is in it: a shader no rule fits is refused) (**V** that
-test).
+Three ignored tests run on the maps of `H2_PC_MAPS` over the store at
+`H2_TAGS` ([switches](../../runtime/switches.md)); the main menu and
+shared caches are skipped by the first two.
 
-| Map | Own tags | Closure | Do not import |
-|---|---|---|---|
-| multiplayer 1 | 229 | 3845 | 4: the `sbsp`, the `ltmp`, a `scen` and an `ssce` of Vista's shared map |
-| multiplayer 2 | 329 | 3962 | 4: the `sbsp`, the `ltmp`, a `scen` and a `bloc` of Vista's shared map |
+| Test | Does | Fails when |
+|---|---|---|
+| `the_owners_multiplayer_maps_import` | walks `closure(roots())` through `VistaImport`; prints per group the tags converted, taken from the base and refused | any tag is refused |
+| `the_owners_multiplayer_maps_build_over_the_store` | `to_xbox_map_over_store`, then reads the result as an Xbox map | a map does not build, or has no scenario or globals |
+| `the_owners_shaders_refit` | refits every own `shad` (also the ones the import takes from the store) and compares with the store's of the same name | never: it measures |
 
-The measured run refused the `sbsp` for its decorator streams (descriptors
-inline in the section) and the `ltmp` for its colour stream (Vista `0x2e`);
-[pc-geometry.md](../tags/pc-geometry.md) has rules for both, and the run
-has not been repeated with them.
+**V** those tests, both multiplayer maps:
 
-The BSP and lightmap name most of a map's own shaders and bitmaps, so the
-closure grows when they convert.
+| Map | Own tags | Closure | Refused | Absent | Built map | Own sounds settled | Sounds from other Xbox maps |
+|---|---|---|---|---|---|---|---|
+| multiplayer 1 | 229 | 4013 | 0 | 2 (`scen`, `ssce`) | 60.7 MB, 4696 tags | 2 | 4 |
+| multiplayer 2 | 329 | 4223 | 0 | 2 (`scen`, `bloc`) | 63.9 MB, 4907 tags | 8 | 6 |
+
+Own shaders by rule (`the_owners_shaders_refit`); "equal" is against the
+store's shader of the same name, where it has one:
+
+| Map | Own `shad` | Copied (equal) | Recoloured (equal) | Reslotted (equal) | Approximated | No Vista template |
+|---|---|---|---|---|---|---|
+| main menu | 102 | 9 (8 of 9) | 40 (30 of 40) | 22 (0 of 22) | 31 | 0 |
+| multiplayer 1 | 56 | 9 (2 of 3) | 6 (3 of 3) | 26 (0 of 16) | 12 | 3 |
+| multiplayer 2 | 96 | 4 (3 of 4) | 5 (2 of 2) | 73 (0 of 53) | 9 | 5 |
+
+No re-slotted shader equals the store's shader of its name; why is not
+known.
 
 ## Not verified
 
 - Whether a built map loads and plays in the game.
-- Whether the Xbox store holds every `spas` and `stem` the maps' own shaders name: the closure does not reach them until the BSP converts.
+- Why a re-slotted `shad` differs from the store's of the same name, and whether it draws the same.
 - Whether a refitted or approximated `shad` renders right on the Xbox engine.
 - Whether a settled own sound plays in the game.
 - Whether `h2 import` converts a real Vista folder end to end: the converter has not been run on the owner's maps.

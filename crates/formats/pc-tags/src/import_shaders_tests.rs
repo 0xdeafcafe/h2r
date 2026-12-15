@@ -346,6 +346,7 @@ fn other_templates_reslot_the_shader_and_drop_its_animations() {
         imps: vec![[0, 0, 0, packed(0, 1), 0]],
         anims: vec![[0x83, 0, 0, 0]],
         params: vec![0, 1, -1],
+        ..Default::default()
     };
     let shad = shader(&vista_key(), &s);
     let got = fit(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox)).unwrap();
