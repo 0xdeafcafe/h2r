@@ -537,6 +537,9 @@ pub struct Queue {
     arena: Option<hot_tags::arena::Link>,
     active_scenario: Option<(String, u32)>,
     game_ticket: Option<u64>,
+    /// The local caller retains its ticket until it has restored the DVD
+    /// source. A menu request remains available during that interval.
+    local_game: Option<u64>,
     reload: Option<Reload>,
     handoff: Option<ReloadHandoff>,
     transition: Option<activation::Transition>,
@@ -646,6 +649,9 @@ impl PendingCall {
 impl Drop for PendingCall {
     fn drop(&mut self) {
         let mut q = lock(&self.queue);
+        if q.local_game == Some(self.ticket) {
+            q.local_game = None;
+        }
         if self.preparing {
             q.waiting.remove(&self.ticket);
             q.release_game(self.ticket);
@@ -668,7 +674,8 @@ pub fn submit(queue: &Shared, call: Call) -> Result<PendingCall, String> {
 }
 
 /// Claim the next game transition and recheck its lobby at dispatch, before
-/// any options calls run. A local start has no editor reload to reconcile.
+/// any options calls run. Retain the ticket until the local source is
+/// released, including after consuming its outcome.
 pub fn queue_local_game(
     queue: &Shared,
     steps: Vec<GameStep>,
@@ -685,7 +692,7 @@ pub fn queue_local_game(
         check(m).map_err(refused)
     });
     let ticket = q.submit(queue, Call::QueueGame { steps }, Some(check))?;
-    q.game_ticket = Some(ticket.ticket);
+    q.local_game = Some(ticket.ticket);
     Ok(ticket)
 }
 
@@ -851,7 +858,10 @@ impl Queue {
             );
         }
         if game && self.game_ticket.is_some() {
-            return Err("another game start already owns the pending transition".into());
+            return Err("an editor reload already owns the pending transition".into());
+        }
+        if game && self.local_game.is_some() {
+            return Err("return to the main menu to release the local map first".into());
         }
         self.next += 1;
         let ticket = self.next;
@@ -906,6 +916,9 @@ impl Queue {
 
     /// Why a machine snapshot would lose or repeat pending work.
     pub fn live(&self) -> Option<String> {
+        if self.local_game.is_some() {
+            return Some("a local game owns a temporary map source".into());
+        }
         if self.reload_transition_pending() {
             return Some("an editor reload is waiting for its map to start".into());
         }
@@ -2328,7 +2341,7 @@ async fn run_batch(
             .map(|w| w.check.take());
         let editor_reload = matches!(&check, Some(Some(_)))
             && matches!(&call, Call::QueueGame { .. })
-            && lock(&queue).reload.as_ref().is_some_and(|r| r.ticket == ticket);
+            && lock(&queue).local_game != Some(ticket);
         let authorized = match check {
             Some(Some(check)) => cx.read(check),
             Some(None) => Ok(()),

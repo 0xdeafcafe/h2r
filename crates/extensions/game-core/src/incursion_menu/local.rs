@@ -145,7 +145,7 @@ fn local_steps(
 
 enum Phase {
     Preparing,
-    Submitted(calls::PendingCall),
+    Submitted,
     Loading,
     Playing,
     Releasing {
@@ -158,6 +158,7 @@ struct Round {
     start: Start,
     phase: Phase,
     lease: Option<IncursionLease>,
+    ticket: Option<calls::PendingCall>,
     error: Option<String>,
 }
 
@@ -186,6 +187,7 @@ impl Round {
             start,
             phase: Phase::Preparing,
             lease: None,
+            ticket: None,
             error: None,
         }
     }
@@ -232,7 +234,8 @@ impl Round {
             .day_night;
         LIGHT.store(if day_night { 2 } else { 1 }, Ordering::Release);
         self.start.waited = 0;
-        self.phase = Phase::Submitted(ticket);
+        self.ticket = Some(ticket);
+        self.phase = Phase::Submitted;
         Ok(())
     }
 
@@ -244,7 +247,7 @@ impl Round {
                     Err(why) => failed(why, true, false),
                 };
             }
-            Phase::Submitted(ticket) => match ticket.outcome() {
+            Phase::Submitted => match self.ticket.as_ref().expect("submitted call").outcome() {
                 None => return Action::Wait,
                 Some(Err(error)) => return failed(error.message, true, false),
                 Some(Ok(_)) => self.phase = Phase::Loading,
@@ -415,4 +418,60 @@ pub fn install_queue(
             }
         }
     });
+}
+
+#[cfg(all(test, feature = "rules"))]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn ownership_requires_both_the_local_epoch_and_the_loaded_header() {
+        let mut m = FakeGuest::new();
+        let current: Epoch = Box::new(|| true);
+        let expired: Epoch = Box::new(|| false);
+        m.put(crate::health::CACHE_MAP_NAME, b"Incursion\0");
+        assert!(!owned(&m, None));
+        assert!(owned(&m, Some(&current)));
+        assert!(!owned(&m, Some(&expired)));
+        m.put(crate::health::CACHE_MAP_NAME, b"coagulation\0");
+        assert!(!owned(&m, Some(&current)));
+    }
+
+    #[test]
+    fn local_queue_writes_the_full_incursion_record_and_rejects_replay_or_drift() {
+        let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+        let bundle = variants::portable::from_script(&ir, None, &[]).unwrap();
+        let mut request = boot::Request {
+            name: "coagulation".into(),
+            scenario: r"scenarios\multi\halo\coagulation\coagulation".into(),
+            campaign: u32::MAX,
+            map: 90,
+            difficulty: boot::Difficulty::Normal,
+            kind: boot::Kind::Multiplayer,
+            options: None,
+            variant: None,
+        };
+        let mut choice = bundle.variant().unwrap();
+        choice.set_name("My expedition").unwrap();
+        assert!(local_steps(&request, choice.bytes()).is_err());
+        request.set_variant(&bundle.canonical()).unwrap();
+        let steps = local_steps(&request, choice.bytes()).unwrap();
+        let record = request.variant.as_ref().unwrap().record_bytes();
+        assert!(steps.iter().any(|s| matches!(s,
+            calls::GameStep::Write { offset, bytes } if *offset == boot::OPT_VARIANT && bytes.as_slice() == record
+        )));
+        assert!(steps.iter().any(|s| matches!(s,
+            calls::GameStep::Write { offset, bytes } if *offset == boot::OPT_SESSION && bytes.as_slice() == [1]
+        )));
+        let mut ext = choice.ext();
+        ext.script.options ^= 1;
+        choice.set_ext(&ext).unwrap();
+        assert!(local_steps(&request, choice.bytes()).is_err());
+        request.options = Some(vec![]);
+        assert!(local_steps(&request, bundle.variant().unwrap().bytes()).is_err());
+        request.options = None;
+        request.scenario = "ascension".into();
+        assert!(local_steps(&request, bundle.variant().unwrap().bytes()).is_err());
+    }
 }

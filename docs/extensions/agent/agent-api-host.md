@@ -163,6 +163,10 @@ copies the new build, since the queue retires the running slot's key
 `crates/extensions/game-core/src/game_load.rs`; it needs the `agent-calls`
 feature.
 
+While a local Incursion round owns a temporary map source, the queue
+refuses other game loads and machine snapshots. Use `game.menu` to leave
+the round and wait for the main menu to release the source.
+
 The answer comes after the next tick: `{name, scenario, kind, difficulty?,
 variant?, set?, check, queued}`, `kind` being `campaign` or `multiplayer`,
 `check` the game's options check and `queued` whether the options went to

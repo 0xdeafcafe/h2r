@@ -440,6 +440,11 @@ mod tests {
                     crate::coop_probe::NO_DIFFICULTY,
                 );
             assert_eq!(eligible(&m, Mode::Multiplayer), Ok(()));
+            if class == 0 {
+                m.put_u32(s + at::PROTOCOL, 1);
+                assert_eq!(eligible(&m, Mode::Multiplayer), Err(SESSION));
+                m.put_u32(s + at::PROTOCOL, 0);
+            }
             m.put_u32(s + at::PEER_COUNT, 2);
             assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
             m.put_u32(s + at::PEER_COUNT, 1)
