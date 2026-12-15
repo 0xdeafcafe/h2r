@@ -988,6 +988,26 @@ points! { ALL;
     UNIT_IMPORT_ANIMATION @ 0x000d_1410: [fn(unit: eax) -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `bipd` level's function import (slot `+4c`).
     BIPED_FUNCTION_IMPORT @ 0x000d_e3b0: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The base import's angle wrap: `angle - reference`, folded by a turn (`[547634]`, `[547638]`).
+    OBJECT_IMPORT_ANGLE_WRAP @ 0x000b_ff60: [fn(angle: xmm0, reference: stack 0) -> xmm0 ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A base import fraction from the world's tick count `[[4de2f4]+14]` and the time globals.
+    OBJECT_IMPORT_WORLD_FRACTION @ 0x000b_ca70: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A base import value from `139090`'s case 1 to 4.
+    OBJECT_IMPORT_CLOCK_CASE @ 0x000b_cbb0: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The base import's clock hour (`139030`'s, 1 to 24 mod 12) as a fraction.
+    OBJECT_IMPORT_CLOCK_HOUR @ 0x000b_cad0: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The base import's clock minute (0 to 59) as a fraction.
+    OBJECT_IMPORT_CLOCK_MINUTE @ 0x000b_cb10: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The base import's clock second (0 to 59) as a fraction.
+    OBJECT_IMPORT_CLOCK_SECOND @ 0x000b_cb60: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A base import fraction of the time since `[[5107e8]+4]`, through the curve `17ca10`.
+    OBJECT_IMPORT_TIMED_CURVE @ 0x000c_18e0: [fn() -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The base import's component names: a byte of the body's `+24`..`+26` as a value, `al` 1 when answered.
+    OBJECT_IMPORT_COMPONENT @ 0x000b_c970: [fn(name: eax, object: ecx, value: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A player's scale for the base import's shield name, by game type and the player's `+c1`.
+    PLAYER_IMPORT_SHIELD_SCALE @ 0x0015_88b0: [fn(player: ecx, kind: stack 0) -> xmm0 ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation record's ratio for the unit import `d1410`: its `+1c` over the animation's frame count.
+    UNIT_IMPORT_ANIMATION_RATIO @ 0x001c_6e30: [fn(record: esi) -> xmm0 ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `vehi` level's function import (slot `+4c`).
     VEHICLE_FUNCTION_IMPORT @ 0x000f_6d10: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `weap` level's function import (slot `+4c`).

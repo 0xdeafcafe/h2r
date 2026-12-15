@@ -14,6 +14,8 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod aim_assist;
+pub mod base_import;
+pub mod biped_import;
 pub mod anim_channels;
 pub mod biped;
 pub mod biped_leaves;
@@ -80,6 +82,7 @@ pub mod trail_spawn;
 pub mod unit;
 pub mod unit_part;
 pub mod unit_update;
+pub mod unit_import;
 pub mod object_position;
 pub mod vehicle;
 pub mod vehicle_contact_sound;
