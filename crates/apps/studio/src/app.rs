@@ -77,6 +77,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
+pub mod lighting;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -1117,6 +1118,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
+    pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
     pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
@@ -1303,6 +1306,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            lighting_tool: Default::default(),
             mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),

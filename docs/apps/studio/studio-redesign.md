@@ -110,6 +110,7 @@ footer drawer or a second library.
 | The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
+| Every light of the level | Scenario > **Lighting** ([lighting-editor.md](lighting-editor.md)): placed lights, light tags, emitters, the sun and sky; the selected light's look, its placements and solo or mute | the tool rail |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |

@@ -31,6 +31,7 @@ mod imports_panel;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
+mod lighting;
 mod physics_lab;
 mod light_env;
 mod light_sky;

@@ -14,6 +14,7 @@ pub(crate) mod daylight;
 mod decals;
 pub(crate) mod encounters;
 mod game_setup;
+mod lighting;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -897,6 +898,10 @@ impl ViewportView {
             return r;
         }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
+            return r;
+        }
+        // The Lighting tool's placement, while Move is on.
+        if let Some(r) = self.lighting_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
         // So does the Encounters tab's selected spawn or firing position.

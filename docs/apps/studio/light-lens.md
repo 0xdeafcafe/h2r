@@ -638,3 +638,4 @@ A/B flip's speed with many dials, and a light picked in the World.
 
 [benches.md](benches.md), "7. Light"; [clouds.md](../../engine/native-render/post/clouds.md);
 [inspect.md](inspect.md), "Live values".
+[lighting-editor.md](lighting-editor.md): every light of the level edited in one list.

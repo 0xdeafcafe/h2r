@@ -15,6 +15,9 @@ pub enum LevelTab {
     Tags,
     /// Time of day, sky, clouds, atmosphere, lights and bake.
     Environment,
+    /// Every light of the level: the list, the selected light and its
+    /// placements (docs/apps/studio/lighting-editor.md).
+    Lighting,
     /// The structure's areas and the mesh tools.
     Geometry,
     /// A campaign level's squads, spawns, zones and orders.
@@ -30,10 +33,11 @@ pub enum LevelTab {
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Outliner,
         Self::Tags,
         Self::Environment,
+        Self::Lighting,
         Self::Geometry,
         Self::Encounters,
         Self::Firefight,
@@ -48,6 +52,7 @@ impl LevelTab {
             Self::Outliner => "Outliner",
             Self::Tags => "Scenario tags",
             Self::Environment => "Environment",
+            Self::Lighting => "Lighting",
             Self::Geometry => "Geometry",
             Self::Encounters => "Encounters",
             Self::Firefight => "Firefight",
@@ -69,6 +74,7 @@ impl LevelTab {
             Self::Outliner => "outliner",
             Self::Tags => "tags",
             Self::Environment => "environment",
+            Self::Lighting => "lighting",
             Self::Geometry => "geometry",
             Self::Encounters => "encounters",
             Self::Firefight => "firefight",
@@ -84,6 +90,7 @@ impl LevelTab {
     pub fn of_lens(lens: &str) -> Option<Self> {
         Some(match lens {
             "light" | "environment" => Self::Environment,
+            "lighting" => Self::Lighting,
             "playtest" => Self::Playtest,
             "scripts" => Self::Scripts,
             "cinematics" => Self::Cinematics,

@@ -293,6 +293,11 @@ pub mod method {
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
+    // The Lighting tool (api/lighting.rs; docs/apps/studio/lighting-editor.md):
+    // every light of the level, one edited, placements added and moved.
+    pub const LIGHT_LIST: &str = "light.list";
+    pub const LIGHT_EDIT: &str = "light.edit";
+    pub const LIGHT_PLACE: &str = "light.place";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.

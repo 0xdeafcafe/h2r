@@ -47,6 +47,7 @@ mod bench_tests;
 mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
+mod lighting_tests;
 mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
@@ -2103,6 +2104,10 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
+                        // The invented level has no light to edit or place
+                        // (api/tests/lighting_tests.rs).
+                        | m::LIGHT_EDIT
+                        | m::LIGHT_PLACE
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
                         | m::ENV_SUN
