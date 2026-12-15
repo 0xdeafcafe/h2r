@@ -34,6 +34,8 @@ pub struct ImportReport {
     pub revision: String,
     /// Omitted records, grouped by source class and reason.
     pub losses: BTreeMap<String, usize>,
+    /// Stand-in placements grouped by source class, source path and target.
+    pub substitutions: BTreeMap<String, usize>,
     /// Matched and omitted placements by source class.
     pub placements: BTreeMap<&'static str, PlacementCount>,
 }
@@ -41,6 +43,7 @@ pub struct ImportReport {
 #[derive(Clone, Debug, Default)]
 pub struct PlacementCount {
     pub placed: usize,
+    pub substituted: usize,
     pub omitted: usize,
 }
 
@@ -132,6 +135,7 @@ fn import(
         collision_surfaces: 0,
         revision: String::new(),
         losses: BTreeMap::new(),
+        substitutions: BTreeMap::new(),
         placements: BTreeMap::new(),
     };
     let options = structure_import::Options {

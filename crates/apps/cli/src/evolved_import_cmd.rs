@@ -83,9 +83,12 @@ pub(super) fn import(args: &[String]) -> Result<()> {
     );
     for (class, count) in &report.placements {
         println!(
-            "{class}: {} placed, {} omitted",
-            count.placed, count.omitted
+            "{class}: {} placed ({} stand-ins), {} omitted",
+            count.placed, count.substituted, count.omitted
         );
+    }
+    for (mapping, count) in &report.substitutions {
+        println!("Substituted {count} {mapping}");
     }
     for (reason, count) in &report.losses {
         println!("Omitted {count} {reason}");

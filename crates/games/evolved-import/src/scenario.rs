@@ -118,7 +118,9 @@ pub(crate) fn write(
             );
             continue;
         };
-        let Some(key) = counterpart(asset, &available) else {
+        let exact = counterpart(asset, &available);
+        let substituted = exact.is_none();
+        let Some(key) = exact.or_else(|| stand_in(asset, &available)) else {
             lose(
                 losses,
                 &format!(
@@ -141,6 +143,14 @@ pub(crate) fn write(
             );
             continue;
         };
+        if substituted {
+            count.substituted += 1;
+            let mapping = format!(
+                "{}: {} => {}.{}",
+                placement.block, asset.path, key.path, ty.group
+            );
+            *report.substitutions.entry(mapping).or_default() += 1;
+        }
         let (_, _, stride) = ty.placement.expect("placeable type");
         let (palette, rows, slots) = blocks.entry(ty.index).or_default();
         let slot = if let Some(&slot) = slots.get(&key) {
@@ -276,13 +286,7 @@ pub(crate) fn write(
 
 fn counterpart(asset: &SourceAsset, available: &BTreeSet<TagKey>) -> Option<TagKey> {
     let group = asset.group.parse().ok()?;
-    let path = asset
-        .path
-        .split('\\')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\\")
-        .to_ascii_lowercase();
+    let path = normalized_path(asset);
     let relative = path.strip_prefix("objects\\").unwrap_or(&path);
     let normalized = relative.replace('_', " ");
     let alias = match relative {
@@ -325,6 +329,69 @@ fn counterpart(asset: &SourceAsset, available: &BTreeSet<TagKey>) -> Option<TagK
     .flatten()
     .map(|path| TagKey::new(group, format!("halo1\\{path}")))
     .find(|key| available.contains(key))
+}
+
+fn normalized_path(asset: &SourceAsset) -> String {
+    asset
+        .path
+        .split('\\')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\\")
+        .to_ascii_lowercase()
+}
+
+// The source group and path limit each approximation to known E10 assets.
+// Use the target's class when writing a lift or door authored as a source crate.
+fn stand_in(asset: &SourceAsset, available: &BTreeSet<TagKey>) -> Option<TagKey> {
+    let path = normalized_path(asset);
+    let (folder, leaf) = path.rsplit_once('\\')?;
+    let covenant_prop = folder.starts_with(r"objects\props\covenant\");
+    let e10 = folder.starts_with(r"objects\levels\halo1\solo\e10\");
+    let (group, target) = match (asset.group.as_str(), leaf) {
+        ("bloc", leaf) if covenant_prop && leaf.starts_with("cov_crate_small_door_") => {
+            ("mach", r"halo1\levels\a50\devices\small door\small door")
+        }
+        ("bloc", leaf)
+            if covenant_prop
+                && (leaf.starts_with("cov_crate_")
+                    || leaf.starts_with("crate_comm_")
+                    || leaf.starts_with("crate_space_")
+                    || leaf.starts_with("crate_small")) =>
+        {
+            ("bloc", r"halo1\cinematics\props\b30_falling_box")
+        }
+        ("bloc", leaf)
+            if folder.starts_with(r"objects\props\unsc\")
+                && leaf.starts_with("unsc_gen_prop_crate_") =>
+        {
+            ("bloc", r"halo1\cinematics\props\b30_falling_box")
+        }
+        ("bloc", leaf)
+            if e10 && (leaf.starts_with("e10_gravity_lift_") || leaf == "glr_gravlift_up") =>
+        {
+            (
+                "mach",
+                r"halo1\levels\b40\devices\b40_towerlift\b40_towerlift",
+            )
+        }
+        (
+            "mach",
+            "cov_corridor_door_a" | "cov_san_corridor_door_a" | "cov_door_a" | "cov_johnson_window",
+        ) => ("mach", r"halo1\levels\a50\devices\small door\small door"),
+        ("mach", "cov_prison_door") => {
+            ("mach", r"halo1\levels\a50\devices\prison door\prison door")
+        }
+        ("scen", "cov_portable_shield") if covenant_prop => {
+            ("scen", r"halo1\scenery\teleporter_shield\teleporter")
+        }
+        ("weap", "smg") if folder == r"objects\weapons\rifle\assault_rifle" => {
+            ("weap", r"halo1\weapons\assault rifle\assault rifle")
+        }
+        _ => return None,
+    };
+    let key = TagKey::new(group.parse().ok()?, target);
+    available.contains(&key).then_some(key)
 }
 
 fn lose(losses: &mut BTreeMap<String, usize>, reason: &str) {

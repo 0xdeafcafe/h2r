@@ -93,6 +93,14 @@ fn fixture_store(path: &Path) -> TagKey {
     }
     let scenery = TagKey::new(FourCC(*b"scen"), "halo1\\scenery\\fixture\\fixture");
     put(&mut repo, scenery.clone(), vec![array(4, vec![])]);
+    put(
+        &mut repo,
+        TagKey::new(
+            FourCC(*b"scen"),
+            r"halo1\scenery\teleporter_shield\teleporter",
+        ),
+        vec![array(4, vec![])],
+    );
     scenery
 }
 
@@ -183,12 +191,21 @@ fn invented_e10_geometry_and_scenario_reach_the_level_store() {
         },
     );
 
+    let mut shield = placement(2, "shield");
+    shield.asset.as_mut().unwrap().path =
+        r"objects\props\covenant\cov_portable_shield\cov_portable_shield".into();
+    scenario.placements.push(shield);
     let report = import_e10_with_scenario(folder.path(), &geometry, &scenario).unwrap();
     assert_eq!(report.bsps, 2);
     assert_eq!(report.triangles, 4);
     assert!(report.collision_surfaces > 0);
     assert!(!report.revision.is_empty());
-    assert_eq!(report.placements["scenery"].placed, 1);
+    assert_eq!(report.placements["scenery"].placed, 2);
+    assert_eq!(report.placements["scenery"].substituted, 1);
+    assert_eq!(
+        report.substitutions.values().copied().collect::<Vec<_>>(),
+        vec![1]
+    );
     assert_eq!(report.placements["scenery"].omitted, 1);
     assert_eq!(
         report
@@ -224,8 +241,8 @@ fn invented_e10_geometry_and_scenario_reach_the_level_store() {
     assert_eq!(&volumes.bytes[0x40..0x42], &0u16.to_le_bytes());
     assert_eq!(block(tree, 0x230).bytes, 0u16.to_le_bytes());
     let (placements, palette, _) = tags::object::OBJECT_TYPES[6].placement.unwrap();
-    assert_eq!(block(tree, u32::from(placements)).count, 1);
-    assert_eq!(block(tree, u32::from(palette)).count, 1);
+    assert_eq!(block(tree, u32::from(placements)).count, 2);
+    assert_eq!(block(tree, u32::from(palette)).count, 2);
     let bsps = block(tree, BSPS);
     assert_eq!(bsps.count, 2);
     assert!(matches!(

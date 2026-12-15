@@ -19,7 +19,7 @@ counterclockwise from the front.
 
 The importer gives the stand-in
 structure to the shared [structure tools](../../apps/studio/blockout.md)
-and writes the scenario and structure keys under `evolved\\` in the
+and writes the scenario and structure keys under `evolved\` in the
 store.
 
 The level record at `<data>/tags/evolved/levels/e10.toml` selects
@@ -46,7 +46,17 @@ import needs only the Halo 2 store. [Campaign Evolved containers](containers.md)
 Pass the container and the runtime definitions directory to import the
 source scenario with diagnostic floors in source coordinates. Extract
 Halo 1 into the same store with `h2 import halo1` to supply object
-counterparts. [Halo 1 campaign conversion](../h1/campaign/campaign-levels.md)
+counterparts. To populate the object tags for a10, a50 and b30 from the
+original Xbox disc, run the targeted campaign import against the same
+extracted Halo 2 store.
+
+The E10 crate,
+corridor-door and terminal paths are absent from their Xbox tag indexes.
+[Halo 1 campaign conversion](../h1/campaign/campaign-levels.md)
+
+```sh
+h2 import halo1 "$HALO1_ISO" --disc "$HALO2_ISO" --data "$H2_DATA" --only a10 --only a50 --only b30 --no-cards
+```
 
 ```sh
 h2 import evolved e10 --container "$EVOLVED_UTOC" --definitions "$EVOLVED_DEFINITIONS" --data "$H2_DATA"
@@ -59,10 +69,14 @@ writer opens the BSP containing insertion zero's first player at Halo 2
 BSP slot zero and keeps the remaining BSPs in source order. It writes the
 source start positions, yaw and BSP indices.
 
-The writer binds placement palette paths to the installed `halo1\` tag
+The writer binds placement palette paths to the installed `halo1\\` tag
 namespace. It tries the source path, its CE spelling, and specific path
-aliases for renamed CE objects. The command reports placed and omitted
-counts by source class, with each missing counterpart named by path.
+aliases for renamed CE objects.
+
+When a match is missing, a curated stand-in
+can supply a stored Halo 1 object for known E10 palette paths. The command
+reports placed, substituted and omitted counts by source class and names
+each substitution and missing path.
 [Scenario preview evidence](notes/2026-12-15-e10-scenario-preview.md)
 Boxes with valid attachments become Halo 2 trigger volumes. The writer
 links immediate kill triggers to their converted boxes and uses generated
