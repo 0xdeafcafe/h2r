@@ -19,7 +19,7 @@ const BANDS: [(&str, &str); 5] = [
 ];
 
 /// Run a command and return its stderr (ffmpeg writes its measurements there).
-fn run(args: &[&str]) -> Result<String> {
+fn exec(args: &[&str]) -> Result<String> {
     let r = Command::new(args[0])
         .args(&args[1..])
         .output()
@@ -31,7 +31,7 @@ fn run(args: &[&str]) -> Result<String> {
 fn bands(f: &str) -> Result<Vec<(&'static str, f64)>> {
     let mut o: Vec<(&'static str, f64)> = Vec::new();
     for (n, flt) in BANDS {
-        let r = run(&[
+        let r = exec(&[
             "ffmpeg", "-hide_banner", "-i", f, "-af", &format!("{flt},volumedetect"), "-f", "null", "-",
         ])?;
         let line = r
@@ -55,7 +55,7 @@ fn get(b: &[(&'static str, f64)], k: &str) -> f64 {
 }
 
 fn loud(f: &str) -> Result<Value> {
-    let s = run(&[
+    let s = exec(&[
         "ffmpeg", "-hide_banner", "-i", f, "-af", "loudnorm=print_format=json", "-f", "null", "-",
     ])?;
     let a = s.rfind('{').with_context(|| format!("no loudnorm output for {f}"))?;
@@ -141,7 +141,7 @@ pub fn run(args: &[String]) -> Result<bool> {
         let mut vol = 6.0;
         let mut b = Vec::new();
         for _ in 0..5 {
-            run(&[
+            exec(&[
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", &f, "-af", &chain(&g, vol),
                 "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", &o,
             ])?;

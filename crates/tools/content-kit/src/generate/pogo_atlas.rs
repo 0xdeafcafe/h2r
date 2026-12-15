@@ -243,7 +243,7 @@ fn paint_unsc(c: &mut Canvas) {
     c.paint("foot", foot);
 
     c.paint("accent", worn_metal(rgb(196, 154, 34), steel, 81));
-    for y in 96..128 {
+    for y in 96i64..128 {
         for x in 0..128 {
             if (x + y).div_euclid(12) % 2 == 0 && fbm(x as f64, y as f64, 7.0, 82) > 0.3 {
                 c.blend("accent", x, y, rgb(22, 22, 20), 0.9);
@@ -405,7 +405,7 @@ fn paint_forerunner(c: &mut Canvas) {
     seams(c, "body", &[0, 85, 170, 255], &[10, 118], rgb(70, 76, 86), rgb(222, 228, 234));
     engrave(c, "body", 202, 26, rgb(74, 80, 92), rgb(226, 232, 238), None);
     for x in [42i64, 127, 212] {
-        for y in 24..104 {
+        for y in 24i64..104 {
             let fall = 1.0 - (y - 64).abs() as f64 / 44.0;
             c.blend("body", x, y, blue, 0.9 * fall);
             c.blend("body", x - 1, y, blue, 0.35 * fall);
