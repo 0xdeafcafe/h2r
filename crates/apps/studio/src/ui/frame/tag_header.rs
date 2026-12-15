@@ -963,11 +963,16 @@ mod tests {
         let words: Vec<String> = views(&a, shader.group).into_iter().map(|v| v.label).collect();
         assert_eq!(words[..2], ["Fields", "Program"], "{words:?}");
         assert!(words.contains(&"Bytes".to_owned()));
-        // A group with no views: the lenses as they are.
+        // A weapon has the Model view: its editor follows the form.
         let weap = tags::repo::TagKey::new(map::FourCC(*b"weap"), r"objects\test\blaster");
         let a = Address::tag(&weap);
-        let lenses: Vec<&str> = lenses(&a).into_iter().map(|(_, label)| label).collect();
         let shown: Vec<String> = views(&a, weap.group).into_iter().map(|v| v.label).collect();
+        assert_eq!(shown, ["Fields", "Model editor", "VR poses", "Bytes", "Live", "Patches"]);
+        // A group with no views: the lenses as they are.
+        let proj = tags::repo::TagKey::new(map::FourCC(*b"proj"), r"objects\test\bolt");
+        let a = Address::tag(&proj);
+        let lenses: Vec<&str> = lenses(&a).into_iter().map(|(_, label)| label).collect();
+        let shown: Vec<String> = views(&a, proj.group).into_iter().map(|v| v.label).collect();
         assert_eq!(shown, lenses);
         assert!(form_lens(&a, "primary"));
         assert!(!form_lens(&a, "bytes"));
