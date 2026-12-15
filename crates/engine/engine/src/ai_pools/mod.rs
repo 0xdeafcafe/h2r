@@ -8,13 +8,16 @@
 //! for the maker its return address names. Every other caller is left alone.
 //!
 //! Under the retail counts with no [`Reservation`] the plan is retail's and the feature installs
-//! no hook, so the block's layout and its size CRC (`[0x4e608c]`) are retail's. A row that would
-//! grow past [`WIDE_ROOM`], or past the block's free bytes when its allocation is made, is
-//! refused: the feature logs the [`Refusal`] once as a gap, and the row stays at retail's size.
+//! no hook, so the block's layout and its size CRC (`[0x4e608c]`) are retail's. Growth in the
+//! block is spent from [`WIDE_ROOM`]; a row past it lives outside the block ([`outside`]), in
+//! memory the feature takes at build, with its own checkpoint copies. A row the block or the
+//! feature's arena cannot hold is refused: the feature logs the [`Refusal`] once as a gap, and the
+//! row stays at retail's size.
 //!
 //! The swarm spawners' block (`28d9aa`, `ecx = 5`, bumped inline at `28d968`) is not a datum
 //! array and stays five records.
 
+pub mod outside;
 pub mod squads;
 
 use std::sync::Mutex;
@@ -42,8 +45,8 @@ pub const BLOCK_SIZE: u32 = 0x003f_e000;
 
 /// The bytes the wide rows may add to the game-state block, all rows together: the free bytes a
 /// measuring run reads after the heaviest map's initialisation, less a margin (ai-pools.md,
-/// "Setting the table"). Until it is measured it is 0, and every row that would grow in the
-/// block is refused.
+/// "Setting the table"). Until it is measured it is 0, and every row that grows lives outside the
+/// block.
 pub const WIDE_ROOM: u32 = 0;
 
 /// Which `Limits` count a pool's header takes.
@@ -216,6 +219,9 @@ pub enum Place {
     Retail,
     /// In the game-state block, at the row's size.
     Block,
+    /// Outside the block, in memory the feature takes at build ([`Pools::settle`]); the block
+    /// keeps retail's allocation for it, unused.
+    Outside,
 }
 
 /// One pool's plan.
@@ -250,8 +256,19 @@ impl std::fmt::Display for Refusal {
     }
 }
 
+/// Pool `i`'s row at retail's count with `reservation`: retail's, or in the block with the
+/// reservation's rows and tail.
+fn base(i: usize, reservation: Reservation) -> Row {
+    let pool = &POOLS[i];
+    let reserved = if i == SQUADS { reservation.squad_rows } else { 0 };
+    let tail = if i == GROUPS { reservation.group_tail_per_actor } else { 0 };
+    let row = Row { count: pool.retail, rows: pool.retail.max(reserved), tail_per_actor: tail, place: Place::Block };
+    if row.rows == pool.retail && tail == 0 { Row { place: Place::Retail, ..row } } else { row }
+}
+
 /// The rows for `limits` and `reservation`, with `room` bytes of the block for the wide rows to
-/// add, and the rows refused. A reservation's rows are the base, not counted against `room`.
+/// add, and the rows refused. A reservation's rows are the base, not counted against `room`; a
+/// row whose growth is past the room left goes [`Place::Outside`].
 pub fn plan(limits: &Limits, reservation: Reservation, room: u32) -> ([Row; 14], Vec<Refusal>) {
     let retail_actors = POOLS[ACTORS].retail;
     let actors = limits.actors.max(retail_actors);
@@ -259,11 +276,8 @@ pub fn plan(limits: &Limits, reservation: Reservation, room: u32) -> ([Row; 14],
     let mut refused = Vec::new();
     let rows = std::array::from_fn(|i| {
         let pool = &POOLS[i];
-        let reserved = if i == SQUADS { reservation.squad_rows } else { 0 };
-        let tail = if i == GROUPS { reservation.group_tail_per_actor } else { 0 };
+        let base = base(i, reservation);
         let count = pool.field.of(limits);
-        let base = Row { count: pool.retail, rows: pool.retail.max(reserved), tail_per_actor: tail, place: Place::Block };
-        let base = if base.rows == pool.retail && tail == 0 { Row { place: Place::Retail, ..base } } else { base };
         if count == pool.retail {
             return base;
         }
@@ -271,14 +285,10 @@ pub fn plan(limits: &Limits, reservation: Reservation, room: u32) -> ([Row; 14],
             refused.push(Refusal { pool: pool.name, why: format!("asks {count}, under retail's {}", pool.retail) });
             return base;
         }
-        let want = Row { count, rows: count.max(reserved), tail_per_actor: tail, place: Place::Block };
+        let want = Row { count, rows: count.max(base.rows), tail_per_actor: base.tail_per_actor, place: Place::Block };
         let extra = want.bytes(pool, actors).saturating_sub(base.bytes(pool, retail_actors));
         if spent.saturating_add(extra) > room {
-            refused.push(Refusal {
-                pool: pool.name,
-                why: format!("{count} needs {extra:#x} more bytes of the game-state block, {:#x} of the room is left", room - spent),
-            });
-            return base;
+            return Row { place: Place::Outside, ..want };
         }
         spent += extra;
         want
@@ -293,7 +303,9 @@ enum Done {
     Waiting,
     /// The allocation was made at the row's size.
     Grown,
-    /// The row was refused at its allocation: the maker goes on at retail's.
+    /// The block's allocation was left retail's; the array is made outside.
+    Outside,
+    /// The row was refused: the maker goes on at retail's.
     Refused,
 }
 
@@ -304,6 +316,9 @@ pub enum Answer {
     Pass,
     /// The allocation's bytes, or the header's count, for [`POOLS`]' row `.0`.
     Set(usize, u32),
+    /// Pool `.0` is made at `.1`, outside the block, with `.2` in its header: the buffer argument
+    /// is rewritten, and `esi` (the maker's copy of it) and `ebx` take `.1` and `.2`.
+    Outside(usize, u32, u32),
     /// The row stays retail's.
     Refused(Refusal),
 }
@@ -313,20 +328,26 @@ pub enum Answer {
 pub struct Pools {
     rows: [Row; 14],
     refused: Vec<Refusal>,
+    reservation: Reservation,
+    /// The actor capacity the plan sizes the tails behind the arrays by.
+    actors: u32,
+    /// Where each [`Place::Outside`] row lives, 0 for the rest.
+    outside: [u32; 14],
     done: Mutex<[Done; 14]>,
 }
 
 impl Pools {
     pub fn new(limits: &Limits, reservation: Reservation, room: u32) -> Self {
         let (rows, refused) = plan(limits, reservation, room);
-        Self { rows, refused, done: Mutex::new([Done::Waiting; 14]) }
+        let actors = limits.actors.max(POOLS[ACTORS].retail);
+        Self { rows, refused, reservation, actors, outside: [0; 14], done: Mutex::new([Done::Waiting; 14]) }
     }
 
     pub fn rows(&self) -> &[Row; 14] {
         &self.rows
     }
 
-    /// The rows the plan refused.
+    /// The rows refused, by the plan or by [`Self::settle`].
     pub fn refused(&self) -> &[Refusal] {
         &self.refused
     }
@@ -336,8 +357,44 @@ impl Pools {
         self.rows.iter().all(|r| r.place == Place::Retail)
     }
 
+    /// The bytes an outside row takes.
+    pub fn outside_bytes(&self, i: usize) -> u32 {
+        self.rows[i].bytes(&POOLS[i], self.actors)
+    }
+
+    /// Takes the memory of each [`Place::Outside`] row from `take` (the bytes; `None` when there
+    /// is no room). A row `take` cannot hold falls back to its base, and is refused.
+    pub fn settle(&mut self, mut take: impl FnMut(u32) -> Option<u32>) {
+        for i in 0..POOLS.len() {
+            if self.rows[i].place != Place::Outside {
+                continue;
+            }
+            let len = self.outside_bytes(i);
+            match take(len) {
+                Some(at) => self.outside[i] = at,
+                None => {
+                    self.rows[i] = base(i, self.reservation);
+                    self.refused.push(Refusal {
+                        pool: POOLS[i].name,
+                        why: format!("no room outside the game-state block for its {len:#x} bytes"),
+                    });
+                }
+            }
+        }
+    }
+
+    /// The arrays outside the block, `(address, bytes)` in table order: what a checkpoint and a
+    /// join carry ([`outside`]).
+    pub fn outside_spans(&self) -> Vec<(u32, u32)> {
+        (0..POOLS.len()).filter(|&i| self.outside[i] != 0).map(|i| (self.outside[i], self.outside_bytes(i))).collect()
+    }
+
     fn set(&self, i: usize, d: Done) {
         self.done.lock().unwrap_or_else(|e| e.into_inner())[i] = d;
+    }
+
+    fn done(&self, i: usize) -> Done {
+        self.done.lock().unwrap_or_else(|e| e.into_inner())[i]
     }
 
     fn refuse(&self, i: usize, why: String) -> Answer {
@@ -346,14 +403,21 @@ impl Pools {
     }
 
     /// The game-state allocator's entry (`0x124700`, `[esp]` the return address, `[esp+4]` the
-    /// bytes): for a pool's maker whose row is not retail's, the row's bytes when the block has
-    /// them free. An [`Answer::Set`] is written to `[esp+4]`.
+    /// bytes): for a pool's maker whose row is in the block, the row's bytes when the block has
+    /// them free. An [`Answer::Set`] is written to `[esp+4]`. An outside row's allocation stays
+    /// retail's.
     pub fn on_allocate(&self, m: &mut dyn GuestMemory, esp: u32) -> Result<Answer, MemFault> {
         let from = m.u32(esp)?;
         let Some(i) = POOLS.iter().position(|p| p.allocated_from == from) else { return Ok(Answer::Pass) };
         let (pool, row) = (&POOLS[i], self.rows[i]);
-        if row.place == Place::Retail {
-            return Ok(Answer::Pass);
+        match row.place {
+            Place::Retail => return Ok(Answer::Pass),
+            Place::Outside if self.outside[i] != 0 => {
+                self.set(i, Done::Outside);
+                return Ok(Answer::Pass);
+            }
+            Place::Outside => return Ok(self.refuse(i, "no memory was taken for it outside the block".into())),
+            Place::Block => {}
         }
         let asked = m.u32(esp + 4)?;
         if asked != pool.retail_bytes() {
@@ -377,19 +441,35 @@ impl Pools {
         Ok(Answer::Set(i, size))
     }
 
-    /// `0x16b5f0`'s entry (`[esp]` the return address, `ebx` the count): for a pool whose
-    /// allocation grew, the count the header takes. An [`Answer::Set`] goes in `ebx`.
-    /// The record ([`set_record`]'s address) is written when the squads or the groups are made.
-    pub fn on_make(&self, m: &mut dyn GuestMemory, esp: u32, ebx: u32) -> Result<Answer, MemFault> {
+    /// `0x16b5f0`'s entry (`[esp]` the return address, `[esp+4]` the buffer, `ebx` the count,
+    /// `esi` the maker's copy of the buffer): for a pool whose allocation grew, the count the
+    /// header takes ([`Answer::Set`], into `ebx`); for an outside row, its memory, whose address
+    /// is written to `[esp+4]` here ([`Answer::Outside`]). The record ([`set_record`]'s address)
+    /// is written when the squads or the groups are made.
+    pub fn on_make(&self, m: &mut dyn GuestMemory, esp: u32, ebx: u32, esi: u32) -> Result<Answer, MemFault> {
         let from = m.u32(esp)?;
         let Some(i) = POOLS.iter().position(|p| p.made_from == from) else { return Ok(Answer::Pass) };
-        if self.done.lock().unwrap_or_else(|e| e.into_inner())[i] != Done::Grown {
+        let done = self.done(i);
+        if done != Done::Grown && done != Done::Outside {
             return Ok(Answer::Pass);
         }
         let (pool, row) = (&POOLS[i], self.rows[i]);
         if ebx != pool.retail {
             return Ok(self.refuse(i, format!("the maker counts {ebx}, not retail's {}", pool.retail)));
         }
+        let answer = if done == Done::Outside {
+            let buffer = m.u32(esp + 4)?;
+            if buffer != esi {
+                return Ok(self.refuse(i, format!("the maker passes {buffer:#x}, not the allocation it holds ({esi:#x})")));
+            }
+            if row.tail_per_actor != 0 && squads::actors(m)?.is_none_or(|n| n > self.actors) {
+                return Ok(self.refuse(i, format!("the actor array is not the {} slots its outside rows were sized by", self.actors)));
+            }
+            m.set_u32(esp + 4, self.outside[i])?;
+            Answer::Outside(i, self.outside[i], row.count)
+        } else {
+            Answer::Set(i, row.count)
+        };
         if let Some(at) = record() {
             if i == SQUADS {
                 m.set_u32(at + RECORD_SQUAD_COUNT, row.count)?;
@@ -400,7 +480,7 @@ impl Pools {
             }
         }
         self.set(i, Done::Waiting);
-        Ok(Answer::Set(i, row.count))
+        Ok(answer)
     }
 }
 

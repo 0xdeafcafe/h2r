@@ -24,8 +24,9 @@ fn allocate(pools: &Pools, g: &mut FakeGuest, pool: &Pool) -> (u32, Answer) {
 /// `0x16b5f0`'s entry as `pool`'s maker reaches it: the count `ebx` holds after the hook.
 fn make(pools: &Pools, g: &mut FakeGuest, pool: &Pool) -> u32 {
     g.put_u32(STACK, pool.made_from);
-    match pools.on_make(g, STACK, pool.retail).unwrap() {
+    match pools.on_make(g, STACK, pool.retail, 0).unwrap() {
         Answer::Set(_, count) => count,
+        Answer::Outside(..) => panic!("{}: outside", pool.name),
         Answer::Pass => pool.retail,
         Answer::Refused(r) => panic!("{r}"),
     }
@@ -86,20 +87,22 @@ fn wide_sizes_match_the_table() {
 }
 
 #[test]
-fn the_unmeasured_room_refuses_every_wide_row() {
+fn the_unmeasured_room_puts_every_wide_row_outside() {
     let pools = Pools::new(&Limits::WIDE, Reservation::NONE, WIDE_ROOM);
-    assert!(pools.is_retail(), "WIDE_ROOM is 0 until a measuring run sets it");
-    let refused: Vec<_> = pools.refused().iter().map(|r| r.pool).collect();
-    assert_eq!(refused, ["actors", "props", "prop refs", "tracks", "squads", "command scripts"]);
+    assert!(pools.refused().is_empty());
+    let outside: Vec<_> = POOLS.iter().zip(pools.rows()).filter(|(_, r)| r.place == Place::Outside).map(|(p, _)| p.name).collect();
+    assert_eq!(outside, ["actors", "props", "prop refs", "tracks", "squads", "command scripts"], "WIDE_ROOM is 0 until a measuring run sets it");
+    assert!(pools.rows().iter().all(|r| r.place != Place::Block));
 }
 
 #[test]
 fn the_room_is_spent_in_table_order() {
     let actors = bytes(512, 0x888) - bytes(256, 0x888);
     let pools = Pools::new(&Limits::WIDE, Reservation::NONE, actors);
-    assert_eq!(pools.rows()[ACTORS].count, 512);
-    assert!(pools.refused().iter().all(|r| r.pool != "actors"));
-    assert_eq!(pools.refused().len(), 5);
+    assert_eq!((pools.rows()[ACTORS].count, pools.rows()[ACTORS].place), (512, Place::Block));
+    assert!(pools.refused().is_empty());
+    let outside = pools.rows().iter().filter(|r| r.place == Place::Outside).count();
+    assert_eq!(outside, 5, "the rest go outside");
 }
 
 #[test]
