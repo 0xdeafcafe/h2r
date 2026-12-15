@@ -575,3 +575,23 @@ fn a_placed_pane_is_met_where_its_placement_puts_it() {
     assert_eq!(near(Some(&moved), [1.0, 0.1, 0.7]), Vec::<(u32, u32)>::new(), "moved away");
     assert_eq!(near(Some(&moved), [11.0, 20.1, 30.7]), [(PANE, 0)], "met where it was moved");
 }
+
+/// A sphere inside pane 3's box but 0.485 from its polygon (the pane
+/// runs from (0, 0) to (2, -0.5) in x, y): radius 0.3 meets the box corner
+/// and not the polygon, so nothing; radius 0.5 meets the second triangle,
+/// its seed.
+#[test]
+fn a_sphere_at_a_pane_s_box_corner_but_off_its_polygon_breaks_nothing() {
+    let level = wide_level();
+    let (id, bsp) = level.named(WIDE_HEADER).expect("the wide BSP");
+    let edges = level.edges(id).expect("its edges");
+    let geo = sim_collision_bridge::glass::WideView {
+        surfaces: &bsp.surfaces,
+        planes: &bsp.planes,
+        edges: &edges.edges,
+        vertices: &edges.vertices,
+    };
+    let near = |radius| panes_near(&geo, None, [0.0, -0.5, 0.7], radius).ok().expect("the rings read");
+    assert_eq!(near(0.3), Vec::<(u32, u32)>::new(), "in the box, 0.485 from the polygon");
+    assert_eq!(near(0.5), [(PANE, 1)], "the second triangle holds the foot");
+}

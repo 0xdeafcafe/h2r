@@ -472,23 +472,25 @@ them.
            pane whole (0x184000)? -> 0x184060 (instance, breakable, packet, row +4)
          list grown? -> allocator [[0x480118]] virtual +0x14 frees it
   none, wide header: per BSP (structure, then each instance placed),
-         per pane: the first breakable surface whose ring box the sphere meets
+         per pane: the first breakable surface whose polygon the sphere meets
            pane whole? -> the break (Rust), that surface the seed
   none, retail header: nothing, as retail
         any break -> [0x461f08] = 0
 ```
 
-The wide path is not retail's second program: it tests the sphere
-against each surface's box of ring vertices (placed for an instance),
-not the pane's MOPP leaves, so a sphere near a box corner may break a
-pane retail's query would not list. A ring of more than 4096 edges is a
+The wide path walks each surface rather than retail's second program,
+with the answer that program gives for that surface: the sphere meets
+the surface's polygon (its ring of wide vertices, placed for an
+instance) when the distance to its plane, or past an edge to the nearest
+edge, is within the radius. A ring of more than 4096 edges is a
 gap and that BSP's panes take no area damage.
 
 Tests (`sim_glass/tests.rs`): against the lifted `0x184250` on retail
 data, the query's rows (one not whole), a grown list, a negative radius,
 no area, no shape; on a wide map, the sphere's break matches the direct
-break of the same pane, a sphere away from the panes breaks nothing, and
-a placed pane is met where its placement puts it.
+break of the same pane, a sphere away from the panes breaks nothing, one
+in a pane's box but off its polygon breaks nothing, and a placed pane is
+met where its placement puts it.
 
 ### Pane numbers
 
@@ -1073,7 +1075,7 @@ The rest of the builder on a wide map:
   `0x184000` reads them, not against the lifted test. The break and its
   shatter are tested against the lifted bodies on invented retail data
   and on that pane widened, not in a game; area damage likewise, its wide
-  path by box and not retail's query, and the numbering, tested against
+  path by polygon distance, not retail's query, and the numbering, tested against
   the lifted body and on a wide BSP; no peer has applied a wide pane's
   break. A contact breaks no wide pane (no polygon flags).
 
