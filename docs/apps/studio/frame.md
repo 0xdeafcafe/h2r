@@ -1,3 +1,4 @@
+| Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
 # The frame: Content, Chain, Bench
 
 Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
@@ -162,12 +163,12 @@ the inspector's, on the Bench of the page in front. A link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
 link back; a middle-click or **Close page** takes it off the strip. None
-draws in the dock, whose Bench can be hidden: the Engine pages, Devices
-and Imports draw their own page, the others the full-width Bench.
+draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
+Imports and Extract draw their own page, the others the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
-(`App::open_page`, run as `Action::OpenPage`): the Content and Engine menu
-rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
+(`App::open_page`, run as `Action::OpenPage`): the Content, Engine and
+Tools menu rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
 of each page; opening one that is open brings it forward.
 
 | Menu row | Key | With nothing to show |
