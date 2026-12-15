@@ -809,8 +809,8 @@ mod tests {
         let mut ids = e
             .schema()
             .pages_for(v.game_type())
-            .iter()
-            .flat_map(|p| p.settings.clone())
+            .into_iter()
+            .flat_map(|p| p.settings)
             .filter(|id| setting_bounds(*id) == Some((0, 1)) && v.get(*id).is_some() && e.schema().settings[id].choices.is_empty());
         (ids.next().expect("a 0-or-1 number"), ids.next().expect("another"))
     }
