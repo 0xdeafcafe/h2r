@@ -52,9 +52,9 @@ const STOP: MethodDef = def(
 
 const SCRUB: MethodDef = def(
     m::CINEMATIC_SCRUB,
-    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, Studio's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. Without in_game the game is not seeked. With in_game true the cutscene is also scrubbed in Studio's own held game, which runs it unpaced and holds at the tick (the first seek takes a snapshot of the game as it is, and Stop puts it back): exactly one of tick (seek: forward goes on, back loads the nearest checkpoint before it, and a run past 150 ticks leaves checkpoints), pause (true holds, false runs in real time), step (ticks, 1 to 600, a held game runs and holds) or restore (the game back as before the first seek). REFUSED without Studio's own game, while it plays (Stop it), while it is paused, or in a co-op session",
-    r#"{"name?":"string (default the shown one)","tick?":"integer","look_through?":"boolean","in_game?":"boolean","pause?":"boolean","step?":"integer","restore?":"boolean"}"#,
-    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean","game?":"{name,tick,held,loaded?,ran,saved,checkpoints,restored}"}"#,
+    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, Studio's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. Without in_game the game is not seeked. With in_game true the cutscene is also scrubbed in Studio's own held game, which runs it unpaced and holds at the tick (the first seek takes a snapshot of the game as it is, and Stop puts it back): exactly one of tick (seek: forward goes on, back loads the nearest checkpoint before it, and a run past 150 ticks leaves checkpoints), pause (true holds, false runs in real time), step (ticks, 1 to 600, a held game runs and holds) or restore (the game back as before the first seek). With a tick, game_camera true also reads the camera the game then draws (render.view.current: eye, yaw, pitch, fov) and how far it is off the timeline's camera at the playhead (off: distance in world units, yaw and pitch in degrees; null where the timeline has no camera there), or error. REFUSED without Studio's own game, while it plays (Stop it), while it is paused, or in a co-op session",
+    r#"{"name?":"string (default the shown one)","tick?":"integer","look_through?":"boolean","in_game?":"boolean","pause?":"boolean","step?":"integer","restore?":"boolean","game_camera?":"boolean (with in_game and tick)"}"#,
+    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean","game?":"{name,tick,held,loaded?,ran,saved,skipped,checkpoints,restored,ended}","game_camera?":"{eye,yaw,pitch,fov,off:{distance,yaw,pitch}|null}|{error}"}"#,
     r#"{"name":"intro","tick":15}"#,
 );
 
@@ -418,9 +418,13 @@ fn scrub_in_game(app: &mut App, p: &P) -> Reply {
         .transpose()?;
     let step = p.opt_u64("step")?;
     let restore = p.bool("restore")?;
+    let camera = p.bool("game_camera")?;
     let given = [tick.is_some(), pause.is_some(), step.is_some(), restore];
     if given.iter().filter(|g| **g).count() != 1 {
         return Err(err(code::INVALID_PARAMS, "in_game takes one of tick, pause, step or restore"));
+    }
+    if camera && tick.is_none() {
+        return Err(err(code::INVALID_PARAMS, "game_camera is read after a seek: give a tick"));
     }
     // Nothing moves before the game can follow.
     app.cinematic_seek_gate().map_err(|why| err(code::REFUSED, why))?;
@@ -463,7 +467,50 @@ fn scrub_in_game(app: &mut App, p: &P) -> Reply {
         "look_through": tool.look_through,
     });
     out["game"] = seek_json(&report);
+    if camera {
+        out["game_camera"] = game_camera(app, app.cinematics.camera());
+    }
     Ok(out)
+}
+
+/// The camera the paired game draws (`render.view.current`) beside the
+/// timeline's at the playhead, for `cinematic.scrub {game_camera}`. A
+/// game that does not answer gives `{error}`.
+fn game_camera(app: &App, at: Option<Placed>) -> Value {
+    let view = super::preview::paired(app).and_then(|(endpoint, _)| {
+        call_at_boundary(&endpoint, agent_proto_render::method::RENDER_VIEW_CURRENT, json!({}))
+    });
+    match view {
+        Ok(view) => camera_off(view, at),
+        Err(e) => json!({"error": e.message}),
+    }
+}
+
+/// `view` (`render.view.current`'s answer) with `off`: how far it is from
+/// `at`, the distance in world units and the yaw (the short way round) and
+/// pitch in degrees; null without a camera at the playhead or a pose in
+/// the answer.
+pub(crate) fn camera_off(mut view: Value, at: Option<Placed>) -> Value {
+    let eye = view["eye"].as_array().and_then(|e| {
+        let v: Vec<f32> = e.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
+        <[f32; 3]>::try_from(v).ok()
+    });
+    let (yaw, pitch) = (view["yaw"].as_f64(), view["pitch"].as_f64());
+    view["off"] = match (at, eye, yaw, pitch) {
+        (Some(at), Some(eye), Some(yaw), Some(pitch)) => {
+            let distance = (0..3).map(|k| (eye[k] - at.position[k]).powi(2)).sum::<f32>().sqrt();
+            let tau = std::f64::consts::TAU;
+            let turn = (yaw - f64::from(at.orientation[0])).rem_euclid(tau);
+            let turn = if turn > tau / 2.0 { turn - tau } else { turn };
+            json!({
+                "distance": distance,
+                "yaw": turn.to_degrees(),
+                "pitch": (pitch - f64::from(at.pose().pitch)).to_degrees(),
+            })
+        }
+        _ => Value::Null,
+    };
+    view
 }
 
 fn scrub(app: &mut App, p: &P) -> Reply {
@@ -947,4 +994,27 @@ fn cine_set_timeline(app: &mut App, p: &P, op: &str) -> Reply {
     let piece = app.cinematic_piece(&name).map_err(refusal)?;
     out["piece"] = piece_json(app, &piece, app.cinematics.playhead);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cinematic.scrub {game_camera}`: the game's drawn pose beside the
+    /// timeline's, off by its distance and its turn the short way round.
+    #[test]
+    fn the_games_camera_is_measured_against_the_playheads() {
+        let at = Placed { position: [1.0, 2.0, 3.0], orientation: [0.1, 0.2, 0.0] };
+        let tau = std::f64::consts::TAU;
+        let view = json!({"eye": [1.0, 2.0, 5.0], "yaw": 0.1 + tau - 0.05, "pitch": 0.2, "fov": 70.0});
+        let v = camera_off(view, Some(at));
+        assert_eq!(v["fov"], 70.0);
+        let off = &v["off"];
+        assert!((off["distance"].as_f64().unwrap() - 2.0).abs() < 1e-5, "{off}");
+        assert!((off["yaw"].as_f64().unwrap() + 0.05f64.to_degrees()).abs() < 1e-3, "{off}");
+        assert!(off["pitch"].as_f64().unwrap().abs() < 1e-3, "{off}");
+        // No camera at the playhead (a camera animation's shot), or no pose.
+        assert_eq!(camera_off(json!({"eye": [0.0, 0.0, 0.0], "yaw": 0.0, "pitch": 0.0}), None)["off"], Value::Null);
+        assert_eq!(camera_off(json!({"error": "x"}), Some(at))["off"], Value::Null);
+    }
 }
