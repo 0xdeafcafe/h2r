@@ -143,12 +143,13 @@ pub fn install_tag_definitions() {
     register_level_build();
 }
 
-/// The games' readers and makers for the level build's facet fills
+/// The guests' store namespaces and their readers and makers for facet fills
 /// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
 /// 1's, which `h1_sim::register` also registers beside its movement step.
 /// Idempotent.
 pub fn register_level_build() {
     h1_sim::drive_facets::register();
+    campaign_evolved_import::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the
@@ -324,7 +325,10 @@ fn run_configured(
     h2_game::register();
     h1_game::register();
     h3_game::register();
-    // The games behind the engine's seams (docs/dev/multi-game.md).
+    campaign_evolved_game::register();
+    // The games behind the engine's seams (docs/dev/multi-game.md), Halo
+    // 2's included: its vehicle update is the `halo2` vehicle step.
+    sim_objects::vehicle::register();
     h1_sim::register();
     h3_sim::register();
     // The loaded map's strings, which name the structure's materials for

@@ -94,11 +94,6 @@ pub trait Sources: Send + Sync {
     fn census(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String>;
     /// The blob on this machine whose hash starts with `prefix`.
     fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>>;
-    /// What moves when the maps the census reads are rebuilt: the tag
-    /// store's revisions.
-    fn store_stamp(&self) -> String {
-        String::new()
-    }
 }
 
 /// The lobby's gate: the last key and its verdict.
@@ -234,7 +229,17 @@ pub fn siege_objectives(census: &Census) -> bool {
         || zones("siege_goal", None) || zones("ctf_flag_spawn", Some(1))
 }
 
-pub mod siege;
+static SIEGE_MAPS: Mutex<std::collections::BTreeMap<u32, bool>> = Mutex::new(std::collections::BTreeMap::new());
+/// By map, variant file and the revision its caller names (the document's
+/// id): a saved variant changes under its file name.
+static SIEGE_VARIANTS: Mutex<std::collections::BTreeMap<(u32, String, String), bool>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+/// Forgets which maps have Siege's objectives: the catalogue changed.
+pub fn forget_siege_maps() {
+    SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
 
 /// Whether the map `map` with the edits of its saved variant `file` has
 /// Siege's objectives. `None` when it cannot be told.
@@ -246,28 +251,32 @@ fn siege_census(map: u32, file: Option<&str>) -> Option<bool> {
     Some(siege_objectives(&census))
 }
 
-/// Whether `map` played as its saved variant `file` (at `revision`, the
-/// document's id: a saved variant changes under its file name) has
-/// Siege's objectives ([`siege_objectives`] over the census of the map
-/// with the variant's edits), as told off this thread ([`siege`]). `None`
-/// while not told yet (it is then queued) or when it cannot be told.
-pub fn siege_supports_variant(map: &crate::map_select::Map, file: &str, revision: &str) -> Option<bool> {
-    siege::game().known((map.id, map.path.clone(), Some((file.to_owned(), revision.to_owned()))))
+/// Whether the map `map` (a list id) played as its saved variant `file`
+/// has Siege's objectives ([`siege_objectives`] over the census of the map
+/// with the variant's edits). `None` when it cannot be told. The answer is
+/// kept per map, file and `revision` until [`forget_siege_maps`].
+pub fn siege_supports_variant(map: u32, file: &str, revision: &str) -> Option<bool> {
+    let key = (map, file.to_owned(), revision.to_owned());
+    if let Some(known) = SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Some(*known);
+    }
+    let has = siege_census(map, Some(file))?;
+    SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, has);
+    Some(has)
 }
 
-/// Whether `map` has Siege's objectives ([`siege_objectives`], over the
-/// census with Siege's built-in layout), as told off this thread
-/// ([`siege`]). `None` while not told yet (it is then queued), or when it
-/// cannot be told: Siege's script is not on this machine or the map file
-/// cannot be read.
-pub fn siege_supports(map: &crate::map_select::Map) -> Option<bool> {
-    siege::game().known((map.id, map.path.clone(), None))
-}
-
-/// The store's revisions, which a store level's census reads: empty
-/// without sources.
-fn store_stamp() -> String {
-    SOURCES.get().map(|s| s.store_stamp()).unwrap_or_default()
+/// Whether the map `map` (a list id) has Siege's objectives
+/// ([`siege_objectives`], over the census with Siege's built-in layout).
+/// `None` when it cannot be told: Siege's script is not on this machine or
+/// the map file cannot be read. The answer is kept per map until
+/// [`forget_siege_maps`].
+pub fn siege_supports(map: u32) -> Option<bool> {
+    if let Some(known) = SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).get(&map) {
+        return Some(*known);
+    }
+    let has = siege_census(map, None)?;
+    SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).insert(map, has);
+    Some(has)
 }
 
 /// Whether `record` is the Siege game type.
@@ -466,8 +475,6 @@ static SOURCES: OnceLock<Box<dyn Sources>> = OnceLock::new();
 /// Sets the game's sources once; later calls keep the first.
 pub fn install(sources: Box<dyn Sources>) {
     let _ = SOURCES.set(sources);
-    // Tell the listed maps now, so the first Select Map reads answers.
-    siege::game().catalogue(crate::map_select::prepared_maps());
 }
 
 /// Refreshes the lobby's verdict for `input` ([`read`]). Call it with no
@@ -538,14 +545,5 @@ impl Sources for InGame {
 
     fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
         crate::mode_hooks::rules_local_blob(prefix)
-    }
-
-    fn store_stamp(&self) -> String {
-        let store = content::store::tags_root(&self.data);
-        level_store::key::Game::ALL
-            .into_iter()
-            .map(|game| level_store::read_revision(game, &store).unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join("+")
     }
 }

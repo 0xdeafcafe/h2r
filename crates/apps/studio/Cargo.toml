@@ -28,9 +28,9 @@ native = [
     "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
-    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
+    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio",
     "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
-    "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
+    "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
     "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
@@ -121,6 +121,9 @@ h1-objects = { path = "../../games/h1-objects", optional = true }
 h1-map = { path = "../../games/h1-map", optional = true }
 # Halo 1 maps shown read-only (src/app/library.rs).
 h1-view = { path = "../../games/h1-view", optional = true }
+campaign-evolved-view = { path = "../../games/campaign-evolved-view", optional = true }
+campaign-evolved-map = { path = "../../games/campaign-evolved-map", optional = true }
+campaign-evolved-tags = { path = "../../games/campaign-evolved-tags", optional = true }
 # The Halo 1 shader looks the shaders area describes (src/api/h1_look.rs), and
 # the renderer they come from.
 h1-render = { path = "../../games/h1-render", optional = true }
@@ -174,6 +177,7 @@ xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
+campaign-evolved-import = { path = "../../games/campaign-evolved-import", optional = true }
 host-dirs.workspace = true
 # Films & Screenshots reads the film header (docs/apps/studio/films.md).
 film = { path = "../../live/film", optional = true }

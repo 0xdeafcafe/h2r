@@ -145,6 +145,28 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
     }
 }
 
+#[test]
+fn campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
+    let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
+    let paks = PathBuf::from(paks);
+    let mut app = App::new();
+    app.set_data_root(std::env::temp_dir().join(format!("h2s-evolved-api-{}", std::process::id())));
+    let mut api = Api::new();
+    let result = call(&mut api, &mut app, "campaign-evolved.open", json!({
+        "path": paks.join("pakchunk510-Windows.utoc"),
+        "map": "pakchunk510-Windows"
+    }));
+    let inventory = &result["inventory"];
+    assert_eq!(inventory["name"], "pakchunk510-Windows");
+    assert_eq!(inventory["mount_point"], "../../../Meteorite/Content/");
+    assert!(!inventory["directories"].as_object().unwrap().is_empty());
+    assert_eq!(inventory["scenario"]["bsps"].as_array().unwrap().len(), 11);
+    assert_eq!(inventory["scenario"]["player_starts"].as_array().unwrap().len(), 32);
+    assert_eq!(inventory["scenario"]["trigger_volumes"], 162);
+    assert!(inventory["scenario"]["bsps"].as_array().unwrap().iter().all(|b| b["clusters"].is_number() && b["materials"].is_number() && b["instances"].is_number()));
+    assert!(PathBuf::from(definitions).is_dir());
+}
+
 fn code_of(r: Reply) -> i64 {
     match r {
         Ok(v) => panic!("expected an error, got {v}"),
@@ -183,6 +205,11 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         let folder = t.path("content");
         content_tests::folder(&folder);
         text = text.replace("$CONTENT", &folder.display().to_string());
+    }
+    if text.contains("$PAKS") {
+        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
+            text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
+        }
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
@@ -1950,6 +1977,15 @@ fn every_method_in_methods_has_a_test() {
     let mut ran = Vec::new();
     let mut failures = Vec::new();
     for d in Api::new().methods() {
+        // This method's example needs the user's installed IoStore source.
+        // Its install-backed test below is gated on both source and defs.
+        if d.name == "campaign-evolved.open"
+            && (std::env::var_os("CAMPAIGN_EVOLVED_PAKS").is_none()
+                || std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").is_none())
+        {
+            ran.push(d.name);
+            continue;
+        }
         let t = Temp::new("each");
         let mut app = app(&t);
         let mut api = Api::new();

@@ -432,7 +432,11 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 | Topic | Guides and notes |
 |---|---|
-| The game's containers | [Containers](games/evolved/containers.md) · [Level survey](games/evolved/notes/2026-12-15-level-survey.md) |
+| The game's containers | [Containers](games/campaign-evolved/containers.md) · [Level survey](games/campaign-evolved/notes/2026-12-15-level-survey.md) · [E10 content evidence](games/campaign-evolved/notes/2026-12-15-e10-content-evidence.md) |
+| Studio's read-only level view | [Level sources](games/campaign-evolved/view.md) |
+| Import E10 | [Tag store and campaign level](games/campaign-evolved/import.md) · [Scenario preview evidence](games/campaign-evolved/notes/2026-12-15-e10-scenario-preview.md) |
+| Structure geometry | [Geometry](games/campaign-evolved/geometry.md) · [Evidence](games/campaign-evolved/notes/2026-12-15-geometry-evidence.md) |
+| Tag payloads | [Typed tags](games/campaign-evolved/tags.md) · [E10 tag evidence](games/campaign-evolved/notes/2026-12-15-tag-payload-evidence.md) |
 
 ## Halo 1 in Halo 2
 
@@ -556,9 +560,9 @@ Each guide gives its implementation status. Dated notes record tests and measure
 | Game types | [Variant guide](apps/studio/guide/editor-guide-variants.md) · [Variants](formats/variants/variants.md) · [Rules tools](formats/rules/rules-editors.md) · [Script editor](apps/studio/rules-editor.md) |
 | Sound | [Announcer](apps/studio/announcer.md) · [Voice cloning](apps/studio/voice-cloning.md) |
 | Assistant tools | [Console](apps/studio/studio-console.md) · [Chat](apps/studio/studio-chat.md) · [Studio agent](apps/studio/studio-agent.md) · [Codex](apps/studio/codex-link.md) · [Content workflow](../.claude/skills/h2-studio-content/SKILL.md) |
-| Studio API | [Getting started](apps/studio/agent-api/agent-api.md) · [Methods](apps/studio/agent-api/agent-api-methods.md) · [Pairing](apps/studio/agent-api/agent-api-pairing.md) · [Live tuning](apps/studio/agent-api/agent-api-live.md) · [Workspace](apps/studio/agent-api/agent-api-workspace.md) |
+| Studio API | [Getting started](apps/studio/agent-api/agent-api.md) · [Methods](apps/studio/agent-api/agent-api-methods.md) · [Pairing](apps/studio/agent-api/agent-api-pairing.md) · [Live tuning](apps/studio/agent-api/agent-api-live.md) · [Workspace](apps/studio/agent-api/agent-api-workspace.md) · [Campaign Evolved](apps/studio/agent-api/evolved.md) |
 | API tools | [Media](apps/studio/agent-api/agent-api-media.md) · [Extensions](apps/studio/agent-api/agent-api-extensions.md) · [Models](apps/studio/agent-api/agent-api-models.md) · [Checks](apps/studio/agent-api/agent-api-sweep.md) · [Performance](apps/studio/agent-api/agent-api-perf.md) |
-| Editor internals | [Native app](apps/studio/editor.md) · [Browser editor](apps/studio-web/web-editor.md) · [Encounter data](tools/scenario-edit/encounters.md) · [Scenario tools](tools/scenario-edit/scenario-editor.md) · [Updates](apps/studio/update.md) |
+| Editor internals | [Native app](apps/studio/editor.md) · [Headless screenshots](apps/studio/editor/headless-screenshots.md) · [Browser editor](apps/studio-web/web-editor.md) · [Encounter data](tools/scenario-edit/encounters.md) · [Scenario tools](tools/scenario-edit/scenario-editor.md) · [Updates](apps/studio/update.md) |
 | Interface | [Design standards](apps/studio/design-standards.md) · [Frame](apps/studio/frame.md) · [Benches](apps/studio/benches.md) · [Native menus](apps/studio/native-menu.md) · [Workflow](apps/studio/studio-flow.md) · [Redesign](apps/studio/studio-redesign.md) · [UI checks](apps/studio/ui-quality-gate.md) · [Studio content and workspace controls](apps/studio/frame-content.md) · [Studio World and the Engine bench](apps/studio/frame-world.md) |
 | Measurements | [Game view cost and latency](apps/studio/notes/game-view.md) · [Gamma and translucent tokens](apps/studio/notes/2026-12-06-gamma-and-translucent-tokens.md) · [Studio memory](apps/studio/notes/2026-12-08-studio-memory.md) · [Whole BSP editing](apps/studio/notes/2026-12-07-whole-bsp-editing.md) · [Structure import disc run](apps/studio/notes/2026-12-14-structure-import-disc-run.md) · [Structure import: rooms and portals](apps/studio/notes/2026-12-14-structure-import-rooms-run.md) · [Structure import speed](apps/studio/notes/2026-12-14-structure-import-speed.md) |
 

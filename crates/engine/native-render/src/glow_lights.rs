@@ -57,7 +57,7 @@ pub fn skips(glow_light: bool, lighting: Lighting) -> bool {
 
 /// Whether a stage drawn under `lighting` is skipped: a retail light pass
 /// that frames emitting glow replace with their own
-/// (`Stage::evolved_replaced`, the flashlight's retail program;
+/// (`Stage::campaign_evolved_replaced`, the flashlight's retail program;
 /// docs/engine/native-render/lighting/flashlight-spot.md).
 pub fn skips_replaced(replaced: bool, lighting: Lighting) -> bool {
     replaced && emits(lighting)

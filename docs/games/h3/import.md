@@ -396,7 +396,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--h3x DIR]... [--no-h3x] [--
 | error lifetime | A converter change or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. A level retains its errors until its next conversion. A shared character export replaces its own diagnostics on refresh. Writing or reusing the same tag key from a different source cannot clear either report. |
 | left out | `import.log` and `--verbose` name each omitted bitmap and explain [empty resource rows and arrays](bitmaps.md#empty-resource-rows) |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused. A run under a new converter empties `sources.txt` and records the version as it starts (`Store::forget_sources`), so a run stopped part way keeps the maps whose receipts it wrote |
-| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go ([asset-store.md](../h1/asset-store.md), "Superseded versions") |
+| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go ([asset-store.md](../h1/asset-store.md), "Sweeping old variants") |
 | output | Progress per map, unresolved errors and total time. See [Console and log](#console-and-log). |
 
 ### Strings
@@ -423,7 +423,7 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 
 | Where | What |
 |---|---|
-| console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal after processing the maps. A scenario with a level entry and failed tag conversions is installed: its line says `level registered` with the error count, and it is not converted again until the converter changes. A refused scenario gives the reason it could not register. Failed report writes and the path to outstanding errors remain visible. |
+| console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal once per run, after the map that first meets it. The start import converts one map per batch and the batches share one console memory (`Console`, cloned into each `import_with`), so a later map's line counts the errors an earlier map listed (`docks: 16.6 s, new 120, reused 40, 5 error(s) (4 already listed); tags converted`) and its details print only the new ones. Menu-data notes that differ only by the map's name (a DLC map's `.mapinfo` is not on the disc) print once. A shared cast source already exported prints nothing. `import.log` and `errors.txt` keep every error of every map. A scenario with a level entry and failed tag conversions is installed: its line says `level registered` with the error count, and it is not converted again until the converter changes. A refused scenario gives the reason it could not register. Failed report writes and the path to outstanding errors remain visible. |
 | `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and strings lines, the HUD and structure losses, the unmapped entries. A run replaces the file |
 | `--verbose` | Also prints per-map details including repeated notes, the [loss summary and full list](#losses), and phase timings |
 | timing | The console shows total elapsed time. `import.log` also records phase timings including wall time and summed thread time for lightmaps and texture packs. |
@@ -584,7 +584,9 @@ A converter that composes a level differently, or a level with fewer BSPs, leave
 | every BSP of the deferred packs' output (`<map>`, or `<map>-source` for a composed campaign) has a folder written this run | each of the map's `-bsp<N>` and `-source-bsp<N>` folders with no file written this run, each named on the console |
 | a BSP's lighting or texture pack did not write, the map failed or was refused, or the map had no deferred job | nothing |
 
-Lightmap bundles under `<data>/lightmaps/` are left alone: our own bakes share those folders, and `Bundle::superseded` already replaces an import's earlier bundle.
+The same import removes the map's Halo 3 import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`, a manifest with the import tier) written before the run, such as one of a BSP the level no longer has. Our own bakes share those folders and stay.
+
+After every run, `h3_store_bsp_dirs::sweep_unlisted` removes the `materials/` folders and the import bundles of each map with no level entry (`<data>/tags/halo3/levels/<map>.toml`). A map this run tried and left unlisted goes at once. Any other goes when nothing was written there in the last hour (`SWEEP_GRACE`), so a map another process is converting stays. A store that lists no Halo 3 level removes nothing. An import reads none of these folders of an earlier run: a skipped map is known by the store's recorded hash, and a resumed or batched run (`convert_batches`) converts the maps it is given from the disc.
 
 ## Not verified
 

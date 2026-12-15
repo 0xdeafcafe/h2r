@@ -461,6 +461,25 @@ impl crate::steps::MovementStep for LiftHalo1 {
     }
 }
 
+/// A Halo 3 step that moves bipeds only, as `h3-sim`'s: its vehicles are
+/// in Halo 2's form and Halo 2's step drives them.
+struct BipedsHalo3;
+
+impl crate::steps::MovementStep for BipedsHalo3 {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo3
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Biped
+    }
+    fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+        format == sim_tags::formats::TagFormat::Halo3
+    }
+    fn step(&self, _: crate::movement::Kind, _: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        crate::steps::Step::Unported("bipeds only")
+    }
+}
+
 /// A ground vehicle of definition `datum` in `format`, run once under the
 /// sandbox's Gameplay (`model`, `own_game`) with [`LiftHalo1`] registered:
 /// the update's answer and the host.
@@ -473,7 +492,9 @@ fn under(
     under_def(model, own_game, format, datum, definition(2, 0))
 }
 
-/// [`under`] with the definition `def` (its friction points, say).
+/// [`under`] with the definition `def` (its friction points, say), with
+/// Halo 2's step, [`LiftHalo1`] and [`BipedsHalo3`] registered, as the
+/// composition root registers the games.
 fn under_def(
     model: crate::movement::MovementModel,
     own_game: bool,
@@ -482,7 +503,21 @@ fn under_def(
     def: Definition,
 ) -> (u32, Fake) {
     let mut steps = crate::steps::MovementSteps::default();
+    steps.register(std::sync::Arc::new(super::Halo2Step));
     steps.register(std::sync::Arc::new(LiftHalo1));
+    steps.register(std::sync::Arc::new(BipedsHalo3));
+    under_steps(model, own_game, format, datum, def, steps)
+}
+
+/// [`under_def`] with the registry `steps`.
+fn under_steps(
+    model: crate::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    datum: u32,
+    def: Definition,
+    steps: crate::steps::MovementSteps,
+) -> (u32, Fake) {
     let mut body = vehicle();
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
@@ -603,6 +638,27 @@ fn a_vehicle_with_another_games_record_and_no_halo_2_drive_is_a_named_gap() {
     let datum = RECORD | 0x00fc_0004;
     under(Halo2, false, TagFormat::Halo2, datum);
     assert!(!listed(datum));
+}
+
+#[test]
+fn a_vehicle_with_no_step_for_its_game_is_a_named_gap_and_runs_halo_2s_update() {
+    use crate::movement::MovementModel::{Halo2, Halo3};
+    use sim_tags::formats::TagFormat;
+    // Halo 2's step unregistered: a Halo 2 vehicle under Halo 2's gameplay,
+    // and a Halo 3 one its game hands to Halo 2's step, have none.
+    for (model, format, datum) in [(Halo2, TagFormat::Halo2, 0x00fd_0001), (Halo3, TagFormat::Halo3, 0x00fd_0002)] {
+        let mut steps = crate::steps::MovementSteps::default();
+        steps.register(std::sync::Arc::new(LiftHalo1));
+        steps.register(std::sync::Arc::new(BipedsHalo3));
+        let (_, host) = under_steps(model, false, format, datum, definition(2, 0), steps);
+        assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
+        assert_eq!(noted(datum), 1, "{model}: no step to drive it");
+        assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == model));
+    }
+    // No game at all registered: every vehicle is a gap.
+    let datum = 0x00fd_0003;
+    under_steps(Halo2, false, TagFormat::Halo2, datum, definition(2, 0), crate::steps::MovementSteps::default());
+    assert_eq!(noted(datum), 1);
 }
 
 #[test]

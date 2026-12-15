@@ -114,6 +114,35 @@ en = "Yard"
     }
 
     #[test]
+    fn registered_guest_resolves_by_folder_map_name_and_tag_prefix() {
+        let game = Game::new("fixture", "fixture\\", tags::repo::TagFormat::Halo2, "Fixture");
+        Game::register(game);
+        Game::register(game);
+        assert_eq!(Game::all().iter().filter(|g| **g == game).count(), 1);
+        assert!(Game::all().starts_with(&Game::ALL));
+
+        let temp = tempfile::tempdir().unwrap();
+        let levels = temp.path().join(game.dir()).join("levels");
+        fs::create_dir_all(&levels).unwrap();
+        fs::write(
+            levels.join("stage.toml"),
+            r#"stem = "stage"
+kind = "campaign"
+source = "disc"
+sandbox = "halo2"
+scenario = 'scnr:fixture\levels\stage'
+"#,
+        )
+        .unwrap();
+        for name in ["stage", "FIXTURE/stage", "fixture_stage"] {
+            let (found, entry) = LevelEntry::find(temp.path(), name).unwrap().unwrap();
+            assert_eq!(found, game);
+            assert_eq!(Game::of_key(&entry.scenario), Some(game));
+            assert_eq!(LevelEntry::list(temp.path()), [entry]);
+        }
+    }
+
+    #[test]
     fn the_games_own_menu_picture_comes_before_a_rendered_card() {
         let temp = tempfile::tempdir().unwrap();
         let game_dir = temp.path().join("halo1");

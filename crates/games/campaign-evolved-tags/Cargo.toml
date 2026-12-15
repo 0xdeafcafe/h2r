@@ -1,0 +1,13 @@
+[package]
+name = "campaign-evolved-tags"
+description = "Campaign Evolved tag definitions loaded at run time, and the typed trees their payloads decode to (docs/games/campaign-evolved/tags.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+campaign-evolved-map.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

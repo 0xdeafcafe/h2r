@@ -18,6 +18,7 @@ mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
 pub(crate) mod frame;
+mod campaign_evolved;
 pub(crate) mod content_rows;
 mod level_assets;
 mod level_editors;
@@ -40,6 +41,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+mod campaign_evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
@@ -176,7 +178,7 @@ struct Held {
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
-        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) if background => None,
+        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -186,6 +188,7 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
         Action::SelectMap(name) | Action::SelectHalo1Map(name) | Action::OpenMapPack(name) => {
             Some(format!("Opening {name}"))
         }
+        Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
         Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
         _ => None,
     }
@@ -1962,6 +1965,7 @@ impl Studio {
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
                     | Action::SelectHalo1Map(_)
+                    | Action::SelectEvolvedMap { .. }
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
@@ -2517,6 +2521,16 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
 }
 
 impl Studio {
+    /// The Campaign Evolved container inventory, read-only.
+    fn campaign_evolved_inspector(
+        &self,
+        ui: &Ui,
+        _app: &App,
+        view: &campaign_evolved_view::EvolvedView,
+    ) {
+        super::campaign_evolved::inspector(ui, view);
+    }
+
     fn halo1_inspector(
         &self,
         ui: &Ui,

@@ -86,7 +86,7 @@ pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
 pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
     let (game, entry) = LevelEntry::find(root, stem).ok().flatten().or_else(|| {
         // A map name that is the scenario's basename and not the stem.
-        Game::ALL.into_iter().find_map(|g| {
+        Game::all().into_iter().find_map(|g| {
             LevelEntry::list_in(g, root)
                 .into_iter()
                 .find(|e| e.scenario.path.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(stem)))
@@ -222,7 +222,7 @@ fn parse_key(s: &str) -> Option<TagKey> {
 
 impl LevelEntry {
     /// The entry of level `stem` in the store at `root`, in any game's
-    /// folder ([`Game::ALL`] order), read with nothing opened or created;
+    /// folder ([`Game::all()`] order), read with nothing opened or created;
     /// `None` when the store has no such level.
     pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>, Error> {
         Ok(Self::find(root, stem)?.map(|(_, e)| e))
@@ -235,7 +235,7 @@ impl LevelEntry {
         if let Some((game, bare)) = crate::key::split_qualified(stem) {
             return Ok(Self::read_in(game, root, bare)?.map(|e| (game, e)));
         }
-        for game in Game::ALL {
+        for game in Game::all() {
             if let Some(e) = Self::read_in(game, root, stem)? {
                 return Ok(Some((game, e)));
             }
@@ -266,9 +266,9 @@ impl LevelEntry {
     /// Every level entry of the store at `root` that reads, in every game's
     /// folder, by stem, with nothing opened or created: what the game lists
     /// as levels. An entry that does not read is left out, and a stem two
-    /// games hold is the first's ([`Game::ALL`]).
+    /// games hold is the first's ([`Game::all()`]).
     pub fn list(root: &std::path::Path) -> Vec<Self> {
-        let mut out: Vec<_> = Game::ALL.into_iter().flat_map(|g| Self::list_in(g, root)).collect();
+        let mut out: Vec<_> = Game::all().into_iter().flat_map(|g| Self::list_in(g, root)).collect();
         // Stable sort keeps the first game's entry when two stems match.
         out.sort_by(|a, b| a.stem.cmp(&b.stem));
         out.dedup_by(|a, b| a.stem == b.stem);

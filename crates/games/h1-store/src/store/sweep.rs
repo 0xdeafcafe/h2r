@@ -1,5 +1,5 @@
 //! The sweep after an import's commit (docs/games/h1/asset-store.md,
-//! "Superseded versions"): the game's tag files nothing reads any more,
+//! "Sweeping old variants"): the game's tag files nothing reads any more,
 //! and the temporary files a stopped write left, under `<store>/tags/<game>/`
 //! and `<store>/<game>/`.
 //!
@@ -106,7 +106,7 @@ fn folded(path: &Path) -> String {
 
 impl Store {
     /// The variants nothing reads any more (docs/games/h1/asset-store.md,
-    /// "Superseded versions"), and the variants that stay: named by a
+    /// "Sweeping old variants"), and the variants that stay: named by a
     /// level entry, or by an index line that stays.
     fn superseded(&self) -> (BTreeSet<(TagKey, String)>, BTreeSet<(TagKey, String)>) {
         let mut live: BTreeSet<(TagKey, String)> = BTreeSet::new();
@@ -158,7 +158,7 @@ impl Store {
 
     /// Removes the game's tag files nothing reads any more and the
     /// temporary files of stopped writes (docs/games/h1/asset-store.md,
-    /// "Superseded versions"), each written at least `min_age` ago; called
+    /// "Sweeping old variants"), each written at least `min_age` ago; called
     /// after an import's commit.
     /// The index lines of the files removed are committed first. A file
     /// that does not remove stays (and is not counted).

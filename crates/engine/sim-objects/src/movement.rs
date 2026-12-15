@@ -6,16 +6,18 @@
 //! ([`start`]); a rules capability may replace it before the first tick
 //! ([`rules_override`]); the first dispatch seals it. Each object then
 //! asks [`route`] with the model and the data its definition has. The
-//! model words are the sandbox's keys, data the engine owns; a game other
-//! than Halo 2 plugs its step in through [`crate::steps`] (`h1-sim` and
-//! `h3-sim` register theirs):
+//! model words are the sandbox's keys, data the engine owns. Every game
+//! plugs its step in through [`crate::steps`], Halo 2's included: its
+//! vehicle step is the engine's own update ([`crate::vehicle::Halo2Step`],
+//! a native step, [`Route::Native`]); `h1-sim` and `h3-sim` register
+//! theirs. The router has no game arm:
 //!
-//! | Model | Has that game's data | Lacks it |
+//! | The model's registered step | A biped | A vehicle |
 //! |---|---|---|
-//! | `halo2` | Halo 2's update | Halo 2's update |
-//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else the actor rule below; a vehicle: Halo 2's update, no gap |
-//! | any other, a kind its step does not serve | Halo 2's update | |
-//! | any other, no step registered | | a named gap, then Halo 2's update |
+//! | serves the kind, the definition has its data | that step ([`Route::Registered`]); a native step runs the engine's own update in place ([`Route::Native`]) | the same |
+//! | serves the kind, the definition lacks its data | that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else the actor rule below | a named gap, then Halo 2's update |
+//! | does not serve the kind | Halo 2's update, no gap | the native step's claim ([`crate::steps::MovementSteps::vehicle_claim`]: the game's vehicles are in Halo 2's form) |
+//! | none registered | a named gap, then Halo 2's update | a named gap, then Halo 2's update |
 //!
 //! A biped's step reads "the object's numbers, else the match's": a
 //! definition without the model's game's data runs the step on the
@@ -39,21 +41,22 @@
 //! or, when the sandbox's Gameplay is the level's own game
 //! ([`start`]'s `own_game`) or a recording or scripted hover controls the
 //! vehicle ([`crate::vehicle::scripted_motion`]), the definition's game. It
-//! picks both the registered step and the vehicle behaviours
+//! picks both the step and the vehicle behaviours
 //! ([`crate::vehicle_behaviour`]). The step claims the definition by the
 //! record it carries, never by its format
-//! ([`crate::steps::MovementSteps::claim_vehicle`]):
+//! ([`crate::steps::MovementSteps::vehicle_claim`]):
 //!
-//! | Gameplay | A vehicle with that game's record | Without it |
+//! | Gameplay | A vehicle with that game's data | Without it |
 //! |---|---|---|
-//! | Halo 2 | Halo 2's update | Halo 2's update |
-//! | a game with a vehicle step | that game's step | a named gap, then Halo 2's update |
-//! | a game with none (Halo 3) | Halo 2's update with its behaviours | Halo 2's update, no gap |
+//! | Halo 2 | Halo 2's step: its update | a named gap, then Halo 2's update |
+//! | a game with a vehicle step (Halo 1) | that game's step | a named gap, then Halo 2's update |
+//! | a game whose step moves bipeds only (Halo 3) | Halo 2's step, with the game's behaviours | a named gap, then Halo 2's update |
+//! | a game with no step registered | a named gap, then Halo 2's update | |
 //! | its own game | the game of its format, as above | |
 //!
-//! Halo 2's update reads the definition's Halo 2 drive. A vehicle with no
-//! friction and no hover points that carries another game's record has
-//! none (no refit at level build): a named gap ([`crate::vehicle::update`]).
+//! Halo 2's data is its drive: a definition with no friction and no hover
+//! points that carries another game's record has none (no refit at level
+//! build), and is a named gap ([`crate::vehicle::update`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -134,38 +137,41 @@ pub struct Data {
     /// whose definition lacks the model's data
     /// ([`crate::steps::MovementTable`]).
     pub globals: bool,
+    /// The claiming step is native: its run is the engine's own update
+    /// ([`crate::steps::MovementStep::native`]).
+    pub native: bool,
 }
 
 /// What an object runs this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-    /// Halo 2's update.
+    /// Halo 2's update, no gap: a biped under a step that moves no bipeds.
     Halo2,
     /// The model's registered step ([`crate::steps`]); Halo 2's update
     /// runs when it is unported.
     Registered(MovementModel),
-    /// The model's game has no data in this definition: a named gap
-    /// ([`Gaps::note`]), and Halo 2's update runs.
+    /// The model's registered step is native: the engine's own update
+    /// runs in place, with no step call (Halo 2's vehicle step,
+    /// [`crate::vehicle::Halo2Step`]).
+    Native(MovementModel),
+    /// The model's game has no data in this definition, or no step for
+    /// it: a named gap ([`Gaps::note`]), and Halo 2's update runs.
     Gap(MovementModel),
 }
 
-/// The dispatch table.
+/// The dispatch table. It has no game arm: Halo 2's vehicles reach Halo
+/// 2's update through its registered step, and a process that registers
+/// no step routes every object to a gap.
 pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
-    match (model, kind) {
-        (MovementModel::Halo2, _) => Route::Halo2,
-        (model, _) => match data.claim {
-            Claim::Has => Route::Registered(model),
-            // The step does not move this kind: Halo 2's update, no gap
-            // (a game's vehicles may stay Halo 2's, docs/games/h3/vehicles.md).
-            Claim::NotServed => Route::Halo2,
-            Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
-            // A vehicle lacking the model's record (one the level build
-            // made no record for) falls to the gap below.
-            // A game with no vehicle step (Halo 3: behaviours on Halo 2's
-            // update) moves its vehicles by Halo 2's update.
-            Claim::NoStep if kind == Kind::Vehicle => Route::Halo2,
-            Claim::Lacks | Claim::NoStep => Route::Gap(model),
-        },
+    match data.claim {
+        Claim::Has if data.native => Route::Native(model),
+        Claim::Has => Route::Registered(model),
+        Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
+        // The step does not move bipeds: Halo 2's update, no gap. A
+        // vehicle's game whose step moves no vehicles hands it to the
+        // native step before it asks ([`crate::steps::MovementSteps::vehicle_claim`]).
+        Claim::NotServed if kind == Kind::Biped => Route::Halo2,
+        Claim::NotServed | Claim::Lacks | Claim::NoStep => Route::Gap(model),
     }
 }
 
@@ -341,98 +347,198 @@ pub fn gaps() -> Vec<Gap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::steps::{MovementStep, MovementSteps, NoHost, Step, StepHost};
+    use std::sync::Arc;
 
-    const NONE: Data = Data { claim: Claim::NoStep, globals: false };
-    const HAS: Data = Data { claim: Claim::Has, globals: false };
-    const LACKS: Data = Data { claim: Claim::Lacks, globals: false };
-    const LACKS_WITH_GLOBALS: Data = Data { claim: Claim::Lacks, globals: true };
-    const NOT_SERVED: Data = Data { claim: Claim::NotServed, globals: false };
+    /// The route table, the same for every model (the router has no game
+    /// arm): `R` the model's step, `N` the engine's own update through a
+    /// native step, `H` Halo 2's update with no gap, `G` a named gap.
+    const TABLE: [(Claim, bool, bool, char, char); 12] = [
+        // claim, globals, native: biped, vehicle
+        (Claim::Has, false, false, 'R', 'R'),
+        (Claim::Has, true, false, 'R', 'R'),
+        (Claim::Has, false, true, 'N', 'N'),
+        (Claim::Has, true, true, 'N', 'N'),
+        (Claim::Lacks, false, false, 'G', 'G'),
+        (Claim::Lacks, true, false, 'R', 'G'),
+        (Claim::Lacks, false, true, 'G', 'G'),
+        (Claim::NotServed, false, false, 'H', 'G'),
+        (Claim::NotServed, true, false, 'H', 'G'),
+        (Claim::NoStep, false, false, 'G', 'G'),
+        (Claim::NoStep, true, false, 'G', 'G'),
+        (Claim::NoStep, false, true, 'G', 'G'),
+    ];
+
+    const MODELS: [MovementModel; 3] = [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3];
 
     #[test]
-    fn halo_2_runs_halo_2s_update_whatever_the_data() {
-        for kind in [Kind::Biped, Kind::Vehicle] {
-            for data in [NONE, HAS, LACKS, NOT_SERVED] {
-                assert_eq!(route(MovementModel::Halo2, kind, data), Route::Halo2);
+    fn the_route_table_is_the_same_for_every_model_claim_and_kind() {
+        for model in MODELS {
+            for (claim, globals, native, biped, vehicle) in TABLE {
+                for (kind, want) in [(Kind::Biped, biped), (Kind::Vehicle, vehicle)] {
+                    let want = match want {
+                        'R' => Route::Registered(model),
+                        'N' => Route::Native(model),
+                        'H' => Route::Halo2,
+                        _ => Route::Gap(model),
+                    };
+                    let data = Data { claim, globals, native };
+                    assert_eq!(route(model, kind, data), want, "{model} {kind:?} {data:?}");
+                }
             }
         }
     }
 
-    #[test]
-    fn a_registered_step_runs_for_a_claimed_definition_and_a_lacking_one_is_a_gap() {
-        let m = MovementModel::Halo3;
-        assert_eq!(route(m, Kind::Biped, HAS), Route::Registered(m));
-        assert_eq!(route(m, Kind::Biped, LACKS), Route::Gap(m));
-        assert_eq!(route(m, Kind::Biped, NONE), Route::Gap(m), "no step registered");
+    /// A vehicle definition that carries [`Record`]'s data.
+    const RECORD: u32 = 0x8000_0000;
+
+    /// A game with a vehicle step (as `h1-sim`'s): it claims the vehicles
+    /// whose definition carries its record, whatever their format.
+    struct Record;
+
+    impl MovementStep for Record {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn serves(&self, _: Kind) -> bool {
+            true
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo1
+        }
+        fn claims_vehicle(&self, definition: u32, _: &mut dyn StepHost) -> bool {
+            definition & RECORD != 0
+        }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
+            Step::Ran
+        }
+    }
+
+    /// A game whose step moves bipeds only (as `h3-sim`'s): its vehicles
+    /// are in Halo 2's form.
+    struct BipedsOnly;
+
+    impl MovementStep for BipedsOnly {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo3
+        }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
+            Step::Ran
+        }
+    }
+
+    /// The registry with `halo2` (Halo 2's vehicle step) and the two fakes.
+    fn all() -> MovementSteps {
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(crate::vehicle::Halo2Step));
+        steps.register(Arc::new(Record));
+        steps.register(Arc::new(BipedsOnly));
+        steps
+    }
+
+    /// The route of a vehicle in `format` under the sandbox's Gameplay
+    /// (`model`, `own_game`), with or without [`Record`]'s data.
+    fn vehicle_route(steps: &MovementSteps, model: MovementModel, own_game: bool, format: TagFormat, record: bool) -> Route {
+        let game = steps.vehicle_model(model, own_game, format, true);
+        let definition = if record { RECORD | 1 } else { 1 };
+        let (driver, data) = steps.vehicle_claim(game, definition, &mut NoHost);
+        route(driver, Kind::Vehicle, data)
     }
 
     #[test]
-    fn a_biped_lacking_the_data_runs_the_step_on_the_matchs_numbers_when_the_globals_carry_them() {
-        let m = MovementModel::Halo3;
-        assert_eq!(route(m, Kind::Biped, LACKS_WITH_GLOBALS), Route::Registered(m));
-        assert_eq!(route(m, Kind::Vehicle, LACKS_WITH_GLOBALS), Route::Gap(m), "a vehicle never takes the globals' numbers");
-        assert_eq!(route(MovementModel::Halo2, Kind::Biped, LACKS_WITH_GLOBALS), Route::Halo2);
-    }
-
-    /// The vehicle's game and its route for each Gameplay, over a step
-    /// that claims the vehicles whose definition carries its record (as
-    /// `h1-sim`'s does): `record` says whether this one does, whatever its
-    /// format.
-    fn vehicle_route(model: MovementModel, own_game: bool, format: TagFormat, record: bool) -> Route {
-        let game = vehicle_game(model, own_game, format);
-        let claim = match game {
-            MovementModel::Halo1 if record => Claim::Has,
-            MovementModel::Halo1 => Claim::Lacks,
-            // Halo 3's step moves bipeds; its vehicles are behaviours.
-            _ => Claim::NotServed,
-        };
-        route(game, Kind::Vehicle, Data { claim, globals: false })
-    }
-
-    #[test]
-    fn gameplay_halo_2_runs_halo_2s_vehicle_update_for_every_vehicle() {
+    fn gameplay_halo_2_runs_every_vehicle_through_halo_2s_registered_step() {
+        let steps = all();
         for format in TagFormat::ALL {
-            assert_eq!(vehicle_game(MovementModel::Halo2, false, format), MovementModel::Halo2);
             for record in [false, true] {
-                assert_eq!(vehicle_route(MovementModel::Halo2, false, format, record), Route::Halo2);
+                assert_eq!(
+                    vehicle_route(&steps, MovementModel::Halo2, false, format, record),
+                    Route::Native(MovementModel::Halo2),
+                    "{format:?} {record}"
+                );
             }
         }
     }
 
     #[test]
-    fn gameplay_halo_1_runs_halo_1s_step_on_every_vehicle_with_a_record_and_names_the_rest() {
+    fn gameplay_halo_1_runs_its_step_on_every_vehicle_with_its_record_and_names_the_rest() {
+        let steps = all();
         let m = MovementModel::Halo1;
         for format in TagFormat::ALL {
-            assert_eq!(vehicle_route(m, false, format, true), Route::Registered(m), "{format:?}, native or made");
-            assert_eq!(vehicle_route(m, false, format, false), Route::Gap(m), "{format:?}, no record");
+            assert_eq!(vehicle_route(&steps, m, false, format, true), Route::Registered(m), "{format:?}, native or made");
+            assert_eq!(vehicle_route(&steps, m, false, format, false), Route::Gap(m), "{format:?}, no record");
         }
     }
 
     #[test]
-    fn gameplay_halo_3_names_halo_3_for_every_vehicle_and_its_update_is_halo_2s() {
+    fn a_game_whose_step_moves_no_vehicles_hands_them_to_halo_2s_step() {
+        let steps = all();
         for format in TagFormat::ALL {
-            assert_eq!(vehicle_game(MovementModel::Halo3, false, format), MovementModel::Halo3);
             for record in [false, true] {
-                assert_eq!(vehicle_route(MovementModel::Halo3, false, format, record), Route::Halo2);
+                let r = vehicle_route(&steps, MovementModel::Halo3, false, format, record);
+                assert_eq!(r, Route::Native(MovementModel::Halo2), "{format:?} {record}");
             }
-            // With no vehicle step registered at all, too: no gap.
-            assert_eq!(route(MovementModel::Halo3, Kind::Vehicle, NONE), Route::Halo2);
         }
     }
 
     #[test]
-    fn its_own_game_runs_each_vehicle_by_its_format_whatever_the_model() {
-        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
-            assert_eq!(vehicle_game(model, true, TagFormat::Halo1), MovementModel::Halo1);
-            assert_eq!(vehicle_game(model, true, TagFormat::Halo2), MovementModel::Halo2);
-            assert_eq!(vehicle_game(model, true, TagFormat::Halo3), MovementModel::Halo3);
-            assert_eq!(vehicle_route(model, true, TagFormat::Halo1, true), Route::Registered(MovementModel::Halo1));
-            assert_eq!(vehicle_route(model, true, TagFormat::Halo2, true), Route::Halo2);
+    fn its_own_game_runs_each_vehicle_by_its_format() {
+        let steps = all();
+        for model in MODELS {
+            assert_eq!(vehicle_route(&steps, model, true, TagFormat::Halo1, true), Route::Registered(MovementModel::Halo1));
+            assert_eq!(vehicle_route(&steps, model, true, TagFormat::Halo1, false), Route::Gap(MovementModel::Halo1));
+            for format in [TagFormat::Halo2, TagFormat::Halo3] {
+                assert_eq!(vehicle_route(&steps, model, true, format, true), Route::Native(MovementModel::Halo2));
+            }
         }
     }
 
     #[test]
-    fn a_kind_the_registered_step_does_not_serve_runs_halo_2s_update_with_no_gap() {
-        assert_eq!(route(MovementModel::Halo3, Kind::Vehicle, NOT_SERVED), Route::Halo2);
+    fn without_halo_2s_step_halo_2s_and_hosted_vehicles_are_gaps() {
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Record));
+        steps.register(Arc::new(BipedsOnly));
+        for format in TagFormat::ALL {
+            let r = vehicle_route(&steps, MovementModel::Halo2, false, format, false);
+            assert_eq!(r, Route::Gap(MovementModel::Halo2), "{format:?}");
+            let r = vehicle_route(&steps, MovementModel::Halo3, false, format, false);
+            assert_eq!(r, Route::Gap(MovementModel::Halo3), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn with_no_game_registered_every_route_is_a_gap() {
+        let steps = MovementSteps::default();
+        for model in MODELS {
+            for format in TagFormat::ALL {
+                for own_game in [false, true] {
+                    let r = vehicle_route(&steps, model, own_game, format, true);
+                    assert!(matches!(r, Route::Gap(_)), "vehicle {model} {format:?} {own_game}: {r:?}");
+                }
+                let data = Data { claim: steps.claim(model, Kind::Biped, format), ..Data::default() };
+                assert_eq!(route(model, Kind::Biped, data), Route::Gap(model), "biped {model} {format:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn halo_2s_step_moves_no_bipeds_so_a_biped_keeps_halo_2s_update_with_no_gap() {
+        let steps = all();
+        for format in TagFormat::ALL {
+            let claim = steps.claim(MovementModel::Halo2, Kind::Biped, format);
+            assert_eq!(claim, Claim::NotServed);
+            assert_eq!(route(MovementModel::Halo2, Kind::Biped, Data { claim, ..Data::default() }), Route::Halo2);
+        }
+        // It claims no format, so a format's sole vehicle owner stays sole.
+        assert_eq!(steps.model_for(Kind::Vehicle, TagFormat::Halo1), Some(MovementModel::Halo1));
+        // And it carries no record: a definition's other record is never Halo 2's.
+        assert_eq!(steps.vehicle_record(MovementModel::Halo3, 1, &mut NoHost), None);
+        assert_eq!(steps.vehicle_record(MovementModel::Halo2, RECORD | 1, &mut NoHost), Some(MovementModel::Halo1));
     }
 
     #[test]

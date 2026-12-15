@@ -435,13 +435,13 @@ name = "ark-install"
 version = "0.1.0"
 dependencies = [
  "boot",
+ "campaign-evolved-map",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
  "cmd-import",
  "cmd-live",
  "content",
- "evolved-map",
  "h1-map",
  "h1-store",
  "h3-map",
@@ -935,6 +935,8 @@ dependencies = [
  "audio",
  "bink-hle",
  "bots",
+ "campaign-evolved-game",
+ "campaign-evolved-import",
  "chrono",
  "content",
  "content-hash",
@@ -1164,6 +1166,78 @@ dependencies = [
 ]
 
 [[package]]
+name = "campaign-evolved-convert"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "collision-build",
+ "h1-convert",
+ "h3-convert",
+ "level-geo",
+ "map",
+ "tags",
+]
+
+[[package]]
+name = "campaign-evolved-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
+name = "campaign-evolved-import"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-convert",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "content-kit",
+ "h1-campaign",
+ "h1-convert",
+ "h1-store",
+ "level-geo",
+ "level-store",
+ "map",
+ "serde",
+ "serde_json",
+ "structure-import",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tags",
+ "tempfile",
+]
+
+[[package]]
+name = "campaign-evolved-map"
+version = "0.1.0"
+dependencies = [
+ "level-sources",
+ "lztans",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-tags"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-view"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "serde",
+]
+
+[[package]]
 name = "canvas-fit"
 version = "0.1.0"
 
@@ -1382,6 +1456,9 @@ dependencies = [
  "audio",
  "boot",
  "bots",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "cli-common",
  "cli-help",
  "cloud-saves",
@@ -1398,7 +1475,6 @@ dependencies = [
  "dhat",
  "dsound",
  "emit",
- "evolved-map",
  "film",
  "firefight-kit",
  "flate2",
@@ -3203,15 +3279,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-map"
-version = "0.1.0"
-dependencies = [
- "level-sources",
- "lztans",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4953,6 +5020,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "h1-assets",
  "h1-campaign",
  "h1-convert",
@@ -10898,6 +10966,10 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "campaign-evolved-view",
  "cmd-import",
  "content",
  "content-hash",

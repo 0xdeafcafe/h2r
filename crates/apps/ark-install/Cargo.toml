@@ -13,7 +13,7 @@ cmd-import = { path = "../cmd-import" }
 level-sources = { path = "../../tools/level-sources" }
 h1-store = { path = "../../games/h1-store" }
 h3-map = { path = "../../games/h3-map" }
-evolved-map = { path = "../../games/evolved-map" }
+campaign-evolved-map = { path = "../../games/campaign-evolved-map" }
 # The converters: the Halo 1 and Halo 3 tag store imports (`h1_import`,
 # `h3_store_import`), the Map Pack install (`mappack_cmd`), the Halo 2 store
 # extract (`store_prepare`) and the bots' nav meshes (`bots_nav`).

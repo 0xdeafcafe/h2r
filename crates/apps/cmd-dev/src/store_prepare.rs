@@ -197,6 +197,11 @@ pub fn prepare(
         say(l);
     }
     let p = p?;
+    // The images of the store as it was no longer match it.
+    let images = workspace::level_sandbox::sweep_data(data);
+    if !images.is_empty() {
+        say(&format!("store: removed {} level image(s) nothing builds any more", images.len()));
+    }
     if let Some(c) = &p.catalogue {
         say(&format!("store: {}", catalogue_line(c)));
     }
