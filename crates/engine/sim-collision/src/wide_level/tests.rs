@@ -130,6 +130,6 @@ fn the_installed_level_answers_the_readers() {
 
     hits().insert(WideHit::new(id, &h, RECORD, 6));
     install(WideLevel::new());
-    assert!(level().is_none());
+    assert!(super::level().is_none());
     assert_eq!(surface_of(RECORD, 6), None, "the hits go with their level");
 }

@@ -480,7 +480,7 @@ fn a_raised_table_allocates_past_retail_with_retails_handles_below_it() {
 /// own size; an array not made is retail's, empty.
 #[test]
 fn a_guest_array_past_retails_size_imports_and_scatters_whole() {
-    use guest_layout::FlatRam;
+    use guest_layout::{FlatRam, MemMut};
     const HEADER: u32 = 0x0052_0000;
     const BITMAP: u32 = 0x0052_0100;
     const DATA: u32 = 0x0052_1000;
