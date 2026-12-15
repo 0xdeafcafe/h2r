@@ -243,7 +243,7 @@ impl Daylight {
         let cover = cover_now.map(|(c, _)| c);
         let cover_set = cover_now.is_some_and(|(_, set)| set);
         let dl = theme::paint();
-        dl.add_rect(bar.a, bar.b, theme::faded(theme::PANEL, 0.88)).rounding(6.0).filled(true).build();
+        dl.add_rect(bar.a, bar.b, theme::faded(theme::CANVAS, 0.88)).rounding(6.0).filled(true).build();
         let y = bar.a[1] + (HEIGHT - CONTROL) * 0.5;
         let mut said: Option<Result<(), String>> = None;
 

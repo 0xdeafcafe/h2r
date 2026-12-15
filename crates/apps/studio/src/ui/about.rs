@@ -194,7 +194,7 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
             dl.add_image(tex, a, [b[0], split], uv0, uv1, theme::IMAGE);
         }
         // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, [b[0], split], theme::PANEL).filled(true).build(),
+        _ => dl.add_rect(a, [b[0], split], theme::CANVAS).filled(true).build(),
     }
     dl.add_rect([x, split], b, theme::BG).filled(true).build();
     {

@@ -298,7 +298,7 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
         | WindowFlags::NO_DOCKING
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING;
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::PANEL, 0.94));
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::CANVAS, 0.94));
     let _rounding = ui.push_style_var(StyleVar::WindowRounding(8.0));
     ui.window("##water-panel")
         .flags(flags)
