@@ -360,10 +360,9 @@ impl Layout {
             collars.push(slab([140., y], [2.35, 1.55], 3.15, 0.47));
             collars.push(slab([140., y - s * 1.34], [2.4, 0.65], 5.85, 0.29));
         }
-        if self.design.kind != Kind::Shore {
-            towers.push(slab([140., 0.], [2.2, 17.], 8.2, 0.5));
-            collars.push(slab([140., 0.], [2.45, 3.7], 8.43, 0.93));
-        }
+        // Leave the road open to the sky. The far post carries the same
+        // working equipment as the receiving end of the yard.
+        self.field_rig(kit, "departure_rig", [140., -self.side() * 7.7, 7.7]);
         assembly(
             kit,
             "departure",

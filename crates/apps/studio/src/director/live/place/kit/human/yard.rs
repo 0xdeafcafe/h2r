@@ -244,18 +244,11 @@ impl Layout {
             [
                 (STEEL, fascia),
                 (CONCRETE, bases),
-                (
-                    METAL,
-                    vec![
-                        slab(at(66.93, 1.6), [0.94, 7.9], 5.26, 0.86),
-                        slab(at(63., 1.6), [0.8, 1.5], 6.6, 1.34),
-                    ],
-                ),
+                (METAL, vec![slab(at(66.93, 1.6), [0.94, 7.9], 5.26, 0.86)]),
                 (TRIM, bands),
                 (
                     TRIM,
                     vec![
-                        wall(at(62.86, 1.6), at(63.14, 1.6), 8.6, 0.4),
                         slab(at(61., 3.72), [4.6, 2.39], 0.51, 0.18),
                         slab(at(60., 3.72), [1.8, 1.95], 1.73, 1.22),
                         slab(at(62., 3.72), [1.72, 1.66], 1.28, 0.77),
@@ -263,7 +256,161 @@ impl Layout {
                 ),
             ],
         )?;
+        // A bare U-shaped grab handle, inset at both ends into the
+        // road-facing side of the scale case. Leave air behind the grip.
+        let first = kit.items.len();
+        let face = y + s * (3.72 - 1.95 * 0.5);
+        for (u, v, half, depth, h) in [
+            (60., 0.14, 0.21, 0.022, 0.025),
+            (59.82, 0.055, 0.024, 0.085, 0.036),
+            (60.18, 0.055, 0.024, 0.085, 0.036),
+        ] {
+            let at = face - s * v;
+            kit.longitudinal(
+                "grip",
+                METAL,
+                [at - depth, at + depth],
+                &[
+                    [u - half, 0.935 - h],
+                    [u + half, 0.935 - h],
+                    [u + half, 0.935 + h],
+                    [u - half, 0.935 + h],
+                ],
+            );
+        }
+        pack(kit, "scale_grip", first);
+        self.field_rig(kit, "receiving_rig", [60.9, y, 4.4]);
         cargo(kit, "checkin_cases", 70.3, s * 8., 2)
+    }
+
+    // The equipment faces the approaching driver. Build its section
+    // outwards from the mounting shoe towards the road, then turn the
+    // entire assembly a quarter turn, including its collision planes.
+    pub(super) fn field_rig(&self, kit: &mut Kit, name: &str, [x, y, base]: [f32; 3]) {
+        let s = -y.signum();
+        let mut rig = Kit {
+            prefix: kit.prefix.clone(),
+            origin: [
+                s * (kit.origin[1] + y),
+                -s * (kit.origin[0] + x),
+                kit.origin[2] + base,
+            ],
+            items: vec![],
+        };
+        let mut cut = |mat, half: f32, points: &[[f32; 2]]| {
+            rig.longitudinal(name, mat, [-half, half], points);
+        };
+        let rect = |a, b, low, high| [[a, low], [b, low], [b, high], [a, high]];
+        cut(METAL, 0.87, &rect(-0.88, 0.88, -0.08, 0.29));
+        match self.design.kind {
+            Kind::Freight => {
+                // A travelling block, two falls and a strapped load.
+                cut(STEEL, 0.58, &rect(-0.52, 0.52, 0.26, 4.57));
+                cut(
+                    TRIM,
+                    0.31,
+                    &[[0.4, 1.84], [2.83, 4.51], [2.19, 4.51], [0.4, 2.58]],
+                );
+                cut(STEEL, 0.71, &rect(-1.41, 7.4, 4.48, 5.18));
+                cut(METAL, 0.83, &rect(4.21, 5.96, 4.06, 4.87));
+                cut(
+                    STEEL,
+                    0.92,
+                    &[
+                        [3.26, 0.83],
+                        [6.91, 0.83],
+                        [6.91, 2.11],
+                        [6.58, 2.48],
+                        [3.59, 2.48],
+                        [3.26, 2.11],
+                    ],
+                );
+                for u in [4.51, 5.66] {
+                    cut(METAL, 0.064, &rect(u - 0.065, u + 0.065, 2.46, 4.11));
+                    cut(TRIM, 0.99, &rect(u - 0.15, u + 0.15, 0.75, 2.55));
+                }
+            }
+            Kind::Shore => {
+                // A lifting davit with a skiff in slings. The open well
+                // between the transom and the kicked-up bow reads in profile.
+                cut(
+                    STEEL,
+                    0.46,
+                    &[[-0.39, 0.24], [0.31, 0.24], [1.71, 5.08], [1., 5.08]],
+                );
+                cut(METAL, 0.34, &rect(0.94, 5.33, 4.71, 5.22));
+                cut(
+                    TRIM,
+                    0.94,
+                    &[
+                        [1.62, 1.86],
+                        [2.08, 0.88],
+                        [6.08, 0.88],
+                        [7.05, 1.41],
+                        [7.43, 1.86],
+                    ],
+                );
+                cut(
+                    STEEL,
+                    1.02,
+                    &[[1.52, 1.73], [5.42, 1.73], [4.99, 2.02], [1.52, 2.02]],
+                );
+                cut(
+                    STEEL,
+                    1.,
+                    &[[5.1, 1.74], [7.38, 1.81], [8.14, 2.74], [6.46, 2.45]],
+                );
+                cut(METAL, 0.21, &rect(1.81, 2.15, 1.97, 2.78));
+                for (u, hook) in [(2.68, 4.38), (6.18, 4.71)] {
+                    cut(
+                        METAL,
+                        0.085,
+                        &[
+                            [u, 1.68],
+                            [u + 0.14, 1.68],
+                            [hook + 0.14, 4.79],
+                            [hook, 4.79],
+                        ],
+                    );
+                }
+            }
+            Kind::Landing => {
+                // A fabric windsock on a swivel. The tapered end droops
+                // below the mouth. The pale bands are unlit cloth.
+                cut(METAL, 0.16, &rect(-0.15, 0.15, 0.21, 3.32));
+                cut(TRIM, 0.26, &rect(-0.37, 0.82, 2.98, 3.27));
+                cut(STEEL, 0.78, &rect(0.72, 1.04, 2.34, 3.95));
+                let hem = |u: f32| [u, 2.42 - 0.13 * u];
+                let ridge = |u: f32| [u, 4.19 - 0.32 * u];
+                for (i, [a, b]) in [
+                    [0.98, 2.22],
+                    [2.22, 3.34],
+                    [3.34, 4.65],
+                    [4.65, 5.61],
+                    [5.61, 7.11],
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let mat = if i % 2 == 0 { STEEL } else { CONCRETE };
+                    cut(
+                        mat,
+                        0.69 - 0.11 * i as f32,
+                        &[hem(a), hem(b), ridge(b), ridge(a)],
+                    );
+                }
+            }
+        }
+        pack(&mut rig, name, 0);
+        for hull in rig.items.iter_mut().flat_map(|i| &mut i.hulls) {
+            for [u, v, _] in hull.faces.iter_mut().flat_map(|f| &mut f.ring) {
+                (*u, *v) = (-s * *v, s * *u);
+            }
+            for [a, b, _, _] in &mut hull.planes {
+                (*a, *b) = (-s * *b, s * *a);
+            }
+        }
+        kit.items.extend(rig.items);
     }
 
     // Dockside gantry on the control-room side. The two high supports
@@ -373,4 +520,63 @@ fn cargo(kit: &mut Kit, name: &str, x: f32, y: f32, levels: usize) -> Result<(),
             (CONCRETE, labels),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{Design, Side};
+
+    #[test]
+    fn approach_profiles_differ_even_after_mirroring() {
+        // Each point is solid in just one profile, in the lower corner
+        // of the load, the raised bow or the body of the windsock.
+        let probes = [
+            (Kind::Freight, 6.6, 1.),
+            (Kind::Shore, 7.5, 2.4),
+            (Kind::Landing, 3., 2.67),
+        ];
+        for (kind, _, _) in probes {
+            for side in [Side::North, Side::South] {
+                let layout = Layout::destination(
+                    1,
+                    Design {
+                        kind,
+                        side,
+                        ..Design::default()
+                    },
+                );
+                let mut kit = Kit {
+                    prefix: "pilot".into(),
+                    origin: [layout.x, 0., BED],
+                    items: vec![],
+                };
+                layout.baggage(&mut kit, layout.side() * 9.).unwrap();
+                let inside = |x, y, z| {
+                    kit.items.iter().flat_map(|i| &i.hulls).any(|h| {
+                        h.planes
+                            .iter()
+                            .all(|&[a, b, c, d]| a * x + b * y + c * z <= d)
+                    })
+                };
+                for (expected, offset, rise) in probes {
+                    let y = layout.side() * (9. - offset);
+                    let z = BED + 4.4 + rise;
+                    assert_eq!(inside(layout.x + 60.9, y, z), kind == expected);
+                    if kind == expected {
+                        // Driver's view on the straight branch up to the
+                        // front of the equipment. Only check this assembly.
+                        for i in 0..=150 {
+                            let t = i as f32 / 160.;
+                            assert!(!inside(
+                                layout.x + 44. + t * 16.9,
+                                y * t,
+                                BED + 0.64 + t * (z - BED - 0.64)
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
