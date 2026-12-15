@@ -137,7 +137,7 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
         Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
-        Kind::Halo2Pc => Err("Studio does not read Halo 2 Vista maps; Install converts them for the game"),
+        Kind::Halo2Vista => Err("Studio does not read Halo 2 Vista maps; Install converts them for the game"),
     }
 }
 

@@ -1,7 +1,7 @@
-# A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
+# A Halo 2 Vista map as an Xbox map (`vista-mcc-tags::import`)
 
 Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. Both load in the game, reach gameplay and draw their level; whether the sky draws with own pictures laid out swizzled is not yet seen ([In the game](#in-the-game)). Shaders no rule fits are approximated, lightmap pages are quantised to their palettes, and tags only Vista's shared map holds are left out.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
+Code: `crates/formats/vista-mcc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/vista-mcc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/vista-mcc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/vista-mcc-tags/src/import_tests.rs`, `crates/formats/vista-mcc-tags/src/import_sounds_tests.rs`, `crates/formats/vista-mcc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -11,7 +11,7 @@ store (the base). The closure is laid out by
 `tag_repo_build::build::from_source` ([map-builder.md](map-builder.md)).
 
 ```text
-Vista map --PcSource--> own tag --convert::to_xbox--> --raws::to_xbox--> Xbox-layout tag --+
+Vista map --VistaMccSource--> own tag --convert::to_xbox--> --raws::to_xbox--> Xbox-layout tag --+
                                                                                           |
 Xbox tag store (base) --> shared keys, spas / vrtx / stem ---------------------------------+--> VistaImport
                                                                                           |
@@ -20,11 +20,11 @@ Xbox tag store (base) --> shared keys, spas / vrtx / stem ----------------------
 
 ## How a key reads
 
-`VistaImport` is a `tags::repo::TagSource` over a `PcSource` and the base.
+`VistaImport` is a `tags::repo::TagSource` over a `VistaMccSource` and the base.
 
 | Key | `read` gives | `raw` serves |
 |---|---|---|
-| Owned by the Vista map | `convert::to_xbox`, then `raws::to_xbox` ([pc-layouts.md](../tags/pc-layouts.md#converting-a-tag)); kept, so a second read is the same tree | resources the two steps made, by hash; the rest from the Vista map |
+| Owned by the Vista map | `convert::to_xbox`, then `raws::to_xbox` ([vista-mcc-layouts.md](../tags/vista-mcc-layouts.md#converting-a-tag)); kept, so a second read is the same tree | resources the two steps made, by hash; the rest from the Vista map |
 | Owned, group `spas`, `vrtx` or `stem` | the base's tag of the same key; none is an error naming the key | the base |
 | Owned, group `shad`, and the base holds the key | the base's: a shader compiled against Vista's templates does not fit the Xbox ones, and the store's is the Xbox build of it | the base |
 | Owned, group `mcsr` | `None`: the Xbox game has no mouse cursor | - |
@@ -88,11 +88,11 @@ shader, and groups them by template:
 | colour, vector | the commonest value |
 
 A role-filled bitmap slot has image 0 and LOD offset 0. Every approximated
-shader is listed by `h2 cache import` with its counts. A fed bitmap slot keeps its Vista LOD offset, which is the PC
+shader is listed by `h2 cache import` with its counts. A fed bitmap slot keeps its Vista LOD offset, which is the Vista/MCC
 bitmap's size.
 
 The ignored `the_owners_shaders_refit` refits every own `shad` of each map
-of `H2_PC_MAPS` onto the template of the store at `H2_TAGS`
+of `H2_VISTA_MAPS` onto the template of the store at `H2_TAGS`
 ([switches](../../runtime/switches.md)). It prints per map the shaders
 each rule fits (approximated with and without a Vista template apart),
 the slots approximated by role and by the usual value, each refusal
@@ -124,7 +124,7 @@ template"):
 `to_xbox_map` reads the closure once before building and keeps on past a
 failure. Any tag that fails fails the call with one line per tag. The set
 is laid out from that closure (`tag_repo_build::build::to_tag_set`).
-`to_xbox_map_from` takes a `PcSource` already set up (other layouts,
+`to_xbox_map_from` takes a `VistaMccSource` already set up (other layouts,
 caches).
 
 | A key the closure reaches that is in | Result |
@@ -169,7 +169,7 @@ A main menu has no gameplay view and is refused.
 The game draws a lightmap page only as P8 through an `ltmp` palette, or
 32-bit with palette `-1`. Vista's pages are 32-bit with the palettes
 kept, so each is quantised: every texel becomes its nearest palette entry
-([pc-bitmaps.md](../tags/pc-bitmaps.md#lightmap-pages)). On the owner's
+([vista-mcc-bitmaps.md](../tags/vista-mcc-bitmaps.md#lightmap-pages)). On the owner's
 two multiplayer maps 2 to 5% of texels are entries and 97 to 99% of lit
 texels are within 4 per channel ([note](../tags/notes/2026-12-15-vista-lightmap-pages.md)),
 so nearly every page is listed in `lightmap_pages`.
@@ -238,7 +238,7 @@ the first twelve approximated (all of them with `--json`), the cursors dropped a
 
 ## In the product
 
-`h2 import` takes a folder of Vista maps (`Kind::Halo2Pc`) as the part
+`h2 import` takes a folder of Vista maps (`Kind::Halo2Vista`) as the part
 Halo 2 Vista ([h2 import](../../apps/cli/import.md)). The package
 `content/halo2-vista` holds one `convert` item naming the `halo2-vista`
 converter (`crates/apps/ark-install/src/vista.rs`, `Vista`), which keeps
@@ -260,13 +260,13 @@ keeps the levels it converted before, or is off and says why.
 ## Rules and limits
 
 - `to_xbox_map_over_store` places the locale tables of globals taken from the base (`tag_repo_build::locales::place`, as `from_repo` does); `to_xbox_map` does not, and the locale tables of a Vista map's own globals are copied as they are.
-- A BSP or lightmap whose geometry `raws::to_xbox` refuses ([pc-layouts.md](../tags/pc-layouts.md#converting-raw-resources)) fails the import.
+- A BSP or lightmap whose geometry `raws::to_xbox` refuses ([vista-mcc-layouts.md](../tags/vista-mcc-layouts.md#converting-raw-resources)) fails the import.
 - A tag only Vista's shared map holds (it is in neither the map nor the store) is left out and listed; what it placed in the level (a scenery, a sound scenery, a crate) is missing from the imported map.
 - A reference to an `mcsr` tag is null in the built map.
 
 ## Checked on the owner's maps
 
-Three ignored tests run on the maps of `H2_PC_MAPS` over the store at
+Three ignored tests run on the maps of `H2_VISTA_MAPS` over the store at
 `H2_TAGS` ([switches](../../runtime/switches.md)); the main menu and
 shared caches are skipped by the first two.
 
@@ -312,22 +312,24 @@ holding both imported levels, driven with `game.load` and
 
 ### Linear pictures
 
-The levels above were built when `pc_bitmap::from_pc` laid every
+The levels above were built when `vista_mcc_bitmap::from_vista_mcc` laid every
 one-level uncompressed picture out linear. A level's sky dome borrows a
 store `shad` whose stage 2 names a picture the Vista map owns, a single
 power-of-two X8R8G8B8 level, so it went linear. The object pass refuses a
 linear stage image (`crates/engine/native-render/src/stage_images.rs`,
 `decode`), the dome's layer-15 pass does not compile, and its part has no
-draw. The plan then meets only the camouflage and overlay parts compiled
+draw.
+
+The plan then meets only the camouflage and overlay parts compiled
 over every part of the model in that layer, and names the cause
 `LayerPlanRefusal::Shader` ("pass 0: Shader" in the gap line,
 `crates/engine/native-render/src/object_program_gpu.rs`,
 `plan_layer_record`), not the compile refusal. The two rejected materials
 of the second level are the same cause.
 
-`from_pc` lays out a power-of-two picture swizzled and only a
+`from_vista_mcc` lays out a power-of-two picture swizzled and only a
 non-power-of-two one linear, as the Xbox maps do outside the HUD and UI
-([pc-bitmaps.md](../tags/pc-bitmaps.md#layout-on-the-xbox)).
+([vista-mcc-bitmaps.md](../tags/vista-mcc-bitmaps.md#layout-on-the-xbox)).
 
 ## Not verified
 
@@ -339,6 +341,6 @@ non-power-of-two one linear, as the Xbox maps do outside the HUD and UI
 
 ## Related
 
-- [pc-layouts.md](../tags/pc-layouts.md): the tag conversion and `PcSource`.
-- [pc-container.md](pc-container.md): the Vista container.
+- [vista-mcc-layouts.md](../tags/vista-mcc-layouts.md): the tag conversion and `VistaMccSource`.
+- [vista-mcc-container.md](vista-mcc-container.md): the Vista container.
 - [map-builder.md](map-builder.md): the Xbox map builder.

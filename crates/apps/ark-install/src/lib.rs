@@ -220,7 +220,7 @@ impl Ark {
         match picked.kind {
             Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
             Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
-            Kind::Halo2Pc => ark.work.halo2_vista = Some(picked.path.clone()),
+            Kind::Halo2Vista => ark.work.halo2_vista = Some(picked.path.clone()),
             _ => {}
         }
         Ok(ark)

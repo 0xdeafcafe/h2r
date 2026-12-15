@@ -137,7 +137,7 @@ until the run ends; then any other key quits.
 `TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
 (`state`, `install`) is implemented by `ark_install::Ark` over `ark_install::Import`, which `h2 import
 halo2` and the import at start use too. A kind maps to its part (`Part::of`:
-`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo2Pc` to Halo 2 Vista, `Halo1Xbox|Pc|Ce` to Halo 1,
+`Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo2Vista` to Halo 2 Vista, `Halo1Xbox|Pc|Ce` to Halo 1,
 `Halo3Xbox` and `Halo3XboxDlc` to Halo 3); its state is that part's staleness; a picked part runs
 `Work::import`, which is the converter's own skip-what-is-current.
 
@@ -210,7 +210,7 @@ disc.
 | folder of `.map`, `daeh` v`7` | cache version (`h1_map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
 | folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
 | folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
-| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Supported, over the Halo 2 store |
+| folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Vista` (Vista) | Supported, over the Halo 2 store |
 | folder of `.map`, `head` v`11` (an `h3x/`) | cache version (`h3_map::finder`) | `Halo3XboxDlc` | Supported, with the Halo 3 disc |
 
 A folder holding maps of two kinds gives one `Source` per kind. A source's
