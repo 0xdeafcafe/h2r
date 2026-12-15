@@ -874,7 +874,7 @@ impl PlayUi {
                 ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
             });
         }
-        if let Some(_combo) = theme::combo(ui, "Spawn", &self.play.spawn_choice(app).label(), 180.0) {
+        if let Some(_combo) = theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0) {
             for spawn in Spawn::ALL {
                 if ui
                     .selectable_config(spawn.label())
@@ -1123,7 +1123,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     let count = play.bots.map_or(0, |b| b.count);
     let difficulty = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
-    if let Some(_combo) = theme::combo(ui, "Bots", &shown(count).as_str(), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "Bots", shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
             if crate::ui::controls::option_row(ui, shown(n).as_str(), n == count) {
                 play.bots = Request::new(n, difficulty).ok();
@@ -1140,7 +1140,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     if count == 0 {
         return;
     }
-    if let Some(_combo) = theme::combo(ui, "Difficulty##bots", &difficulty.label(), 124.0) {
+    if let Some(_combo) = theme::combo(ui, "Difficulty##bots", difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
             if crate::ui::controls::option_row(ui, d.label(), d == difficulty) {
                 play.bots = Request::new(count, d).ok();

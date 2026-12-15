@@ -605,7 +605,7 @@ fn glyph(target: Target, state: &EncounterState) -> (&'static str, [f32; 4]) {
 
 /// The map's own bytes for `target`, when its place in its block is
 /// stable (positions and spawns move as others come and go).
-fn shipped<'a>(state: &'a EncounterState, target: Target) -> Option<&'a [u8]> {
+fn shipped(state: &EncounterState, target: Target) -> Option<&[u8]> {
     match target {
         Target::Start(..) | Target::Position(..) => None,
         _ => state.source.raw(target),

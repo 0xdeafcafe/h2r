@@ -229,7 +229,7 @@ fn the_shared_maps_tags_are_keys_but_not_read() {
         let map = level(kind, 0x40);
         let mut src = PcSource::with_schema(&map, schema()).unwrap();
         let shared = key("shrd", "invented\\shared");
-        assert_eq!(src.shared_keys(), [shared.clone()], "{kind}");
+        assert_eq!(src.shared_keys(), std::slice::from_ref(&shared), "{kind}");
         assert_eq!(
             src.keys(),
             [
@@ -287,7 +287,7 @@ fn a_raw_pointer_into_a_given_cache_reads_from_it() {
             len: SHARED_RAW.len() as u32,
             hash: sha256(SHARED_RAW),
         };
-        assert_eq!(tree.raws, [want.clone()], "{kind}");
+        assert_eq!(tree.raws, std::slice::from_ref(&want), "{kind}");
         assert_eq!(tree.nodes[0].fields[1], (4, Value::Raw(0)), "{kind}");
         assert_eq!(src.raw(&want).unwrap(), SHARED_RAW, "{kind}");
     }

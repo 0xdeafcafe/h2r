@@ -174,10 +174,10 @@ impl super::PlayUi {
             }
         }
         let line = match self.play.grip.outcome() {
-            Outcome::Local(why) => format!("Kept here only: {}", plain_words(&why)),
+            Outcome::Local(why) => format!("Kept here only: {}", plain_words(why)),
             Outcome::Sent => "Sending to the game".into(),
             Outcome::Applied(_) => "The game holds this grip".into(),
-            Outcome::Refused(why) => plain_words(&why),
+            Outcome::Refused(why) => plain_words(why),
         };
         controls::readout(ui, &line, None);
     }

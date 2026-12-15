@@ -566,7 +566,7 @@ pub(crate) fn sites(
             .map(|(i, _, _)| i.checked_sub(1));
         let at = match anchor {
             Some(at) => at,
-            None => stages().filter(|(_, slot, _)| *slot == Slot::Opaque).map(|(i, _, _)| i).last(),
+            None => stages().filter(|(_, slot, _)| *slot == Slot::Opaque).map(|(i, _, _)| i).next_back(),
         };
         let Some(at) = at else { continue };
         let Some(camera) = cameras.get(view) else { continue };

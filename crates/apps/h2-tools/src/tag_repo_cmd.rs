@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use cli_help::Help;
-use map::{FourCC, Map, ResourceFile};
+use map::{FourCC, Map};
 use tag_repo_build::catalogue::{self, Variants};
 use tag_repo_build::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};
@@ -583,6 +583,9 @@ fn build_sandbox(
     }
     for g in &a.seat_gaps {
         println!("  seat gap: {} has no mode for {}'s seat {:?}", g.graph, g.vehicle, g.seat);
+    }
+    for g in &a.health_gaps {
+        println!("  health gap: {}: {}", g.hud, g.why);
     }
     for gap in &a.prompt_gaps {
         println!("  gap: {gap}");

@@ -186,7 +186,7 @@ pub(super) fn window(
         ui.align_text_to_frame_padding();
         ui.text("Map");
         ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##map", &map.unwrap_or("All applicable maps"), 160.0) {
+        if let Some(_combo) = theme::combo(ui, "##map", map.unwrap_or("All applicable maps"), 160.0) {
             if ui.menu_item("All applicable maps") {
                 st.map_choices.insert(id.to_owned(), None);
             }

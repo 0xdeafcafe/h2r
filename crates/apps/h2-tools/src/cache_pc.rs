@@ -1,7 +1,7 @@
 //! `h2 cache export|check --target vista|mcc`: an Xbox map's tags written as
 //! a Halo 2 Vista or MCC cache (docs/formats/map/cache-targets.md, "Vista
-//! and MCC"). The Xbox map is read as tags with its shared caches beside
-//! it; shader templates, passes and the cursor come from the PC maps of
+//! and MCC"). The Xbox map is read as tags with its shared caches (beside
+//! it, in `--caches`' folder or on the disc image `--caches` names); shader templates, passes and the cursor come from the PC maps of
 //! `--pc-maps`.
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -136,10 +136,28 @@ fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
 
     let caches = args.caches.as_deref().or(args.map.parent()).unwrap_or(Path::new("."));
     let mut files = SharedFiles::default();
-    for (name, file) in CACHES {
-        let path = caches.join(name);
-        if path.is_file() {
-            files.set(schema, file, open(&path)?)?;
+    if caches.is_file() {
+        // A disc image: each cache is a region of it.
+        let image = || File::open(caches).with_context(|| format!("opening {}", caches.display()));
+        let mut iso = xiso::Xiso::open(BufReader::new(image()?))
+            .with_context(|| format!("{} is neither a folder nor an Xbox disc image", caches.display()))?;
+        let partition = iso.partition_offset();
+        for e in iso.entries()? {
+            let name = e.path.rsplit(['/', '\\']).next().unwrap_or("");
+            let Some((_, file)) = CACHES.iter().find(|(n, _)| !e.is_dir && name.eq_ignore_ascii_case(n)) else {
+                continue;
+            };
+            let base = partition + u64::from(e.sector) * xiso::SECTOR;
+            let cache = Map::from_region(BufReader::new(image()?), base, e.size.into())
+                .with_context(|| format!("reading {name} on {}", caches.display()))?;
+            files.set(schema, *file, cache)?;
+        }
+    } else {
+        for (name, file) in CACHES {
+            let path = caches.join(name);
+            if path.is_file() {
+                files.set(schema, file, open(&path)?)?;
+            }
         }
     }
     let mut src = MapSource::new(schema, map, &mut files)?;

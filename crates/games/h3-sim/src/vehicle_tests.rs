@@ -28,6 +28,7 @@ fn hornet() -> Extension {
     }
 }
 
+#[allow(clippy::approx_constant)] // 3.1416 is the Chopper tag's bank_to_turn_ratio, kept as stored
 fn chopper() -> Extension {
     Extension {
         behaviours: CHOPPER,
@@ -270,6 +271,7 @@ fn the_chopper_turns_by_magic_and_banks_into_the_turn() {
 }
 
 #[test]
+#[allow(clippy::approx_constant)] // 3.1416 is the Chopper tag's bank_to_turn_ratio, kept as stored
 fn the_bank_target_takes_the_larger_of_slide_and_turn() {
     let ext = chopper();
     // Turn only: 3.1416 * 0.1^1.1 = 0.25 of 0.65, into the turn (left).

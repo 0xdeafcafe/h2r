@@ -146,11 +146,16 @@ pub(super) enum Row {
 
 pub(super) struct Item {
     pub entry: Entry,
+    // Read by the AppKit menu (macOS) and the tests.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub title: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub key: Option<Key>,
 }
 
 pub(super) struct Menu {
+    // Read by the AppKit menu (macOS) and the tests.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub title: &'static str,
     pub rows: Vec<Row>,
 }

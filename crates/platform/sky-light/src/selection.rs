@@ -206,11 +206,11 @@ mod tests {
     fn an_edit_is_keyed_by_the_part_not_the_place() {
         let mut ring = Body::of(BodyKind::Ring);
         ring.source = Some(r"X\Shaders\Coag_Ring".into());
-        let bodies = vec![ring.clone(), moon(r"x\shaders\coag_moon2")];
+        let bodies = [ring.clone(), moon(r"x\shaders\coag_moon2")];
         let edit = BodyEdit::new(BodyKey::of(&bodies[1]), serde_json::from_value(json!({"yaw": 70.0})).unwrap());
         // The same body at another place in the list and in another spelling.
         let shuffled = vec![moon("x/shaders/COAG_MOON2"), ring];
-        let (out, said) = apply_edits(shuffled, &[edit.clone()]);
+        let (out, said) = apply_edits(shuffled, std::slice::from_ref(&edit));
         assert_eq!(out[0].yaw, 70.0, "{said:?}");
         // Another part of the same role is not this body.
         let (out, said) = apply_edits(vec![moon(r"x\shaders\other")], &[edit]);
@@ -238,7 +238,7 @@ mod tests {
     fn edits_round_trip_and_bad_ones_are_refused() {
         let e = BodyEdit::new(BodyKey { kind: BodyKind::Planet, source: Some(r"a\b".into()) }, serde_json::from_value(json!({"size": 6.0})).unwrap());
         assert_eq!(BodyEdit::from_json(&e.json()), Ok(e.clone()));
-        assert_eq!(edits_from_json(&edits_json(&[e.clone()])), Ok(vec![e.clone()]));
+        assert_eq!(edits_from_json(&edits_json(std::slice::from_ref(&e))), Ok(vec![e.clone()]));
         for bad in [
             json!({"kind": "comet", "yaw": 1}),
             json!({"kind": "moon"}),

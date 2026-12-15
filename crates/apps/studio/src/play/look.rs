@@ -620,7 +620,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
         std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     let manifest_text = manifest.map_or(on_disk.clone(), str::to_owned);
     let parsed = Manifest::from_toml(&manifest_text).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-    let item = parsed.items.iter().filter(|i| i.kind == spec.kind && takes(&i.maps, &map)).last();
+    let item = parsed.items.iter().rfind(|i| i.kind == spec.kind && takes(&i.maps, &map));
     let own = item.filter(|i| matches!(&i.maps, Maps::Names(n) if !n.is_empty() && n.iter().all(|n| bare(n) == map)));
     let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
 

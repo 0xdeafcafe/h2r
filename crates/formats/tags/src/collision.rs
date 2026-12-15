@@ -155,7 +155,7 @@ pub fn leaf_first(flags: u8, low: u16) -> (u8, u32) {
 /// The stored flags byte and `u16` of a leaf with flag bit 0 `flags & 1`
 /// and first reference `first`; `None` from [`LEAF_FIRST_LIMIT`] on.
 pub fn leaf_bytes(flags: u8, first: u32) -> Option<(u8, u16)> {
-    (first < LEAF_FIRST_LIMIT).then(|| ((flags & 1) | ((first >> 16) as u8) << 1, first as u16))
+    (first < LEAF_FIRST_LIMIT).then_some(((flags & 1) | ((first >> 16) as u8) << 1, first as u16))
 }
 /// 4 bytes: a plane (bit 15 flips it) and either a 2D node (bit 15 clear) or a
 /// surface (bit 15 set, low 15 bits).

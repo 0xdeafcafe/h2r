@@ -58,7 +58,6 @@ struct Drag {
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct HudUi {
-    pub(super) attempted_level: Option<u64>,
     texture: Option<Texture>,
     /// Where the last frame showed the picture: top left in points, and
     /// points per HUD pixel.
@@ -432,7 +431,6 @@ fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
         let dl = theme::paint();
         dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(2.0).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(2.0).build();
-        drop(dl);
         ui.set_item_tooltip(format!("Bit {bit} ({:#06x})", 1u32 << bit));
         if clicked {
             *v = flip(*v, bit);
@@ -653,7 +651,7 @@ pub fn inspector(
         for e in s.huds.iter().filter(|e| Some(e.id) != current) {
             let on = s.with.contains(&e.id);
             let short = crate::app::tag_tree::leaf(&e.name);
-            if controls::switch(ui, &short, &format!("hud-with-{}", e.id.0), on) {
+            if controls::switch(ui, short, &format!("hud-with-{}", e.id.0), on) {
                 actions.push(Action::HudWith(e.id, !on));
             }
             ui.set_item_tooltip(&e.name);
@@ -872,7 +870,6 @@ fn anchor_pick(ui: &Ui, id: &str, current: i64) -> Option<i64> {
     let dl = theme::paint();
     dl.add_rect([x0, y0], [x0 + W, y0 + H], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
     dl.add_rect([x0 + 0.5, y0 + 0.5], [x0 + W - 0.5, y0 + H - 0.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
-    drop(dl);
     let mut picked = None;
     for (i, (name, f)) in ANCHORS.iter().enumerate() {
         let c = [x0 + 9.0 + f[0] * (W - 18.0), y0 + 9.0 + f[1] * (H - 18.0)];

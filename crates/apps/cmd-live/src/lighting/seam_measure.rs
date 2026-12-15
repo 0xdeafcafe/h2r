@@ -177,7 +177,7 @@ impl Sampler<'_> {
 /// `buv` on the bundle page, in the shade layer's own coordinates: the
 /// crop's origin and size are page texels.
 fn shade_cuv(p: &Page, sh: &Shade, buv: [f32; 2]) -> [f32; 2] {
-    let [x, y, w, h] = sh.crop.map(|c| c.max(0) as f32);
+    let [x, y, w, h] = sh.crop.map(|c| c as f32);
     let (w, h) = (w.max(1.0), h.max(1.0));
     [buv[0] * p.width as f32 / w - x / w, buv[1] * p.height as f32 / h - y / h]
 }

@@ -339,9 +339,9 @@ mod tests {
             key(b"bitm", "globals\\default_bump"),
         );
         let mut src = source(vec![
-            tag(scen.clone(), &[hlmt.clone()], Vec::new()),
-            tag(hlmt.clone(), &[mode.clone()], Vec::new()),
-            tag(mode.clone(), &[shad.clone()], vec![raw(Origin::Local, 1 << 20)]),
+            tag(scen.clone(), std::slice::from_ref(&hlmt), Vec::new()),
+            tag(hlmt.clone(), std::slice::from_ref(&mode), Vec::new()),
+            tag(mode.clone(), std::slice::from_ref(&shad), vec![raw(Origin::Local, 1 << 20)]),
             tag(shad.clone(), &[bitm.clone(), held.clone()], Vec::new()),
             tag(bitm.clone(), &[], vec![raw(Origin::Local, 2 << 20)]),
         ]);

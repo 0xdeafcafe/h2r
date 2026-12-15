@@ -258,7 +258,6 @@ fn mark_button(ui: &Ui, id: &str, size: f32, tip: &str, mark: impl FnOnce(&dear_
     let dl = theme::paint();
     let face = if primary { Face::Primary } else { Face::Bare };
     theme::paint_face(&dl, a, b, face, Press { selected: false, hovered, held });
-    drop(dl);
     let c = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
     mark(&ui.get_window_draw_list(), c, if primary { theme::TEXT } else { theme::DIM });
     if hovered {

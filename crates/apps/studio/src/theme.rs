@@ -901,7 +901,6 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     paint_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: false, hovered, held });
     dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), text);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -920,7 +919,6 @@ pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &st
     }
     let text_ink = if on { TEXT } else { DIM };
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -944,7 +942,6 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let dl = paint();
     badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
     caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
-    drop(dl);
     ui.dummy(size);
 }
 
@@ -1117,7 +1114,7 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
         return ReadOnly { on, _off: None };
     }
     // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha as i32, 1.0) };
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
     push_colour(StyleColor::Text, DIM);
     ReadOnly { on, _off: Some(ui.begin_disabled_with_cond(true)) }
 }
@@ -1708,7 +1705,6 @@ impl ButtonKind {
         } else {
             dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
         }
-        drop(dl);
         nav_ring(ui);
         clicked
     }
@@ -1763,7 +1759,6 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
         let w = ui.calc_text_size(glyph)[0];
         dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
     }
-    drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1789,7 +1784,6 @@ pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f3
     if selected {
         dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -1850,7 +1844,6 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
         let _icon = icon_size(ui, CAPTION_SIZE);
         dl.add_text([cx + 5.0, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
     }
-    drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1880,7 +1873,6 @@ fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint
     let dl = paint();
     paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: false, hovered, held });
     mark(&dl, [x + size * 0.5, y + size * 0.5], colour);
-    drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1931,7 +1923,6 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     let dl = paint();
     paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: on, hovered, held });
     dl.add_text([x + pad, text_top(ui, y, control_h())], ink(colour), text);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2086,7 +2077,7 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     let (mut lo, mut hi) = (0, chars.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if ui.calc_text_size(&cut(mid))[0] <= max {
+        if ui.calc_text_size(cut(mid))[0] <= max {
             lo = mid;
         } else {
             hi = mid - 1;
@@ -2173,7 +2164,6 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
     dl.add_text([tx, ty], ink(colour), text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };
     chevron_on(&dl, [cx, y + h * 0.5], Chevron::Down, 6.0, colour);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2227,7 +2217,6 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(CONTROL_BORDER_HOVER)).rounding(CONTROL_R).build();
     }
     chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, if hovered || token.is_some() { TEXT } else { DIM });
-    drop(dl);
     token
 }
 
@@ -2302,7 +2291,6 @@ fn field_button_inked(
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
         }
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2347,7 +2335,6 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     if !text.is_empty() {
         dl.add_text([x + 24.0, text_top(ui, y, control_h())], ink(TEXT), text);
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2661,7 +2648,7 @@ struct Foldable;
 impl Foldable {
     fn push() -> Self {
         // SAFETY: on the UI thread's context; popped on drop in the same frame.
-        unsafe { dear_imgui_rs::sys::igPushItemFlag(dear_imgui_rs::sys::ImGuiItemFlags_Disabled as i32, false) };
+        unsafe { dear_imgui_rs::sys::igPushItemFlag(dear_imgui_rs::sys::ImGuiItemFlags_Disabled, false) };
         Foldable
     }
 }
@@ -2715,7 +2702,6 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     }
     let text = fit(ui, label, (right - left - 4.0).max(0.0));
     dl.add_text([left, top], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
-    drop(dl);
     node
 }
 
@@ -2838,7 +2824,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     let flags = if default_open { TreeNodeFlags::DEFAULT_OPEN } else { TreeNodeFlags::NONE };
     // No box: a header picks up the style's frame border otherwise.
     // SAFETY: on the UI thread's context; popped below in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize as i32, 0.0) };
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
     let open = {
         let _fold = Foldable::push();
         ui.collapsing_header(label, flags)
@@ -2911,29 +2897,6 @@ const EMPTY_GLYPH: f32 = 24.0;
 /// the title bold, the hint dim and wrapped at 280. No card fill.
 pub fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
     empty_block(ui, icon, title, hint, None, Some(ui.content_region_avail()[1]), None);
-}
-
-/// Centre the empty state in an inline preview well. A long reason can
-/// extend below the minimum height and scroll with the surrounding form.
-pub(crate) fn empty_well(ui: &Ui, icon: &str, title: &str, hint: &str, height: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    empty_block(ui, icon, title, hint, None, Some(height), None);
-    if ui.item_rect_max()[1] < y + height {
-        ui.set_cursor_screen_pos([x, y + height]);
-        ui.dummy([0.0, 0.0]);
-    }
-}
-
-/// [`empty_well`] with one secondary button under the hint. Whether it was
-/// pressed.
-pub(crate) fn empty_well_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str, height: f32) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let pressed = empty_block(ui, icon, title, hint, Some(action), Some(height), None);
-    if ui.item_rect_max()[1] < y + height {
-        ui.set_cursor_screen_pos([x, y + height]);
-        ui.dummy([0.0, 0.0]);
-    }
-    pressed
 }
 
 /// [`empty_state`] with one secondary button under it. Whether it was
@@ -3225,7 +3188,6 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         let w = caption_width(ui, row.shortcut);
         caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
     }
-    drop(dl);
     nav_ring(ui);
     (clicked, cut)
 }
@@ -3308,7 +3270,6 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let top = y + MAP_CARD_THUMB_H + 6.0;
     dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
     caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -3341,7 +3302,6 @@ pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &s
     let shown = fit(ui, title, w - 12.0);
     let tw = ui.calc_text_size(&shown)[0];
     dl.add_text([(x + (w - tw) * 0.5).round(), y + h - 12.0 - ui.text_line_height()], ink(TEXT), &shown);
-    drop(dl);
     nav_ring(ui);
     (clicked, shown != title)
 }

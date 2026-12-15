@@ -320,7 +320,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 c.eax = at(c.esp, 0x74);
                 push(c, g, c.eax)?;
                 push(c, g, c.edi)?;
-                callee!(c, g, COMPONENT_NODES, SITES[1], |c, g| callees::component_nodes(c, g))
+                callee!(c, g, COMPONENT_NODES, SITES[1], callees::component_nodes)
             }
             0xbd1ac => {
                 c.ebp = g.u32(TAGS)?;
@@ -505,7 +505,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                     0xbd38d
                 } else {
                     c.ecx = c.ebp;
-                    callee!(c, g, ANIMATION_GRAPH, SITES[12], |c, g| callees::animation_graph(c, g))
+                    callee!(c, g, ANIMATION_GRAPH, SITES[12], callees::animation_graph)
                 }
             }
             0xbd382 => {
@@ -575,7 +575,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 } else {
                     c.ecx = ld(g, c.esp, 0xfc)?;
                     c.esi = at(c.esp, 0x2c);
-                    callee!(c, g, MOTION_POSITION, SITES[13], |c, g| callees::motion_position(c, g))
+                    callee!(c, g, MOTION_POSITION, SITES[13], callees::motion_position)
                 }
             }
             0xbd437 => {
@@ -590,7 +590,7 @@ pub(crate) fn update(c: &mut CpuAbi, g: &mut Guest, mut pc: u32) -> Result<Trans
                 c.ecx = ld(g, c.esp, 0xfc)?;
                 c.esi = at(c.esp, 0x64);
                 c.edi = at(c.esp, 0x2c);
-                callee!(c, g, MOTION_BASIS, SITES[14], |c, g| callees::motion_basis(c, g))
+                callee!(c, g, MOTION_BASIS, SITES[14], callees::motion_basis)
             }
             0xbd467 => {
                 if test8(c, c.eax) {

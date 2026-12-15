@@ -35,7 +35,7 @@ impl State {
                     .and_then(|p: RecordParams| self.pictures.record_start(&p))
                     .map(|started| to_value(&started)),
             ),
-            wire::RECORD_STATUS => Some(Ok(to_value(&self.pictures.record_status()))),
+            wire::RECORD_STATUS => Some(Ok(to_value(self.pictures.record_status()))),
             wire::RECORD_STOP => Some(
                 self.pictures
                     .record_stop()

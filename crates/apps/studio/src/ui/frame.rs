@@ -1513,11 +1513,6 @@ fn script_panes(r: Rect) -> (Rect, Rect) {
     }
 }
 
-/// The level's Scripts page is in front ([`App::front_page`]).
-pub(super) fn scripts_in_front(app: &App) -> bool {
-    app.front_page() == Page::Scripts
-}
-
 /// The level's Cinematics page is in front ([`App::front_page`]).
 pub(super) fn cinematics_in_front(app: &App) -> bool {
     app.front_page() == Page::Cinematics

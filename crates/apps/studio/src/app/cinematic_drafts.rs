@@ -96,7 +96,7 @@ pub fn saved(data: &Path) -> std::io::Result<Vec<Draft>> {
             drafts.push(draft);
         }
     }
-    drafts.sort_by(|a, b| b.id.cmp(&a.id));
+    drafts.sort_by_key(|d| std::cmp::Reverse(d.id));
     Ok(drafts)
 }
 

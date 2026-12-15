@@ -1858,7 +1858,7 @@ fn a_volume_attached_to_an_object_is_written_in_the_world_at_the_objects_placeme
             moves: false,
         })
     };
-    let (out, map, lost) = flocks::volume_elements(&[flock.clone()], &[attached(0, -1)], &frame);
+    let (out, map, lost) = flocks::volume_elements(std::slice::from_ref(&flock), &[attached(0, -1)], &frame);
     assert_eq!(map, vec![(0, 0)]);
     assert!(lost.is_empty(), "{lost:?}");
     let v = &out[0].bytes;
@@ -1874,7 +1874,7 @@ fn a_volume_attached_to_an_object_is_written_in_the_world_at_the_objects_placeme
 
     // On a node of a machine, and a name no placement stands for: both named.
     let moving = |_: i16| Some(flocks::ObjectFrame { moves: true, ..Default::default() });
-    let (_, _, lost) = flocks::volume_elements(&[flock.clone()], &[attached(0, 2)], &moving);
+    let (_, _, lost) = flocks::volume_elements(std::slice::from_ref(&flock), &[attached(0, 2)], &moving);
     let lost = lost.join("\n");
     assert!(lost.contains("object that can move"), "{lost}");
     assert!(lost.contains("node \"hinge\" of its object"), "{lost}");
@@ -1888,7 +1888,7 @@ fn a_volume_with_no_object_name_is_not_attached_and_loses_nothing() {
     let flock = flocks::Flock { volume: 0, ..Default::default() };
     let none = |_: i16| None;
     for node in [-1, 3] {
-        let (out, _, lost) = flocks::volume_elements(&[flock.clone()], &[attached(-1, node)], &none);
+        let (out, _, lost) = flocks::volume_elements(std::slice::from_ref(&flock), &[attached(-1, node)], &none);
         assert!(lost.is_empty(), "{lost:?}");
         assert_eq!(f32_at(&out[0].bytes, 0x24), 1.0, "the stored frame");
     }

@@ -32,10 +32,9 @@ impl Tab {
             .content_progress()
             .filter(|p| p.finished.is_none())
             .map(|p| {
-                if p.total > 0 {
-                    format!("{}%", (p.done * 100 / p.total).min(100))
-                } else {
-                    "…".into()
+                match (p.done * 100).checked_div(p.total) {
+                    Some(share) => format!("{}%", share.min(100)),
+                    None => "…".into(),
                 }
             });
         [

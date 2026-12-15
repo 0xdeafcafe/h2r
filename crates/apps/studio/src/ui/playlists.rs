@@ -177,7 +177,6 @@ fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
         let end = x + (width * fraction).max(2.0);
         dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
     }
-    drop(dl);
     ui.set_item_tooltip(tip);
 }
 
@@ -213,7 +212,6 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
     let colour = if unused { theme::DIM } else { theme::TEXT };
     let title = theme::fit(ui, title_of(h), (right - (x + 34.0)).max(16.0));
     dl.add_text([x + 34.0, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
-    drop(dl);
     theme::nav_ring(ui);
     clicked
 }
@@ -237,7 +235,6 @@ fn chevron_tool(ui: &Ui, id: &str, tip: &str, dir: theme::Chevron, off: bool) ->
     theme::paint_face(&dl, [x, y], [x + h, y + h], theme::Face::Bare, theme::Press { selected: false, hovered, held });
     let colour = if hovered || held { theme::TEXT } else { theme::DIM };
     theme::chevron_on(&dl, [x + h * 0.5, y + h * 0.5], dir, 8.0, colour);
-    drop(dl);
     theme::nav_ring(ui);
     if !off {
         ui.set_item_tooltip(tip);

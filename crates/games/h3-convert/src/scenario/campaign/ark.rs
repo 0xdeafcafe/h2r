@@ -253,7 +253,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
                     Ok(Cell::from_bool(match volume {
                         // The first visit predates both arrivals. A late visit
                         // after a timeout alone must still leave Bowl 1 asleep.
-                        139 => tick < 140 || tick >= 2070,
+                        139 => !(140..2070).contains(&tick),
                         138 => tick >= 2110,
                         140 => transport == Some(3) && tick >= 2140,
                         273 => transport == Some(3) && tick >= 2170,

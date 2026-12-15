@@ -249,10 +249,11 @@ pub fn boost_push(forward: [f32; 3], push: f32, fraction: f32, dt: f32) -> [f32;
 /// Halo 2's boost on a type that runs none (the jeep's): its speed limit is
 /// `maximum_forward_speed * (fraction * (boost_peak - 1) + 1)` (the scale
 /// `f2360` and `f3010` apply to theirs). The forward speed `vf` is brought
-/// toward that limit along `forward` at `maximum_forward_speed * (boost_peak
-/// - 1) * fraction` a second (S: the rate; Halo 2's types reach it through
-/// their own acceleration limits). Nothing while reversing, at the limit or
-/// past it, or with a peak of 1 or less.
+/// toward that limit along `forward` at
+/// `maximum_forward_speed * (boost_peak - 1) * fraction` a second (S: the
+/// rate; Halo 2's types reach it through their own acceleration limits).
+/// Nothing while reversing, at the limit or past it, or with a peak of 1 or
+/// less.
 pub fn jeep_boost(forward: [f32; 3], vf: f32, maximum: f32, peak: f32, fraction: f32, dt: f32) -> [f32; 3] {
     if maximum <= EPSILON || peak <= 1.0 || vf < 0.0 || fraction <= 0.0 {
         return [0.0; 3];

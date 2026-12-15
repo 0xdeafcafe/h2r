@@ -259,7 +259,7 @@ pub fn convert_globals_with<R: Read + Seek>(
         }
     }
 
-    let dependencies = arsenal::convert_grenades(set, prefix, halo2, sounds.as_deref_mut(), &key, &grenades.slots, particles);
+    let dependencies = arsenal::convert_grenades(set, prefix, halo2, sounds, &key, &grenades.slots, particles);
     let table: Vec<GrenadeSheet> = grenades
         .slots
         .iter()

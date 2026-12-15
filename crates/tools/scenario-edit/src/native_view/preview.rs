@@ -428,7 +428,7 @@ impl Pickable {
         for (i, r) in self.geo.regions.iter_mut().enumerate() {
             if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
                 for (k, p) in r.permutations.iter_mut().enumerate() {
-                    kept.push((i, k, std::mem::replace(&mut p.lod_sections, [None; 6])));
+                    kept.push((i, k, std::mem::take(&mut p.lod_sections)));
                 }
             }
         }

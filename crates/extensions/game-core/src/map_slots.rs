@@ -947,7 +947,7 @@ mod tests {
         );
         let active = vfs::level_map::ActiveSandbox::default();
         let backend = vfs::level_map::LevelMapBackend::new(
-            vfs::DirDiscBackend::open(&dir.join("disc")).unwrap(),
+            vfs::DirDiscBackend::open(dir.join("disc")).unwrap(),
             &dir,
             builds,
             active.clone(),

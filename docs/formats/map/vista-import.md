@@ -196,7 +196,7 @@ h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map
 | `MAP` | a Halo 2 Vista map; an MCC map is refused |
 | `-o, --out <FILE>` | the cache file to write (required; `--force` overwrites) |
 | `--tags <DIR>` | the Xbox tag store (default: the data root's) |
-| `--caches <DIR>` | the folder of the Vista `mainmenu.map`, `shared.map` and `single_player_shared.map` the map's raw pointers name (default: `MAP`'s folder) |
+| `--caches <PATH>` | the folder of the Vista `mainmenu.map`, `shared.map` and `single_player_shared.map` the map's raw pointers name (default: `MAP`'s folder) |
 | `--json` | the report as JSON |
 
 The report gives the own tags converted, the tags taken from the store,
@@ -226,7 +226,7 @@ keeps the levels it converted before, or is off and says why.
 
 ## Rules and limits
 
-- Locale tables are not placed (`from_repo` runs `tag_repo_build::locales::place`; this path does not).
+- `to_xbox_map_over_store` places the locale tables of globals taken from the base (`tag_repo_build::locales::place`, as `from_repo` does); `to_xbox_map` does not, and the locale tables of a Vista map's own globals are copied as they are.
 - A BSP or lightmap whose geometry `raws::to_xbox` refuses ([pc-layouts.md](../tags/pc-layouts.md#converting-raw-resources)) fails the import.
 - A tag only Vista's shared map holds (it is in neither the map nor the store) is left out and listed; what it placed in the level (a scenery, a sound scenery, a crate) is missing from the imported map.
 - A reference to an `mcsr` tag is null in the built map.

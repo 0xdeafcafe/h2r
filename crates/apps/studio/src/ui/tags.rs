@@ -969,7 +969,7 @@ fn tag_fields(
                 st.panel.set_settings(settings);
             }
             ui.same_line_with_pos(fields::LABEL);
-            ui.text_disabled(&value);
+            ui.text_disabled(value);
         });
     } else {
         // Nothing is pinned over the rows: the header scrolls with them, in

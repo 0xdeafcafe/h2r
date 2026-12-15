@@ -193,8 +193,8 @@ impl App {
         let classes = self.map_classes().ok()?;
         let maps = ix
             .maps
-            .iter()
-            .map(|(name, _)| {
+            .keys()
+            .map(|name| {
                 let class = classes.get(name).copied().unwrap_or(MapScope::Shared);
                 (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
             })

@@ -561,7 +561,7 @@ fn anchor_below(ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
         );
     }
@@ -577,7 +577,7 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
         );
     }
@@ -1017,7 +1017,6 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
-    drop(dl);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
@@ -1219,7 +1218,7 @@ fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            dear_imgui_rs::sys::ImGuiCond_Appearing,
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }

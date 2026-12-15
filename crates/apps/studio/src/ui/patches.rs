@@ -42,7 +42,7 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     ui.same_line();
     ui.text_colored(theme::FAINT, format!("\u{b7} {reach}"));
     if let Some(e) = &view.error {
-        crate::ui::message::line(ui, "patches-1", &e, theme::ERROR);
+        crate::ui::message::line(ui, "patches-1", e, theme::ERROR);
     }
     // The one empty line, drawn here: the Patches panel's own state (its
     // sentence stays for the API) is not drawn beside it.

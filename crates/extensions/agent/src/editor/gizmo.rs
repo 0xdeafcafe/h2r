@@ -12,7 +12,7 @@ use super::scene::{Edge, Emphasis, MarkShape, Point, add, cross, scale, unit};
 const AXIS: [[f32; 3]; 3] = [
     [235.0 / 255.0, 96.0 / 255.0, 88.0 / 255.0],
     [110.0 / 255.0, 200.0 / 255.0, 125.0 / 255.0],
-    [105.0 / 255.0, 175.0 / 255.0, 255.0 / 255.0],
+    [105.0 / 255.0, 175.0 / 255.0, 1.0],
 ];
 
 /// How far a hot handle's colour goes toward white.

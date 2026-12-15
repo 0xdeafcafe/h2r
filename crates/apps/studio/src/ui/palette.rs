@@ -1286,7 +1286,7 @@ fn entry_row(
         draw.add_text([kind_x, ty], theme::DIM, &kind_text);
         let value = text(field, "value");
         let value_max = span * 0.32;
-        let value_w = ui.calc_text_size(&fit_text(ui, value, value_max))[0];
+        let value_w = ui.calc_text_size(fit_text(ui, value, value_max))[0];
         let value_x = kind_x - 12.0 - value_w;
         marked(ui, &draw, value_x, ty, value, words, color, value_max);
         let crumbs: Vec<&str> = field["crumbs"]

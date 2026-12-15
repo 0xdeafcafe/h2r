@@ -199,7 +199,7 @@ pub fn spawn_worker(
     background::serve("native-first-person load", rx, move |batch| {
         let _lifetime = &lifetime;
         let Summary { loaded, refused, .. } = &mut summary;
-        let flow = {
+        {
             phase("lane".into());
             let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, &current) else {
                 phase("stopped: the map moved on while waiting for the load lane".into());
@@ -373,8 +373,7 @@ pub fn spawn_worker(
             }
             models.set_phase(String::new());
             background::Flow::Continue
-        };
-        flow
+        }
     }).ok()?;
     Some(worker)
 }

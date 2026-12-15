@@ -317,12 +317,64 @@ A converted Halo 3 text carries its font's size there ([hud.md](../../../games/h
 
 A player HUD with a legacy shield meter gets bitmap special type
 `0x0800` (`walk::DEPLETION_METER`, clear of the digit bits and the dual
-reticle halves `0x0400` and `0x0401`) from `workspace::sandbox_health::shield_warning`. The native
-layered shield keeps its own draw. The legacy meter reads the shield
-and the HUD clock, and `walk::depletion_colour` pulses red on zero
-charge. An explicit seam colour takes priority. `hud_native::tint_meter`
-changes only the RGB endpoints selected by `widget_legacy_meter` in
-stages 2 and 3, preserving the fill test, shape and opacity.
+reticle halves `0x0400` and `0x0401`) from
+`workspace::sandbox_health::shield_warning`: the shield on input 1, the HUD
+clock on input 2. An idle bitmap widget laid on that meter (the same
+anchor, flags, registrations, offsets and effects: its frame) gets
+`0x0806` (`walk::DEPLETION_FRAME`) and the same two inputs. The native
+layered shield keeps its own draw: Halo 2's `shield_mask` pulses its frame
+red through its own shader, `widget_flash_red_pulse`, on input `0x16`
+(the HUD clock while the shield is under 0.2), 2.5 times a second
+([health.md](../../../games/h1-runtime/health.md), "HUD").
+
+While the shield reads zero they flash as Halo 3's shield does
+([the note](../../../games/h3/notes/2026-12-15-shield-empty-evidence.md)):
+
+| Piece | Rest | Peak | Where |
+|---|---|---|---|
+| the meter, drawn whole | `WARNING_REST`, `#032037` | `WARNING_PEAK`, `#f02525` | `walk::bitmap_widget` gives its shader a fill of 1; `walk::depletion_colour`, applied by `hud_native::tint_meter` |
+| the frame | its own colours | `#f02525` | `walk::frame_warning`, applied by `hud_native::blend` |
+| a glow, special type `0x0810` (`walk::DEPLETION_GLOW`), its own inputs | a tenth of its texels' alpha (`GLOW_REST`) in `GLOW_COLOUR`, `#ff1111` | all of it | shown only while empty (`walk::target_shown`); `walk::glow_colour` by way of `target_colour`, applied by `hud_native::tint` through `widget_gradient_flash`; its shader is given no inputs |
+
+The Halo 3 converter writes the glow itself (`h3_convert::hud::GLOW_SPECIAL`:
+the shield on input 16, the HUD clock on input 2), not the build.
+
+`walk::warning_strength` is the flash: rest to peak in `WARNING_RISE`
+(0.15 seconds) and as long back, on the HUD clock. A frame's shader is
+given zeros for the two inputs it reads the warning from, since
+`widget_gradient_flash` would take the first as a flash amount of its own.
+An explicit seam colour takes priority over both. `tint_meter` changes only
+the RGB endpoints selected by `widget_legacy_meter` in stages 2 and 3 and
+`blend` only the RGB of the tinted stages' endpoints, so shape and opacity
+stay the material's.
+
+Tests: `a_depleted_meter_flashes_red_until_the_first_recharge`,
+`the_warning_flash_rises_and_falls_in_equal_time`,
+`an_empty_depletion_meter_is_drawn_whole`,
+`a_depletion_frame_moves_to_the_flash_colour_and_gives_its_shader_no_inputs`,
+`a_warning_moves_the_tinted_endpoints_and_keeps_their_alpha`,
+`a_depletion_glow_shows_only_while_its_meter_is_empty_and_pulses_its_alpha`.
+
+### Health meter colours
+
+The health meter a `health: halo1` build adds to a player HUD
+([health.md](../../../games/h1-runtime/health.md), "The health meter in the HUD")
+is a legacy meter: the body on input 1, the HUD clock on input 2. Its
+bitmap special type says which shield meter it wraps, and
+`walk::vitality_colour` gives its colour by its fill:
+
+| Fill | `0x0805` (`walk::VITALITY_METER`), beside a legacy shield | `0x0807` (`walk::LAYERED_VITALITY_METER`), beside the layered shield |
+|---|---|---|
+| above `VITALITY_CAUTION` (0.5) | the shader's own, as the shield meter's | the layered meter's first layer for the user's state (`walk::shield_layer_colours`): `#0078f0`, the Elite's `#9c46c1` |
+| down to `VITALITY_DANGER` (0.25) | `CAUTION_COLOUR`, `#fee181` (Halo 2's `ui\hud\shaders\dashlight_yellow`, colour 3), steady | the same |
+| at or under it | `DANGER_REST` to `WARNING_PEAK`: `#602525` to `#f02525` | `LAYERED_DANGER`: `#910000` to `#ff0000` (Halo 2's `widget_gradient_flash` pair) |
+
+The low colours flash on `walk::warning_strength`, as the empty shield
+does. `render_bridge::native_hud::walk` takes the colour where
+`depletion_colour` gives none, and `hud_native::tint_meter` applies it the
+same way, so a lit segment and an unlit one share the colour and differ in
+opacity. Test:
+`a_vitality_meter_is_yellow_at_half_and_flashes_red_at_a_quarter`.
 
 ### Target reticles
 

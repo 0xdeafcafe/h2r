@@ -66,7 +66,8 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    for id in ["drawer-row"] {
+    {
+        let id = "drawer-row";
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
@@ -725,7 +726,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
     // Hovering a shared name raises no duplicate-ID count.
-    for id in ["h2-beavercreek"] {
+    {
+        let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));

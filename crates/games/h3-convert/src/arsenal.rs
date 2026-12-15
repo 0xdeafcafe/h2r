@@ -1945,7 +1945,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         // leaves the world model unanimated, named.
         let graph = match refs3.animation {
             Some(a) if self.done.contains(&self.key(a)?) => Some(self.key(a)?),
-            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix, self.sounds.as_mut().map(|s| &mut **s)) {
+            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix, self.sounds.as_deref_mut()) {
                 Ok((out, lost)) => {
                     let k = out.key.clone();
                     for l in lost {

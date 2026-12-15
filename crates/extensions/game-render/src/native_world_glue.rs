@@ -2037,7 +2037,7 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
-    let mut published: Option<native_render::cluster_light::SharedClusters> = None;
+    let published: Option<native_render::cluster_light::SharedClusters>;
     let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
     let gpu = {

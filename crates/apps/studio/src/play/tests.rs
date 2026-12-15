@@ -1890,7 +1890,7 @@ fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
     api.lend(&mut play);
     let mut skipped = false;
     for n in 0..2 {
-        let out = t.0.join(&format!("capture-{n}.png"));
+        let out = t.0.join(format!("capture-{n}.png"));
         let params = json!({"size": [800, 600], "out": out.display().to_string()});
         match api.call(&mut app, m::SHELL_CAPTURE, params) {
             Ok(_) => {}
