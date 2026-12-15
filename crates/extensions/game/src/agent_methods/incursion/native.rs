@@ -1,4 +1,4 @@
-//! A Marine holds the crest between landing guards and a climbing patrol.
+//! A Marine holds the crest between landing guards and approach sentries.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
 use agent::hot::region::{LANDING_GUARDS, MAX_DEFENDERS, defenders};
@@ -323,6 +323,27 @@ fn local_team(m: &dyn GuestMemory) -> Result<u8, String> {
         .flatten()
         .filter(|t| *t < 8)
         .ok_or_else(|| "no local Incursion team".into())
+}
+
+fn post_yaw(i: usize, [x, y, _]: Point, approach: Point) -> f32 {
+    match i {
+        0 => 0.,
+        1..=LANDING_GUARDS => std::f32::consts::PI,
+        _ => (approach[1] - y).atan2(approach[0] - x),
+    }
+}
+
+#[test]
+fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
+    let post = [310., 23., 6.];
+    for y in [-34., 34.] {
+        let approach = [280., y, 4.];
+        assert_eq!(post_yaw(0, post, approach), 0.);
+        assert_eq!(post_yaw(LANDING_GUARDS, post, approach), std::f32::consts::PI);
+        let yaw = post_yaw(LANDING_GUARDS + 1, post, approach);
+        assert!(yaw.cos() < 0.);
+        assert_eq!(yaw.sin().signum(), y.signum());
+    }
 }
 
 fn slots(index: u8) -> [u8; MAX_DEFENDERS + 1] {

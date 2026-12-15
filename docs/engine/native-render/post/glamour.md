@@ -29,7 +29,7 @@ copies the scene once to keep its input separate from its render target.
 | Part | Behaviour | Code |
 |---|---|---|
 | Bloom | highlights (sky, glass glints, bright lamps and the sun's disc) bleed a soft glow; mid tones add nothing | `glamour.wgsl`, `bright`, `fs_composite` |
-| Sun glare | a warm halo and core at the sun's screen position, scaled by how bright the wide bloom is there, so a wall in front of the sun hides it. Its own Graphics row (Sun Glare, `graphics.sun_glare`): off sets the gain to 0 (`Look::with`) | `fs_composite`, `glamour::sun_uv` |
+| Sun glare | a warm halo and core at the sun's screen position, only when the on-screen centre passes the sky depth test. Wide bloom scales its brightness. Missing depth disables the halo. Its own Graphics row (Sun Glare, `graphics.sun_glare`): off sets the gain to 0 (`Look::with`) | `fs_composite`, `glamour::sun_uv` |
 | Shoulder | colour is unchanged below `Look::shoulder` and rolled off above it, so the added light never clips to flat white | `fs_composite` |
 | Grade | contrast 0 and saturation 1.0: the colours stay retail's; `glamour::grade` is the shoulder, contrast and saturation on the CPU, tested to leave a grey ramp under the shoulder unchanged | `Look::GLAMOUR`, `glamour::tests::the_grade_is_retails_below_the_shoulder` |
 | Sharpen | the pixel's luma less its four neighbours' mean, clamped to 0.12 and times `Look::SHARPEN` (0.35), added to every channel, so chroma is untouched. Its own Graphics row (Sharpen, `graphics.sharpen`) | `fs_composite`, `Params::lens` (`w`) |

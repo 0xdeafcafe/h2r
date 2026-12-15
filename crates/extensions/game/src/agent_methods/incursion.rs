@@ -686,7 +686,8 @@ impl Encounter {
         if self.native.is_some() || self.pilot.is_some() {
             self.music.update(m, local.map(|b| b.at),
                 defenders.as_deref().unwrap_or(&[self.plan.point(self.plan.target)]),
-                !self.objective.secured.is_empty(), complete);
+                !self.objective.secured.is_empty() && defenders.as_ref().is_none_or(Vec::is_empty),
+                complete);
         }
         if let Some(zone) = secured {
             if let (Some(n), true, Some(body)) = (&self.native, complete, local) {
@@ -696,6 +697,8 @@ impl Encounter {
                 crate::rules::feature::bank_merit(body.player as u8, delta);
                 let title = if final_win { "Incursion complete" } else { "Site secured" };
                 hud_kit::notify(0, &format!("{title} +{delta}  Total {} Merit", self.merit.total));
+            } else if defenders.as_ref().is_some_and(|alive| !alive.is_empty()) {
+                hud_kit::notify(0, "Intel recovered. Clear the defenders to deliver.");
             } else {
                 hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
             }

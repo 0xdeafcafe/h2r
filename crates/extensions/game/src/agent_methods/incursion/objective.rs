@@ -36,6 +36,12 @@ impl Objective {
         self.held == HOLD
     }
 
+    fn intel_available(&self, plan: &Plan, defenders: &[Point]) -> bool {
+        plan.sequence == Sequence::Relay
+            && self.secured.is_empty()
+            && !defenders.iter().any(|&at| within(at, plan.point(self.current), CAPTURE_RADIUS))
+    }
+
     /// Called only after a successful active roster sample. A native relay
     /// stores the carrier's salted unit handle so a respawn cannot deliver it.
     pub fn advance_native(
@@ -45,7 +51,7 @@ impl Objective {
         defenders: &[Point],
         award: impl FnOnce() -> Result<(), String>,
     ) -> Result<Option<Zone>, String> {
-        if self.complete() || !defenders.is_empty() {
+        if self.complete() {
             return Ok(None);
         }
         if self.holder.is_some() && self.holder != player.map(|(unit, _)| unit) {
@@ -56,6 +62,11 @@ impl Objective {
         let Some((unit, at)) = player else {
             return Ok(None);
         };
+        // A flank can win the pickup. Delivery and all other rewards still
+        // require the entire roster to be clear.
+        if !defenders.is_empty() && !self.intel_available(plan, defenders) {
+            return Ok(None);
+        }
         let reached = |zone| within(at, plan.point(zone), CAPTURE_RADIUS);
         let zone = match plan.sequence {
             Sequence::Single if within(at, plan.deck, SWEEP_RADIUS) => Zone::Deck,
@@ -103,7 +114,17 @@ impl Objective {
             .iter()
             .min_by(|&&a, &&b| super::distance2(origin, a).total_cmp(&super::distance2(origin, b)))
         {
-            let text = if defenders.len() == 1 {
+            let text = if self.intel_available(plan, defenders) {
+                return crate::objective_hud::incursion(
+                    "Flank the defenders - take the intel",
+                    pos,
+                    ("Intel", plan.point(self.current)),
+                    Some(("Defender", nearest)),
+                    None,
+                );
+            } else if !self.secured.is_empty() {
+                "Protect the intel - clear the defenders"
+            } else if defenders.len() == 1 {
                 "Eliminate the last defender"
             } else {
                 "Eliminate the defenders"
