@@ -91,3 +91,55 @@ gameplay, spawn, movement or spawn screenshot evidence.
 
 The proof logs are `e10-wide-import.log`, `e10-wide-play.log` and
 `e10-wide-agent.log` in the session's persistent evidence directory.
+
+## 2026-12-15: Headless first-tick stall
+
+Commit `574347ae83`. The same full E10 store image stalls without a window
+or an offscreen GPU. This run reused the clang image at `H2_OPT=1`.
+
+```sh
+H2_TIER=clang H2_OPT=1 H2_GUEST_LIVE_IN=warn H2_LEVEL=evolved/e10 H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj" h2 serve "$HALO2_ISO" --out "$H2_IMAGE" --data "$H2_DATA" --socket "$E10_SOCKET" --no-import --no-movies
+```
+
+The sample loop took `ps -o etime,time,pcpu,rss,state` and
+`h2 agent --timeout 5 session.status` readings every 20 seconds, plus
+the call duration. The responsive sample at 00:15 showed map tick zero
+and phase `loading`. The boot log later recorded activation and the
+first simulation calls.
+
+| Elapsed | CPU time | CPU % | RSS (KiB) | Agent |
+|---|---:|---:|---:|---|
+| 00:15 | 18.74 s | 91.7 | 668,832 | loading, tick 0 |
+| 00:36 | 30.75 s | 97.5 | 475,264 | timeout |
+| 01:01 | 52.79 s | 94.9 | 100,176 | timeout |
+| 01:26 | 73.09 s | 71.1 | 26,368 | timeout |
+| 01:51 | 89.05 s | 85.0 | 23,584 | timeout |
+| 02:16 | 105.17 s | 36.8 | 17,792 | timeout |
+| 02:41 | 119.39 s | 71.8 | 19,024 | timeout |
+| 03:07 | 135.35 s | 21.2 | 30,960 | timeout |
+| 03:32 | 147.40 s | 58.8 | 16,800 | timeout |
+| 03:57 | 159.46 s | 63.8 | 21,248 | timeout |
+| 04:22 | 167.91 s | 19.7 | 17,808 | timeout |
+
+Two five-second OS stack samples caught `sim_bridge::sim_physics::replay`
+in the Havok allocator. The first saw directory allocation and the later
+sample also saw directory frees rewriting the slots. The bridge first
+models the call to test whether it is supported and models it again to
+apply the journal. Both paths walk the live directory.
+
+`render_bridge::load_progress` sets the `sets` label when activation
+returns. `map_load::finish` polls world, object, light and post-processing
+sets when a renderer registers them. The 70% label from the windowed run
+does not identify the stalled function. The headless stack is in guest
+physics callouts during the first simulation work.
+
+Evidence files are `e10-debug-series.log`, `e10-debug-serve.log`,
+`e10-debug-sample.txt` and `e10-debug-sample-late.txt`.
+
+For E10, the renderer reads the collision-derived triangles from the
+`wgeo` render block. The wide collision installer has no block to install
+for E10 because the twin retains retail collision in the `sbsp`. The
+level MOPP keys structure surfaces as type 1 and collidable instance
+placements as type 2, using their transformed collision bounds. See
+`level_geo::store::structure_geo`, `game_core::wide_collision` and
+`h1_convert::instances::Instances::level_mopp`.
