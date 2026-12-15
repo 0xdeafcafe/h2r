@@ -176,7 +176,7 @@ impl Opened {
             Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
             Self::Select(stem) => json!({"with": "select", "map": stem}),
             Self::Halo1(stem) => json!({"with": "halo1", "map": stem}),
-            Self::Evolved { path, map } => json!({"with": "evolved", "path": path, "map": map}),
+            Self::Evolved { path, map } => json!({"with": "campaign-evolved", "path": path, "map": map}),
         }
     }
 
@@ -186,7 +186,7 @@ impl Opened {
             "content" => Self::Content { slug: v["slug"].as_str()?.to_owned(), path: v["path"].as_str()?.to_owned(), map },
             "select" => Self::Select(map),
             "halo1" => Self::Halo1(map),
-            "evolved" => Self::Evolved { path: v["path"].as_str()?.to_owned(), map },
+            "campaign-evolved" => Self::Evolved { path: v["path"].as_str()?.to_owned(), map },
             _ => return None,
         })
     }

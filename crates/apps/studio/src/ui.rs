@@ -40,7 +40,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
-mod evolved_scan;
+mod campaign_evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
@@ -2521,11 +2521,11 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
 
 impl Studio {
     /// The Campaign Evolved container inventory, read-only.
-    fn evolved_inspector(
+    fn campaign_evolved_inspector(
         &self,
         ui: &Ui,
         _app: &App,
-        view: &evolved_view::EvolvedView,
+        view: &campaign_evolved_view::EvolvedView,
     ) {
         ui.text_colored(theme::WARN, format!("{} Campaign Evolved {}: read only", icon::EYE, view.name));
         ui.text_wrapped(&format!("Mount point: {}", view.mount_point));

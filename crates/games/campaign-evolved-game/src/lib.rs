@@ -4,7 +4,7 @@
 //! The game's objects are Halo CE's tags under CE's paths, and none is
 //! converted in its own right. The import places the Halo 1 object a
 //! placement's path resolves to, a named Halo 1 stand-in, or nothing
-//! ([import.md](../../../../docs/games/evolved/import.md)), and the level's
+//! ([import.md](../../../../docs/games/campaign-evolved/import.md)), and the level's
 //! player is Halo 2's. So every capability an object crosses is borrowed from
 //! the game whose object runs, every answer but the world's own is owed, and
 //! the note says what runs instead.
@@ -19,7 +19,7 @@ pub struct CampaignEvolved;
 pub static GAME: CampaignEvolved = CampaignEvolved;
 
 /// What stands in for every object capability: the import's placements.
-const PLACED: &str = "no object of this game's own is converted: a placement takes the Halo 1 object its path resolves to, a named stand-in, or nothing (docs/games/evolved/import.md)";
+const PLACED: &str = "no object of this game's own is converted: a placement takes the Halo 1 object its path resolves to, a named stand-in, or nothing (docs/games/campaign-evolved/import.md)";
 
 /// Adds Halo: Campaign Evolved to the process's game registry.
 pub fn register() {
@@ -52,10 +52,10 @@ impl Game for CampaignEvolved {
             Capability::Grenades => Reply::borrow(PLACED).owed(),
             Capability::GrenadeLaunch => Reply::host("Halo 2's release"),
             Capability::Equipment => {
-                Reply::borrow("its equipment placements resolve to Halo 1's (docs/games/evolved/import.md)").owed()
+                Reply::borrow("its equipment placements resolve to Halo 1's (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::WeaponFire => Reply::borrow(
-                "its weapon placements resolve to Halo 1's weapons or a named stand-in; its own weapon tags are not converted (docs/games/evolved/import.md)",
+                "its weapon placements resolve to Halo 1's weapons or a named stand-in; its own weapon tags are not converted (docs/games/campaign-evolved/import.md)",
             )
             .owed(),
             Capability::WeaponDualWield => {
@@ -63,7 +63,7 @@ impl Game for CampaignEvolved {
             }
             Capability::Projectiles => Reply::borrow(PLACED).owed(),
             Capability::VehicleDrive => {
-                Reply::borrow("its vehicle placements resolve to Halo 1's vehicles, driven by their own step (docs/games/evolved/import.md)").owed()
+                Reply::borrow("its vehicle placements resolve to Halo 1's vehicles, driven by their own step (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::VehicleBehaviour => {
                 Reply::borrow("the placed vehicle's behaviour after its own drive; none of its own is converted").owed()
@@ -73,10 +73,10 @@ impl Game for CampaignEvolved {
                 Reply::borrow("the placed vehicle's; none of its own turrets is converted").owed()
             }
             Capability::Machines => {
-                Reply::borrow("its machines and controls are placed as named stand-ins; none of its own device rules is converted (docs/games/evolved/import.md)").owed()
+                Reply::borrow("its machines and controls are placed as named stand-ins; none of its own device rules is converted (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::Hud => {
-                Reply::host("Halo 2's campaign HUD; its chud tags are not converted (docs/games/evolved/import.md)").owed()
+                Reply::host("Halo 2's campaign HUD; its chud tags are not converted (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::HudDualWield => Reply::host("Halo 2's dual panels").owed(),
             Capability::HudHealth => Reply::host("Halo 2's; the level runs without a health model").owed(),

@@ -521,10 +521,10 @@ impl App {
             refused: 0,
         };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
-        if game.dir() == "evolved" && self.evolved_import_source("e10").is_some() {
+        if game.dir() == "campaign-evolved" && self.campaign_evolved_import_source("e10").is_some() {
             let mut row = blank("e10", "not_converted");
             row.group = Group::Campaign;
-            row.source = Some("evolved-windows".into());
+            row.source = Some("campaign-evolved-windows".into());
             rows.insert("e10".into(), row);
         }
         for s in &sources {
@@ -564,7 +564,7 @@ impl App {
             if row.state == "not_converted" && (!row.errors.is_empty() || row.refused > 0) {
                 row.state = "failed";
             }
-            if game.dir() == "evolved" && stem == "e10" && let Some(job) = self.evolved_import_latest() {
+            if game.dir() == "campaign-evolved" && stem == "e10" && let Some(job) = self.campaign_evolved_import_latest() {
                 match job["status"].as_str() {
                     Some("running") => row.state = "converting",
                     Some("failed") if row.state != "converted" => {
@@ -696,7 +696,7 @@ impl App {
     /// The drawer tab's label: **Imports**, with the share done while a
     /// conversion runs, so it can be watched from any other tab.
     pub fn imports_tab_label(&self) -> String {
-        if let Some(job) = self.evolved_import_latest().filter(|p| p["status"] == "running") {
+        if let Some(job) = self.campaign_evolved_import_latest().filter(|p| p["status"] == "running") {
             let done = job["done"].as_u64().unwrap_or(0);
             let total = job["total"].as_u64().unwrap_or(0);
             return (done * 100).checked_div(total).map(|p| format!("Imports ({} %)", p.min(100))).unwrap_or_else(|| "Imports (converting)".into());

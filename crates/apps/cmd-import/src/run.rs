@@ -85,12 +85,12 @@ pub static HELP: Help = Help {
     usage: &[
         "h2 import [--disc DIR] [--list] [--yes]",
         "h2 import halo1|halo2|halo3 [OPTIONS]",
-        "h2 import evolved [e10] [--data DIR] [--container FILE --definitions DIR]",
+        "h2 import campaign-evolved [e10] [--data DIR] [--container FILE --definitions DIR]",
     ],
     summary: "Show what the disc folder holds and import what is picked.",
     commands: &[
         ("halo1|halo2|halo3", "import one source, with its own options (h2 import halo1 --help)"),
-        ("evolved", "install the Campaign Evolved E10 level"),
+        ("campaign-evolved", "install the Campaign Evolved E10 level"),
     ],
     options: &[
         ("--disc <DIR>", "the folder to look in (default: the folder of $H2_DISC, else disc/)"),

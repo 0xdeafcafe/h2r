@@ -441,7 +441,7 @@ dependencies = [
  "cmd-import",
  "cmd-live",
  "content",
- "evolved-map",
+ "campaign-evolved-map",
  "h1-map",
  "h1-store",
  "h3-map",
@@ -943,7 +943,7 @@ dependencies = [
  "dsound",
  "emit",
  "engine",
- "evolved-import",
+ "campaign-evolved-import",
  "film",
  "firefight-kit",
  "font",
@@ -1399,9 +1399,9 @@ dependencies = [
  "dhat",
  "dsound",
  "emit",
- "evolved-import",
- "evolved-map",
- "evolved-tags",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "film",
  "firefight-kit",
  "flate2",
@@ -3206,12 +3206,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-convert"
+name = "campaign-evolved-convert"
 version = "0.1.0"
 dependencies = [
  "collision-build",
- "evolved-map",
- "evolved-tags",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "h1-convert",
  "h3-convert",
  "level-geo",
@@ -3220,13 +3220,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-import"
+name = "campaign-evolved-import"
 version = "0.1.0"
 dependencies = [
  "content-kit",
- "evolved-convert",
- "evolved-map",
- "evolved-tags",
+ "campaign-evolved-convert",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "h1-campaign",
  "h1-convert",
  "h1-store",
@@ -3243,7 +3243,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-map"
+name = "campaign-evolved-map"
 version = "0.1.0"
 dependencies = [
  "level-sources",
@@ -3254,18 +3254,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "evolved-tags"
+name = "campaign-evolved-tags"
 version = "0.1.0"
 dependencies = [
- "evolved-map",
+ "campaign-evolved-map",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "evolved-view"
+name = "campaign-evolved-view"
 version = "0.1.0"
 dependencies = [
- "evolved-map",
+ "campaign-evolved-map",
 ]
 
 [[package]]
@@ -10965,10 +10965,10 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
- "evolved-import",
- "evolved-map",
- "evolved-tags",
- "evolved-view",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "campaign-evolved-view",
  "film",
  "firefight",
  "firefight-kit",

@@ -38,11 +38,11 @@ fn imports_lists_and_selects_registered_evolved_store() {
     let levels = ::content::store::tags_root(&t.path("data")).join("evolved/levels");
     std::fs::create_dir_all(&levels).unwrap();
     std::fs::write(levels.join("e10.toml"), "stem = \"e10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:evolved\\\\levels\\\\e10\"\n").unwrap();
-    let list = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game":"evolved", "refresh":true}));
+    let list = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game":"campaign-evolved", "refresh":true}));
     assert_eq!(list["games"][0]["maps"][0]["map"], "e10");
     assert_eq!(list["games"][0]["maps"][0]["state"], "converted");
-    let view = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"evolved", "open":true}));
-    assert_eq!(view["game"], "evolved");
+    let view = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"campaign-evolved", "open":true}));
+    assert_eq!(view["game"], "campaign-evolved");
 }
 
 #[test]
@@ -234,10 +234,10 @@ fn imports_view_evolved_tab_has_no_conversion_log() {
     let t = Temp::new("imports-view-evolved");
     let mut app = app(&t);
     let mut api = Api::new();
-    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"evolved"}));
-    assert_eq!(v["game"], "evolved");
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"campaign-evolved"}));
+    assert_eq!(v["game"], "campaign-evolved");
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"log":true}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({}));
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"map":"alpha"}))), code::REFUSED);
-    assert_eq!(v["game"], "evolved");
+    assert_eq!(v["game"], "campaign-evolved");
 }

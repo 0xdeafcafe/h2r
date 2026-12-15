@@ -149,7 +149,7 @@ pub fn install_tag_definitions() {
 /// Idempotent.
 pub fn register_level_build() {
     h1_sim::drive_facets::register();
-    evolved_import::register();
+    campaign_evolved_import::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the

@@ -123,12 +123,12 @@ impl App {
         self.h1_view.as_ref()
     }
     /// The Campaign Evolved level inventory shown read-only, if any.
-    pub fn evolved_view(&self) -> Option<&evolved_view::EvolvedView> {
-        self.evolved_view.as_ref()
+    pub fn campaign_evolved_view(&self) -> Option<&campaign_evolved_view::EvolvedView> {
+        self.campaign_evolved_view.as_ref()
     }
     /// The Campaign Evolved container currently shown read-only.
     pub fn loaded_evolved(&self) -> Option<(&Path, &str)> {
-        self.evolved_loaded.as_ref().map(|(path, map)| (path.as_path(), map.as_str()))
+        self.campaign_evolved_loaded.as_ref().map(|(path, map)| (path.as_path(), map.as_str()))
     }
     /// The open converted map's source, when it has a Halo 1 origin.
     pub fn compare(&self) -> Option<&Compare> {
@@ -251,8 +251,8 @@ impl App {
         self.opened_package = None;
         self.h1_view = None;
         self.h1_loaded = None;
-        self.evolved_view = None;
-        self.evolved_loaded = None;
+        self.campaign_evolved_view = None;
+        self.campaign_evolved_loaded = None;
         if self.compare.take().is_some() {
             self.overlay_rev += 1;
         }
@@ -276,7 +276,7 @@ impl App {
 
     /// Show a Campaign Evolved container's source inventory without
     /// opening or modifying any of its Unreal packages.
-    pub(super) fn select_evolved_map(&mut self, path: &Path, map: &str) {
+    pub(super) fn select_campaign_evolved_map(&mut self, path: &Path, map: &str) {
         let Some(utoc) = std::fs::read_dir(path).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
             p.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))
                 && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map))
@@ -284,7 +284,7 @@ impl App {
             self.error(format!("Campaign Evolved container {map} is no longer in {}", path.display()));
             return;
         };
-        match evolved_view::view(&utoc) {
+        match campaign_evolved_view::view(&utoc) {
             Ok(view) => {
                 self.loads.supersede("another source level was opened");
                 self.session.close();
@@ -292,8 +292,8 @@ impl App {
                 self.store_loaded = None;
                 self.saved_path = None;
                 self.forget_library_state();
-                self.evolved_loaded = Some((path.to_owned(), map.to_owned()));
-                self.evolved_view = Some(view);
+                self.campaign_evolved_loaded = Some((path.to_owned(), map.to_owned()));
+                self.campaign_evolved_view = Some(view);
                 self.tool = super::ToolKind::Scenario;
                 self.info(format!("opened Campaign Evolved {} read only", map));
             }

@@ -185,7 +185,7 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         text = text.replace("$CONTENT", &folder.display().to_string());
     }
     if text.contains("$PAKS") {
-        if let Some(paks) = std::env::var_os("EVOLVED_PAKS") {
+        if let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") {
             text = text.replace("$PAKS", &std::path::PathBuf::from(paks).display().to_string());
         }
     }
@@ -1957,9 +1957,9 @@ fn every_method_in_methods_has_a_test() {
     for d in Api::new().methods() {
         // This method's example needs the user's installed IoStore source.
         // Its install-backed test below is gated on both source and defs.
-        if d.name == "evolved.open"
-            && (std::env::var_os("EVOLVED_PAKS").is_none()
-                || std::env::var_os("EVOLVED_DEFINITIONS").is_none())
+        if d.name == "campaign-evolved.open"
+            && (std::env::var_os("CAMPAIGN_EVOLVED_PAKS").is_none()
+                || std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").is_none())
         {
             ran.push(d.name);
             continue;

@@ -64,10 +64,10 @@ mod fx;
 mod fonts;
 mod films;
 mod docs;
-mod evolved_scan;
+mod campaign_evolved_scan;
 mod content;
 mod imports;
-mod evolved_import;
+mod campaign_evolved_import;
 mod disc;
 mod forge_variants;
 mod live_account;
@@ -363,7 +363,7 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
-        "evolved.open",
+        "campaign-evolved.open",
         "Open one Campaign Evolved container from the Open level catalog as a read-only source inventory: the level's tag sources, mount point and UE asset counts. Uses the same SelectEvolvedMap action as a picker card; reads the user's container data only",
         r#"{"path":"string (the discovered Paks source folder)","map":"string (a level container stem from source.maps, e.g. pakchunk510-windows)","discard?":"boolean"}"#,
         r#"{"map":"string","source":"string","log":"[string]"}"#,
@@ -1400,7 +1400,7 @@ impl Api {
             sweeps: Default::default(),
         };
         seams::register(&mut api);
-        api.register(Box::new(evolved_scan::EvolvedScanApi));
+        api.register(Box::new(campaign_evolved_scan::EvolvedScanApi));
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api
     }
@@ -1512,7 +1512,7 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
-            "evolved" if method == "evolved.open" => {
+            "campaign-evolved" if method == "campaign-evolved.open" => {
                 let path = std::path::PathBuf::from(p.str("path")?);
                 let map = p.str("map")?.to_owned();
                 let log = app.perform(crate::app::Action::SelectEvolvedMap { path: path.clone(), map: map.clone() }, p.bool("discard")?).map_err(|why| err(code::REFUSED, why.to_string()))?;

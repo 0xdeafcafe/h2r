@@ -51,7 +51,7 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
                     Some(share) => format!("{}%", share.min(100)),
                     None => "\u{2026}".into(),
                 }
-            }).or_else(|| app.evolved_import_latest().filter(|p| p["status"] == "running").map(|p| {
+            }).or_else(|| app.campaign_evolved_import_latest().filter(|p| p["status"] == "running").map(|p| {
                 let done = p["done"].as_u64().unwrap_or(0);
                 let total = p["total"].as_u64().unwrap_or(0);
                 (done * 100).checked_div(total).map(|share| format!("{}%", share.min(100))).unwrap_or_else(|| "…".into())
