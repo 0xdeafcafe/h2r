@@ -1,27 +1,3 @@
-    /// [`level_picture`] with the checkout's official pictures
-    /// ([`crate::level_info::FALLBACK_PICTURES`]).
-    fn picture(&self, source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
-        level_picture(source, stem, data, Path::new(crate::level_info::FALLBACK_PICTURES))
-    }
-}
-
-/// Level `stem`'s picture, best first: the one the import keeps
-/// (`<data>/tags/halo3/levels/<stem>/preview.jpg`), the one the disc carries
-/// for the map (`maps/info/<stem>.mapinfo` names `maps/images/<name>.blf`,
-/// [`crate::level_info`]), else the official picture in `fallback`
-/// ([`crate::level_info::fallback_picture`]: the DLC maps, whose loose files
-/// carry none).
-pub fn level_picture(source: &Found, stem: &str, data: &Path, fallback: &Path) -> Option<Vec<u8>> {
-    let kept = data.join("tags").join("halo3").join("levels").join(stem).join("preview.jpg");
-    if let Ok(bytes) = std::fs::read(kept) {
-        return Some(bytes);
-    }
-    let open = || std::fs::File::open(&source.path).map(std::io::BufReader::new);
-    let disc = || {
-        let info = crate::level_info::read_info(open().ok()?, stem).ok()?;
-        crate::level_info::read_picture(open().ok()?, &info).ok()
-    };
-    disc().or_else(|| crate::level_info::fallback_picture(fallback, stem))
 //! Halo 3's finder for the Open level picker (`level_sources::Finder`,
 //! docs/dev/multi-game.md, "Level sources"). It claims an Xbox 360 disc
 //! whose maps are cache version 11 (`head`, big-endian version word) and
