@@ -579,6 +579,10 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `e5930` | `BIPED_STATE_TIMER` | `(object: eax)`; `ret`. Called from the movement step (a guest call) and lifted code | typed entry (`biped::state_steps`); `e5980`, `1e54d0`, `e5750`, `e5790` its guest calls |
 | `df380` | `BIPED_SEAT_AIM` | `(object: eax; point, from, arg: stack)`; `ret 0xc`. Called from the seat aim (`movement_input`, a guest call), the weapon fire's eye and lifted code | typed entry (`biped::seat_aim`); `a74c0`, `322bd8`, `17ca10`, `de080` its guest calls |
 | `10b360` | `ITEM_UPRIGHT` | `(item: stack 0)`; `ret 4` | typed entry (`item::upright`); `30bf0` as Rust, `b75a0` its guest call |
+| `10c850` | `ITEM_DROP_RESET` | `(item: ecx)`; `ret` | typed entry (`item::flags`); `b9b90` its guest call |
+| `10cf50` | `ITEM_HELD` | `(item: ecx) -> al`; `ret` | typed entry (`item::flags`); no calls |
+| `10ca00` | `ITEM_FIRST_COUNTED` | `(out: stack 0) -> al`; `ret 4` | typed entry (`item::flags`); `baeb0` its guest call |
+| `10ccc0` | `ITEM_FLAGS_REFRESH` | `(item: eax)`; `ret` | typed entry (`item::flags`); `15e300` its guest call |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

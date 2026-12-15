@@ -766,3 +766,95 @@ mod item {
         }
     }
 }
+
+// Items: `10c850`, `10cf50`, `10ca00`, `10ccc0`.
+
+mod item_flags {
+    use super::*;
+    use crate::lifted_diff::Answer;
+    use crate::sim_units::biped_leaves;
+    use sim_objects::item::flags::addr as fl;
+
+    fn e_drop(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::drop_reset_entry(cx))
+    }
+    fn e_held(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::held_entry(cx))
+    }
+    fn e_first(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::first_counted_entry(cx))
+    }
+    fn e_refresh(cx: Cx) -> EntryFuture {
+        Box::pin(biped_leaves::refresh_entry(cx))
+    }
+
+    /// The item's flag bytes; the seated object (slot 2) as its `+154`.
+    fn dress(w: &mut Writes, r: &mut Rng) {
+        w.push((BODY + 0x12c, vec![r.next() as u8]));
+        w.push((BODY + 0x13a, vec![0x77]));
+        w.push((BODY + 0x16c, vec![r.pick(&[0, 0x40, 0xff]) as u8]));
+        put(w, BODY + 0x154, SEATED);
+        put(w, OTHER + 0x13c, r.pick(&[NONE, 4]));
+        w.push((DATA_PTR + 12 + 3, vec![r.pick(&[0, 1, 2, 2]) as u8]));
+    }
+
+    #[test]
+    fn the_typed_item_flags_match_10c850_10cf50_and_10ccc0() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=200u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            dress(&mut writes, &mut r);
+            let mut b9b90 = Stub::new(fl::B9B90, 1, 4, r.next());
+            b9b90.edx_low = true;
+            let regs = Regs { eax: r.next(), ecx: UNIT, ebx: r.next(), ..Default::default() };
+            let case = Case { point: 0x0010_c850, writes: &writes, regs, stack: &[], stubs: &[b9b90], watch: &[(BODY, BODY_SIZE)] };
+            check_balanced(&format!("10c850 seed {seed}"), &case, &e_drop, u32::MAX);
+            let case = Case { point: 0x0010_cf50, writes: &writes, regs, stack: &[], stubs: &[], watch: &[] };
+            check_balanced(&format!("10cf50 seed {seed}"), &case, &e_held, u32::MAX);
+            let regs = Regs { eax: UNIT, ecx: r.next(), ebx: r.next(), esi: r.next(), edi: r.next(), ..Default::default() };
+            let stubs = [Stub::new(fl::NOTICE, 0, 0, r.next())];
+            let case = Case { point: 0x0010_ccc0, writes: &writes, regs, stack: &[], stubs: &stubs, watch: &[(BODY, BODY_SIZE)] };
+            check_balanced(&format!("10ccc0 seed {seed}"), &case, &e_refresh, u32::MAX);
+        }
+    }
+
+    const BODY_A: u32 = BODY;
+    const SCRIPTS: [&[Answer]; 3] = [
+        &[Answer { eax: 0, effect: None }],
+        &[Answer { eax: BODY_A, effect: Some((STACK - 8, 0xe200_0001)) }, Answer { eax: 0, effect: None }],
+        &[
+            Answer { eax: OTHER, effect: Some((STACK - 8, 0xe200_0002)) },
+            Answer { eax: BODY_A, effect: Some((STACK - 8, 0xe200_0001)) },
+            Answer { eax: 0, effect: None },
+        ],
+    ];
+
+    #[test]
+    fn the_typed_first_counted_matches_10ca00() {
+        if Image::get().is_none() {
+            return;
+        }
+        for seed in 1..=60u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = super::world(&mut r) else { return };
+            writes.push((BODY + 0x12e, (r.pick(&[0, 1, 0xffff]) as u16).to_le_bytes().to_vec()));
+            writes.push((OTHER + 0x12e, (r.pick(&[0, 2]) as u16).to_le_bytes().to_vec()));
+            writes.push((STACK - 0x20, vec![0; 0x20]));
+            put(&mut writes, OUT, 0x5a5a_5a5a);
+            let mut next = Stub::new(fl::NEXT, 1, 4, 0);
+            next.script = SCRIPTS[r.next() as usize % 3];
+            let case = Case {
+                point: 0x0010_ca00,
+                writes: &writes,
+                regs: Regs { ebx: r.next(), ..Default::default() },
+                stack: &[OUT],
+                stubs: &[next],
+                watch: &[(OUT, 4), (STACK - 0x10, 0x10)],
+            };
+            check_balanced(&format!("10ca00 seed {seed}"), &case, &e_first, 0xff);
+        }
+    }
+}

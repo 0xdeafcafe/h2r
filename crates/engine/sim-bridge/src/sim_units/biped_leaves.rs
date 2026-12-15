@@ -11,6 +11,10 @@
 //! | `e5930` | `eax` object | `eax` | `biped::state_steps::state_timer` | `e5980` at `E-4`; `1e54d0` at `E-8`, `e5750` or `e5790` at `E-4` |
 //! | `df380` | `eax` object, stack: point, from, arg; `ret 0xc` | | `biped::seat_aim::seat_aim` | `a74c0` (twice), `322bd8`, `17ca10`, `de080`, at `E-38` |
 //! | `10b360` | stack: item; `ret 4` | | `item::upright::upright` (`30bf0` as Rust) | `b75a0`, at `E-10` |
+//! | `10c850` | `ecx` item | `eax` | `item::flags::drop_reset` | `b9b90`, at `E-4` |
+//! | `10cf50` | `ecx` item | `al` | `item::flags::held` | |
+//! | `10ca00` | stack: out; `ret 4` | `al` | `item::flags::first_counted` | `baeb0`, at `E-18` |
+//! | `10ccc0` | `eax` item | | `item::flags::refresh` | `15e300`, at `E-c` |
 //!
 //! Each answers every caller, lifted or Rust; no entry runs a lifted body.
 //! The biped's state 3 step (`state3_step`), seat aim (`movement_input`)
@@ -21,7 +25,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::{clearance, fallback, seat_aim, state_steps};
-use sim_objects::item::upright;
+use sim_objects::item::{flags, upright};
 use sim_objects::unit_update::anim_notice;
 
 use super::kernels::Rt;
@@ -30,13 +34,17 @@ use super::kernels::Rt;
 pub const LABEL: &str = "biped leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 6] = [
+pub const REPLACED: [&points::Point; 10] = [
     &points::BIPED_CLEARANCE,
     &points::BIPED_STATE_FALLBACK,
     &points::BIPED_STATE4_FINISH,
     &points::BIPED_STATE_TIMER,
     &points::BIPED_SEAT_AIM,
     &points::ITEM_UPRIGHT,
+    &points::ITEM_DROP_RESET,
+    &points::ITEM_HELD,
+    &points::ITEM_FIRST_COUNTED,
+    &points::ITEM_FLAGS_REFRESH,
 ];
 
 /// The guest functions the kernels call.
@@ -63,6 +71,9 @@ pub const GUEST_CALLS: &[u32] = &[
     seat_aim::addr::CURVE,
     seat_aim::addr::BASIS,
     upright::addr::SET_FRAME,
+    flags::addr::B9B90,
+    flags::addr::NEXT,
+    flags::addr::NOTICE,
 ];
 
 /// `df5f0 (object: eax, out: ecx; height, radius: stack)`; `ret 8`.
@@ -117,6 +128,38 @@ pub async fn upright_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// `10c850 (item: ecx)`; `ret`.
+pub async fn drop_reset_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = flags::drop_reset(&mut rt, e.esp, e.ecx).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `10cf50 (item: ecx) -> al`; `ret`.
+pub async fn held_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let rt = Rt::new(&cx, e.esp);
+    Ok(Ret::new(flags::held(&rt, e.ecx, e.eax), 0))
+}
+
+/// `10ca00 (out: stack 0) -> al`; `ret 4`.
+pub async fn first_counted_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let out = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = flags::first_counted(&mut rt, e.esp, out).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `10ccc0 (item: eax)`; `ret`.
+pub async fn refresh_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp);
+    let eax = flags::refresh(&mut rt, e.esp, e.eax, e.ecx).await;
+    Ok(Ret::new(eax, 0))
+}
+
 /// The entries run no guest body: [`REPLACED`]'s guest code is left out
 /// of the lift.
 pub(crate) fn install(b: &mut Builder) {
@@ -126,4 +169,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_STATE_TIMER, LABEL, |cx| -> EntryFuture { Box::pin(state_timer_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_SEAT_AIM, LABEL, |cx| -> EntryFuture { Box::pin(seat_aim_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::ITEM_UPRIGHT, LABEL, |cx| -> EntryFuture { Box::pin(upright_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_DROP_RESET, LABEL, |cx| -> EntryFuture { Box::pin(drop_reset_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_HELD, LABEL, |cx| -> EntryFuture { Box::pin(held_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_FIRST_COUNTED, LABEL, |cx| -> EntryFuture { Box::pin(first_counted_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::ITEM_FLAGS_REFRESH, LABEL, |cx| -> EntryFuture { Box::pin(refresh_entry(cx)) }).replaces_guest();
 }

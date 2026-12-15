@@ -3650,6 +3650,14 @@ points! { ALL;
     /// The item's upright frame: the up from the image, the forward squared
     /// to it, then the frame set.
     ITEM_UPRIGHT @ 0x0010_b360: [fn(item: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's drop reset: `b9b90`, then `+13a` and bit 5 of `+12c` clear.
+    ITEM_DROP_RESET @ 0x0010_c850: [fn(item: ecx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the item is held: bit 0 of `+12c` set, bit 1 clear.
+    ITEM_HELD @ 0x0010_cf50: [fn(item: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The first object of mask `1c` whose count `+12e` is above 0, into `out`.
+    ITEM_FIRST_COUNTED @ 0x0010_ca00: [fn(out: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The item's flag bit 3 refreshed, and a type 2 item's notice.
+    ITEM_FLAGS_REFRESH @ 0x0010_ccc0: [fn(item: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Fills the physics step's input record (`0x1e68a0`) and, by the
     /// state, its fields `+44`, `+48`, `+4c`.
     BIPED_PHYSICS_INPUT @ 0x000d_d0d0: [fn(object: stack 0, record: stack 1, flag: stack 2) ret 12], Hot; "docs/engine/sim-objects/object-update.md";
