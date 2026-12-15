@@ -11075,6 +11075,7 @@ dependencies = [
  "superbounce",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
  "tags-material",
  "tempfile",

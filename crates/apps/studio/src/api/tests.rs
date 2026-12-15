@@ -652,7 +652,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.tags = crate::app::TagDoc::new(super::colours::tests::registry());
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::VOICE_CHARACTERS | m::VOICE_DATASET_BUILD | m::VOICE_DATASET_STATUS => {
+        m::VOICE_CHARACTERS | m::VOICE_DATASET_BUILD | m::VOICE_DATASET_STATUS | m::VOICE_INVENTORY => {
             // Invented maps and the fake sidecar (never whisper.cpp).
             super::voice_clone::test_setup(app, false, false);
         }

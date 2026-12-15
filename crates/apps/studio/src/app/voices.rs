@@ -365,6 +365,8 @@ pub struct Voices {
     pub pane: Pane,
     /// The new lines being made, and the voices' one-time setups.
     pub new_lines: super::new_line::NewLines,
+    /// The read-only inventory of the sources (`voice.inventory`).
+    pub inventory: super::voice_inventory::Inventories,
 }
 
 impl Default for Voices {
@@ -397,6 +399,7 @@ impl Voices {
             announcer_save: None,
             pane: Pane::default(),
             new_lines: Default::default(),
+            inventory: Default::default(),
         }
     }
 
@@ -409,6 +412,7 @@ impl Voices {
             next_job: self.next_job,
             batch: std::mem::take(&mut self.batch),
             new_lines: std::mem::take(&mut self.new_lines),
+            inventory: std::mem::take(&mut self.inventory),
             ..Voices::with_launcher(launcher)
         };
         self.clone.backend = backend;
@@ -704,7 +708,7 @@ impl LineSource for AppLines<'_> {
 /// permutations read and decoded there, as [`AppLines`] reads them
 /// through the Tags tool. Nothing of the App is touched: the window
 /// draws on while it reads.
-struct MapLines {
+pub(super) struct MapLines {
     locator: super::tag_browse::Locator,
     /// The source's path, for the codec tables a WMA sound needs.
     source: Option<PathBuf>,
@@ -722,6 +726,10 @@ struct OpenMap {
 }
 
 impl MapLines {
+    pub(super) fn new(locator: super::tag_browse::Locator, source: Option<PathBuf>) -> MapLines {
+        MapLines { locator, source, tables: None, open: None }
+    }
+
     fn at(&mut self, name: &str) -> Result<&mut OpenMap, String> {
         if !self.open.as_ref().is_some_and(|o| o.name.eq_ignore_ascii_case(name)) {
             let (map, files) = self.locator.open_map(name)?;

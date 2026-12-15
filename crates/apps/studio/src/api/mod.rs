@@ -183,6 +183,7 @@ pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
 mod voice_newline;
+mod voice_inventory;
 mod nodes;
 mod chain;
 mod patches;
