@@ -29,12 +29,13 @@ use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::points;
 use guest_layout::ObjectType;
 use sim_objects::equipment_steps::{
-    self, Action, Body, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, Near, Route, Surface, Vec3, note_host_gap, ran,
+    self, Action, Body, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, Near, Surface, Vec3, note_host_gap, ran,
 };
+use sim_objects::bridge::{self, Capability};
 use sim_objects::equipment_use::{self, Outcome, Plan, Pose};
 use sim_objects::movement::MovementModel;
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
-use sim_tags::formats::{self, TagFormat};
+use sim_tags::formats;
 
 use crate::callouts::{Scratch, call};
 
@@ -154,23 +155,18 @@ impl Mem {
 }
 
 /// The registry and the match's movement model, `None` when no game
-/// registered equipment (every match is Halo 2's).
+/// registered an equipment step (no item can run one).
 fn active() -> Option<(MovementModel, Arc<EquipmentSteps>)> {
     let steps = equipment_steps::registered();
-    (!steps.is_empty()).then(|| (sim_objects::movement::resolve(), steps))
+    steps.has_steps().then(|| (sim_objects::movement::resolve(), steps))
 }
 
-/// The step that serves a definition in `format` under `model`: a named gap
-/// when the data is a game's and the model does not enable it.
-fn step_for(steps: &EquipmentSteps, model: MovementModel, format: TagFormat) -> Option<&dyn EquipmentStep> {
-    match steps.route(model, format) {
-        Route::Registered(m) => steps.for_model(m),
-        Route::Gap(_) => {
-            note_host_gap("route", "the match has another game's equipment and its movement model does not enable it");
-            None
-        }
-        Route::Halo2 => None,
-    }
+/// The step that serves the definition `definition` under `model` (the
+/// shared router, `unit.equipment`, by its model word): a named gap when
+/// the data is a game's and the model does not enable it.
+fn step_for(steps: &EquipmentSteps, model: MovementModel, definition: u32) -> Option<&dyn EquipmentStep> {
+    let data = bridge::model_of(Capability::Equipment, definition);
+    equipment_steps::step_for(steps, model, data, definition).map(|(_, s)| s)
 }
 
 /// What a step reaches: the game's stores, taken lazily and given back
@@ -285,7 +281,7 @@ impl EquipmentStepHost for World {
 pub fn pickup(cx: &Cx, unit: u32, definition: u32) -> Option<bool> {
     let (model, steps) = active()?;
     let format = formats::of(definition);
-    let step = step_for(&steps, model, format)?;
+    let step = step_for(&steps, model, definition)?;
     let m = Mem(cx.clone());
     let word = |at: u32| m.definition_word(definition, at);
     if !step.deployable(format, &word) {
@@ -302,7 +298,7 @@ pub fn pickup(cx: &Cx, unit: u32, definition: u32) -> Option<bool> {
 /// The unit is destroyed: its slot goes.
 pub fn forget_unit(cx: &Cx, unit: u32) {
     let Some((model, steps)) = active() else { return };
-    if let Some(step) = steps.for_model(model) {
+    if let Some(step) = steps.step(model) {
         step.forget(unit, &mut World::new(cx));
     }
 }
@@ -336,7 +332,7 @@ async fn aim_surface(cx: &Cx, held: u32, unit: u32, pose: &Pose) -> Option<Surfa
 /// frames stay below.
 pub async fn use_held(cx: &Cx, unit: u32, held: u32) {
     let Some((model, steps)) = active() else { return };
-    let Some(step) = steps.for_model(model) else { return };
+    let Some(step) = steps.step(model) else { return };
     let m = Mem(cx.clone());
     let Some(table) = m.table() else { return };
     let Some(record) = table.by_raw(unit).filter(|r| is_unit(r) && r.kind == ObjectType::Biped as u8) else { return };
@@ -401,13 +397,13 @@ pub async fn tick(cx: &Cx, object: u32, kind: u8, held: u32) {
     let Some(found) = found else { return };
     let Some((definition, position, up)) = found else {
         // The update deleted it: the step's state goes with it.
-        if let Some(step) = steps.for_model(model) {
+        if let Some(step) = steps.step(model) {
             end_item(cx, step, &mut host, object).await;
         }
         return;
     };
     let format = formats::of(definition);
-    let Some(step) = step_for(&steps, model, format) else { return };
+    let Some(step) = step_for(&steps, model, definition) else { return };
     let m = Mem(cx.clone());
     let word = |at: u32| m.definition_word(definition, at);
     let item = Item { handle: object, definition, owner: u32::MAX, position, up };

@@ -181,8 +181,12 @@ impl Converter for Halo3 {
             })
     }
 
+    /// The level entry, the store's sources and the map's texture pack: a
+    /// map whose `materials/` folder was removed converts again.
     fn output_exists(&self, output: &Path) -> bool {
-        output.is_file() && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+        output.is_file()
+            && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+            && output.file_stem().is_some_and(|stem| h3_import::h3_store_import::packs_present(&self.data, &stem.to_string_lossy()))
     }
 
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {

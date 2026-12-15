@@ -21,7 +21,6 @@ use sim_objects::movement::MovementModel;
 use sim_objects::projectile_steps::{
     Contact, Detonation, Drag, Flight, Frame, Fuse, ProjectileStep, ProjectileStepHost, Settle, Stick, Tick, Unported, Vec3,
 };
-use sim_tags::formats::TagFormat;
 use sim_tags::generated::Proj;
 
 use self::state::ProjectileState;
@@ -325,10 +324,6 @@ fn with_state<R>(
 impl ProjectileStep for Halo3Projectile {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
     }
 
     fn drag(&self, definition: u32, flight: &Flight, host: &mut dyn ProjectileStepHost) -> Result<Option<Drag>, Unported> {

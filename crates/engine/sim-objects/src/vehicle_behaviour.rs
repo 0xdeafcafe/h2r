@@ -17,7 +17,7 @@
 //! sees guest memory. The host reads the root's velocities, calls
 //! [`VehicleBehaviour::step`] and writes the answer back.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::formats::TagFormat;
 
@@ -136,20 +136,17 @@ impl VehicleBehaviours {
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<VehicleBehaviours>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<VehicleBehaviours> = crate::bridge::Published::new();
 
 /// The process's registry, which the composition root fills at startup
 /// ([`register`]); the hosts' default `vehicle_behaviours`.
 pub fn registered() -> Arc<VehicleBehaviours> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.load().clone()
 }
 
 /// Registers `behaviour` in the process's registry.
 pub fn register(behaviour: Arc<dyn VehicleBehaviour>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_default();
-    all.register(behaviour);
-    *g = Some(Arc::new(all));
+    REGISTERED.update(|all| all.register(behaviour));
 }
 
 #[cfg(test)]

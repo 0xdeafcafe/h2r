@@ -6,6 +6,9 @@ license.workspace = true
 description = "The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-objects/sim-rewrite-objects.md)"
 
 [dependencies]
+# The capability catalogue: the step seams are keyed by its capabilities
+# (`bridge`, docs/dev/game-capabilities.md).
+game-registry.workspace = true
 # The object, header and unit layouts and the `Mem` trait views read
 # through: offsets live there, once (docs/hooking/guest-layout/guest-layout.md).
 guest-layout = { path = "../../hooking/guest-layout" }

@@ -311,7 +311,7 @@ fn with_definition<T>(img: &Img, obje: u32, f: impl FnOnce(&Definition<'_>) -> T
         let mut b = [0u8; 4];
         img.read(obje + at, &mut b).map(|()| u32::from_le_bytes(b)).unwrap_or(0)
     };
-    f(&Definition { datum: 0xe000_0000, address: obje, format: TagFormat::Halo2, word: &word, tags: img })
+    f(&Definition { datum: 0xe000_0000, address: obje, format: sim_tags::formats::TagFormat::Halo2, word: &word, tags: img })
 }
 
 fn crate_image() -> (Img, u32) {
@@ -327,7 +327,7 @@ fn the_source_walks_from_the_definition_to_the_physics_model() {
     let (img, obje) = crate_image();
     let source = Halo2Floats;
     with_definition(&img, obje, |def| {
-        assert!(source.claims(TagFormat::Halo2) && !source.claims(TagFormat::Halo3));
+        assert_eq!(source.model(), crate::movement::MovementModel::Halo2);
         let f = source.floater(ObjectKind::Crate, def).unwrap();
         near(f.density, 0.2295, 2e-4);
         assert_eq!(f.drag, crate::object_floats::CRATE_DRAG);

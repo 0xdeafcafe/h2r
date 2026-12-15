@@ -10250,6 +10250,7 @@ version = "0.1.0"
 name = "sim-objects"
 version = "0.1.0"
 dependencies = [
+ "game-registry",
  "guest-layout",
  "logging",
  "map",

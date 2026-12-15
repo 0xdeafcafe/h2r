@@ -12,15 +12,14 @@
 //! So a Halo 1 object falls at Halo 1's gravity under Halo 2's update when
 //! that gravity is scaled by [`factor`]: Halo 1's a second squared over
 //! Halo 2's standard. The scale is registered with `sim-objects`' gravity
-//! seam ([`register`]) and claims a definition by its format
-//! (`TagFormat::Halo1`) under the `halo1` movement model. The game
+//! seam ([`register`]) under the `halo1` model word: the shared router gives
+//! it a definition whose data is Halo 1's under Halo 1's movement model. The game
 //! variant's gravity scale of the world's carries through.
 
 use std::sync::Arc;
 
 use sim_objects::gravity::{self, GravityScale};
 use sim_objects::movement::MovementModel;
-use sim_tags::formats::TagFormat;
 
 pub use crate::physics::GRAVITY;
 
@@ -50,16 +49,8 @@ pub fn factor() -> f32 {
 pub struct Halo1Gravity;
 
 impl GravityScale for Halo1Gravity {
-    fn name(&self) -> &'static str {
-        "halo1"
-    }
-
     fn model(&self) -> MovementModel {
         MovementModel::Halo1
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo1
     }
 
     fn factor(&self) -> f32 {
@@ -104,12 +95,14 @@ mod tests {
     }
 
     #[test]
-    fn the_scale_claims_halo_1_tags_under_halo_1_movement() {
+    fn the_scale_serves_halo_1_data_under_halo_1_movement() {
         let mut s = GravityScales::default();
         s.register(Arc::new(Halo1Gravity));
-        assert_eq!(s.factor(MovementModel::Halo1, TagFormat::Halo1), factor());
-        assert_eq!(s.factor(MovementModel::Halo2, TagFormat::Halo1), 1.0);
-        assert_eq!(s.factor(MovementModel::Halo1, TagFormat::Halo2), 1.0);
-        assert_eq!(s.factor(MovementModel::Halo1, TagFormat::Halo3), 1.0);
+        s.insert(MovementModel::Halo2, sim_objects::bridge::Entry::Native);
+        let (h1, h2, h3) = (MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3);
+        assert_eq!(s.factor(h1, h1, 1), factor());
+        assert_eq!(s.factor(h2, h1, 1), 1.0);
+        assert_eq!(s.factor(h1, h2, 1), 1.0);
+        assert_eq!(s.factor(h1, h3, 1), 1.0);
     }
 }
