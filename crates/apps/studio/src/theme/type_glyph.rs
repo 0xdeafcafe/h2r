@@ -123,6 +123,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("game", "objects") => icon::BOXES,
         ("game", _) => icon::GAMEPAD,
         ("devices", _) => icon::MONITOR_SMARTPHONE,
+        ("imports", _) => icon::PACKAGE,
         (crate::app::films::LIBRARY | crate::app::films::FILM, _) => icon::FILM,
         (crate::app::films::SHOT, _) => icon::IMAGE,
         ("text", _) => strings_page().0,

@@ -449,9 +449,9 @@ impl Cx<'_, '_> {
         }
         ui.same_line();
         if crate::ui::controls::ghost(ui, "Columns", "table-columns") {
-            ui.open_popup("##table-columns");
+            crate::ui::controls::open_popup_below(ui, "##table-columns");
         }
-        if let Some(_popup) = ui.begin_popup("##table-columns") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##table-columns") {
             let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
             let mut changed = false;
             for f in choosable(child) {

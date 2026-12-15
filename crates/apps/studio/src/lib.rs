@@ -36,8 +36,17 @@
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
-#[cfg(test)]
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games as the window registers them (`boot::register_level_build`):
+// what a tag path, a search word or an import tab names is the registry's.
+#[cfg(all(test, feature = "native"))]
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    boot::register_level_build();
+}
+#[cfg(all(test, feature = "native"))]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
+#[cfg(all(test, not(feature = "native")))]
 tag_defs_data::install_for_tests!();
 
 pub mod brand;

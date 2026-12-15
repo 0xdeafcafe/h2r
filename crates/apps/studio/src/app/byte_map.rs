@@ -913,10 +913,7 @@ pub fn write_label(map: &ByteMap, address: u32) -> String {
 }
 
 /// Why the shown tag's bytes may not be written, if they may not.
-pub fn refusal(doc: &TagDoc, tag: TagId, browsing: bool) -> Option<&'static str> {
-    if browsing {
-        return Some("a browsed map's tags are shown, not edited");
-    }
+pub fn refusal(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
     doc.refusal(tag)
 }
 

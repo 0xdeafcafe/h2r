@@ -423,8 +423,11 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
     ui.text_colored(theme::FAINT, &count);
     ui.set_cursor_screen_pos(place.dots);
     let clicked = theme::inset_dots(ui, id, "Copy section", h);
-    ui.set_cursor_screen_pos([at[0], at[1] + h]);
-    ui.dummy([1.0, 0.0]);
+    // The dots stay the last item: the section's menu opens under them.
+    super::popup_anchor::keep_last_item(|| {
+        ui.set_cursor_screen_pos([at[0], at[1] + h]);
+        ui.dummy([1.0, 0.0]);
+    });
     clicked
 }
 

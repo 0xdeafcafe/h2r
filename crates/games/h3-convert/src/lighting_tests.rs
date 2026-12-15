@@ -157,7 +157,7 @@ fn disc_guardian_up_facing_texels_have_finite_non_zero_irradiance() {
     assert_eq!(l.bundle.sh_pages.len(), 1, "Guardian has one lighting page");
     let page = &l.bundle.sh_pages[0];
     let (mut tried, mut lit) = (0, 0);
-    for s in &c.sections[..c.source_clusters] {
+    for (_, s) in c.all_sections() {
         // Only the vertices of parts whose material reads the page: an
         // instance lit per vertex is baked into its cluster's section, and
         // its vertices' coordinates name texels of the stream atlas.

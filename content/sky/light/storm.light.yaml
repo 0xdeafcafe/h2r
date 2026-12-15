@@ -1,0 +1,20 @@
+# An overcast or storm sky (Delta Halo's Sentinel walls and cliffs,
+# Terminal, Warlock, Backwash's swamp, Halo 1's swamp, Isolation): the
+# clouds dim the sky's light further, heavy aerosol, the painted grey
+# kept.
+#
+# The `sky-light` item
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light"):
+# the painted sky's share against the model (`authored`), how far the
+# clouds dim the sky's light (`cloud`), the repaint share, the air's
+# Rayleigh and Mie scale over Earth's, the ground's albedo, km of air a
+# world unit, the aerial perspective. A field left out keeps its default.
+format: 1
+authored: 0.75
+cloud: 0.7
+repaint: 0.5
+rayleigh: 0.9
+mie: 2.0
+albedo: 0.3
+scale: 0.05
+aerial: 0.6

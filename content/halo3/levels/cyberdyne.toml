@@ -13,3 +13,12 @@ opaque = 500.0
 # The sky's fallback colour (`sky +0x34`), authored: pale daylight.
 [sky]
 fallback_color = [0.66, 0.70, 0.74]
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): Earth, the UNSC's training ground in Kenya, about 3 degrees
+# south. North is set from the sky's sun's side, so the noon sun keeps its
+# heading.
+[world]
+kind = "planet"
+latitude = -3.4

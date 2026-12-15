@@ -345,7 +345,7 @@ fn lane(
 ) {
     let ticks = e.shown.ticks;
     let is_flag = kind(&c.name) == Some(Kind::Flag);
-    let head_bg = if selected { theme::faded(theme::ACCENT, 0.25) } else { theme::PANEL };
+    let head_bg = if selected { theme::faded(theme::ACCENT, 0.25) } else { theme::CANVAS };
     dl.add_rect([g.origin_x, ly], [g.x0, ly + LANE], head_bg).filled(true).build();
     let label = controls::fit_text(ui, &hs::recording_curves::label(&c.name), g.head - 26.0);
     dl.add_text([g.origin_x + 20.0, ly + (LANE - ui.text_line_height()) * 0.5], theme::DIM, &label);
@@ -576,7 +576,7 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
         }
         let (a, z) = (g.at(0.0).max(x0), g.at(ticks as f32).min(x0 + w));
         if z > a {
-            dl.add_rect([a, top], [z, top + EDITOR], theme::faded(theme::PANEL, 0.4)).filled(true).build();
+            dl.add_rect([a, top], [z, top + EDITOR], theme::faded(theme::CANVAS, 0.4)).filled(true).build();
         }
         let pts: Vec<[f32; 2]> = polyline(now, g, ticks, top, EDITOR);
         if pts.len() > 1 {

@@ -1233,9 +1233,9 @@ impl Cx<'_, '_> {
                         .collect();
                     let _id = ui.push_id(r.field.offset as usize);
                     if sheet::section_head(ui, "##section-more", &label, rows) {
-                        ui.open_popup("##section-menu");
+                        crate::ui::controls::open_popup_below(ui, "##section-menu");
                     }
-                    if let Some(_menu) = ui.begin_popup("##section-menu") {
+                    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
                         let copy = {
                             let _off = ui.begin_disabled_with_cond(names.is_empty());
                             ui.menu_item("Copy section")
@@ -1487,20 +1487,20 @@ impl Cx<'_, '_> {
         if help_clicked {
             self.st.help_pinned = if pinned { None } else { Some(key) };
             if !pinned {
-                ui.open_popup("##row-help");
+                crate::ui::controls::open_popup_below(ui, "##row-help");
             }
         }
         if help_hovered && !pinned && !help_clicked {
             ui.tooltip(|| self.help_body(at, r));
         }
-        if let Some(_help) = ui.begin_popup("##row-help") {
+        if let Some(_help) = crate::ui::controls::begin_popup_below(ui, "##row-help") {
             self.help_body(at, r);
         } else if self.st.help_pinned == Some(key) && !help_clicked {
             // Closed by a click outside it.
             self.st.help_pinned = None;
         }
         if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot && !block) {
-            ui.open_popup("##row-menu");
+            crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
         let control_y = if place.under { below } else { top };
@@ -1724,7 +1724,7 @@ impl Cx<'_, '_> {
             return;
         }
         let ui = self.ui;
-        let Some(_menu) = ui.begin_popup("##row-menu") else {
+        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##row-menu") else {
             return;
         };
         let f = r.field;
@@ -2409,9 +2409,9 @@ impl Cx<'_, '_> {
         ui.set_cursor_screen_pos([self.ops_right - dots, y]);
         let id = format!("el-more-{pair:x}-{i}");
         if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
-            ui.open_popup(&id);
+            crate::ui::controls::open_popup_below(ui, &id);
         }
-        let Some(_menu) = ui.begin_popup(&id) else {
+        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, &id) else {
             return;
         };
         if self.st.open_alone && self.trail.is_none() && ui.menu_item("Open alone") {

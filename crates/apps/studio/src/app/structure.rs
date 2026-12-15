@@ -42,6 +42,10 @@ impl fmt::Display for StructureError {
 
 use StructureError::{Failed, Invalid, NoDocument, Refused};
 
+pub(crate) fn mesh_template(name: &str) -> Result<starter_map::Template, StructureError> {
+    starter_map::Template::named(name).map_err(|e| Invalid(format!("template: {e}")))
+}
+
 /// What a structure export wrote.
 #[derive(Debug, Clone)]
 pub struct ExportSummary {
@@ -275,7 +279,9 @@ impl App {
     /// Start a new map from the mesh `file`, titled from its stem, as File >
     /// New map from mesh does.
     pub fn run_import_mesh(&mut self, file: &Path) {
-        let done = self.import_mesh(file, None, starter_map::Kind::Multiplayer, "empty", Options::default(), false);
+        let done = mesh_template("empty").and_then(|template| {
+            self.import_mesh(file, None, starter_map::Kind::Multiplayer, template, Options::default(), false)
+        });
         self.mesh_started(file, done);
     }
 
@@ -313,7 +319,7 @@ impl App {
         file: &Path,
         title: Option<&str>,
         kind: starter_map::Kind,
-        template: &str,
+        template: starter_map::Template,
         options: Options,
         replace: bool,
     ) -> Result<(), StructureError> {
@@ -375,20 +381,18 @@ impl App {
             .or(report["template"].as_str())
             .unwrap_or("empty")
             .to_owned();
-        self.start_mesh_map(&title, kind, &template, file, options, true)
+        self.start_mesh_map(&title, kind, mesh_template(&template)?, file, options, true)
     }
 
     fn start_mesh_map(
         &mut self,
         title: &str,
         kind: starter_map::Kind,
-        template: &str,
+        template: starter_map::Template,
         file: &Path,
         options: Options,
         replace: bool,
     ) -> Result<(), StructureError> {
-        let template = starter_map::Template::named(template)
-            .map_err(|e| Invalid(format!("template: {e}")))?;
         let mesh = self.read_mesh(file, options)?;
         self.start_new_map_mesh(title, kind, replace, template, Some(mesh))
             .map_err(Refused)

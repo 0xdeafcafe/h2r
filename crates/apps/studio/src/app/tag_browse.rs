@@ -1,10 +1,15 @@
 //! The Tags tool on other maps of the source, and what a tag's data is.
 //!
 //! **Browsing.** Beside the open map's document ([`App::tags`]) the Tags
-//! tool can show any other map of the source read-only: a shared cache
+//! tool can show and edit any other map of the source: a shared cache
 //! (`shared`, `single_player_shared`), the main menu, another level. Its
-//! tags list and read as the open map's do; nothing edits them, as the
-//! scenario session that saves tag edits holds the open map only. Picking
+//! tags list, read and edit as the open map's do, through the same edit
+//! path (`edit_target::TagsOf`): a draft over the disc and its Saved layer
+//! (what the enabled packages give the map), filed at Save as patches
+//! scoped to that map in the edit target ([`App::save_browsed`]), never
+//! into the map file (docs/apps/studio/editor-tags.md, "Browsing other
+//! maps and where tags live"). A browse left with unsaved edits is kept
+//! aside ([`App::keep_browse`]) until Save, Discard or its next browse. Picking
 //! `shared` or `single_player_shared` in the Maps list browses it (they
 //! are not levels, so the Scenario tool has nothing to show of them), as
 //! does a map the Scenario tool can't open.
@@ -32,12 +37,9 @@ use map::{Map, ResourceFile, TagId};
 use serde_json::{Value, json};
 
 use super::map_pack::Picture;
+use super::edit_target::TagsOf;
 use super::tag_doc::{Access, TagDoc};
 use super::{App, ToolKind};
-
-/// Why a browsed map's tags are read-only.
-pub const BROWSING: &str = "a map browsed in the Tags tool: its tags are shown, not edited \
-     (open it in the Scenario tool to edit its tags)";
 
 /// The shared caches, by the names their maps have on the disc.
 pub const SHARED_CACHES: [(ResourceFile, &str); 3] = [
@@ -54,11 +56,16 @@ pub fn opens_as_tags(name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
-/// A map of the source shown read-only in the Tags tool.
+/// A map of the source shown in the Tags tool beside the open map. Its
+/// tags are edited as the open map's are: a draft over the disc and its
+/// Saved layer, filed as patches in the edit target at Save
+/// ([`App::save_browsed`]); its map file is never written.
 pub struct Browse {
     /// Its name in the source.
     pub map: String,
     pub doc: TagDoc,
+    /// What Save and the Changes account keep of its draft.
+    pub(super) notes: super::edit_target::DraftNotes,
     /// The bitmap preview: the tag it is of and the picture, or why there
     /// is none.
     pub preview: Option<(TagId, Result<Arc<Picture>, String>)>,
@@ -189,6 +196,14 @@ impl App {
     pub fn shown_tags(&self) -> &TagDoc {
         self.tag_browse.as_ref().map_or(&self.tags, |b| &b.doc)
     }
+    /// [`Self::shown_tags`], to edit: a browsed map's edits are its own
+    /// draft, saved to the edit target at Save ([`Self::save_browsed`]).
+    pub fn shown_tags_mut(&mut self) -> &mut TagDoc {
+        match &mut self.tag_browse {
+            Some(b) => &mut b.doc,
+            None => &mut self.tags,
+        }
+    }
     /// The map browsed in the Tags tool, if one is.
     pub fn browsing(&self) -> Option<&str> {
         self.tag_browse.as_ref().map(|b| b.map.as_str())
@@ -199,16 +214,16 @@ impl App {
     }
 
     /// [`super::Action::BrowseTags`]: show map `name` of the source in the
-    /// Tags tool read-only, or (`None`, or the open map's name) the open
-    /// map again.
+    /// Tags tool, or (`None`, or the open map's name) the open map again.
     pub(crate) fn browse_tags(&mut self, name: Option<&str>) {
         let name = name.filter(|n| {
             !(self.session.is_open()
                 && self.loaded.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(n)))
         });
         let Some(name) = name else {
-            if let Some(b) = self.tag_browse.take() {
-                self.info(format!("tags: back to the open scenario from {}", b.map));
+            if let Some(b) = self.browsing().map(str::to_owned) {
+                self.set_browse(None);
+                self.info(format!("tags: back to the open scenario from {b}"));
             }
             self.sync_tags();
             return;
@@ -219,42 +234,49 @@ impl App {
         match self.open_browse(name) {
             Ok(b) => {
                 let n = b.doc.tags().len();
-                self.info(format!("tags: {} ({n} tags, read-only)", b.map));
-                self.tag_browse = Some(b);
+                self.info(format!("tags: {} ({n} tags)", b.map));
+                self.set_browse(Some(b));
             }
             Err(e) => self.error(format!("tags: {name}: {e}")),
         }
     }
 
     pub(super) fn browse_shared_tag(&mut self, id: TagId) {
-        let Some(t) = self.tags.tag(id) else {
+        let Some(t) = self.tags.tag(id).cloned() else {
             return;
         };
         let Some(cache) = t.elsewhere.as_deref() else {
             return;
         };
-        let result = self.open_browse(cache).and_then(|mut browse| {
-            let id = browse.doc.tags().iter()
-                .find(|tag| tag.group == t.group && tag.name == t.name && tag.size > 0)
-                .map(|tag| tag.id)
-                .ok_or_else(|| format!("{} is unavailable in {cache}", t.name))?;
-            browse.doc.selected = Some(id);
-            Ok(browse)
-        });
-        match result {
-            Ok(browse) => {
-                let selected = browse.doc.selected;
-                self.tag_browse = Some(browse);
-                if let Some(id) = selected {
-                    self.remember_tag(id, true);
-                }
-                self.tool = super::ToolKind::Tags;
-            }
-            Err(e) => self.error(format!("tags: {e}")),
-        }
+        let mut browse = match self.open_browse(cache) {
+            Ok(b) => b,
+            Err(e) => return self.error(format!("tags: {e}")),
+        };
+        let found = browse.doc.tags().iter()
+            .find(|tag| tag.group == t.group && tag.name == t.name && tag.size > 0)
+            .map(|tag| tag.id);
+        let Some(id) = found else {
+            self.keep_browse(browse);
+            return self.error(format!("tags: {} is unavailable in {cache}", t.name));
+        };
+        browse.doc.selected = Some(id);
+        self.set_browse(Some(browse));
+        self.remember_tag(id, true);
+        self.tool = super::ToolKind::Tags;
     }
 
-    pub(super) fn open_browse(&self, name: &str) -> Result<Browse, String> {
+    /// Map `name` of the source as the Tags tool browses it: the browse shown
+    /// or set aside with its unsaved edits when there is one ([`Self::set_browse`]),
+    /// else the map read again with what the enabled local packages give
+    /// it folded into its Saved layer.
+    pub(super) fn open_browse(&mut self, name: &str) -> Result<Browse, String> {
+        // The browse shown is that map's, edits and all.
+        if self.browsing().is_some_and(|b| b.eq_ignore_ascii_case(name)) {
+            return Ok(self.tag_browse.take().expect("a browse is shown"));
+        }
+        if let Some(i) = self.browse_kept.iter().position(|b| b.map.eq_ignore_ascii_case(name)) {
+            return Ok(self.browse_kept.remove(i));
+        }
         let source = self
             .source
             .as_ref()
@@ -262,13 +284,111 @@ impl App {
         let mut m = source.open_map(name).map_err(|e| format!("{e:#}"))?;
         let mut doc = TagDoc::new(self.tags.registry());
         doc.load(&mut m).map_err(|e| e.to_string())?;
-        doc.read_only(BROWSING);
         resolve_elsewhere(source, &mut doc, name);
+        for why in self.fold_saved(&mut doc, name) {
+            self.notice(format!("not in Saved: {why}"));
+        }
         Ok(Browse {
             map: name.to_owned(),
             doc,
+            notes: Default::default(),
             preview: None,
         })
+    }
+
+    /// Show `next` in the Tags tool, or the open map's tags (`None`). The
+    /// browse it replaces is kept aside while it holds unsaved edits
+    /// ([`Self::keep_browse`]).
+    pub(crate) fn set_browse(&mut self, next: Option<Browse>) {
+        if let Some(old) = self.tag_browse.take() {
+            self.keep_browse(old);
+        }
+        self.tag_browse = next;
+    }
+
+    /// Keep browse `b` aside, whole, while it holds unsaved edits: the next
+    /// browse of its map shows it again ([`Self::open_browse`]), Save files
+    /// it ([`Self::save_browsed`]) and the unsaved-edits list asks about it.
+    /// One without edits goes.
+    pub(super) fn keep_browse(&mut self, b: Browse) {
+        if b.doc.has_edits() {
+            self.browse_kept.retain(|k| !k.map.eq_ignore_ascii_case(&b.map));
+            self.browse_kept.push(b);
+        }
+    }
+
+    /// The browsed maps whose tags hold unsaved edits: the one shown and
+    /// those kept aside.
+    pub fn browse_unsaved(&self) -> Vec<&str> {
+        self.tag_browse
+            .iter()
+            .chain(&self.browse_kept)
+            .filter(|b| b.doc.has_edits())
+            .map(|b| b.map.as_str())
+            .collect()
+    }
+
+    /// Save every browsed map's draft, the one shown and those kept aside,
+    /// to the edit target (`App::save_tags`, scoped to each map): the
+    /// overlay of patches over the map, never the map file. Answers what
+    /// was saved, in words, or what was not.
+    pub(crate) fn save_browsed(&mut self) -> Result<String, String> {
+        if !self.edits.uses_target() {
+            return Err("the browsed maps' tag changes (edits do not go to a package here)".into());
+        }
+        let pkg = self.patch_package(None);
+        let mut said = (Vec::new(), Vec::new());
+        let shown = self.tag_browse.take();
+        for b in std::mem::take(&mut self.browse_kept) {
+            let b = self.save_one_browse(b, &pkg, &mut said);
+            self.keep_browse(b);
+        }
+        self.tag_browse = shown.map(|b| self.save_one_browse(b, &pkg, &mut said));
+        let (saved, missed) = said;
+        if !missed.is_empty() {
+            let wrote = if saved.is_empty() { String::new() } else { format!("saved {} in {pkg}. ", saved.join(" and ")) };
+            return Err(format!("{wrote}Not saved: {}", missed.join("; ")));
+        }
+        Ok(format!("saved {} in {pkg}", saved.join(" and ")))
+    }
+
+    /// [`Self::save_browsed`] of browse `b`, shown while it saves; answers
+    /// it back. `said` gathers what was saved and what was not.
+    fn save_one_browse(&mut self, b: Browse, pkg: &str, said: &mut (Vec<String>, Vec<String>)) -> Browse {
+        if !b.doc.has_edits() {
+            return b;
+        }
+        let map = b.map.clone();
+        self.tag_browse = Some(b);
+        match self.save_tags(TagsOf::Browsed, pkg, None, None) {
+            Ok(r) => {
+                if r.applied > 0 {
+                    said.0.push(format!("{} of {map}", super::edit_target::tag_edits(r.applied)));
+                }
+                said.1.extend(r.skipped.iter().map(|s| format!("{s} (in {pkg})")));
+                said.1.extend(r.failed.iter().cloned());
+                said.1.extend(r.needs_export.iter().map(|why| format!("{map}: a tag change no edit line can say ({why})")));
+            }
+            Err(e) => said.1.push(format!("{map}'s tag edits ({e})")),
+        }
+        self.tag_browse.take().expect("the browse saved")
+    }
+
+    /// Drop every browsed map's unsaved edits: those kept aside go, and the
+    /// one shown is read again (its disc and Saved layer).
+    pub(crate) fn discard_browsed(&mut self) {
+        self.browse_kept.clear();
+        let Some(b) = self.tag_browse.take_if(|b| b.doc.has_edits()) else {
+            return;
+        };
+        let selected = b.doc.selected;
+        match self.open_browse(&b.map) {
+            Ok(mut fresh) => {
+                fresh.doc.selected = selected;
+                self.tag_browse = Some(fresh);
+            }
+            Err(e) => self.error(format!("tags: {}: {e}", b.map)),
+        }
     }
 
     /// Mark the open map's tags that have no data in it with the shared
@@ -402,6 +522,34 @@ impl App {
         let source = self.source.as_ref().ok_or("Open a map source to preview this tag")?;
         Ok(Locator::new(source, &maps))
     }
+
+    /// [`Self::tag_locator`], and while the Index knows no map that holds
+    /// `key` (not built yet, or it missed the tag) every map of the source:
+    /// the shared caches and the main menu first, then the levels. A read
+    /// that must find a tag with no map open (the Wave tab) asks this.
+    pub(crate) fn tag_locator_anywhere(&mut self, key: &tags::repo::TagKey) -> Result<Locator, String> {
+        let mut maps = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&super::graph::Address::tag(key)))
+            .unwrap_or_default();
+        let source = self
+            .source
+            .as_ref()
+            .ok_or("No disc is open: open the Halo 2 disc or its maps folder to read this tag")?;
+        if maps.is_empty() {
+            let names = source.map_names();
+            let shared = SHARED_CACHES
+                .iter()
+                .filter_map(|(_, cache)| names.iter().find(|n| n.eq_ignore_ascii_case(cache)));
+            for name in shared.chain(names.iter()) {
+                if !maps.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+                    maps.push(name.clone());
+                }
+            }
+        }
+        Ok(Locator::new(source, &maps))
+    }
 }
 
 /// One map of a source: its file and region, and the files its raw
@@ -435,6 +583,14 @@ impl Locator {
     /// The first map that holds tag `key`, opened, with the files its raw
     /// pointers select and the tag's id.
     pub(crate) fn open(&self, key: &tags::repo::TagKey) -> Result<(AnyMap, assets::ResourceFiles, TagId), String> {
+        self.open_named(key).map(|(_, map, files, id)| (map, files, id))
+    }
+
+    /// [`Self::open`] with the name of the map that held the tag.
+    pub(crate) fn open_named(
+        &self,
+        key: &tags::repo::TagKey,
+    ) -> Result<(String, AnyMap, assets::ResourceFiles, TagId), String> {
         for home in &self.homes {
             let Ok(map) = file_reader(&home.path).and_then(|reader| open_reader(reader, home.bounds, &home.name)) else {
                 continue;
@@ -452,7 +608,7 @@ impl Locator {
                 for (file, path, base, length) in &home.raw {
                     let _ = files.set(*file, assets::Region { path: path.clone(), base: *base, length: *length });
                 }
-                return Ok((map, files, id));
+                return Ok((home.name.clone(), map, files, id));
             }
         }
         Err("No available source map holds this tag".into())

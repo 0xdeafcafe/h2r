@@ -13,10 +13,11 @@
 //! made at the callee's esp with the
 //! registers its convention reads; its eax goes to `Commit::returned` and
 //! the listener replays past it on the next advance. A `Step::Done`
-//! returns the call. Halo's contact listener `0x00277a00` and the
-//! manager's removal `0x00318e60` run in Rust; one whose port declines in
-//! this call before any of its guest calls is made as a guest call
-//! whole instead ([`Ports`]).
+//! returns the call. The manager's removal `0x00318e60` runs in Rust; one
+//! whose port declines in this call before any of its guest calls is made
+//! as a guest call whole instead ([`Ports`]). Halo's contact listener
+//! `0x00277a00` is a guest call (`Step::Call`): its port leaves a biped's
+//! contact array empty in play.
 //!
 //! [`capture`] is the differential tests' model of the call's head:
 //! `sim_havok::commit::head` on a journal up to its world listener walk
@@ -290,8 +291,13 @@ impl Calls for Ports {
         done
     }
 
+    // Halo's own contact listener (`0x00277a00`) is the guest's: its port
+    // leaves a biped's component contact array (`+0x88`, `+0x8c`) empty in
+    // play, so the ground test `0x001f19c0` never lands it (bipeds float
+    // and slide). The guest's listener fills the array; the port answers
+    // again once a differential on a live commit matches it.
     fn answers(&mut self, j: &Journal, listener: u32) -> bool {
-        !self.guest.contains(&listener) && (self.extra_for(j, listener).is_some() || <Halo as Calls>::answers(&mut self.halo, j, listener))
+        !self.guest.contains(&listener) && self.extra_for(j, listener).is_some()
     }
 
     fn answers_removal(&mut self, j: &Journal, manager: u32) -> bool {

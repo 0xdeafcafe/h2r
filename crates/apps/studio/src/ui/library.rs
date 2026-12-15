@@ -1,9 +1,13 @@
 //! The tag tree (docs/apps/studio/frame.md, "Content"): every tag of the
 //! repository by path, the folders of its path as a file tree with the count
 //! of the tags under each, the tag's type a dim suffix. Only the rows of the
-//! open folders are drawn, through a list clipper. Searching ranks matches
-//! by name, type and path, counts them against the tags searched and moves a
-//! cursor with Up and Down. A result can be revealed in the unfiltered tree.
+//! open folders are drawn, through a list clipper. Words typed in folder
+//! order (View by Folders) keep the tree to the tags they match by name, type
+//! and path: every folder on a match's path open, the folders with none gone.
+//! A folder can still be shut, and clearing the words gives back the folders
+//! that were open (`tag_tree::Folds`). View by Type lists the matches ranked
+//! instead, counts them against the tags searched and moves a cursor with Up
+//! and Down; a result can be revealed in the unfiltered tree.
 //! Enter or a double-click opens the tag's editor, Alt its fields; rows offer
 //! the shared hover card (`tags::preview::offer`).
 //! The Repository (no level open) draws it as the left of three columns: a
@@ -11,7 +15,7 @@
 //! fields. In the drawer a click selects, and Enter or a
 //! double-click opens the tag from Here. The tree follows the chain: the tag
 //! in front is the one selected, its folders open.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleVar, Ui};
@@ -42,7 +46,9 @@ const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map
 
 
 enum View {
-    Tree(Tree),
+    /// The tree, and while words filter it in folder order, how many tags
+    /// they were matched against: it holds the matches only.
+    Tree(Tree, Option<usize>),
     Search {
         tags: Vec<Tag>,
         /// How many tags the words were matched against.
@@ -64,8 +70,9 @@ pub struct LibraryUi {
     level_rev: Option<u64>,
     /// The repository marks track the same immutable snapshot as package history.
     package_marks: Option<(Arc<::workspace::GameSet>, BTreeMap<String, &'static str>)>,
-    /// The folders that are open, by path.
-    open: HashSet<String>,
+    /// The folders that are open, by path, and while words filter the
+    /// tree in folder order, the ones shut.
+    folds: tag_tree::Folds,
     selected: Option<String>,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
@@ -89,7 +96,7 @@ impl LibraryUi {
             return self.converted.shown();
         }
         match &self.read {
-            Some((_, Ok(View::Tree(tree)))) => tree.addresses(),
+            Some((_, Ok(View::Tree(tree, _)))) => tree.addresses(),
             Some((_, Ok(View::Search { tags, .. }))) => tags.iter().map(|t| t.address.clone()).collect(),
             _ => Vec::new(),
         }
@@ -99,7 +106,7 @@ impl LibraryUi {
     /// filters applied): `(name, group, address)`.
     pub fn tags_under(&self, path: &str) -> Vec<(String, String, String)> {
         match &self.read {
-            Some((_, Ok(View::Tree(tree)))) => {
+            Some((_, Ok(View::Tree(tree, _)))) => {
                 tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
             }
             _ => Vec::new(),
@@ -136,9 +143,9 @@ impl LibraryUi {
         self.selected.as_deref()
     }
 
-    /// Whether the folder at `path` is open.
+    /// Whether the folder at `path` is open as the tree draws it.
     pub fn is_open(&self, path: &str) -> bool {
-        self.open.contains(path)
+        self.folds.is_open(path)
     }
 
     fn query(&self, home: &TagsHome) -> Value {
@@ -181,7 +188,7 @@ impl LibraryUi {
     pub fn select(&mut self, a: &Address) {
         let address = a.to_string();
         if let Address::Tag { key, .. } = a {
-            self.open.extend(tag_tree::folders_of(&key.path));
+            self.folds.reveal(tag_tree::folders_of(&key.path));
         }
         self.front_seen = Some(address.clone());
         self.reveal = Some(address.clone());
@@ -405,6 +412,8 @@ pub fn draw(
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
     let tk = tokens(&st.text);
+    // Words filter the tree in folder order; View by Type lists ranked hits.
+    st.folds.set_filter(if home.by_type { "" } else { tk.text.as_str() });
     let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
     let index = app.index_now();
     let mut query = st.query(&home);
@@ -457,12 +466,17 @@ pub fn draw(
         });
         let answer = tags.map(|tags| {
             match query["text"].as_str() {
+                // In folder order the words keep the matches in the tree.
+                Some(text) if !home.by_type => {
+                    let total = tags.len();
+                    View::Tree(Tree::build(&ranked(tags, text, |_| false)), Some(total))
+                }
                 Some(text) => {
                     let total = tags.len();
                     View::Search { tags: ranked(tags, text, |a| st.level_tags.contains_key(a)), total }
                 }
-                None if home.by_type => View::Tree(Tree::build(&by_type(&tags))),
-                None => View::Tree(Tree::build(&tags)),
+                None if home.by_type => View::Tree(Tree::build(&by_type(&tags)), None),
+                None => View::Tree(Tree::build(&tags), None),
             }
         });
         st.read = Some((query, answer));
@@ -478,8 +492,11 @@ pub fn draw(
     let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
     let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
         + 2.0 * ui.clone_style().frame_padding()[0];
-    if let Some((_, Ok(View::Tree(tree)))) = &st.read {
-        let count = format!("{} tags", grouped(tree.total));
+    if let Some((_, Ok(View::Tree(tree, searched)))) = &st.read {
+        let count = match searched {
+            Some(of) => format!("{} of {} tags", grouped(tree.total), grouped(*of)),
+            None => format!("{} tags", grouped(tree.total)),
+        };
         let w = ui.calc_text_size(&count)[0];
         let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
         if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
@@ -692,8 +709,10 @@ pub fn draw(
             if crate::ui::controls::ghost(ui, "Reveal in tree", "reveal-in-tree")
                 && let Ok(address) = Address::parse(address)
             {
+                // The tree by folder, where its folders are.
                 st.text.clear();
                 st.select(&address);
+                app.frame.tags_home.by_type = false;
                 return;
             }
         }
@@ -784,8 +803,8 @@ pub fn draw(
         }
         return;
     }
-    let View::Tree(tree) = view else { return };
-    let rows = tree.rows(&st.open);
+    let View::Tree(tree, _) = view else { return };
+    let rows = st.folds.rows(tree);
     let footer = ui.frame_height_with_spacing();
     let mut open_tag = None;
     let mut toggle = None;
@@ -804,6 +823,9 @@ pub fn draw(
         {
             ui.set_scroll_y((at as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
         }
+        if rows.is_empty() && st.folds.filtering() {
+            ui.text_disabled("No tags match");
+        }
         let hint = TYPES[st.ty].0;
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = rows[i];
@@ -815,7 +837,7 @@ pub fn draw(
                         &format!("##lib-{id}-dir-{path}"),
                         theme::TreeRow {
                             depth: row.depth,
-                            open: Some(st.open.contains(path)),
+                            open: Some(st.folds.is_open(path)),
                             selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
                             label: name,
@@ -863,10 +885,8 @@ pub fn draw(
         }
     });
     drop(dense);
-    if let Some(path) = toggle
-        && !st.open.remove(&path)
-    {
-        st.open.insert(path);
+    if let Some(path) = toggle {
+        st.folds.toggle(&path);
     }
     if repo && let Some(path) = folder_picked {
         app.frame.side.pick_folder(&path, front.as_deref());

@@ -1380,7 +1380,7 @@ impl TextUi {
             }
             let (icons_open, copy) = controls::action_row(ui, column, |row| {
                 let w = controls::action_width(row.ui(), &format!("Icons{}", controls::ELLIPSIS), ButtonKind::Ghost);
-                (row.item(w, |ui| controls::picker(ui, "Icons", "text-icons")), row.ghost("Copy", "text-copy"))
+                (row.item(w, |ui| controls::picker(ui, "Icons", "text-icons") && { controls::popup_anchor::remember(ui, ICONS_POPUP); true }), row.ghost("Copy", "text-copy"))
             });
             if icons_open {
                 ui.open_popup(ICONS_POPUP);
@@ -1388,7 +1388,7 @@ impl TextUi {
             if copy {
                 super::interact::set_system_text(ui, &shown);
             }
-            if let Some(_open) = ui.begin_popup(ICONS_POPUP)
+            if let Some(_open) = crate::ui::controls::begin_popup_below(ui, ICONS_POPUP)
                 && let Some(unit) = icon_grid(ui, sheet, self.icons.why())
             {
                 e.insert(unit);

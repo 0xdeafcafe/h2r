@@ -210,7 +210,7 @@ pub(super) fn ruler_markers(
                 s.marker = Some(i);
                 s.name = m.name.clone();
             });
-            ui.open_popup("##tl-marker-name");
+            crate::ui::controls::open_popup_below(ui, "##tl-marker-name");
         } else if ui.is_item_deactivated() {
             if ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[0].abs() > 4.0 {
                 if drop != m.tick {
@@ -231,7 +231,7 @@ pub(super) fn ruler_markers(
         }
     }
     let picked = STATE.with(|s| s.borrow().marker).filter(|&i| i < list.len());
-    if let Some(_menu) = ui.begin_popup("##tl-marker-menu")
+    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##tl-marker-menu")
         && let Some(i) = picked
     {
         ui.text_disabled(&list[i].name);
@@ -249,7 +249,7 @@ pub(super) fn ruler_markers(
     if STATE.with(|s| std::mem::take(&mut s.borrow_mut().rename)) {
         ui.open_popup("##tl-marker-name");
     }
-    if let Some(_popup) = ui.begin_popup("##tl-marker-name")
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##tl-marker-name")
         && let Some(i) = picked
     {
         ui.text_disabled("Marker name");

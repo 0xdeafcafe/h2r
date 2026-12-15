@@ -597,6 +597,8 @@ pub mod method {
     pub const GAME_TYPE_LENS: &str = "game_type.lens";
     pub const GAME_TYPE_SAVE: &str = "game_type.save";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_FORK: &str = "map.fork";
+    pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
     /// them under Custom Maps with the tag store's community Halo 1

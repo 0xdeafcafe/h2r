@@ -17,7 +17,12 @@
 //! staying within [`PEN_RADIUS`] for [`PEN_TICKS`] (oscillating between two
 //! waypoints, circling, sliding along a wall), and the goal getting no
 //! closer by [`GOAL_GAIN`] in [`GOAL_TICKS`]; either goes straight to
-//! [`Level::Repath`], blacklisting the goal.
+//! [`Level::Repath`], blacklisting the goal. A window's repath plans a new
+//! way to the same goal and keeps the pen running, so a new way that
+//! fails where the old one did gives the goal up within [`PEN_TICKS`],
+//! not after another full escalation; the spot just ahead of the bot
+//! ([`BLOCK_AHEAD`]), where it could not get past, is blacklisted with the
+//! waypoint so the new way avoids it if one can.
 
 use crate::brain::Vec3;
 
@@ -45,6 +50,9 @@ pub const BLACKLIST_MAX: usize = 16;
 pub const RELAPSE_TICKS: u32 = 90;
 /// Jump is pressed this many ticks at the start of its step.
 pub const JUMP_TICKS: u32 = 3;
+/// A window's repath also blacklists the point this far ahead of the bot
+/// along the way it wanted to go: where it could not get past.
+pub const BLOCK_AHEAD: f32 = 0.5;
 
 /// How far along the escalation the bot is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -249,8 +257,28 @@ impl Stuck {
                 self.blacklist(w, tick);
             }
             self.repaths += 1;
-            self.reset();
             self.relapse = None;
+            if give_up_goal {
+                self.reset();
+            } else {
+                // Where it pressed and could not pass, so the new way goes
+                // round it if one can.
+                self.blacklist(
+                    [
+                        at[0] + want[0] / wl * BLOCK_AHEAD,
+                        at[1] + want[1] / wl * BLOCK_AHEAD,
+                        at[2],
+                    ],
+                    tick,
+                );
+                // A new way to the same goal: the pen carries on, so a way
+                // that fails where this one did gives the goal up instead
+                // of escalating again from the start. The goal check starts
+                // over with the new way (a detour may lead away at first).
+                self.level = Level::Moving;
+                self.anchor = None;
+                self.goal = None;
+            }
             return Unstick {
                 repath: true,
                 ..Unstick::default()

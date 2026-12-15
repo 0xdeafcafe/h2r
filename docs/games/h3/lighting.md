@@ -76,7 +76,7 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 
 | Reference in the second BSP | Offset in the zone |
 |---|---|
-| Cluster chart | First BSP's source cluster count, excluding spill sections |
+| Cluster chart | First BSP's source cluster count |
 | Instance chart | First BSP's placement count, including unlit placements |
 | Page chart, shader key, mesh or water page | First BSP's page count |
 | Stream chart | Stream count preceding the member in the packed order |
@@ -86,7 +86,7 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 
 The tables stay dense and the map writer shares only byte-identical sections. Cluster, instance and page indices retain scenario order.
 
-The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. Each output slot’s structure, navigation and bundle share a checksum that identifies the packing order. The bundle state hash covers that checksum, the source hashes in member order, the page and stream sizes and the remapped charts.
+The linker checks every section, a cluster's further sections (`Converted::overflow`) included, against its cluster's member and updates each referenced vertex once. Page UVs stay local to the page. Each output slot’s structure, navigation and bundle share a checksum that identifies the packing order. The bundle state hash covers that checksum, the source hashes in member order, the page and stream sizes and the remapped charts.
 
 ## The bundle
 

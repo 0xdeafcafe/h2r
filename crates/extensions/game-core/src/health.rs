@@ -115,11 +115,6 @@ pub fn set_mode(m: HealthModel) {
     write(&MAP_MODE, Some(m));
 }
 
-/// Halo 1's campaign levels, as the store names them.
-pub const HALO1_LEVELS: [&str; 10] = [
-    "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
-];
-
 /// The model the map `name` (the cache header's) asks for: the one the
 /// `health` of the sandbox its image was built for names
 /// ([`crate::sandbox::loaded`]); a level served from its own file runs the

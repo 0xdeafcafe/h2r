@@ -345,7 +345,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 /// A list a row opened, in the popups' look.
 fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui>> {
     let _style = theme::popup_style(ui);
-    ui.begin_popup(id)
+    crate::ui::controls::begin_popup_below(ui, id)
 }
 
 /// The groups More lists, in order, and the tools under each.
@@ -886,7 +886,7 @@ fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<A
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
     if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
-        ui.open_popup("##toolbar-snap");
+        crate::ui::controls::open_popup_below(ui, "##toolbar-snap");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
         snap_body(ui, app, viewport, actions, hint);
@@ -959,7 +959,7 @@ fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<
             |(_, name)| format!("Placing {name}: click on the level"),
         );
     if list_button(ui, hint, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
-        ui.open_popup("##toolbar-place");
+        crate::ui::controls::open_popup_below(ui, "##toolbar-place");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
         place_body(ui, app, viewport);

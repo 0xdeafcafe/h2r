@@ -495,9 +495,9 @@ impl Cx<'_, '_> {
         if square(ui, theme::ELLIPSIS, "block-more", None, || {
             "Insert, copy, cut, paste, move to an index and the list's own commands".to_owned()
         }) {
-            ui.open_popup(menu);
+            crate::ui::controls::open_popup_below(ui, menu);
         }
-        if let Some(_menu) = ui.begin_popup(menu) {
+        if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, menu) {
             if self.form {
                 self.element_menu(r, list, child, shown);
                 self.move_box(r, list, child, shown);
@@ -618,7 +618,7 @@ impl Cx<'_, '_> {
         let text_of = |i: u32| titles::text(&titles, i);
         // The button reads `2 of 5`; the element's own row text is its tooltip.
         if crate::theme::ButtonKind::Ghost.draw(ui, format!("{}##element", form::position(list.count, shown))) {
-            ui.open_popup("##elements");
+            crate::ui::controls::open_popup_below(ui, "##elements");
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip(format!("{}: click to pick another", text_of(shown)));
@@ -626,7 +626,7 @@ impl Cx<'_, '_> {
         let mut picked = None;
         // A row dragged onto another takes its place.
         let mut moved: Option<(Action, u32)> = None;
-        if let Some(_popup) = ui.begin_popup("##elements") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##elements") {
             let hits: Vec<u32> = if list.count > FILTER_AFTER {
                 let filter = self.st.filters.entry((tag, pair)).or_default();
                 ui.set_next_item_width(PICKER_WIDTH);

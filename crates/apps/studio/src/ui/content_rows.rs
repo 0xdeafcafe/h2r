@@ -1,7 +1,7 @@
 //! What the Content and Engine menus' rows do that no [`Action`] of its own
-//! does: the Games home, the tag views, the Imports and lightmaps dialogs,
-//! the game type editors and the Engine's tests of the open level. The
-//! pages (Tag library, the Engine pages) are [`Action::OpenPage`]. The bar
+//! does: the Games home, the tag views, the lightmaps section, the game
+//! type editors and the Engine's tests of the open level. The pages (Tag
+//! library, Imports, the Engine pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
 //! (docs/apps/studio/frame.md, "Content menu").
@@ -24,8 +24,6 @@ pub enum Row {
     MapTags,
     /// Content > Lightmaps: the World's Environment tool on its Bake section.
     Lightmaps,
-    /// Content > Imports: the Imports dialog.
-    Imports,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
     /// Engine > Playtests and Simulations.
@@ -69,7 +67,6 @@ pub(crate) fn run(app: &mut App, row: Row) {
         }
         Row::MapTags => frame::show_map_tags(app, false),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
-        Row::Imports => app.imports_show(true, None),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);

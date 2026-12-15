@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIconFile</key><string>Springclean</string>
+    <key>CFBundleName</key><string>Springclean</string>
+    <key>CFBundleExecutable</key><string>Springclean</string>
+    <key>CFBundleIdentifier</key><string>local.springclean.mac</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>LSUIElement</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Springclean measures the size and item count of folders on your Desktop.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Springclean looks for large folders and build output in Documents.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Springclean checks how much space your downloads use.</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

@@ -2087,10 +2087,10 @@ fn size_box(ui: &Ui, id: &str, size: &mut [i32; 2], stored: [i32; 2]) -> bool {
     // Typing exact sides: a double-click opens them in place.
     let popup = format!("##{id}-exact");
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     if let Some(_open) = open {
         if ui.is_window_appearing() {
@@ -2813,10 +2813,10 @@ fn colour_swatch(ui: &Ui, id: &str, colour: &mut [u8; 4], size: f32, tip: &str) 
         ui.set_item_tooltip(tip);
     }
     if clicked {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;

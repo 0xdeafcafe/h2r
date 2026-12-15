@@ -352,7 +352,8 @@ impl App {
         let mut out = Vec::new();
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
-            Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
+            // The browsed maps' drafts too: another source has other maps.
+            Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Tags, ToolKind::Textures],
             // The game type page: its script and its variant, a row each.
             Scope::Doc(Doc::Rules) => return self.game_type_close_rows(),
             // Each screen of ours a row, by its file.
@@ -568,9 +569,9 @@ impl App {
         let edits = self.pending_edits(scope_of(self, action)?);
         match edits.as_slice() {
             [] => None,
-            // A UI screen's or the bitmaps' own question has no Save: the
-            // list's row has it (`save_tool`).
-            [PendingEdit::Tool(tool)] if !matches!(tool, ToolKind::UiScreens | ToolKind::Textures) => None,
+            // A UI screen's, the bitmaps' or the browsed maps' own question
+            // has no Save: the list's row has it (`save_tool`).
+            [PendingEdit::Tool(tool)] if !matches!(tool, ToolKind::UiScreens | ToolKind::Textures | ToolKind::Tags) => None,
             _ => Some(PendingList { edits, ..PendingList::default() }),
         }
     }
@@ -840,7 +841,12 @@ impl App {
             ToolKind::UiScreens => {
                 self.ui_save_ours()?;
             }
-            ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
+            // The browsed maps' drafts, filed in the edit target.
+            ToolKind::Tags => {
+                let said = self.save_browsed()?;
+                self.info(said);
+            }
+            ToolKind::Scripts | ToolKind::Package => {}
         }
         let beyond = match (tool, self.save_target()) {
             (ToolKind::Scenario | ToolKind::Textures, SaveTarget::EditTarget(_)) => self.session.edits_beyond_lines(),

@@ -1,0 +1,19 @@
+# An air Earth's model cannot draw (the gas giant's amber storm, High
+# Charity under its dome): the painted sky's light nearly whole, thin blue
+# scattering, heavy aerosol, a light aerial haze.
+#
+# The `sky-light` item
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light"):
+# the painted sky's share against the model (`authored`), how far the
+# clouds dim the sky's light (`cloud`), the repaint share, the air's
+# Rayleigh and Mie scale over Earth's, the ground's albedo, km of air a
+# world unit, the aerial perspective. A field left out keeps its default.
+format: 1
+authored: 0.9
+cloud: 0.4
+repaint: 0.6
+rayleigh: 0.5
+mie: 2.0
+albedo: 0.3
+scale: 0.05
+aerial: 0.4

@@ -17,7 +17,7 @@ use tags::collision::{Bsp, LEAF_FIRST_LIMIT};
 pub(super) struct Slot {
     /// Source members entirely resident here, in scenario order.
     pub(super) full: Vec<bool>,
-    /// Resident source clusters in the same order, excluding render spills.
+    /// Resident source clusters in the same order.
     pub(super) clusters: Vec<Vec<bool>>,
     /// Whole cells within this many world units of each seam. A slot
     /// without a margin retains complete crossing clusters instead.

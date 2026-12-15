@@ -118,6 +118,8 @@ pub mod geometry_write;
 /// Vertex streams between the Xbox and Halo 2 Vista forms (docs/formats/tags/vista-mcc-geometry.md).
 pub mod vista_mcc_geometry;
 pub mod model;
+/// A loose `mode` tag of a store read into triangles and markers, with no map open.
+pub mod model_loose;
 pub mod structure;
 #[cfg(test)]
 mod structure_tests;

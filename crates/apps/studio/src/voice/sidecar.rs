@@ -1,46 +1,55 @@
-//! The local voice model as a managed Python process: Studio writes the
-//! script (`crates/apps/studio/sidecar/voice_clone.py`, built in), makes a
-//! venv for it under the caches dir, installs the backend's packages and
-//! weights on first use, then runs it and talks to it in JSON lines.
-//! docs/apps/studio/voice-cloning.md, "The sidecar".
+//! The local voice model behind the [`Sidecar`] trait: speech to text by
+//! whisper.cpp (its `whisper-cli` binary, run as a process; no Python, no
+//! library link). docs/apps/studio/voice-cloning.md, "The sidecar".
 //!
-//! **Protocol.** Studio writes one request per line on the process's
-//! stdin, `{"id": n, "op": "...", "params": {...}}`. The process answers
-//! with any number of `{"id": n, "progress": {stage, done, total, text?}}`
-//! lines and then one `{"id": n, "ok": true, "result": {...}}` or
-//! `{"id": n, "ok": false, "error": "..."}`. Ops: `hello`, `prepare`
-//! (downloads the weights; the only op run with the network allowed),
-//! `say`, `transcribe` and `train`. Its stderr goes to
-//! `<root>/<backend>/sidecar.log`.
+//! **Ops.** `hello` (which engine and model), `prepare` (nothing to fetch
+//! here: the weights come with [`Launcher::install`]), `transcribe`
+//! (`{files, language}`: each WAV's text) and the two that need a speech
+//! model Studio has no non-Python way to run: `say` and `train` refuse
+//! with a sentence that says so. There is no Rust or whisper.cpp
+//! counterpart of the F5-TTS and Qwen3-TTS cloning models used before, so
+//! cloning a line (zero-shot or fine-tuned) is not available from the
+//! managed launcher.
 //!
-//! **Where things are.** `<caches>/voice-clone/<backend>/` holds
-//! `sidecar.py`, `requirements.txt`, `venv/`, `installed.json` and the
-//! logs; `<caches>/voice-clone/hf/` the downloaded weights (`HF_HOME`).
-//! Every run but `prepare` sets `HF_HUB_OFFLINE=1`: once installed, the
-//! model never reaches the network, and no audio is ever sent anywhere.
+//! **Where things are.** `<caches>/voice-clone/whisper/` holds the ggml
+//! model (`ggml-large-v3-turbo-q5_0.bin`), its install log and the
+//! 16 kHz scratch clips. Install checks for `whisper-cli` (`brew install
+//! whisper-cpp`; or `H2_WHISPER_CLI` names it) and downloads the model once
+//! with `curl`; a transcription never touches the network, and no audio is
+//! ever sent anywhere.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Command, Stdio};
 
 use content_hash::Sha256;
 use serde_json::{Value, json};
 
-use super::VoiceError;
+use super::{VoiceError, audio};
 
-/// The sidecar's script, as Studio writes it into the venv's directory.
-pub const SCRIPT: &str = include_str!("../../sidecar/voice_clone.py");
+/// Where the model is downloaded from, once, by `curl`.
+pub const MODEL_URL: &str =
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin";
 
-/// The clone models Studio can run.
+/// The model's file name under the install directory.
+pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
+
+/// The environment variable that names the `whisper-cli` binary (default:
+/// `whisper-cli` on the `PATH` or where Homebrew puts it).
+pub const CLI_ENV: &str = "H2_WHISPER_CLI";
+
+/// The sample rate whisper.cpp reads.
+const WHISPER_RATE: u32 = 16_000;
+
+/// The clone models Studio's settings name. Speech to text is the same for
+/// both; saying a line and fine-tuning are refused for both (see the module
+/// doc).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
-    /// F5-TTS through its MLX port (`f5-tts-mlx`): zero-shot from a 24 kHz
-    /// reference, and the fine-tune.
+    /// F5-TTS: zero-shot and the fine-tune (neither runs here).
     #[default]
     F5Mlx,
-    /// Qwen3-TTS's base model (`qwen-tts`, PyTorch on MPS): zero-shot
-    /// only.
+    /// Qwen3-TTS's base model: zero-shot only (does not run here).
     Qwen3Tts,
 }
 
@@ -59,14 +68,6 @@ impl Backend {
             .into_iter()
             .find(|b| b.id() == s)
             .ok_or_else(|| VoiceError::Invalid(format!("backend: f5-mlx or qwen3-tts, not {s:?}")))
-    }
-
-    /// Its pip requirements.
-    pub fn requirements(self) -> &'static str {
-        match self {
-            Backend::F5Mlx => include_str!("../../sidecar/requirements-f5-mlx.txt"),
-            Backend::Qwen3Tts => include_str!("../../sidecar/requirements-qwen3-tts.txt"),
-        }
     }
 
     /// Whether it can be fine-tuned.
@@ -93,15 +94,6 @@ impl Progress {
             text: None,
         }
     }
-
-    fn from_json(v: &Value) -> Progress {
-        Progress {
-            stage: v["stage"].as_str().unwrap_or("working").to_owned(),
-            done: v["done"].as_u64().unwrap_or(0),
-            total: v["total"].as_u64().unwrap_or(0),
-            text: v["text"].as_str().map(|s| s.chars().take(200).collect()),
-        }
-    }
 }
 
 /// A running sidecar.
@@ -117,7 +109,7 @@ pub trait Sidecar: Send {
 
 /// Installs and starts sidecars.
 pub trait Launcher: Send + Sync {
-    /// Whether `backend` is installed (its venv, packages and weights).
+    /// Whether `backend` is installed (the tool and the weights).
     fn installed(&self, backend: Backend) -> bool;
     /// Installs `backend`: the long step, run on a job's thread.
     fn install(
@@ -131,11 +123,10 @@ pub trait Launcher: Send + Sync {
     fn dir(&self, backend: Backend) -> PathBuf;
 }
 
-/// The stamp of what an install was made from: the script and the
-/// requirements. A new Studio with another script reinstalls.
-pub fn stamp(backend: Backend) -> String {
-    let both = format!("{SCRIPT}\0{}", backend.requirements());
-    Sha256::of(both.as_bytes()).to_string()
+/// The stamp of what an install was made from: the model it holds. A new
+/// Studio with another model reinstalls.
+pub fn stamp(_backend: Backend) -> String {
+    Sha256::of(format!("{MODEL_URL}\0{MODEL_FILE}").as_bytes()).to_string()
 }
 
 /// The last `n` lines of `path`, for an error.
@@ -145,24 +136,23 @@ fn tail(path: &Path, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-/// An executable named `name` on the `PATH`, or in the places Homebrew and
-/// the uv installer put one.
+/// An executable named `name` on the `PATH`, or in the places Homebrew puts
+/// one.
 fn which(name: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join(".local/bin"));
-    }
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-/// Studio's launcher: the venvs under `<caches>/voice-clone`.
+/// Studio's launcher: whisper.cpp and its model under `<caches>/voice-clone`.
 #[derive(Clone, Debug)]
 pub struct Managed {
     root: PathBuf,
+    /// A `whisper-cli` to use instead of looking for one (tests).
+    tool: Option<PathBuf>,
 }
 
 impl Default for Managed {
@@ -173,96 +163,32 @@ impl Default for Managed {
 
 impl Managed {
     pub fn new(root: PathBuf) -> Managed {
-        Managed { root }
+        Managed { root, tool: None }
     }
 
-    fn home(&self, b: Backend) -> PathBuf {
-        self.root.join(b.id())
+    /// The same launcher using `tool` as `whisper-cli`.
+    pub fn with_tool(mut self, tool: PathBuf) -> Managed {
+        self.tool = Some(tool);
+        self
     }
 
-    fn python(&self, b: Backend) -> PathBuf {
-        self.home(b).join("venv/bin/python")
-    }
-
-    /// Runs `cmd` to the end, its stdout lines as progress of `stage`, its
-    /// stderr to `log`. An error carries the log's tail.
-    fn run(
-        &self,
-        mut cmd: Command,
-        stage: &str,
-        log: &Path,
-        progress: &mut dyn FnMut(&Progress),
-    ) -> Result<(), VoiceError> {
-        let err =
-            File::create(log).map_err(|e| VoiceError::Io(format!("{}: {e}", log.display())))?;
-        let what = format!("{:?}", cmd.get_program());
-        let mut child = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(err))
-            .spawn()
-            .map_err(|e| VoiceError::Setup(format!("{stage}: could not start {what}: {e}")))?;
-        let out = child.stdout.take().expect("piped");
-        let mut n = 0;
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            n += 1;
-            let mut p = Progress::new(stage, n, 0);
-            p.text = Some(line.chars().take(200).collect());
-            progress(&p);
+    /// `whisper-cli`: the one given, `H2_WHISPER_CLI`, or the one on the path.
+    fn cli(&self) -> Option<PathBuf> {
+        if let Some(t) = &self.tool {
+            return Some(t.clone());
         }
-        let status = child
-            .wait()
-            .map_err(|e| VoiceError::Setup(format!("{stage}: {e}")))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(VoiceError::Setup(format!(
-                "{stage} failed ({status}); {}:\n{}",
-                log.display(),
-                tail(log, 12)
-            )))
+        if let Some(p) = std::env::var_os(CLI_ENV).filter(|s| !s.is_empty()) {
+            return Some(PathBuf::from(p));
         }
+        which("whisper-cli")
     }
 
-    fn spawn(&self, b: Backend, online: bool) -> Result<Process, VoiceError> {
-        let home = self.home(b);
-        let log = home.join("sidecar.log");
-        let err = File::options()
-            .create(true)
-            .append(true)
-            .open(&log)
-            .map_err(|e| VoiceError::Io(format!("{}: {e}", log.display())))?;
-        let mut cmd = Command::new(self.python(b));
-        // -I: no user site, no PYTHON* variables, not the script's
-        // directory on the path; -u: unbuffered, so progress arrives.
-        cmd.args(["-I", "-u"])
-            .arg(home.join("sidecar.py"))
-            .arg("--backend")
-            .arg(b.id())
-            .current_dir(&home)
-            .env("HF_HOME", self.root.join("hf"))
-            .env("HF_HUB_DISABLE_TELEMETRY", "1")
-            .env("DO_NOT_TRACK", "1")
-            .env("TOKENIZERS_PARALLELISM", "false")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::from(err));
-        if !online {
-            cmd.env("HF_HUB_OFFLINE", "1")
-                .env("TRANSFORMERS_OFFLINE", "1");
-        }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| VoiceError::Setup(format!("the voice sidecar did not start: {e}")))?;
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = BufReader::new(child.stdout.take().expect("piped"));
-        Ok(Process {
-            child,
-            stdin,
-            stdout,
-            next: 1,
-            log,
-        })
+    fn home(&self, _b: Backend) -> PathBuf {
+        self.root.join("whisper")
+    }
+
+    fn model(&self, b: Backend) -> PathBuf {
+        self.home(b).join(MODEL_FILE)
     }
 }
 
@@ -272,80 +198,62 @@ impl Launcher for Managed {
             return false;
         };
         let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-        self.python(b).is_file() && v["stamp"].as_str() == Some(stamp(b).as_str())
+        self.cli().is_some()
+            && self.model(b).is_file()
+            && v["stamp"].as_str() == Some(stamp(b).as_str())
     }
 
     fn install(&self, b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {
         let home = self.home(b);
         let io = |p: &Path, e: std::io::Error| VoiceError::Io(format!("{}: {e}", p.display()));
         std::fs::create_dir_all(&home).map_err(|e| io(&home, e))?;
-        let script = home.join("sidecar.py");
-        std::fs::write(&script, SCRIPT).map_err(|e| io(&script, e))?;
-        let reqs = home.join("requirements.txt");
-        std::fs::write(&reqs, b.requirements()).map_err(|e| io(&reqs, e))?;
         let _ = std::fs::remove_file(home.join("installed.json"));
-        let uv = which("uv");
-        let venv = home.join("venv");
 
-        // 1. The venv: uv's Python 3.12 when uv is there, else python3's.
-        progress(&Progress::new("venv", 0, 3));
-        if !self.python(b).is_file() {
-            let mut cmd = match &uv {
-                Some(uv) => {
-                    let mut c = Command::new(uv);
-                    c.args(["venv", "--python", "3.12"]).arg(&venv);
-                    c
-                }
-                None => {
-                    let py = which("python3").ok_or_else(|| {
-                        VoiceError::Setup(
-                            "the local voice needs uv (https://docs.astral.sh/uv/) or python3 3.10 or later".into(),
-                        )
-                    })?;
-                    let mut c = Command::new(py);
-                    c.args(["-m", "venv"]).arg(&venv);
-                    c
-                }
-            };
-            cmd.current_dir(&home);
-            self.run(cmd, "venv", &home.join("install-venv.log"), progress)?;
+        // 1. The tool.
+        progress(&Progress::new("tool", 0, 2));
+        let cli = self.cli().ok_or_else(|| {
+            VoiceError::Setup(format!(
+                "the local voice needs whisper.cpp's whisper-cli: `brew install whisper-cpp`, or set {CLI_ENV} to it"
+            ))
+        })?;
+        let model = self.model(b);
+
+        // 2. The weights, downloaded once, into a part file renamed when whole.
+        progress(&Progress::new("weights", 1, 2));
+        if !model.is_file() {
+            let part = home.join(format!("{MODEL_FILE}.part"));
+            let log = home.join("install-weights.log");
+            let err = File::create(&log).map_err(|e| io(&log, e))?;
+            let status = Command::new("curl")
+                .args([
+                    "--location",
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--output",
+                ])
+                .arg(&part)
+                .arg(MODEL_URL)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::from(err))
+                .status()
+                .map_err(|e| VoiceError::Setup(format!("weights: could not start curl: {e}")))?;
+            if !status.success() {
+                let _ = std::fs::remove_file(&part);
+                return Err(VoiceError::Setup(format!(
+                    "weights failed ({status}); {}:\n{}",
+                    log.display(),
+                    tail(&log, 12)
+                )));
+            }
+            std::fs::rename(&part, &model).map_err(|e| io(&model, e))?;
         }
 
-        // 2. The packages.
-        progress(&Progress::new("packages", 1, 3));
-        let mut cmd = match &uv {
-            Some(uv) => {
-                let mut c = Command::new(uv);
-                c.args(["pip", "install", "--python"])
-                    .arg(self.python(b))
-                    .arg("-r")
-                    .arg(&reqs);
-                c
-            }
-            None => {
-                let mut c = Command::new(self.python(b));
-                c.args(["-m", "pip", "install", "-r"]).arg(&reqs);
-                c
-            }
-        };
-        cmd.current_dir(&home);
-        self.run(
-            cmd,
-            "packages",
-            &home.join("install-packages.log"),
-            progress,
-        )?;
-
-        // 3. The weights: the model's and the Whisper's, downloaded once.
-        progress(&Progress::new("weights", 2, 3));
-        let mut p = self.spawn(b, true)?;
-        p.call("prepare", json!({}), progress)?;
-        drop(p);
-
-        let done = json!({"stamp": stamp(b), "backend": b.id()});
+        let done = json!({"stamp": stamp(b), "backend": b.id(), "cli": cli.display().to_string()});
         let at = home.join("installed.json");
         std::fs::write(&at, done.to_string()).map_err(|e| io(&at, e))?;
-        progress(&Progress::new("installed", 3, 3));
+        progress(&Progress::new("installed", 2, 2));
         Ok(())
     }
 
@@ -356,7 +264,14 @@ impl Launcher for Managed {
                 b.id()
             )));
         }
-        Ok(Box::new(self.spawn(b, false)?))
+        let cli = self.cli().expect("installed means a tool");
+        Ok(Box::new(Whisper {
+            backend: b,
+            cli,
+            model: self.model(b),
+            scratch: self.home(b).join("scratch"),
+            next: 0,
+        }))
     }
 
     fn dir(&self, b: Backend) -> PathBuf {
@@ -364,89 +279,125 @@ impl Launcher for Managed {
     }
 }
 
-/// A sidecar process.
-pub struct Process {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+/// The sidecar: `whisper-cli` run once per clip.
+pub struct Whisper {
+    backend: Backend,
+    cli: PathBuf,
+    model: PathBuf,
+    scratch: PathBuf,
     next: u64,
-    log: PathBuf,
 }
 
-impl Process {
-    fn stopped(&self, why: &str) -> VoiceError {
+/// `samples` at `rate` as 16 kHz mono, by linear interpolation.
+pub fn resample(samples: &[i16], rate: u32, to: u32) -> Vec<i16> {
+    if rate == to || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let n = (samples.len() as f64 * f64::from(to) / f64::from(rate)).round() as usize;
+    let step = f64::from(rate) / f64::from(to);
+    (0..n)
+        .map(|i| {
+            let at = i as f64 * step;
+            let a = (at as usize).min(samples.len() - 1);
+            let b = (a + 1).min(samples.len() - 1);
+            let f = at - a as f64;
+            (f64::from(samples[a]) * (1.0 - f) + f64::from(samples[b]) * f).round() as i16
+        })
+        .collect()
+}
+
+impl Whisper {
+    /// One clip's text.
+    fn transcribe_one(&mut self, file: &str, language: &str) -> Result<String, VoiceError> {
+        let bytes = std::fs::read(file).map_err(|e| VoiceError::Io(format!("{file}: {e}")))?;
+        let pcm = audio::read_wav(&bytes)?;
+        let clip = audio::write_wav(
+            &resample(&pcm.samples, pcm.rate, WHISPER_RATE),
+            WHISPER_RATE,
+        );
+        std::fs::create_dir_all(&self.scratch)
+            .map_err(|e| VoiceError::Io(format!("{}: {e}", self.scratch.display())))?;
+        self.next += 1;
+        let tmp = self
+            .scratch
+            .join(format!("{}-{}.wav", std::process::id(), self.next));
+        std::fs::write(&tmp, clip)
+            .map_err(|e| VoiceError::Io(format!("{}: {e}", tmp.display())))?;
+        let out = Command::new(&self.cli)
+            .arg("--model")
+            .arg(&self.model)
+            .arg("--file")
+            .arg(&tmp)
+            .args(["--language", language, "--no-timestamps", "--no-prints"])
+            .stdin(Stdio::null())
+            .output();
+        let _ = std::fs::remove_file(&tmp);
+        let out = out.map_err(|e| VoiceError::Model(format!("whisper-cli did not start: {e}")))?;
+        if !out.status.success() {
+            return Err(VoiceError::Model(format!(
+                "whisper-cli failed ({}): {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+                    .lines()
+                    .last()
+                    .unwrap_or("no message")
+            )));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+
+    fn refuse(&self, what: &str) -> VoiceError {
         VoiceError::Model(format!(
-            "the voice sidecar {why}; {}:\n{}",
-            self.log.display(),
-            tail(&self.log, 12)
+            "{} cannot {what} here: Studio's local voice runs speech to text with whisper.cpp only, and has no non-Python model that clones a voice",
+            self.backend.id()
         ))
     }
 }
 
-/// Reads answers to request `id` from `lines` until its result.
-pub fn read_answer(
-    id: u64,
-    lines: &mut dyn BufRead,
-    progress: &mut dyn FnMut(&Progress),
-) -> Result<Option<Value>, VoiceError> {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = lines
-            .read_line(&mut line)
-            .map_err(|e| VoiceError::Model(format!("reading the voice sidecar: {e}")))?;
-        if n == 0 {
-            return Ok(None);
-        }
-        // Anything that is not one of our lines (a library printing) is
-        // passed over.
-        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else {
-            continue;
-        };
-        if v["id"].as_u64() != Some(id) {
-            continue;
-        }
-        if let Some(p) = v.get("progress") {
-            progress(&Progress::from_json(p));
-            continue;
-        }
-        return match v["ok"].as_bool() {
-            Some(true) => Ok(Some(v.get("result").cloned().unwrap_or(Value::Null))),
-            _ => Err(VoiceError::Model(
-                v["error"]
-                    .as_str()
-                    .unwrap_or("the voice sidecar failed without saying why")
-                    .chars()
-                    .take(600)
-                    .collect(),
-            )),
-        };
-    }
-}
-
-impl Sidecar for Process {
+impl Sidecar for Whisper {
     fn call(
         &mut self,
         op: &str,
         params: Value,
         progress: &mut dyn FnMut(&Progress),
     ) -> Result<Value, VoiceError> {
-        let id = self.next;
-        self.next += 1;
-        let req = json!({"id": id, "op": op, "params": params});
-        writeln!(self.stdin, "{req}")
-            .and_then(|()| self.stdin.flush())
-            .map_err(|_| self.stopped("did not take the request"))?;
-        match read_answer(id, &mut self.stdout, progress)? {
-            Some(v) => Ok(v),
-            None => Err(self.stopped("stopped")),
+        match op {
+            "hello" => Ok(json!({
+                "backend": self.backend.id(),
+                "engine": "whisper.cpp",
+                "whisper-cli": self.cli.display().to_string(),
+                "model": MODEL_FILE,
+            })),
+            "prepare" => Ok(json!({"weights": [MODEL_FILE]})),
+            "transcribe" => {
+                let files: Vec<&str> = params["files"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                let language = params["language"]
+                    .as_str()
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or("en");
+                let mut texts = Vec::new();
+                for (i, f) in files.iter().enumerate() {
+                    let text = self.transcribe_one(f, language)?;
+                    texts.push(json!({"path": f, "text": text}));
+                    progress(&Progress::new(
+                        "transcribe",
+                        i as u64 + 1,
+                        files.len() as u64,
+                    ));
+                }
+                Ok(json!({"texts": texts}))
+            }
+            "say" => Err(self.refuse("say a line")),
+            "train" => Err(self.refuse("fine-tune")),
+            other => Err(VoiceError::Model(format!("no op {other:?}"))),
         }
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
