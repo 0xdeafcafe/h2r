@@ -130,6 +130,8 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod field_addr;
+pub mod tag_changes;
 pub mod assets;
 pub mod content_tree;
 pub mod links;
