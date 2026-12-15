@@ -1,8 +1,4 @@
-//! The walks'         let frame = limits.collect_frame();
-        assert_eq!(h.read_u32(ENTRY - frame - 4), COLLECT_GATE_RETURN);
-        let main = h.calls.iter().find(|c| c.target == MAIN).expect("the pass's main ran");
-        assert_eq!(main.args[1..3], [ENTRY - frame + 0x214, limits.collect_scratch], "the scratch and its size");
-allouts `a9570`, `108a90`, `fd910`, `bf380`, `bf240` and `bb050` as
+//! The walks' callouts `a9570`, `108a90`, `fd910`, `bf380`, `bf240` and `bb050` as
 //! typed kernels over a [`Callout`] host (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Walk callouts"), read at their addresses in the retail image. Each
 //! keeps its callees as guest calls, made where retail makes them: `E` is
@@ -879,8 +875,10 @@ mod tests {
             assert!(h.calls.is_empty());
             return None;
         }
-        assert_eq!(h.read_u32(ENTRY - COLLECT_FRAME - 4), COLLECT_GATE_RETURN);
+        let frame = limits.collect_frame();
+        assert_eq!(h.read_u32(ENTRY - frame - 4), COLLECT_GATE_RETURN);
         let main = h.calls.iter().find(|c| c.target == MAIN).expect("the pass's main ran");
+        assert_eq!(main.args[1..3], [ENTRY - frame + 0x214, limits.collect_scratch], "the scratch and its size");
         Some(main.args[0])
     }
 
