@@ -205,7 +205,7 @@ pub fn rows<'a>(
     let (def, extension) = root_def(doc, tag, at, layout);
     tags::registry::display_order(layout, def, extension)
         .into_iter()
-        .map(|i| row(doc, tag, at, &layout.fields[i], refusal, cx))
+        .map(|i| row(doc, tag, at, layout, &layout.fields[i], refusal, cx))
         .collect()
 }
 
@@ -239,6 +239,7 @@ fn row<'a>(
     doc: &TagDoc,
     tag: TagId,
     at: u32,
+    layout: &Layout,
     f: &'a Field,
     refusal: Option<&'static str>,
     cx: &Context,
@@ -329,7 +330,8 @@ fn row<'a>(
         chip: shown,
         sending: state,
         live,
-        path: format!("{}{}", cx.prefix, f.name),
+        // Unique in its element: a name two fields share is their offset.
+        path: format!("{}{}", cx.prefix, tag_api::step_name(layout, f)),
         summary,
         list,
     }
