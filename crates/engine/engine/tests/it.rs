@@ -91,6 +91,8 @@ mod sim_anim_graph_differential;
 mod sim_collision_differential;
 #[path = "sim_effects_differential.rs"]
 mod sim_effects_differential;
+#[path = "sim_objects_differential.rs"]
+mod sim_objects_differential;
 #[path = "sim_havok_commit_total.rs"]
 mod sim_havok_commit_total;
 #[path = "sim_havok_differential.rs"]
