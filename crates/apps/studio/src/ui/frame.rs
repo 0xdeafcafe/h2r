@@ -207,6 +207,14 @@ fn active_drawer(app: &App) -> Option<Drawer> {
     app.frame.drawer
 }
 
+/// The one action an empty bench offers.
+#[derive(Clone, Copy)]
+enum EmptyBench {
+    OpenScenario,
+    /// Home's Set up Tags page: no tags tree to list.
+    SetUpTags,
+}
+
 /// The workspace uses the repository layout when the global browser is
 /// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
@@ -791,6 +799,8 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
+            // Strings and Fonts own their one title (`controls::page_header`).
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -837,16 +847,6 @@ impl Studio {
             Bench::Empty => {}
             Bench::Level => {}
             Bench::Link(l) => {
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Text");
-                    return;
-                }
-                if matches!(&l.address, Address::Other { kind, .. } if kind == "font") {
-                    let _title = ui.push_font(self.fonts.title);
-                    ui.text("Fonts");
-                    return;
-                }
                 if tag_head(l) {
                     self.tag_head_rows(ui, app, l, actions);
                     return;
@@ -1022,7 +1022,11 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 let no_map = app.loaded_map().is_none();
-                let open_one = window
+                // The prompt follows what the sidebar shows: the art
+                // bible's list, tags not there yet, or the tag tree.
+                let bible = self.library.showing_bible();
+                let missing = self.library.tags_missing();
+                let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
                             theme::empty_state_action(
@@ -1032,6 +1036,22 @@ impl Studio {
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
                             )
+                            .then_some(EmptyBench::OpenScenario)
+                        } else if bible {
+                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            None
+                        } else if missing == Some(true) {
+                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            None
+                        } else if missing == Some(false) {
+                            theme::empty_state_action(
+                                ui,
+                                theme::icon::FILE,
+                                "No tags yet",
+                                "Extract the tags from a Halo 2 source to browse them here.",
+                                "Set up Tags\u{2026}",
+                            )
+                            .then_some(EmptyBench::SetUpTags)
                         } else {
                             theme::empty_state(
                                 ui,
@@ -1039,13 +1059,20 @@ impl Studio {
                                 "No tag open",
                                 "Select a folder to browse its contents or a tag to inspect it.",
                             );
-                            false
+                            None
                         }
                     })
-                    .unwrap_or(false);
-                if open_one {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    .flatten();
+                match pressed {
+                    Some(EmptyBench::OpenScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    }
+                    Some(EmptyBench::SetUpTags) => {
+                        self.workspace.set_up_tags();
+                        actions.push(Action::ShowHome);
+                    }
+                    None => {}
                 }
             }
             // The level outside the Map home's column (`level_panel`).
@@ -1097,7 +1124,7 @@ impl Studio {
             }
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
@@ -1172,7 +1199,7 @@ impl Studio {
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
             (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {

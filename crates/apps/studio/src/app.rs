@@ -846,6 +846,31 @@ pub enum Answer {
     Cancel,
 }
 
+/// Whether `line` is still the state of what is in front (`front`) at
+/// `now` seconds: logged with the same tab in front, and an information
+/// line no older than [`STATUS_INFO_SECS`].
+fn status_current(line: &LogLine, front: Option<Doc>, now: f64) -> bool {
+    line.front == front && (matches!(line.status, Status::Error(_)) || now - line.at <= STATUS_INFO_SECS)
+}
+
+#[cfg(test)]
+mod status_bar_tests {
+    use super::*;
+
+    #[test]
+    fn the_status_bar_shows_only_the_front_documents_current_line() {
+        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, front };
+        let failed = line(Status::Error("package did not open".into()), None);
+        // Still nothing in front: the failure is the state.
+        assert!(status_current(&failed, None, 500.0));
+        // A package opened since: the old failure is the Console's.
+        assert!(!status_current(&failed, Some(Doc::Package), 11.0));
+        let said = line(Status::Info("Map Pack opened".into()), Some(Doc::Map));
+        assert!(status_current(&said, Some(Doc::Map), 10.0 + STATUS_INFO_SECS));
+        assert!(!status_current(&said, Some(Doc::Map), 10.1 + STATUS_INFO_SECS));
+    }
+}
+
 /// A log line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LogLine {
@@ -857,7 +882,15 @@ pub struct LogLine {
     /// Detail for debugging (a command line, an index summary): hidden
     /// from the Log unless its filter asks, never in the status bar.
     pub debug: bool,
+    /// The tab in front when it was logged: the status bar shows the line
+    /// only while that tab still is ([`App::status_bar`]).
+    pub front: Option<Doc>,
 }
+
+/// How long the status bar shows an information line before it leaves it
+/// to the Console; an error stays while its tab is in front, until a later
+/// line supersedes it.
+pub const STATUS_INFO_SECS: f64 = 12.0;
 
 /// The whole studio state.
 pub struct App {
@@ -1541,6 +1574,15 @@ impl App {
         self.log.iter().rev().find(|l| !l.quiet).map(|l| &l.status)
     }
 
+    /// What the status bar shows: [`Self::status`] while it is the current
+    /// document's state, never an old result. A line logged with another
+    /// tab in front (an open that failed before this one) is left to the
+    /// Console, as is an information line older than [`STATUS_INFO_SECS`].
+    pub fn status_bar(&self) -> Option<&Status> {
+        let line = self.log.iter().rev().find(|l| !l.quiet)?;
+        status_current(line, self.tabs.front(), self.started.elapsed().as_secs_f64()).then_some(&line.status)
+    }
+
     /// The document name and its unsaved mark, shared by both title bars.
     pub(crate) fn document_caption(&self) -> Option<String> {
         let what = match self.tool {
@@ -1611,6 +1653,7 @@ impl App {
             at: self.started.elapsed().as_secs_f64(),
             quiet,
             debug: false,
+            front: self.tabs.front(),
         });
         if self.log.len() > LOG_LIMIT {
             let extra = self.log.len() - LOG_LIMIT;

@@ -76,6 +76,9 @@ pub struct LibraryUi {
     keyboard: bool,
     /// The Art bible list shows in place of the tags.
     bible: bool,
+    /// The repository's sidebar drew the Art bible list last frame (the
+    /// mode can be on while the list is not offered).
+    bible_shown: bool,
     bible_state: super::reference::BibleUi,
 }
 
@@ -100,6 +103,22 @@ impl LibraryUi {
                 tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// Whether the sidebar shows the art bible's list in place of the
+    /// tags, so the empty bench asks for a card, not a tag.
+    pub(super) fn showing_bible(&self) -> bool {
+        self.bible_shown
+    }
+
+    /// Why the tags cannot be listed, as the sidebar says it: `Some(true)`
+    /// while the index builds, `Some(false)` with no tags tree to index,
+    /// `None` when the tags are listed.
+    pub(super) fn tags_missing(&self) -> Option<bool> {
+        match &self.read {
+            Some((_, Err(e))) => Some(e.contains("is building")),
+            _ => None,
         }
     }
 
@@ -473,15 +492,19 @@ pub fn draw(
         super::new_tag::open_with(app, scope, new_tag_context(st.selected.as_deref(), tk.group.as_deref()));
     }
     // The art bible's cards, beside the tags, where cards or notes exist.
-    if map.is_none() && super::reference::ready(app) {
+    let bible_offered = map.is_none() && super::reference::ready(app);
+    if bible_offered {
         let mode = super::controls::segmented(ui, &["Tag list", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
         if let Some(i) = mode {
             st.bible = i == 1;
         }
-        if st.bible {
-            super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
-            return;
-        }
+    }
+    if map.is_none() {
+        st.bible_shown = bible_offered && st.bible;
+    }
+    if bible_offered && st.bible {
+        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+        return;
     }
     // One row: the search takes what the combos leave, at least 160 pt.
     // Under that the combos take a row of their own, each half the width.

@@ -122,8 +122,7 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
         Transition::seconds(t.tick as u32)
     ));
     ui.same_line();
-    ui.set_next_item_width(90.0);
-    ui.slider_f32("Speed##ui-speed", &mut t.speed, 0.25, 2.0);
+    crate::theme::slider_f32(ui, "Speed##ui-speed", &mut t.speed, 0.25, 2.0, 2, 130.0);
     ui.same_line();
     {
         let _off = ui.begin_disabled_with_cond(!t.active);

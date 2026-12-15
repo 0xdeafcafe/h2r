@@ -758,11 +758,15 @@ fn variant_files(
             (icon::FILE, c.saved.len(), "saved", "Variants saved in Studio"),
             (icon::FOLDER_OPEN, c.files.len(), "from files", "Variants loaded from .h2variant files"),
         ];
+        // Passive counts: outlined, quieter than the file field and its
+        // actions, and each wraps whole to the next line.
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         for (k, (glyph, n, word, tip)) in kinds.into_iter().enumerate() {
-            if k > 0 {
+            let text = format!("{n} {word}");
+            if k > 0 && ui.item_rect_max()[0] + 6.0 + controls::count_badge_width(ui, &text) <= right {
                 ui.same_line_with_spacing(0.0, 6.0);
             }
-            controls::mark_badge(ui, Mark::Font(glyph), &format!("{n} {word}"), theme::DIM);
+            controls::count_badge(ui, Mark::Font(glyph), &text);
             ui.set_item_tooltip(tip);
         }
         for n in &c.notes {
