@@ -179,13 +179,13 @@ const fn rich(id: &'static str, label: &'static str, view: &'static str) -> Kind
 /// own (Tag data is its first tab).
 pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
     Some(match &group.0 {
-        b"snd!" => KindTab { views: &[("primary", "Clip"), ("mouth", "Mouth")], ..kind("wave", "Wave") },
+        b"snd!" => kind("wave", "Wave"),
         b"lsnd" => kind("music", "Music"),
-        b"udlg" => KindTab { views: &[("primary", "Lines"), ("mouth", "Mouth")], ..kind("lines", "Lines") },
+        b"udlg" => kind("lines", "Lines"),
         b"bitm" => kind("bitmap", "Bitmap"),
-        b"hlmt" | b"mode" => KindTab { views: &[("primary", "Render"), ("rig", "Rig")], rich: Some("model"), ..kind("model", "Model") },
+        b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
-        b"jmad" => KindTab { views: &[("primary", "Clips"), ("rig", "Rig")], ..kind("animation", "Animation") },
+        b"jmad" => kind("animation", "Animation"),
         b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
         b"weap" => KindTab { views: &[("primary", "Overview"), ("vr", "VR poses")], ..rich("weapon", "Weapon", "model") },
         b"vehi" => rich("vehicle", "Vehicle", "model"),
@@ -278,7 +278,7 @@ pub fn view_of(a: &Address, lens: &str) -> Option<String> {
 }
 
 /// A view's id: its words, lower case, `_` for a space (`vr_poses`).
-fn view_word(label: &str) -> String {
+pub(crate) fn view_word(label: &str) -> String {
     label.to_ascii_lowercase().replace(' ', "_")
 }
 

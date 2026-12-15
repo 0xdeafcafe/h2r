@@ -1970,7 +1970,7 @@ mod tests {
         app.frame.chain.restore(None);
         app.frame.chain.hop(crate::app::frame::Link {
             address: crate::app::graph::Address::tag(&key),
-            lens: "primary".into(),
+            lens: "data".into(),
             selection: None,
             scope: crate::app::frame::Scope::Everywhere,
         });

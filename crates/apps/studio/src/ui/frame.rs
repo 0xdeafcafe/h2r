@@ -49,7 +49,8 @@ pub(crate) mod stage_lens;
 mod tag_actions;
 mod tag_header;
 mod tag_tabs;
-pub(crate) use tag_header::{delivery, foreign_game, issue_of};
+pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
+pub(crate) use tag_tabs::{live_mark, tabs_json};
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
@@ -458,21 +459,6 @@ fn bench_of(app: &App) -> Bench {
     }
 }
 
-/// The tag's primary lens draws an editor of its own in `link_body`
-/// (pixels, a wave, a pose, a stage, a model, text, a structure summary);
-/// for every other type it is the field form.
-fn own_primary(a: &Address) -> bool {
-    let t = NodeType::of(a);
-    let Address::Tag { key, .. } = a else { return true };
-    t == NodeType::TEXT
-        || t == NodeType::SOUND
-        || t == NodeType::BITMAP
-        || t == NodeType::ANIMATION
-        || t == NodeType::HUD
-        || t == NodeType::SCREEN
-        || matches!(&key.group.0, b"sbsp" | b"hlmt" | b"mode")
-}
-
 /// Back or Forward through what the Bench showed: along the chain's hops
 /// first (a reference followed, a Links row), else through the tags and
 /// documents visited in the open map (`App::navigate`).
@@ -493,37 +479,18 @@ pub(super) fn step(app: &mut App, forward: bool) {
     }
 }
 
-/// The lenses of a link: the bench's own first, the tag's after it. A
-/// tag's `changes` tab is **Changes** (`tags::changes`): the account of
-/// what differs, with the package patches folded under it.
-fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
+/// The lenses of a link, as its tabs: a tag's are its kind tab (its
+/// `primary` lens, `frame::kind_tab`), then Tag data, Bytes, Live and
+/// Changes (`frame::tag_tabs`); a raw resource's Bytes and Changes. A
+/// kind tab's other views (`mouth`, `rig`, `vr`) are lenses inside it, not
+/// tabs. **Changes** (`tags::changes`) is the account of what differs.
+pub(super) fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
-        // A scenario is a tag in its tag lenses; the level it roots is
-        // the Map home (`level_panel`), not a lens of the tag.
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
-            vec![("data", "Tag data"), ("bytes", "Bytes"), ("live", "Live"), ("changes", "Changes")]
+        Address::Tag { .. } => {
+            let kind = frame::kind_tab_of(a).map(|k| k.id);
+            frame::tag_tabs(a).into_iter().map(|(id, label)| (if Some(id) == kind { "primary" } else { id }, label)).collect()
         }
-        Address::Tag { key, .. } if t == NodeType::TAG && key.group.0 == *b"weap" => vec![
-            ("primary", "Tag data"),
-            ("vr", "VR poses"),
-            ("bytes", "Bytes"),
-            ("live", "Live"),
-            ("changes", "Changes"),
-        ],
-        // A type with no body of its own in `link_body` (a sky, a light,
-        // an effect, a shader) shows the field form as its primary lens:
-        // one Tag data tab, not two that draw the same form.
-        Address::Tag { .. } if !own_primary(a) => {
-            vec![("primary", "Tag data"), ("bytes", "Bytes"), ("live", "Live"), ("changes", "Changes")]
-        }
-        Address::Tag { .. } => vec![
-            ("primary", t.destination),
-            ("data", "Tag data"),
-            ("bytes", "Bytes"),
-            ("live", "Live"),
-            ("changes", "Changes"),
-        ],
         Address::Other { kind, .. } if kind == "place" => {
             vec![("primary", "Place"), ("live", "Live"), ("changes", "Changes")]
         }
@@ -1254,7 +1221,10 @@ impl Studio {
                 let window = pinned(ui.window("Model###bench-model"), r, WindowFlags::empty());
                 window.build(|| self.model_bench(ui, app, gpu, id, actions));
             }
-            (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
+            (Address::Tag { .. }, lens) if lens != "vr" => {
+                self.sync_sheet_tab(app, l);
+                self.fields_window(ui, app, gpu, r, actions)
+            }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1359,6 +1329,41 @@ impl Studio {
         if theme::fold(ui, "Package patches##changes-patches", false) {
             super::patches::section(ui, app, true);
         }
+    }
+
+    /// The page's tab and the sheet's tag view kept in step: a kind tab
+    /// shows its tag view (a shader's Program, a model's Model), Tag data
+    /// the form. A tab the page moved to picks the view; a view the sheet
+    /// moved to itself (a shader's **Edit in Tag data**) moves the page.
+    fn sync_sheet_tab(&mut self, app: &mut App, l: &frame::Link) {
+        use crate::fields::rich::DATA_TAB;
+        let kind = frame::kind_tab_of(&l.address);
+        let place = l.address.to_string();
+        let now = app.tag_fields.tab.clone();
+        let moved = matches!(&self.tags.sheet_tab, Some((at, lens, tab)) if *at == place && *lens == l.lens && *tab != now);
+        let lens = if moved {
+            let lens = match kind {
+                Some(k) if k.rich == Some(now.as_str()) => "primary",
+                _ => "data",
+            };
+            if let Some(c) = app.frame.chain.cursor
+                && let Some(link) = app.frame.chain.links.get_mut(c)
+                && link.address == l.address
+            {
+                link.lens = lens.to_owned();
+            }
+            lens.to_owned()
+        } else {
+            let want = match kind {
+                Some(k) if l.lens == "primary" => k.rich.unwrap_or(DATA_TAB),
+                _ => DATA_TAB,
+            };
+            if app.tag_fields.tab != want {
+                app.tag_fields.tab = want.to_owned();
+            }
+            l.lens.clone()
+        };
+        self.tags.sheet_tab = Some((place, lens, app.tag_fields.tab.clone()));
     }
 
     /// The Tag data tab: the tag's every field, Today's field panel.

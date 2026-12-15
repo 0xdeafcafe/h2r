@@ -90,6 +90,35 @@ pub(super) fn reach_words(scope: &Scope, maps: Option<usize>) -> String {
     }
 }
 
+
+/// The scope chip as `tag.view` says it, for tag `id`: the package edits
+/// are saved into (`package` its id, `label` its name), the maps they reach
+/// (`reach` the chip's words, `maps` how many hold the tag, null while the
+/// index is not ready), and `read_only` the reason nothing here can be
+/// changed (null when it can).
+pub(crate) fn scope_json(app: &mut App, id: map::TagId) -> serde_json::Value {
+    let Some(a) = app.tag_address(id) else { return serde_json::Value::Null };
+    let maps = app.index().ok().and_then(|ix| ix.reach(&a)).map(|m| m.len());
+    let package = app.write_target_name();
+    let label = crate::app::patch_store::package_label(&package).to_owned();
+    let Address::Tag { key, .. } = &a else { return serde_json::Value::Null };
+    let front = app
+        .frame
+        .chain
+        .current()
+        .filter(|l| matches!(&l.address, Address::Tag { key: k, .. } if k == key))
+        .map(|l| l.scope.clone());
+    let scope = front.unwrap_or_else(|| app.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned())));
+    let scope = app.browsing().map_or(scope, |m| Scope::Level(m.to_owned()));
+    let access = app.shown_tags().tag(id).map(|t| t.access.clone());
+    let reach = reach_words(&scope, maps);
+    let read_only = match writes(access.as_ref(), &scope, maps) {
+        Writes::To(_) => None,
+        Writes::ReadOnly(why) => Some(why),
+    };
+    serde_json::json!({"package": package, "label": label, "reach": reach, "maps": maps, "read_only": read_only})
+}
+
 /// The game a tag of the open map is for, as the kind chip's badge and
 /// the status bar say it; none for Halo 2's own.
 pub(crate) fn foreign_game(app: &App) -> Option<&'static str> {
@@ -608,7 +637,7 @@ impl Studio {
         }
 
         // The tab row under the head (band B).
-        self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE);
+        self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE, unsaved);
 
         // The scope menu, hung from the chip, and the actions' dialogs.
         if editable {

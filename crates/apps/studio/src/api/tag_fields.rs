@@ -134,9 +134,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`data`, or a tag view of its group), refused when the group has no such view; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string","aside_folded?":"boolean"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","aside_folded":"boolean","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","aside_folded?":"boolean"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -211,24 +211,24 @@ fn view(app: &mut App, p: &P) -> Reply {
             .as_bool()
             .ok_or_else(|| err(code::INVALID_PARAMS, "aside_folded: a boolean"))?;
     }
-    if let Some(v) = p.get("tab") {
-        let want = v
-            .as_str()
-            .ok_or_else(|| err(code::INVALID_PARAMS, "tab: a string"))?;
-        let tag = need("tab")?;
-        let group = app.shown_tags().tag(tag).map_or(FourCC(*b"????"), |t| t.group);
-        if panel::rich::tab(group, want) != want {
-            let have: Vec<_> = panel::rich::tabs(group).iter().map(|t| t.id).collect();
-            return Err(err(
-                code::REFUSED,
-                format!("tab: no tab `{want}` on this tag; it has {}", have.join(", ")),
-            ));
-        }
-        app.tag_fields.tab = want.to_owned();
+    if p.has("tab") || p.has("view") {
+        let tag = need(if p.has("tab") { "tab" } else { "view" })?;
+        let view = p.opt_str("view")?;
+        let shown = app.tag_tab_shown(tag).map(|s| s.tab);
+        let want = match p.opt_str("tab")? {
+            Some(t) => t.to_owned(),
+            // A view alone is one of the kind tab's.
+            None => app
+                .tag_address(tag)
+                .and_then(|a| crate::app::frame::kind_tab_of(&a))
+                .map_or_else(|| shown.unwrap_or("data").to_owned(), |k| k.id.to_owned()),
+        };
+        app.show_tag_tab(tag, &want, view)
+            .map_err(|why| err(code::REFUSED, why))?;
     }
     let Some(tag) = selected else {
         return Ok(json!({
-            "tag": null, "tabs": [], "tab": panel::rich::DATA_TAB, "path": "", "breadcrumbs": [], "field": null,
+            "tag": null, "tabs": [], "tab": null, "view": null, "default_tab": null, "path": "", "breadcrumbs": [], "field": null,
             "search": app.tag_fields.search, "changed": app.tag_fields.changed,
             "unnamed": app.tag_fields.unnamed, "rows": [],
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
@@ -286,15 +286,35 @@ fn view(app: &mut App, p: &P) -> Reply {
     if let Some(why) = budget {
         header.push(why);
     }
-    let group = doc.tag(tag).map_or(FourCC(*b"????"), |t| t.group);
-    let tabs: Vec<Value> = panel::rich::tabs(group)
-        .iter()
-        .map(|t| json!({"id": t.id, "label": t.label}))
-        .collect();
+    let state = match doc.tag(tag) {
+        None => "missing",
+        Some(_) if crate::ui::tags::coverage(doc, tag).is_none() => "no_definition",
+        Some(_) => "ready",
+    };
+    let editable = doc.tag(tag).is_some_and(|t| t.access == crate::app::tag_doc::Access::Edit);
+    // The page's tabs (docs/apps/studio/tag-editing.md, "Tabs"), Changes
+    // marked with the head's unsaved count and Live while a game takes edits.
+    let address = app.tag_address(tag);
+    let unsaved = match editable {
+        true => crate::ui::tags::changes::unsaved(app, &mut Default::default(), tag),
+        false => 0,
+    };
+    let unsaved = if unsaved == crate::ui::controls::UNCOUNTED { 0 } else { unsaved };
+    let live = crate::ui::frame::live_mark(app, Some(tag));
+    let tabs = address.as_ref().map_or_else(Vec::new, |a| crate::ui::frame::tabs_json(a, unsaved, live));
+    let (shown_tab, shown_view) = app.tag_tab_shown(tag).map_or((None, None), |s| (Some(s.tab), s.view));
+    let default_tab = address.as_ref().map(crate::app::frame::default_tab);
+    let mut scope = crate::ui::frame::scope_json(app, tag);
+    let read_only = scope.as_object_mut().and_then(|o| o.remove("read_only")).unwrap_or(Value::Null);
     Ok(json!({
         "tag": format!("{:#010x}", tag.0),
         "tabs": tabs,
-        "tab": panel::rich::tab(group, &app.tag_fields.tab),
+        "tab": shown_tab,
+        "view": shown_view,
+        "default_tab": default_tab,
+        "scope": scope,
+        "state": state,
+        "read_only": read_only,
         "path": element,
         "breadcrumbs": crumbs,
         "field": field,

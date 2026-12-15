@@ -43,9 +43,9 @@ const KINDS: MethodDef = def(
 
 const OPEN: MethodDef = def(
     m::TAG_OPEN,
-    "Open a tag in its editor and make it the subject: the own game stands it where its kind says, and plays a sound. On the content stage, bay (its lighting: flat, day or dark), pad (0 the subject pad, 1 to 8 the numbered row) and yaw (degrees from +x, default facing the player's spawn) say where it stands; without them it is the flat bay's subject pad. A stand already made is taken off and made again where asked",
-    r#"{"tag":"string|integer","bay?":"flat|day|dark","pad?":"integer 0-8","yaw?":"number"}"#,
-    r#"{"tag":"string","group":"string","name":"string","kind":"string","editor":"string","preview":"string","subject":"{rule,show,scene,at,yaw,note}","front":"string|null"}"#,
+    "Open a tag in its editor and make it the subject: the own game stands it where its kind says, and plays a sound. On the content stage, bay (its lighting: flat, day or dark), pad (0 the subject pad, 1 to 8 the numbered row) and yaw (degrees from +x, default facing the player's spawn) say where it stands; without them it is the flat bay's subject pad. A stand already made is taken off and made again where asked. `tab` opens the page on one of its tabs (as `tag.view` lists them: the kind tab, `data`, `bytes`, `live`, `changes`) and `view` on a view of its kind tab (`vr_poses`); without them the page opens where its last visit left it, else on its kind tab. The answer's `tab` and `view` are the tab shown",
+    r#"{"tag":"string|integer","bay?":"flat|day|dark","pad?":"integer 0-8","yaw?":"number","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)"}"#,
+    r#"{"tag":"string","group":"string","name":"string","kind":"string","editor":"string","preview":"string","subject":"{rule,show,scene,at,yaw,note}","front":"string|null","tab":"string|null","view":"string|null"}"#,
     r#"{"tag":"scnr"}"#,
 );
 
@@ -135,6 +135,17 @@ fn open(app: &mut App, p: &P) -> Reply {
         None
     };
     super::shell::call(app, m::SHELL_OPEN, p)?;
+    // The page tab asked for (a view alone is the kind tab's).
+    if p.has("tab") || p.has("view") {
+        let view = p.opt_str("view")?;
+        let want = match p.opt_str("tab")? {
+            Some(t) => t.to_owned(),
+            None => app
+                .tag_address(tag)
+                .map_or_else(|| "data".to_owned(), |a| crate::app::frame::default_tab(&a).to_owned()),
+        };
+        app.show_tag_tab(tag, &want, view).map_err(|why| err(code::REFUSED, why))?;
+    }
     app.pairing.stand = stand;
     let entry = app
         .tags
@@ -143,6 +154,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     let (group, name) = (entry.group, entry.name.clone());
     let row = kinds::kind(group);
     app.pairing.opened = Some(tag);
+    let (shown_tab, shown_view) = app.tag_tab_shown(tag).map_or((None, None), |s| (Some(s.tab), s.view));
     Ok(json!({
         "tag": tag_id(tag),
         "group": kinds::group_id(group),
@@ -157,6 +169,8 @@ fn open(app: &mut App, p: &P) -> Reply {
             _ => app.place_of(tag).json(),
         },
         "front": app.front_doc().map(|d| app.doc_id(d)),
+        "tab": shown_tab,
+        "view": shown_view,
     }))
 }
 

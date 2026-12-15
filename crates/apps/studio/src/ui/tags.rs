@@ -32,7 +32,7 @@ mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
 mod aside;
-pub(in crate::ui) mod changes;
+pub(crate) mod changes;
 pub(in crate::ui) mod drawer;
 pub(crate) mod grid;
 pub(crate) mod keys;
@@ -91,10 +91,13 @@ pub struct TagsUi {
     scopes: HashMap<(TagKey, String), Scope>,
     /// The folded lists' facts for the tag in front (`more`).
     more: Option<MoreFacts>,
-    /// The Bench head drew the view switch and the search this frame
-    /// (`frame::tag_header`), so the sheet leaves them out. The sheet
+    /// The Bench head drew the page's tabs this frame (`frame::tag_tabs`),
+    /// so the sheet leaves out its own tab bar of tag views. The sheet
     /// takes it each frame.
     pub(in crate::ui) in_head: bool,
+    /// The page's place, tab (its lens) and the sheet's tag view as the
+    /// Bench last kept them in step (`frame::sync_sheet_tab`).
+    pub(in crate::ui) sheet_tab: Option<(String, String, String)>,
     /// Where the last frame drew the page's parts.
     pub drawn: SheetDrawn,
     /// Frames left to put a view brought back to the front at its
@@ -479,9 +482,7 @@ pub fn fields(
         // form, under the search.
         let find = &app.tag_views.live.find;
         if hits_in_form && (!find.hidden || find.last_query != st.panel.settings.search) {
-            if !in_head {
-                search_row(ui, st, id, ui.content_region_avail()[0]);
-            }
+            search_row(ui, st, id, ui.content_region_avail()[0]);
             st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
             if search::results(ui, app, st, id, actions) {
                 return;
@@ -1095,8 +1096,8 @@ fn tag_fields(
     {
         st.panel.problem = None;
     }
-    // A group with tag views picks one on the head's view switch; a sheet
-    // with no tag head draws its own tab bar: Tag data, then its views.
+    // A group with tag views picks one on the page's tabs (its kind tab);
+    // a sheet with no tag head draws its own tab bar: Tag data, then its views.
     let shown = fields::rich::tab(t.group, &st.panel.settings.tab);
     if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, t.group, shown) {
         let mut settings = st.panel.settings.clone();
@@ -1174,11 +1175,8 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The one search sits on the head's view row; a sheet with no tag
-    // head draws it above the rows.
-    if !in_head {
-        search_row(ui, st, id, ui.content_region_avail()[0]);
-    }
+    // The one search stands above the rows.
+    search_row(ui, st, id, ui.content_region_avail()[0]);
     st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
     // Nothing is pinned over the rows: the header scrolls with them, in
     // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
