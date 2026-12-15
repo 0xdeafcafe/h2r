@@ -1,7 +1,7 @@
 //! Parser-independent bridge for the decoded source fields. The eventual
 //! `evolved-tags::Struct` implementation is supplied when that crate lands.
 
-use crate::{Bsp, MaterialSoup};
+use crate::{Bsp, CollisionFace, MaterialSoup};
 
 /// The subset of the promised parser's `Struct` accessors used here.
 pub trait Fields: Sized {
@@ -10,6 +10,7 @@ pub trait Fields: Sized {
     fn integer(&self, name: &str) -> Option<i64>;
     fn flags(&self, name: &str) -> Option<u64>;
     fn point3(&self, name: &str) -> Option<[f32; 3]>;
+    fn plane3(&self, name: &str) -> Option<[f32; 4]>;
     fn reference_path(&self, name: &str) -> Option<&str>;
 }
 
@@ -110,7 +111,158 @@ pub fn from_fields<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
     Ok(Bsp {
         name: name.into(),
         materials: soups,
+        collision: None,
     })
+}
+
+/// Extract collision faces from an inline `raw_items` collision BSP. This
+/// walks the source edge topology, not the render mesh. Resource-backed
+/// collision cannot be accessed through the present parser contract.
+pub fn collision_from_raw_items<T: Fields>(root: &T) -> Result<Vec<CollisionFace>, String> {
+    let interface = root
+        .structure("resource interface")
+        .ok_or("missing resource interface")?;
+    let raw = interface
+        .block("raw_resources")
+        .ok_or("missing raw_resources")?;
+    if raw.len() != 1 {
+        return Err("inline collision requires exactly one raw_resources entry; tag_resources cannot be accessed by the parser API".into());
+    }
+    let items = raw[0].structure("raw_items").ok_or("missing raw_items")?;
+    let small = items
+        .block("collision bsp")
+        .ok_or("missing collision bsp")?;
+    let large = items
+        .block("large collision bsp")
+        .ok_or("missing large collision bsp")?;
+    let (bsp, plane_mask) = match (small, large) {
+        ([bsp], []) => (bsp, 0x7fffusize),
+        ([], [bsp]) => (bsp, 0x7fff_ffffusize),
+        _ => return Err(
+            "expected one inline collision BSP; tag_resources cannot be accessed by the parser API"
+                .into(),
+        ),
+    };
+    let surfaces = bsp.block("surfaces").ok_or("missing collision surfaces")?;
+    let edges = bsp.block("edges").ok_or("missing collision edges")?;
+    let vertices = bsp.block("vertices").ok_or("missing collision vertices")?;
+    let planes = bsp.block("planes").ok_or("missing collision planes")?;
+    // Retail collision reserves the high bit for a leaf/plane marker.
+    if surfaces.len() > 0x7fff {
+        return Err(format!(
+            "collision surfaces: {} exceeds retail limit 32767",
+            surfaces.len()
+        ));
+    }
+    if edges.len() > 0xffff {
+        return Err(format!(
+            "collision edges: {} exceeds retail limit 65535",
+            edges.len()
+        ));
+    }
+    if vertices.len() > 0xffff {
+        return Err(format!(
+            "collision vertices: {} exceeds retail limit 65535",
+            vertices.len()
+        ));
+    }
+    if planes.len() > 0x7fff {
+        return Err(format!(
+            "collision planes: {} exceeds retail limit 32767",
+            planes.len()
+        ));
+    }
+    let mut faces = Vec::with_capacity(surfaces.len());
+    for (surface_index, surface) in surfaces.iter().enumerate() {
+        let flags = surface
+            .flags("flags")
+            .ok_or("missing collision surface flags")?;
+        if flags & !0x81 != 0 {
+            return Err(format!(
+                "collision surface {surface_index}: unsupported flags {flags:#x}"
+            ));
+        }
+        let plane_index = index(surface, "plane index")? & plane_mask;
+        let plane = planes
+            .get(plane_index)
+            .and_then(|p| p.plane3("plane"))
+            .ok_or("collision plane out of bounds")?;
+        let first = index(surface, "first edge")?;
+        let mut edge_index = first;
+        let mut points = Vec::new();
+        loop {
+            if points.len() > edges.len() {
+                return Err(format!(
+                    "collision surface {surface_index}: edge ring does not close"
+                ));
+            }
+            let edge = edges
+                .get(edge_index)
+                .ok_or("collision edge out of bounds")?;
+            let right = index(edge, "right surface").ok() == Some(surface_index);
+            let left = index(edge, "left surface").ok() == Some(surface_index);
+            if right == left {
+                return Err(format!(
+                    "collision surface {surface_index}: edge does not name one side"
+                ));
+            }
+            let vertex = index(edge, if right { "end vertex" } else { "start vertex" })?;
+            points.push(
+                vertices
+                    .get(vertex)
+                    .and_then(|v| v.point3("point"))
+                    .ok_or("collision vertex out of bounds")?,
+            );
+            edge_index = index(
+                edge,
+                if right {
+                    "reverse edge"
+                } else {
+                    "forward edge"
+                },
+            )?;
+            if edge_index == first {
+                break;
+            }
+        }
+        if points.len() < 3 {
+            return Err(format!(
+                "collision surface {surface_index}: fewer than three vertices"
+            ));
+        }
+        let mut normal = [0.0f32; 3];
+        for i in 0..points.len() {
+            let a = points[i];
+            let b = points[(i + 1) % points.len()];
+            normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        let dot = normal[0] * plane[0] + normal[1] * plane[1] + normal[2] * plane[2];
+        if !dot.is_finite() || dot.abs() < 1e-10 {
+            return Err(format!(
+                "collision surface {surface_index}: invalid plane or ring"
+            ));
+        }
+        if (dot < 0.0) != (flags & 0x80 != 0) {
+            points.reverse();
+        }
+        faces.push(CollisionFace {
+            points,
+            material_index: u16::try_from(index(surface, "material")?)
+                .map_err(|_| "collision material past u16")?,
+            two_sided: flags & 1 != 0,
+        });
+    }
+    Ok(faces)
+}
+
+/// Extract render and inline source collision together. Resource-only tags
+/// are refused rather than silently deriving collision from drawn triangles.
+pub fn from_tag<T: Fields>(name: &str, root: &T) -> Result<Bsp, String> {
+    let mut bsp = from_fields(name, root)?;
+    bsp.collision = Some(collision_from_raw_items(root)?);
+    Ok(bsp)
 }
 
 #[cfg(test)]
@@ -125,6 +277,7 @@ mod tests {
         ints: BTreeMap<&'static str, i64>,
         flags: BTreeMap<&'static str, u64>,
         points: BTreeMap<&'static str, [f32; 3]>,
+        planes: BTreeMap<&'static str, [f32; 4]>,
         refs: BTreeMap<&'static str, &'static str>,
     }
     impl Fields for Fake {
@@ -143,6 +296,9 @@ mod tests {
         fn point3(&self, n: &str) -> Option<[f32; 3]> {
             self.points.get(n).copied()
         }
+        fn plane3(&self, n: &str) -> Option<[f32; 4]> {
+            self.planes.get(n).copied()
+        }
         fn reference_path(&self, n: &str) -> Option<&str> {
             self.refs.get(n).copied()
         }
@@ -152,6 +308,126 @@ mod tests {
             ints: [(name, n)].into(),
             ..Fake::default()
         }
+    }
+    #[test]
+    fn inline_collision_uses_source_edges_and_refuses_resource_only() {
+        let surface = Fake {
+            ints: [("plane index", 0), ("first edge", 0), ("material", 0)].into(),
+            flags: [("flags", 0)].into(),
+            ..Fake::default()
+        };
+        let edges = (0..3)
+            .map(|i| Fake {
+                ints: [
+                    ("start vertex", i),
+                    ("end vertex", (i + 1) % 3),
+                    ("forward edge", (i + 1) % 3),
+                    ("reverse edge", (i + 2) % 3),
+                    ("left surface", 0),
+                    ("right surface", -1),
+                ]
+                .into(),
+                ..Fake::default()
+            })
+            .collect();
+        let vertices = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+            .into_iter()
+            .map(|p| Fake {
+                points: [("point", p)].into(),
+                ..Fake::default()
+            })
+            .collect();
+        let plane = Fake {
+            planes: [("plane", [0., 0., 1., 0.])].into(),
+            ..Fake::default()
+        };
+        let bsp = Fake {
+            blocks: [
+                ("surfaces", vec![surface]),
+                ("edges", edges),
+                ("vertices", vertices),
+                ("planes", vec![plane]),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+        let items = Fake {
+            blocks: [
+                ("collision bsp", vec![]),
+                ("large collision bsp", vec![bsp]),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+        let row = Fake {
+            structs: [("raw_items", items)].into(),
+            ..Fake::default()
+        };
+        let interface = Fake {
+            blocks: [("raw_resources", vec![row])].into(),
+            ..Fake::default()
+        };
+        let mut root = Fake {
+            structs: [("resource interface", interface)].into(),
+            ..Fake::default()
+        };
+        let faces = collision_from_raw_items(&root).unwrap();
+        assert_eq!(
+            faces[0].points,
+            vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+        );
+        root.structs
+            .get_mut("resource interface")
+            .unwrap()
+            .blocks
+            .get_mut("raw_resources")
+            .unwrap()
+            .clear();
+        assert!(
+            collision_from_raw_items(&root)
+                .unwrap_err()
+                .contains("tag_resources")
+        );
+    }
+
+    #[test]
+    fn inline_collision_names_retail_surface_limit() {
+        let surfaces = std::iter::repeat_with(Fake::default).take(32_768).collect();
+        let bsp = Fake {
+            blocks: [
+                ("surfaces", surfaces),
+                ("edges", vec![]),
+                ("vertices", vec![]),
+                ("planes", vec![]),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+        let items = Fake {
+            blocks: [
+                ("collision bsp", vec![]),
+                ("large collision bsp", vec![bsp]),
+            ]
+            .into(),
+            ..Fake::default()
+        };
+        let row = Fake {
+            structs: [("raw_items", items)].into(),
+            ..Fake::default()
+        };
+        let interface = Fake {
+            blocks: [("raw_resources", vec![row])].into(),
+            ..Fake::default()
+        };
+        let root = Fake {
+            structs: [("resource interface", interface)].into(),
+            ..Fake::default()
+        };
+        assert!(
+            collision_from_raw_items(&root)
+                .unwrap_err()
+                .contains("surfaces: 32768 exceeds retail limit 32767")
+        );
     }
     #[test]
     fn invented_fields_convert_and_invalid_indices_are_refused() {

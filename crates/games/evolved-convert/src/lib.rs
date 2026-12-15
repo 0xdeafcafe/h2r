@@ -18,6 +18,16 @@ pub struct Scenario {
 pub struct Bsp {
     pub name: String,
     pub materials: Vec<MaterialSoup>,
+    /// Source collision faces, when decoded; none selects invented render collision.
+    pub collision: Option<Vec<CollisionFace>>,
+}
+
+/// A collision polygon in source units, wound toward empty space.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CollisionFace {
+    pub points: Vec<[f32; 3]>,
+    pub material_index: u16,
+    pub two_sided: bool,
 }
 
 /// Independent triangles sharing a material. Winding faces empty space.
@@ -65,6 +75,7 @@ pub fn stand_in() -> Scenario {
                 material_index: 0,
                 triangles,
             }],
+            collision: None,
         }],
         player_start: [0.0, 0.0, 0.5],
     }
@@ -75,14 +86,24 @@ pub fn stand_in() -> Scenario {
 /// admitted by the game. The report names any polygons the compiler drops.
 pub fn compile_collision(bsp: &Bsp) -> collision_build::Result<collision_build::Compiled> {
     let mut polygons = Vec::new();
-    for material in &bsp.materials {
-        let material_index = material.material_index;
-        polygons.extend(
-            material
-                .triangles
-                .iter()
-                .map(|triangle| collision_build::Polygon::new(triangle.to_vec(), material_index)),
-        );
+    if let Some(faces) = &bsp.collision {
+        polygons.extend(faces.iter().map(|face| {
+            let polygon = collision_build::Polygon::new(face.points.clone(), face.material_index);
+            if face.two_sided {
+                polygon.two_sided()
+            } else {
+                polygon
+            }
+        }));
+    } else {
+        for material in &bsp.materials {
+            let material_index = material.material_index;
+            polygons.extend(
+                material.triangles.iter().map(|triangle| {
+                    collision_build::Polygon::new(triangle.to_vec(), material_index)
+                }),
+            );
+        }
     }
     let opts = collision_build::Options {
         limits: collision_build::Limits::STRUCTURE,
@@ -137,6 +158,7 @@ mod tests {
         let triangle = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         let bsp = Bsp {
             name: "large".into(),
+            collision: None,
             materials: vec![MaterialSoup {
                 material: "placeholder".into(),
                 material_index: 0,
@@ -422,6 +444,13 @@ pub fn write_structure(
         .any(|m| usize::from(m.material_index) >= shaders.len())
     {
         return Err("source material index outside the placeholder table".into());
+    }
+    if bsp.collision.as_ref().is_some_and(|faces| {
+        faces
+            .iter()
+            .any(|f| usize::from(f.material_index) >= globals.len())
+    }) {
+        return Err("collision material index outside the placeholder table".into());
     }
     // The guest needs a part table and accurate cluster bounds, not its own
     // copy of the full mesh. A few source triangles per material preserve
