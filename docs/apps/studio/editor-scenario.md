@@ -390,7 +390,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 |---|---|
 | **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), three a row; the one picked says what it is and what a map made from it holds for the kind picked |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length (2 × 2); the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
