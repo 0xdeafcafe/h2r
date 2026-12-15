@@ -67,6 +67,7 @@ mod fonts;
 mod films;
 mod docs;
 mod content;
+mod extract;
 mod imports;
 mod disc;
 mod forge_variants;

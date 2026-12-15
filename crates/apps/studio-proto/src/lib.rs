@@ -123,6 +123,11 @@ pub mod method {
     pub const IMPORTS_OPEN: &str = "imports.open";
     pub const IMPORTS_VIEW: &str = "imports.view";
 
+    /// The Extract tool: tags of the map in front written out as glb, wav,
+    /// png and json (docs/apps/studio/extract.md).
+    pub const EXTRACT_PLAN: &str = "extract.plan";
+    pub const EXTRACT_RUN: &str = "extract.run";
+
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";

@@ -166,6 +166,7 @@ pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
 pub mod jobs;
+pub mod extract;
 pub mod imports;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -1126,6 +1127,8 @@ pub struct App {
     pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
+    /// The Extract tool: the picked tags, the options and a run (`extract`).
+    pub extract: extract::Extract,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -1311,6 +1314,7 @@ impl App {
             lighting_tool: Default::default(),
             mesh_ask: None,
             imports: Default::default(),
+            extract: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),

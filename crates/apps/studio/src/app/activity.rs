@@ -149,6 +149,10 @@ impl App {
             let stage = job["stage"].as_str().unwrap_or_default().replace('_', " ");
             out.push(Task::new(format!("import:{id}"), format!("Importing {level}"), stage, amount));
         }
+        if let Some((done, of, at)) = self.extract_progress() {
+            let amount = Amount::Count { done: done as u64, of: of as u64, unit: "tags" };
+            out.push(Task::new("extract", "Extracting", at, amount));
+        }
         let device = &self.device_build;
         if matches!(device.state, crate::device_build::State::Running | crate::device_build::State::Cancelling) {
             let action = device.action.map_or("build", |a| a.name());
