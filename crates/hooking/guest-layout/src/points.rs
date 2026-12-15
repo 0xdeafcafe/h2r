@@ -3203,6 +3203,17 @@ points! { ALL;
     /// The iterator's next biped or vehicle (its handle at `+10`, seat at
     /// `+14`, parent at `+c`); `al` whether there was one.
     UNIT_SEATS_NEXT @ 0x000d_0690: [fn(iterator: edx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The facing a unit with the seat facing flag is given: the actor's or
+    /// the image's vector, turned by the wander's yaw; `facing` is the
+    /// unit's `desired_facing`.
+    UNIT_SEAT_FACING @ 0x000d_0080: [fn(unit: eax, facing: esi) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether the unit's animations hold its weapons back.
+    UNIT_WEAPON_HOLD @ 0x0011_0ab0: [fn(unit: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Whether a damage record's direction (`vector`) meets the unit.
+    UNIT_CONTACT_TEST @ 0x000c_c010: [fn(object: stack 0, vector: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A unit's answer to a damage report: the notices, the injury and the
+    /// timed value.
+    UNIT_DAMAGE_RESPONSE @ 0x000c_a0b0: [fn(object: stack 0, report: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// The unit's animation state (`0xa0e` bytes; the vehicle update calls
     /// it): picks and starts the unit's two animation names and steps the
     /// limits block's three channels; `al` from its last two callees and

@@ -20,7 +20,7 @@
 //! | `a9440` | `eax` unit, `esi` the player | |
 //! | `a7bc0` | `edx` unit | |
 //! | `a9500` | `edi` unit, `ebx` the slot | |
-//! | `d0080` | `eax` and `ebx` unit, `esi` the unit's `desired_facing` | |
+//! | `1e3370` | `eax` actor, `ecx` and `esi` the unit's `desired_facing`, `edi` its body, `ebx` the unit with `bl` 0 | `al` |
 //! | `1daea0` | `edx` the graph's tag data, stack: the element | `eax` the entry |
 //! | `1c9c80` | `eax` unit, `ecx` word, `edx` source, `esi` unit body, stack: word, amount, 0, 1 | |
 //! | `d6660` | `edx` the notice out, stack: the effect | `eax` none, `ecx` notice word at +0x22 |
@@ -41,7 +41,6 @@
 //! | `b9dd0` | `eax` object, `esi` out | the position |
 //! | `b8d30` | `ebx` out, `cl` 0, stack: parent, marker, 1 | `ax`; the frame at out `+0x38` |
 //! | `1d9240` | `ecx` the unit's channels block + `0x88`, `bl` up, stack: the half | |
-//! | `110ab0` | stack: unit | `al` |
 //! | `189210` | `eax` the image's immediate, `esi` unit, `edi` `&{none, line, fraction, 0}` | |
 //! | `100430` | stack: weapon, flags, value | |
 //! | `138880` | none | `al` |
@@ -73,6 +72,7 @@ use crate::object_writes::UpdateObjects;
 
 pub mod after_root;
 pub mod anim;
+pub mod kernels;
 pub mod leaves;
 
 /// The label of the entry.
@@ -191,7 +191,36 @@ const STATE_SET: u32 = 0x000e_68c0;
 /// `e68c0`'s action that takes a unit out of its vehicle.
 const EXIT_VEHICLE: u32 = 0x1e;
 const VIEW_TEST: u32 = 0x0013_8880;
-const SEAT_FACING: u32 = 0x000d_0080;
+/// The game's random stream: the pointer to its seed.
+const RANDOM_SEED: u32 = 0x004e_7408;
+/// The image's constants of the seat facing `d0080`, by the address each is
+/// read from (`unit_update::seat_facing::Constants`).
+struct FacingAt {
+    one: u32,
+    neg_one: u32,
+    span: u32,
+    span_scale: u32,
+    turn: u32,
+    rate_scale: u32,
+    step_a: u32,
+    step_b: u32,
+    draw_scale: u32,
+    lo: u32,
+    hi: u32,
+}
+const FACING: FacingAt = FacingAt {
+    one: 0x0045_dbc0,
+    neg_one: 0x0045_dbcc,
+    span: 0x0045_e01c,
+    span_scale: 0x0045_e24c,
+    turn: 0x0043_f17c,
+    rate_scale: 0x0045_e248,
+    step_a: 0x0045_e240,
+    step_b: 0x0045_e244,
+    draw_scale: 0x0045_dc50,
+    lo: 0x0045_df50,
+    hi: 0x0045_dddc,
+};
 const VECTOR_A4: u32 = 0x0046_87a4;
 const VECTOR_A8: u32 = 0x0046_87a8;
 const RATE_SCALE: u32 = 0x0045_dc20;
@@ -200,7 +229,6 @@ const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
 /// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
 const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
 const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
-const WEAPON_READY: u32 = 0x0011_0ab0;
 const IDLE_START: u32 = 0x0018_9210;
 const WEAPON_FLAGS: u32 = 0x0010_0430;
 /// The `imm32`s of the half the two `113d..` steps get (`c59e1`, `c59fa`)
@@ -845,10 +873,34 @@ impl UnitHost for UnitCalls {
         let [a, b, c] = s.acceleration_range;
         (s.seat_marker_name.0, [a, b, c, s.seat_action_acceleration_scale, s.seat_attachment_acceleration_scale])
     }
-    async fn seat_facing(&mut self, unit: Datum) {
-        // `esi` points at the unit's `desired_facing` in its body.
-        let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
-        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).ebx(unit.raw()).esi(at)).await;
+    async fn actor_facing(&mut self, unit: Datum, actor: Datum) -> bool {
+        // `d0080` holds the unit's `desired_facing` in `esi` and `ecx`, its
+        // body in `edi`, and has cleared `bl`.
+        let body = self.body(unit);
+        let at = body.wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
+        let g = GuestCall::new(kernels::ACTOR_FACING).eax(actor.raw()).ecx(at).ebx(unit.raw() & !0xff).esi(at).edi(body);
+        self.callout("unit actor facing 1e3370", g).await.eax as u8 != 0
+    }
+    fn facing_constants(&self) -> unit_update::seat_facing::Constants {
+        unit_update::seat_facing::Constants {
+            one: self.f32_at(FACING.one),
+            neg_one: self.f32_at(FACING.neg_one),
+            span: self.f32_at(FACING.span),
+            span_scale: self.f32_at(FACING.span_scale),
+            turn: self.f32_at(FACING.turn),
+            rate_scale: self.f32_at(FACING.rate_scale),
+            step_a: self.f32_at(FACING.step_a),
+            step_b: self.f32_at(FACING.step_b),
+            draw_scale: self.f32_at(FACING.draw_scale),
+            lo: self.f32_at(FACING.lo),
+            hi: self.f32_at(FACING.hi),
+        }
+    }
+    fn random_draw(&mut self) -> u32 {
+        let at = self.u32_at(RANDOM_SEED);
+        let seed = self.u32_at(at).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+        self.cx.write(|m| m.set_u32(at, seed)).unwrap_or_else(|e| panic!("units: the random seed at {at:#x}: {e:?}"));
+        seed >> 16
     }
     async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
         let data = self.tag_data(graph);
@@ -878,9 +930,6 @@ impl UnitHost for UnitCalls {
         let half = self.u32_at(if up { HALF_B } else { HALF_A });
         let g = GuestCall::new(CHANNEL_STEP).ecx(block).ebx(u32::from(up)).args([half]);
         self.callout(if up { "channel step up 113d60" } else { "channel step down 113d20" }, g).await;
-    }
-    async fn weapon_ready(&mut self, unit: Datum) -> bool {
-        self.callout("unit weapon ready 110ab0", GuestCall::new(WEAPON_READY).args([unit.raw()])).await.eax as u8 != 0
     }
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32) {
         let name = self.u32_at(IDLE_NAME);
@@ -1003,9 +1052,7 @@ pub const GUEST_CALLS: &[u32] = &[
     STATE_APPLY,
     OBJECT_POSITION,
     MARKER_MATRIX,
-    SEAT_FACING,
     STATE_SET,
-    WEAPON_READY,
     WEAPON_FLAGS,
     IDLE_START,
     INJURY,
@@ -1029,8 +1076,13 @@ pub const GUEST_CALLS: &[u32] = &[
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
-    entries: &[(LABEL, &REPLACED), (leaves::LABEL, &leaves::REPLACED), (after_root::LABEL, &after_root::REPLACED)],
-    calls: &[GUEST_CALLS],
+    entries: &[
+        (LABEL, &REPLACED),
+        (leaves::LABEL, &leaves::REPLACED),
+        (after_root::LABEL, &after_root::REPLACED),
+        (kernels::LABEL, &kernels::REPLACED),
+    ],
+    calls: &[GUEST_CALLS, kernels::GUEST_CALLS],
     install,
 };
 
@@ -1054,6 +1106,7 @@ pub(crate) fn install(b: &mut Builder) {
     }
     anim::install(b);
     leaves::install(b);
+    kernels::install(b);
 }
 
 /// `c5890`'s registers: its callers (`c50a0`, `c57a0`) hold the unit in
