@@ -158,21 +158,22 @@ fn loose_maps_beside_the_disc_are_units_and_part_of_the_input() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// Before boot a stale campaign level with its entry in place converts
-/// later; a multiplayer map, and a campaign level never imported (the menu
-/// could not list it), convert now. The later run converts only its own.
+/// Before boot a stale map with its entry in place, multiplayer or
+/// campaign, converts later; a map never imported (the menu could not list
+/// it) converts now. The later run converts only its own.
 #[test]
-fn the_start_leaves_stale_campaign_levels_for_later() {
+fn the_start_leaves_stale_levels_for_later() {
     let d = scratch("defer");
     let entry = d.join("010_jungle.toml");
     let mp = d.join("guardian.toml");
-    let start = Defer::StaleCampaign;
+    let start = Defer::Stale;
     assert!(!start.defers("010_jungle", Some(&entry)), "never imported: converts now");
     std::fs::write(&entry, b"level").unwrap();
     std::fs::write(&mp, b"level").unwrap();
     assert!(start.defers("010_jungle", Some(&entry)));
     assert!(start.defers("010_JUNGLE", Some(&entry)), "stems in any case");
-    assert!(!start.defers("guardian", Some(&mp)), "multiplayer converts before boot");
+    assert!(start.defers("guardian", Some(&mp)), "multiplayer converts after boot too");
+    assert!(!start.defers("guardian", Some(&d.join("sandtrap.toml"))), "never imported: converts now");
     assert!(!start.defers("010_jungle", None));
     assert!(!Defer::Nothing.defers("010_jungle", Some(&entry)));
     let later = Defer::AllBut(["020_base".to_owned()].into());
