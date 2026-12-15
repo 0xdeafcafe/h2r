@@ -240,7 +240,7 @@ fn closable(app: &App) -> Option<String> {
 fn preview(app: &App) -> Option<String> {
     match app.front_doc() {
         None => Some("Open a document to preview first".to_owned()),
-        Some(doc) => app.in_game_available(doc).err(),
+        Some(doc) => app.in_game_off(doc),
     }
 }
 
