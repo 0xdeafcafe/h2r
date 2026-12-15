@@ -1,7 +1,7 @@
 # The Havok level-mesh agents
 
-Status: Partly built. The three reversed process calls, the child-list update `0x002e96a0` and the BV-tree agent `0x002ea410` are typed entries, and the pair pass runs the BV-tree agent inline. The sphere welding agent `0x002fb150` is lifted.
-Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs` and `havok_passes/collide.rs`.
+Status: Partly built. The three reversed process calls, the child-list update `0x002e96a0`, the BV-tree agent `0x002ea410` and the sphere welding agent `0x002fb150` are typed entries, and the pair pass runs the BV-tree agent inline. The welding agent `0x002fa2f0` is lifted, compared by its oracle (`sim_physics::weld`).
+Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`, `sphere_weld.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs`, `sphere_weld/tests.rs` and `havok_passes/collide.rs`.
 Always installed: the physics entries have no switch.
 
 A level-mesh agent pairs a body with a shape that holds many children:
@@ -77,6 +77,30 @@ call its own entry answers, the shape call's eax comes back through
 dispatches any agent, so a convex or sphere child runs in Rust
 ([havok-collide.md](havok-collide.md#the-pair-passes)).
 
+### The sphere welding agent
+
+`0x002fb150` (thiscall on the agent, `(A, B, input, collector)`,
+`ret 0x10`), `engine::havok_level_agents::sphere_weld::entry`, for a
+sphere against a welded tree:
+
+| # | Retail | Here |
+|---|---|---|
+| 1 | the collidable `{[[B] + 0xc], [B + 4], [B + 8], B}`; the child-list update `0x002e96a0` on it | `children::update` |
+| 2 | a LIFO array of `[agent + 0x10]` 48-byte candidates (`0x002faeb0`) | `children::local_new` |
+| 3 | each child whose agent is not the empty agent: its shape (`[tree + 0xc]->vt[+0x34]`) and both types (`vt[+0x14]`); when the dispatcher's function is `0x002f0e70` (sphere against polygon), a candidate `{position, FLT_MAX, normal, agent, shape, key, kind}` (regrowth `0x002d91d0`) and its kind from `0x002f0f70`; else the child's `vt[+0x10](A, collidable, input, collector)` | `point` |
+| 4 | a selection sort on distance (`+0xc`, the first strictly smaller, x87 `fcom`); after each pick, every later kind-2 candidate not nearer than `[0x00412f58]` whose offset along the pick's normal is not above `[[input + 0xc] + 0xc]` gets kind 0 and swaps with the last active one | `order` |
+| 5 | every candidate: kind set: copied to the collector (regrowth `0x002d91d0`); an agent with no id (`+0xc` word `0xffff`) gets one from the manager `[agent + 8]`'s `vt[+4](A, collidable, input, point)`, the id goes to the point's `+0x20`, no id drops the point; kind 0 with an id: the manager's `vt[+8](id)`, the id cleared | `emit` |
+| 6 | the LIFO array given back (`0x002faf50`) | `children::local_free` |
+
+`0x002f0f70` moves the polygon's three vertices into B's space
+(`vertices`, SSE under `sim_havok::fp::Exact`), calls the closest
+feature `0x00308d90(A's centre, vertices, agent + 0x10, out)`, and
+(`reach`) when the radii plus the tolerance pass the distance (x87,
+53 bits) writes the position `centre + normal (polygon radius -
+distance)`, the gap `distance - radii` in its fourth lane and the normal;
+kind 1, or 2 for a non-zero answer, 0 out of reach. The manager's add
+and remove are guest calls.
+
 ## Interfaces
 
 | Point | Address | Entry |
@@ -86,8 +110,9 @@ dispatches any agent, so a convex or sphere child runs in Rust
 | `HAVOK_SPHERE_WELD_REVERSED` | `0x002fb910` | `reversed::sphere_weld_entry` |
 | `HAVOK_TREE_CHILDREN` | `0x002e96a0` | `children::entry` |
 | `HAVOK_TREE_PROCESS` | `0x002ea410` | `tree::entry` |
+| `HAVOK_SPHERE_WELD_PROCESS` | `0x002fb150` | `sphere_weld::entry` |
 
-Guest calls kept in the lift: `0x002fa2f0`, `0x002fb150`.
+Guest calls kept in the lift: `0x002fa2f0`, `0x00308d90`.
 The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 
 ## Rules and limits
@@ -113,7 +138,8 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 ## Not verified
 
 - No differential test runs the reversed entries, the child-list
-  update or the BV-tree agent against the lifted bodies: only the unit tests check them,
+  update, the BV-tree agent or the sphere welding agent against the lifted
+  bodies: only the unit tests check them,
   over scripted virtuals.
 
 ## Related

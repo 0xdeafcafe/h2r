@@ -179,6 +179,9 @@ impl X87 {
     pub fn add32(&mut self, a: u32, b: u32) -> Option<u32> {
         self.op32(arith_op::ADD, a, b)
     }
+    pub fn sub32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::SUB, a, b)
+    }
     pub fn mul32(&mut self, a: u32, b: u32) -> Option<u32> {
         self.op32(arith_op::MUL, a, b)
     }

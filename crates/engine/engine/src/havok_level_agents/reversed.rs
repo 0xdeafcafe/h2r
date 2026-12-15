@@ -36,8 +36,9 @@ pub const POINT_NORMAL: u32 = 0x10;
 const FRAME: u32 = 0x20;
 
 /// The direct calls the three make that stay lifted: kept in the lift for
-/// them. The BV-tree agent's `0x2ea410` is a typed entry (`tree`).
-pub const GUEST_CALLS: &[u32] = &[WELD, SPHERE_WELD];
+/// them. The BV-tree agent's `0x2ea410` and the sphere welding agent's
+/// `0x2fb150` are typed entries (`tree`, `sphere_weld`).
+pub const GUEST_CALLS: &[u32] = &[WELD];
 
 /// The point count of the collector's array: `[[collector] + 4]`.
 pub fn count(m: &dyn GuestMemory, collector: u32) -> Result<u32, MemFault> {

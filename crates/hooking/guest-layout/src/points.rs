@@ -896,6 +896,11 @@ points! { ALL;
     /// agent. An async entry (`engine::havok_level_agents::tree`); the pair
     /// pass runs it inline.
     HAVOK_TREE_PROCESS @ 0x002e_a410: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
+    /// The sphere welding agent's process call (`vt[+0x10]` of `0x412fb0`):
+    /// the child-list update, one candidate per sphere-against-polygon child,
+    /// ordered and culled, then the points and their contact ids. An async
+    /// entry (`engine::havok_level_agents::sphere_weld`).
+    HAVOK_SPHERE_WELD_PROCESS @ 0x002f_b150: [fn(this: ecx, a: stack 0, b: stack 1, input: stack 2, collector: stack 3) -> eax ret 16], Hot; "docs/engine/sim-havok/havok-level-agents.md";
     /// The physics component array (`[0x51e9b8]`, `0xa0` bytes, 512 in
     /// retail) from the system allocator `[0x468758]`, called by the
     /// physics initialiser `0x1c25a0` (`sim_objects::physics_components`).

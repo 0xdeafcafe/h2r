@@ -33,6 +33,7 @@ pub const EMPTY_AGENT: u32 = 0x0048_05a4;
 /// The relative transform, the regrowth and the sort, inline.
 pub const RELATIVE: u32 = 0x002d_a4d0;
 pub const RESERVE: u32 = 0x002d_9160;
+pub const GROW: u32 = 0x002d_91d0;
 pub const SORT: u32 = 0x002e_9360;
 pub const LOCAL_NEW: u32 = 0x002e_93e0;
 pub const LOCAL_FREE: u32 = 0x002e_9480;
@@ -143,6 +144,14 @@ pub async fn reserve(cx: &Cx, f: Frame, array: u32, capacity: u32, element: u32)
         m.set_u32(array.wrapping_add(8), capacity)
     })?;
     Ok(())
+}
+
+/// `0x2d91d0(array, element)`: [`reserve`] to twice the count, one when
+/// empty.
+pub async fn grow(cx: &Cx, f: Frame, array: u32, element: u32) -> Result<(), EntryError> {
+    let count = cx.read(|m| m.u32(array.wrapping_add(4)))?;
+    let capacity = if count == 0 { 1 } else { count.wrapping_add(count) };
+    reserve(cx, f, array, capacity, element).await
 }
 
 /// `0x2d8db0`: `bytes` forward, words then bytes.
@@ -312,11 +321,12 @@ pub async fn create(cx: &Cx, f: Frame, callback: u32, a: u32, b: u32, input: u32
     ccall(cx, f, target, &[a, b, input, manager]).await
 }
 
-/// `0x2e93e0(n)` on `local`: a LIFO array of `n` twelve-byte elements
+/// `0x2e93e0(n)` on `local` (twelve-byte elements; `0x2faeb0` the same for
+/// 48): a LIFO array of `n` elements
 /// (`{data, 0, n | 0x80000000, storage, n}`), from the cursor `+8` when
 /// the rounded bytes fit `+0xc`, else `vt[+0x24](bytes)`.
-async fn local_new(cx: &Cx, f: Frame, local: u32, n: u32) -> Result<(), EntryError> {
-    let bytes = n.wrapping_mul(12).wrapping_add(15) & !15;
+pub async fn local_new(cx: &Cx, f: Frame, local: u32, n: u32, element: u32) -> Result<(), EntryError> {
+    let bytes = n.wrapping_mul(element).wrapping_add(15) & !15;
     let (memory, left) = cx.write(|m| -> R<(u32, u32)> {
         m.set_u32(local, 0)?;
         m.set_u32(local.wrapping_add(4), 0)?;
@@ -343,14 +353,14 @@ async fn local_new(cx: &Cx, f: Frame, local: u32, n: u32) -> Result<(), EntryErr
     Ok(())
 }
 
-/// `0x2e9480` on `local`: the storage back to the LIFO (`vt[+0x28]` when
+/// `0x2e9480` on `local` (`0x2faf50` for 48-byte elements): the storage back to the LIFO (`vt[+0x28]` when
 /// it is the last heap block `+0x14` or there is none, else the cursor
 /// moved back), then the data freed when the array grew.
-async fn local_free(cx: &Cx, f: Frame, local: u32) -> Result<(), EntryError> {
+pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<(), EntryError> {
     let (n, storage, memory) = cx.read(|m| -> R<(u32, u32, u32)> {
         Ok((m.u32(local.wrapping_add(0x10))?, m.u32(local.wrapping_add(0xc))?, m.u32(MEMORY)?))
     })?;
-    let bytes = n.wrapping_mul(12).wrapping_add(15) & !15;
+    let bytes = n.wrapping_mul(element).wrapping_add(15) & !15;
     let last = if bytes != 0 { Some(cx.read(|m| m.u32(memory.wrapping_add(0x14)))?) } else { None };
     match last {
         Some(last) if storage == last || last == 0 => {
@@ -366,7 +376,7 @@ async fn local_free(cx: &Cx, f: Frame, local: u32) -> Result<(), EntryError> {
     let capacity = cx.read(|m| m.u32(local.wrapping_add(8)))?;
     if (capacity as i32) >= 0 {
         let data = cx.read(|m| m.u32(local))?;
-        free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(12)).await?;
+        free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(element)).await?;
     }
     Ok(())
 }
@@ -553,7 +563,7 @@ async fn merge(cx: &Cx, k: Make, agent: u32, query: u32) -> Result<(), EntryErro
     })?;
     let end = data.wrapping_add(count.wrapping_mul(CHILD_BYTES));
     let keys_end = keys.wrapping_add(keys_count.wrapping_mul(4));
-    local_new(cx, f, local, keys_count).await?;
+    local_new(cx, f, local, keys_count, CHILD_BYTES).await?;
     let capacity = cx.read(|m| m.u32(local.wrapping_add(8)))? & !NOT_OWNED;
     if (capacity as i32) < (keys_count as i32) {
         let doubled = capacity.wrapping_add(capacity);
@@ -628,7 +638,7 @@ async fn merge(cx: &Cx, k: Make, agent: u32, query: u32) -> Result<(), EntryErro
         }
         Ok(())
     })?;
-    local_free(cx, f, local).await
+    local_free(cx, f, local, CHILD_BYTES).await
 }
 
 /// A made child: its agent at `+8`, then its key (read again) at `+0`.

@@ -5,7 +5,8 @@
 //! inline; these entries answer every other call by address.
 pub mod children;
 pub mod reversed;
+pub mod sphere_weld;
 pub mod tree;
 
 /// Every guest function the entries here call, for the lift.
-pub const GUEST_CALLS: &[&[u32]] = &[reversed::GUEST_CALLS, children::GUEST_CALLS];
+pub const GUEST_CALLS: &[&[u32]] = &[reversed::GUEST_CALLS, children::GUEST_CALLS, sphere_weld::GUEST_CALLS];
