@@ -177,10 +177,12 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 - The differential has not run against the image yet.
 - The x87 data registers the balanced `fld`/`fstp` pairs leave in empty
   slots, and the x87 last-instruction pointers, are not modelled.
-- On a wide map, the child agents made for a type 7 polygon (sphere, box,
-  convex against a polygon) and the welding agent `0x2fa2f0` over one:
-  the wide test checks the polygons the children are made with, and
-  computes the contact points itself.
+- On a wide map, the child agents' full calls on a type 7 polygon: the
+  closest-feature query and the weld pass are compared against the lifted
+  code ([wide-geometry.md](../wide-geometry.md#verification)); the
+  sphere-polygon agent `0x2f0e70` with `0x308d90`, and the convex agent's
+  contact and manifold on a polygon, are not. The wide unit test computes
+  its contact points itself.
 
 ## Related
 
