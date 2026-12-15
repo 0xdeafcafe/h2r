@@ -13,30 +13,41 @@ pub fn ensure(mem: &dyn guest_layout::memory::GuestMemory, map: &str, generation
     let level = Level { game: game_of(map).map(str::to_owned), bound: true };
     ensure_for_level(map, generation, package, || {
         let enabled = game_core::variant_ext::in_game(&game_core::layout_glue::ReadGm(mem)).day_night();
-        let private = game_core::editor_bots::requested().is_some_and(|request| request.count == 0);
-        match_clock(map, private, enabled)
+        let loopback = game_core::editor_bots::requested().is_some_and(|request| request.count == 0);
+        match_clock(map, loopback, enabled, game_core::incursion_menu::local_day_night())
     }, &level);
 }
 
 // A typical expedition should reach dusk and night without spending
 // the opening fight in darkness. Use the same clock through every join.
-fn match_clock(map: &str, private: bool, enabled: bool) -> MatchClock {
-    if private && enabled && agent::hot::region::is_incursion(Some(map)) {
-        MatchClock::Fallback { start_hour: 14.0, period_minutes: 12.0 }
-    } else {
-        enabled.into()
+fn match_clock(map: &str, loopback: bool, enabled: bool, local: Option<bool>) -> MatchClock {
+    // Split Screen arms its choice before the first BSP loads. At that
+    // point neither the local roster nor the active variant is guaranteed.
+    if agent::hot::region::is_incursion(Some(map))
+        && let Some(cycle) = local.or(loopback.then_some(enabled))
+    {
+        return if cycle {
+            MatchClock::Fallback { start_hour: 14.0, period_minutes: 12.0 }
+        } else {
+            MatchClock::Map
+        };
     }
+    enabled.into()
 }
 
 #[test]
 fn expedition_clock_requires_the_private_map_and_an_enabled_variant() {
-    assert_eq!(match_clock("incursion", true, false), MatchClock::Map);
-    assert_eq!(match_clock("incursion", false, true), MatchClock::Animate);
-    assert_eq!(match_clock("coagulation", true, true), MatchClock::Animate);
-    assert_eq!(
-        match_clock(r"maps\Incursion.map", true, true),
-        MatchClock::Fallback { start_hour: 14.0, period_minutes: 12.0 }
-    );
+    let cycle = MatchClock::Fallback { start_hour: 14.0, period_minutes: 12.0 };
+    assert_eq!(match_clock("incursion", true, false, None), MatchClock::Map);
+    assert_eq!(match_clock("incursion", false, true, None), MatchClock::Animate);
+    assert_eq!(match_clock("coagulation", true, true, None), MatchClock::Animate);
+    assert_eq!(match_clock(r"maps\Incursion.map", true, true, None), cycle);
+    // The local lobby is authoritative even when the previous match's
+    // choice still occupies the active variant block.
+    assert_eq!(match_clock("incursion", false, false, Some(true)), cycle);
+    assert_eq!(match_clock("incursion", false, true, Some(false)), MatchClock::Map);
+    assert_eq!(match_clock("coagulation", false, false, Some(true)), MatchClock::Map);
+    assert_eq!(match_clock("mainmenu", false, true, Some(false)), MatchClock::Animate);
 }
 
 /// The game the loaded level `map` is of, as a sky preset routes it

@@ -249,7 +249,7 @@ pub fn start(
         }
         let wanted = x.u32(model.wrapping_add(0xd8))? & crate::particle_walk::EMITTER_INPUTS;
         x.cache(state, wanted)?;
-        Ok(x.m.writes)
+        Ok(x.m.writes.into_map())
     };
     run().map_err(crate::particle_emission::refusal)
 }

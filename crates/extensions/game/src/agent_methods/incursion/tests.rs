@@ -371,6 +371,31 @@ fn native_controls_cannot_bypass_even_one_surviving_defender() {
 }
 
 #[test]
+fn undefended_intel_can_be_taken_during_combat_but_delivery_requires_clearance() {
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    for origin in [Zone::Yard, Zone::Deck] {
+        p.objective = origin;
+        let mut goal = Objective::new(origin);
+        let pickup = p.point(origin);
+        let drop = p.point(origin.other());
+        let mut at = |unit, pos, enemies: &[Point]| {
+            goal.advance_native(&p, Some((unit, pos)), enemies, || unreachable!())
+                .unwrap()
+        };
+        assert_eq!(at(1, pickup, &[pickup]), None);
+        assert_eq!(at(1, pickup, &[drop]), Some(origin));
+        assert_eq!(at(1, drop, &[pickup]), None);
+        assert_eq!(at(2, drop, &[pickup]), None);
+        assert_eq!(at(2, pickup, &[drop]), Some(origin));
+        assert!(!goal.complete());
+        assert_eq!(goal.secured, [origin]);
+        goal.advance_native(&p, Some((2, drop)), &[], || Ok(())).unwrap();
+        assert!(goal.complete());
+    }
+}
+
+#[test]
 fn native_sweep_requires_the_upper_level_and_awards_once() {
     let p = plan();
     let mut goal = Objective::new(p.objective);
@@ -466,10 +491,13 @@ fn native_guidance_follows_the_nearest_survivor_then_the_intel_and_exit() {
         (target.label, target.at)
     };
     assert_eq!(marker(&goal, &[p.yard, p.deck]), ("Defender", p.deck));
-    assert_eq!(marker(&goal, &[p.yard]), ("Defender", p.yard));
+    assert_eq!(marker(&goal, &[p.yard]), ("Intel", p.deck));
+    let hud = goal.native_guidance(&p, Some(p.deck), &[p.yard]);
+    assert_eq!(hud.targets[1].unwrap().at, p.yard);
     assert_eq!(marker(&goal, &[]), ("Intel", p.deck));
     goal.advance_native(&p, Some((1, p.deck)), &[], || unreachable!())
         .unwrap();
+    assert_eq!(marker(&goal, &[p.yard]), ("Defender", p.yard));
     assert_eq!(marker(&goal, &[]), ("Yard", p.yard));
     goal.advance_native(&p, Some((1, p.yard)), &[], || Ok(()))
         .unwrap();

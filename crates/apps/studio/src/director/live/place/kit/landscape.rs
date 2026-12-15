@@ -1,7 +1,7 @@
 //! Natural cover and fractured beds along the drive. Each fragment
 //! lands on the same half-unit surface sent to the game.
 
-use super::{Kind, Kit, Layout, MAX_INDEX, Patch, site};
+use super::{Kind, Kit, Layout, MAX_INDEX, Opening, Patch, site};
 use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
@@ -354,10 +354,15 @@ impl Layout {
         if self.index == 0 {
             // Leave the crest open on the lookout side. The lower wash
             // runs between successive tongues of rock and the centre fin.
+            match self.opening() {
+                Some(Opening::Facility | Opening::Terrace) => {}
+                Some(Opening::Beach) => {
+                    parts.extend([(-9., -21., 4.), (11., -25., 3.3)]);
+                    strand = 0..parts.len();
+                }
+                _ => parts.extend([(-8., -15., 4.3), (6., 13.6, 5.1), (8., -11., 3.3)]),
+            }
             parts.extend([
-                (-8., -15., 4.3),
-                (6., 13.6, 5.1),
-                (8., -11., 3.3),
                 (30., -12., 3.5),
                 (32., 14., 4.),
                 (46., 37., 5.9),
@@ -482,9 +487,29 @@ impl Layout {
         ];
         let walls = self.walls();
         for (i, &(u, v, span, rise)) in walls.iter().chain(&cheeks).enumerate() {
-            let y = self.side() * v;
+            // The cliff bank is fixed north. Only the exit cheeks mirror
+            // with the gate. Leave the opposite horizon open over water.
+            let opening = self.opening().filter(|_| i < walls.len());
+            if v < 0. && matches!(opening, Some(Opening::Beach | Opening::Terrace)) {
+                continue;
+            }
+            let y = if opening.is_some() {
+                v
+            } else {
+                self.side() * v
+            };
             let s = y.signum();
-            let mat = if v.abs() >= 65. { &grey } else { &sandstone };
+            let alpine = matches!(opening, Some(Opening::Alpine));
+            let rise = if let (Some(Opening::Alpine), Some(shape)) = (opening, self.design.shape) {
+                rise * (1.25 + 0.55 * f32::from(shape[3]) / 255.)
+            } else {
+                rise
+            };
+            let mat = if alpine || v.abs() >= 65. {
+                &grey
+            } else {
+                &sandstone
+            };
             let main = anchor(u, y)?;
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
@@ -513,7 +538,7 @@ impl Layout {
                 hulls,
             });
         }
-        if self.index == 0 {
+        if self.index == 0 && !matches!(self.opening(), Some(Opening::Beach | Opening::Alpine)) {
             kit.items.push(site::Instance {
                 id: format!("{}.buried_arc:0", kit.prefix),
                 hulls: buried_arc(),

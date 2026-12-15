@@ -366,6 +366,17 @@ attach an editor override to its mounted DVD on the first file reload.
 Both use the existing drive links and open-file table.
 See `crates/extensions/game-core/src/map_override.rs`.
 
+For a private Incursion round, a worker pins the generated
+`incursion-native-map/coagulation.map` and compares its full SHA-256 with
+the CLI kit receipt. The internal header must name `incursion`. With the
+menu active and the copier idle, `PreparedIncursion::arm` retires matching
+resident path keys and takes the DVD slot exclusively. An open source
+prevents either swap. Queue rejection restores the original keys.
+After a queued round the multiplayer payload may have changed, so release
+invalidates its keys and exposes the underlying map for a fresh copy.
+New external Live logons remain blocked while the lease is active.
+See `crates/extensions/game-core/src/map_override/incursion.rs`.
+
 The Incursion starter occupies the DVD's `coagulation.map` slot with an
 `incursion` header. At startup telemetry verifies the active slot against
 that header. A bound editor reload retains its own source.

@@ -245,6 +245,7 @@ impl Meshes {
             terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),
             built: None,
             lights: Vec::new(),
+            lamp: None,
             formation: Default::default(),
             depth_offset: None,
         };

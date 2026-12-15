@@ -13,22 +13,7 @@ pub trait GuestRead {
     /// memory with a bulk read answers it in one call (the object views
     /// read node matrices this way, 52 bytes a node).
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
-        let end = u64::from(addr) + buf.len() as u64;
-        if end > 1 << 32 {
-            return None;
-        }
-        let mut word = u64::from(addr) & !3;
-        while word < end {
-            let bytes = self.read_u32(word as u32)?.to_le_bytes();
-            for (k, b) in bytes.iter().enumerate() {
-                let at = word + k as u64;
-                if at >= u64::from(addr) && at < end {
-                    buf[(at - u64::from(addr)) as usize] = *b;
-                }
-            }
-            word += 4;
-        }
-        Some(())
+        read_words(self, addr, buf)
     }
 
     /// Runs `f` over the simulation's object pool as `sim-state` reads it
@@ -49,6 +34,28 @@ pub trait GuestRead {
     fn with_tag_store(&self, _f: &mut dyn FnMut(&mut sim_tags::TagStore)) -> bool {
         false
     }
+}
+
+/// [`GuestRead::read_bytes`] word by word: each word under `buf` read once
+/// with [`GuestRead::read_u32`]. A memory whose bulk read faults falls
+/// back to it, so a range answers as its words would.
+pub fn read_words(mem: &(impl GuestRead + ?Sized), addr: u32, buf: &mut [u8]) -> Option<()> {
+    let end = u64::from(addr) + buf.len() as u64;
+    if end > 1 << 32 {
+        return None;
+    }
+    let mut word = u64::from(addr) & !3;
+    while word < end {
+        let bytes = mem.read_u32(word as u32)?.to_le_bytes();
+        for (k, b) in bytes.iter().enumerate() {
+            let at = word + k as u64;
+            if at >= u64::from(addr) && at < end {
+                buf[(at - u64::from(addr)) as usize] = *b;
+            }
+        }
+        word += 4;
+    }
+    Some(())
 }
 
 /// Any byte range of word-readable memory, as the `sim-state` views read

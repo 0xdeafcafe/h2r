@@ -474,7 +474,13 @@ and `leaves.rs`).
 `players_seam::system::enter` puts the world's dirty slots out to the guest
 and reads the stores again (the guest phases before it wrote the arena beyond
 the sets they declare, so the World's copy may be stale), the `Env` into
-`PlayersState::env` and the `Rng` from the seed word `[[0x4e7408]]`.
+`PlayersState::env` and the `Rng` from the seed word `[[0x4e7408]]`. The
+object table is read by the seam's `ImportObjects` (`system::enter_with`):
+the bridge's seam passes `sim_bridge::world::import_world_objects_watched`,
+which reads again only what the world's write watch saw written
+([sim-rewrite-objects.md](../sim-objects/sim-rewrite-objects.md), "Reading the
+guest again"); a seam with no watch compares every body
+(`system::import_objects`).
 
 The row takes the players, the object table and the `Rng` out of the world
 for the system's run. Around each callout the seam swaps them back into the world:

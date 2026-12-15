@@ -322,7 +322,9 @@ impl sim_tick::Seam for WorldSeam {
             world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
-        engine::players_seam::enter(row, record, world, m)
+        // Rows 1 and 18 read the object table over the world's write watch, as the
+        // seams around them do: only what the guest wrote since is read again.
+        engine::players_seam::enter_with(row, record, world, m, crate::world::import_world_objects_watched)
     }
 
     fn leave(

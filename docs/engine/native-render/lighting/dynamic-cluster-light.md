@@ -103,7 +103,7 @@ block and light.
 ## Built ground
 
 Ground built on the level in a running match (the live terrain patches
-and instances) is no cluster's and has no lightmap, so the bodies' stage
+and instances) is no cluster's and has no lightmap, so the world pass
 lights it with the outdoor record (`OUTDOOR`, `ClusterSet::outdoor`) under
 every Lighting value: `game-render` `built_light::sky` reads the record's
 hemisphere, bounce and sun each frame, and a vertex takes them by its

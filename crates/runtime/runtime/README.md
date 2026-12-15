@@ -318,8 +318,20 @@ mappings, best of 5):
 
 An override entry that drains and runs its body muted costs about 18 ns
 when nothing is dirty and 67 ns with one dirty page (including that store).
-`watch_writes`/`unwatch_writes` rebuild the 2 KiB union bitmap, about 256
-word ORs per subscriber.
+A store tests one bit of the 2 KiB `pending` bitmap (`watch.rs`): the pages
+some unmuted subscriber watches and has not yet marked dirty. A store to a
+page outside it (unwatched, or already dirty for every unmuted watcher)
+returns there; one inside it marks each unmuted watcher and clears the bit.
+`pending` is kept exact where watched, dirty or muted state changes:
+
+| change | `pending` |
+|---|---|
+| a store (`mark`) | its pages cleared |
+| `watch_writes` | the added pages ORed in, unless muted |
+| `take_dirty` | the drained words ORed with the watched pages, unless muted |
+| mute (`writes_unreported`) | the words the subscriber had pending recomputed |
+| unmute | its watched, clean pages ORed in |
+| `unwatch_writes`, `unsubscribe_writes`, `adopt_watch`, `clear_dirty` | rebuilt, about 256 word ORs per subscriber |
 
 ## Guest interrupts
 

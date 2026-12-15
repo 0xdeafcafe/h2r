@@ -30,6 +30,10 @@ fn stripes(device: &wgpu::Device) -> wgpu::RenderPipeline {
                 if n >= 600u && n < 700u {
                     d = select(0.0099, 0.0100, n % 4u == 2u);
                 }
+                // Identically bright wall and sky, separated only by depth.
+                if n >= 800u {
+                    return Pixel(vec4f(0.8, 0.8, 0.8, 1.), select(0.4, 1.0, n >= 940u));
+                }
                 return Pixel(vec4f(0.5, 0.5, 0.5, 1.), d);
             }
         "#
@@ -69,9 +73,11 @@ fn isolated_quarter_centres_keep_their_colour_on_both_blur_axes() {
     let device = &ctx.device;
     let pipeline = stripes(device);
     let mut glamour = Glamour::new(device);
-    let look = Look::GLAMOUR.with(false, false);
     let lens = Lens { far: 1000., pixels_per_unit: 500. };
-    for size in [(64, 1080), (1080, 64)] {
+    let mut peaks = Vec::new();
+    for (size, sun) in [((64, 1080), None), ((1080, 64), None),
+        ((1080, 64), Some(870u32)), ((1080, 64), Some(1010))] {
+        let look = Look::GLAMOUR.with(sun.is_some(), false);
         let mut targets = Targets::new(RenderScale::for_output(size.0, size.1).unwrap());
         let scene = targets.get(device, TargetRef::SceneColour).unwrap();
         let depth = targets.get(device, TargetRef::SceneDepth).unwrap();
@@ -97,13 +103,20 @@ fn isolated_quarter_centres_keep_their_colour_on_both_blur_axes() {
             pass.set_pipeline(&pipeline);
             pass.draw(0..3, 0..1);
         }
-        assert_eq!(glamour.apply(device, &mut encoder, &scene, Some(&depth), &look, None, Some(lens)), PASSES);
+        let uv = sun.map(|x| [(x as f32 + 0.5) / 1080., 34.5 / 64.]);
+        assert_eq!(glamour.apply(device, &mut encoder, &scene, Some(&depth), &look, uv, Some(lens)), PASSES);
         ctx.queue.submit([encoder.finish()]);
         let pixels = gfx::readback::read_texture(&ctx, &scene.texture, wgpu::TextureAspect::All, 4, size);
         let red = |n: u32| {
             let (x, y) = if size.0 == 64 { (34, n) } else { (n, 34) };
             pixels[((y * size.0 + x) * 4) as usize]
         };
+        if size.0 == 1080 {
+            peaks.push([red(870), red(1010)]);
+        }
+        if sun.is_some() {
+            continue;
+        }
         // The distant stripes have a subpixel contact radius. Every
         // fragment stays mid-grey, including the isolated quarter centres.
         for n in 80..410 {
@@ -115,4 +128,6 @@ fn isolated_quarter_centres_keep_their_colour_on_both_blur_axes() {
         let crease = red(646);
         assert!((112..=122).contains(&crease), "{size:?} crease measured {crease}");
     }
+    assert_eq!(peaks[1], peaks[0], "a bright wall cannot create solar glare");
+    assert!(peaks[2][1] > peaks[0][1], "the open sky must still glare: {peaks:?}");
 }

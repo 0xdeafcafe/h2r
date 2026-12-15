@@ -18,6 +18,7 @@ enum Boot {
 
 fn probe(
     client: &mut Client,
+    pid: u32,
     events: &mpsc::Sender<Boot>,
     cancel: &Receiver<()>,
     epoch: &mut Option<u64>,
@@ -53,6 +54,17 @@ fn probe(
                 continue;
             }
             if !checked {
+                // A menu launch attaches to an existing listener. Check its
+                // owner on each fresh connection, once the guest can answer.
+                let info: agent_proto::takeover::Info = serde_json::from_value(
+                    client
+                        .call(agent_proto::takeover::INFO, Value::Null)
+                        .context("session.takeover_info")?,
+                )?;
+                ensure!(
+                    info.window && info.pid == Some(pid),
+                    "Incursion game process changed"
+                );
                 let methods = client
                     .call(agent_proto::method::METHODS, Value::Null)
                     .context("session.methods")?;
@@ -169,6 +181,7 @@ fn retryable(error: &anyhow::Error) -> bool {
 
 fn boot_worker(
     endpoint: &Endpoint,
+    pid: u32,
     events: &mpsc::Sender<Boot>,
     cancel: Receiver<()>,
 ) -> Result<()> {
@@ -185,7 +198,7 @@ fn boot_worker(
                 {
                     return Ok(());
                 }
-                probe(&mut client, events, &cancel, &mut epoch)
+                probe(&mut client, pid, events, &cancel, &mut epoch)
             });
         let Err(error) = attempt else { return Ok(()) };
         if !retryable(&error) {
@@ -205,6 +218,7 @@ fn boot_worker(
 
 pub(super) fn ready(
     endpoint: &Endpoint,
+    pid: u32,
     stop: &Receiver<Shutdown>,
     budget: Duration,
 ) -> Result<bool> {
@@ -214,7 +228,7 @@ pub(super) fn ready(
     std::thread::Builder::new()
         .name("incursion-probe".into())
         .spawn(move || {
-            let result = boot_worker(&address, &events, cancel);
+            let result = boot_worker(&address, pid, &events, cancel);
             let _ = events.send(Boot::Finished(result));
         })?;
     let mut reason = "waiting for the game agent".to_string();
@@ -341,6 +355,25 @@ mod startup_tests {
             "session.status",
             json!({"at":{"phase":"gameplay"},"protocol":agent_proto::PROTOCOL}),
         );
+        answer(
+            stream,
+            agent_proto::takeover::INFO,
+            json!({"window":true,"pid":42}),
+        );
+    }
+
+    #[test]
+    fn another_game_at_the_same_socket_cannot_receive_the_director() {
+        let game = Fake::bind();
+        let endpoint = game.endpoint();
+        let (_tx, stop) = mpsc::channel();
+        let server = std::thread::spawn(move || gameplay(&mut game.accept()));
+        let error = ready(&endpoint, 17, &stop, Duration::from_secs(3)).unwrap_err();
+        assert!(
+            error.to_string().contains("game process changed"),
+            "{error:#}"
+        );
+        server.join().unwrap();
     }
 
     fn map(stream: &mut BufReader<UnixStream>, epoch: u64) {
@@ -399,7 +432,7 @@ mod startup_tests {
                 json!({"epoch":1,"index":1,"phase":"inactive","traversal_ready":true,"ready":true,"native_ready":true}),
             );
         });
-        assert!(ready(&endpoint, &stop, Duration::from_millis(500)).unwrap());
+        assert!(ready(&endpoint, 42, &stop, Duration::from_millis(500)).unwrap());
         server.join().unwrap();
     }
 
@@ -415,7 +448,7 @@ mod startup_tests {
             drop(socket);
             map(&mut game.accept(), 2);
         });
-        let error = ready(&endpoint, &stop, Duration::from_secs(3)).unwrap_err();
+        let error = ready(&endpoint, 42, &stop, Duration::from_secs(3)).unwrap_err();
         assert!(error.to_string().contains("epoch changed"), "{error:#}");
         server.join().unwrap();
     }
@@ -431,7 +464,7 @@ mod startup_tests {
             tx.send(Shutdown::GameReturned).unwrap();
             assert_eq!(socket.read(&mut [0]).unwrap(), 0);
         });
-        assert!(!ready(&endpoint, &stop, Duration::from_secs(120)).unwrap());
+        assert!(!ready(&endpoint, 42, &stop, Duration::from_secs(120)).unwrap());
         server.join().unwrap();
     }
 
@@ -446,7 +479,7 @@ mod startup_tests {
             request(&mut socket, "session.methods");
             assert_eq!(socket.read(&mut [0]).unwrap(), 0);
         });
-        let error = ready(&endpoint, &stop, Duration::from_millis(200)).unwrap_err();
+        let error = ready(&endpoint, 42, &stop, Duration::from_millis(200)).unwrap_err();
         assert!(
             error.to_string().contains("timed out after gameplay"),
             "{error:#}"

@@ -169,8 +169,8 @@ h2 agent bots.remove '{"count":1}'
 
 ## Incursion encounters
 
-The default [Incursion launch](../../apps/studio/editor-scenario.md#new-maps)
-hosts a private team game. Use `edit.map` for the epoch and publish the
+The [Incursion launch](../../apps/studio/editor-scenario.md#new-maps)
+requires a private team game. Use `edit.map` for the epoch and publish the
 [region](agent-api-edit.md#incursion-regions) before starting an encounter.
 The game checks the human roster and the walk from yard to deck against
 live collision.
@@ -178,7 +178,7 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?, native?}` |
+| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?, native?, flyover?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
@@ -209,7 +209,9 @@ clearance on the same tick.
 
 **Native objectives** require the host to verify every defender's death.
 The HUD tracks the nearest living defender until the squad is clear.
-After clearance, a living player completes the following task without a timer.
+The relay also marks its pickup when no living defender occupies that
+control. A player can take the intel during combat. Delivery, extraction
+and sweep completion all require clearance and have no timer.
 
 | `sequence` | Native crew | Traversal or bot pilot |
 |---|---|---|
@@ -217,7 +219,7 @@ After clearance, a living player completes the following task without a timer.
 | `relay` | Pick up intel at `objective` and deliver it to the opposite control with the same living unit. | Hold `objective`, then the opposite control. |
 | `either` | Reach either marked extraction point. | Hold either control. |
 
-Intel pickup and delivery occur on entering the marked area. A lost or
+Intel pickup and delivery count when inside the eligible area. A lost or
 replaced carrier resets `secured` and returns the intel to its origin.
 Native `progress` is zero until completion and one after it. Use `secured`
 for the relay stage and `native.actors` for defender positions and deaths.
@@ -245,8 +247,8 @@ within 20 world units of a live defender or the bot patrol's target.
 Combat music continues out to 30 units. A drop in defender count with
 survivors also cues combat for 150 ticks, even at range. These are
 proximity and roster cues. They do not measure actual gunfire.
-Clearing the site silences combat. Recovering intel or securing the
-first relay control starts a quieter alternate segment. Losing the intel
+Clearing the site silences combat. Carrying intel after clearance or
+securing the first pilot relay control starts a quieter alternate segment. Losing the intel
 stops that segment. Objective completion plays the ending once.
 
 The game streams the `10retro` track from the local `05a_deltaapproach` map
@@ -259,20 +261,38 @@ or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
 intent, deploys nobody and refuses redirects.
 
 **Native crews** require `native_ready`. Check `native_refusal` if unavailable.
-Use `traversal: true` to disable the bot pilot, `squad_size` from 1 to 3
+Use `traversal: true` to disable the bot pilot, `squad_size` from 1 to 7
 for the defender count, no arrivals,
 the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
 Use the commit of the last acknowledged portal removal. From the destination's
 original `walk` receipt copy `generation`, `crew` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
 
+With native crews, top-level `flyover` selects one unpiloted Banshee crossing
+beyond the objective. Use `1` for positive Y, `-1` for negative Y or omit it
+for no pass (`0`). The host checks terrain and hull clearance, uses the local
+vehicle tag and drives the ship flight over 300 ticks. A missing tag or high
+roof skips the flight.
+
+Track `native.flyover` for direction, phase, object
+handle and error. The aircraft earns no score. Stop drains pending flight
+calls and removes only the owned empty vehicle. A boarded or destroyed
+aircraft passes to the game.
+
 The host checks the live binding, open kit, local player, empty phantom roster
-and idle wave runtime. One ally faces the defenders across the ramp crest.
-The ally uses slot `4 * (index - 1)`. The defenders use the next slots
-in order, starting at `native.deck` two world units before the control
-and spaced three units apart toward the ramp along negative X.
-The host checks each post's floor and refuses
+and idle wave runtime. The host checks each post's floor and refuses
 placement into a unit or crate.
+
+The Marine uses slot `8 * ((index - 1) % 2)`, followed by the defenders
+in order. Up to three face the Marine
+from the landing at 2, 5 and 8 world units before the control along X.
+Up to four more face the arriving player at deployment from 24, 30, 36 and 42 units before the
+control. Each group starts with an Elite followed by Grunts.
+
+Incursion disables random major upgrades on
+its 16 spawn slots so each actor keeps the requested campaign character.
+A placement mismatch reports the expected and observed character indices,
+teams and positions along with the distance from the post.
 
 Start acknowledges the complete verified roster. Stop requires its original
 `commit` even after the next region publishes. It erases only owned squads
@@ -335,8 +355,13 @@ A patrol that cannot deploy withdraws, leaving the control available.
 Stop retires this encounter's phantoms.
 
 Defeating or retiring the last defender keeps the round open for the
-next patrol. Only the private Incursion host skips the last-player forfeit
-while its original squad still has one human. Explicit game ends remain available.
+next patrol. The private command-line host skips the last-player forfeit
+while its original squad still has one human. A local menu launch accepts
+only native squads. Both local encounter authority and the forfeit exception
+require the menu's owned map and epoch, the Incursion team script, local
+simulation and controller one alone. A connected squad must use local
+protocol with no remote peers. This grants no phantom hosting rights.
+Explicit game ends remain available.
 
 Status reports `ready` and `refusal` for host admission. `traversal_ready`
 requires both `ready` and an empty phantom roster. An unmatched index
@@ -432,7 +457,7 @@ listed, but the bots leave it out unless it is proven.
 
 ```sh
 # a bot standing at x, sent to y over a ledge, bouncing on the way
-h2 agent sim.state.set '{"player":2,"pos":[-12.0,3.0,-3.2]}'
+h2 agent sim.state.set '{"player":"player.2","pos":[-12.0,3.0,-3.2]}'
 h2 agent bots.bounce_to '{"bot":"Clanker","to":[-10.6,9.0,2.4],"mode":"fun"}'
 h2 agent bots.bounce_status '{"bot":"Clanker"}'
 h2 agent superbounce.spots '{"map":"ascension","kind":"crouch"}'

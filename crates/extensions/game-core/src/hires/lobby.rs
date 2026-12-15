@@ -11,11 +11,10 @@ use super::Picture;
 /// Overlay-only cache key. Neither a valid guest datum nor an image index.
 pub const KEY: (u32, u16) = (u32::MAX, u16::MAX);
 
-/// Pane 0's unknown_map widget (mods_screen::page_layout::PICTURE).
-/// Only called on plain bitmap draws.
-fn map_widget(m: &dyn GuestMemory, widget: u32) -> Option<()> {
+/// Pane 0 of pregame_lobby. Text and bitmap block indices are independent.
+fn lobby_widget(m: &dyn GuestMemory, widget: u32, index: u16) -> Option<()> {
     let block = m.u16(widget.checked_add(0xa)?).ok()?;
-    if block != 2 {
+    if block != index {
         return None;
     }
     let screen = m
@@ -27,12 +26,25 @@ fn map_widget(m: &dyn GuestMemory, widget: u32) -> Option<()> {
         .then_some(())
 }
 
-pub fn incursion(m: &dyn GuestMemory, widget: u32) -> bool {
-    map_widget(m, widget).is_some()
-        && crate::incursion_menu::custom(m)
-        && crate::pause_change_map::lobby_variant(m)
-            .is_some_and(|record| crate::incursion_menu::is_incursion(&record))
+fn generated(m: &dyn GuestMemory) -> bool {
+    crate::lobby_mode::map_locked(m)
         && crate::health::loaded_map_name(m).is_ok_and(|map| super::is_mainmenu(&map))
+}
+
+/// Pane 0's unknown_map widget (mods_screen::page_layout::PICTURE).
+/// Only called on plain bitmap draws.
+pub fn incursion(m: &dyn GuestMemory, widget: u32) -> bool {
+    lobby_widget(m, widget, 2).is_some() && generated(m)
+}
+
+/// The separate mapname_format line contains a localized prefix and the
+/// U+E408 token. Omit the whole draw before token expansion, keeping the
+/// original widget intact for the next variant. Block 2 names the game.
+pub fn omit_map_line(m: &dyn GuestMemory, widget: u32) -> bool {
+    const TEXT_KIND: u32 = 6;
+    widget.checked_add(4).and_then(|at| m.u32(at).ok()) == Some(TEXT_KIND)
+        && lobby_widget(m, widget, 3).is_some()
+        && generated(m)
 }
 
 /// Keep the action on the right, clear of the options over the left side.
@@ -159,13 +171,59 @@ mod tests {
             .put_u16(widget + 0xa, 2)
             .put_u32(screen + 0x70, crate::lobby_options::SCREEN)
             .put_u16(screen + 0x142c, 0);
-        assert!(map_widget(&m, widget).is_some());
+        assert!(lobby_widget(&m, widget, 2).is_some());
         m.put_u16(widget + 0xa, 1);
-        assert!(map_widget(&m, widget).is_none());
+        assert!(lobby_widget(&m, widget, 2).is_none());
         m.put_u16(widget + 0xa, 2).put_u16(screen + 0x142c, 1);
-        assert!(map_widget(&m, widget).is_none());
+        assert!(lobby_widget(&m, widget, 2).is_none());
         m.put_u16(screen + 0x142c, 0).put_u32(screen + 0x70, 9);
-        assert!(map_widget(&m, widget).is_none());
+        assert!(lobby_widget(&m, widget, 2).is_none());
+    }
+
+    #[cfg(feature = "rules")]
+    #[test]
+    fn incursion_omits_only_the_map_caption_and_restores_it_on_rule_change() {
+        use bots::{lobby, phantom::session::at};
+
+        let mut m = FakeGuest::new();
+        let (screen, widget, session) = (0x10000, 0x20000, 0x300000);
+        let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+        let expedition = variants::portable::record_for(&ir, &[]).unwrap();
+        m.map(session, 0x8000)
+            .put_u8(lobby::NETWORKING, 1)
+            .put_u32(lobby::SESSION_TYPE, 1)
+            .put_u32(lobby::SESSION, session)
+            .put_u32(session + at::STATE, 5)
+            .put_u16(
+                session + crate::coop_probe::layout::DIFFICULTY,
+                crate::coop_probe::NO_DIFFICULTY,
+            )
+            .put(session + at::VARIANT, expedition.bytes())
+            .put(crate::health::CACHE_MAP_NAME, b"mainmenu\0")
+            .put_u32(widget + crate::list_class::WIDGET_PARENT, screen)
+            .put_u32(screen + 0x70, crate::lobby_options::SCREEN)
+            .put_u16(screen + 0x142c, 0)
+            .put_u32(widget + 4, 6);
+
+        // No map catalogue or expanded English text is required.
+        for block in [0, 1, 2, 3, 4, 48] {
+            m.put_u16(widget + 0xa, block);
+            assert_eq!(omit_map_line(&m, widget), block == 3);
+        }
+        m.put_u16(widget + 0xa, 3).put_u32(widget + 4, 8);
+        assert!(!omit_map_line(&m, widget));
+        m.put_u16(widget + 0xa, 2);
+        assert!(incursion(&m, widget));
+        m.put_u32(widget + 4, 6).put_u16(widget + 0xa, 3);
+        m.put_u16(screen + 0x142c, 1);
+        assert!(!omit_map_line(&m, widget));
+        m.put_u16(screen + 0x142c, 0);
+        let mut other = variants::GameVariant::blank(variants::record::GameType::Slayer);
+        other.set_name("Incursion").unwrap();
+        m.put(session + at::VARIANT, other.bytes());
+        assert!(!omit_map_line(&m, widget));
+        m.put_u32(widget + 4, 8).put_u16(widget + 0xa, 2);
+        assert!(!incursion(&m, widget));
     }
 
     #[test]

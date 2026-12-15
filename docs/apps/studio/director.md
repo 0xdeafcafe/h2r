@@ -43,7 +43,7 @@ The game starts its neural Director automatically. For a separate manual test, p
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
+All live modes support one human and four fixed joins after the starting area. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
 
 | Stage | What happens |
 |---|---|
@@ -64,7 +64,7 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 |---|---|
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
 | `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
-| `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
+| `geometry` | Solve one place offline. Pass integer `index` 0 for the opening or 1–4 for a destination. Returns `{report, patches, instances}`. Pass the opening design from `compose` to replay it, or omit it for the fixed canyon. Destinations also return `neural` and accept optional `design` and `model` objects. |
 | `start` | `source: "neural"` requires an unsigned 32-bit `seed`, defaults to traversal and refuses `traversal: false` or `observe_only: true`. For native actors supply `population: "native"`, omit `traversal` and check `incursion.status.native_ready`. For `rush` and `scripted`, omit `seed` and `population`. These default to the opposing bot pilot and accept either `traversal: true` or `observe_only: true`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`native`, `traversal`, `opposing_bot_pilot` or `observe_only`), `native`, `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. Check `status` until `stopping` ends. Unconfirmed native retirement returns `failed` with the encounter index and original commit in `error`. |

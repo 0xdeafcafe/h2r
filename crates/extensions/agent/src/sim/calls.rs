@@ -537,6 +537,9 @@ pub struct Queue {
     arena: Option<hot_tags::arena::Link>,
     active_scenario: Option<(String, u32)>,
     game_ticket: Option<u64>,
+    /// The local caller retains its ticket until it has restored the DVD
+    /// source. A menu request remains available during that interval.
+    local_game: Option<u64>,
     reload: Option<Reload>,
     handoff: Option<ReloadHandoff>,
     transition: Option<activation::Transition>,
@@ -646,6 +649,9 @@ impl PendingCall {
 impl Drop for PendingCall {
     fn drop(&mut self) {
         let mut q = lock(&self.queue);
+        if q.local_game == Some(self.ticket) {
+            q.local_game = None;
+        }
         if self.preparing {
             q.waiting.remove(&self.ticket);
             q.release_game(self.ticket);
@@ -665,6 +671,29 @@ impl Drop for PendingCall {
 /// Queue a guest call and keep its result for the deferred caller.
 pub fn submit(queue: &Shared, call: Call) -> Result<PendingCall, String> {
     lock(queue).submit(queue, call, None)
+}
+
+/// Claim the next game transition and recheck its lobby at dispatch, before
+/// any options calls run. Retain the ticket until the local source is
+/// released, including after consuming its outcome.
+pub fn queue_local_game(
+    queue: &Shared,
+    steps: Vec<GameStep>,
+    check: impl FnOnce(&dyn GuestMemory) -> Result<(), String> + Send + 'static,
+) -> Result<PendingCall, String> {
+    let mut q = lock(queue);
+    if q.reload_transition_pending() || q.waiting.values().any(|c| c.queues_game) {
+        return Err("another game transition is already queued".into());
+    }
+    let check = Box::new(move |m: &dyn GuestMemory| {
+        if m.u8(OPTIONS_PENDING).ok() != Some(0) {
+            return Err(refused("the game already has a pending map transition"));
+        }
+        check(m).map_err(refused)
+    });
+    let ticket = q.submit(queue, Call::QueueGame { steps }, Some(check))?;
+    q.local_game = Some(ticket.ticket);
+    Ok(ticket)
 }
 
 pub(super) fn queue_edit(
@@ -831,6 +860,9 @@ impl Queue {
         if game && self.game_ticket.is_some() {
             return Err("an editor reload already owns the pending transition".into());
         }
+        if game && self.local_game.is_some() {
+            return Err("return to the main menu to release the local map first".into());
+        }
         self.next += 1;
         let ticket = self.next;
         let (answer, rx) = mpsc::channel();
@@ -884,6 +916,9 @@ impl Queue {
 
     /// Why a machine snapshot would lose or repeat pending work.
     pub fn live(&self) -> Option<String> {
+        if self.local_game.is_some() {
+            return Some("a local game owns a temporary map source".into());
+        }
         if self.reload_transition_pending() {
             return Some("an editor reload is waiting for its map to start".into());
         }
@@ -1051,9 +1086,9 @@ async fn prepare_spawn(
     Ok(())
 }
 
-/// `sim.spawn` and Forge make an ownerless object the same way: the
+/// `sim.spawn`, Incursion and Forge make an ownerless object the same way: the
 /// placement [`prepare_spawn`] fills, then `object_new`.
-async fn spawn(
+pub async fn spawn(
     cx: &Cx,
     scratch: u32,
     tag: u32,
@@ -2304,7 +2339,9 @@ async fn run_batch(
             .get_mut(&ticket)
             .filter(|w| w.answer.is_some())
             .map(|w| w.check.take());
-        let editor_reload = matches!(&check, Some(Some(_))) && matches!(&call, Call::QueueGame { .. });
+        let editor_reload = matches!(&check, Some(Some(_)))
+            && matches!(&call, Call::QueueGame { .. })
+            && lock(&queue).local_game != Some(ticket);
         let authorized = match check {
             Some(Some(check)) => cx.read(check),
             Some(None) => Ok(()),
