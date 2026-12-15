@@ -18,3 +18,10 @@ opaque = 200.0
 # The sky's fallback colour (`sky +0x34`), authored: a cold, bright blue-grey.
 [sky]
 fallback_color = [0.60, 0.68, 0.82]
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): a planet's day whose noon sun is the sky's (its world is not
+# named in the game).
+[world]
+kind = "planet"
