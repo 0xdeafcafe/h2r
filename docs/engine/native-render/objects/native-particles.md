@@ -1026,7 +1026,7 @@ the retail test, pipeline for pipeline.
 | Part | Rule |
 |---|---|
 | Which systems | every blend but `particle_alphatest`, which writes depth (`particle_compute::soft_blend`); it stays hard and draws in a pass that writes depth |
-| The depth it reads | the pass's own depth attachment, held read-only (`depth_ops` and `stencil_ops` `None`) and bound at binding 17 through a depth-only view (`scene_depth`, `frame_graph/particles.rs`). No copy is made: the soft runs and the depth-writing runs get passes of their own (`particles::runs` over `(reads frame, soft)`) |
+| The depth it reads | the pass's own depth attachment, held read-only (`depth_ops` and `stencil_ops` `None`) and bound at binding 17 through a depth-only view (`scene_depth`, `frame_graph/particles.rs`). No copy is made: the soft runs and the depth-writing runs get passes of their own (`particles::runs` over `(reads frame, soft)`). Binding 18 holds the surfaces' depth ([Surfaces in front](#surfaces-in-front)), or the same depth again when the view has no surface |
 | The fade | `particle_draw.wgsl` `soft_k`: the gap is the scene's W less the fragment's, both in W-buffer units (the stored depth times `view.depth.x`); behind the surface the fragment is discarded, the hard test's answer, and in front it is `smoothstep` of the gap over the fade distance. The `*_soft` entries scale alpha (blends by source alpha) or the whole colour (premultiplied blends) by it (`soft_alpha`, `soft_whole`) |
 | The fade distance | half the particle's own radius (`SOFT_SHARE`, 0.5): the vertex stage's largest corner reach times the particle's size, carried to the fragment in W units (times the length of `view.w_row.xyz`, `Out.soft`). A 1.125-unit plasma cloud fades over about 0.56 units; a spark over a hair. Strips (contrail-like systems) carry 0 and keep the hard test |
 | Pipelines | `ParticleDraw::w_buffered_soft`: the main pipeline compares `Always` (the fade discards what is behind), the early one (`vs_early`) keeps `LessEqual` so the GPU can still reject behind the surface before shading |
@@ -1042,6 +1042,53 @@ Tests:
 `frame_graph::particles::tests::soft_and_depth_writing_systems_draw_in_passes_of_their_own`,
 `every_soft_blend_has_its_soft_entry`, `options::tests`,
 `graphics_options::tests`.
+
+#### Surfaces in front
+
+Glass writes no depth. Over a glass floor, the scene depth is whatever
+lies under the glass. A smoke cloud standing on the floor would draw its
+lower half through the panel at full strength, and the recess walls
+underneath would cut it along a hard edge. Under Soft Particles, the
+transparent surfaces in front of a particle hide it the way a wall does,
+in every game. An explosion seen through a window still draws.
+
+| Part | Rule |
+|---|---|
+| The surfaces | the structure's transparent parts that the view's sorted list draws before the effects' place (class below `layer_sort::EFFECT_CLASS`). This covers Halo 2's and Halo 1's structure glass and Halo 3's parts. The glue (`native_layers_glue::sorted_plan`, `StructureSurfaces`) gives them to the effects' place (`frame_graph::EffectsPlace::surfaces`, `Stage::surfaces`), and the particle stage reads them there |
+| Not surfaces | a part that only adds light: every pass blends Add with destination factor One, or writes no colour (`surface_depth::adds_light`, `GpuWorld::is_surface`). Glow cards and light shafts hide nothing |
+| The depth | `surface_depth::SurfacePass`: one depth-only pass per view and eye into a `Depth32Float` target that is cleared to 1.0. It uses one `draw_indexed` per surface part from the world's placed vertices and indices (`GpuWorld::surfaces`). The nearest surface wins (`LessEqual`). The fragment writes the same W-buffer value that the scene's depth holds. The pass runs in the particle stage's commands before its particle passes, and only when the view draws soft and has a surface |
+| The side test | once per particle, in the vertex stage (`vs_soft`, `vs_early_soft`, `surface_side`). The centre is projected to its pixel through `view.viewport`, and its depth is compared with the surfaces' depth there. A centre nearer than the surface, with no surface at that pixel, or off screen is on the camera's side: every fragment of that particle takes `min(opaque, surface)` as the depth behind it, for both the cut and the fade. A centre behind the surface keeps the opaque depth alone. The answer is flat across the quad (`Out.surface`), so a particle is never split along the glass |
+| The flag | `particle_system::depth::SURFACES` (4) in `view.depth.w`, set on the view uniform only when the pass drew. First-person particles never take it |
+| Off | Soft Particles Off draws the retail test: no surface pass, no binding 18 read |
+
+```
+eye ----- glass ----- centre      centre behind the glass: opaque depth only
+eye ----- centre ---- glass       centre in front: depth = min(opaque, glass)
+```
+
+**Cost.** The cost is one depth-only pass for each view and eye, made up
+of a fast clear and one indexed draw per surface part. There is no second
+full scene pass and no copy. Memory is one `Depth32Float` target per
+target size: about 33 MB at 3840x2160 and 8 MB at 1920x1080. A target
+that goes unused for 240 calls is freed. The pass reports to the GPU
+timer as `surface depth`.
+
+**Not covered.** Object glass (vehicle windows, scenery) is not a surface:
+only the structure's parts are. Ribbons (contrails and effect strips) do
+not take the surfaces. Their draw has no soft path, and a strip has no
+single centre to test a side from.
+
+**Checking it.** `render.particles` gives `surface_parts` for the main
+view and `behind_surface` for each system: the particles whose eye-to-
+centre segment crosses a surface triangle. This is the CPU copy of the
+side test (`surface_depth::behind_surface`). On a glass floor, a cloud
+standing on the floor reads `behind_surface: 0`. The same cloud seen from
+under the glass reads `live`.
+
+Tests:
+`surface_depth::tests::the_side_of_a_glass_floor_is_the_eyes_segment_crossing_it`,
+`a_part_that_only_adds_light_is_no_surface`,
+`render_particles::tests::particles_seen_through_a_surface_count_behind_it`.
 
 #### Sun and smoke shadows
 

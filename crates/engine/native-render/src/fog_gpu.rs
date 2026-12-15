@@ -1158,6 +1158,15 @@ pub struct FogSet {
 }
 
 impl FogSet {
+    /// Whether every pass of `material` only adds light
+    /// (`crate::surface_depth::adds_light`) or writes no colour: such a
+    /// transparent hides nothing behind it, so it is no surface for the
+    /// soft particles. `None` for a material the set does not hold.
+    pub(crate) fn adds_light(&self, material: u16) -> Option<bool> {
+        let m = self.materials.get(&material)?;
+        Some(m.passes.iter().all(|(_, s, _)| s.color_writes.is_empty() || crate::surface_depth::adds_light(s.blend)))
+    }
+
     /// Binds each material's page and frame groups again when the Texture
     /// Filtering row's clamp is not the one they were built with, so a
     /// change of the row reaches the layer's stages at the next draw

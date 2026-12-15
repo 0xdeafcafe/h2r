@@ -203,15 +203,16 @@ pub static SHARPEN: Def = Def {
 
 /// Soft Particles: a particle fades over a share of its own radius as it
 /// nears the surface behind it, instead of a hard cut where it meets the
-/// floor or a wall (docs/engine/native-render/objects/native-particles.md,
-/// "Soft particles"). Halo 2 retail had no such fade. On by default.
+/// floor or a wall, and glass in front of it hides it as a wall does
+/// (docs/engine/native-render/objects/native-particles.md, "Soft particles"
+/// and "Surfaces in front"). Halo 2 retail had neither. On by default.
 pub static SOFT_PARTICLES: Def = Def {
     default: Value::Int(1),
     ..row!(
         "graphics.soft_particles",
         "Soft Particles",
-        "On fades smoke and sparks where they meet the floor or a wall, with no hard edge: about 0.1 ms \
-         a frame (an estimate). Off is the game's own hard cut.",
+        "On fades smoke and sparks where they meet the floor or a wall, with no hard edge, and glass in \
+         front of them hides them: about 0.1 ms a frame (an estimate). Off is the game's own hard cut.",
         "H2_SOFT_PARTICLES",
         None,
         [choice(0, "off", "Off"), choice(1, "on", "On")]

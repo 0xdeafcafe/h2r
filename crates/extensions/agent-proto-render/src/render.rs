@@ -1443,6 +1443,15 @@ pub struct RenderParticleSystem {
     pub flags: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sequence: Option<[i64; 3]>,
+    /// The particles whose centre the main view sees through a surface (a
+    /// transparent structure part the list draws before the effects, glass):
+    /// their eye-to-centre segment crosses one, so they are hidden by the
+    /// opaque depth only. The rest of `live` take the surfaces as occluders
+    /// too (docs/engine/native-render/objects/native-particles.md,
+    /// "Surfaces in front"). Absent when the view hands the particles no
+    /// surfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind_surface: Option<u32>,
     /// With `sprites`: the sprite table, each sprite's edges read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sprites: Vec<RenderParticleSprite>,
@@ -1454,6 +1463,11 @@ pub struct RenderParticles {
     /// Systems in the published set, before the filter and limit.
     pub total: u32,
     pub systems: Vec<RenderParticleSystem>,
+    /// The surfaces the main view hands its soft particles: how many
+    /// transparent structure parts the side test reads. Absent with Soft
+    /// Particles off or no surface before the effects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_parts: Option<u32>,
 }
 
 /// `render.sun_tiles`: the object-shadow tiles of the last frame

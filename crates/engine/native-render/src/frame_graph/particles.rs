@@ -72,8 +72,9 @@ struct Pooled {
     binding: DrawBinding,
     /// The frame copy's texture the binding reads (a distortion draw's).
     frame: Option<wgpu::Texture>,
-    /// The depth texture a soft draw's binding reads.
-    depth: Option<wgpu::Texture>,
+    /// The depth textures a soft draw's binding reads: the scene's and
+    /// the surfaces'.
+    depth: Option<(wgpu::Texture, wgpu::Texture)>,
     used: u64,
     /// The published set and the system in it this system mirrors, and
     /// whether its kernels have run for them. A mirror is its births
@@ -246,7 +247,13 @@ fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, Slo
             continue;
         };
         note(|s| s.views += 1);
-        out.push((i, SlotAt { slot, view }, ParticleStage { set: Arc::clone(set), camera, sealed: cameras.sealed(view), rect, view }));
+        // The transparent surfaces the view's list drew before its effects
+        // place (none at another anchor).
+        let surfaces = match &ops[i] {
+            FrameOp::Stage { stage, .. } => stage.surfaces(),
+            _ => None,
+        };
+        out.push((i, SlotAt { slot, view }, ParticleStage { set: Arc::clone(set), camera, sealed: cameras.sealed(view), rect, view, surfaces }));
     }
     out
 }
@@ -261,6 +268,10 @@ struct ParticleStage {
     sealed: Option<RenderCamera>,
     rect: (u32, u32, u32, u32),
     view: u8,
+    /// The transparent surfaces drawn before the view's effects place
+    /// ([`crate::surface_depth`]), which hide the soft draws on the
+    /// camera's side of them.
+    surfaces: Option<Arc<dyn crate::surface_depth::SurfaceSource>>,
 }
 
 impl Stage for ParticleStage {
@@ -349,7 +360,7 @@ impl ParticleStage {
             v.eye[3] = target.size.0 as f32 / GUEST.0 as f32;
             v
         };
-        let view_uniform = uniform(&self.camera);
+        let mut view_uniform = uniform(&self.camera);
         // The first-person weapon's systems ride with the gun: their births
         // are in the sealed camera's world, drawn with its pose under the
         // lens drawn.
@@ -400,6 +411,20 @@ impl ParticleStage {
                 ..Default::default()
             })
         });
+        // The view's transparent surfaces (glass, which writes no depth),
+        // drawn into their own depth ahead of the soft draws, which read it
+        // beside the scene's (`crate::surface_depth`). Soft Particles Off
+        // draws the retail test and reads neither.
+        let surfaces = self.surfaces.as_ref().filter(|_| scene_depth.is_some());
+        crate::surface_depth::publish(self.view, surfaces);
+        let surface_pass = surfaces
+            .and_then(|s| s.surfaces())
+            .filter(|s| !s.ranges.is_empty())
+            .map(|s| crate::surface_depth::SurfacePass::new(device, self.view, target.size, s));
+        view_uniform.viewport = viewport;
+        if surface_pass.is_some() {
+            view_uniform.depth[3] = (view_uniform.depth[3] as u32 | crate::particle_system::depth::SURFACES) as f32;
+        }
         let mut drawn = Vec::new();
         for (index, system) in self.set.systems.iter().enumerate() {
             if system.births.is_empty() || !drawn_by_toggle(system.blend) || !self.owns(system) {
@@ -423,7 +448,12 @@ impl ParticleStage {
             let formats = (target.color_format, target.depth_format, system.blend, lit, soft);
             let texture = held.sprite(&target.queue, &system.bitmap);
             let draw = held.draw(formats.0, formats.1, formats.2, formats.3, formats.4);
-            let depth_view = scene_depth.as_ref().filter(|_| draw.soft());
+            // A soft draw reads the scene's depth and the surfaces'; with no
+            // surfaces drawn, the scene's stands at 18, unread.
+            let depth_view = scene_depth
+                .as_ref()
+                .filter(|_| draw.soft())
+                .map(|d| (d, surface_pass.as_ref().map_or(d, |p| &p.target)));
             // A system of this view no other system has claimed in this
             // encode, made with this room and sprite table.
             // The same system of this set an earlier view of it (the other eye)
@@ -454,7 +484,7 @@ impl ParticleStage {
                         g.updated = false;
                     }
                     let frame_texture = frame_view.map(|v| v.texture().clone());
-                    let depth_texture = depth_view.map(|v| v.texture().clone());
+                    let depth_texture = depth_view.map(|(a, b)| (a.texture().clone(), b.texture().clone()));
                     if !Arc::ptr_eq(&g.bitmap, &system.bitmap)
                         || g.formats != formats
                         || g.frame != frame_texture
@@ -517,7 +547,7 @@ impl ParticleStage {
                     draw,
                     binding,
                     frame: frame_view.map(|v| v.texture().clone()),
-                    depth: depth_view.map(|v| v.texture().clone()),
+                    depth: depth_view.map(|(a, b)| (a.texture().clone(), b.texture().clone())),
                     used: epoch,
                     owner: Some((Arc::downgrade(&self.set), index)),
                     updated: false,
@@ -565,10 +595,11 @@ impl ParticleStage {
         let frame = frame.filter(|_| {
             drawn.iter().any(|d| self.set.systems[d.system].blend.plan().frame())
         });
+        let surface_draws = surface_pass.as_ref().map_or(0, |p| p.draws());
         Ok(ExternalEncoded {
             ranges,
-            draws: ranges,
-            passes: 1,
+            draws: ranges + surface_draws,
+            passes: 1 + usize::from(surface_draws > 0),
             commands: Box::new(move |encoder| {
                 let began = timeline::host_clock::Instant::now();
                 // Each system's view, definition, step and births are
@@ -588,6 +619,10 @@ impl ParticleStage {
                     if let Some((_, _, shade_view)) = shade {
                         uploads.copy(&view_src, view_at, shade_view, 0, view_bytes.len() as u64);
                     }
+                }
+                // The surfaces' pass reads the view as the soft draws do.
+                if let Some(p) = &surface_pass {
+                    uploads.copy(&view_src, view_at, p.uniform(), 0, view_bytes.len() as u64);
                 }
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
                 let mut fresh = Vec::new();
@@ -622,6 +657,10 @@ impl ParticleStage {
                     note(|s| s.compute_passes += u64::from(recorded.passes));
                 }
                 let encoder = uploads.encoder;
+                // The surfaces' depth, before any draw reads it.
+                if let Some(p) = &surface_pass {
+                    p.record(encoder, viewport);
+                }
                 // The smoke's opacity map from the systems' particles as the
                 // kernels left them, then the scene under it shaded.
                 if let Some((s, Some((shade, shade_group, _)), sampler)) = &smoke {
@@ -873,7 +912,7 @@ mod tests {
     fn a_view_with_an_effects_place_draws_its_particles_there() {
         let mut ops = ops();
         // View 0: glass (op 3), the place (op 4), a class-3 part (op 5).
-        ops.insert(4, FrameOp::Stage { slot: SlotAt { slot: Slot::Transparents, view: 0 }, stage: Box::new(super::super::EffectsPlace) });
+        ops.insert(4, FrameOp::Stage { slot: SlotAt { slot: Slot::Transparents, view: 0 }, stage: Box::new(super::super::EffectsPlace::default()) });
         ops.insert(5, op(Slot::Transparents, 0));
         let set = Arc::new(Set { systems: vec![system(&bitmap(1), 1)] });
         let at: Vec<(usize, SlotAt)> = stages(&set, &ops, &cameras()).iter().map(|(i, at, _)| (*i, *at)).collect();
