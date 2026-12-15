@@ -986,6 +986,19 @@ pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     changed
 }
 
+/// A setting as a [`theme::toggle_button`]: the label inside the control,
+/// lit while `on`; a click flips `on`. Prefer it to a [`switch`] in a
+/// toolbar, where a switch would sit between two words. Whether it was
+/// clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: &mut bool) -> bool {
+    let clicked = theme::toggle_button(ui, glyph, text, id, *on);
+    record(Kind::Toggle, &format!("{text}###{id}"));
+    if clicked {
+        *on = !*on;
+    }
+    clicked
+}
+
 /// A filter chip of a chip row (a type to list): a setting, so it records
 /// as a toggle. `on` draws it selected; whether it was clicked.
 pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
@@ -999,17 +1012,30 @@ pub fn filter_chip_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
     theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD + glyph.map_or(0.0, |g| ui.calc_text_size(g)[0] + 4.0)
 }
 
-/// The width of a [`switch`] labelled `text`.
+/// The width of a [`switch`] labelled `text`: the track, the label tight
+/// after it and the clear space it keeps after the label.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
-    SWITCH_W + 8.0 + ui.calc_text_size(text)[0]
+    if text.is_empty() {
+        return SWITCH_W;
+    }
+    SWITCH_W + SWITCH_LABEL_GAP + ui.calc_text_size(text)[0] + SWITCH_TRAIL
 }
 
 /// A switch's track.
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
+/// From the track to its label: tighter than any gap between controls,
+/// so a label reads with its own switch.
+const SWITCH_LABEL_GAP: f32 = 5.0;
+/// The clear space a labelled switch keeps after its label (part of its
+/// hit area), so the next control on the line stands well apart from
+/// the label: with the item spacing after it, at least 14 pt against the
+/// label's 5.
+const SWITCH_TRAIL: f32 = 8.0;
 
-/// A setting switch with a neutral track and a thumb indicating the state.
-/// Returns activation so the caller can apply the change.
+/// A setting switch with a neutral track and a thumb indicating the state,
+/// its label just after the track. Returns activation so the caller can
+/// apply the change.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let h = theme::control_h();
@@ -1035,7 +1061,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
+    dl.add_text([x + SWITCH_W + SWITCH_LABEL_GAP, ty], ink(theme::TEXT), text);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
