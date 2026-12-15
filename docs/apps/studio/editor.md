@@ -193,8 +193,10 @@ no menu bar of its own: the menus are the system's
 - **Game** and **Log** (bottom). Game shows the session, player and
   advanced pairing controls. Log shows every action's result, with
   errors in red.
-- **Status bar**: the latest message, a hint for the viewport or toolbar
-  control under the pointer, and the frame rate.
+- **Status bar**: the latest message while it is still the front
+  document's state (`App::status_bar`; past events stay in the Log), a
+  hint for the viewport or toolbar control under the pointer, and the
+  frame rate.
 - **Unsaved changes**: anything that would drop a tool's unsaved edits
   asks first, naming the tool and listing the other editors with unsaved
   changes (`App::dirty_names`): another source or map (scenario), another
