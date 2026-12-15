@@ -10,8 +10,8 @@
 //! The sink keeps the docs as edited, the docs as last read or saved, and
 //! an undo stack of whole-doc snapshots. Save writes `data::to_yaml` into
 //! the checkout the editor was started from; the folder is polled so a
-//! file changed on disk shows (and is taken when its screen has no
-//! unsaved edits).
+//! file changed on disk shows: taken when its screen has no unsaved
+//! edits, else named, and what Revert puts back from then on.
 //!
 //! Everything this module needs of `ui_kit::data` is in the few calls at
 //! the top ([`with_docs`], [`baked`], [`parse`], [`to_yaml`]).
@@ -486,10 +486,14 @@ impl Ours {
         self.sealed = true;
     }
 
-    /// Puts widget `id` (or the whole screen) back as last read or saved.
+    /// Puts widget `id` (or the whole screen) back as last read or saved:
+    /// the disk's doc when the file changed under unsaved edits.
     pub fn revert(&mut self, screen: &str, id: Option<&str>) -> Result<String, String> {
         let before = self.doc(screen)?.clone();
         let base = self.base[screen].clone();
+        if id.is_none() {
+            self.changed.remove(screen);
+        }
         let after = match id {
             None => base,
             Some(id) => {
@@ -566,9 +570,14 @@ impl Ours {
         !self.dirty_screens().is_empty()
     }
 
-    /// Screens with unsaved edits whose file changed on disk.
+    /// Screens with unsaved edits whose file changed on disk since they
+    /// were read: their base is the disk's doc now, so Revert takes it.
     pub fn changed_on_disk(&self) -> Vec<String> {
-        self.changed.iter().cloned().collect()
+        self.changed
+            .iter()
+            .filter(|s| self.base.get(*s) != self.docs.get(*s))
+            .cloned()
+            .collect()
     }
 
     /// Writes each edited screen into the checkout's UI package.
@@ -623,6 +632,8 @@ impl Ours {
             if edited {
                 if self.base.get(&screen) != Some(&doc) {
                     self.changed.insert(screen.clone());
+                    // The disk's doc is what Revert takes from now on.
+                    self.base.insert(screen.clone(), doc);
                 }
                 continue;
             }
@@ -657,7 +668,11 @@ impl Ours {
                 continue;
             };
             if self.base.get(&screen) != self.docs.get(&screen) {
-                self.changed.insert(screen);
+                // The edits stay; the disk's doc is what Revert takes.
+                if self.base.get(&screen) != Some(&doc) {
+                    self.changed.insert(screen.clone());
+                    self.base.insert(screen, doc);
+                }
                 continue;
             }
             self.base.insert(screen.clone(), doc.clone());

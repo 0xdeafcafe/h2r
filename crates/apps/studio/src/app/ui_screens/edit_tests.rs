@@ -559,3 +559,27 @@ fn undo_refills_the_field_with_what_came_back() {
     edit(&mut app, EditAction::DropText).unwrap();
     assert!(!app.tool_dirty(ToolKind::UiScreens));
 }
+
+/// A file changed on disk under unsaved edits: Revert screen puts back
+/// the disk's doc, not the one first read, and the next save keeps the
+/// change from outside (finding 3).
+#[test]
+fn revert_after_a_change_on_disk_takes_the_disks() {
+    let t = Temp::new("revert-disk");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Local draft".into() }).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("\"Example\"", "\"External\"")).unwrap();
+    edit(&mut app, EditAction::Reload).unwrap();
+    assert_eq!(widget(&mut app, "title").text(), Some("Local draft"));
+    assert_eq!(app.ui_screens.edit.ours.changed_on_disk(), [SCREEN]);
+    edit(&mut app, EditAction::Revert(None)).unwrap();
+    assert_eq!(widget(&mut app, "title").text(), Some("External"));
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(app.ui_screens.edit.ours.changed_on_disk().is_empty());
+    edit(&mut app, EditAction::Move { id: "description".into(), dx: 2, dy: 0, merge: false }).unwrap();
+    edit(&mut app, EditAction::Save).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("External") && !saved.contains("Local draft"), "{saved}");
+}
