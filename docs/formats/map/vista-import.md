@@ -1,7 +1,7 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
 Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `ImportReport`, `Reached`). Tests: `crates/formats/pc-tags/src/import_tests.rs`.
+Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -15,7 +15,7 @@ Vista map --PcSource--> own tag --convert::to_xbox--> --raws::to_xbox--> Xbox-la
                                                                                           |
 Xbox tag store (base) --> shared keys, spas / vrtx / stem ---------------------------------+--> VistaImport
                                                                                           |
-         globals, scenario, ugh! --walk closure--> refusals? --> from_source --> TagSet::build --> bytes
+  globals, scenario, shared ugh! --walk closure--> refusals? --> from_source --> settle own sounds --> TagSet::build --> bytes
 ```
 
 ## How a key reads
@@ -35,15 +35,55 @@ Xbox tag store (base) --> shared keys, spas / vrtx / stem ----------------------
 | `keys()` | the map's own keys, less the `mcsr` tags |
 | `groups()` | the base's group table |
 | `low_detail_region(key)` | the base's for a key it serves; `None` for a converted tag |
-| `roots()` | the globals, the scenario and every sound gestalt the map owns or names, as `from_repo` picks them |
+| `roots()` | the globals, the scenario and every sound gestalt the map names in the shared map (the base's); the map's own gestalt is not a root |
 | `closure(roots)` | `Reached`: every tag the roots reach, and every tag that does not import with its reason (the walk keeps on past a failure) |
 | `report()` | the `ImportReport` of the reads so far |
 
 | Rule | Meaning |
 |---|---|
 | Vista resources | a resource of a converted tag that neither step made (in the Vista map or a Vista shared cache) becomes `Origin::Local`: its bytes are copied into the new map, never left as a pointer into an Xbox cache |
-| `shad` the base lacks | converted; it keeps the part Vista compiled for it and is listed in `vista_shaders` |
+| `shad` the base lacks | converted, then refitted onto the base's template ([Shaders](#shaders)) and listed in `vista_shaders`; a shader no rule fits is refused |
 | A failed conversion | an error naming the tag, recorded in `refused` |
+
+## Shaders
+
+A shader's compiled part (`shad +0x20`) indexes its bitmaps, colours and
+vectors through its template's bindings (`stem +0x58`), and Vista's
+templates bind other slots than the Xbox ones of the same name.
+`import_shaders::to_xbox_shader` takes the own `shad` (Xbox layout), the
+Vista map's template it names and the base's template of that key (else
+the one `nearest_template` names), and tries the rules in order:
+
+| `How` | When | The shader |
+|---|---|---|
+| `Copied` | the two templates' postprocesses are equal | as Vista has it, naming the Xbox template |
+| `Recoloured` | equal but for the colour bindings' target and lane | colours permuted; each colour animation's target, first and second parameter become the paired Xbox binding's target low byte, high byte and lane |
+| `Reslotted { dropped_animations }` | every slot the Xbox template binds is fed by one Vista slot | bitmaps, colours and vectors re-slotted (a slot no binding reads: null bitmap, zero); LODs, layers, passes, implementations, properties and animations empty; parameter bitmaps re-indexed; predicted bitmaps rebuilt |
+| refused | otherwise | an error naming the Xbox slots no Vista binding feeds, the slots two Vista slots feed, or Vista slots past the shader's arrays |
+
+Bindings pair within the k-th implementation of passes with the same
+`spas`:
+
+| Binding | Paired by |
+|---|---|
+| bitmap, vector | target, the n-th of a target with the n-th (both platforms encode them alike) |
+| colour | lane, in order: Vista target bits 5-7 (`0x40`, `0x60`, `0x80`) are Xbox lanes 2, 3, 4; Vista bits 0-4 are a D3D constant register |
+
+| Vista-only template | `nearest_template` |
+|---|---|
+| `opaque\tex_bump_env_dbl_spec` | `opaque\tex_bump_env` |
+| `opaque\tex_bump_no_alpha` | `opaque\tex_bump` |
+
+A template the Vista map does not own (Vista's `shared.map`) refuses the
+shader. A bitmap slot keeps its Vista LOD offset, which is the PC
+bitmap's size.
+
+The ignored `the_owners_shaders_refit` refits every own `shad` of each map
+of `H2_PC_MAPS` onto the template of the store at `H2_TAGS`
+([switches](../../runtime/switches.md)). It prints per map the shaders
+each rule fits and each refusal reason, and, for the shaders the store
+holds by name, how many refits equal the store's tag, whole and in the
+postprocess. It fails on a panic only.
 
 ## Building the map
 
@@ -52,28 +92,101 @@ Xbox tag store (base) --> shared keys, spas / vrtx / stem ----------------------
 | `name`, `cache_type` | the Vista header |
 | `scenario`, `globals` | the Vista index's datums, by key (globals the shared map holds come from the base) |
 | `strings`, `header_template`, `low_detail`, `index_word_14` | the caller's `template` |
-| Roots | the globals, the scenario and every `ugh!` key the map owns or names in the shared map, as `from_repo` picks them |
+| Roots | the globals, the scenario and every `ugh!` key the map names in the shared map |
 
 `to_xbox_map` reads the closure once before building and keeps on past a
-failure. Any tag that fails, or a key in neither the Vista map nor the base,
-fails the call with one line per tag. `to_xbox_map_from` takes a
-`PcSource` already set up (other layouts, caches).
+failure. Any tag that fails fails the call with one line per tag. The set
+is laid out from that closure (`tag_repo_build::build::to_tag_set`).
+`to_xbox_map_from` takes a `PcSource` already set up (other layouts,
+caches).
+
+| A key the closure reaches that is in | Result |
+|---|---|
+| the Vista map or the base | read as [How a key reads](#how-a-key-reads) says |
+| neither (a tag only Vista's shared map holds), named by a tag | left out of the map; each reference to it is null; listed in `absent` with the first tag naming it |
+| neither, and a root | fails the call |
+
+`to_xbox_map_over_store(map, caches, store)` is `to_xbox_map` over the tag
+store at `store`:
+
+| Input | Is |
+|---|---|
+| base | `TagRepo::gameplay(store, cache type)`: the store as the shared map of the Vista map's mode reads it, so the sounds and the gestalt taken from the base are one map's |
+| `strings` | the store's |
+| `index_word_14` | the shared map's |
+| `header_template`, `low_detail` | none: every low-detail picture is laid into the new map's own region |
+
+A main menu has no gameplay view and is refused. A `snd!` taken from the
+base that the shared map's manifest does not list would index another
+map's gestalt: the call fails naming each.
 
 | `ImportReport` field | Holds |
 |---|---|
 | `converted` | own tags converted |
 | `from_base` | keys read from the base, sorted |
 | `dropped` | own `mcsr` tags |
-| `vista_shaders` | own `shad` tags converted |
+| `vista_shaders` | own `shad` tags refitted, each with its `How`, sorted |
 | `refused` | tags that did not import, with the reason |
+| `absent` | tags only Vista's shared map holds, left out, each with the tag naming it |
+| `sounds` | own sounds settled into the map's gestalt ([Sounds](#sounds)) |
+
+## Sounds
+
+| Gestalt (`ugh!`) | Covers | In the Xbox map |
+|---|---|---|
+| the shared map's (named, served by the base) | every sound the map names in the shared map | a root: the map's one gestalt |
+| the map's own | only the map's own sounds | not a root; `settle` appends its rows to the one gestalt |
+
+A `snd!` is 20 bytes of indices into its map's one gestalt. Between
+`from_source` and `TagSet::build`, `to_xbox_map_from` calls
+`import_sounds::settle` with the map's own gestalt and every own `snd!`
+the built set holds. For each sound it appends the rows the sound names
+(playback, scale, pitch ranges, permutations, chunks, custom playback,
+extra info, promotion, import names) to the set's gestalt, copies the
+chunks' resources into the set and rewrites the sound's indices. The
+merge is `tag_writers::sounds::repo::RepoSounds` over `merge_sound`
+([sound.md](../tags/sound.md)); playbacks, scales, parameters and import
+names are deduplicated against the base's rows. With no gestalt in the
+set (a main menu), the own sounds make a new one.
+
+| `snd!` compression, encoding | Bytes the chunks hold | Settled |
+|---|---|---|
+| 1, 0 or 1 (Xbox ADPCM), rate selector 0 to 2 | Xbox ADPCM blocks, the same bytes as Xbox | yes |
+| 1 or 4, 2 (codec), first chunk starts with the ASF header GUID | WMA in ASF | yes |
+| 1 or 4, 2 (codec), first chunk starts with `MEDIATYPE_Audio` | WMA packets behind a 0x5c-byte `AM_MEDIA_TYPE` header (a main menu's music) | refused |
+| any other | - | refused |
+
+A refused sound fails the import with a line naming it; every refusal is
+listed and nothing is merged. More than one own gestalt with own sounds
+in the set fails the import.
+
+## The command
+
+```sh
+h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map
+```
+
+`h2 cache import` (`crates/apps/h2-tools/src/cache_import.rs`) runs
+`to_xbox_map_over_store` and writes the map.
+
+| Flag | Is |
+|---|---|
+| `MAP` | a Halo 2 Vista map; an MCC map is refused |
+| `-o, --out <FILE>` | the cache file to write (required; `--force` overwrites) |
+| `--tags <DIR>` | the Xbox tag store (default: the data root's) |
+| `--caches <DIR>` | the folder of the Vista `mainmenu.map`, `shared.map` and `single_player_shared.map` the map's raw pointers name (default: `MAP`'s folder) |
+| `--json` | the report as JSON |
+
+The report gives the own tags converted, the tags taken from the store,
+the sounds merged, the shaders refitted by `How`, the cursors dropped and
+each tag left out with the tag naming it.
 
 ## Rules and limits
 
 - Locale tables are not placed (`from_repo` runs `tag_repo_build::locales::place`; this path does not).
 - A BSP or lightmap whose geometry `raws::to_xbox` refuses ([pc-layouts.md](../tags/pc-layouts.md#converting-raw-resources)) fails the import.
-- A tag only Vista's shared map holds (it is in neither the map nor the store) fails the import.
-- An own sound keeps its indices into the Vista map's own gestalt; nothing merges that gestalt with the base's.
-- A reference to an `mcsr` tag that survives conversion fails the build.
+- A tag only Vista's shared map holds (it is in neither the map nor the store) is left out and listed; what it placed in the level (a scenery, a sound scenery, a crate) is missing from the imported map.
+- A reference to an `mcsr` tag is null in the built map.
 
 ## Checked on the owner's maps
 
@@ -82,13 +195,18 @@ of each map of `H2_PC_MAPS` other than the main menu and shared caches,
 through `VistaImport` over the store at `H2_TAGS`
 ([switches](../../runtime/switches.md)). It prints per group the tags
 converted, taken from the base and refused, with the first reason, and
-fails on a refusal in a group outside its `KNOWN_REFUSED` list (**V** that
+fails on a refusal in a group outside its `KNOWN_REFUSED` list (`shad` is in it: a shader no rule fits is refused) (**V** that
 test).
 
 | Map | Own tags | Closure | Do not import |
 |---|---|---|---|
-| multiplayer 1 | 229 | 3845 | 4: the `sbsp` (a geometry block with no vertex descriptors), the `ltmp` (Vista vertex type `0x2e`, stride 4), a `scen` and an `ssce` of Vista's shared map |
+| multiplayer 1 | 229 | 3845 | 4: the `sbsp`, the `ltmp`, a `scen` and an `ssce` of Vista's shared map |
 | multiplayer 2 | 329 | 3962 | 4: the `sbsp`, the `ltmp`, a `scen` and a `bloc` of Vista's shared map |
+
+The measured run refused the `sbsp` for its decorator streams (descriptors
+inline in the section) and the `ltmp` for its colour stream (Vista `0x2e`);
+[pc-geometry.md](../tags/pc-geometry.md) has rules for both, and the run
+has not been repeated with them.
 
 The BSP and lightmap name most of a map's own shaders and bitmaps, so the
 closure grows when they convert.
@@ -97,8 +215,8 @@ closure grows when they convert.
 
 - Whether a built map loads and plays in the game.
 - Whether the Xbox store holds every `spas` and `stem` the maps' own shaders name: the closure does not reach them until the BSP converts.
-- Whether a Vista `shad` with its Vista compiled part renders right on the Xbox engine.
-- Whether an own sound plays: its bytes are Xbox ADPCM on file, but its gestalt rows are not merged.
+- Whether a refitted `shad` renders right on the Xbox engine, and the counts of `the_owners_shaders_refit` (not run yet).
+- Whether a settled own sound plays in the game.
 
 ## Related
 

@@ -2,7 +2,8 @@
 //! tags under real group names, laid out with [`to_pc_set`] and read with
 //! invented layouts; the base is an in-memory Xbox store.
 use crate::disc_tests::{maps, source};
-use crate::import::{VistaImport, from_base, to_xbox_map_from};
+use crate::import::{VistaImport, from_base, to_xbox_map_from, to_xbox_map_over_store};
+use crate::import_shaders::How;
 use crate::lay::{PcOptions, to_pc_set};
 use crate::source::PcSource;
 use map::{CacheType, FourCC, Map, TagGroup, TagId};
@@ -26,6 +27,10 @@ group scnr 0x218 align 4
   0x8 tagref
 group shad 0x5c align 4
   0x0 tagref
+  0x20 block 0x7c align 4
+group stem 0x60 align 4
+  0x0 tagref
+  0x58 block 0x28 align 4
 group spas 0x4 align 4
 group mcsr 0x4 align 4
 ";
@@ -49,6 +54,9 @@ fn shader_key() -> TagKey {
 }
 fn pass_key() -> TagKey {
     key("spas", "invented\\pass")
+}
+fn stem_key() -> TagKey {
+    key("stem", "invented\\template")
 }
 fn cursor_key() -> TagKey {
     key("mcsr", "invented\\cursor")
@@ -99,6 +107,29 @@ fn with_refs(key: TagKey, size: usize, refs: &[(usize, TagKey)]) -> LooseTag {
     one(key, bytes, fields, Vec::new())
 }
 
+/// `tag` with one zeroed element of `size` bytes in the block at `at` of
+/// its root.
+fn with_block(mut tag: LooseTag, at: u32, size: usize) -> LooseTag {
+    let Body::Tree(t) = &mut tag.body else { unreachable!() };
+    put(&mut t.nodes[0].bytes, at as usize, 1);
+    t.nodes[0].fields.push((at, Value::Block(1)));
+    t.nodes[0].fields.sort_by_key(|f| f.0);
+    t.nodes.push(Node {
+        bytes: vec![0; size],
+        count: 1,
+        size: size as u32,
+        align: 4,
+        fields: Vec::new(),
+    });
+    tag
+}
+
+/// The template, alike on both sides: it names the pass and has an empty
+/// compiled part.
+fn stem_tag() -> LooseTag {
+    with_block(with_refs(stem_key(), 0x60, &[(0, pass_key())]), 0x58, 0x28)
+}
+
 /// The Vista map's own tags.
 fn vista_tags() -> Vec<LooseTag> {
     vec![
@@ -109,7 +140,8 @@ fn vista_tags() -> Vec<LooseTag> {
             vec![raw()],
         ),
         with_refs(scenario_key(), 0x218, &[(0, shader_key()), (8, strings_key())]),
-        with_refs(shader_key(), 0x5c, &[(0, pass_key())]),
+        with_block(with_refs(shader_key(), 0x5c, &[(0, stem_key())]), 0x20, 0x7c),
+        stem_tag(),
         one(pass_key(), vec![1; 4], Vec::new(), Vec::new()),
         one(cursor_key(), vec![4; 4], Vec::new(), Vec::new()),
     ]
@@ -168,11 +200,11 @@ fn base_strings() -> LooseTag {
     one(strings_key(), vec![3; 4], Vec::new(), Vec::new())
 }
 
-/// The Xbox store: the `spas` (other bytes than Vista's) and the shared
-/// strings tag, less `without`.
+/// The Xbox store: the `spas` (other bytes than Vista's), the template and
+/// the shared strings tag, less `without`.
 fn base(without: &[TagKey]) -> Mem {
     Mem {
-        tags: [base_pass(), base_strings()]
+        tags: [base_pass(), stem_tag(), base_strings()]
             .into_iter()
             .filter(|t| !without.contains(&t.key))
             .collect(),
@@ -205,7 +237,7 @@ fn an_own_tag_converts_to_the_xbox_layout() {
     let got = import.read(&shader_key()).unwrap().unwrap();
     let root = &got.tree().unwrap().nodes[0];
     assert_eq!((root.size, root.bytes.len()), (0x54, 0x54), "the Xbox `shad` root");
-    assert_eq!(root.fields, [(4, Value::Ref(pass_key()))]);
+    assert_eq!(root.fields, [(4, Value::Ref(stem_key())), (0x20, Value::Block(1))]);
     // A resource of an own tag is read from the Vista map.
     let globals = import.read(&globals_key()).unwrap().unwrap();
     let r = globals.tree().unwrap().raws[0].clone();
@@ -213,7 +245,7 @@ fn an_own_tag_converts_to_the_xbox_layout() {
     assert_eq!(import.raw(&r).unwrap(), RAW);
     let report = import.report();
     assert_eq!(report.converted, 2);
-    assert_eq!(report.vista_shaders, [shader_key()]);
+    assert_eq!(report.vista_shaders, [(shader_key(), How::Copied)]);
     assert!(report.from_base.is_empty() && report.refused.is_empty());
 }
 
@@ -254,12 +286,31 @@ fn a_missing_base_tag_is_an_error_naming_it() {
 #[test]
 fn every_tag_that_does_not_import_is_listed() {
     let map = vista_map();
-    let mut store = base(&[pass_key(), strings_key()]);
+    let mut store = base(&[pass_key(), stem_key()]);
     let err = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap_err().to_string();
-    for k in [pass_key(), strings_key()] {
-        assert!(err.contains(&k.to_string()), "{k} missing from: {err}");
-    }
-    assert!(err.contains("2 tags do not import"), "{err}");
+    // The shader fails for its template; the walk goes no further down it.
+    assert!(err.contains(&shader_key().to_string()) && err.contains(&stem_key().to_string()), "{err}");
+    assert!(err.contains("1 tags do not import"), "{err}");
+    let mut store = base(&[pass_key()]);
+    let err = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap_err().to_string();
+    assert!(err.contains(&pass_key().to_string()) && err.contains("1 tags do not import"), "{err}");
+}
+
+/// A tag only Vista's shared map holds: the map builds without it, the
+/// reference to it is null and the report names it with the tag naming it.
+#[test]
+fn a_tag_in_neither_the_map_nor_the_base_is_left_out_and_reported() {
+    let map = vista_map();
+    let mut store = base(&[strings_key()]);
+    let (bytes, report) = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap();
+    assert_eq!(report.absent, [(strings_key(), scenario_key())]);
+    assert!(report.refused.is_empty());
+    let mut xbox = Map::from_reader(Cursor::new(bytes)).unwrap();
+    assert!(xbox.tags().iter().all(|t| t.group != strings_key().group), "the absent tag is not in the map");
+    let scenario = xbox.scenario().unwrap().id;
+    let data = xbox.read_tag_bytes(scenario).unwrap();
+    assert_eq!(data[8 + 4..8 + 8], [0xff; 4], "the reference to it is null");
+    assert_ne!(data[4..8], [0xff; 4], "the reference to the shader is kept");
 }
 
 #[test]
@@ -284,22 +335,22 @@ fn the_built_map_parses_and_lists_its_tags() {
         .iter()
         .filter_map(|t| Some(TagKey::new(t.group, t.name.clone()?)))
         .collect();
-    let want: BTreeSet<TagKey> = [globals_key(), scenario_key(), shader_key(), pass_key(), strings_key()]
+    let want: BTreeSet<TagKey> = [globals_key(), scenario_key(), shader_key(), stem_key(), pass_key(), strings_key()]
         .into_iter()
         .collect();
     assert_eq!(got, want);
     assert_eq!(xbox.scenario().unwrap().group, four("scnr"));
     assert_eq!(xbox.globals().unwrap().group, four("matg"));
     assert_eq!(report.converted, 3);
-    assert_eq!(report.from_base, [pass_key(), strings_key()]);
+    assert_eq!(report.from_base, [pass_key(), stem_key(), strings_key()]);
     assert_eq!(report.dropped, [cursor_key()]);
-    assert_eq!(report.vista_shaders, [shader_key()]);
-    assert!(report.refused.is_empty());
+    assert_eq!(report.vista_shaders, [(shader_key(), How::Copied)]);
+    assert!(report.refused.is_empty() && report.absent.is_empty());
 }
 
 /// Groups with tags the owner's maps do not import yet. Filled from the
 /// runs of the test below.
-const KNOWN_REFUSED: &[&str] = &["bloc", "ltmp", "sbsp", "scen", "ssce"];
+const KNOWN_REFUSED: &[&str] = &["bloc", "ltmp", "sbsp", "scen", "shad", "ssce"];
 
 /// The owner's Vista maps over the Xbox tag store: every key of each map
 /// that is not a main menu or shared cache read through [`VistaImport`].
@@ -343,11 +394,17 @@ fn the_owners_multiplayer_maps_import() {
             }
         }
         println!(
-            "{stem}: {} own tags; the closure reaches {} tags, {} do not import",
+            "{stem}: {} own tags; the closure reaches {} tags, {} do not import, {} are absent",
             own.len(),
             reached.tags.len(),
-            reached.failed.len()
+            reached.failed.len(),
+            reached.absent.len()
         );
+        let mut absent: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, _) in &reached.absent {
+            *absent.entry(hex_fourcc(key.group)).or_default() += 1;
+        }
+        println!("absent by group: {absent:?}");
         println!("group  converted  from base  refused  first reason");
         for (group, (converted, based, refused, why)) in &groups {
             println!(
@@ -362,4 +419,53 @@ fn the_owners_multiplayer_maps_import() {
         bad.len(),
         bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
     );
+}
+
+/// The owner's Vista multiplayer maps built over the Xbox tag store
+/// ([`to_xbox_map_over_store`]): each must build and read back as an Xbox
+/// map with a scenario and globals. Prints the size, the tag count and the
+/// report's counts.
+#[test]
+#[ignore = "needs H2_PC_MAPS (Halo 2 Vista maps) and H2_TAGS (the Xbox tag store)"]
+fn the_owners_multiplayer_maps_build_over_the_store() {
+    let store = PathBuf::from(std::env::var_os("H2_TAGS").expect("H2_TAGS: the Xbox tag store"));
+    let (paths, caches) = maps();
+    let caches: Vec<(map::ResourceFile, &PcMap)> = caches.iter().map(|(f, m)| (*f, m)).collect();
+    let mut bad: Vec<String> = Vec::new();
+    let mut built = 0;
+    for path in &paths {
+        let map = PcMap::open(path).unwrap();
+        if map.header().cache_type != CacheType::Multiplayer {
+            continue;
+        }
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let (bytes, report) = match to_xbox_map_over_store(&map, &caches, &store) {
+            Ok(done) => done,
+            Err(e) => {
+                bad.push(format!("{stem}: {e}"));
+                continue;
+            }
+        };
+        let xbox = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+        assert!(xbox.scenario().is_some() && xbox.globals().is_some(), "{stem}");
+        let mut how: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, h) in &report.vista_shaders {
+            *how.entry(format!("{h:?}")).or_default() += 1;
+        }
+        let mut absent: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, _) in &report.absent {
+            *absent.entry(hex_fourcc(key.group)).or_default() += 1;
+        }
+        println!(
+            "{stem}: {} bytes, {} tags; {} converted, {} from the store, {} sounds settled, shaders {how:?}, absent {absent:?}",
+            bytes.len(),
+            xbox.tags().len(),
+            report.converted,
+            report.from_base.len(),
+            report.sounds
+        );
+        built += 1;
+    }
+    assert!(bad.is_empty(), "{} maps do not build:\n{}", bad.len(), bad.join("\n"));
+    assert!(built > 0, "no multiplayer map in H2_PC_MAPS");
 }

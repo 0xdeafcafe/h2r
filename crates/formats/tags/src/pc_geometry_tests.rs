@@ -302,6 +302,198 @@ fn a_lightmap_bucket_keeps_its_empty_slot() {
 }
 
 #[test]
+fn a_lightmap_bucket_colour_gains_a_zero_byte() {
+    let vectors = u32s(&[pack_normpacked3([0.0, 0.5, 0.5]); 3]);
+    let colours = vec![10, 20, 30, 255, 0, 128, 7, 7, 7];
+    let xbox = section(
+        &BUCKET_SECTION,
+        Vec::new(),
+        &[(0x30, 4, vectors), (0x2f, 3, colours)],
+    );
+    let pc = to_pc(&xbox).unwrap();
+    let got = streams(&pc);
+    assert_eq!((got[1].0, got[1].1), (0x2e, 4));
+    assert_eq!(got[1].2, [10, 20, 30, 0, 255, 0, 128, 0, 7, 7, 7, 0]);
+    assert_eq!(from_pc(&pc, Packing::NONE).unwrap(), xbox);
+
+    // A fourth byte the Xbox's three cannot carry.
+    let mut lit = got[1].2.clone();
+    lit[3] = 1;
+    let pc = section(
+        &BUCKET_SECTION,
+        Vec::new(),
+        &[(0x2f, 12, got[0].2.clone()), (0x2e, 4, lit)],
+    );
+    assert!(from_pc(&pc, Packing::NONE).is_err());
+}
+
+/// A decorator cache block's section struct (`0x88` bytes).
+const DECORATOR: u32 = 0x88;
+/// Its decal and sprite vertex fields, each its own descriptor.
+const DECALS: u16 = 0x18;
+const SPRITES: u16 = 0x58;
+
+/// A section of `size` bytes with `extras` and streams whose descriptor is
+/// the field they patch: `(field, type, stride, bytes)`.
+fn inline_section(size: u32, extras: Vec<ResourceData>, streams: &[(u16, u8, u8, Vec<u8>)]) -> EncodedSection {
+    let mut section = vec![0; size as usize];
+    let mut resources = extras;
+    for (field, t, s, bytes) in streams {
+        section[usize::from(*field)] = *t;
+        section[usize::from(*field) + 1] = *s;
+        resources.push(res(ResourceKind::VertexBuffer, *field, INLINE_DESCRIPTOR, bytes.clone()));
+    }
+    let layout = SectionLayout {
+        section_size: size,
+        parts: None,
+        part_stride: 0,
+        subparts: None,
+        subpart_stride: 0,
+        subparts_tile_indices: false,
+        indices: None,
+        vertex_buffers: 0,
+        descriptor_stride: DESCRIPTOR_STRIDE,
+    };
+    encode_section(&layout, &SectionData::new(section, resources)).expect("invented section encodes")
+}
+
+/// The (type, stride, bytes) of the inline stream at each field.
+fn inline_streams(e: &EncodedSection, fields: &[u16]) -> Vec<Raw> {
+    let data = open(e).expect("converted section parses");
+    fields
+        .iter()
+        .map(|&f| {
+            let at = usize::from(f);
+            assert!(data.section[at + 2..at + 0x20].iter().all(|&b| b == 0), "descriptor tail kept zero");
+            let bytes = data
+                .resource(ResourceKind::VertexBuffer, f, INLINE_DESCRIPTOR)
+                .expect("inline stream data")
+                .to_vec();
+            (data.section[at], data.section[at + 1], bytes)
+        })
+        .collect()
+}
+
+/// The blocks a decorator cache block carries beside its vertex buffers:
+/// placements, the decal and sprite vertices in the tag's own form, and
+/// their indices.
+fn decorator_extras() -> Vec<ResourceData> {
+    vec![
+        res(ResourceKind::Block, 0, 0x18, vec![0x5a; 0x30]),
+        res(ResourceKind::Block, 0x8, 0x20, vec![0x11; 0x40]),
+        res(ResourceKind::Block, 0x10, 2, s16s(&[0, 1, 1])),
+        res(ResourceKind::Block, 0x48, 0x30, vec![0x22; 0x30]),
+        res(ResourceKind::Block, 0x50, 2, s16s(&[0, 0, 0])),
+    ]
+}
+
+#[test]
+fn decorator_decals_and_sprites_convert_through_their_inline_descriptors() {
+    let colour = [0x4c, 0x46, 0x42, 0];
+    let decal = |p: [f32; 3], uv: [i16; 2]| [f32s(&p), s16s(&uv), colour.to_vec()].concat();
+    let decals = [decal([1.0, -2.0, 3.5], [0, 32767]), decal([-7.25, 0.5, 0.0], [16384, 100])].concat();
+    let sprite = |p: [f32; 3], a: [f32; 3], b: [f32; 3], uv: [i16; 2]| {
+        [f32s(&p), u32s(&[pack_normpacked3(a), pack_normpacked3(b)]), s16s(&uv), colour.to_vec()].concat()
+    };
+    let sprites = sprite([9.0, 8.0, 7.0], [0.0, -0.25, 0.0], [0.0, 0.0, 1.0], [8000, 32000]);
+    let xbox = inline_section(
+        DECORATOR,
+        decorator_extras(),
+        &[(DECALS, 0x35, 20, decals.clone()), (SPRITES, 0x37, 28, sprites.clone())],
+    );
+    let pc = to_pc(&xbox).unwrap();
+    let got = inline_streams(&pc, &[DECALS, SPRITES]);
+    assert_eq!((got[0].0, got[0].1, got[0].2.len()), (0x33, 32, 64));
+    assert_eq!((got[1].0, got[1].1, got[1].2.len()), (0x35, 48, 48));
+    // Decal: position and colour copied, the coordinate twice.
+    let row = &got[0].2[..32];
+    assert_eq!(row[..12], decals[..12]);
+    assert_eq!(floats_of(&row[12..28]), [0.0, 1.0, 0.0, 1.0]);
+    assert_eq!(row[28..], colour);
+    // Sprite: the two vectors and the coordinate as floats.
+    let row = &got[1].2;
+    assert_eq!(row[..12], sprites[..12]);
+    let a = unpack_normpacked3(pack_normpacked3([0.0, -0.25, 0.0]));
+    assert_eq!(floats_of(&row[12..24]), a);
+    assert_eq!(floats_of(&row[24..36]), [0.0, 0.0, 1.0]);
+    assert_eq!(floats_of(&row[36..44]), [snorm_f(8000), snorm_f(32000)]);
+    assert_eq!(row[44..], colour);
+    // Every other resource kept; the counts differ per stream.
+    let kept = |e: &EncodedSection| {
+        open(e)
+            .unwrap()
+            .resources
+            .into_iter()
+            .filter(|r| r.kind != ResourceKind::VertexBuffer)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&pc), kept(&xbox));
+    let kinds: Vec<_> = pc_streams(&pc)
+        .unwrap()
+        .iter()
+        .map(|s| (s.field, s.slot, s.kind, s.count))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(DECALS, None, PcVertexKind::DecalVertex, 2), (SPRITES, None, PcVertexKind::SpriteVertex, 1)]
+    );
+    assert_eq!(from_pc(&pc, Packing::NONE).unwrap(), xbox);
+}
+
+#[test]
+fn a_decal_whose_second_coordinate_differs_is_refused() {
+    let row = [f32s(&[0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.25]), vec![1, 2, 3, 0]].concat();
+    let pc = inline_section(DECORATOR, decorator_extras(), &[(DECALS, 0x33, 32, row)]);
+    assert!(from_pc(&pc, Packing::NONE).is_err());
+    let far = [f32s(&[0.0; 3]), f32s(&[1.5, 0.0, 0.0]), f32s(&[0.0; 3]), f32s(&[0.0; 2]), vec![0; 4]].concat();
+    let pc = inline_section(DECORATOR, decorator_extras(), &[(SPRITES, 0x35, 48, far)]);
+    assert!(from_pc(&pc, Packing::NONE).is_err());
+}
+
+#[test]
+fn a_particle_model_converts_its_inline_stream() {
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    let words = u32s(&[
+        pack_normpacked3([0.0, 0.0, 1.0]),
+        pack_normpacked3([s, s, 0.0]),
+        pack_normpacked3([-s, s, 0.0]),
+    ]);
+    let row = [f32s(&[0.5, -0.25, 2.0]), words, f32s(&[0.75, 1.5])].concat();
+    let xbox = inline_section(0x20, Vec::new(), &[(0, 0x3d, 32, [row.clone(), row.clone()].concat())]);
+    let pc = to_pc(&xbox).unwrap();
+    let got = inline_streams(&pc, &[0]);
+    assert_eq!((got[0].0, got[0].1, got[0].2.len()), (0x3b, 56, 112));
+    let v = &got[0].2[..56];
+    assert_eq!(v[..12], row[..12]);
+    let want: Vec<f32> = (0..3).flat_map(|k| unpack_normpacked3(u32_at(&row, 12 + 4 * k))).collect();
+    assert_eq!(floats_of(&v[12..48]), want);
+    assert_eq!(v[48..], row[24..]);
+    assert_eq!(from_pc(&pc, Packing::NONE).unwrap(), xbox);
+}
+
+#[test]
+fn an_inline_descriptor_past_the_section_is_refused() {
+    let data = SectionData::new(
+        vec![0; 0x20],
+        vec![res(ResourceKind::VertexBuffer, 0x10, INLINE_DESCRIPTOR, vec![0; 32])],
+    );
+    let layout = SectionLayout {
+        section_size: 0x20,
+        parts: None,
+        part_stride: 0,
+        subparts: None,
+        subpart_stride: 0,
+        subparts_tile_indices: false,
+        indices: None,
+        vertex_buffers: 0,
+        descriptor_stride: DESCRIPTOR_STRIDE,
+    };
+    let block = encode_section(&layout, &data).unwrap();
+    assert!(to_pc(&block).is_err());
+    assert!(pc_streams(&block).is_err());
+}
+
+#[test]
 fn vista_floats_survive_the_xbox_form_within_a_step() {
     let positions = [0.1234f32, -0.98765, 0.5, 1.0, -1.0, 0.000_01];
     let uvs = [0.25f32, -0.333, 0.9, 0.0001];
@@ -357,15 +549,16 @@ fn types_without_a_settled_counterpart_are_refused() {
             &[(t, s, vec![0; n * usize::from(s)])],
         )
     };
-    // Xbox four-node positions, the lightmap bytes and the Halo 3 colour.
-    for (t, s) in [(0x0a, 16), (0x2f, 3), (0x2e, 4), (0x1b, 8), (0x07, 12)] {
+    // Xbox four-node positions, the Halo 3 colour and the decorator set's
+    // vertices (no Vista map here holds one).
+    for (t, s) in [(0x0a, 16), (0x2e, 4), (0x33, 32), (0x1b, 8), (0x07, 12)] {
         let err = to_pc(&model(t, s, 2)).unwrap_err();
         assert!(
             matches!(err, Error::VertexType { platform: "Xbox", type_id, stride } if type_id == t && stride == s),
             "{err}"
         );
     }
-    for (t, s) in [(0x2e, 4), (0x08, 20), (0x19, 12), (0x03, 16)] {
+    for (t, s) in [(0x2e, 3), (0x08, 20), (0x19, 12), (0x03, 16), (0x31, 56)] {
         let block = model(t, s, 2);
         let err = from_pc(&block, Packing::from_flags(3)).unwrap_err();
         assert!(
@@ -468,15 +661,16 @@ fn vista_render_model_sections_read_with_the_pc_kinds() {
                 let vertices = usize::from(u16_at(record, 4));
                 let data = open(&block).unwrap();
                 for s in &streams {
+                    let slot = s.slot.unwrap_or_else(|| panic!("{at}: an inline descriptor"));
+                    assert_eq!(s.field, 0x38, "{at}: slot {slot}");
                     let bytes = data
-                        .resource(ResourceKind::VertexBuffer, 0x38, s.slot as u16)
-                        .unwrap_or_else(|| panic!("{at}: slot {} has no data", s.slot));
-                    assert_eq!(s.count, vertices, "{at}: slot {}", s.slot);
+                        .resource(ResourceKind::VertexBuffer, 0x38, slot as u16)
+                        .unwrap_or_else(|| panic!("{at}: slot {slot} has no data"));
+                    assert_eq!(s.count, vertices, "{at}: slot {slot}");
                     assert_eq!(
                         bytes.len(),
                         vertices * usize::from(s.stride),
-                        "{at}: slot {}",
-                        s.slot
+                        "{at}: slot {slot}"
                     );
                 }
                 checked += 1;

@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use crate::parts::{group, Part, PartClass};
+use crate::parts::{Part, PartClass};
 
 /// What the renderer is told was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

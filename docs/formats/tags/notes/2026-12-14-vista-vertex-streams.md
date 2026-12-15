@@ -75,5 +75,6 @@ on the Xbox.
 
 Xbox `0x1f` s16 values over 32767 and Vista `0x1d` floats both lie in
 `[0, 0.999]`. Xbox `0x2f` is 3 bytes of 0 to 245; Vista `0x2e` is 3 bytes of
-0 to 201 and a fourth always zero. The maps share no lightmap, so which
-Xbox byte becomes which Vista byte is open.
+0 to 201 and a fourth always zero. The maps share no lightmap; the byte
+order is settled from each map's own lightmap in
+[2026-12-15-vista-inline-streams.md](2026-12-15-vista-inline-streams.md#lightmap-colour).
