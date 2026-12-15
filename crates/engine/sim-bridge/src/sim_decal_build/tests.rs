@@ -10,6 +10,7 @@
 use guest_layout::entry::{self, Cx, EntryFuture, GuestCall, Regs};
 use guest_layout::memory::GuestMemory;
 use guest_layout::testing::FakeGuest;
+use lifted::Code;
 use runtime::CpuAbi;
 use sim_effects::decal_build::emit::Shade;
 use sim_effects::decal_build::{ClusterId, Fpu};
