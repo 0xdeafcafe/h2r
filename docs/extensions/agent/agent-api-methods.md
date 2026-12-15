@@ -89,7 +89,7 @@ connection to hold `session.claim`.
 | `lighting.reload` | act | [`lighting`](agent-api.md#lighting-where-each-bsps-lightmaps-come-from) |
 | `water.state` | read | [`water`](agent-api.md#water-the-packages-placed-water) |
 | `water.reload` | act | [`water`](agent-api.md#water-the-packages-placed-water) |
-| `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
+| `edit.map`, `edit.tags`, `edit.get`, `edit.changes`, `edit.paths` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
 | `world.instance.set`, `world.instance.remove`, `world.instance.clear` | act | [Live instances](agent-api-edit.md#live-instances) |
