@@ -202,9 +202,6 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
-    /// The Review panel floats over the frame when View shows it; the
-    /// drawer holds the Log, Problems and Console (with the Chat).
-    show_review: bool,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -405,7 +402,6 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
-            show_review: false,
             native_menu: false,
             native_entries: Vec::new(),
             fonts,
@@ -644,6 +640,7 @@ impl Studio {
         if app.jobs.reveal.is_some() {
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
+        self.review_focus(app);
         if let Some(d) = self.show_drawer.take() {
             app.frame.home = false;
             app.frame.drawer = Some(d);
@@ -654,10 +651,6 @@ impl Studio {
         self.command_panel(app);
         self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
         self.previous_scope = Some(scope);
-        {
-            let _t = span("ui.review");
-            self.review_window(ui, app, &mut actions, gpu);
-        }
         {
             let _t = span("ui.image_gen");
             // The image editor over any bench, opened from a bitmap's slot
@@ -728,6 +721,7 @@ impl Studio {
             "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
             "imports" => Some(Drawer::Imports),
+            "review" => Some(Drawer::Review),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
         };
@@ -738,7 +732,6 @@ impl Studio {
         }
         match bare.as_str() {
             "browser" | "library" => frame::show_repository(app),
-            "review" => self.show_review = true,
             "chat" => self.open_chat(),
             "game" | "viewport" => {
                 self.play.focus_level_game(app);
@@ -1835,9 +1828,8 @@ impl Studio {
         self.problems = st;
     }
 
-    /// The Review panel (`ui/review.rs`): a floating window View shows. An
-    /// item opened from elsewhere, or `shell.panel review`, shows it and
-    /// brings it forward.
+    /// The Review tab of the drawer (`ui/review.rs`), in the drawer's own
+    /// region under the page: it never covers the World or a column.
     fn review_window(
         &mut self,
         ui: &Ui,
@@ -1846,27 +1838,22 @@ impl Studio {
         gpu: &mut Gpu<'_>,
     ) {
         let mut st = std::mem::take(&mut self.review);
-        if std::mem::take(&mut app.reviews.focus) {
-            st.focus = 3;
-            self.show_review = true;
-        }
-        if !self.show_review {
-            self.review = st;
-            return;
-        }
         let focus = st.focus > 0;
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
-        let mut open = true;
-        ui.window(&key)
-            .opened(&mut open)
-            .size([520.0, 360.0], Condition::FirstUseEver)
-            .focused(focus)
-            .build(|| {
-                review::draw(ui, app, &mut st, actions, gpu);
-            });
-        self.show_review = open;
+        frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
+            review::draw(ui, app, &mut st, actions, gpu);
+        });
         self.review = st;
+    }
+
+    /// An item opened from elsewhere (`review.get {open}`, the Chat's Open
+    /// review) shows the Review tab of the drawer.
+    fn review_focus(&mut self, app: &mut App) {
+        if std::mem::take(&mut app.reviews.focus) {
+            self.review.focus = 3;
+            self.show_drawer = Some(crate::app::frame::Drawer::Review);
+        }
     }
 
     /// Open the Chat in the Console drawer, as View > Chat does when it is

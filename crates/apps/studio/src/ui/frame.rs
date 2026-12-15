@@ -1453,6 +1453,10 @@ impl Studio {
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
             }
+            Drawer::Review => {
+                next(r);
+                self.review_window(ui, app, actions, gpu);
+            }
             Drawer::Imports => {
                 let (list, detail) = r.split_x(r.size[0] * 0.58);
                 super::imports_panel::list_pane(ui, app, list);
