@@ -30,6 +30,9 @@ tags.workspace = true
 tag-repo-build.workspace = true
 # The animation builder reads authored keys and bakes the jmad stream.
 anim-edit.workspace = true
+# The level build asks the Weapons axis's game whether a match dual wields
+# (`sandbox_source::dual_wield`, docs/dev/game-capabilities.md).
+game-registry.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
 sound-edit.workspace = true
 serde.workspace = true
@@ -98,6 +101,11 @@ live-proto.workspace = true
 
 [dev-dependencies]
 tag-defs-data.workspace = true
+# The games' manifests, registered as the composition roots do, for the
+# dual wield tests (`sandbox_dual_wield_tests`).
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).

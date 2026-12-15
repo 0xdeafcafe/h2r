@@ -216,7 +216,7 @@ A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the
 
 A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys. The four ports share [CE equipment models](objects/models.md#ce-equipment-models).
 
-The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs.
+The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs. With a set whose game answers `weapon.dual_wield` other than off (Halo 2's, Halo 3's), `sandbox_source/dual_wield.rs` gives each player biped without `dual` classes the Weapons axis player's, retargeted by node role; a Halo 1 biped dual wields under Halo 2 weapons, and Halo 2 bipeds stay single under Halo 1's ([game-capabilities.md](../../dev/game-capabilities.md#dual-modes-at-build)).
 
 | Halo 1 role | Preferred item | Local alias | Missing third-person poses |
 |---|---|---|---|
