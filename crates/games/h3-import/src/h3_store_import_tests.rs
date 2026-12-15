@@ -201,12 +201,8 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
         // Same header and path, different payload.
         sound.playback[0] = marker;
         let prepared = SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap();
-        let receipt = SoundReceipt {
-            output: prepared.stored_inputs(CONVERTER),
-            bytes: 0,
-            longest_ms: 0,
-            notes: Vec::new(),
-        };
+        let receipt = SoundReceipt::converted(key.clone(), &prepared.encoded(), 0, 0, Vec::new());
+        assert_eq!(receipt.output, prepared.stored_inputs(CONVERTER));
         (prepared, receipt)
     };
     let (first, main) = prepare(1);
@@ -226,10 +222,85 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
     let riverworld = source_of("riverworld", LevelKind::Multiplayer);
     let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
     assert_eq!(absent.reuse(&mut sink, &key).unwrap(), None);
-    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: None }));
+    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
     assert!(sink.variants.is_empty());
-    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: Some(hash.clone()) }));
+    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: Some(hash.clone()) }, None)));
     assert_eq!(sink.variants[&key], hash);
+}
+
+/// A sound receipt taken under an older converter is put again from the
+/// stored file, main or variant, with the outcome a conversion under this
+/// converter would get, and the memo file keeps it from run to run.
+#[test]
+fn a_sound_receipt_outlives_a_converter_change_and_the_run() {
+    use h1_assets::sounds::convert::{ConvertedSound, snd};
+    use h3_assets::sounds::SoundOut;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\example");
+    let prepare = |marker: u8| {
+        let mut sound = ConvertedSound {
+            header: [0; snd::LEN],
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: Vec::new(),
+            promotion: None,
+        };
+        sound.playback[0] = marker;
+        SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap()
+    };
+    // An older converter put both copies: their receipts carry its hashes.
+    let older = |prepared: &h3_assets::sounds::PreparedSound| SoundReceipt {
+        converter: CONVERTER - 1,
+        output: prepared.stored_inputs(CONVERTER - 1),
+        fresh: false,
+        ..SoundReceipt::converted(key.clone(), &prepared.encoded(), 7, 9, vec!["mixed down".into()])
+    };
+    let (first, second) = (prepare(1), prepare(2));
+    let (main, alternate) = (older(&first), older(&second));
+    let mut variants = BTreeMap::new();
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &guardian, variants: &mut variants };
+    assert_eq!(first.store(&mut sink).unwrap().outcome, Outcome::New);
+    let construct = source_of("construct", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &construct, variants: &mut variants };
+    let Outcome::Variant(hash) = second.store(&mut sink).unwrap().outcome else {
+        panic!("different sample payload should produce a variant")
+    };
+
+    variants.clear();
+    let riverworld = source_of("riverworld", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
+    let (outcome, again) = main.reuse(&mut sink, &key).unwrap().expect("the main file serves it");
+    assert_eq!(outcome, Outcome::Reused { variant: None });
+    let again = again.expect("put again under this converter");
+    assert_eq!((again.converter, again.output, again.content), (CONVERTER, prepare(1).stored_inputs(CONVERTER), main.content));
+    let (outcome, _) = alternate.reuse(&mut sink, &key).unwrap().expect("the variant serves it");
+    assert_eq!(outcome, Outcome::Variant(hash.clone()));
+    assert_eq!(sink.variants[&key], hash);
+    // Under this converter the store now decides it without the file.
+    assert_eq!(again.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
+    // Another key's receipt, or one whose bytes no file holds, converts.
+    let other = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\other");
+    assert_eq!(main.reuse(&mut sink, &other).unwrap(), None);
+    let gone = SoundReceipt { content: [0; 32], ..main.clone() };
+    assert_eq!(gone.reuse(&mut sink, &key).unwrap(), None);
+
+    // The file keeps every receipt; `--force` serves only this run's.
+    let memo_dir = dir.path().join("memo");
+    let fp = |n: u8| h1_store::InputsHash([n; 32]);
+    let mut memo = SoundMemo::load(&memo_dir, false);
+    memo.extend(vec![(fp(1), again.clone()), (fp(2), main.clone())]);
+    memo.save(&memo_dir).unwrap();
+    let loaded = SoundMemo::load(&memo_dir, false);
+    assert_eq!(loaded.serves(&fp(1)), Some(&SoundReceipt { fresh: false, ..again.clone() }));
+    assert_eq!(loaded.serves(&fp(2)), Some(&main));
+    assert_eq!(loaded.serves(&fp(3)), None);
+    let mut forced = SoundMemo::load(&memo_dir, true);
+    assert_eq!(forced.serves(&fp(1)), None);
+    forced.extend(vec![(fp(1), again.clone())]);
+    assert_eq!(forced.serves(&fp(1)), Some(&again));
 }
 
 #[test]

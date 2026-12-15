@@ -440,11 +440,26 @@ Per map, `import.log` has `string lists N (R English rows)`, then each vehicle p
 | lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`; the maps share only the table of written packs a pack of the same maps clones ("Texture pack copies"); their errors are recorded in the store afterwards, in map order |
 | shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Its bitmap and sound errors are retained under both scopes and counted once when the source map is requested. A cached selection that omits that map still reports the shared errors. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. |
 | particle gradients | a `prt3` palette gradient is read once per map set (`MapSet::sprites`, `h3_convert::particles::palette_texels`): its bitmap sits on a page of up to 60 MB, and a level's weapons, vehicles and effects name the same few gradients again and again |
+| sounds met before | served by the [sound memo](#sound-memo), not decoded |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 
 A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
 
 Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
+
+### Sound memo
+
+Decoding a sound's XMA2, mixing it and encoding it as Xbox ADPCM is most of a map's import. `<store>/halo3/sound-memo` keeps, per sound fingerprint, what that conversion put: its key, the SHA-256 of the stored tag's bytes, its inputs hash and the converter version it was taken under (`crates/games/h3-import/src/h3_store_sound_memo.rs`).
+
+The fingerprint is `SoundSource::fingerprint` (the gestalt rows, chunk bounds and compressed samples) under `h3_assets::sounds::OUTPUT_VERSION`, not under the import's `CONVERTER`, so a converter change that leaves sounds alone (a HUD, an object) decodes none again. A change to a converted sound's bytes (the conversion, the `xma` decoder, `audio::adpcm`, the payload, the tag layout) raises `OUTPUT_VERSION`.
+
+| The receipt | The sound is |
+|---|---|
+| taken under this `CONVERTER`, the store holds its inputs hash | decided by the store as a converted sound's put is: reused, or the disc's copy |
+| taken under another converter, or the index lost the line | put again from the stored file whose bytes have that SHA-256 (the main file, else the variant that hash names), its raw resources present, with the outcome a conversion would get; the receipt then carries this converter |
+| missing, its file gone, or `--force` and not converted in this run | converted, and its receipt recorded |
+
+The file is rewritten whole after the store commits. A line that does not read is left out. Tested by `a_sound_receipt_outlives_a_converter_change_and_the_run`.
 
 ### Texture pack copies
 

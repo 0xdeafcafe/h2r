@@ -61,9 +61,12 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
 use crate::h3_store_maps::Maps;
 use crate::h3_store_packs::{PackFiles, Written};
+use crate::h3_store_sound_memo::{SoundMemo, SoundReceipt};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
+/// A sound's bytes have their own version, `h3_assets::sounds::OUTPUT_VERSION`
+/// (the sound memo, `h3_store_sound_memo`): raise that one when they change.
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
@@ -297,30 +300,6 @@ pub struct SoundStep {
     pub stored: BTreeSet<TagKey>,
 }
 
-/// Per-run receipts only, never PCM, compressed audio or a tag tree.
-struct SoundReceipt {
-    output: h1_store::InputsHash,
-    bytes: usize,
-    longest_ms: u64,
-    notes: Vec<String>,
-}
-
-type SoundMemo = BTreeMap<h1_store::InputsHash, SoundReceipt>;
-const MAX_SOUND_RECEIPTS: usize = 8192;
-
-impl SoundReceipt {
-    /// Same decision and variant bookkeeping as a normal StoreSink write.
-    fn reuse(&self, sink: &mut StoreSink<'_>, key: &TagKey) -> h3_assets::Result<Option<Outcome>> {
-        let outcome = match sink.store.decide(key, sink.source, self.output)? {
-            h1_store::Action::Reuse { variant } => Outcome::Reused { variant },
-            h1_store::Action::DiscWins => Outcome::DiscWins,
-            h1_store::Action::Convert => return Ok(None),
-        };
-        h3_store_level::note_variant(sink.variants, key, &outcome);
-        Ok(Some(outcome))
-    }
-}
-
 impl SoundStep {
     fn record(&mut self, key: TagKey, outcome: &Outcome, receipt: &SoundReceipt) {
         self.sounds.add(outcome);
@@ -518,6 +497,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let mut run = Run::default();
+    // What each sound converted to, from earlier imports (h3_store_sound_memo).
+    let halo3_dir = root.join(Game::Halo3.dir());
+    run.sound_memo = SoundMemo::load(&halo3_dir, r.force);
     let mut maps = each_map(r.maps, say, |stem, say| {
         let source = select_source(&list, stem)?;
         if active.as_ref().is_none_or(|g| g.level != source.level) {
@@ -624,6 +606,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
+    if let Err(e) = run.sound_memo.save(&halo3_dir) {
+        say(format!("{}: not written: {e}", halo3_dir.join(crate::h3_store_sound_memo::FILE).display()));
+    }
     run.timings.add("store commit", committing.elapsed());
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
@@ -1702,8 +1687,10 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         4,
         |(key, job)| {
             let converted = job.map(|read| read.and_then(|s| attempt(|| {
-                let hash = s.fingerprint(CONVERTER);
-                let result = if memo.contains_key(&hash) {
+                // The sounds' own output version, not CONVERTER: the memo
+                // outlives a converter change that leaves sounds alone.
+                let hash = s.fingerprint(h3_assets::sounds::OUTPUT_VERSION);
+                let result = if memo.serves(&hash).is_some() {
                     Conversion::Cached(s)
                 } else {
                     Conversion::Prepared(s.convert()?)
@@ -1718,9 +1705,13 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                     let written = result.and_then(|(hash, work)| attempt(|| {
                         let prepared = match work {
                             Conversion::Cached(s) => {
-                                let receipt = &memo[&hash];
-                                if let Some(outcome) = receipt.reuse(&mut sink, &key)? {
+                                if let Some(receipt) = memo.serves(&hash)
+                                    && let Some((outcome, again)) = receipt.reuse(&mut sink, &key)?
+                                {
                                     step.record(key.clone(), &outcome, receipt);
+                                    if let Some(again) = again {
+                                        additions.push((hash, again));
+                                    }
                                     return Ok(());
                                 }
                                 // The store no longer holds this output.
@@ -1728,16 +1719,17 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                             }
                             Conversion::Prepared(p) => p,
                         };
-                        let output = prepared.stored_inputs(CONVERTER);
+                        let encoded = prepared.encoded();
                         let sound = prepared.store(&mut sink)?;
-                        let receipt = SoundReceipt {
-                            output,
-                            bytes: sound.report.bytes(),
-                            longest_ms: sound.report.longest_ms(),
-                            notes: sound.report.notes,
-                        };
+                        let receipt = SoundReceipt::converted(
+                            sound.key.clone(),
+                            &encoded,
+                            sound.report.bytes(),
+                            sound.report.longest_ms(),
+                            sound.report.notes,
+                        );
                         step.record(sound.key, &sound.outcome, &receipt);
-                        if sound.outcome != Outcome::DiscWins && memo.len() + additions.len() < MAX_SOUND_RECEIPTS {
+                        if sound.outcome != Outcome::DiscWins && memo.has_room(additions.len()) {
                             additions.push((hash, receipt));
                         }
                         Ok(())
