@@ -245,20 +245,24 @@ first: the headless host, the lab, Studio and the desktop build alike.
 One writer and one maker per type (`vehicle_drive/<type>.rs`). The
 donor is always of the vehicle's type; a type with no donor in the
 gameplay sandbox (no role, alias or `donors.vehicle.type<N>` row of its
-type) is a build error naming the vehicle and the row.
+type) is a build error naming the vehicle and the row. A sandbox may name
+a type `none` (`donors.vehicle.type3: none`, `sandbox::NO_DONOR`): it has
+no vehicle to tune that type from, and a vehicle of it is left with its
+own record and update, a named gap (`vehicle_drive::NO_TYPE_DONOR`).
 
 | Type | Refit: a Halo 1 vehicle under Halo 2's or Halo 3's gameplay | Make: a Halo 2-form vehicle under Halo 1's gameplay | Rows |
 |---|---|---|---|
 | 0 tread | the wheeled writer's friction points, none turning (a tank steers by its treads, `control` from the donor) (`tread.rs`) | as wheeled | `vehicle.type0: vehicle.scorpion` in all three |
 | 1 wheeled | friction points, front or rear turning (`wheeled.rs`) | one mass point per friction point, powered by the powered bit | `vehicle.type1: vehicle.warthog` in all three |
-| 4 hover | anti-gravity points, one per own lifting point (a mass point on an antigravity powered point), the donor's tuning cycling, markers `lift_point_<n>`; friction points from its powered ground points, none turning (`lift.rs`) | one mass point per friction and anti-gravity point; an anti-gravity one takes the donor's lift points' tuning and rides its antigravity powered point | `vehicle.type4: vehicle.ghost` in all three |
-| 5 flying | as hover; a donor with no anti-gravity or friction points (Halo 2's Banshee) gives both blocks empty, its drive holding itself up | as hover; a vehicle with no contact points of its own (Halo 2's Banshee) gives one lifting point per physics body, at its bounding sphere through its node | `vehicle.type5: vehicle.banshee` in all three |
-| 3 plane (the Pelican, the Hornet), 2 boat | as flying | as flying | none: no sandbox has a multiplayer plane or boat, so one under another game's gameplay is a build error naming it and `donors.vehicle.type3` or `type2` |
+| 4 hover | anti-gravity points, one per own lifting point (a mass point on an antigravity powered point), the donor's tuning cycling, markers `lift_point_<n>`; friction points from its powered ground points, none turning (`lift.rs`) | one mass point per friction and anti-gravity point; an anti-gravity one takes the donor's lift points' tuning and rides its antigravity powered point, the powered point's strength scaled by the donor's lifting points over the vehicle's and, with every point lifting, the centre of mass across the ground at their middle (`entry::balance_lift`) | `vehicle.type4: vehicle.ghost` in all three |
+| 5 flying | as hover; a donor with no anti-gravity or friction points (Halo 2's Banshee) gives both blocks empty, its drive holding itself up | as hover; a vehicle with no contact points of its own (Halo 2's Banshee) reads one lifting point per physics body, at its bounding sphere through its node (`OwnDrive::bodies`), and its made entry takes the donor's mass points laid out about those bodies' middle as they lie about the donor's centre of mass (one sphere is a ball it would balance on in any pose) | `vehicle.type5: vehicle.banshee` in all three |
+| 3 plane (the Pelican, the Hornet) | as flying | as flying | `vehicle.type3: none` in `halo1.sandbox.yaml` (Halo 1's only plane is the Pelican dropship): a plane under Halo 1's gameplay is a named gap, its own record and Halo 2's update; none in the others, so a plane there is a build error naming `donors.vehicle.type3` |
+| 2 boat | as flying | as flying | none: no sandbox has a multiplayer boat, so one under another game's gameplay is a build error naming it and `donors.vehicle.type2` |
 | 6 turret | none: a turret has no drive (Halo 1's runs no type control and no powered point, Halo 2's holds no points or engine), a named claim (`vehicle_drive::TURRET`), never a gap or an error | the same claim | none needed |
 
 Every vehicle with a `vehicle.drive` step ends refit, made, left by a
 named claim (a turret; a vehicle the reader finds no own drive for, no
-`h1mv` entry) or as a build error naming it (no donor of its type and
+`h1mv` entry; a type its gameplay sandbox names no donor for) or as a build error naming it (no donor of its type and
 the missing row; an unknown type word; no reader or maker); none is
 skipped silently. `SandboxSource::drive_outcome` answers which, and
 `every_vehicle_type_of_every_game_ends_filled_claimed_or_named` walks
@@ -270,7 +274,9 @@ Refit:
 | Tag | What the build writes |
 |---|---|
 | `vehi` | the donor's drive as one span from one donor (`DRIVE_SPAN`: type, control, speeds, turns, slides, engine, gears and the rest of `+0x1f0..+0x284` that is drive; `GROUND_SPAN`: `+0x2ac..+0x2e8`), the engine moment and gear torques scaled by own mass over the donor's |
-| `vehi` friction points | one per own point, written left and right alternating, front to back; marker, radius, powered and front or rear turning from the own point; the tuning from the donor's matching point (a point ahead of the own points' middle takes the donor's front-turning points, one behind the others); region none |
+| `vehi` friction points | one per own point the engine drives or the steering turns (a Halo 1 body mass point, neither, is left to the Havok hull), written left and right alternating, front to back; marker, radius, powered and front or rear turning from the own point; the tuning from the donor's matching point (a point ahead of the own points' middle takes the donor's front-turning points, one behind the others); region none; more than 16 is a build error (Halo 2's friction loop has results for 16) |
+| `vehi` phantom (`phantom_shapes[0]`) | one wheel sphere per friction point in their order, at the own point's place and radius, eight to a set (`vehicle_drive::phantom`): Halo 2 reads friction point `i`'s ground contact from sphere `i`; the box around the spheres and each anti-gravity point's longest ray, `(1 + bank lift) * (height + radius)`, flag bit 0 set when there is either, bit 1 the donor's |
+| `vehi` powered seats (`unit +0x1b8`) | the donor's; a boat, plane, hover vehicle or flier whose donor has none is a build error (their thrust and lift scale by the driver's power) |
 | `mode` | a marker group per point (`drive_point_<n>`), on node 0, at the point's place, rotated from its forward and up |
 | `phmo` | the converter's own bodies, the mass the vehicle's own (each body's mass and inertia scaled alike) |
 
@@ -295,7 +301,9 @@ definition carries ([physics.md](../games/h1/physics.md#which-objects)):
 
 | Gameplay | Vehicle | Runs |
 |---|---|---|
-| any | a converted Halo 1 vehicle (Halo 1's format, pinned) | Halo 1's step, until its refit Halo 2 drive (its Havok body included) drives; the build still writes the refit |
+| any | a converted Halo 1 vehicle (Halo 1's format) whose definition has no complete Halo 2 body (no refit, or a turret) | Halo 1's step (pinned) |
+| `halo2`, `halo3` | a converted Halo 1 vehicle the refit gave a complete Halo 2 body (`sim_objects::vehicle_body`) | Halo 2's update |
+| `halo1` | a converted Halo 1 vehicle | Halo 1's step |
 | `halo1` | another, naming an `h1mv` entry, native or made | Halo 1's step |
 | `halo1` | another, naming none (a type the maker leaves alone) | a named gap, then Halo 2's update |
 | `halo2`, `halo3` | another | Halo 2's update |

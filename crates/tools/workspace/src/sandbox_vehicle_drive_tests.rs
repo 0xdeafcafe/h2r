@@ -41,7 +41,8 @@ impl TagSource for Mem {
 }
 
 /// The jeep's own points, as Halo 1 lists a jeep's: back pair first. The
-/// front pair is powered; all four steer.
+/// front pair is powered; all four steer. Last, a body point, neither
+/// powered nor steering: the hull's, which gets no friction point.
 fn jeep_points() -> Vec<DrivePoint> {
     let p = |name: &str, position: [f32; 3], powered: bool| DrivePoint {
         name: name.into(),
@@ -58,6 +59,7 @@ fn jeep_points() -> Vec<DrivePoint> {
         p("back right", [-1.0, -0.8, 0.3], false),
         p("front left", [1.2, 0.8, 0.3], true),
         p("front right", [1.2, -0.8, 0.3], true),
+        DrivePoint { steers: false, ..p("hull", [0.0, 0.0, 0.6], false) },
     ]
 }
 
@@ -96,7 +98,7 @@ impl DriveReader for Jeep {
             return Ok(None);
         }
         let kind = if vehicle.key.path.contains("ghost") { DriveKind::Hover } else { DriveKind::Wheeled };
-        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points: jeep_points(), root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0 }))
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points: jeep_points(), root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0, bodies: false }))
     }
 }
 
@@ -340,6 +342,22 @@ fn a_halo_1_jeep_takes_the_donors_drive_on_its_own_points() {
     assert_eq!(place(1), at([1.2, -0.8, 0.3]));
     assert_eq!(place(2), at([-1.0, 0.8, 0.3]));
     assert_eq!(place(3), at([-1.0, -0.8, 0.3]));
+
+    // The wheel phantom: a sphere per friction point in the written order,
+    // the box around them, bit 0 set; no powered seat (the donor's none).
+    let phantom = block(&out, "phantom_shapes");
+    assert_eq!(phantom.len(), 1);
+    let ph = &phantom[0];
+    assert_eq!(ph.at("multisphere_count"), Some(&Val::Int(1)));
+    assert_eq!(ph.at("number_of_spheres"), Some(&Val::Int(4)));
+    for (i, p) in [[1.2, 0.8, 0.3], [1.2, -0.8, 0.3], [-1.0, 0.8, 0.3], [-1.0, -0.8, 0.3]].iter().enumerate() {
+        assert_eq!(ph.at(&format!("sphere_{i}")), Some(&Val::floats(p)), "sphere {i}");
+        assert_eq!(f32_at(ph, &format!("w_sphere_{i}")), 0.4);
+    }
+    assert_eq!((f32_at(ph, "x0"), f32_at(ph, "x1")), (-1.4, 1.6));
+    assert_eq!((f32_at(ph, "y0"), f32_at(ph, "y1")), (-1.2, 1.2));
+    assert_eq!(ph.at("flags"), Some(&Val::Flags(1)));
+    assert!(block(&out, "unit.powered_seats").is_empty());
 
     // The physics model: the converter's body, the jeep's mass.
     let phmo = rec(&src.read(&k(b"phmo", r"b\jeep")).unwrap().unwrap());
@@ -601,7 +619,7 @@ impl DriveReader for Table {
             .ok_or_else(|| format!("{}: not a table vehicle", vehicle.key))?;
         let lifts = matches!(kind, DriveKind::Hover | DriveKind::Flying);
         let points = jeep_points().into_iter().map(|p| DrivePoint { lifts, ..p }).collect();
-        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points, root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0 }))
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points, root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0, bodies: false }))
     }
 }
 
@@ -613,7 +631,7 @@ fn table_drives() -> Drives {
 
 /// A Halo 2-form vehicle of type `kind` in `format`: four friction points
 /// (the front pair powered) when `friction`, three anti-gravity points when
-/// `lift`, each at a marker on node 0 of its render model, and its model
+/// `lift`, one powered seat, each at a marker on node 0 of its render model, and its model
 /// (physics mass 900, one body).
 fn h2_vehicle(path: &str, format: TagFormat, kind: u32, friction: bool, lift: bool) -> Vec<LooseTag> {
     let key = k(b"vehi", path);
@@ -655,6 +673,10 @@ fn h2_vehicle(path: &str, format: TagFormat, kind: u32, friction: bool, lift: bo
             })
             .collect();
         r.set("anti_gravity_points", Val::Block(lifts)).unwrap();
+        // One powered seat, as every retail vehicle has: a hover vehicle's
+        // and a flier's thrust scale by it.
+        let seat = default_record(def.child("unit.powered_seats").unwrap());
+        r.set("unit.powered_seats", Val::Block(vec![seat])).unwrap();
     });
     let mode_def = def_of(FourCC(*b"mode")).unwrap();
     let (node_def, group_def) = (mode_def.child("nodes").unwrap(), mode_def.child("marker_groups").unwrap());
@@ -698,7 +720,7 @@ struct TableGame {
     homes: &'static str,
 }
 
-const TABLE_DONORS: &str = "donors:\n  vehicle.type0: vehicle.scorpion\n  vehicle.type1: vehicle.warthog\n  vehicle.type4: vehicle.ghost\n  vehicle.type5: vehicle.banshee\n";
+const TABLE_DONORS: &str = "donors:\n  vehicle.type0: vehicle.scorpion\n  vehicle.type1: vehicle.warthog\n  vehicle.type4: vehicle.ghost\n  vehicle.type5: vehicle.banshee\n  vehicle.type3: none\n";
 
 /// Halo 1 (converted, `b\`), Halo 2 (no prefix) and Halo 3 (`h\`), each
 /// with its multiplayer vehicle types: Halo 2's boat and Halo 3's Hornet
@@ -772,8 +794,9 @@ impl TableGame {
 
 /// Every multiplayer vehicle type of Halo 1, 2 and 3 under each other
 /// game's gameplay ends refit, made, at home, left by a named claim (a
-/// turret) or as a build error naming it and the missing donor row: none
-/// is skipped silently.
+/// turret; a plane, whose type Halo 1's sandbox names no donor for) or as
+/// a build error naming it and the missing donor row: none is skipped
+/// silently.
 #[test]
 fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
     let games = games();
@@ -790,7 +813,7 @@ fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
                     (_, _, 6) => "a turret",
                     ("halo1", _, _) => "refit",
                     (_, "halo1", 2) => "donors.vehicle.type2",
-                    (_, "halo1", 3) => "donors.vehicle.type3",
+                    (_, "halo1", 3) => "no donor of its type",
                     (_, "halo1", _) => "made",
                     _ => unreachable!(),
                 };

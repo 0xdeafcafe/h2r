@@ -1398,6 +1398,7 @@ dependencies = [
  "emit",
  "evolved-import",
  "evolved-map",
+ "evolved-tags",
  "film",
  "firefight-kit",
  "flate2",
@@ -3228,6 +3229,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "evolved-tags"
+version = "0.1.0"
+dependencies = [
+ "evolved-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4991,6 +5000,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "h3-tags",
+ "hud-kit-core",
  "level-packs",
  "logging",
  "map",

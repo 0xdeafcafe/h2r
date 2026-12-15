@@ -13,6 +13,13 @@ fn reads_an_invented_tag() {
 }
 
 #[test]
+fn string_table_length_not_magic_inside_a_name_sets_its_end() {
+    let payload = build_tag("scnr", 2, &["prefix x+zs suffix", "last"]);
+    let framing = TagFraming::read(&payload).unwrap();
+    assert_eq!(framing.strings, ["prefix x+zs suffix", "last"]);
+}
+
+#[test]
 fn rejects_payloads_without_the_lead_words() {
     assert!(matches!(TagFraming::read(b"junk"), Err(Error::Truncated(_))));
     let mut payload = build_tag("sbsp", 5, &["x"]);

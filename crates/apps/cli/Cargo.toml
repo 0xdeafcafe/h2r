@@ -32,6 +32,7 @@ xiso = { workspace = true, optional = true }
 h1-map = { path = "../../games/h1-map", optional = true }
 evolved-map.workspace = true
 evolved-import.workspace = true
+evolved-tags.workspace = true
 # Halo 1 multiplayer levels converted (`h2 import halo1`).
 h1-convert = { path = "../../games/h1-convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).

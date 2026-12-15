@@ -259,6 +259,9 @@ pub mod method {
     /// this boot serves them (docs/tools/workspace/asset-store.md, `store-maps`;
     /// `boot::store_status`).
     pub const STORE_STATUS: &str = "store.status";
+    /// The imported levels that convert after boot and where each stands
+    /// (docs/games/h3/import.md, "After boot"; `boot::store_status`).
+    pub const STORE_IMPORTS: &str = "store.imports";
     /// Test maps (docs/tools/scenario-edit/test-maps.md, [`crate::test_maps`]): the
     /// built-in recipes and the test maps built.
     pub const MAPS_TEST_LIST: &str = "maps.test.list";
@@ -353,6 +356,11 @@ pub mod method {
     /// {<index or name>: number|null}}`, `{clear: true}`): the sim never
     /// reads them. Answers the table held (docs/apps/studio/benches.md, H3).
     pub const HUD_INPUTS_SET: &str = "hud.inputs.set";
+    /// A local user's damage feedback (`{user?}`): the screen flash drawn
+    /// now, the recent hits with the glow each makes, the glows and what the
+    /// HUD draw did on its last frame (docs/extensions/agent/agent-api-host.md,
+    /// "Damage feedback: `hud.damage`").
+    pub const HUD_DAMAGE: &str = "hud.damage";
     /// The game type markers the last present drew, and what the 256
     /// budget left out ([`crate::MarkersParams`]).
     pub const RENDER_MARKERS: &str = "render.markers";
@@ -1034,6 +1042,33 @@ pub struct Drive {
     /// on the tick just run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_tick: Option<u32>,
+    /// What the definition holds of Halo 2's vehicle body
+    /// (`sim_objects::vehicle_body`). Absent when the definition can't be
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<DriveBody>,
+}
+
+/// A vehicle definition's Halo 2 body counts, and whether Halo 2's update
+/// can drive it on them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveBody {
+    /// `vehi +0x2f0`.
+    pub friction_points: u32,
+    /// `vehi +0x2e8`.
+    pub anti_gravity_points: u32,
+    /// The wheel phantom's spheres (`phantom_shapes[0]`, every set): sphere
+    /// `i` is friction point `i`'s ground contact.
+    pub phantom_spheres: u32,
+    /// `phantom_shapes[0]` flags bit 0: the box the lift rays are cast in.
+    pub phantom_box: bool,
+    /// `unit +0x1b8`: a hover vehicle's and a flier's thrust and lift
+    /// scale by the driver's power, which needs one.
+    pub powered_seats: u32,
+    /// Halo 2's update can drive it on this body; a Halo 1 vehicle with
+    /// it is not pinned to Halo 1's step.
+    pub complete: bool,
 }
 
 /// One tyre's drive words.

@@ -4,19 +4,18 @@
 //!
 //! ```text
 //! 0x00  32 bytes of lead
-//! 0x20  u32 1, u32 2, u32 -1
-//! 0x2C  the tag group code, byte-reversed ("rncs" is scnr, "psbs" is sbsp)
-//! 0x30  the tag definition's version (scenario 2, structure bsp 5)
-//! 0x34  magics and metadata: a checksum, BLAM-family words, block counts
-//! 0xA0  section records: [4-byte magic, u32, u32]; "str*" names the string
-//!       table, "x+zs" ends it
+//! 0x20  u32 0, u32 1, u32 2, u32 -1
+//! 0x30  the tag group code, byte-reversed ("rncs" is scnr, "psbs" is sbsp)
+//! 0x34  the tag definition's version (scenario 2, structure bsp 5)
+//! 0x38  magics and metadata: a checksum, BLAM-family words, block counts
+//! 0xb0  section record "*rts": magic, zero, string-table byte length
 //! then  the string table: NUL-terminated names of enums, fields, flags
-//! then  the offset directory and the tag's records, keyed by the string
-//!       table's names
+//! then  the `x+zs` directory of byte offsets into the string table,
+//!       the remaining layout sections and the tag data
 //! ```
 //!
-//! The framing names the tag and its vocabulary; the records' walk per the
-//! registry's block layouts is the conversion lane's next step.
+//! The framing names the tag and its layout vocabulary. The
+//! `evolved-tags` crate decodes the layout and tag data.
 
 use crate::Error;
 
@@ -33,8 +32,7 @@ pub struct TagFraming {
     /// a checksum, BLAM-family words, section and block counts (the string
     /// table's size and the offset directory's size are among them).
     pub meta: Vec<u32>,
-    /// The offset directory after the string table: offsets into the
-    /// records, one per block or field section.
+    /// String-table byte offsets from the `x+zs` section.
     pub directory: Vec<u32>,
 }
 
@@ -80,9 +78,13 @@ impl TagFraming {
         if strings_start > payload.len() {
             return Err(Error::Truncated("string table past the payload"));
         }
-        let Some(end_at) = find(payload, END_MAGIC, strings_start, payload.len()) else {
-            return Err(Error::Format("tag string table does not end"));
-        };
+        let size = u32at(payload, str_at + 8) as usize;
+        let end_at = strings_start.checked_add(size)
+            .filter(|&end| end <= payload.len())
+            .ok_or(Error::Truncated("tag string table past the payload"))?;
+        if payload.get(end_at..end_at.saturating_add(4)) != Some(END_MAGIC.as_slice()) {
+            return Err(Error::Format("tag string table does not end at directory"));
+        }
         let mut strings = Vec::new();
         let mut p = strings_start;
         while p < end_at {

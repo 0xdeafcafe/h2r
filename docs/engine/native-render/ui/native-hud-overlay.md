@@ -544,6 +544,85 @@ Hook (`native_hud::place_sensor`): `HUD_SENSOR_DRAW` before, optional, sitting i
 
 The rest of the HUD draw is in [the HUD draw in Rust](#the-hud-draw-in-rust). A screen effect's draw from the scene is the post's transaction over `0x0002d140`.
 
+### The damage glow
+
+A HUD whose definitions hold a bitmap widget of special type `0x0811`
+(`hud_kit_core::damage_glow::SPECIAL`, the Halo 3 converter's
+`DAMAGE_GLOW_SPECIAL`) draws a glow on the view's edge for each recent
+hit to the user's unit. The walk never lays the marker out
+(`walk::target_shown`); the HUD draw finds it (`damage_glow::marked`) and
+draws the glow before the definitions' widgets, so it lies under them.
+
+```mermaid
+flowchart LR
+  D[damage report d9640] --> E[SimEvent::Damage]
+  E --> R[sim_objects::recent_hits: tick, player, jpt!, side, shielded]
+  W[walk_definitions] -->|marker in a walked definition| G[native_hud::damage_glow::overlay]
+  R --> G
+  J[jpt! Halo 3 extension: h3_directional_flash_*] --> G
+  F[DefaultGlow the HUD's game registered] -->|effect has none| G
+  G --> M[damage_glow::mesh: 32 x 24 flat cells over the window]
+  M --> H[Host::hud_piece]
+  H --> O[HUD list, place_hud]
+  G --> K[damage_glow::drawn: the agent read hud.damage]
+```
+
+| Input | Read |
+|---|---|
+| The user's player | `[[0x004e8c20] + 0xc + 4 * user]`, its slot index against each hit's player |
+| The game tick and the seconds a tick | `[[0x00510c54] + 8]`, `+4` |
+| A hit's flash | its `jpt!`'s `h3_directional_flash_*` for the shielded or unshielded slot (`sim_bridge::tag_store`); with a duration of 0 there, the default the HUD's game registered (below) |
+| The fade | the game's transition table for the flash's fade function, `0x0046bd48 + 1024 * function`, linear between bytes (`engine::sim_objects::damage_flash::shape`) |
+| The hit's side | the report's direction reversed, in the render camera's axes (`0x004b9da0`: forward `+0xc`, up `+0x18`; right is forward cross up) |
+| The view | the render window (`0x004b9dd0`), on the HUD's 640 by 480 frame |
+
+Each live hit, newest first and at most four, is a slot of Halo 3's
+`chud_directional_damage` (`hud_kit_core::damage_glow`): centre on the
+view's edge in the hit's direction, radius `size` view heights, alpha
+`colour.a * inner_scale` at the centre and `colour.a * outer_scale`
+outside the radius, both times the fade's transition of the part of the
+duration left (`fade(1 - age / duration)`, as Halo 2 fades its screen
+flash at `0x00154481`), the raised cosine between. The slots add up and
+the sum is scaled to at most 0.3 alpha. Each cell corner takes that sum
+as a straight-alpha colour; the cells are flat quads (`Combiner::Flat`),
+alpha blended. The mapping from `size`, `inner_scale` and `outer_scale`
+is Design, not verified ([hud.md](../../../games/h3/hud.md), "Damage
+glow").
+
+#### The default response
+
+A hit whose damage effect carries no directional flash (a weapon of
+another game, or a Halo 3 effect that names no damage response) takes
+the default of the game whose HUD drew the marker:
+`hud_kit_core::damage_glow::DefaultGlow`, registered at startup with
+`register_default` and claimed by the marker's special type
+(`default_for`). `h3_render::register` registers Halo 3's
+(`h3_render::damage_glow::Halo3Glow`: `impact_bullet_slow`'s flash per
+class). A HUD whose marker no default claims draws nothing for such a
+hit, and `hud.damage` names it (`source: none: ...`).
+
+| Rule | Why |
+|---|---|
+| A HUD without the marker draws no glow | the engine names no game; the converter adds the marker to a Halo 3 unit's HUD only |
+| The default comes from the HUD's game, never from a pair of games | a Halo 1 or Halo 2 weapon under Halo 3's HUD glows as Halo 3's own bullets do; the weapon's tags are not touched |
+| `recent_hits` is fed at the damage report, kept 16 deep, and never read by the simulation | output only, as `sim_objects::hud_aux` |
+| A hit from straight ahead, behind, above or below sits at the view's centre | it has no side on the screen |
+| A glow with no host is a gap, logged once (`hud: the damage glow has no host`) | no guest draw to fall back to |
+| Each frame's glow is kept per user (`damage_glow::drawn`: marker, window, slots, cells, placed) | the agent read `hud.damage` ([agent-api-host.md](../../../extensions/agent/agent-api-host.md), "Damage feedback: `hud.damage`") |
+
+Tests: `sim_objects::recent_hits`'s
+`a_players_hits_are_kept_with_their_side_and_shield_and_age_out`;
+`hud_kit_core::damage_glow`'s `a_flash_fades_by_its_transition_and_ends_at_its_duration`,
+`a_hit_with_no_flash_of_its_own_takes_the_default_its_huds_marker_claims`,
+`a_glow_sits_on_the_view_edge_on_the_hits_side`,
+`the_slots_sum_as_the_shader_and_cap_at_three_tenths`,
+`the_mesh_covers_the_view_with_the_shaders_corners`;
+`native_hud::damage_glow`'s
+`a_hit_from_the_right_is_on_the_right_and_one_from_below_at_the_bottom`,
+`the_transition_reads_the_games_table_and_function_zero_is_linear`,
+`a_glow_from_the_right_at_1280_by_720_is_a_square_on_the_right_edge`;
+`h3_render::damage_glow`'s `halo_3s_hud_marker_takes_the_slow_bullets_flash_by_class`.
+
 ## Strings
 
 The string draw `0x0001f070` (`points::STRING_DRAW`; from `0x0001fa50`, 22 call sites, and the HUD's `0x0001fb10`) lays a string out through `0x0013f0e0` and pushes one screen quad a glyph (`0x0001f490`, `0x0001f3a0`, `0x000363a0`). The draw is Rust's (an `implement` hook, `native_hud::string_call`): `render_bridge::native_hud::strings::enter` takes the guest's early returns, lays the string out and the host draws it as text runs over its own glyph pages. The guest's body, its batch and its glyph quads never run; a string the layout does not read panics by name with its site.
