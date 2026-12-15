@@ -92,6 +92,48 @@ entry or site of a table body at pc
 - **Callouts:** a table body with image resumes calls the guest in place (`sim_bridge::sim_objects::drive_in_place`, `ExecCtx::call_inline`) and the Rust carries on at the site; the runtime leaves it to the runner, by a named fallback, when the runner would have work ([sim-10x-callouts.md](../../runtime/sim-10x-callouts.md)).
 - **Counters:** `native_walk::stats`, per body: segments the Rust ran, calls refused by reason, callouts back in place (`inline`) and callouts left to the runner by fallback (`left`). `sim.arms` reports one arm per body, `objects.walk.<entry>` (`answered` the segments, `declined` the refusals).
 
+## The tick's object rows
+
+Rows 10, 12 and 13 of the tick (`objects_before_physics` `b6f10`,
+`objects_after_physics` `b7060`, `objects_final` `b7150`) are `World` rows
+(`engine::tick_phases::object_walks::rows`). Each runs its walk and, per
+object, `sim_objects::object_update::pre` or `post` as Rust: the tick reaches
+the per-object update with no guest call and no register-level body between.
+
+```
+tick row 10/12/13 (World row, bracketed)
+  └─ sim_objects::object_walks::{pre_physics, post_physics, finalize}   RowWalk
+       ├─ walk leaves 109580 109660 fd910 b83b0 b8460 bf380            callouts
+       └─ object_update::{pre, post}  E = entry ESP - (reserve + 4) - 8, handle at E+4
+            ├─ their 13 callees (bba20 ... be1d0)                     callouts
+            ├─ slot +44 with retail's dd990 / 118b80                   Rust (UNIT_POSTS)
+            └─ any other slot +44 (a weapon's, a mod's)                callout "object type slot"
+```
+
+| Row | Callees (each with the row's sets) |
+|---|---|
+| 10 | `pre`'s seven, `109580` |
+| 12 | `post`'s six, a type slot, `109660`, `fd910` |
+| 13 | `pre`'s seven, `post`'s six, a type slot, `fd910`, `b83b0`, `b8460`, `bf380` |
+
+- **Seam:** the driver brackets each row as a `Port` row's seam does
+  (`Seam::bracket_before` and `bracket_after`; the bridge's scatters the
+  row's stores from the lent world and imports its writes), and the callouts
+  between have no seam of their own. The ledger counts each callout under its
+  row (`sim-bridge/seam-ledger.toml`, `[callout_rows]`).
+- **Registers:** a walk leaf inherits the tick's `EBX` (the record), `ESI` and
+  `EDI` below the tick's reserve and the walk's frame word; the pre update
+  takes the walk's `EBX` (the list, the slot's bit or the slot) with `EDX`
+  unknown, the post update `EBX` = record.
+- **Unit posts:** the biped's `dd990` and the creature's `118b80` hosts are the
+  bridge's (`sim_bridge::sim_object_update::register_unit_posts`, set by the
+  tick driver and the typed entries). With none registered, a biped's or a
+  creature's post update is a gap, logged once.
+- **Tests:** `rows::tests` runs the three rows over a biped, a vehicle and a
+  weapon and holds every guest call to the callees above; the tick
+  differential (`tick_matches_lifted`) checks the rows' callouts sit where the
+  lifted tick calls the walks.
+
 ## Evidence labels
 
 This page uses the sim-rewrite scheme: **C** confirmed (read from the
@@ -165,7 +207,7 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 |---|---|---|---|
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | `engine::sim_objects::projectile` |
 | `b9b90`, `1c4b00` (replica settle, component sync); `fc030` (collision); `17c0e0` (contrail point spawn); `f87f0` (target point); `fc330` (detonation), `fcbc0` (effect spawn), `fcea0` (sound spawn); `faa60` (hit) | `sim_objects::{projectile_sync, projectile_collide, trail_spawn, projectile_target, projectile_detonate, projectile_hit}` | `sim_projectile_tree` (over `sim_damage_appliers::callees::Rt`) | (none: the lifted body stays only as the differential's original; `sim_projectile_tree/tests.rs` and its `tests/spawn.rs`, `tests/target.rs`, `tests/ends.rs` and `tests/hit.rs` run each entry against it through `lifted_diff`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Projectile tree") |
-| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | (none: the register-level bodies are gone from the installed table, `engine::sim_objects::{walks, object}` stay as test oracles; `sim-bridge/src/sim_walks/tests.rs` runs each entry against the lifted body through `lifted_diff`). The entries are `replaces_guest`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `bc470`, `bc820`, `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. Each guest entry returns retail's `eax` |
+| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | (none: the register-level bodies are gone from the installed table, `engine::sim_objects::{walks, object}` stay as test oracles; `sim-bridge/src/sim_walks/tests.rs` runs each entry against the lifted body through `lifted_diff`). The entries are `replaces_guest`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `bc470`, `bc820`, `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. Each guest entry returns retail's `eax`. These entries serve the guest's other callers; the tick runs the walks as its `World` rows ([The tick's object rows](#the-ticks-object-rows)) |
 | `b7360`, `baf80`, `bba20`, `bc7b0` (wake leaves), `109580` `OBJECT_EARLY_MOVER_WAKE`; `b6780`, `b8bd0`, `badc0`, `bf5a0`, `bfc90`, `bfe20`, `bfe80`, `bfed0`, `bff10` (getters and node-mask leaves) | `sim_objects::wake::{wake, root, wake_for_post, wake_children, early_mover}`, `sim_objects::object_getters` | `sim_wake_getters` (`Live` for `109580`'s `bb050`; the rest call nothing) | `engine::sim_objects::{wake, getters}`, left out of the installed table; `sim-bridge/src/sim_wake_getters/tests.rs` runs each entry against its lifted body through `lifted_diff` |
 | `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff`) |

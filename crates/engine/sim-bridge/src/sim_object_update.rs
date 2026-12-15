@@ -12,8 +12,10 @@
 //! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c`; `112070`, `f0f50`, `107000` as Rust |
 //! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `112dc0`, `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
 //!
-//! Callers left: the typed walks (`sim_walks`) call `bc470` and `bc820` as
-//! guest calls; `bd090` (the `sim_objects::pose` body) calls `1090d0`; the
+//! Callers left: the walks' ABI entries (`sim_walks`) call `bc470` and
+//! `bc820` as guest calls (the tick's object rows run `pre` and `post` as
+//! Rust, `engine::tick_phases::object_walks::rows`, with the unit post
+//! updates this module registers in `UNIT_POSTS`); `bd090` (the `sim_objects::pose` body) calls `1090d0`; the
 //! guest's pose path calls `109050`. `108cd0` has no live caller but
 //! `bc820`, which runs it as Rust. The register-level bodies
 //! (`engine::sim_objects::object`) stay in `BODIES` only for the native walk
@@ -164,8 +166,34 @@ pub async fn type_after_root_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(out.eax, 4))
 }
 
-/// The five run no guest body.
+/// The biped's and the creature's post updates over a `Cx`: the tick's
+/// object rows run them (`engine::tick_phases::object_walks::UNIT_POSTS`).
+fn biped_post_at(cx: Cx, entry: u32, object: u32) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        let mut host = BipedCalls::nested(cx, entry, object);
+        biped_post::post_update(&mut host, object).await;
+        host.finish();
+    })
+}
+
+fn creature_post_at(cx: Cx, entry: u32, object: u32) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        let mut host = CreatureCalls::nested(cx, entry, creature::POST_FRAME);
+        creature::post_update(&mut host, object).await;
+    })
+}
+
+/// Gives the tick's object rows the unit post updates (set once; the tick
+/// driver and this module's install both call it).
+pub(crate) fn register_unit_posts() {
+    let _ = engine::tick_phases::object_walks::UNIT_POSTS
+        .set(engine::tick_phases::object_walks::UnitPosts { biped: biped_post_at, creature: creature_post_at });
+}
+
+/// The five run no guest body; the tick's object rows take the unit post
+/// updates.
 fn install(b: &mut Builder) {
+    register_unit_posts();
     b.raw().implement_async(&points::OBJECT_PRE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(pre_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECT_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_entry(cx)) }).replaces_guest();
     b.raw()

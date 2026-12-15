@@ -10,7 +10,8 @@
 //! The driver calls [`run`] for a `Port` row whose entry [`owns`] returns
 //! true; the row is [`crate::sim_tick::Owner::Rust`]. The screen shake is a
 //! `World` row ([`screen_shake::ROW`]): the driver runs it as one, and
-//! [`run`] runs it alone, for the differential tests.
+//! [`run`] runs it alone, for the differential tests. The object walks
+//! are `World` rows too ([`object_walks::rows`]).
 
 use guest_layout::entry::{Cx, EntryError};
 
@@ -31,9 +32,6 @@ pub const ENTRIES: &[u32] = &[
     recording_playback::ENTRY,
     cluster_visibility::ENTRY,
     crate::game_shared::ENTRY,
-    object_walks::PRE,
-    object_walks::POST,
-    object_walks::FINALIZE,
 ];
 
 /// Whether `entry` is a phase this module runs.
@@ -52,10 +50,6 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
         recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
         cluster_visibility::ENTRY => cluster_visibility::run(cx, reserve, record).await,
         crate::game_shared::ENTRY => crate::game_shared::run(cx, reserve).await,
-        object_walks::PRE | object_walks::POST | object_walks::FINALIZE => {
-            object_walks::run(cx, reserve, record, entry).await;
-            Ok(())
-        }
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }

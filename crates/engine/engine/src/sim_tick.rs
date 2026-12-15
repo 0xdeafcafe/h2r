@@ -50,6 +50,9 @@ pub enum Run {
     /// Rust over typed stores. It touches no guest memory itself and has no
     /// row seam; a guest function it still needs is a counted callout
     /// ([`Callouts`], docs/engine/sim-world/sim-world.md, "World rows and callouts").
+    /// The object walks (rows 10, 12 and 13) are the exception: their kernels
+    /// read and write guest memory, so the driver brackets each with the
+    /// row's own seam ([`Seam::bracket_before`]).
     World(WorldRow),
     /// Rust that still addresses guest memory: a seam.
     Port,
@@ -508,7 +511,7 @@ const FIRST_PERSON: u32 = 0x0016_5dc1;
 /// docs/engine/sim-world/sim-world-design.md, "End-state rows". A row whose sets the
 /// design leaves open declares every store, so its seam copies all of them;
 /// the slice that ports it narrows them. Rows 10 and 12 also write the
-/// physics store: their guest bodies still wake and move Havok bodies in the
+/// physics store: their callees still wake and move Havok bodies in the
 /// heap.
 pub const SYSTEMS: &[System] = &[
     // A World row, crate::players_seam::rows: the spawn scans and the
@@ -553,30 +556,37 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
     rust(0x0013_8c10, "cluster_visibility", NONE, set(&[S::Players])),
-    rust(
+    // The object walks, rows 10, 12 and 13, are World rows
+    // (crate::tick_phases::object_walks::rows): the walks and the per-object
+    // updates `bc470` and `bc820` are Rust; the walks' leaves, the updates'
+    // callees and the type slots are their callees.
+    world(
         crate::tick_phases::object_walks::PRE,
         "objects_before_physics",
         set(&[S::Physics]),
         set(&[S::Objects, S::Physics]),
+        crate::tick_phases::object_walks::PRE_ROW,
     ),
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
     // the glue and the walk's leaves are its callees.
     world(HAVOK_STEP, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
-    rust(
+    world(
         crate::tick_phases::object_walks::POST,
         "objects_after_physics",
         set(&[S::Physics, S::Players, S::Game]),
         set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
+        crate::tick_phases::object_walks::POST_ROW,
     ),
     // The delete's tree pass `b8460` runs `bee60` on each object: its attachment table's
     // effects are asked to end (`177610`, which marks, detaches or frees them in the
     // guest's array) and its lights deleted (`c3260`), so the seam imports both.
-    rust(
+    world(
         crate::tick_phases::object_walks::FINALIZE,
         "objects_final",
         NONE,
         set(&[S::Objects, S::Effects, S::Lights]),
+        crate::tick_phases::object_walks::FINAL_ROW,
     ),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
@@ -704,6 +714,28 @@ pub trait Seam: Sync {
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         self.after(callee, m)
+    }
+    /// Before a bracketed `World` row (the object walks,
+    /// `tick_phases::object_walks::is_row`), with the world the driver lent
+    /// it: [`Seam::before`] for the row, over that world. Its callouts then
+    /// have no seam of their own.
+    fn bracket_before(
+        &self,
+        row: &System,
+        _world: &mut World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        self.before(row, m)
+    }
+    /// After a bracketed `World` row: [`Seam::after`] for the row, over the
+    /// lent world.
+    fn bracket_after(
+        &self,
+        row: &System,
+        _world: &mut World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        self.after(row, m)
     }
 }
 
@@ -1188,7 +1220,12 @@ pub async fn run_world_row(
     let Some(host) = rows.world else {
         panic!("row {} is a World row and the driver has no World to lend it", phase.name);
     };
-    let grouped = phase.entry == HAVOK_STEP && rows.seam.group_havok_calls();
+    // The object walks are bracketed as the `Port` rows they were: the row's
+    // stores go out before the body and come back after it, and the callouts
+    // between have no seam (the walks visit every object, and the kernels
+    // read and write guest memory between their calls).
+    let bracketed = crate::tick_phases::object_walks::is_row(phase.entry);
+    let grouped = bracketed || (phase.entry == HAVOK_STEP && rows.seam.group_havok_calls());
     let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger, grouped };
     let mut world = host.take();
     // The seam brackets the body: the inputs from the guest before it, and
@@ -1196,7 +1233,9 @@ pub async fn run_world_row(
     let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
     let done = match cx.write(|m| {
         rows.seam.enter(phase, record, &mut world, m)?;
-        if grouped {
+        if bracketed {
+            rows.seam.bracket_before(phase, &mut world, m)?;
+        } else if grouped {
             rows.seam.call_before(phase, &mut world, m)?;
         }
         Ok(())
@@ -1208,7 +1247,9 @@ pub async fn run_world_row(
             };
             // Refresh even on a failed call. Always return the lent world
             // and preserve an earlier guest fault over a refresh failure.
-            let done = if grouped {
+            let done = if bracketed {
+                done.and(cx.write(|m| rows.seam.bracket_after(phase, &mut world, m)).map_err(EntryError::Fault))
+            } else if grouped {
                 done.and(cx.write(|m| rows.seam.call_after(phase, &mut world, m)).map_err(EntryError::Fault))
             } else {
                 done
@@ -1683,6 +1724,11 @@ mod tests {
             assert_eq!(call.edi, Some(entry_regs.edi));
             assert_eq!(call.reserve, GUEST_RESERVE + size_of::<u32>() as u32);
         }
+        // The object rows are `World` rows: the walks' leaves are callouts
+        // under their rows, and no row is a guest call.
+        let row = |entry: u32| SYSTEMS.iter().position(|p| p.entry == entry).unwrap();
+        use crate::tick_phases::object_walks::{FINALIZE, POST, PRE};
+        assert_eq!((l.callouts(row(PRE)), l.callouts(row(POST)), l.callouts(row(FINALIZE))), (0, 1, 2));
         // The effects row is a World row over the lender's empty effects
         // store: it has nothing to walk, so it calls none of its callees
         // (`crate::effects_seam::tests` walks a populated store).
@@ -1986,7 +2032,7 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 402, "RNG callout declarations in seam-ledger.toml");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 411, "RNG callout declarations in seam-ledger.toml");
     }
 
     /// The anim, scripts, ext and input stores have no seam: no `Port` or

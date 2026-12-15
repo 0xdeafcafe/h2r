@@ -125,6 +125,10 @@ The bridge normally scatters and refreshes objects once per call sequence, inclu
 With grouping enabled, one scatter precedes the shell and one refresh follows it, even on error.
 Object comparison still checks each sequence and the ledger counts each call.
 
+The object walks (rows 10, 12 and 13, `engine::tick_phases::object_walks::rows`) are `World` rows whose kernels read and write the arena between their calls.
+The driver brackets each as a `Port` row: `Seam::bracket_before` scatters the row's stores from the lent world before the body and `Seam::bracket_after` imports its writes after it, and the callouts between have no seam.
+The ledger still counts each callout ([object-update.md](../sim-objects/object-update.md), "The tick's object rows").
+
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
 scatters the game records a row changed before, after a row that writes
