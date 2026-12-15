@@ -151,6 +151,16 @@ impl CreatureCalls {
         Self { cx, scratch, frame, extra: 0, leaves: Leaves::Rust }
     }
 
+    /// A host for a kernel run as Rust inside another entry (the type
+    /// post update `108cd0` runs `118b80` so, `sim_object_update`): its
+    /// frame `bytes` under `entry`, the `esp` retail's call gives it, which
+    /// lies below the outer entry's.
+    pub fn nested(cx: Cx, entry: u32, bytes: u32) -> Self {
+        let base = entry.wrapping_sub(bytes.next_multiple_of(16));
+        let scratch = Scratch { base, bytes: cx.entry().esp.wrapping_sub(base) };
+        Self { cx, scratch, frame: entry.wrapping_sub(bytes), extra: 0, leaves: Leaves::Rust }
+    }
+
     /// [`CreatureCalls::new`] with the leaves as `leaves` says.
     pub fn with_leaves(cx: Cx, bytes: u32, leaves: Leaves) -> Self {
         Self { leaves, ..Self::new(cx, bytes) }
@@ -497,7 +507,7 @@ async fn countdown_end_entry(cx: Cx) -> EntryResult {
 /// The guest functions the kernels call, declared so the lift keeps them.
 /// The leaves' own addresses are not among them: only a differential
 /// host calls those.
-const CALLS: &[u32] = &[
+pub(crate) const CALLS: &[u32] = &[
     FRAME_INIT,
     sim_objects::transforms::addr::RIGID_LINEAR,
     sim_objects::transforms::addr::RIGID_ANGULAR,

@@ -21,7 +21,10 @@ use sim_objects::object_update::{
     ATTACHMENTS, BOUNDS, CHANGE_COLORS, COMPONENT_NODES, COMPONENT_PRE_UPDATE, COMPONENT_TRANSFORM, DAMAGE_UPDATE,
     NODE_MATRICES, NODES_NOTIFY, POST_MASK, REPLICATED_TRANSFORM, ANIMATION_TICK, TYPE_UPDATE, WAKE_FOR_POST,
 };
+use sim_objects::kind_state::{Kind, Level};
+use sim_objects::object_update::{DISPATCH_FRAME, RETAIL_SLOTS, RustSlot, rust_slot};
 use sim_objects::object_walks::DESCRIPTORS;
+use sim_objects::poses_crate::{CHANNEL_EVALUATE, LOOKUP, VEHICLE_FRAME, VEHICLE_POSE_CHANNELS};
 
 const ARRAY: u32 = 0x0060_0000;
 const DATA_AT: u32 = 0x0060_0100;
@@ -38,6 +41,17 @@ const SLOTS: [u32; 3] = [0x0010_0010, 0x0010_0020, 0x0010_0030];
 const OBJECTS_N: u32 = 5;
 const NONE: u32 = u32::MAX;
 const JUNK: u32 = 0xdead_beef;
+const TAGS: u32 = 0x0060_8000;
+const DEFS: u32 = 0x0060_9000;
+const DEF: u32 = 0x100;
+/// The after-root's matrix argument.
+const MATRIX: u32 = 0x0060_e000;
+/// The slot offsets the three dispatchers read, and the dispatchers.
+const POST_SLOT_OFF: u32 = 0x44;
+const POSE_SLOT_OFF: u32 = 0x6c;
+const AFTER_ROOT_SLOT_OFF: u32 = 0x70;
+const DISPATCHERS: [u32; 3] =
+    [points::OBJECT_TYPE_POST_UPDATE.base, points::OBJECT_TYPE_POSE.base, points::OBJECT_TYPE_AFTER_ROOT.base];
 
 fn handle(slot: u32) -> u32 {
     ((0xe200 + slot) << 16) | slot
@@ -374,6 +388,172 @@ fn the_typed_type_after_root_matches_1090d0() {
     }
 }
 
+/// The retail function at `off` of `level`, if retail has one there.
+fn retail_slot(level: Level, off: u32) -> Option<(u32, Option<RustSlot>)> {
+    RETAIL_SLOTS.iter().find(|s| s.0 == level && s.1 == off).map(|s| (s.2, s.3))
+}
+
+/// The tag table (four definitions) and a device's definition chain: its
+/// model (none or tag 2), the model's graph (none or tag 3), the animation
+/// block word and the two channels' handles and words (`107000`).
+fn device_parts(w: &mut Writes, r: &mut Rng) {
+    put(w, points::TAG_ENTRIES.base, TAGS);
+    for index in 0..4 {
+        put(w, TAGS + index * 16 + 8, DEFS + index * DEF);
+        w.push((DEFS + index * DEF, vec![0; DEF as usize]));
+    }
+    let b = body(1);
+    put(w, b, 0xe100_0001);
+    put(w, DEFS + DEF + 0x38, r.pick(&[NONE, 0xe100_0002, 0xe100_0002]));
+    put(w, DEFS + 2 * DEF + 4, r.pick(&[NONE, 0xe100_0003, 0xe100_0003]));
+    put16(w, b + 0x12a, r.pick(&[0xffff, 0x180, 0x180]) as u16);
+    for off in [0x18c, 0x1ac] {
+        let other = r.next();
+        put(w, b + off, r.pick(&[NONE, 0x1234_0007, other]));
+        put16(w, b + off + 6, r.pick(&[0xffff, 0, 5]) as u16);
+    }
+}
+
+/// A scenery's parent (none or slot 2, `+138`), the parent's root node
+/// offset and matrix, and the matrix at [`MATRIX`] (`10a390`). Answers
+/// what the lookup `badc0` finds.
+fn scenery_parts(w: &mut Writes, r: &mut Rng) -> u32 {
+    put(w, body(1) + 0x138, r.pick(&[NONE, handle(2), handle(2)]));
+    let node = r.pick(&[0x120, 0x154, 0x188]);
+    put16(w, body(2) + 0x116, node as u16);
+    for k in 0..13 {
+        put(w, body(2) + node + 4 * k, r.float().to_bits());
+        put(w, MATRIX + 4 * k, r.float().to_bits());
+    }
+    r.pick(&[0, body(2), body(2)])
+}
+
+/// One object (slot 1) of kind `k` under a descriptor laid out as
+/// retail's: one level per ancestry level, each holding at `off` the
+/// retail function there or none, one retail function in five swapped for
+/// a mod's (`SLOTS[0]`, a guest call). The creature has no component
+/// (`118b80` returns at once). Answers the world, what `badc0` finds, and
+/// how many slots run as Rust on the typed side.
+fn kind_world(r: &mut Rng, k: Kind, off: u32) -> (Writes, u32, usize) {
+    let mut w = base(&shape(0));
+    put8(&mut w, body(1) + 0xaa, k.type_byte());
+    put(&mut w, body(1) + 0xb4, NONE);
+    device_parts(&mut w, r);
+    let found = scenery_parts(&mut w, r);
+    let mut rust = 0;
+    let slots: Vec<u32> = k
+        .ancestry()
+        .iter()
+        .map(|&level| match retail_slot(level, off) {
+            Some(_) if r.next() % 5 == 0 => SLOTS[0],
+            Some((at, kernel)) => {
+                rust += usize::from(kernel.is_some());
+                at
+            }
+            None => 0,
+        })
+        .collect();
+    descriptor(&mut w, i32::from(k.type_byte()), DESCS, &slots, off, 0);
+    (w, found, rust)
+}
+
+/// Every guest callee a retail descriptor's slots reach: the slots left as
+/// guest calls, the Rust slots' own callees, and the mod's slot.
+fn kind_stubs(r: &mut Rng, found: u32, args: usize) -> [Stub; 7] {
+    [
+        Stub::new(points::BIPED_POST_UPDATE.base, 1, 4, answer(r)),
+        Stub::new(points::SIM_UNIT_POSE.base, 4, 16, answer(r)),
+        Stub::new(points::UNIT_AFTER_ROOT.base, 2, 8, answer(r)),
+        Stub::new(VEHICLE_POSE_CHANNELS, 3, 12, r.next()),
+        Stub::new(CHANNEL_EVALUATE, 4, 16, r.next()),
+        Stub::new(LOOKUP, 1, 4, found),
+        Stub::new(SLOTS[0], args, 4 * args as u32, answer(r)),
+    ]
+}
+
+/// Each dispatcher over each kind's retail ancestry and slot functions:
+/// the slots with a typed kernel (`f0f50`, `107000`, `10a390`, `118b80`)
+/// run as Rust on the typed side and as their lifted bodies on the other;
+/// the rest, and a mod's function in a retail slot, are guest calls.
+#[test]
+fn the_dispatchers_match_over_each_kinds_retail_slots() {
+    let mut r = Rng::new(0x0004_6863);
+    let mut rust = [[0usize; 13]; 3];
+    for (d, off) in [POST_SLOT_OFF, POSE_SLOT_OFF, AFTER_ROOT_SLOT_OFF].into_iter().enumerate() {
+        for k in Kind::ALL {
+            for case_no in 0..60 {
+                let (w, found, n) = kind_world(&mut r, k, off);
+                let name = format!("{off:#x} {k:?} case {case_no}");
+                let (entry, regs, stack, args): (&EntryFn, Regs, Vec<u32>, usize) = match off {
+                    POST_SLOT_OFF => (&type_post_fn as &EntryFn, Regs { edi: handle(1), ..regs() }, vec![], 1),
+                    POSE_SLOT_OFF => (&type_pose_fn as &EntryFn, Regs { ebx: handle(1), ..regs() }, vec![r.next(), r.next(), r.next()], 4),
+                    _ => (&type_after_root_fn as &EntryFn, Regs { ebx: handle(1), ..regs() }, vec![MATRIX], 2),
+                };
+                let stubs = kind_stubs(&mut r, found, args);
+                // `f0f50`'s frame for `f0760` (`{s1, s2, s0}` at the slot's
+                // entry less `c`), clear of every other callee's pushes.
+                let frame = (STACK - DISPATCH_FRAME - 0x14 - VEHICLE_FRAME, VEHICLE_FRAME);
+                let mut watch = vec![(BODIES, BODY * OBJECTS_N), (MATRIX, 0x34), (STACK + 4, 4 * stack.len() as u32)];
+                if k == Kind::Vehicle && off == POSE_SLOT_OFF {
+                    watch.push(frame);
+                }
+                let case = Case { point: DISPATCHERS[d], writes: &w, regs, stack: &stack, stubs: &stubs, watch: &watch };
+                if !check_balanced(&name, &case, entry, u32::MAX) {
+                    return;
+                }
+                rust[d][usize::from(k.type_byte())] += n;
+            }
+        }
+    }
+    // Each kernel ran for its kinds: the creature's post update, the
+    // vehicle's and the devices' pose, the scenery's after-root.
+    for (d, k) in [
+        (0, Kind::Creature),
+        (1, Kind::Vehicle),
+        (1, Kind::Machine),
+        (1, Kind::Control),
+        (1, Kind::LightFixture),
+        (2, Kind::Scenery),
+    ] {
+        assert!(rust[d][usize::from(k.type_byte())] > 30, "{k:?} through dispatcher {d}: {rust:?}");
+    }
+    assert!(rust[0][0] == 0 && rust[1][0] == 0 && rust[2][0] == 0, "the biped's slots stay guest calls: {rust:?}");
+}
+
+/// [`rust_slot`] takes a kernel only for its kind's level and retail
+/// address: a mod's function, another kind's level and a type byte past
+/// the table stay guest calls.
+#[test]
+fn a_rust_slot_needs_the_kind_level_and_retail_address() {
+    let pose = points::VEHICLE_POSE.base;
+    assert_eq!(rust_slot(Kind::from_type(1), 2, POSE_SLOT_OFF, pose), Some(RustSlot::VehiclePose));
+    assert_eq!(rust_slot(Kind::from_type(1), 2, POSE_SLOT_OFF, SLOTS[0]), None, "a mod's function");
+    assert_eq!(rust_slot(Kind::from_type(1), 1, POSE_SLOT_OFF, pose), None, "the unit level");
+    assert_eq!(rust_slot(Kind::from_type(0), 2, POSE_SLOT_OFF, pose), None, "the biped");
+    assert_eq!(rust_slot(Kind::from_type(0xff), 2, POSE_SLOT_OFF, pose), None, "type -1");
+    let device = points::DEVICE_POSE.base;
+    for t in [7, 8, 9] {
+        assert_eq!(rust_slot(Kind::from_type(t), 1, POSE_SLOT_OFF, device), Some(RustSlot::DevicePose), "type {t}");
+    }
+    assert_eq!(rust_slot(Kind::from_type(7), 1, AFTER_ROOT_SLOT_OFF, device), None, "another slot");
+    assert_eq!(
+        rust_slot(Kind::from_type(6), 1, AFTER_ROOT_SLOT_OFF, points::SCENERY_AFTER_ROOT.base),
+        Some(RustSlot::SceneryAfterRoot)
+    );
+    assert_eq!(
+        rust_slot(Kind::from_type(12), 1, POST_SLOT_OFF, points::CREATURE_POST_UPDATE.base),
+        Some(RustSlot::CreaturePostUpdate)
+    );
+    for (level, off, at, kernel) in RETAIL_SLOTS {
+        let owners: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.ancestry().contains(&level)).collect();
+        assert!(!owners.is_empty(), "{level:?} is some kind's level");
+        for k in owners {
+            let n = k.ancestry().iter().position(|&l| l == level).expect("listed") as u32;
+            assert_eq!(rust_slot(Some(k), n, off, at), kernel, "{k:?} {level:?} {off:#x}");
+        }
+    }
+}
+
 /// Each guest call starts at retail's `ESP`: the entry's less what retail
 /// pushed (its frame, the arguments and the return address), a child's
 /// entry `ESP` being its parent's call's.
@@ -432,6 +612,68 @@ fn each_guest_call_starts_at_retails_esp() {
             g.put_u32(STACK + 4 + 4 * i as u32, *a);
         }
         let run = testing::run(entry, g, Regs { esp: STACK, ..regs }, |c, _| Regs {
+            eax: 0,
+            ecx: c.ecx.unwrap_or_default(),
+            ..Default::default()
+        });
+        run.result.as_ref().unwrap_or_else(|e| panic!("{name}: {e}"));
+        let seen: Vec<u32> = run.calls.iter().map(|c| c.esp(STACK)).collect();
+        assert_eq!(seen, esps, "{name}: the callees' ESP");
+    }
+}
+
+/// A slot run as Rust makes its guest calls at retail's `ESP`: the slot's
+/// entry is the dispatcher's `low` less the slot's arguments and return
+/// address, and each callee is below the slot's own frame from there.
+#[test]
+fn each_rust_slots_guest_call_starts_at_retails_esp() {
+    const S: u32 = STACK;
+    // The vehicle's pose at level 2.
+    let mut vehicle = base(&shape(0));
+    put8(&mut vehicle, body(1) + 0xaa, 1);
+    descriptor(&mut vehicle, 1, DESCS, &[0, 0, points::VEHICLE_POSE.base], POSE_SLOT_OFF, 0);
+    // A machine's device pose at level 1, both channels live.
+    let mut machine = base(&shape(0));
+    put8(&mut machine, body(1) + 0xaa, 7);
+    put(&mut machine, points::TAG_ENTRIES.base, TAGS);
+    for index in 0..4 {
+        put(&mut machine, TAGS + index * 16 + 8, DEFS + index * DEF);
+        machine.push((DEFS + index * DEF, vec![0; DEF as usize]));
+    }
+    put(&mut machine, body(1), 0xe100_0001);
+    put(&mut machine, DEFS + DEF + 0x38, 0xe100_0002);
+    put(&mut machine, DEFS + 2 * DEF + 4, 0xe100_0003);
+    put16(&mut machine, body(1) + 0x12a, 0x180);
+    for off in [0x18c, 0x1ac] {
+        put(&mut machine, body(1) + off, 0x1234_0007);
+        put16(&mut machine, body(1) + off + 6, 5);
+    }
+    descriptor(&mut machine, 7, DESCS, &[0, points::DEVICE_POSE.base, 0], POSE_SLOT_OFF, 0);
+    // The scenery's after-root at level 1, with a parent; the lookup finds
+    // nothing, so `142a60` is not reached.
+    let mut scenery = base(&shape(0));
+    put8(&mut scenery, body(1) + 0xaa, 6);
+    put(&mut scenery, body(1) + 0x138, handle(2));
+    descriptor(&mut scenery, 6, DESCS, &[0, points::SCENERY_AFTER_ROOT.base], AFTER_ROOT_SLOT_OFF, 0);
+    let pose = Regs { ebx: handle(1), ..regs() };
+    let cases: [(&str, &EntryFn, Writes, Vec<u32>, Vec<u32>); 3] = [
+        // Slot entry S-20 (`c` saved, four arguments); `sub esp, c`, three arguments.
+        ("109050 f0f50", &type_pose_fn, vehicle, vec![1, 2, 3], vec![S - 0x3c]),
+        // Slot entry S-20; four saved registers, four arguments, per channel.
+        ("109050 107000", &type_pose_fn, machine, vec![1, 2, 3], vec![S - 0x44, S - 0x44]),
+        // Slot entry S-18 (`c` saved, two arguments); two saved registers, one argument.
+        ("1090d0 10a390", &type_after_root_fn, scenery, vec![MATRIX], vec![S - 0x28]),
+    ];
+    for (name, entry, writes, stack, esps) in cases {
+        let mut g = FakeGuest::new();
+        g.map(STACK - 0x3000, 0x3800);
+        for (at, bytes) in &writes {
+            g.put(*at, bytes);
+        }
+        for (i, a) in stack.iter().enumerate() {
+            g.put_u32(STACK + 4 + 4 * i as u32, *a);
+        }
+        let run = testing::run(entry, g, Regs { esp: STACK, ..pose }, |c, _| Regs {
             eax: 0,
             ecx: c.ecx.unwrap_or_default(),
             ..Default::default()
