@@ -88,7 +88,7 @@ Edit > Undo and Redo, and Cmd+Z, while the page is in front take the
 set's own history (`SkullsPage::steps`): a switch is a step, the letters of
 the name or one dial moved in one go one step. With the history spent they
 reach an editor behind the page, name it and bring it forward
-([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
+([studio-flow.md](studio-flow.md#shared-patterns)).
 
 A skull set is `skulls/<slug of its name>.skulls.toml`
 (`content::skull_set::SkullSet`):
