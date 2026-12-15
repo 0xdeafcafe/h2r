@@ -10,7 +10,7 @@
 //! (animation type 2): each of its 37 rotation channels is a bone's local
 //! rotation, so a finger bone's local rotation goes to it and its local
 //! translation (the bone's length) stays the retail pose's. Reproduce the
-//! numbers with `scripts/fp-rig/sprint_pose.py`.
+//! numbers with `cargo xtask probe fp-sprint-pose`.
 //!
 //! Render only: nothing here reaches the sim.
 

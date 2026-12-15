@@ -139,24 +139,68 @@ mod published {
     }
 
     /// Surface tags are fixed for the group's mesh revision. Only the
-    /// gate uses the jamb X and remaining lifetime.
+    /// gate uses the jamb X and remaining lifetime; only a paint-in uses
+    /// `keys`, `reveal` and `shape`.
     #[derive(Clone, Default)]
     pub struct Formation {
         /// Model index, vertex range, channel (1..=4 for jambs, 5..=8
         /// for their removable faces, 9 for canvas, 10 for shade mesh).
         pub spans: Arc<[(usize, std::ops::Range<usize>, u8)]>,
+        /// The pieces a paint-in draws, a run of vertices each.
+        pub keys: Arc<[RevealKeys]>,
         pub front: [f32; 4],
         pub strength: [f32; 4],
+        /// The paint-in: its front's distance from where it starts, the
+        /// distance its keys span, its speed (units a second) and its
+        /// noise seed, in world units. All zero draws every piece whole.
+        pub reveal: [f32; 4],
+        /// The paint-in's shape, in world units: how far its wire leads
+        /// the fill, the width of the light panels behind the fill, the
+        /// noise on its front and how far ground rises into place.
+        pub shape: [f32; 4],
     }
+
+    /// One piece's vertices in a paint-in (`models.wgsl`, `reveal`): from
+    /// `first` in model `model`, a pair a vertex: the vertex's corner class
+    /// in its face (0 the fan's first corner, 1 its second, 2 its last,
+    /// 3 any other; the shader draws a face's outline from them) and its
+    /// arrival key, 0..=127, the square root of the arrival's share of the
+    /// span.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RevealKeys {
+        pub model: usize,
+        pub first: usize,
+        pub keys: Arc<[[u8; 2]]>,
+    }
+
+    /// The blue byte's bit that marks a vertex of a paint-in. The low four
+    /// bits keep the surface channel; bits 5 and 6 hold the corner class.
+    pub const REVEAL_TAG: u8 = 16;
 
     impl Formation {
         /// Tag the upload only. Several models can share the same open sky bake.
+        /// A paint-in's vertex keeps its sky and sun shares; its alpha
+        /// keeps the high bit (it has a light) and holds the key below it.
+        /// A vertex with no light of its own is left alone.
         pub(crate) fn tagged(&self, light: &ModelLight) -> Arc<Vec<[u8; 4]>> {
             let mut data = Arc::clone(&light.light);
             for (model, range, channel) in self.spans.iter() {
                 if *model == light.model && range.end <= data.len() && !range.is_empty() {
                     for pixel in &mut Arc::make_mut(&mut data)[range.clone()] {
                         pixel[2] = *channel;
+                    }
+                }
+            }
+            for run in self.keys.iter() {
+                let end = run.first + run.keys.len();
+                if run.model != light.model || run.keys.is_empty() || end > data.len() {
+                    continue;
+                }
+                let pixels = &mut Arc::make_mut(&mut data)[run.first..end];
+                for (pixel, [class, key]) in pixels.iter_mut().zip(run.keys.iter()) {
+                    if pixel[3] > 127 {
+                        pixel[2] = (pixel[2] & 15) | REVEAL_TAG | (class & 3) << 5;
+                        pixel[3] = 128 | (key & 127);
                     }
                 }
             }
@@ -258,6 +302,31 @@ mod tests {
         light.model = 2;
         assert!(Arc::ptr_eq(&formation.tagged(&light), &open));
         assert_eq!(open[..], [[172, 208, 0, 255]; 4]);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_paint_in_keeps_the_light_and_the_channel_and_skips_unlit_vertices() {
+        use std::sync::Arc;
+        let mut stream = vec![[172, 208, 0, 255]; 4];
+        stream[3] = [0, 0, 0, 0];
+        let light = ModelLight { model: 0, rev: 1, light: Arc::new(stream) };
+        let formation = Formation {
+            spans: Arc::from([(0, 0..2, 9)]),
+            keys: Arc::from([RevealKeys { model: 0, first: 1, keys: Arc::from([[3, 127], [1, 0], [2, 64]]) }]),
+            ..Default::default()
+        };
+        let tagged = formation.tagged(&light);
+        assert_eq!(tagged[0], [172, 208, 9, 255], "outside the run");
+        assert_eq!(tagged[1], [172, 208, 9 | REVEAL_TAG | 3 << 5, 255]);
+        assert_eq!(tagged[2], [172, 208, REVEAL_TAG | 1 << 5, 128]);
+        assert_eq!(tagged[3], [0; 4], "no light of its own: drawn whole");
+        // A run past the stream's end tags nothing.
+        let long = Formation {
+            keys: Arc::from([RevealKeys { model: 0, first: 2, keys: Arc::from([[0, 1]; 3]) }]),
+            ..Default::default()
+        };
+        assert!(Arc::ptr_eq(&long.tagged(&light), &light.light));
     }
 
     fn body(yaw: f32, pitch: f32, position: [f32; 3]) -> Body {

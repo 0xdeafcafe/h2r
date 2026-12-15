@@ -26,7 +26,7 @@ The web mock uses a C mirror compiled as inline WebAssembly. Rust and
 browser tests read the same 8,192-name fixture and check its fingerprint.
 
 After changing `web/src/lib/clanker_appearance.c`, regenerate the browser
-module with `python3 scripts/clanker-web-kernel.py` using LLVM clang and
+module with `cargo xtask gen clanker-kernel` using LLVM clang and
 wasm-ld. The web tests check the source digest.
 
 **Retail trace.** The main-menu tags identify the pregame lobby as

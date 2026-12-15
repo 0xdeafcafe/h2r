@@ -6,7 +6,7 @@
 //!
 //! The pictures are [`art`]: 24 by 24 ARGB 4444 rows drawn for this
 //! project in the manner of the retail multi-kill discs, the bounce medals
-//! by `scripts/superbounce-medals.py` and Incel by `scripts/live-medals.py`
+//! by `cargo xtask gen medals superbounce` and Incel by `cargo xtask gen medals live`
 //! (`--font-art`). Nothing is copied from a disc font. [`replacements`]
 //! gives them to [`crate::patch::apply`] for the fonts in [`FONTS`], placed
 //! as the font places its own Double Kill medal (U+E038), so a line of ours

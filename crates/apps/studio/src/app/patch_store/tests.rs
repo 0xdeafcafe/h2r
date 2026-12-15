@@ -293,3 +293,17 @@ fn a_patch_row_names_the_tag_the_field_and_the_change() {
     // A tag with no readable name is named by its type.
     assert_eq!(super::tag_words("736b7920:#12").1, "Sky");
 }
+
+#[test]
+fn a_float_reads_at_f32_precision() {
+    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str("0.25999999046325684").unwrap();
+    assert_eq!(super::value_words(&v), "0.26");
+    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str("8.0").unwrap();
+    assert_eq!(super::value_words(&v), "8.0");
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn a_value_change_arrow_has_a_glyph() {
+    assert!(crate::theme::missing_glyphs("8.0 \u{2192} 10.0").is_empty());
+}

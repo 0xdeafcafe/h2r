@@ -19,7 +19,7 @@ use super::{
     manifest, marker_impact, node_shell, petal_node, petals, rig, squad_exit_marker, tag_path,
 };
 
-/// The hash `scripts/flood-pod-atlas.py` prints: FNV-1a, 64 bits, over the
+/// The hash `content-gen flood-pod-atlas` prints: FNV-1a, 64 bits, over the
 /// atlas's RGBA bytes row by row.
 const ATLAS_PIXELS: u64 = 0x9aa3_6f70_e25c_c63e;
 
@@ -300,7 +300,7 @@ fn the_atlas_is_the_one_the_painter_paints() {
     assert_eq!(
         fnv64(&a.pixels),
         ATLAS_PIXELS,
-        "flood_pod.png is not what scripts/flood-pod-atlas.py paints: {:#018x}",
+        "flood_pod.png is not what `content-gen flood-pod-atlas` paints: {:#018x}",
         fnv64(&a.pixels)
     );
     // Every region is painted: none is one flat colour.

@@ -1,6 +1,6 @@
 # damage_response: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (the round trip is the disc test in `tag_tests`);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 # The two flash colours are the plugin's colorf with alpha (four floats), read as vector4.
 group drdf 0xc damage_response
   0x0 block classes 0xc0
