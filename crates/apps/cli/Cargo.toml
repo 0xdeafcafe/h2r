@@ -74,6 +74,10 @@ locate = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 anyhow.workspace = true
+# ick.app's icon: the wordmark drawn in Inter and saved as PNGs for iconutil
+# (src/studio_app.rs).
+ab_glyph = "0.2"
+png = { workspace = true }
 # The heap profiler behind the `dhat-heap` feature (docs/tools/perf/profiling.md).
 # Not optional, so the Buck rules always have it; unused without the feature.
 dhat = "0.3.3"
