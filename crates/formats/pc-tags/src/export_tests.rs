@@ -300,6 +300,44 @@ fn a_missing_template_and_cursor_are_refused_by_name() {
     }
 }
 
+/// A shader whose template no donor holds, with a donor that holds no
+/// template at all: nothing to refit onto, so the shader is refused,
+/// naming its template; the template itself is not asked for.
+#[test]
+fn a_shader_no_donor_template_fits_is_refused_by_name() {
+    use crate::import_shaders_tests::{Shad, shader, shader_key, xbox_key, xbox_p};
+    let kind = PcKind::Vista;
+    let donor_opts = PcOptions {
+        kind,
+        cache_type: CacheType::Multiplayer,
+        name: "donor".into(),
+        scenario: scenario_key(),
+        globals: globals_key(),
+        created: 0,
+        strings: vec![Some(String::new())],
+        shared: Vec::new(),
+    };
+    let set = to_pc_set(&mut Mem(Vec::new()), &[globals(), scenario(None)], &donor_opts).unwrap();
+    let donor = PcMap::parse(set.build().unwrap()).unwrap();
+    let mut src = Mem(vec![
+        globals(),
+        scenario(Some(&shader_key())),
+        shader(&xbox_key(), &Shad::default()),
+        xbox_p(),
+    ]);
+    let err = export(&mut src, &[scenario_key()], kind, &[&donor], Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("1 tag(s)"), "{err}: the template is not refused again");
+    assert!(
+        err.contains(&format!(
+            "its template {} is in no donor map and not in the shared map, and no donor template takes any of its slots",
+            xbox_key()
+        )),
+        "{err}"
+    );
+}
+
 #[test]
 fn a_shared_key_becomes_a_shared_slot() {
     let bitmap = key("bitm", "invented\\shared bitmap");

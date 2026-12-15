@@ -171,6 +171,7 @@ flowchart LR
 |---|---|---|
 | in `ExportOptions::shared` | a shared slot at its datum; not read or converted | `shared` |
 | of `spas`, `vrtx`, `stem` or `mcsr` | the first donor's tag of that key, read with `PcSource` (already PC layout); the keys it names are taken from the donors too, else read from the source | `from_donor` |
+| a `shad` whose template no donor holds and `shared` does not name | refitted onto the nearest template a donor holds, then converted as any other (see "Shaders without a Vista template") | `refitted`, `converted` |
 | of a group neither retail nor PC has (`clds`, `wrld`, a converter's entries), or an alias of one | left out; a reference to it is nulled as the Xbox export nulls it (group and datum `-1`; a mark and datum zero; a bare datum `-1`) | `removed` |
 | any other | read from the source, its root cut back to the group's `retail=` size, `convert::to_pc`, then `raws::to_pc`; the keys the converted tag names are followed (a Vista `wgit`'s cursor among them) | `converted` |
 
@@ -181,6 +182,7 @@ bytes `raws::to_pc` made (by hash), then a donor's, then the source's.
 |---|---|
 | a `spas`, `vrtx`, `stem` or `mcsr` no donor holds and `shared` does not name, a `wgit`'s cursor among them | NV2A programs have no PC form; Xbox maps have no cursor |
 | a tag not in the source | named with the tag that names it |
+| a `shad` no donor template fits: no donor template takes any of its slots through a pass of the same `spas`, the nearest one reads Xbox slots past the shader's arrays, or a slot left to approximate has no donor shader on that template to learn from | the shader names its template and why; the template is not refused again |
 | a group outside the PC group table (`fkcu`) | no PC form |
 | what `convert::to_pc` refuses: `jmad` it cannot split, MCC `snd!` and `ugh!` | [pc-layouts.md](../tags/pc-layouts.md), "Converting a tag" |
 | what `raws::to_pc_with_bump_palette` refuses: a P8 bump picture with no disc palette given, a P8 picture, a vertex kind with no settled conversion, every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
@@ -191,7 +193,33 @@ A donor of the other kind is an error before anything is read. Tests:
 and MCC: a two-tag set exports and reads back with `PcMap` and `PcSource`,
 a port-only tag is removed and its reference nulled, a `spas` comes from
 a donor, a missing template and a `wgit`'s cursor are refused by name in
-one error, and a shared key becomes a shared slot.
+one error, a shader no donor template fits is refused naming its
+template, and a shared key becomes a shared slot. The refit itself:
+`src/import_shaders_tests.rs` (**Test**), the `to_vista_shader` and
+`nearest_vista_template` cases.
+
+### Shaders without a Vista template
+
+A Vista map compiles its shaders against the templates the Vista maps
+hold. An Xbox shader whose template no donor and no shared key holds is
+refitted onto one a donor does hold, the import's rule turned around
+([vista-import.md](vista-import.md), "Shaders"). `export::Templates` reads
+every donor `stem` and `shad` once, on the first such shader.
+
+| Step | What | Code |
+|---|---|---|
+| 1 | the donor template nearest the shader's own: the most of its slots fed through passes of the same `spas`, then the fewest left to approximate, then the longest shared path; a template one of whose slots two Xbox slots feed, or that no Xbox slot feeds, is never nearest | `import_shaders::nearest_vista_template` |
+| 2 | the shader fitted onto it: `Copied` when the compiled parts are equal, `Reslotted` when every slot the template binds is fed, else `Approximated`, the unfed slots given the shader's own map of their role or what the donors' shaders on that template usually hold | `import_shaders::to_vista_shader`, `Usual::from_shaders` |
+| 3 | the shader, naming the donor template, converted as any other; the template and the usual bitmaps it gained come from the donors | `export::to_pc_map_with` |
+
+`ExportReport::refitted` lists each: the shader, its own template, the one
+it took and the `How` with its counts. `h2-tools cache export` prints one
+line per shader (`crates/apps/h2-tools/src/cache_pc.rs`, `refit_line`) and
+the same fields under `refitted` with `--json`. The look is the donor
+template's: a pass the Xbox template has and the donor's lacks is gone, and
+a defaulted slot is the donors' usual value, not the shader's. Colour
+animations are dropped, as `Reslotted` drops them on import; `Recoloured`
+is the import's alone.
 
 ## MCC
 
