@@ -2882,7 +2882,16 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
-        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) { let definitions = self.campaign_evolved_scan_request.take().flatten(); self.set_content_folder(path.to_owned()); self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions)); self.imports_show(true, None); self.imports.tab = h1_store::key::Game::ALL.len(); self.imports.picked = None; self.imports.log = None; self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
+        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
+            let definitions = self.campaign_evolved_scan_request.take().flatten();
+            self.set_content_folder(path.to_owned());
+            self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
+            self.imports_show(true, Some(::campaign_evolved_import::game()));
+            self.imports.picked = None;
+            self.imports.log = None;
+            self.info(format!("scanning Campaign Evolved source {}", path.display()));
+            return Ok(());
+        }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {

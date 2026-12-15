@@ -158,6 +158,10 @@ mod tests {
             .call(&mut app, "campaign-evolved.scan.open", json!({"path":dir.path()}))
             .unwrap();
         assert!(opened["id"].is_number());
+        assert_eq!(
+            h1_store::key::Game::all().get(app.imports.tab),
+            Some(&::campaign_evolved_import::game())
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let finished = loop {
             let result = api

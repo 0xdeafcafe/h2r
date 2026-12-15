@@ -17,8 +17,11 @@ or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 While a conversion runs, the footer shows its progress (`Imports (37 %)`).
 Open the drawer to see the progress bar and the latest line of output.
 
-Opening a Campaign Evolved container folder selects Campaign Evolved in the
-same game filter. Its container, file and asset rows appear as indexing and
+Select **Campaign Evolved** in the game filter. **Open pak…** opens one
+`.utoc` or legacy `.pak` in the inspector. **Open folder…** scans the
+installation's Paks folder. Map rows and import progress sit above the live inventory.
+
+Container, file and asset rows appear as indexing and
 decoding progress, with errors beside the affected entries. Search and
 **Problems only** filter the inventory; picking an asset opens its detail in
 the drawer. Studio reads tag definitions from `H2_CAMPAIGN_EVOLVED_DEFS`; the same

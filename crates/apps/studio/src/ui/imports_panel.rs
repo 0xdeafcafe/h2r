@@ -71,7 +71,7 @@ pub(super) fn pane(ui: &Ui, app: &mut App, r: Rect) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports###drawer-imports"), r, WindowFlags::empty());
     window.build(|| {
-        if app.imports.tab == Game::ALL.len() && super::campaign_evolved_scan::picked(app) {
+        if current_game(app) == campaign_evolved_import::game() && super::campaign_evolved_scan::picked(app) {
             super::campaign_evolved_scan::detail(ui, app);
         } else if app.imports.picked.is_some() {
             detail_view(ui, app);
@@ -102,7 +102,7 @@ fn list_body(ui: &Ui, app: &mut App) {
     let mark = drawer::mark(app, Drawer::Imports);
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
-    let evolved = app.imports.tab == Game::ALL.len();
+    let evolved = game == campaign_evolved_import::game();
     let mut head = drawer::head(ui, "Imports", Some(&mark));
     let s = Summary::of(&rows);
     let mut parts = vec![(format!("{} converted", s.converted), theme::DIM)];
@@ -125,19 +125,41 @@ fn list_body(ui: &Ui, app: &mut App) {
         app.imports.picked = None;
         app.imports.log = None;
     }
-    head.search("imports-search", if evolved { "Search assets" } else { "Search maps" }, &mut app.imports.query, 220.0);
+    head.search("imports-search", if evolved { "Search maps and assets" } else { "Search maps" }, &mut app.imports.query, 220.0);
     let only = app.imports.only_problems;
-    let acts = [drawer::Act::Switch {
+    let mut acts = vec![drawer::Act::Switch {
         text: "Problems only",
         id: "imports-problems",
         on: only,
         tip: if evolved { "Show containers and assets with errors or deferred decoding" } else { "Show maps needing conversion or with errors or refused tags" },
     }];
-    if head.actions(&acts).is_some() {
-        app.imports.only_problems = !only;
+    if evolved {
+        acts.push(drawer::Act::button("Open pak…", "imports-pak", ButtonKind::Secondary));
+        acts.push(drawer::Act::button("Open folder…", "imports-paks", ButtonKind::Secondary));
     }
+    let clicked = head.actions(&acts);
     head.end();
-    if !evolved { progress(ui, app, game, &rows); }
+    match clicked {
+        Some(0) => app.imports.only_problems = !only,
+        Some(1) => {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Campaign Evolved containers", &["utoc", "pak"])
+                .pick_file()
+                && let Some(map) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned)
+            {
+                app.dispatch(crate::app::Action::SelectEvolvedMap { path, map });
+                return;
+            }
+        }
+        Some(2) => {
+            if let Some(path) = rfd::FileDialog::new().set_title("Choose the Paks folder").pick_folder() {
+                app.dispatch(crate::app::Action::OpenSource(path));
+                return;
+            }
+        }
+        _ => {}
+    }
+    progress(ui, app, game, &rows);
     if let Some(note) = &app.imports.note {
         wrapped(ui, note, theme::WARN);
     }
@@ -145,7 +167,14 @@ fn list_body(ui: &Ui, app: &mut App) {
     // list, with a few rows even in a short drawer.
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
-        if evolved { super::campaign_evolved_scan::draw(ui, app, &app.imports.query, app.imports.only_problems); return; }
+        if evolved {
+            if !rows.is_empty() {
+                maps(ui, &mut app.imports, game, &rows);
+                theme::section_gap(ui);
+            }
+            super::campaign_evolved_scan::draw(ui, app, &app.imports.query, app.imports.only_problems);
+            return;
+        }
         // Short drawers should show maps immediately when there is something to open.
         let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
         if game.dir() != "campaign-evolved" && theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {

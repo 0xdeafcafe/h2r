@@ -163,8 +163,9 @@ the prompt). The API turns calls into the same actions and
 the caller gets the log lines it wrote or why it failed. A notice line
 (`App::notice`: the action was done, and the line says what of it is not
 kept, such as a tag change no package line can say) is one of the lines,
-not a failure. An action that
-would drop unsaved edits is refused (`UNSAVED`) unless the call passes
+not a failure.
+
+An action that would drop unsaved edits is refused (`UNSAVED`) unless the call passes
 `"discard": true`; the API never holds one for a prompt.
 
 What goes through actions, from both sides:
@@ -324,23 +325,9 @@ It also lists what the Open level picker offers from the disc folder (`content.s
 - `map_pack` and `packages` entries also report `group` (`map_pack`, `packages` or `halo1_sandbox`) and use display-name order within each group.
 - `maps` remains the array of Halo 2 file stems in source order.
 
-`campaign-evolved.scan.open {path, definitions?, discard?}` starts a read-only inventory of a Campaign Evolved container folder on a worker. `path` is the folder and `definitions` is the optional directory of owner-supplied tag definition JSON. If omitted, Studio uses `H2_CAMPAIGN_EVOLVED_DEFS` when set. It returns an initial scan state.
-
-Invalid folders answer `INVALID_PARAMS`. As with `source.open`, unsaved edits answer `REFUSED` unless `discard` is true; opening another source cancels the scan. Opening a container folder with `source.open` starts the same scan.
-
-Indexes are read before tag payloads. Level containers precede the shared pool, with scenario, BSP and lighting tags first. The worker eagerly decodes tag payloads up to 32 MiB when their definitions are present; larger payloads and tags without a definition are marked deferred to bound eager work. File paths and sizes remain available for those entries.
-
-`campaign-evolved.scan.state {cursor?}` returns `id`, `cursor`, `done`, `has_more`, `containers_found`, `containers_indexed`, `assets_total`, `assets_processed`, `assets_decoded`, `opens_pending`, `current` and `events`. The cursor defaults to zero: pass the returned cursor on the next poll to receive the next page of events; keep polling while `has_more` is true even after `done`. Processed includes errors and deferred assets; decoded counts successful typed decodes.
-
-Container events carry `path`, `format`, `status` and, when available, `entries`, `mount` or `error`; file events carry `path` and `files` with `name` and `size`; asset events carry `container`, `name`, `class`, `size`, and, when available, `group`, `version`, `facts`, `deferred` or `error`. A general error event has `kind`, `error` and sometimes `path`.
-
-`current` is the path being read or null; an out-of-range cursor resets to zero. Status changes and errors are events, so clients retain and update earlier rows. `NO_DOCUMENT` means no scan is open.
-
-`campaign-evolved.scan.asset.open {container, name}` schedules an indexed tag for on-demand decoding. Both strings come from an asset event: `container` is the container path and `name` the asset name. It returns `{id, container, name, status: "scheduled"}`; poll `campaign-evolved.scan.state` for an `asset` event with `status: "opening"` followed by `status: "opened"`, with `error` on failure.
-
-`opens_pending` counts outstanding on-demand reads; `done` describes the initial scan and does not wait for these reads. Up to four reads can be in flight. A missing scan answers `NO_DOCUMENT`; an unknown or unavailable asset answers `REFUSED`. Opening another source cancels the read.
-
-The focused `api::campaign_evolved_scan::tests` and `app::campaign_evolved_scan::tests` cover method validation, cursor paging, container errors, cancellation and on-demand reads.
+Use [`campaign-evolved.open`](campaign-evolved.md) for a single container or
+[`campaign-evolved.scan.open`](campaign-evolved.md#live-folder-scans) to watch a folder load.
+Poll `campaign-evolved.scan.state` with the last cursor for new rows.
 
 ## Go to anything
 
