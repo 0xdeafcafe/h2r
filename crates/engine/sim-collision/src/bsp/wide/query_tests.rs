@@ -10,6 +10,7 @@ use crate::wide_level::{WideHit, WideHits, WideLevel, WidePlane};
 use crate::world::MAP_BUDGET;
 use crate::{Outcome, Segment};
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
+use sim_core::det::Fp;
 
 const AT: u32 = 0x1000;
 /// The breakable mask words, below the BSP.
@@ -462,4 +463,62 @@ fn a_bsp_past_every_retail_cap_answers_with_its_ids() {
 
 fn refusal_field(block: &[u8], limits: &GeoLimits) -> &'static str {
     decode_collision(block, limits).unwrap_err().field
+}
+
+/// The volume search over the wall past every cap lists its 32-bit ids:
+/// a sphere on `HIGH`'s corner `(0, 4, 4)` meets that corner's vertex,
+/// the two edges through it and the surface, from both leaves; the
+/// object locator's mode stops at the first leaf.
+#[test]
+fn a_volume_search_past_every_retail_cap_lists_its_ids() {
+    use crate::bsp::volume::{Found, Mode};
+    use crate::wide_level::WideEdges;
+    let record = past_caps();
+    let block = encode_collision(&[record.clone()]);
+    let mut level = WideLevel::new();
+    assert_eq!(level.add_block(&block, &LIMITS, &CONSTS, &[]), Ok(0));
+    let bsp = level.bsp(0).unwrap();
+    let kept = level.edges(0).unwrap();
+    assert_eq!(
+        **kept,
+        WideEdges {
+            edges: record.edges.clone(),
+            vertices: record.vertices.clone(),
+        }
+    );
+    let center = bits([0.0, 4.0, 4.0]);
+    let radius = 0.5f32.to_bits();
+    let search = |mode| {
+        let mut fp = Fp::for_guest(0x1f80);
+        bsp.volume_search(&kept.edges, &kept.vertices, &mut fp, center, radius, mode)
+    };
+    let all = search(Mode::All).unwrap();
+    assert_eq!(
+        all,
+        Found {
+            surfaces: vec![HIGH],
+            edges: vec![FIRST_EDGE + 5, FIRST_EDGE + 6],
+            vertices: vec![FIRST_EDGE + 6],
+            leaves: vec![BACK, FRONT],
+        }
+    );
+    assert!(all.any());
+    let first = search(Mode::FirstLeaf).unwrap();
+    assert_eq!((first.any(), first.leaves), (false, vec![BACK]));
+    let leaves = search(Mode::AllLeaves).unwrap();
+    assert_eq!((leaves.any(), leaves.leaves), (false, vec![BACK, FRONT]));
+
+    // Off the wall's plane by more than the radius: one leaf, no surface.
+    let mut fp = Fp::for_guest(0x1f80);
+    let away = bsp
+        .volume_search(&kept.edges, &kept.vertices, &mut fp, bits([2.0, 4.0, 4.0]), radius, Mode::All)
+        .unwrap();
+    assert_eq!((away.any(), away.leaves), (false, vec![FRONT]));
+
+    // Without its edges the BSP cannot be searched: a ring id is out of range.
+    let mut fp = Fp::for_guest(0x1f80);
+    assert_eq!(
+        bsp.volume_search(&[], &[], &mut fp, center, radius, Mode::All),
+        Err(crate::Bail::Data)
+    );
 }

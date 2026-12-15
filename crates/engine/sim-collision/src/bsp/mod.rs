@@ -24,6 +24,9 @@
 //! (docs/engine/wide-geometry.md, "The `wgeo` tag"), and
 //! [`Bsp::from_wide`] builds a queryable BSP from one with no guest bytes
 //! behind it ([`Origin::Wide`]).
+//!
+//! [`volume`] runs the volume search on a wide BSP, which has no guest
+//! bytes for the bridge's register-level port to walk.
 use crate::Bail;
 use crate::mem::GuestRead;
 use sim_core::det::Fp;
@@ -36,6 +39,7 @@ pub mod point;
 mod ring;
 pub mod segment;
 mod store;
+pub mod volume;
 pub mod wide;
 #[cfg(test)]
 mod wide_leaf_tests;

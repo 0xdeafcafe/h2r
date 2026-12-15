@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 use map::{Map, RawPointer, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
 use tags::structure::streams::{baked_colors, stream_lighting_vectors};
-use level_geo::{GeoCaps, LevelGeo, WideSection, wgeo};
+use level_geo::{GeoCaps, GeoLimits, LevelGeo, WideSection, wgeo};
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -441,6 +441,8 @@ fn structure_inputs<E>(
 
 /// Largest `wgeo` render block read, checked before reading.
 const MAX_RENDER_BLOCK: u32 = 1 << 30;
+/// Largest `wgeo` collision block read, checked before reading.
+const MAX_COLLISION_BLOCK: u32 = 1 << 30;
 
 /// The root of `wgeo` tag `id`.
 fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error> {
@@ -451,20 +453,11 @@ fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, 
     Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
 }
 
-/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
-/// `wgeo` tag"): the map's `wgeo` tag whose root names `bsp`'s scenario
-/// structure slot (`wgeo::Root::structure`), its render block decoded
-/// under the tag's limits, for [`load_world`] and [`load_sections`].
-/// `None` when no tag names the slot or the tag places no render block:
-/// the structure's sections are the `sbsp`'s own. A tag that places a
-/// block this build has no reader for ([`GeoCaps::BUILT`], "Admission"),
-/// two tags for one slot, or a root or block that does not read is a load
-/// error naming the map.
-pub fn wide_geometry<R: Read + Seek>(
-    map: &mut Map<R>,
-    raw: &mut dyn RawSource,
-    bsp: TagId,
-) -> Result<Option<LevelGeo>, Error> {
+/// The admitted root of the map's `wgeo` tag for BSP `bsp`, and the name
+/// its errors carry: `None` when no tag names `bsp`'s scenario structure
+/// slot. A tag this build cannot read all of ([`GeoCaps::BUILT`],
+/// "Admission"), or two tags for one slot, is an error naming the map.
+fn wide_root<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(wgeo::Root, String)>, Error> {
     let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
     if ids.is_empty() {
         return Ok(None);
@@ -488,6 +481,24 @@ pub fn wide_geometry<R: Read + Seek>(
     let Some(root) = found else { return Ok(None) };
     let what = format!("map {name}: the wgeo tag of structure {slot}");
     root.admit(&GeoCaps::BUILT).map_err(|e| format!("{what} is refused ({e})"))?;
+    Ok(Some((root, what)))
+}
+
+/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
+/// `wgeo` tag"): the map's `wgeo` tag whose root names `bsp`'s scenario
+/// structure slot (`wgeo::Root::structure`), its render block decoded
+/// under the tag's limits, for [`load_world`] and [`load_sections`].
+/// `None` when no tag names the slot or the tag places no render block:
+/// the structure's sections are the `sbsp`'s own. A tag that places a
+/// block this build has no reader for ([`GeoCaps::BUILT`], "Admission"),
+/// two tags for one slot, or a root or block that does not read is a load
+/// error naming the map.
+pub fn wide_geometry<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<LevelGeo>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
     if root.render == wgeo::RawRef::NONE {
         return Ok(None);
     }
@@ -508,6 +519,38 @@ pub fn wide_geometry<R: Read + Seek>(
         .into());
     }
     Ok(Some(LevelGeo { limits: root.limits, sections }))
+}
+
+/// A structure's `wgeo` collision block, undecoded, and the limits it is
+/// decoded under (`sim_collision_bridge::wide_install`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideCollision {
+    pub limits: GeoLimits,
+    pub block: Vec<u8>,
+}
+
+/// The collision block of BSP `bsp`'s `wgeo` tag (docs/engine/wide-geometry.md,
+/// "Loading and naming"), read under the same admission as
+/// [`wide_geometry`]: `None` when no tag names the slot or the tag places
+/// no collision block.
+pub fn wide_collision<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<WideCollision>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
+    if root.collision == wgeo::RawRef::NONE {
+        return Ok(None);
+    }
+    if root.collision.size > MAX_COLLISION_BLOCK {
+        return Err(format!("{what}: the collision block's {} bytes exceed the read budget", root.collision.size).into());
+    }
+    let pointer =
+        RawPointer::decode(root.collision.offset).ok_or_else(|| format!("{what}: the collision block has no pointer"))?;
+    let block = raw
+        .read_raw(pointer, root.collision.size)
+        .map_err(|e| format!("{what}: the collision block does not read ({e})"))?;
+    Ok(Some(WideCollision { limits: root.limits, block }))
 }
 
 /// The page a cluster's or instance's render info names: none for page

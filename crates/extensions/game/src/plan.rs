@@ -57,6 +57,12 @@ pub fn register_sim(features: &mut hooks::Registry, rt: &Arc<Runtime>) -> anyhow
     features
         .add(&sim_bridge::sim_lightmap::LightmapStore)
         .map_err(anyhow::Error::msg)?;
+    // The loaded structure's wide collision BSPs, from its `wgeo` tag
+    // (docs/engine/wide-geometry.md, "Loading and naming").
+    #[cfg(feature = "gpu")]
+    features
+        .add(&crate::wide_collision::WideCollision)
+        .map_err(anyhow::Error::msg)?;
     Ok(())
 }
 

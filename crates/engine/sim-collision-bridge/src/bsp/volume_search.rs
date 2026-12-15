@@ -13,8 +13,12 @@
 //! leaf list but none of its surfaces.
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::{lo, load};
-use crate::queries::volume_query;
+use crate::queries::volume_query::{self, records};
 use runtime::CpuAbi;
+use sim_collision::bsp::Bsp;
+use sim_collision::bsp::volume::{Found, Mode};
+use sim_collision::wide_level::WideEdges;
+use sim_core::det::Fp;
 
 pub const ENTRY: u32 = 0x001d_de10;
 /// The sphere walk (`COLLISION_VOLUME_TREE`).
@@ -45,9 +49,6 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
 }
 
 fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    if sim_collision::wide_level::named(c.eax).is_some() {
-        return wide(c, g);
-    }
     let mode = match g.u32(c.esp)? {
         OBJECT_LOCATION_RETURN => 1,
         // 16a440 passes its own stack scratch. Without the base BSP bit,
@@ -55,6 +56,9 @@ fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         volume_query::AFTER_SEARCH if c.ebx == 0 && c.esi == w(c.esp, 0x24) => ALL_LEAVES_ONLY,
         _ => 0,
     };
+    if let Some((bsp, topology)) = sim_collision::wide_level::named_edges(c.eax) {
+        return wide(c, g, mode, &bsp, &topology);
+    }
     c.esp = c.esp.wrapping_sub(FRAME);
     load(c, 0, g.u32(w(c.esp, 0x230))?);
     push(c, g, c.ebx)?;
@@ -78,20 +82,70 @@ fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     call(c, g, TREE, AFTER_TREE)
 }
 
-/// A wide BSP (docs/engine/wide-geometry.md): the sphere walk reads the
-/// guest BSP's blocks, which a wide BSP does not have, and has no wide
-/// arm yet. The search logs the gap once and lists nothing: the four
-/// counts 0, EAX 0, `ret 8`. Object location then finds no leaf.
-fn wide(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    logging::gap!(
-        (),
-        "collision: volume search: the BSP at {:#x} is wide and the sphere walk has no wide arm; it lists nothing",
-        c.eax
-    );
-    for at in [0, 0x404, 0x808, 0xc0c] {
-        g.set_u32(w(c.esi, at), 0)?;
+/// The instance test `0x16a0a0` calls the search here, then `0x245aa0`
+/// (the records) when EAX is 1, with its placement matrix in EDI.
+const INSTANCE_TEST_RETURN: u32 = 0x0016_a24a;
+
+/// A wide BSP (docs/engine/wide-geometry.md, "The entries on a wide
+/// BSP"): the sphere walk reads guest blocks a wide BSP does not have, so
+/// the search runs on the BSP's own arrays ([`Bsp::volume_search`]) and
+/// writes the four lists and EAX as the walk leaves them, then `ret 8`.
+/// Every listed word is an id (surface, edge, vertex, leaf), none an
+/// address. A search that bails is a named gap and lists nothing.
+///
+/// Called from the instance test, the search also writes the records the
+/// lifted `0x245aa0` would then read from guest blocks (`records`, with
+/// the test's matrix and arguments) and returns EAX 0, so the test skips
+/// that call. The test's one caller, the volume query (Rust), reads
+/// neither its EAX nor its EDX.
+fn wide(c: &mut CpuAbi, g: &mut impl Memory, mode: u8, bsp: &Bsp, topology: &WideEdges) -> Result {
+    let at = g.u32(w(c.esp, 4))?;
+    let center = [g.u32(at)?, g.u32(w(at, 4))?, g.u32(w(at, 8))?];
+    let radius = g.u32(w(c.esp, 8))?;
+    let mode = match mode {
+        1 => Mode::FirstLeaf,
+        ALL_LEAVES_ONLY => Mode::AllLeaves,
+        _ => Mode::All,
+    };
+    let mut fp = Fp::for_guest(c.mxcsr);
+    let found = match bsp.volume_search(&topology.edges, &topology.vertices, &mut fp, center, radius, mode) {
+        Ok(found) => {
+            c.mxcsr = fp.mxcsr().unwrap_or(c.mxcsr);
+            found
+        }
+        Err(bail) => logging::gap!(
+            Found::default(),
+            "collision: volume search: the wide BSP at {:#x} bails ({:?}); it lists nothing",
+            c.eax,
+            bail
+        ),
+    };
+    for (at, list) in [(0, &found.surfaces), (0x404, &found.edges), (0x808, &found.vertices), (0xc0c, &found.leaves)] {
+        g.set_u32(w(c.esi, at), list.len() as u32)?;
+        for (i, &id) in list.iter().enumerate() {
+            g.set_u32(w(c.esi, at + 4 + 4 * i as u32), id)?;
+        }
     }
-    c.eax = 0;
+    c.eax = u32::from(found.any());
+    if c.eax != 0 && g.u32(c.esp)? == INSTANCE_TEST_RETURN {
+        // The test's frame after `ret 8`: its arguments 2, 3 and the block.
+        let frame = w(c.esp, 12);
+        let a = records::Args {
+            matrix: c.edi,
+            height: g.u32(w(frame, 0x1070))?,
+            value: g.u32(w(frame, 0x1074))?,
+            first: u32::MAX,
+            second: u32::MAX,
+            block: g.u32(w(frame, 0x1078))?,
+        };
+        let lists = records::Lists {
+            surfaces: &found.surfaces,
+            edges: &found.edges,
+            vertices: &found.vertices,
+        };
+        records::write(c, g, bsp, topology, &lists, c.esi, &a)?;
+        c.eax = 0;
+    }
     ret(g, c, 8)
 }
 

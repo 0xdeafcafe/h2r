@@ -31,7 +31,8 @@ answered from that level's BSP, never from guest bytes
 (`CollisionWorld::bsp`). C and D then write no id into guest BSP memory
 and take no crossing exit; J writes a wide hit as an
 [extra hull's](#extra-hulls) and keeps its ids in a `WideHit`; the volume
-search lists nothing and logs a gap.
+search runs on the wide BSP's own arrays and its records are written in
+Rust ([On a wide BSP](#on-a-wide-bsp)).
 
 ## Entries
 
@@ -323,6 +324,43 @@ search on a leaf whose reference is 70,000. SSE runs under the guest's
 MXCSR and the `fld`/`fabs`/`fstp`/`fcomip` axis pick on the guest's x87
 state (`replay::Fpu`); an environment off that model is a named
 `unimplemented!`.
+
+#### On a wide BSP
+
+A BSP the installed wide level names has no guest blocks for the walk
+to read. `volume_search`'s entry checks `wide_level::named_edges` first
+and runs `Bsp::volume_search` (`sim-collision/src/bsp/volume.rs`) on the
+BSP's own arrays and its edges and vertices (`WideEdges`): the same
+walk, the same three passes per surface and the same `0x11e5e0` edge
+test, operand for operand under `Fp::for_guest`, in the caller's mode.
+It writes the four lists and `eax` as the walk would and returns
+(`ret 8`); every listed word is a `u32` id, none an address. A search
+that bails (`Bail::Float`, `Data`, `Depth`) is a named gap and lists
+nothing. A wide BSP lists no breakable test (it holds none) and takes a
+2D child of none as nothing, where the guest walk reads `0xffff` as
+surface `0x7fff`.
+
+The records `0x245aa0` builds from the lists read guest blocks too
+(vertex `0x245400`, edge `0x245540`, face `0x245850` through `0x1ddda0`,
+`0x14a300` and the writers `0x244ca0`, `0x244de0`, `0x245270`).
+`queries/volume_query/records.rs` writes them from the wide BSP:
+
+| Record | Block | Fields |
+|---|---|---|
+| vertex | count `u16` `+0`; `+8 + 0x20 n` | `+0`, `+4` args 4 and 5; `+8` the left surface of the vertex's edge; `+0xc` flags, `+0xd` breakable, `+0xe` material of that surface; `+0x10` the point, placed; `+0x1c` arg 3 |
+| edge | count `+2`; `+0x2008 + 0x2c n` | as a vertex's to `+0xe`, from the left surface; `+0x10` the start, placed; `+0x1c` end minus start, placed; `+0x28` arg 3. None when both surfaces have the same plane word, or their planes' crossing disagrees with the edge (`[0x45ddfc]` with equal flips, `[0x45dbdc]` with differing) |
+| face | count `+4`; `+0x4c08 + 0x6c n` | `+8` the surface; `+0x10` its plane, flipped by `0 - word`, placed; `+0x20` arg 3; `+0x24` the plane's dominant axis, `+0x26` its sign; `+0x28` the point count; `+0x2c + 8 i` each ring point projected by row `2 * axis + sign` of the table at `0x440b94` |
+
+A placement multiplies by the scale `m0` when it is not exactly 1.0,
+then by the matrix's columns and adds `m10..m12`, each sum in the
+lifted body's order. The volume query writes the structure BSP's records
+in place of its call (no matrix); the search, called from the instance
+test `0x16a0a0`, writes a definition BSP's with the test's matrix and
+returns `eax` 0, which skips that test's call. A height above 0, a face
+ring past eight points, an edge or vertex with no surface on a side and
+an operand off the float model are named gaps with no record written.
+See [wide-geometry.md](../wide-geometry.md#volume-search-and-records)
+for the result fields and their readers.
 
 ### Entry B
 
