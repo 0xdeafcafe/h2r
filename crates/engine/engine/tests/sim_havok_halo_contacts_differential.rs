@@ -674,7 +674,7 @@ fn the_function_value_matches_the_lifted_one() {
     for seed in 0..800u64 {
         let mut r = Rng(0x0013_b390 + seed);
         let mut mem = base.clone();
-        let kind = [0, 1, 4, 5, 6, 8, 0, 1, 4, 5, 11, 200][pick(seed, 12) as usize];
+        let kind = [0, 1, 2, 3, 4, 5, 6, 7, 8, 2, 3, 7, 11, 200][pick(seed, 14) as usize];
         function_record(&mut r, &mut mem, FUNC_RECORDS, kind);
         word(&mut mem, FUNCTION, if seed % 29 == 0 { r.below(2) } else { 1 });
         word(&mut mem, FUNCTION + 4, if seed % 31 == 0 { 0 } else { FUNC_RECORDS });
@@ -693,8 +693,8 @@ fn the_function_value_matches_the_lifted_one() {
     }
 }
 
-/// The types `0x0013b390` goes on to a helper for return the helper's
-/// address, whatever the inputs.
+/// The types `0x0013b390` sends through `pow` return its address (type
+/// `10` the control points it reads first), whatever the inputs.
 #[test]
 fn the_function_types_with_helpers_name_them() {
     let Some((_, base)) = ram() else { return };
@@ -702,7 +702,7 @@ fn the_function_types_with_helpers_name_them() {
     let mut mem = base.clone();
     word(&mut mem, FUNCTION, 1);
     word(&mut mem, FUNCTION + 4, FUNC_RECORDS);
-    for (kind, helper) in [(2, 0x0017_ca10), (3, 0x0017_c900), (7, 0x0013_bec0), (9, 0x0037_2d48), (10, 0x0013_bec0)] {
+    for (kind, helper) in [(9, oc::POW), (10, oc::NOISE_POINTS)] {
         function_record(&mut r, &mut mem, FUNC_RECORDS, kind);
         let view = Flat(&mem);
         let j = Journal::new(&view);

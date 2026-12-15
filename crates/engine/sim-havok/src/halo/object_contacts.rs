@@ -22,11 +22,11 @@
 //! may rely on; the stack is not modelled, so a stack slot the guest
 //! fills for its caller (an out pointer) is a returned value here.
 //!
-//! [`function_value`] ports the constant, the two linear and the
-//! clamped-segment function types; the types that go on to the sine ramp
-//! `0x0017ca10`, `0x0017c900`, the noise points `0x0013bec0` and the
-//! `pow` `0x00372d48` return [`Fallback::Virtual`] with that helper's
-//! address.
+//! [`function_value`] ports every function type but the two that call
+//! `pow` (`0x00372d48`): the ramp table `0x0017ca10` ([`sine_ramp`]), the
+//! cycle table `0x0017c900` ([`cycle`]) and `_CIfmod` with them, and the
+//! cubic. Types `9` and `10` return [`Fallback::Virtual`] with [`POW`]
+//! and [`NOISE_POINTS`].
 use super::*;
 use crate::fp::{Arith, Exact};
 use crate::jacobian::Fx;
@@ -907,17 +907,149 @@ fn map_range(j: &Journal, f: &mut Flt, range: u32, v: u32) -> Result<u32, Fallba
     Ok(f.add(span, lo))
 }
 
+/// `pow` (`0x00372d48`), which types `9` and `10` call.
+pub const POW: u32 = 0x0037_2d48;
+/// `0x0013bec0`, type `10`'s control points, before its `pow`.
+pub const NOISE_POINTS: u32 = 0x0013_bec0;
+/// `1023.0`: [`sine_ramp`]'s table position scale.
+const RAMP_SCALE: u32 = 0x0045_df04;
+/// `0.1`: taken from the position before its `fistp`.
+const RAMP_BIAS: u32 = 0x0045_dc68;
+/// [`sine_ramp`]'s tables, `0x400` bytes each.
+const RAMP_TABLES: u32 = 0x0046_bd48;
+/// `256 / 7`: [`cycle`]'s table position scale.
+const CYCLE_SCALE: u32 = 0x0045_e058;
+/// [`cycle`]'s tables, `0x400` bytes each.
+const CYCLE_TABLES: u32 = 0x0046_8d48;
+/// `0.75`: a wrapping table's high first byte.
+const CYCLE_HIGH: u32 = 0x0045_dc2c;
+/// `1/255`: a table byte as a fraction.
+const BYTE_SCALE: u32 = 0x0045_dbb4;
+
+/// `_CIfmod` (`0x00373b6a`) of a float by the double `1.0` at
+/// `0x0045dcc0`, stored back as a float: a zero dividend is `fldz`, `+0`;
+/// otherwise `fprem`'s remainder, exact, with the dividend's sign, a zero
+/// one included. A NaN or infinite dividend (a quieted NaN or the
+/// indefinite in the guest) declines.
+fn fmod_one(s: u32) -> Result<u32, Fallback> {
+    let v = f32::from_bits(s);
+    if !v.is_finite() {
+        return Err(Fallback::Float);
+    }
+    if v == 0.0 {
+        return Ok(0);
+    }
+    // Exact: the fraction of a float is a float.
+    let r = v - v.trunc();
+    Ok(if r == 0.0 { s & 0x8000_0000 } else { r.to_bits() })
+}
+
+/// `fld dword; fistp dword` under the control word's rounding.
+fn fistp(f: &Flt, v: u32) -> Result<u32, Fallback> {
+    if !finite(v) {
+        return Err(Fallback::Float);
+    }
+    Ok(load(v).to_i32(f.x.mode, false).0 as u32)
+}
+
+/// 0x0013b5c9: `v1 * y + (1 - y) * v0`, in that order of operands.
+fn blend(f: &mut Flt, one: u32, y: u32, v0: u32, v1: u32) -> u32 {
+    let rest = f.sub(one, y);
+    let rest = f.mul(rest, v0);
+    let w = f.mul(v1, y);
+    f.add(w, rest)
+}
+
+/// `0x0017ca10`: `ax` a table (the record's byte), xmm0 `x`, the value in
+/// xmm0. `x` clamped to `[0, 1]`; with a table (`ax` not zero) its
+/// `0x400` bytes at `0x0046bd48 + (ax << 10)` read at `x * 1023`: the
+/// fraction from `_CIfmod`, the index `fistp(x * 1023 - 0.1)`, the last
+/// byte alone at index `0x3ff`, else the two neighbours blended by the
+/// fraction, each byte times `1/255`; clamped to `[0, 1]` again.
+fn sine_ramp(j: &Journal, f: &mut Flt, table: u32, x: u32) -> Result<u32, Fallback> {
+    let one = word(j, ONE)?;
+    let x = f.clamp(x, one);
+    if table & 0xffff == 0 {
+        return Ok(x);
+    }
+    let s = f.mul(x, word(j, RAMP_SCALE)?);
+    let row = ((table as u16 as i16 as i32 as u32) << 10).wrapping_add(RAMP_TABLES);
+    let frac = fmod_one(s)?;
+    let lowered = f.sub(s, word(j, RAMP_BIAS)?);
+    let i = fistp(f, lowered)?;
+    let k = word(j, BYTE_SCALE)?;
+    let v = if i & 0xffff == 0x3ff {
+        let last = f.int(u32::from(byte(j, row.wrapping_add(0x3ff))?));
+        f.mul(last, k)
+    } else {
+        let at = row.wrapping_add(i as u16 as i16 as i32 as u32);
+        let a = u32::from(byte(j, at)?);
+        let b = u32::from(byte(j, at.wrapping_add(1))?);
+        let v = f.int(a);
+        let v = f.mul(v, k);
+        let rest = f.sub(one, frac);
+        let v = f.mul(v, rest);
+        let w = f.int(b);
+        let w = f.mul(w, k);
+        let w = f.mul(w, frac);
+        f.add(v, w)
+    };
+    Ok(f.clamp(v, one))
+}
+
+/// `0x0017c900`: `ax` a table (the record's byte), stdcall `(t)` float,
+/// `ret 4`, the value in xmm0: `1` without a table; else its `0x400`
+/// bytes at `0x00468d48 + (ax << 10)` read at `t * 256/7`, wrapping: the
+/// fraction from `_CIfmod`, the index `fistp` of the whole part masked to
+/// `0x3ff`, the byte there and the next (wrapping) blended by the
+/// fraction, each times `1/255`. Tables `6` and `7` (the shift count is
+/// the table, so also `38`, `39`, ...) wrap the value round: a first
+/// byte above `0.75` and a second below `0.25` lift the second by one,
+/// and a blend above one drops by one.
+fn cycle(j: &Journal, f: &mut Flt, table: u32, t: u32) -> Result<u32, Fallback> {
+    let one = word(j, ONE)?;
+    if table & 0xffff == 0 {
+        return Ok(one);
+    }
+    let s = f.mul(t, word(j, CYCLE_SCALE)?);
+    let frac = fmod_one(s)?;
+    let whole = f.sub(s, frac);
+    let n = fistp(f, whole)? & 0x3ff;
+    let k = word(j, BYTE_SCALE)?;
+    let ecx = table as u16 as i16 as i32 as u32;
+    let row = (ecx << 10).wrapping_add(CYCLE_TABLES);
+    let a = u32::from(byte(j, row.wrapping_add(n))?);
+    let b = u32::from(byte(j, row.wrapping_add((n + 1) & 0x3ff))?);
+    let lo = f.int(a);
+    let hi = f.int(b);
+    let lo = f.mul(lo, k);
+    let mut hi = f.mul(hi, k);
+    let wraps = (1u32 << (ecx & 31)) & 0xc0 != 0;
+    if wraps && f.gt(lo, word(j, CYCLE_HIGH)?) && f.gt(word(j, THRESHOLD)?, hi) {
+        hi = f.add(hi, one);
+    }
+    let v = f.sub(one, frac);
+    let v = f.mul(v, lo);
+    let hi = f.mul(hi, frac);
+    let v = f.add(v, hi);
+    if wraps && f.gt(v, one) {
+        return Ok(f.sub(v, one));
+    }
+    Ok(v)
+}
+
 /// `0x0013b390`: `edi` the function (`+0x00` a count, `+0x04` its
 /// record), stdcall `(x, y)` floats, `ret 8`; the value in xmm0. The
 /// record's type byte selects the formula: `0` is `x`, `1` is `y` (zero
-/// without the record's `+0x01` bit 0), `4` a line in `x` (blended with
-/// a second in `y` under that bit), `5` three clamped ramps summed, `6`
-/// and `8` and anything above `10` are zero; the result is clamped to
-/// `[0, 1]` (types `1`, `6` and `8` and the unported ones are not).
-/// Types `2`, `3`, `7`, `9` and `10` call helpers this does not port
-/// and return [`Fallback::Virtual`] with the helper's address
-/// (`0x0017ca10`, `0x0017c900`, `0x0013bec0`, `0x00372d48`,
-/// `0x0013bec0`). Ebx, ebp and esi are kept.
+/// without the record's `+0x01` bit 0), `2` a line through a ramp table
+/// of `x` ([`sine_ramp`], the table in byte `+0x02`), `3` a line through
+/// a cycle table of a line in `x` ([`cycle`]), `4` a line in `x`, `5`
+/// three clamped ramps summed, `7` a cubic in `x`; under that bit each
+/// of `2`, `3`, `4`, `5` and `7` blends with a second segment (the table
+/// in byte `+0x03`) by `y`. `6` and `8` and anything above `10` are zero;
+/// the result is clamped to `[0, 1]` (types `6` and `8` are not). Types
+/// `9` and `10` go through `pow` and return [`Fallback::Virtual`] with
+/// [`POW`] and [`NOISE_POINTS`]. Ebx, ebp and esi are kept.
 pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> Result<u32, Fallback> {
     let mut f = Flt::new(fpu)?;
     let record = word(j, function.wrapping_add(4))?;
@@ -1007,10 +1139,78 @@ pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> R
             }
         }
         6 | 8 => return Ok(ZERO),
-        2 => return Err(Fallback::Virtual(0x0017_ca10)),
-        3 => return Err(Fallback::Virtual(0x0017_c900)),
-        9 => return Err(Fallback::Virtual(0x0037_2d48)),
-        _ => return Err(Fallback::Virtual(0x0013_bec0)),
+        2 => {
+            let t = sine_ramp(j, &mut f, u32::from(byte(j, record.wrapping_add(2))?), x)?;
+            let b0 = word(j, body)?;
+            let b4 = word(j, body.wrapping_add(4))?;
+            let v = f.sub(b4, b0);
+            let v = f.mul(v, t);
+            let v = f.add(v, b0);
+            if flag(j)? {
+                let t = sine_ramp(j, &mut f, u32::from(byte(j, record.wrapping_add(3))?), x)?;
+                let b8 = word(j, body.wrapping_add(8))?;
+                let bc = word(j, body.wrapping_add(0x0c))?;
+                let w = f.sub(bc, b8);
+                let w = f.mul(w, t);
+                let w = f.add(w, b8);
+                blend(&mut f, one, y, v, w)
+            } else {
+                v
+            }
+        }
+        3 => {
+            let b = |j: &Journal, o: u32| word(j, body.wrapping_add(o));
+            let arg = f.mul(b(j, 0)?, x);
+            let arg = f.add(arg, b(j, 4)?);
+            let t = cycle(j, &mut f, u32::from(byte(j, record.wrapping_add(2))?), arg)?;
+            let lo = b(j, 8)?;
+            let v = f.sub(b(j, 0x0c)?, lo);
+            let v = f.mul(v, t);
+            let v = f.add(v, lo);
+            if flag(j)? {
+                let arg = f.mul(b(j, 0x10)?, x);
+                let arg = f.add(arg, b(j, 0x14)?);
+                let t = cycle(j, &mut f, u32::from(byte(j, record.wrapping_add(3))?), arg)?;
+                let lo = b(j, 0x18)?;
+                let w = f.sub(b(j, 0x1c)?, lo);
+                let w = f.mul(w, t);
+                let w = f.add(w, lo);
+                blend(&mut f, one, y, v, w)
+            } else {
+                v
+            }
+        }
+        7 => {
+            // 0x0013b908: a cubic in `x`, coefficients at `+0x34` (cube),
+            // `+0x38` (square), `+0x3c` (line) and `+0x40`; the second
+            // segment's `0x30` further on.
+            let c = |j: &Journal, o: u32| word(j, record.wrapping_add(o));
+            let square = f.mul(x, x);
+            let v = f.mul(c(j, 0x38)?, square);
+            let line = f.mul(c(j, 0x3c)?, x);
+            let v = f.add(v, line);
+            let cube = f.mul(square, x);
+            let t = f.mul(c(j, 0x34)?, cube);
+            let v = f.add(v, t);
+            let v = f.add(v, c(j, 0x40)?);
+            if flag(j)? {
+                // 0x0013baa2: the same powers of `x`.
+                let w = f.mul(c(j, 0x68)?, square);
+                let line = f.mul(c(j, 0x6c)?, x);
+                let w = f.add(w, line);
+                let t = f.mul(c(j, 0x64)?, cube);
+                let w = f.add(w, t);
+                let w = f.add(w, c(j, 0x70)?);
+                let rest = f.sub(one, y);
+                let rest = f.mul(rest, v);
+                let w = f.mul(w, y);
+                f.add(w, rest)
+            } else {
+                v
+            }
+        }
+        9 => return Err(Fallback::Virtual(POW)),
+        _ => return Err(Fallback::Virtual(NOISE_POINTS)),
     };
     f.done()?;
     // The tail: clamp to [0, 1], a NaN passing through.
@@ -1255,7 +1455,7 @@ mod tests {
     fn a_function_type_this_does_not_port_names_its_helper() {
         let f = 0x9000;
         let mut m = mem(&[(f, 1), (f + 4, 0x9100), (ONE, 1.0f32.to_bits())]);
-        for (kind, helper) in [(2u32, 0x0017_ca10), (3, 0x0017_c900), (9, 0x0037_2d48), (7, 0x0013_bec0), (10, 0x0013_bec0)] {
+        for (kind, helper) in [(9u32, POW), (10, NOISE_POINTS)] {
             m.0.insert(0x9100, kind);
             let j = Journal::new(&m);
             assert_eq!(function_value(&j, FPU, f, 0, 0), Err(Fallback::Virtual(helper)));
@@ -1269,5 +1469,44 @@ mod tests {
         assert_eq!(function_value(&j, FPU, f, 0.25f32.to_bits(), 0), Ok(0.25f32.to_bits()));
         assert_eq!(function_value(&j, FPU, f, 3.0f32.to_bits(), 0), Ok(1.0f32.to_bits()));
         assert_eq!(function_value(&j, FPU, f, (-3.0f32).to_bits(), 0), Ok(0));
+    }
+
+    /// Types `2`, `3` and `7` without a table or a second segment: the
+    /// ramp is `x` clamped, the cycle is one, the cubic its constant.
+    #[test]
+    fn the_curve_types_without_a_table_are_their_lines() {
+        let f = 0x9000;
+        let half = 0.5f32.to_bits();
+        let mut m = mem(&[
+            (f, 1),
+            (f + 4, 0x9100),
+            (ONE, 1.0f32.to_bits()),
+            (0x9114, 0.25f32.to_bits()),
+            (0x9118, 0.75f32.to_bits()),
+            (0x911c, 0.125f32.to_bits()),
+            (0x9120, 0.625f32.to_bits()),
+            (0x9134, 0),
+            (0x9138, 0),
+            (0x913c, 0),
+            (0x9140, half),
+        ]);
+        m.0.insert(0x9100, 2);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, half, 0), Ok(half));
+        m.0.insert(0x9100, 3);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, half, 0), Ok(0.625f32.to_bits()));
+        m.0.insert(0x9100, 7);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.25f32.to_bits(), 0), Ok(half));
+    }
+
+    #[test]
+    fn the_fraction_keeps_the_dividend_sign() {
+        assert_eq!(fmod_one(2.75f32.to_bits()), Ok(0.75f32.to_bits()));
+        assert_eq!(fmod_one((-2.75f32).to_bits()), Ok((-0.75f32).to_bits()));
+        assert_eq!(fmod_one((-3.0f32).to_bits()), Ok(0x8000_0000));
+        assert_eq!(fmod_one(0x8000_0000), Ok(0), "a zero is fldz");
+        assert_eq!(fmod_one(f32::INFINITY.to_bits()), Err(Fallback::Float));
     }
 }
