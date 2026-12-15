@@ -103,7 +103,7 @@ no section needs nothing: the twin keeps every other `sbsp` field.
 | Studio's world view (`scenario_edit::geometry::world_parts_lit`), area pick (`geometry_edit::areas::read_areas`), `structure-import`, the debug views (`agent` `debug_views/debug_static.rs`) | `StructureSections` | the `wgeo` sections |
 | Studio's modeling targets and the face inspector (`geometry_edit::list`, `GeometrySession::open`; Studio `app/inspect.rs` through it) | `structure_geo` for the listed counts; `StructureSections` for the opened mesh | the `wgeo` sections, viewed; an edit's check and save are refused with `store::WIDE_WRITE_REFUSAL`, since the `sbsp` block is a part table |
 | The browser build's boot load (`h2-web` `boot.rs`) | `StructureSections` | the `wgeo` sections |
-| The package's geometry hash (`scenario_edit::package::geometry_hash`) | the raw block bytes, and `store::render_block` | hashes the `wgeo` render block after the `sbsp` blocks ([maps.md](../formats/content/maps.md#the-geometry-hash)) |
+| The package's geometry hash (`scenario_edit::package::geometry_hash`) | the raw block bytes, and `store::render_block` | hashes the `wgeo` render block after the `sbsp` blocks, and not the collision or path refs blocks: the hash keys drawn geometry for the 3D viewer, and peers agree on a map by its `MapId` ([maps.md](../formats/content/maps.md#the-geometry-hash)) |
 | Forge's world bounds (`forge-build` `placement.rs`, `game-forge` `forge_map.rs`), the cluster lighting inputs (`native_render::level_world::clusters`) | cluster bounds (`+0x54`), sky index, collision | unchanged: no section is read |
 
 ### The twin
