@@ -78,15 +78,19 @@ thread. The environment selects three of the modes available through
 
 | `H2_BOT_THREADS` | `H2_BOT_PIPELINE` | Mode |
 |---|---|---|
-| unset, `0`, `off` | unset, off | **Serial** (the default): each phantom sampled whole at its own slot. |
-| `N` or `auto` | unset, off | **Batched**: every phantom at the tick's first gather, the thinks across `N` workers. |
+| `0`, `off` | unset, off | **Serial**: each phantom sampled whole at its own slot. A headless sim's default. |
+| `N`, `auto` or unset | unset, off | **Batched**: every phantom at the tick's first gather, the thinks across `N` workers (`auto` when unset). Live play's default. |
 | `N`, `auto` or unset | `1`, `on` | **Pipelined**: batched, and the thinks overlap the guest's tick. |
 
 `auto` takes one worker fewer than the cores, at most 8. The game thread
 also runs queued thinks while it waits for them.
 
-Serial is the default. `h2 sim run` sets the variables only from the
-match file, so a match with no `bot_threads` thinks serially; see
+Live play (`h2 play`, `h2 serve`) thinks batched: the thinks leave the
+game thread and the pads are the serial ones. A headless sim (`h2 sim
+run`, Studio's sim) thinks serially unless its match or the environment
+asks otherwise (`think::headless_threads`): over a whole sim, batched ran
+9% slower ([sim-10x.md](../../sim-bench/sim-10x.md), B1). `H2_BOT_THREADS=0`
+forces serial anywhere and `H2_BOT_THREADS=auto` forces batched; see
 [sim.md](../../sim-bench/sim.md#bot-thinking-across-cores).
 
 A batched sample has three phases (`PadSource::observe`, `think`,
