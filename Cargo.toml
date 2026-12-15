@@ -106,8 +106,8 @@ light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
 hostfs = { path = "crates/formats/hostfs" }
 mappack-layout = { path = "crates/formats/mappack-layout" }
-pc-tags = { path = "crates/formats/pc-tags" }
-map-pc = { path = "crates/formats/map-pc" }
+vista-mcc-tags = { path = "crates/formats/vista-mcc-tags" }
+vista-mcc-map = { path = "crates/formats/vista-mcc-map" }
 live-proto = { path = "crates/live/live-proto" }
 live-net = { path = "crates/live/live-net" }
 live-server = { path = "crates/live/live-server" }

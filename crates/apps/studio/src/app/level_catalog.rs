@@ -299,8 +299,18 @@ impl App {
     }
 
     /// A level's name and card when its source is the open one, else its
-    /// file name.
+    /// file name; a menu or shared map that no level list names goes by
+    /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
     fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
+        let (name, card) = self.listed_name(kind, path, stem);
+        match super::map_cards::shared_map_name(stem) {
+            Some(own) if name.eq_ignore_ascii_case(stem) => (own.to_owned(), card),
+            _ => (name, card),
+        }
+    }
+
+    /// [`Self::level_name`] as the source's level lists give it.
+    fn listed_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
         fn find<'a>(entries: Vec<MapEntry<'a>>, stem: &str) -> Option<(String, Option<&'a Card>)> {
             entries.into_iter().find(|e| e.stem.eq_ignore_ascii_case(stem)).map(|e| (e.label.to_owned(), e.card))
         }

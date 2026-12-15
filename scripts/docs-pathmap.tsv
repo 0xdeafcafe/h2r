@@ -940,3 +940,8 @@ docs/runtime/web-runtime/web-content.md	docs/apps/web-runtime/web-content.md	mov
 docs/runtime/web-runtime/web-input.md	docs/apps/web-runtime/web-input.md	move
 docs/runtime/web-runtime/web-network.md	docs/apps/web-runtime/web-network.md	move
 docs/runtime/web-runtime/web-runtime.md	docs/apps/web-runtime/web-runtime.md	move
+docs/formats/tags/pc-layouts.md	docs/formats/tags/vista-mcc-layouts.md	move
+docs/formats/tags/pc-bitmaps.md	docs/formats/tags/vista-mcc-bitmaps.md	move
+docs/formats/tags/pc-geometry.md	docs/formats/tags/vista-mcc-geometry.md	move
+docs/formats/map/pc-container.md	docs/formats/map/vista-mcc-container.md	move
+docs/formats/tags/notes/2026-12-14-jmad-pc-form.md	docs/formats/tags/notes/2026-12-14-jmad-vista-mcc-form.md	move

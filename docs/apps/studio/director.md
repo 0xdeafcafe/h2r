@@ -5,7 +5,7 @@ Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion)
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. Each destination requests one native AI ally on the approach and one defender on the dispatch deck. No manual Studio start or Rush login is needed.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination an ally on the upper ramp and a defender on the dispatch deck face each other across the crest. Both use native AI. No manual Studio start or Rush login is needed.
 
 On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for the pair on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 

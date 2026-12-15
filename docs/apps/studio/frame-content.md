@@ -28,7 +28,7 @@ A blue selection fill distinguishes the active tool from neutral hover. [Studio 
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
 compact spacing and makes `control_h`, `row_h` and the primitives follow
-it. The field sheet (the Fields, Bytes, Live and Patches lenses and the
+it. The field sheet (the Fields, Bytes, Live and Changes lenses and the
 placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
@@ -438,10 +438,13 @@ Back and Forward only until the next hop.
 The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `N changes  a live, b needs reload`; the chip's `changed by` reads
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
-every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches window (`ui/patches.rs`) lists the write
+every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches list (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
-chosen, and Revert. The patch model is in
+chosen, and Revert. It is the Patches drawer, the `patches` lens of a
+package or place, and, folded, the foot of a tag's **Changes** lens: a
+tag's `patches` lens is its Changes account, where a patch is a column of
+a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
 
 ## The package stack

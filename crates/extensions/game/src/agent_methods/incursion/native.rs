@@ -1,4 +1,4 @@
-//! Two open-kit squads at the verified ends of the published crossing.
+//! Two open-kit squads facing one another across the published ramp crest.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
 use calls::IncursionRegion;
@@ -33,8 +33,8 @@ impl Intent {
         if ![23., 34.].contains(&y.abs())
             || p.yard != [x + 96., 0., 4.]
             || p.deck != [x + 116., y, 7.5]
-            || !close(self.start, [x + 63., y, 4.])
-            || !close(self.deck, p.deck)
+            || !close(self.start, [x + 95., y, 6.625])
+            || !close(self.deck, [x + 106., y, 7.5])
             || p.to_deck
                 != [
                     p.yard,
@@ -68,6 +68,9 @@ struct Roster {
     // A placement may have run even if its roster read failed.
     attempted: Vec<(u8, u16)>,
     members: Vec<Member>,
+    // A lost Start reply may be recovered after either actor has moved
+    // or died. Preserve the first settled pair through retirement.
+    placement: Option<[Member; 2]>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -88,6 +91,52 @@ struct Member {
 impl Member {
     fn owns(&self, a: &sim_state::ActorView) -> bool {
         self.squad == a.squad && self.actor == a.datum && self.unit == a.unit
+    }
+}
+
+impl Roster {
+    fn sample(
+        &mut self,
+        m: &dyn GuestMemory,
+        intent: Intent,
+        index: u8,
+        home: u8,
+    ) -> Result<(), String> {
+        let first = self.placement.is_none();
+        if first {
+            self.verify_placement(index, home)?;
+        }
+        sample_members(m, &mut self.members, intent, first)?;
+        if first {
+            let [crew, defender] = self.members.as_slice() else {
+                return Err("missing verified native pair".into());
+            };
+            self.placement = Some([crew.clone(), defender.clone()]);
+        }
+        Ok(())
+    }
+
+    fn verify_placement(&self, index: u8, home: u8) -> Result<(), String> {
+        let [crew, defender] = self.members.as_slice() else {
+            return Err("native placement did not supply both squads".into());
+        };
+        let [approach, dispatch] = slots(index);
+        if self.attempted.as_slice() != [(approach, crew.squad), (dispatch, defender.squad)]
+            || [crew.slot, defender.slot] != [approach, dispatch]
+            || [crew.role, defender.role] != ["crew", "defender"]
+            || crew.squad == defender.squad
+            || crew.actor as u16 == defender.actor as u16
+            || crew.unit as u16 == defender.unit as u16
+            || crew.team != home
+            || defender.team != if home == 0 { 1 } else { 0 }
+            || crew.opposed_to_player
+            || !defender.opposed_to_player
+            || crew.class_row != defender.class_row
+            || crew.character != defender.character
+        {
+            return Err("native placement does not match the two reserved squads".into());
+        }
+        Ok(())
     }
 }
 
@@ -213,8 +262,8 @@ impl Job {
             .ok_or("missing native crossing on the live region")?;
         if w.generation != self.intent.generation
             || w.index != self.index
-            || w.start != self.intent.start
-            || w.deck != self.intent.deck
+            || w.crew != self.intent.start
+            || w.defender != self.intent.deck
         {
             return Err("native crossing generation or floor changed".into());
         }
@@ -238,9 +287,9 @@ impl Job {
         self.owned.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn sample(&self, m: &dyn GuestMemory, first: bool) -> Result<(), String> {
+    fn sample(&self, m: &dyn GuestMemory) -> Result<(), String> {
         self.binding()?;
-        sample_members(m, &mut self.roster().members, self.intent, first)
+        self.roster().sample(m, self.intent, self.index, self.home)
     }
 }
 
@@ -460,7 +509,7 @@ impl Native {
         self.job.authorize(m, false)?;
         #[cfg(feature = "rules")]
         runtime::active(m)?;
-        self.job.sample(m, !self.activated)?;
+        self.job.sample(m)?;
         self.activated = true;
         Ok(())
     }
@@ -478,8 +527,10 @@ impl Native {
         } else {
             "placing"
         };
-        let members = &self.job.roster().members;
+        let roster = self.job.roster();
+        let members = &roster.members;
         json!({"phase":phase,"commit":self.commit(),"generation":self.job.intent.generation,
+            "placement":roster.placement.as_ref(),
             "mobile":false,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
             "error":error})
@@ -500,7 +551,7 @@ mod tests {
     fn plan() -> Plan {
         let y = 23.0_f32;
         serde_json::from_value(json!({"epoch":5,"index":1,"traversal":true,"squad_size":1,
-            "native":{"commit":4,"generation":1,"start":[287,y,4.051],"deck":[340,y,7.518]},
+            "native":{"commit":4,"generation":1,"start":[319,y,6.625],"deck":[330,y,7.5]},
             "yard":[320,0,4],"deck":[340,y,7.5],"exit":[480,0,4],
             "target":"yard","objective":"deck",
             "to_deck":[[320,0,4],[300,y*0.4,4],[286,y,4],[292,y,4],[328,y,7.5],[340,y,7.5]]
@@ -520,6 +571,8 @@ mod tests {
         for change in [
             (|p: &mut Plan| p.index = 2) as fn(&mut Plan),
             |p| p.native.as_mut().unwrap().deck[2] = 4.,
+            |p| p.native.as_mut().unwrap().deck = p.deck,
+            |p| p.native.as_mut().unwrap().start = [287., 23., 4.051],
             |p| p.native.as_mut().unwrap().generation = 0,
             |p| p.native.as_mut().unwrap().commit = 0,
             |p| p.native.as_mut().unwrap().start[1] = -23.,
@@ -602,6 +655,56 @@ mod tests {
         });
         sample_members(&m, &mut roster, intent, true).unwrap();
         (m, pool, units, roster)
+    }
+
+    #[test]
+    fn placement_requires_distinct_identities_in_the_two_attempted_slots() {
+        let (_, _, _, pair) = active_pair();
+        let mut roster = Roster {
+            attempted: vec![(0, 7), (1, 8)],
+            members: pair.to_vec(),
+            placement: None,
+        };
+        roster.verify_placement(1, 0).unwrap();
+        assert!(roster.verify_placement(2, 0).is_err());
+        assert!(roster.verify_placement(1, 1).is_err());
+        roster.members[1].actor = pair[0].actor;
+        assert!(roster.verify_placement(1, 0).is_err());
+        roster.members[1] = pair[1].clone();
+        roster.members[1].unit = pair[0].unit;
+        assert!(roster.verify_placement(1, 0).is_err());
+        roster.members[1] = pair[1].clone();
+        roster.attempted.pop();
+        assert!(roster.verify_placement(1, 0).is_err());
+    }
+
+    #[test]
+    fn placement_is_recorded_only_after_settling_and_survives_movement_and_loss() {
+        let (mut m, _, _, pair) = active_pair();
+        let intent = plan().native.unwrap();
+        let mut roster = Roster {
+            attempted: vec![(0, 7), (1, 8)],
+            members: pair.to_vec(),
+            placement: None,
+        };
+        let crew = Object::at(0x3_0000);
+        let mut moved = intent.start;
+        moved[0] += 2.;
+        crew.set(&mut m, Object::POSITION, moved).unwrap();
+        assert!(roster.sample(&m, intent, 1, 0).is_err());
+        assert!(roster.placement.is_none());
+        crew.set(&mut m, Object::POSITION, intent.start).unwrap();
+        roster.sample(&m, intent, 1, 0).unwrap();
+        crew.set(&mut m, Object::POSITION, moved).unwrap();
+        Object::at(0x3_1000)
+            .set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
+            .unwrap();
+        roster.sample(&m, intent, 1, 0).unwrap();
+        let placement = roster.placement.as_ref().unwrap();
+        assert_eq!(placement[0].position, intent.start);
+        assert!(placement[1].alive);
+        assert_eq!(roster.members[0].position, moved);
+        assert!(!roster.members[1].alive);
     }
 
     #[test]

@@ -39,7 +39,7 @@ pub struct Import {
     halo2_vista: Option<PathBuf>,
     force: bool,
     /// The stale Halo 3 maps this import leaves for later: the start of
-    /// `h2 play`, `run` and `serve` sets [`Defer::StaleCampaign`].
+    /// `h2 play`, `run` and `serve` sets [`Defer::Stale`].
     pub halo3_defer: Defer,
     /// The maps the probes and imports left for later ([`Self::halo3_defer`]).
     pub deferred: BTreeSet<String>,
@@ -220,7 +220,7 @@ impl Ark {
         match picked.kind {
             Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
             Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
-            Kind::Halo2Pc => ark.work.halo2_vista = Some(picked.path.clone()),
+            Kind::Halo2Vista => ark.work.halo2_vista = Some(picked.path.clone()),
             _ => {}
         }
         Ok(ark)

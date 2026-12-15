@@ -53,7 +53,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `maps widen`, `tags`, `tag` | `maps.rs` (`maps widen` writes a map's wide twin, its sections, collision and path refs, over `level_geo::twin::write` and `sim_collision_bridge::wide_twin`; [wide-geometry.md](../../engine/wide-geometry.md), "The twin"), `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |
 | `map testbuild` | `map_testbuild.rs` |
-| `cache export\|check\|import\|info` | `cache_cmd.rs`, `cache_pc.rs`, `cache_import.rs`, `cache_info.rs` (over `tags::cache_export`, `pc_tags::export`, `pc_tags::import` and `map-pc`; [vista-import.md](../../formats/map/vista-import.md), [pc-container.md](../../formats/map/pc-container.md), [cache-targets.md](../../formats/map/cache-targets.md)) |
+| `cache export\|check\|import\|info` | `cache_cmd.rs`, `cache_vista_mcc.rs`, `cache_import.rs`, `cache_info.rs` (over `tags::cache_export`, `vista_mcc_tags::export`, `vista_mcc_tags::import` and `vista-mcc-map`; [vista-import.md](../../formats/map/vista-import.md), [vista-mcc-container.md](../../formats/map/vista-mcc-container.md), [cache-targets.md](../../formats/map/cache-targets.md)) |
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `hud_cmd.rs` |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |

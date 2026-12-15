@@ -481,9 +481,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, collection_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM | m::TAG_TABLE => {
+        m::TAG_BLOCK_INSERT
+        | m::TAG_BLOCK_CLEAR
+        | m::TAG_BLOCK_MOVE
+        | m::TAG_REFERENCE
+        | m::TAG_FORM
+        | m::TAG_TABLE
+        | m::TAG_OUTLINE => {
             // The invented weapon with two parts in a full block
-            // (app/tag_tests.rs); an insert needs room made first.
+            // (app/tag_tests.rs); an insert needs room made first. The
+            // outline example opens its `parts` block.
             let map = t.path("weapon.map");
             std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
             app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
@@ -1747,6 +1754,60 @@ fn the_field_search_stops_at_its_budget() {    use crate::app::tag_tests;
         view["header"].as_array().unwrap().last(),
         Some(&json!("Search stopped after 5,000 list items. Open a list and search there."))
     );
+}
+
+/// The tag page's searches through `tag.find`'s `mode`, over a list of
+/// 19,365 elements (a structure BSP's triangles): `names` answers a field
+/// every element holds once, with its count; `values` answers its
+/// frontier under the total and a cursor that continues to the last
+/// element; `changed` reads the change records and finds the last
+/// element's edit.
+#[test]
+fn the_page_search_names_a_field_once_and_walks_to_the_last_element() {
+    use crate::app::tag_tests;
+    use scenario_edit::fixture::{META, META_FILE, put};
+    const N: usize = 19_365;
+    let t = Temp::new("tag-find-modes");
+    let mut src = tag_tests::map();
+    let w = META_FILE + 0x1100;
+    let size = 0x2000 + 0x40000;
+    src.resize(META_FILE + size, 0);
+    put(&mut src, 0x8, (META_FILE + size) as u32);
+    put(&mut src, 0x18, size as u32);
+    put(&mut src, w + 8, N as u32);
+    put(&mut src, w + 0xc, META + 0x2000);
+    put(&mut src, META_FILE + 0x2000 + (N - 1) * 0xc + 8, 4242);
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, tag_tests::registry());
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+
+    let names = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "names", "query": "value"}));
+    let fields = names["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 1, "one hit for a field {N} elements hold: {names}");
+    assert_eq!(fields[0]["elements"], N);
+    assert_eq!(fields[0]["pattern"], "parts[].value");
+    assert_eq!(fields[0]["path"], "parts[0].value");
+    assert_eq!(fields[0]["lists"], json!(["Parts"]));
+
+    let first = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "values", "query": "4242"}));
+    assert_eq!((first["searched"].as_u64(), first["total"].as_u64()), (Some(5_000), Some(N as u64)));
+    assert_eq!(first["next"], 5_000);
+    assert!(first["hits"].as_array().unwrap().is_empty());
+    let mut next = first["next"].as_u64();
+    let mut hits = Vec::new();
+    let mut last = first.clone();
+    while let Some(from) = next {
+        last = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "values", "query": "4242", "from": from}));
+        hits.extend(last["hits"].as_array().unwrap().iter().map(|h| h["path"].clone()));
+        next = last["next"].as_u64();
+    }
+    assert_eq!(last["searched"], N, "the walk continues to the last element");
+    assert_eq!(hits, [json!("parts[19364].value")]);
+
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "parts[19364].value", "value": 7}));
+    let changed = call(&mut api, &mut app, m::TAG_FIND, json!({"tag": weap, "mode": "changed"}));
+    let paths: Vec<&Value> = changed["changes"].as_array().unwrap().iter().map(|c| &c["path"]).collect();
+    assert_eq!(paths, [&json!("parts[19364].value")], "{changed}");
 }
 
 /// `tag.uses` answers from the reverse index: the two placements on one

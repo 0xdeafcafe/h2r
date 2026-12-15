@@ -15,7 +15,7 @@ mod anim_usage;
 mod cache_cmd;
 mod cache_import;
 mod cache_info;
-mod cache_pc;
+mod cache_vista_mcc;
 mod collision;
 mod effects;
 mod extract_shaders;

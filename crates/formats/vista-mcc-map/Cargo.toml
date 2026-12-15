@@ -1,0 +1,13 @@
+[package]
+name = "vista-mcc-map"
+description = "Halo 2 Vista and MCC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/vista-mcc-container.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+flate2 = "1"
+map.workspace = true
+
+[lints]
+workspace = true

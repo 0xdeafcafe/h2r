@@ -31,7 +31,7 @@ pub struct Snapshot {
     /// Every loose Halo 3 map (`h3x/`, [`Kind::Halo3XboxDlc`]) in path order:
     /// the Halo 3 import reads them with the disc.
     pub halo3_maps: Vec<PathBuf>,
-    /// First folder of Halo 2 Vista maps ([`Kind::Halo2Pc`]) in path order:
+    /// First folder of Halo 2 Vista maps ([`Kind::Halo2Vista`]) in path order:
     /// the `halo2-vista` converter reads it.
     pub halo2_vista: Option<PathBuf>,
     inputs: BTreeMap<Kind, Vec<FileStamp>>,
@@ -72,7 +72,7 @@ impl Snapshot {
             .or_else(|| first(Kind::Halo2Xbox))
             .unwrap_or_else(|| folder.join("halo2.iso"));
         let halo3_disc = first(Kind::Halo3Xbox);
-        let halo2_vista = first(Kind::Halo2Pc);
+        let halo2_vista = first(Kind::Halo2Vista);
         let mut halo3_maps: Vec<PathBuf> =
             inputs.get(&Kind::Halo3XboxDlc).into_iter().flatten().map(|f| f.path.clone()).collect();
         halo3_maps.sort();
@@ -294,8 +294,8 @@ mod tests {
         assert!(by(Kind::Halo1Pc).path.ends_with("h1pc"));
         assert_eq!(by(Kind::Halo1Ce).maps, ["custom"]);
         assert_eq!(by(Kind::Halo2XboxDlc).maps, ["derelict"]);
-        assert_eq!(by(Kind::Halo2Pc).maps, ["lockout"]);
-        assert_eq!(by(Kind::Halo2Pc).kind.status(), Status::Supported);
+        assert_eq!(by(Kind::Halo2Vista).maps, ["lockout"]);
+        assert_eq!(by(Kind::Halo2Vista).kind.status(), Status::Supported);
         assert_eq!(Snapshot::gather(p, None).halo2_vista, Some(p.join("vista")));
         assert_eq!(by(Kind::Halo1Pc).bytes, 2 * HEAD_LEN as u64);
         assert_eq!(by(Kind::Halo3XboxDlc).maps, ["armory", "sandbox"]);
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(after.scan.sources[1].mtime, 201);
         assert!(before.recheck(&[Kind::Halo1Ce]).is_err());
         assert!(before.recheck(&[Kind::Halo1Pc]).is_err());
-        before.recheck(&[Kind::Halo2Pc]).unwrap();
+        before.recheck(&[Kind::Halo2Vista]).unwrap();
 
         // A non-newest file changes without changing the edition's totals.
         set_time(&folder.join("A10.map"), 101);

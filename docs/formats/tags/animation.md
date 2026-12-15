@@ -1,6 +1,6 @@
 # Animation graphs (`jmad`) and animation data
 
-Status: Built. Code: `crates/formats/tags/src/anim.rs`, `crates/formats/tags/src/anim_sample.rs`, encoder `crates/formats/tags/src/anim_write.rs`, PC form `crates/formats/tags/src/pc_anim.rs`. Tests: `crates/formats/tags/src/anim_tests.rs`, `anim_write_tests.rs`, `pc_anim_tests.rs`. Switch: none.
+Status: Built. Code: `crates/formats/tags/src/anim.rs`, `crates/formats/tags/src/anim_sample.rs`, encoder `crates/formats/tags/src/anim_write.rs`, Vista/MCC form `crates/formats/tags/src/vista_mcc_anim.rs`. Tests: `crates/formats/tags/src/anim_tests.rs`, `anim_write_tests.rs`, `vista_mcc_anim_tests.rs`. Switch: none.
 
 This describes `crates/formats/tags/src/anim.rs` (the `jmad` tag), `crates/formats/tags/src/anim_sample.rs`
 (decompression and sampling) and `h2 anim` in `crates/apps/h2-tools`. Like
@@ -291,24 +291,24 @@ converter's disc round-trip, [models.md](../../games/h1/objects/models.md)):
   adds translations `weight·s`, scales `((s − 1)·weight + 1)·r`, per
   channel the overlay supplies.
 
-## PC form
+## Vista/MCC form
 
-`tags::pc_anim` converts a loose `jmad` tree between the Xbox cache form
-and the Halo 2 PC (Vista) form, both ways (`crates/formats/tags/src/pc_anim.rs`,
-tests `crates/formats/tags/src/pc_anim_tests.rs`). Labels in this section:
+`tags::vista_mcc_anim` converts a loose `jmad` tree between the Xbox cache form
+and the Halo 2 Vista form, both ways (`crates/formats/tags/src/vista_mcc_anim.rs`,
+tests `crates/formats/tags/src/vista_mcc_anim_tests.rs`). Labels in this section:
 **V** checked on `disc/h2pc/mainmenu.map` (Vista) against the same graphs
 in `disc/h2x/derelict.map`, method and counts in
-[notes/2026-12-14-jmad-pc-form.md](notes/2026-12-14-jmad-pc-form.md);
+[notes/2026-12-14-jmad-vista-mcc-form.md](notes/2026-12-14-jmad-vista-mcc-form.md);
 **S** offset from the public MCC definitions at cache widths, not checked;
 **Design** our choice.
 
 ```mermaid
 flowchart LR
-  X["Xbox: root 0xbc, element 0x6c,<br/>bytes in resource groups (+0xac)"] -- "to_pc: cut each animation from its group" --> P["PC: root 0xac, element 0x60,<br/>bytes inline at element +0x28"]
-  P -- "from_pc: pack into groups" --> X
+  X["Xbox: root 0xbc, element 0x6c,<br/>bytes in resource groups (+0xac)"] -- "to_vista_mcc: cut each animation from its group" --> P["Vista/MCC: root 0xac, element 0x60,<br/>bytes inline at element +0x28"]
+  P -- "from_vista_mcc: pack into groups" --> X
 ```
 
-| Root | Xbox | PC | Evidence |
+| Root | Xbox | Vista/MCC | Evidence |
 |---|---|---|---|
 | size | `0xbc` | `0xac` | V |
 | `+0x00..+0xac` | same bytes and fields | same | V |
@@ -316,7 +316,7 @@ flowchart LR
 | `+0xac` resource groups, `+0xb4` static poses | blocks | absent | V |
 | weapon type `+0x24`, `+0x2c` precache lists | group indices | empty | V |
 
-| Xbox element | PC element | Field | Evidence |
+| Xbox element | Vista/MCC element | Field | Evidence |
 |---|---|---|---|
 | `+0x00..+0x20` | `+0x00..+0x20` | name to weight | V |
 | `+0x16` bit `0x10` | clear | bytes in a group | V |
@@ -330,11 +330,11 @@ flowchart LR
 | `+0x4c`, `+0x54`, `+0x5c`, `+0x64` | `+0x40`, `+0x48`, `+0x50`, `+0x58` | frame, sound, effect events, the block at `+0x64` | V |
 
 An animation's bytes are as long as the sum of its seven data sizes (V);
-`to_pc` cuts that many from its group at its offset. `to_pc` refuses a
+`to_vista_mcc` cuts that many from its group at its offset. `to_vista_mcc` refuses a
 group the caller cannot supply, an animation with flag `0x10` clear or
 inline data, and any layout field not in the tables. Field names are S.
 
-`from_pc` writes the fields only the Xbox form has:
+`from_vista_mcc` writes the fields only the Xbox form has:
 
 | Field | Written | Evidence |
 |---|---|---|
@@ -344,10 +344,10 @@ inline data, and any layout field not in the tables. Field names are S.
 | static pose index, static poses | -1, none | Design |
 | precache lists | empty | Design |
 
-A PC tree, then `from_pc`, then `to_pc` gives the same tree (**Test**
-`from_pc_then_to_pc_restores_the_pc_form`). The other way round restores
-only an Xbox tree already in what `from_pc` writes
-(`to_pc_then_from_pc_restores_the_tree_and_bytes`).
+A Vista/MCC tree, then `from_vista_mcc`, then `to_vista_mcc` gives the same tree (**Test**
+`from_vista_mcc_then_to_vista_mcc_restores_the_vista_mcc_form`). The other way round restores
+only an Xbox tree already in what `from_vista_mcc` writes
+(`to_vista_mcc_then_from_vista_mcc_restores_the_tree_and_bytes`).
 
 ## Using the decoder
 
@@ -441,9 +441,9 @@ not a proof of every value.
   weapon type are counted, not decoded.
 - Inline animation data (flag `0x10` clear) is rejected: no animation on the disc
   uses it, so its layout is unverified.
-- PC form: whether the Xbox engine plays a graph `from_pc` wrote (no static
+- Vista/MCC form: whether the Xbox engine plays a graph `from_vista_mcc` wrote (no static
   poses, empty precache lists, its own grouping); whether the codec bytes of
-  a PC animation equal the Xbox group's bytes (the Xbox groups of the checked
+  a Vista/MCC animation equal the Xbox group's bytes (the Xbox groups of the checked
   graphs are in the shared `mainmenu.map`, which `disc/h2x` lacks); MCC's
   form (S) beyond Vista's.
 - Overlay (type 1) animations apply additively (`Pose::add_overlay`,

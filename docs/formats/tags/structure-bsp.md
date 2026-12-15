@@ -155,7 +155,7 @@ reading them.
 The engine also accepts vertex data with index `0xffff` (the field is itself a
 descriptor). No structure, lightmap or model block uses it, so the section
 decoder rejects it; decorator cache blocks and particle models use it for
-every stream ([pc-geometry.md](pc-geometry.md#where-a-streams-descriptor-is)).
+every stream ([vista-mcc-geometry.md](vista-mcc-geometry.md#where-a-streams-descriptor-is)).
 
 ### Decoder rules
 

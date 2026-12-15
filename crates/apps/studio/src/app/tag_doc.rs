@@ -546,6 +546,10 @@ pub struct TagDoc {
     /// The tabs that answered **Edit both** for shared data
     /// ([`Self::allow_shared`]), asked once per tab.
     shared_ok: std::collections::BTreeSet<TagId>,
+    /// The `(address, length)` of every metadata write a tab made into data
+    /// another tag holds, by the writing tag: a changed byte there is the
+    /// writer's change as well as the holder's ([`Self::is_changed`]).
+    shared_writes: BTreeMap<TagId, std::collections::BTreeSet<(u32, u32)>>,
 }
 
 impl Default for TagDoc {
@@ -591,6 +595,7 @@ impl TagDoc {
             block_ops: std::collections::VecDeque::new(),
             origins: BTreeMap::new(),
             shared_ok: Default::default(),
+            shared_writes: BTreeMap::new(),
         }
     }
 
@@ -836,6 +841,7 @@ impl TagDoc {
         self.sealed = true;
         self.error = None;
         self.shared_ok.clear();
+        self.shared_writes.clear();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -1040,7 +1046,10 @@ impl TagDoc {
         }
     }
 
-    fn check(&self, tag: TagId, address: u32, len: u32) -> Result<Region, String> {
+    /// Whether `tag` may write `len` bytes at `address`, and the region they
+    /// are in. A write it allows into data another tag holds (the tab
+    /// answered **Edit both**) is noted as `tag`'s too.
+    fn check(&mut self, tag: TagId, address: u32, len: u32) -> Result<Region, String> {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
@@ -1065,6 +1074,11 @@ impl TagDoc {
                         names.join(", "),
                         if names.len() == 1 { "it" } else { "them" }
                     ));
+                }
+                let shared = !others.is_empty();
+                drop(others);
+                if shared {
+                    self.shared_writes.entry(tag).or_default().insert((address, len));
                 }
             }
             Region::Bsp(space) if address - space.virtual_base < 16 => {
@@ -1995,16 +2009,23 @@ impl TagDoc {
             .collect()
     }
 
-    /// Any byte in the tag's own payload differs from the source.
+    /// Any byte in the tag's own payload differs from the source, or any
+    /// byte its tab wrote into data another tag holds: a shared change is
+    /// every owner's (docs/apps/studio/editor-tags.md, "The document").
     pub fn is_changed(&self, id: TagId) -> bool {
         let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
             return false;
         };
-        l.overlay.get(&t.region()).is_some_and(|bytes| {
+        let own = l.overlay.get(&t.region()).is_some_and(|bytes| {
             bytes
                 .range(t.address..)
                 .next()
                 .is_some_and(|(&a, _)| a - t.address < t.size)
+        });
+        own || self.shared_writes.get(&id).is_some_and(|ranges| {
+            l.overlay.get(&Region::Metadata).is_some_and(|bytes| {
+                ranges.iter().any(|&(at, len)| bytes.range(at..).next().is_some_and(|(&a, _)| a - at < len))
+            })
         })
     }
     /// The addresses in the tag's own payload whose byte differs from the
@@ -2215,22 +2236,48 @@ impl TagDoc {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
-        let (n, first) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
+        let (n, _) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
         if from >= n || to >= n {
             return Err(format!("the list has {n} elements"));
         }
         if from == to {
             return Err("it is already there".into());
         }
+        let mut order: Vec<u32> = (0..n).collect();
+        let e = order.remove(from as usize);
+        order.insert(to as usize, e);
+        self.reorder(tag, pair, layout, &order, &format!("move {label} {from} to {to}"))
+    }
+
+    /// The elements of the block at `pair` in a new order (`order[k]` is
+    /// the element that takes slot `k`): one write of the slots that
+    /// change and one undo step (`label`), each element keeping its origin
+    /// (a Save says it as `move` lines).
+    pub fn reorder(&mut self, tag: TagId, pair: u32, layout: &Layout, order: &[u32], label: &str) -> Result<(), String> {
+        if let Some(why) = self.refusal(tag) {
+            return Err(why.into());
+        }
+        let (n, first) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
+        let mut sorted = order.to_vec();
+        sorted.sort_unstable();
+        if !sorted.iter().copied().eq(0..n) {
+            return Err(format!("a new order names each of the {n} elements once"));
+        }
+        // The slots that change: the order keeps every element outside
+        // `lo..=hi` where it is, so the elements of those slots are theirs.
+        let moved = |k: &usize| order[*k] as usize != *k;
+        let (Some(lo), Some(hi)) = ((0..order.len()).find(moved), (0..order.len()).rfind(moved)) else {
+            return Err("it is already there".into());
+        };
         let size = layout.size;
-        let (lo, hi) = (from.min(to), from.max(to));
-        let at = first + lo * size;
-        let len = (hi - lo + 1) * size;
+        let at = first + lo as u32 * size;
+        let len = (hi - lo + 1) as u32 * size;
         let before = self.read(tag, at, len).ok_or("the list is unreadable")?;
-        let mut chunks: Vec<&[u8]> = before.chunks(size as usize).collect();
-        let moved = chunks.remove((from - lo) as usize);
-        chunks.insert((to - lo) as usize, moved);
-        let after: Vec<u8> = chunks.concat();
+        let after: Vec<u8> = order[lo..=hi]
+            .iter()
+            .flat_map(|&i| &before[(i as usize - lo) * size as usize..][..size as usize])
+            .copied()
+            .collect();
         let region = self.check(tag, at, len)?;
         let old = self.origins.get(&(tag, first)).cloned();
         let mut list = match &old {
@@ -2238,13 +2285,11 @@ impl TagDoc {
             None => (0..n).map(|j| self.element_origin(tag, first + j * size).ok()).collect(),
         };
         list.resize(n as usize, None);
-        let e = list.remove(from as usize);
-        list.insert(to as usize, e);
-        let new = Origins { size, from: list };
+        let new = Origins { size, from: order.iter().map(|&i| list[i as usize]).collect() };
         self.put((region, at), &after);
         self.origins.insert((tag, first), new.clone());
         let step = Step {
-            label: format!("move {label} {from} to {to}"),
+            label: label.to_owned(),
             writes: vec![((region, at), before, after)],
             origins: vec![((tag, first), old, Some(new))],
             ..Step::default()

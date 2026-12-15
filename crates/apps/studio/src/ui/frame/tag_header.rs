@@ -574,17 +574,17 @@ impl Studio {
                 .map(|p| p.id.clone()),
             _ => None,
         };
-        let (target, unsaved) = {
+        let (target, editable) = {
             let doc = app.shown_tags();
             let entry = id.and_then(|id| doc.tag(id));
             let target = writes(app.browsing(), entry.map(|t| &t.access), &l.scope, maps);
-            let unsaved = match id {
-                Some(id) if entry.is_some_and(|t| t.access == Access::Edit) => {
-                    crate::fields::row::unsaved(doc, id).unwrap_or(controls::UNCOUNTED)
-                }
-                _ => 0,
-            };
-            (target, unsaved)
+            (target, entry.is_some_and(|t| t.access == Access::Edit))
+        };
+        // The Changes account's count (`tags::changes`): the drawer's and the
+        // lens's number too.
+        let unsaved = match id {
+            Some(id) if editable => sheet::changes::unsaved(app, &mut self.tags.changes, id),
+            _ => 0,
         };
         let (chip, words) = match &target {
             Writes::To(scope) => (
@@ -963,11 +963,16 @@ mod tests {
         let words: Vec<String> = views(&a, shader.group).into_iter().map(|v| v.label).collect();
         assert_eq!(words[..2], ["Fields", "Program"], "{words:?}");
         assert!(words.contains(&"Bytes".to_owned()));
-        // A group with no views: the lenses as they are.
+        // A weapon has the Model view: its editor follows the form.
         let weap = tags::repo::TagKey::new(map::FourCC(*b"weap"), r"objects\test\blaster");
         let a = Address::tag(&weap);
-        let lenses: Vec<&str> = lenses(&a).into_iter().map(|(_, label)| label).collect();
         let shown: Vec<String> = views(&a, weap.group).into_iter().map(|v| v.label).collect();
+        assert_eq!(shown, ["Fields", "Model editor", "VR poses", "Bytes", "Live", "Patches"]);
+        // A group with no views: the lenses as they are.
+        let proj = tags::repo::TagKey::new(map::FourCC(*b"proj"), r"objects\test\bolt");
+        let a = Address::tag(&proj);
+        let lenses: Vec<&str> = lenses(&a).into_iter().map(|(_, label)| label).collect();
+        let shown: Vec<String> = views(&a, proj.group).into_iter().map(|v| v.label).collect();
         assert_eq!(shown, lenses);
         assert!(form_lens(&a, "primary"));
         assert!(!form_lens(&a, "bytes"));
