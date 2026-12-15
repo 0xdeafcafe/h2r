@@ -64,6 +64,7 @@ mod fx;
 mod fonts;
 mod films;
 mod docs;
+mod evolved_scan;
 mod content;
 mod imports;
 mod disc;
@@ -359,6 +360,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
         r#"{"level_sources":"[{id,game,game_label,source,edition,path,state,availability,opens,levels}]","levels":"[{game,source,edition,mode,map,label,path,state,availability,opens}]","levels_scanning":"bool","source":"string|null","maps":"[string]","map_entries":"[{map,label,group}]","halo1_maps":"[{map,label,group}]","map_pack":"[{map,label,group}]","loaded":"string|null","packages":"[{key,map,label,group}]"}"#,
         "null",
+    ),
+    def(
+        "evolved.open",
+        "Open one Campaign Evolved container from the Open level catalog as a read-only source inventory: the level's tag sources, mount point and UE asset counts. Uses the same SelectEvolvedMap action as a picker card; reads the user's container data only",
+        r#"{"path":"string (the discovered Paks source folder)","map":"string (a level container stem from source.maps, e.g. pakchunk510-windows)","discard?":"boolean"}"#,
+        r#"{"map":"string","source":"string","log":"[string]"}"#,
+        r#"{"path":"$PAKS","map":"pakchunk510-windows"}"#,
     ),
     def(
         m::ASSET_LIST,
@@ -1391,6 +1399,7 @@ impl Api {
             sweeps: Default::default(),
         };
         seams::register(&mut api);
+        api.register(Box::new(evolved_scan::EvolvedScanApi));
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api
     }
@@ -1502,6 +1511,12 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
+            "evolved" if method == "evolved.open" => {
+                let path = std::path::PathBuf::from(p.str("path")?);
+                let map = p.str("map")?.to_owned();
+                let log = app.perform(crate::app::Action::SelectEvolvedMap { path: path.clone(), map: map.clone() }, p.bool("discard")?).map_err(|why| err(code::REFUSED, why.to_string()))?;
+                Ok(json!({"map": map, "source": path.display().to_string(), "log": log}))
+            }
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),

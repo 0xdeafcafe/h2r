@@ -49,7 +49,7 @@ impl Provider for ImportsApi {
             def(
                 m::IMPORTS_VIEW,
                 "The Imports tab of the bottom drawer (Content > Imports): `open` brings it to the front or puts the drawer away, `game` picks its tab, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log in the detail pane. Answers the tab's state",
-                r#"{"open?":"boolean","game?":"halo1|halo3","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
+                r#"{"open?":"boolean","game?":"halo1|halo3|evolved","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
                 r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null"}"#,
                 r#"{"open":true,"game":"halo3"}"#,
             ),
@@ -128,8 +128,21 @@ fn open(app: &mut App, p: &P) -> Reply {
 }
 
 fn view(app: &mut App, p: &P) -> Reply {
-    if let Some(g) = opt_game(p)? {
-        let tab = h1_store::key::Game::ALL.iter().position(|x| *x == g).unwrap_or(0);
+    let selected_tab = match p.opt_str("game")? {
+        Some("evolved") => Some(h1_store::key::Game::ALL.len()),
+        Some(id) => {
+            let g = imports::game_named(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("game: halo1, halo3 or evolved, not {id:?}")))?;
+            Some(h1_store::key::Game::ALL.iter().position(|x| *x == g).unwrap_or(0))
+        }
+        None => None,
+    };
+    if p.opt_str("map")?.is_some() && selected_tab.unwrap_or(app.imports.tab) >= h1_store::key::Game::ALL.len() {
+        return Err(err(code::REFUSED, "Campaign Evolved assets are selected in the folder inventory"));
+    }
+    if p.bool("log")? && selected_tab.unwrap_or(app.imports.tab) >= h1_store::key::Game::ALL.len() {
+        return Err(err(code::REFUSED, "Campaign Evolved has no conversion log"));
+    }
+    if let Some(tab) = selected_tab {
         if tab != app.imports.tab {
             app.imports.tab = tab;
             app.imports.picked = None;
@@ -156,7 +169,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     } else if p.has("log") {
         app.imports.log = None;
     }
-    let game = h1_store::key::Game::ALL.get(app.imports.tab).map_or("halo1", |g| g.dir());
+    let game = h1_store::key::Game::ALL.get(app.imports.tab).map_or("evolved", |g| g.dir());
     Ok(json!({
         "open": app.imports_visible(), "game": game, "problems": app.imports.only_problems,
         "query": app.imports.query, "map": app.imports.picked,

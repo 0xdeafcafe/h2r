@@ -40,6 +40,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+mod evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
@@ -176,7 +177,7 @@ struct Held {
 /// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
-        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) if background => None,
+        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -186,6 +187,7 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
         Action::SelectMap(name) | Action::SelectHalo1Map(name) | Action::OpenMapPack(name) => {
             Some(format!("Opening {name}"))
         }
+        Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
         Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
         _ => None,
     }
@@ -1962,6 +1964,7 @@ impl Studio {
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
                     | Action::SelectHalo1Map(_)
+                    | Action::SelectEvolvedMap { .. }
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
@@ -2517,6 +2520,34 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
 }
 
 impl Studio {
+    /// The Campaign Evolved container inventory, read-only.
+    fn evolved_inspector(
+        &self,
+        ui: &Ui,
+        _app: &App,
+        view: &evolved_view::EvolvedView,
+    ) {
+        ui.text_colored(theme::WARN, format!("{} Campaign Evolved {}: read only", icon::EYE, view.name));
+        ui.text_wrapped(&format!("Mount point: {}", view.mount_point));
+        ui.separator();
+        theme::group_header(ui, "Unreal levels");
+        ui.text(format!("{} .umap  ·  {} .uasset  ·  {} .ubulk", view.unreal.umap, view.unreal.uasset, view.unreal.ubulk));
+        ui.separator();
+        theme::group_header(ui, &format!("Tag sources ({})", view.tags.len()));
+        for tag in &view.tags {
+            ui.text_wrapped(&tag.name);
+            ui.text_disabled(format!("{}  ·  .uasset {} B  ·  .ubulk {} B", tag.class,
+                tag.asset_bytes.map_or_else(|| "—".to_owned(), |n| n.to_string()),
+                tag.bulk_bytes.map_or_else(|| "—".to_owned(), |n| n.to_string())));
+            match (&tag.group, tag.version, tag.strings) {
+                (Some(group), Some(version), Some(strings)) => ui.text_disabled(format!("{group}  ·  v{version}  ·  {strings} strings")),
+                _ => if let Some(error) = &tag.framing_error { ui.text_colored(theme::WARN, error); },
+            }
+            ui.separator();
+        }
+        ui.text_disabled("Source containers are read only. Unreal packages are inventoried, not loaded.");
+    }
+
     fn halo1_inspector(
         &self,
         ui: &Ui,

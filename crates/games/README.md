@@ -16,6 +16,7 @@ Every crate for one game other than Halo 2 (Halo 1, Halo 3 and later), plus Halo
 | [`evolved-convert`](evolved-convert/) | Campaign Evolved scenario geometry conversion. |
 | [`evolved-import`](evolved-import/) | Campaign Evolved level geometry into the tag store. |
 | [`evolved-map`](evolved-map/) | Halo: Campaign Evolved (UE5) container reader: the IoStore `.utoc`/`.ucas` pairs and legacy `.pak`s (docs/games/evolved/containers.md). |
+| [`evolved-view`](evolved-view/) | What Studio shows of a Campaign Evolved level, read-only from its containers (docs/games/evolved/view.md). |
 | [`evolved-tags`](evolved-tags/) | Campaign Evolved tag definitions and typed payload trees ([tags.md](../../docs/games/evolved/tags.md)). |
 | [`h1-objects`](h1-objects/) | Halo 1 sandbox objects as Halo 2 tags. |
 | [`h1-runtime`](h1-runtime/) | Hooks only converted Halo 1 maps need. |

@@ -70,7 +70,9 @@ pub(super) fn pane(ui: &Ui, app: &mut App, r: Rect) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports###drawer-imports"), r, WindowFlags::empty());
     window.build(|| {
-        if app.imports.picked.is_some() {
+        if app.imports.tab == Game::ALL.len() && super::evolved_scan::picked(app) {
+            super::evolved_scan::detail(ui, app);
+        } else if app.imports.picked.is_some() {
             detail_view(ui, app);
         } else {
             list_body(ui, app);
@@ -99,6 +101,7 @@ fn list_body(ui: &Ui, app: &mut App) {
     let mark = drawer::mark(app, Drawer::Imports);
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
+    let evolved = app.imports.tab == Game::ALL.len();
     let mut head = drawer::head(ui, "Imports", Some(&mark));
     let s = Summary::of(&rows);
     let mut parts = vec![(format!("{} converted", s.converted), theme::DIM)];
@@ -112,27 +115,28 @@ fn list_body(ui: &Ui, app: &mut App) {
             parts.push((format!("{n} {what}"), tone));
         }
     }
-    head.summary(&parts);
-    let options: Vec<drawer::Segment<'_>> = Game::ALL.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
-    let tab = app.imports.tab.min(Game::ALL.len() - 1);
+    if evolved { head.summary(&[("Read only".into(), theme::DIM)]); } else { head.summary(&parts); }
+    let mut options: Vec<drawer::Segment<'_>> = Game::ALL.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
+    options.push(("Campaign Evolved", None));
+    let tab = app.imports.tab.min(Game::ALL.len());
     if let Some(i) = head.filter("Game", "imports-game", &options, tab) {
         app.imports.tab = i;
         app.imports.picked = None;
         app.imports.log = None;
     }
-    head.search("imports-search", "Search maps", &mut app.imports.query, 220.0);
+    head.search("imports-search", if evolved { "Search assets" } else { "Search maps" }, &mut app.imports.query, 220.0);
     let only = app.imports.only_problems;
     let acts = [drawer::Act::Switch {
         text: "Problems only",
         id: "imports-problems",
         on: only,
-        tip: "Show maps needing conversion or with errors or refused tags",
+        tip: if evolved { "Show containers and assets with errors or deferred decoding" } else { "Show maps needing conversion or with errors or refused tags" },
     }];
     if head.actions(&acts).is_some() {
         app.imports.only_problems = !only;
     }
     head.end();
-    progress(ui, app, game, &rows);
+    if !evolved { progress(ui, app, game, &rows); }
     if let Some(note) = &app.imports.note {
         wrapped(ui, note, theme::WARN);
     }
@@ -140,6 +144,7 @@ fn list_body(ui: &Ui, app: &mut App) {
     // list, with a few rows even in a short drawer.
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
+        if evolved { super::evolved_scan::draw(ui, app, &app.imports.query, app.imports.only_problems); return; }
         // Short drawers should show maps immediately when there is something to open.
         let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
         if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {

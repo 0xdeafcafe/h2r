@@ -51,6 +51,7 @@ mod library;
 pub mod loading;
 mod navigation;
 pub mod level_catalog;
+pub(crate) mod evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
 mod map_facts;
@@ -352,6 +353,8 @@ pub enum Action {
     OpenMapPack(String),
     /// Show a map of the open Halo 1 source, read-only.
     SelectHalo1Map(String),
+    /// Show a Campaign Evolved container's inventory, read-only.
+    SelectEvolvedMap { path: PathBuf, map: String },
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
@@ -819,7 +822,7 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::SelectHalo1Map(_) => dirty_map(),
+            Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -918,6 +921,8 @@ pub const STATUS_INFO_SECS: f64 = 12.0;
 
 /// The whole studio state.
 pub struct App {
+    pub(crate) evolved_scan: Option<evolved_scan::Scan>,
+    pub(crate) evolved_scan_request: Option<Option<PathBuf>>,
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
     /// `shell.capture` asked of the window ([`window_capture`]).
     pub window_capture: window_capture::WindowCapture,
@@ -1023,6 +1028,9 @@ pub struct App {
     /// The Halo 1 map shown read-only, and its name.
     h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
+    /// The Campaign Evolved container shown read-only, and its source.
+    evolved_view: Option<evolved_view::EvolvedView>,
+    evolved_loaded: Option<(PathBuf, String)>,
     /// The store level shown (`halo3_guardian`), when the open level came from
     /// the tag store (`app::store_levels`).
     store_loaded: Option<String>,
@@ -1261,12 +1269,15 @@ impl Default for App {
 }
 
 impl App {
+    pub(crate) fn evolved_scan(&self) -> Option<&evolved_scan::Scan> { self.evolved_scan.as_ref() }
     pub fn new() -> Self {
         let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
         }));
         Self {
+            evolved_scan: None,
+            evolved_scan_request: None,
             codex,
             imagegen,
             new_asset: Default::default(),
@@ -1340,6 +1351,8 @@ impl App {
             h1_map_groups: HashMap::new(),
             h1_view: None,
             h1_loaded: None,
+            evolved_view: None,
+            evolved_loaded: None,
             store_loaded: None,
             store_card: None,
             compare: None,
@@ -1868,8 +1881,9 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
-            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
+            Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
@@ -1937,6 +1951,10 @@ impl App {
             Action::SelectHalo1Map(name) => {
                 self.remember_level(tags_side::Opened::Halo1(name.clone()));
                 self.select_halo1_map(&name)
+            }
+            Action::SelectEvolvedMap { path, map } => {
+                self.remember_level(tags_side::Opened::Evolved { path: path.display().to_string(), map: map.clone() });
+                self.select_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
@@ -2831,6 +2849,7 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
+        if self.evolved_scan_request.is_some() || evolved_scan::detects(path) { let definitions = self.evolved_scan_request.take().flatten(); self.set_content_folder(path.to_owned()); self.evolved_scan = Some(evolved_scan::Scan::start(path.to_owned(), definitions)); self.imports_show(true, None); self.imports.tab = h1_store::key::Game::ALL.len(); self.imports.picked = None; self.imports.log = None; self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
@@ -2838,6 +2857,24 @@ impl App {
         }
         if self.try_open_halo1(path) {
             return Ok(());
+        }
+        if path.is_dir() {
+            let facts = level_sources::Facts::gather(path);
+            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
+            let has_evolved = level_catalog::registry().find(&facts).iter().any(|source| {
+                source.game == evolved_view::GAME && !source.levels.is_empty()
+            });
+            if no_maps && has_evolved {
+                self.set_content_folder(path.to_owned());
+                if !self.content_wait(std::time::Duration::from_secs(60)) {
+                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
+                }
+                let levels = self.content().map_or(0, |found| {
+                    found.levels.iter().filter(|source| source.game == evolved_view::GAME).map(|source| source.levels.len()).sum::<usize>()
+                });
+                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
+                return Ok(());
+            }
         }
         match MapSource::open(path) {
             Ok(source) => {

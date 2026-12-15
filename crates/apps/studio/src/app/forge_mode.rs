@@ -127,6 +127,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::OpenSource(_)
         | Action::SelectMap(_)
         | Action::SelectHalo1Map(_)
+        | Action::SelectEvolvedMap { .. }
         | Action::OpenMapPack(_)
         | Action::OpenContent { .. }
         | Action::OpenStoreLevel { .. }
