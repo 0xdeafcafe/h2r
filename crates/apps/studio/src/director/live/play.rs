@@ -39,12 +39,42 @@ fn require_native(status: &Value, commit: u64) -> Result<(), String> {
     Err(format!("Native Incursion unavailable: {reason}"))
 }
 
-fn stop_request(epoch: u64, index: u32, commit: Option<u64>) -> Value {
-    let mut request = json!({"action":"stop","epoch":epoch,"index":index});
-    if let Some(commit) = commit {
-        request["commit"] = json!(commit);
+#[derive(Clone, Copy)]
+struct NativeEncounter {
+    index: u32,
+    commit: u64,
+}
+
+impl NativeEncounter {
+    fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<(), String> {
+        let Self { index, commit } = self;
+        let confirmed = |reply: &Value| {
+            reply["epoch"] == epoch
+                && reply["index"] == index
+                && reply["native"]["commit"] == commit
+                && reply["native"]["retired"] == true
+        };
+        let error = match link.call(
+            ENCOUNTER,
+            json!({"action":"stop","epoch":epoch,"index":index,"commit":commit}),
+        ) {
+            Ok(reply) if confirmed(&reply) => return Ok(()),
+            Ok(_) => "missing native retirement receipt".to_string(),
+            Err(error) => error,
+        };
+        // A lost response can follow a completed erase. Only the same
+        // encounter's confirmed retirement permits the next start.
+        if link
+            .call(STATUS, json!({"epoch":epoch,"index":index}))
+            .as_ref()
+            .is_ok_and(confirmed)
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "native retirement unconfirmed for index {index}, commit {commit}: {error}"
+        ))
     }
-    request
 }
 
 fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<Value, String> {
@@ -227,7 +257,8 @@ struct Run {
     epoch: u64,
     traversal: bool,
     native: bool,
-    native_commit: Option<u64>,
+    // The host can still own the previous pair after self.index advances.
+    native_encounter: Option<NativeEncounter>,
     revision: u64,
     index: u32,
     place: Place,
@@ -249,7 +280,7 @@ impl Run {
             epoch,
             traversal,
             native: false,
-            native_commit: None,
+            native_encounter: None,
             revision: 0,
             index: 0,
             journey_counts: Counts::default().including(&place)?,
@@ -267,6 +298,21 @@ impl Run {
 
     fn live(&self) -> bool {
         self.index > 0 && !self.encounter.is_null() && self.encounter["phase"] != "bypass"
+    }
+
+    fn retire(&mut self, link: &mut dyn GameLink, previous: Option<u32>) -> Result<(), String> {
+        if let Some(owned) = self.native_encounter {
+            owned.retire(link, self.epoch)?;
+            self.native_encounter = None;
+        } else if !self.native
+            && let Some(index) = previous
+        {
+            link.call(
+                ENCOUNTER,
+                json!({"action":"stop","epoch":self.epoch,"index":index}),
+            )?;
+        }
+        Ok(())
     }
 
     fn exclude_visit(&self, sample: &Sample) -> bool {
@@ -541,8 +587,8 @@ impl Run {
             return Ok(());
         }
         let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
-        if let Some(commit) = self.native_commit {
-            require_native(&status, commit)?;
+        if let Some(owned) = self.native_encounter {
+            require_native(&status, owned.commit)?;
         } else if self.traversal {
             require_traversal(&status)?;
         }
@@ -682,7 +728,6 @@ impl Run {
         // replies. The next frame may be delayed or cancelled, but that
         // cannot undo this commit. No fallible calls before accounting.
         let retiring = self.live().then_some(self.index);
-        let retiring_commit = self.native_commit.take();
         let why = if self.index == 0 {
             "canyon_exit"
         } else if self.encounter["objective_complete"] == true {
@@ -750,12 +795,7 @@ impl Run {
                 self.native,
             )
         });
-        if let Some(previous) = retiring {
-            link.call(
-                ENCOUNTER,
-                stop_request(self.epoch, previous, retiring_commit),
-            )?;
-        }
+        self.retire(link, retiring)?;
         if !settled? || !shared.lock().unwrap().active() {
             return Ok(());
         }
@@ -777,12 +817,14 @@ impl Run {
             "traversal":self.traversal});
         if self.native {
             let intent = native_intent(&self.place, &counts, index)?;
-            self.native_commit = intent["commit"].as_u64();
+            self.native_encounter = intent["commit"]
+                .as_u64()
+                .map(|commit| NativeEncounter { index, commit });
             request["native"] = intent;
             request["squad_size"] = json!(1);
         }
         if !shared.lock().unwrap().active() {
-            self.native_commit = None;
+            self.native_encounter = None;
             return Ok(());
         }
         let result = link.call(ENCOUNTER, request);
@@ -794,7 +836,7 @@ impl Run {
                 let status = link.call(STATUS, json!({"epoch":self.epoch,"index":index}))?;
                 if status["phase"] == "inactive" {
                     if self.traversal {
-                        self.native_commit = None;
+                        self.native_encounter = None;
                         let mode = if self.native { "native" } else { "traversal" };
                         return Err(format!("Incursion {mode} {index} refused: {error}"));
                     }
@@ -815,8 +857,8 @@ impl Run {
                 }
             }
         };
-        if let Some(commit) = self.native_commit {
-            require_native(&self.encounter, commit)?;
+        if let Some(owned) = self.native_encounter {
+            require_native(&self.encounter, owned.commit)?;
         } else if self.traversal {
             require_traversal(&self.encounter)?;
         }
@@ -914,17 +956,15 @@ pub(super) fn drive(
         driver::start(link, epoch)?;
     }
     let result = run.play(link, shared, config, &tx, first.tick);
-    // Only retire this run's encounter. Keep every committed surface.
-    if run.live() || run.native_commit.is_some() {
-        let stopped = link.call(ENCOUNTER, stop_request(epoch, run.index, run.native_commit));
-        if let Err(error) = stopped {
-            shared
-                .lock()
-                .unwrap()
-                .record(json!({"kind":"stop_error","error":error}));
-            result?;
-            return Err(error);
-        }
+    // Retry an unconfirmed handover even if the new region has no encounter.
+    let previous = run.live().then_some(run.index);
+    if let Err(error) = run.retire(link, previous) {
+        shared
+            .lock()
+            .unwrap()
+            .record(json!({"kind":"stop_error","error":error}));
+        result?;
+        return Err(error);
     }
     result
 }

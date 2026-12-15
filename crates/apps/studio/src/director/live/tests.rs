@@ -209,6 +209,20 @@ enum Fault {
     EndFirst(&'static str),
     Native,
     MissingWebCommit,
+    NativeStopRejected,
+    NativeStopReplyLost,
+}
+
+impl Fault {
+    fn native(self) -> bool {
+        matches!(
+            self,
+            Self::Native
+                | Self::MissingWebCommit
+                | Self::NativeStopRejected
+                | Self::NativeStopReplyLost
+        )
+    }
 }
 
 struct Game {
@@ -448,7 +462,7 @@ impl GameLink for Game {
             "edit.stage.put" => {
                 let chunk = STANDARD.decode(params["bytes"].as_str().unwrap()).unwrap();
                 self.bytes += chunk.len();
-                if matches!(self.fault, Fault::Native | Fault::MissingWebCommit) {
+                if self.fault.native() {
                     self.staged.extend_from_slice(&chunk);
                 }
                 json!({"stage":1,"len":self.bytes})
@@ -534,11 +548,24 @@ impl GameLink for Game {
                     "start" => self.starts.push(params.clone()),
                     "redirect" => self.redirects += 1,
                     "stop" => {
-                        if self.fault == Fault::Native {
-                            assert_eq!(
-                                params["commit"],
-                                self.starts.last().unwrap()["native"]["commit"]
-                            );
+                        if self.fault.native() {
+                            let start = self.starts.last().unwrap();
+                            assert_eq!(params["index"], start["index"]);
+                            assert_eq!(params["commit"], start["native"]["commit"]);
+                            self.stops.push(index);
+                            if self.stops.len() == 1 {
+                                match self.fault {
+                                    Fault::NativeStopRejected => {
+                                        return Err("stop never reached host".into());
+                                    }
+                                    Fault::NativeStopReplyLost => {
+                                        return Err("stop receipt lost".into());
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            return Ok(json!({"epoch":17,"index":index,"phase":"stopped",
+                                "native":{"commit":params["commit"],"retired":true}}));
                         }
                         self.stops.push(index)
                     }
@@ -546,7 +573,12 @@ impl GameLink for Game {
                     _ => panic!(),
                 }
                 let plan = self.starts.last().unwrap();
-                if self.fault == Fault::Native {
+                if self.fault.native() {
+                    if self.fault == Fault::NativeStopReplyLost && self.stops.last() == Some(&index)
+                    {
+                        return Ok(json!({"epoch":17,"index":index,"phase":"stopped",
+                            "native":{"commit":plan["native"]["commit"],"retired":true}}));
+                    }
                     return Ok(json!({"mode":"native","phase":"active","traversal":false,
                         "native":{"commit":plan["native"]["commit"],"phase":"active","mobile":false,"actors":[{},{}]},
                         "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
@@ -567,6 +599,24 @@ impl GameLink for Game {
             _ => panic!("unexpected game call {method}"),
         })
     }
+}
+
+#[test]
+fn failed_native_handover_retries_only_the_old_pair_during_cleanup() {
+    let (game, _, result) = trial_source(false, Fault::NativeStopRejected, true, Some(42));
+    assert!(result.unwrap_err().contains("index 1, commit 23"));
+    assert_eq!(game.commits, 3);
+    assert_eq!(game.webs, 6);
+    assert_eq!(game.starts.len(), 1);
+    assert_eq!(game.stops, [1, 1]);
+}
+
+#[test]
+fn lost_native_stop_reply_is_reconciled_without_a_second_erase() {
+    let (game, _, result) = trial_source(false, Fault::NativeStopReplyLost, true, Some(42));
+    result.unwrap();
+    assert_eq!(game.starts.len(), 2);
+    assert_eq!(game.stops, [1, 2]);
 }
 
 #[test]
@@ -618,7 +668,7 @@ fn trial_source(
         dir: dir.path().to_owned(),
         observe_only,
         traversal,
-        native: matches!(fault, Fault::Native | Fault::MissingWebCommit),
+        native: fault.native(),
         scripted: neural_seed.is_none(),
         neural_seed,
         ..Default::default()
