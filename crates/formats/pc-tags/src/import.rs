@@ -21,8 +21,9 @@ use map::{FourCC, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::Path;
-use tag_repo_build::build::{BuildOptions, to_tag_set};
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, sha256};
+use tag_repo_build::build::{BuildOptions, RAW_ALIGN, to_tag_set};
+use tags::localization::matg_locale_raw_len;
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, Value, sha256};
 
 /// Groups never taken from the Vista map: their Vista form is not a
 /// conversion of the Xbox one, so the base's tag of the same key is used.
@@ -32,6 +33,9 @@ pub const FROM_BASE: [&[u8; 4]; 3] = [b"spas", b"vrtx", b"stem"];
 /// onto the base's template ([`import_shaders::to_xbox_shader`],
 /// [`ImportReport::vista_shaders`]).
 pub const SHAD: FourCC = FourCC(*b"shad");
+
+/// The globals group.
+const MATG: FourCC = FourCC(*b"matg");
 
 /// The sound gestalt group: the base's is a root of the build; the map's own
 /// is settled into it ([`crate::import_sounds::settle`]).
@@ -423,8 +427,12 @@ pub fn to_xbox_map_from(
     base: &mut dyn TagSource,
     template: &BuildOptions,
 ) -> Result<(Vec<u8>, ImportReport)> {
-    to_xbox_map_with(src, base, template, &mut |_, _| Ok(0))
+    to_xbox_map_with(src, base, template, &mut |_, _, _, _| Ok(0))
 }
+
+/// What [`to_xbox_map_with`] runs on the set before it is built: the set,
+/// the closure's tags, the import as a source, the report so far.
+type After<'f> = dyn FnMut(&mut map::build::TagSet, &[LooseTag], &mut dyn TagSource, &ImportReport) -> Result<usize> + 'f;
 
 /// [`to_xbox_map_from`], with `after` run on the set once the own sounds
 /// are settled and before it is built; what it returns is the report's
@@ -433,7 +441,7 @@ fn to_xbox_map_with(
     src: PcSource<'_>,
     base: &mut dyn TagSource,
     template: &BuildOptions,
-    after: &mut dyn FnMut(&mut map::build::TagSet, &ImportReport) -> Result<usize>,
+    after: &mut After<'_>,
 ) -> Result<(Vec<u8>, ImportReport)> {
     let map = src.map();
     let h = map.header();
@@ -477,7 +485,7 @@ fn to_xbox_map_with(
     let settled = settle_own_sounds(&mut set, &mut import)?;
     let mut report = import.report();
     report.sounds = settled.sounds;
-    report.store_sounds = after(&mut set, &report)?;
+    report.store_sounds = after(&mut set, &reached.tags, &mut import, &report)?;
     let (bytes, _) = set.build()?;
     Ok((bytes, report))
 }
@@ -511,7 +519,8 @@ fn settle_own_sounds(set: &mut map::build::TagSet, import: &mut VistaImport<'_>)
 /// so the sounds and the gestalt the import takes from the base must be
 /// one map's. String IDs start from the store's; no header template and
 /// no low-detail region are carried, so every low-detail picture is laid
-/// into the new map's own region.
+/// into the new map's own region. Globals taken from the base get the
+/// level's own locale tables (`tag_repo_build::locales::place`).
 ///
 /// A main menu has no gameplay view and is refused. A `snd!` taken from
 /// the base that the shared map does not hold (Vista's shared map holds
@@ -543,7 +552,18 @@ pub fn to_xbox_map_over_store(
         src.set_cache(*file, cache);
     }
     let held: HashSet<&TagKey> = shared.tags.iter().map(|(k, _)| k).collect();
-    to_xbox_map_with(src, &mut base, &template, &mut |set, report| {
+    to_xbox_map_with(src, &mut base, &template, &mut |set, tags, src, report| {
+        // The base's globals point at the shared map's locale tables; a
+        // level holds its own (`tag_repo_build::locales::place`).
+        let based = tags.iter().find(|t| {
+            t.key.group == MATG
+                && set.find(t.key.group, &t.key.path) == Some(set.globals)
+                && report.from_base.binary_search(&t.key).is_ok()
+        });
+        if let Some(globals) = based {
+            tag_repo_build::locales::place(store, set, tags, src)?;
+            localise_empty_locales(set, globals)?;
+        }
         let strays: Vec<TagKey> = report
             .from_base
             .iter()
@@ -552,6 +572,37 @@ pub fn to_xbox_map_over_store(
             .collect();
         settle_from_other_maps(set, store, &strays)
     })
+}
+
+/// The empty locale tables of `globals` (a language with no strings), which
+/// `tag_repo_build::locales::place` leaves pointing into the shared map:
+/// each becomes an empty resource of the level, as its other locale tables
+/// are, so every locale pointer of the level is into its own file.
+fn localise_empty_locales(set: &mut map::build::TagSet, globals: &LooseTag) -> Result<()> {
+    use map::build::{FixupKind, RawRef, TagPayload};
+    let Some(root) = globals.tree().and_then(|t| t.nodes.first()) else {
+        return Ok(());
+    };
+    for (offset, value) in &root.fields {
+        if !matches!(value, Value::Raw(_)) || matg_locale_raw_len(&root.bytes, *offset) != Some(0) {
+            continue;
+        }
+        let external = matches!(
+            set.tag(set.globals).map(|t| &t.payload),
+            Some(TagPayload::Built(b)) if b.fixups.iter().any(|f| {
+                f.offset == *offset && matches!(f.kind, FixupKind::Raw(RawRef::External { .. }))
+            })
+        );
+        if !external {
+            continue;
+        }
+        let id = set.add_raw(Vec::new(), RAW_ALIGN);
+        if let Some(TagPayload::Built(block)) = set.tag_mut(set.globals).map(|t| &mut t.payload) {
+            block.fixups.retain(|f| f.offset != *offset);
+            block.raw(*offset, RawRef::Local(id));
+        }
+    }
+    Ok(())
 }
 
 /// `sounds`, each in `set` with the indices of some other Xbox map of the
