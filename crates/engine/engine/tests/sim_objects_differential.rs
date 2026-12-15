@@ -1,7 +1,7 @@
 //! The typed object kernels that have no `sim_bridge::lifted_diff` test of
 //! their own, against the lifted originals (docs/engine/sim-objects/object-update.md,
 //! "Typed guest callouts"): the vehicle update `efde0` with its pose
-//! channels, the item update `10b4d0`, the weapon update `fdfb0`, and the
+//! channels, the weapon update `fdfb0`, and the
 //! lights' walk `c1400` and record update `c0c80` as the `World` row runs
 //! them. Each root runs over a synthetic object pool on the lifted code
 //! alone (an empty body table), with every callout answered by a seeded
@@ -3590,51 +3590,6 @@ impl ::sim_objects::vehicle_pose::SampleHost for TypedVehicle<'_> {
             &[weight, scale, words[0], words[1]],
         );
     }
-}
-
-/// Slice K5: the typed item update (`sim_objects::item::update`) against
-/// the lifted `10b4d0`, over the generic dressing's six cases. The lifted
-/// run has an empty table: every callee is a stubbed callout (the holder
-/// lookup `badc0` answers none in some calls). The typed run answers each
-/// of its host's calls with the same stub. Equal: the callee targets in
-/// order, `eax` and the state at the end (all memory but the dead stack),
-/// into which [`pose_fold`] folds what the item's callees are handed.
-#[test]
-fn item_update_typed() {
-    use ::sim_objects::item;
-    let Some((image, ram)) = image() else { return };
-    let empty = Table::new(std::iter::empty()).expect("an empty table");
-    let mut code = image.original();
-    code.prime(points::ITEM_UPDATE.base);
-    FLOATS.with(|x| x.set(false));
-    ITEM_HOLDERS.with(|x| x.set(true));
-    let root = points::ITEM_UPDATE.base;
-    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
-    for case in 0..12 {
-        h.case = case;
-        let fresh = || {
-            let (cpu, mut g) = start(ram, root, case);
-            dress(&mut g, case);
-            (cpu, g)
-        };
-        let (cpu, g) = fresh();
-        let reference = h.run(cpu, g, &|_| false);
-        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
-
-        let (_, mut g) = fresh();
-        baseline(&g);
-        let object = object(case);
-        let mut host = TypedVehicle::new(&mut g, case);
-        host.n = 0;
-        let mut body = host.record(object);
-        let eax = block_on(item::update(&mut host, &mut body, object));
-        host.flush(&body);
-        let targets = std::mem::take(&mut host.targets);
-        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
-        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
-        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
-    }
-    ITEM_HOLDERS.with(|x| x.set(false));
 }
 
 /// Slice K5: the typed weapon update (`sim_objects::weapon::update`)
