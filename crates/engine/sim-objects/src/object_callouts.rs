@@ -22,7 +22,8 @@
 //! Each returns the `eax` retail leaves; the callers read `al` or `ax`.
 //! [`collect`] runs [`collect_gate`] as Rust, and both take their sizes
 //! and thresholds from an [`ObjectLimits`] ([`crate::limits::LIMITS`] in
-//! play).
+//! play). [`collect`] counts its modes, its gate's no answers and its
+//! passes in [`collect_counts`], from the last map load.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
@@ -289,18 +290,23 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
     if h.read_u8(state.wrapping_add(1)) != 0 {
         let full = h.read_u8(state.wrapping_add(2));
         mode = u32::from(full == 0);
+        collect_counts::note(if mode == 1 { &collect_counts::MODE_1 } else { &collect_counts::MODE_0 });
     } else if heap_free(h) as i32 <= limits.collect_heap_free as i32 {
         mode = 3;
+        collect_counts::note(&collect_counts::MODE_3_HEAP);
     } else {
         let objects = h.read_u32(points::OBJECTS.base);
         let active = h.read_u32(objects.wrapping_add(0x3c));
         if limits.slots.wrapping_sub(active) as i32 <= limits.collect_slots_free as i32 {
             mode = 3;
+            collect_counts::note(&collect_counts::MODE_3_SLOTS);
         } else if (h.read_u16(state.wrapping_add(4)) as i16) < COLLECT_WORD_FLOOR {
+            collect_counts::note(&collect_counts::IDLE);
             clear_asked(h, state);
             return objects;
         } else {
             mode = 2;
+            collect_counts::note(&collect_counts::MODE_2);
         }
     }
     let done = s.wrapping_add(0x13);
@@ -319,6 +325,7 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
         let gate = s.wrapping_sub(4);
         h.write_u32(gate, COLLECT_GATE_RETURN);
         if collect_gate(h, limits, gate, mode, done, pass) & 0xff == 0 {
+            collect_counts::note(&collect_counts::GATE_NO);
             let state = h.read_u32(PHASE_STATE);
             clear_asked(h, state);
             return state;
@@ -344,6 +351,7 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
                 pre_ran = true;
             }
             h.write_u8(pass_done, 0);
+            collect_counts::note(&collect_counts::PASSES);
             let main = h.read_u32(pass.wrapping_add(4));
             let c = GuestCall::new(main)
                 .eax(pass_done)
@@ -361,6 +369,75 @@ pub async fn collect<H: Callout>(h: &mut H, limits: &ObjectLimits, entry: u32, e
         }
         pass = pass.wrapping_add(0x10);
         pre_ran = false;
+    }
+}
+
+/// What [`collect`] did since the last map load: the mode each run picked
+/// (mode 3 split by the trigger that picked it), the runs that ended in no
+/// mode, the gate's no answers that ended a run, and the passes' `main`
+/// calls. Plain counters for the agent API's `sim.pools`
+/// (docs/extensions/agent/agent-api-world.md, "`sim.pools`"); the
+/// map-load observer in `sim_bridge::sim_objects` calls [`reset`](collect_counts::reset).
+pub mod collect_counts {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Phase state `+1` set with `+2` set: mode 0.
+    pub static MODE_0: AtomicU64 = AtomicU64::new(0);
+    /// Phase state `+1` set with `+2` clear: mode 1.
+    pub static MODE_1: AtomicU64 = AtomicU64::new(0);
+    /// The phase state's word `+4` at `32` or above: mode 2.
+    pub static MODE_2: AtomicU64 = AtomicU64::new(0);
+    /// Mode 3 for the heap: free bytes at most `collect_heap_free`.
+    pub static MODE_3_HEAP: AtomicU64 = AtomicU64::new(0);
+    /// Mode 3 for the slots: free slots at most `collect_slots_free`
+    /// (the heap had room).
+    pub static MODE_3_SLOTS: AtomicU64 = AtomicU64::new(0);
+    /// No mode: the run ended at once.
+    pub static IDLE: AtomicU64 = AtomicU64::new(0);
+    /// [`super::collect_gate`] answered no and ended the run.
+    pub static GATE_NO: AtomicU64 = AtomicU64::new(0);
+    /// A pass's `main` was called.
+    pub static PASSES: AtomicU64 = AtomicU64::new(0);
+
+    const ALL: [&AtomicU64; 8] = [&MODE_0, &MODE_1, &MODE_2, &MODE_3_HEAP, &MODE_3_SLOTS, &IDLE, &GATE_NO, &PASSES];
+
+    /// The counts at one read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Counts {
+        pub mode_0: u64,
+        pub mode_1: u64,
+        pub mode_2: u64,
+        pub mode_3_heap: u64,
+        pub mode_3_slots: u64,
+        pub idle: u64,
+        pub gate_no: u64,
+        pub passes: u64,
+    }
+
+    pub(super) fn note(c: &AtomicU64) {
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Every count.
+    pub fn read() -> Counts {
+        let r = |c: &AtomicU64| c.load(Ordering::Relaxed);
+        Counts {
+            mode_0: r(&MODE_0),
+            mode_1: r(&MODE_1),
+            mode_2: r(&MODE_2),
+            mode_3_heap: r(&MODE_3_HEAP),
+            mode_3_slots: r(&MODE_3_SLOTS),
+            idle: r(&IDLE),
+            gate_no: r(&GATE_NO),
+            passes: r(&PASSES),
+        }
+    }
+
+    /// Every count back to 0: a map load.
+    pub fn reset() {
+        for c in ALL {
+            c.store(0, Ordering::Relaxed);
+        }
     }
 }
 
@@ -755,5 +832,20 @@ mod tests {
         // in 1 MiB (above `cccc`).
         assert_eq!(collect_mode(&mut world(0x1_0000, 0x1000, 0, 0), &raised), Some(3));
         assert_eq!(collect_mode(&mut world(0x1_0000, 0x800, 0, 0), &retail), None);
+    }
+
+    #[test]
+    fn the_collector_counts_its_mode_and_the_trigger_that_picked_it() {
+        // Other tests run the collector at once: the counts only rise.
+        let raised = ObjectLimits::scaled(4096, 2 << 20);
+        let before = collect_counts::read();
+        assert_eq!(collect_mode(&mut world(0x20_0000, 0x1000, 0xf40, 0xf40), &raised), Some(3));
+        let after = collect_counts::read();
+        assert!(after.mode_3_slots > before.mode_3_slots && after.passes > before.passes);
+        assert_eq!(collect_mode(&mut world(0x1_0000, 0x1000, 0, 0), &raised), Some(3));
+        assert!(collect_counts::read().mode_3_heap > after.mode_3_heap);
+        let before = collect_counts::read();
+        assert_eq!(collect_mode(&mut world(0x10_0000, 0x800, 0, 0), &ObjectLimits::RETAIL), None);
+        assert!(collect_counts::read().idle > before.idle);
     }
 }

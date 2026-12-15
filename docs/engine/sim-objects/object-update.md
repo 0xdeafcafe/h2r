@@ -282,6 +282,13 @@ tests `the_typed_collect_matches_bf380`, which runs the lifted `bf1c0`
 under the lifted `bf380`, and `the_typed_collect_gate_matches_bf1c0`).
 The unit tests in `object_callouts` run both at `scaled(4096, 0x200000)`.
 
+`collect` counts what it does in `object_callouts::collect_counts`: the
+runs by mode (mode 3 split by its trigger, heap or slots), the runs that
+pick no mode, the gate's no answers that end a run, and the passes'
+`main` calls. A map load clears them (`sim_bridge::sim_objects`, the
+`CACHE_TAGS_LOAD` observer). The agent API reads them with the pool's
+fill in [`sim.pools`](../../extensions/agent/agent-api-world.md#simpools).
+
 The pool's storage is retail's: `b67c0` sizes the array and the heap,
 and the visit marks at `0x4de300` hold 2,048 slots; `ObjectLimits`
 sizes neither.

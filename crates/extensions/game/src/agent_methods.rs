@@ -151,6 +151,7 @@ pub fn with_endpoint<S: xapi::Storage>(
     agent::pools::install(&agent);
     agent::tag_memory::install(&agent);
     agent::game_state::install(&agent);
+    agent::sim_pools::install(&agent);
     // net.replication: the event counter is an observer of its own, so
     // H2_FEATURES can drop it and leave the method's other readings.
     match registry.add(&agent::net::NetFeature) {
