@@ -81,7 +81,9 @@ One key and one button switch between **Edit** and **Play**
 
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
-field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+field focused is the key (Shift+Alt+P is Spartan to camera, since Shift+P
+is the level's Place list; at rest it walks). P, F5 and Shift+F5 do
+nothing while a menu or a dialog is open (`ui::play::play_key`).
 
 At tick zero a held level can still be waiting for its first local player.
 Walk here mounts the simulation and keeps the game drawing from the editor

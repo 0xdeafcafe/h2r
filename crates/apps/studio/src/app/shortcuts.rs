@@ -328,6 +328,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),
+    // Not Shift+P: that is the level's Place list (`ui::play::play_key`).
+    panel(shift_alt("P"), X::Global, "Resume the game with your character at the camera"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
