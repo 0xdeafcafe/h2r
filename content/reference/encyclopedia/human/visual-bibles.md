@@ -140,6 +140,43 @@ The request is "a small human post beside an old wall, with a view".
 4. **Read it at eye level.** One staging: a cable first, then a shadowed gap in the wall, then a turn that opens the view. If the post should be a rally point seen from across the valley, stage it in the open and keep the rest.
 5. **Cut the brief and read `dropped`.** Split into place and surface if needed.
 
+## One kit, one visual language: a worked example
+
+Several makers, people or generators, can build pieces for one site. The pieces tend to read as one team's work when a few decisions are shared before anyone models. The kit here is original. The lenses inform its language, and none of its pieces copies a source object.
+
+**The site.** An old spillway, part excavated from sandstone, just after a flash flood. Three things carry it: a threshold of ancient work set in the sandstone, the high-water mark the flood left, and a human field relay in the dry lee of the threshold.
+
+| Shared decision | Set once for the kit | In this example |
+|---|---|---|
+| One implied light | An hour and a direction that every painted shadow and highlight assumes | Low sun from upstream. The lee sits in open shade |
+| One wear map | Where wear comes from, drawn over the whole site | Below the mark: scour, silt, damp stain. Above it: dry and wind-dusted. In the lee: drifted sand, little stain |
+| Shape hierarchy | A few large forms carry the read, and smaller ones explain use | Threshold: one thick frame, one dark opening. Relay: a mast, a case, guy lines |
+| Edge hierarchy | Which edges are hard, which are worn, and why | Ancient edges softened below the mark and crisp above. Relay edges thin, folded and recent |
+| Texture scale | One density and one treatment at player height | Sandstone, metal and canvas hold the same scale on every face the player passes |
+
+**The mark does two jobs.** It sits at one level across the site, so it ties the pieces together. Its height against a person gives scale, and fainter older lines above it give age.
+
+**The reverse.** The player comes back through the threshold. Give the back faces the same texture scale, wear and edge treatment as the front. A plain or stretched reverse is often what makes a kit look assembled from parts.
+
+**Consistent is not the same.** The shared language is the light, the wear, the scale and the edge discipline. Faction and purpose stay legible inside it. The threshold stays thick, seamless and old ([[forerunner-overview]]). The relay stays thin, carried and olive ([[human-expeditions]]). The mark crosses the threshold and stops short of the relay, which says the relay came after the water.
+
+**Other proposals.** A Covenant survey post in the same lee is a different interpretation of the site, not a variant of this kit. Name it as its own proposal, take its shapes from [[covenant-overview]], and hold it to the same light, wear map and texture scale.
+
+**What a check can tell you.**
+
+| Signal | What it says |
+|---|---|
+| Mesh validation passes | The piece is technically sound. It does not say the piece belongs |
+| Triangle count | Little about the look. There is no count to aim for and no low-poly style to match |
+| "Too much detail" | Often noise: detail that ignores the shape hierarchy or the wear map. More fidelity can be fine |
+
+Review the kit as one frame at eye level:
+
+- Do the shadows on every piece agree with the one light?
+- Does the mark sit at one height across pieces by different makers?
+- From the reverse, do scale and wear match the front?
+- With detail blurred out, do the large shapes still say who made each piece and what it is for?
+
 ## Questions to ask
 
 - Is the purpose of the place stated before any lens is named?

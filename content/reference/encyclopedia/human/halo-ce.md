@@ -13,6 +13,15 @@ sources:
   - {title: "The Art of Halo, mobile 90 (ship interior finishes)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/90.webp"}
   - {title: "The Art of Halo, mobile 95 (seamless solidity)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/95.webp"}
   - {title: "The Art of Halo, mobile 143 (snow canyon doorway)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/143.webp"}
+  - {title: "X40 storyboard sheet 3_7 (spire over the hill)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/6/60/HCE_AlphaBase_Storyboard_X40_3_7.jpg"}
+  - {title: "X40 storyboard sheet 4_1 (EXT. HUMAN BASE approach)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/c/cf/HCE_AlphaBase_Storyboard_X40_4_1.jpg"}
+  - {title: "X40 storyboard sheet 4_2 (landing pad cleared)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/2/2d/HCE_AlphaBase_Storyboard_X40_4_2.jpg"}
+  - {title: "X40 storyboard sheet 4_7 (the ramp)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/3/39/HCE_AlphaBase_Storyboard_X40_4_7.jpg"}
+  - {title: "X40 storyboard sheet 4_9 (the lip and the field below)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/d/df/HCE_AlphaBase_Storyboard_X40_4_9.jpg"}
+  - {title: "X40 storyboard sheet 4_11 (reverse from the crowd)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/b/bc/HCE_AlphaBase_Storyboard_X40_4_11.jpg"}
+  - {title: "Halo: Combat Evolved storyboards, X40 (archive of all 29 sheets)", author: "Halopedia", date: "", url: "https://www.halopedia.org/Halo:_Combat_Evolved_storyboards#X40"}
+  - {title: "Halo CE storyboards (artist's portfolio)", author: "Lee R. Wilson", date: "", url: "https://dangerousonion.artstation.com/projects/OodZmJ"}
+  - {title: "Digsite Deep Dive", author: "Halo Waypoint", date: "", url: "https://www.halowaypoint.com/news/digsite-deep-dive"}
 ---
 
 # Halo CE: a starting lens from the first game
@@ -27,7 +36,7 @@ The page keeps three kinds of statement apart:
 - **Tendencies** are patterns across those pages. They have counter-examples, listed after them.
 - **Incursion tactics** are this project's own choices. They are not canon and not binding.
 
-M numbers are *The Art of Halo* mobile image files, which differ from the printed folios.
+M numbers are *The Art of Halo* mobile image files, which differ from the printed folios. X40 numbers are sheets of Lee R. Wilson's storyboard for a cinematic of that name, written scene_sheet as in the file names.
 
 ## Places the sources show
 
@@ -40,6 +49,9 @@ M numbers are *The Art of Halo* mobile image files, which differ from the printe
 | A Covenant ship interior | The Covenant, at home. See [[covenant-overview]] | Curved purple and blue halls | M 99, M 100 |
 | Rooms holding the Flood | See [[flood]] | Creatures on a violet floor in front of an intact curved wall | M 63, M 66 |
 | A multiplayer canyon | Two teams | A low grey base with sloped sides among red-brown cliffs | M 87 |
+| A planned human base on the ring | Marines massed to meet a returning captain. See [[human-expeditions]] | One tall old tower, a pad at its flank, a bare ramp, a crowd and vehicles on the field below | X40 4_1, 4_2, 4_7, 4_9 |
+
+The last row is a storyboard for a cinematic that did not ship. No playable mission has that base. Halopedia's archive places the scene after The Truth and Reconciliation, and Halo Waypoint's Digsite article ties a planned rally on b30 to a January 2001 outline.
 
 This page makes no claim about the Library. Read [[the-library]].
 
@@ -59,14 +71,18 @@ This page makes no claim about the Library. Read [[the-library]].
 | Covenant interiors are described as organic, pearlescent and at times gaudy, unlike the subdued older architecture | M 99, M 100 |
 | Human vehicles were designed to be functional and utilitarian | M 135 |
 | A red alien stands under a huge leaning slab on grass. Another stands under a slanted pale structure with engraved lines | M 36, M 50 |
+| Planned boards: a dropship comes in low over the sea, over shoreline cliffs and a plateau, past a pair of waterfalls and over a hill. The top of a large old structure is the last thing to appear | X40 3_4 to 3_7 |
+| Planned boards: the base scene draws no human building, tent or shelter. The people use a pad and a ramp at the foot of the tower and gather on the field below its edge | X40 4_1, 4_2, 4_7, 4_9 |
+| Planned boards: from the crowd, the captain is a small figure on the edge above. A high view holds crowd, vehicles and tower in one frame | X40 4_11 |
 
 ## Tendencies in these pages
 
 - **Old work is mostly unlit.** Where light appears it is one beam or one doorway (M 87, M 143). Why: the book calls these structures enigmatic, and a lit seam explains too much.
 - **Human spaces are guided by paint.** Arrows, stripes and notices do the work (M 90). Why: they were meant to look made and used by people.
 - **Saturated colour sits on Covenant things** (M 99, M 100).
-- **Scale comes from a figure beside the old work** (M 36, M 50, M 139).
-- **Outdoor frames of the ring show people, vehicles and craft more often than human buildings** (M 135, M 143).
+- **Scale comes from a figure beside the old work** (M 36, M 50, M 139, X40 4_11).
+- **Outdoor frames of the ring show people, vehicles and craft more often than human buildings** (M 135, M 143, X40 4_9).
+- **In the planned boards, the old work is found late.** The tower is held back until the last hill (X40 3_7). Why: the approach sells the land first, so the structure arrives as a discovery.
 - **The Flood pages show creatures in rooms that are otherwise intact** (M 63, M 66).
 
 ## Counter-examples
@@ -74,6 +90,7 @@ This page makes no claim about the Library. Read [[the-library]].
 - A human base stands in the multiplayer canyon (M 87). Built human structures on open ground are in the source material.
 - The ship's bridge is busy with lit displays (M 85). Quiet belongs to the ancient work, not to people.
 - The ring was also painted pristine, battle damaged and coming apart (M 92). Intact is one reading of several.
+- The planned base holds a crowd drawn as hundreds (X40 4_9). A handful of people is one reading of human presence on the ring, not the only one planned.
 
 ## Beside the other lenses
 
@@ -81,7 +98,7 @@ Tendencies only, from the sources each lens cites.
 
 | Question | This lens | [[halo-2]] | [[halo-3]] |
 |---|---|---|---|
-| Where are the humans drawn? | In a ship, or in the open with vehicles | A station and a city | Inside rock, or on leftover ground |
+| Where are the humans drawn? | In a ship, in the open with vehicles, or on a borrowed ledge of old work in the planned boards | A station and a city | Inside rock, or on leftover ground |
 | How is ancient work drawn? | Thick, seamless, part buried | Weathered and overgrown | A buried order with a piece missing |
 | How is the Flood drawn? | Creatures in intact rooms | An organic lair in fog | Growth spreading over a plan |
 
@@ -100,7 +117,7 @@ Why it works: a person, a vehicle and the slab are in view together, so the old 
 
 **Failure.** An early Incursion yard put a paved pad, roofed bays and marked lanes beside the old work. Nothing in the brief said why a settled depot would be there, and it crowded the old work out of the first view.
 
-**Correction.** Ask what the crew is doing and for how long. For a short stop, keep what came off a transport: a vehicle, cases, a radio, a fly sheet, with the old slab giving the shade. For a longer stay, a built post is fair, and M 87 shows one. Either way, give the old work the larger share of the view.
+**Correction.** Ask what the crew is doing and for how long. For a short stop, keep what came off a transport: a vehicle, cases, a radio, a fly sheet, with the old slab giving the shade. For a longer stay, a built post is fair, and M 87 shows one. The planned boards suggest a third answer for a large force: borrow one ledge on the old work, leave it bare, and gather below its edge (X40 4_9). Either way, give the old work the larger share of the view.
 
 ## Incursion tactics
 
@@ -108,7 +125,10 @@ These are choices for this project. Change them when the site asks for something
 
 - Start old work powered down. Try one small cold light where a machine is active.
 - Start human kit in olive and gunmetal with paint marks. Put a lamp where someone works. See [[unsc-on-campaign]].
-- Olive field tents on a ring are the owner's direction and go beyond these pages. See [[human-expeditions]].
+- Olive field tents on a ring are the owner's direction and go beyond these pages. The X40 boards draw no tents and carry no colour. See [[human-expeditions]].
+- First sight: try showing the top of the old mass over a rise before any human kit (X40 3_7).
+- Reversal: try a ledge the player stands on and later sees from below, small against the mass (X40 4_9, 4_11).
+- Camp scale: try gathering people and vehicles on ground below the ledge, with the pad and ramp left bare (X40 4_2, 4_7, 4_9).
 - Where the route comes back the same way, try shaping the space to read from both ends.
 - Keep a hologram at a working station, as on the bridge (M 24). See [[cortana]].
 - Keep Covenant colour on Covenant things when the old work should stay quiet.

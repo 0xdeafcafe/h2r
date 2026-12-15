@@ -15,6 +15,17 @@ sources:
   - {title: "The Art of Halo, mobile 95 (seamless solidity)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/95.webp"}
   - {title: "The Art of Halo, mobile 96 (one profile through a hall)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/96.webp"}
   - {title: "The Art of Halo, mobile 143 (snow canyon doorway)", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/143.webp"}
+  - {title: "X40 storyboard sheet 3_4 (sea, island and ring)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/b/b9/HCE_AlphaBase_Storyboard_X40_3_4.jpg"}
+  - {title: "X40 storyboard sheet 3_5 (shoreline cliffs)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/2/25/HCE_AlphaBase_Storyboard_X40_3_5.jpg"}
+  - {title: "X40 storyboard sheet 3_6 (plateau, waterfalls, hill)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/2/2e/HCE_AlphaBase_Storyboard_X40_3_6.jpg"}
+  - {title: "X40 storyboard sheet 3_7 (spire over the hill)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/6/60/HCE_AlphaBase_Storyboard_X40_3_7.jpg"}
+  - {title: "X40 storyboard sheet 4_1 (EXT. HUMAN BASE approach)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/c/cf/HCE_AlphaBase_Storyboard_X40_4_1.jpg"}
+  - {title: "X40 storyboard sheet 4_2 (landing pad at the tower's flank)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/2/2d/HCE_AlphaBase_Storyboard_X40_4_2.jpg"}
+  - {title: "X40 storyboard sheet 4_9 (the lip and the field below)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/d/df/HCE_AlphaBase_Storyboard_X40_4_9.jpg"}
+  - {title: "X40 storyboard sheet 4_11 (reverse from the crowd)", author: "Lee R. Wilson", date: "", url: "https://halo.wiki.gallery/images/b/bc/HCE_AlphaBase_Storyboard_X40_4_11.jpg"}
+  - {title: "Halo: Combat Evolved storyboards, X40 (archive of all 29 sheets)", author: "Halopedia", date: "", url: "https://www.halopedia.org/Halo:_Combat_Evolved_storyboards#X40"}
+  - {title: "Halo CE storyboards (artist's portfolio)", author: "Lee R. Wilson", date: "", url: "https://dangerousonion.artstation.com/projects/OodZmJ"}
+  - {title: "Digsite Deep Dive", author: "Halo Waypoint", date: "", url: "https://www.halowaypoint.com/news/digsite-deep-dive"}
 ---
 
 # Alpha Halo (Installation 04)
@@ -23,7 +34,7 @@ Alpha Halo is the ring of the 2001 game. A human crew crashes on it knowing noth
 
 This article covers the ring as a place. Take the game's habits from [[halo-ce]], the general rules for ancient work from [[forerunner-overview]], and the vault on this ring from [[the-library]]. [[visual-bibles]] shows how to combine them.
 
-M numbers are *The Art of Halo* mobile image files, which differ from the printed folios. Missions are named as the game names them. Only the 2001 Xbox game is a source.
+M numbers are *The Art of Halo* mobile image files, which differ from the printed folios. Missions are named as the game names them. Only the 2001 Xbox game and its development storyboards are sources. X40 numbers are sheets of Lee R. Wilson's storyboard for a cinematic of that name, written scene_sheet as in the file names.
 
 ## Where the game goes
 
@@ -36,6 +47,22 @@ M numbers are *The Art of Halo* mobile image files, which differ from the printe
 | Two Betrayals | The same canyons at night, walked the other way | Three generator chambers, each with a beam at its centre |
 
 The route goes from a bright valley to a night swamp to night snow. The ring gets darker as the crew learns what it is.
+
+## A planned arrival the game does not play
+
+X40 is a storyboard for a cinematic that did not ship. Halopedia's archive places it after The Truth and Reconciliation and notes the tower resembles the beacon towers elsewhere in the game. Halo Waypoint's Digsite article ties a planned rally on b30 to a January 2001 outline. It belongs beside the mission table, not in it: it shows a plan, and no playable mission has this base.
+
+| Step | What the sheet draws | Sheet |
+|---|---|---|
+| Water | A dropship low over the sea. The camera tilts up to a mountainous island with the ring rising behind it | X40 3_4 |
+| Shore | Cliffs mark the island's shoreline | X40 3_5 |
+| Inland | A plateau, a pair of waterfalls, then the ship passes behind a cliff and over a hill | X40 3_6 |
+| First sight | Over the hill, the leaning top of a large old structure shows above the crest | X40 3_7 |
+| The structure | One tall plain shaft on a sloped foot, several times the height of the dropship drawn in front of it | X40 4_1 |
+| Borrowed ground | A flat pad at the shaft's flank. A captain walks to its edge. A crowd and vehicles stand on the field below | X40 4_2, 4_9 |
+| Reversal | From the field he is a small figure on the edge above. A high view holds crowd and tower in one frame | X40 4_11 |
+
+The sheets are pencil, in daylight. They show no lamp on the tower, no colour and no human structure. No sheet says who made the pad. It reads as part of the old mass.
 
 ## What the sources show
 
@@ -65,7 +92,7 @@ The route goes from a bright valley to a night swamp to night snow. The ring get
 | | Alpha Halo | [[delta-halo]] | [[the-ark]] |
 |---|---|---|---|
 | Game | Halo CE | Halo 2 | Halo 3 |
-| First sight | A closed mass in a cliff | A temple across water | A wall across open ground |
+| First sight | A closed mass in a cliff, or its top over a hill | A temple across water | A wall across open ground |
 | Condition | Intact, sealed, part buried | Exposed, weathered, overgrown | Vast, divided, part unfinished |
 | Feeling | Ominous | Grand | Exposed |
 | Sky | The ring's arch overhead | The ring's arch overhead | A flat horizon |
@@ -87,6 +114,8 @@ These are choices for this project. The sources support them and do not require 
 | No light on an exterior. Inside, one cold glow at the machine that is running | Light is an event on this ring | M 87, M 143, [[forerunner-lighting]] |
 | The route reads in silhouette: one dark opening, one plain span | A visitor has to find the way with no lamps to help | [[halo-ce]] |
 | One figure-high object near each foot | The book says a bare shaft gives no sense of scale | M 106, [[forerunner-scale]] |
+| On an approach from water, try holding the mass behind a rise and showing its top first | The boards spend sea, cliffs and waterfalls before the tower, so it arrives as a discovery | X40 3_4 to 3_7 |
+| At an occupied site, try giving visitors one apron or ledge and gathering them on ground below its lip | The mass stays bare and large, and the people below give its scale from both directions | X40 4_2, 4_9, 4_11, [[human-expeditions]] |
 
 ## Exceptions
 
@@ -96,6 +125,7 @@ These are choices for this project. The sources support them and do not require 
 - **The shipped interiors are more lit than the paintings.** Halls in the game carry floor and wall strips. Incursion follows the paintings and the owner's direction: old, unlit, hard to interpret.
 - **M 91's red is a mood study.** It is evidence for one pale opening in a dark field. It is no palette for this ring.
 - **Lamps at an occupied site belong to the occupier.** Covenant kit keeps Covenant colour ([[covenant-lighting]]). A human party brings its own lamps ([[human-expeditions]]).
+- **The planned base is not a mission.** X40 is evidence for an approach, a borrowed ledge and a scale. It gives no playable layout, no tents and no palette. Take the idea and leave the plan.
 - **The Library has its own grammar.** Use [[the-library]] there and take only the material from this page.
 
 ## Worked read: the door in the snow canyon
@@ -109,6 +139,19 @@ Stand at eye height on a vehicle track. The model is Assault on the Control Room
 5. **Turn round.** From the door the beam shows its other face against the sky, and the tracks lead back under it.
 
 The traveller finds the door by its darkness and the machine by its light. Nothing else in the canyon is lit, so nothing else competes.
+
+## Worked read: a borrowed ledge
+
+An original scene on foot, using the order of the X40 boards and none of their layout.
+
+1. **From the water.** A shingle beach under a cliff. Nothing made is in view. A gully with a stream is the only way up.
+2. **Over the rise.** At the top of the gully the ground crests. Two dark leaning edges stand above the grass line, with the ring's arch behind them. That is the first sight, and no person is in it.
+3. **The mass.** Past the crest the whole shaft shows, sunk in a hollow. A wide apron runs out from its foot and ends in a lip.
+4. **The ledge.** The apron is bare apart from one figure at the lip. A ramp leads down from it, also bare.
+5. **Below.** Under the lip, on grass, is the camp: people, vehicles, stores. Its tallest point is lower than the lip.
+6. **Turn round.** From the camp, the figure on the lip is small against the shaft, and the shaft closes the sky behind.
+
+The visitor meets the land, then the old work, then the people. The camp never hides the mass, and each of the two levels shows the other.
 
 ## Failure and correction
 
@@ -132,6 +175,7 @@ The traveller finds the door by its darkness and the machine by its light. Nothi
 - Is the largest blank face at least half of the mass?
 - Does the main gap show darkness, with sky only above it?
 - Is there one object of figure height near the foot?
+- At an occupied site, are the people below the lip, and is the ledge readable from the camp and the camp from the ledge?
 - Is the ring's arch in the sky? Without it the place may be [[the-ark]].
 - Put the frame beside a Delta frame. Do they differ with the colour removed?
 
