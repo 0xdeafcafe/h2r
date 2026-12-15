@@ -974,6 +974,11 @@ points! { ALL;
     /// typed entry at the heap's page limit
     /// (`sim_bridge::sim_havok_heap`; havok-step.md, "Page limit").
     HAVOK_CLASS_ALLOC @ 0x0022_c830: [fn(pool: ecx, size: stack 0, tag: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free (vtable `0x0045378c`): routes a block by
+    /// address to its pool's free, `vt[+0x14]` (`sim_bridge::sim_havok_heap`).
+    HAVOK_DISPATCH_FREE @ 0x0014_7320: [fn(dispatcher: ecx, block: stack 0, size: stack 1, tag: stack 2) -> eax ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The overflow pool, built on first use (`[0x004798a0]`).
+    HAVOK_OVERFLOW_POOL @ 0x0014_6e30: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_FREE @ 0x002d_7090: [fn(pool: ecx, block: stack 0, request: stack 1) ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
     /// The world broadphase's batch update, the sweep's virtual at slot
