@@ -29,7 +29,7 @@
 //! arguments; they are dead after its `ret 8`, and the kernel does not
 //! write them.
 
-use guest    r.unwrap_or_else(|_| logging::gap!(0, "effects: cone: the x87 model refuses the {what}; it answers 0"))layout::memory::{GuestMemory, MemFault};
+use guest_layout::memory::{GuestMemory, MemFault};
 use x87::abi::{self, ARITH_POP, X87Abi, arith_op, src_kind, unary_op};
 
 use crate::event;
@@ -49,7 +49,7 @@ pub const ZERO: u32 = 0x0045_dbd8;
 pub const MXCSR: u32 = 0x1f80;
 
 fn x(what: &str, r: Result<u32, Refused>) -> u32 {
-    r.unwrap_or_else(|_| panic!("effects: cone: the x87 model refuses the {what}"))
+    r.unwrap_or_else(|_| logging::gap!(0, "effects: cone: the x87 model refuses the {what}; it answers 0"))
 }
 
 fn step(s: &mut X87Abi, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
