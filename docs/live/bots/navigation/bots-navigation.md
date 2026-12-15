@@ -355,7 +355,7 @@ since the start of a window. A window of 20 ticks (2/3 s) with less than
 | sidestep | backs off and strafes to one side while facing the intended route. If the step is blocked, it tries the other side, then resumes the route. |
 | jump | walks on and presses jump (A) for 3 ticks |
 | crouch-jump | jumps, then holds crouch from the third tick (the jump's higher clearance) |
-| repath | the waypoint it was walking to is blacklisted; the path and (for roaming) the goal are dropped; it plans again |
+| repath | the waypoint it was walking to and the point 0.5 ahead of it (where it could not pass) are blacklisted; the path and (for roaming) the goal are dropped; it plans again. The penned-in check keeps running across this repath, so a new way that fails in the same place gives the goal up |
 
 Gaining 0.25 at any step is recovery: back to walking. Stuck again within
 3 s carries on from the step that freed it, not from the sidestep. Two
