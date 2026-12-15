@@ -128,7 +128,7 @@ impl App {
     }
     /// The Campaign Evolved container currently shown read-only.
     pub fn loaded_evolved(&self) -> Option<(&Path, &str)> {
-        self.evolved_loaded.as_ref().map(|(path, map)| (path.as_path(), map.as_str()))
+        self.campaign_evolved_loaded.as_ref().map(|(path, map)| (path.as_path(), map.as_str()))
     }
     /// The open converted map's source, when it has a Halo 1 origin.
     pub fn compare(&self) -> Option<&Compare> {
@@ -252,7 +252,7 @@ impl App {
         self.h1_view = None;
         self.h1_loaded = None;
         self.campaign_evolved_view = None;
-        self.evolved_loaded = None;
+        self.campaign_evolved_loaded = None;
         if self.compare.take().is_some() {
             self.overlay_rev += 1;
         }
@@ -292,7 +292,7 @@ impl App {
                 self.store_loaded = None;
                 self.saved_path = None;
                 self.forget_library_state();
-                self.evolved_loaded = Some((path.to_owned(), map.to_owned()));
+                self.campaign_evolved_loaded = Some((path.to_owned(), map.to_owned()));
                 self.campaign_evolved_view = Some(view);
                 self.tool = super::ToolKind::Scenario;
                 self.info(format!("opened Campaign Evolved {} read only", map));
