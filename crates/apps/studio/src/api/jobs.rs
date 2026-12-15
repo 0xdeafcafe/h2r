@@ -28,9 +28,9 @@ impl Provider for JobApi {
             ),
             def(
                 m::JOB_LIST,
-                "The Run job forms and the jobs in this Studio session, oldest first",
+                "The Run job forms, the jobs in this Studio session (oldest first), and everything running now as the footer's activity element and the Jobs drawer show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
                 "{}",
-                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)"}"#,
+                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)","activity":"[{key,name,step,share,done,total,text,job}] (share 0..1 or null: no fraction, an indeterminate bar; done/total for counted or stepped work; text the footer's 42% or 3 of 41 maps; job the jobs id or null)"}"#,
                 "{}",
             ),
             def(
@@ -75,7 +75,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     match method {
         m::DEVICE_BUILD => device(app, p),
         m::DEVICES_LIST => devices(app, p),
-        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list()})),
+        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list(), "activity": app.activity_json()})),
         m::JOB_START => {
             let key = p.str("key")?;
             let empty = json!({});
