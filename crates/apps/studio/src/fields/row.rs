@@ -377,10 +377,11 @@ pub fn reason(kind: &Kind, scene: bool, refusal: Option<&'static str>) -> Option
     }
 }
 
-/// The chip a row shows: none with no game or on a read-only row; a
-/// known effect (or `reload`) always; `not_known` once changed.
+/// The chip a row shows: none with no game, on a read-only row or on a
+/// row nobody changed (a chip on every row says nothing; the effect is in
+/// the row's help, its tooltip and `tag.data`); a changed row's effect.
 pub fn chip(link: Link, effect: Effect, edited: bool, read_only: bool) -> Option<&'static str> {
-    if !link.connected() || read_only || (effect == Effect::NotKnown && !edited) {
+    if !link.connected() || read_only || !edited {
         None
     } else {
         Some(effect.chip())

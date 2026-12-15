@@ -321,9 +321,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The line over an open list's element: which element the fields under
-    /// it change, with every element it is inside, and where a change of
-    /// the list is kept.
+    /// The line over an open list's element, a hint in faint text, not
+    /// content: which element the fields under it change, with every
+    /// element it is inside, and where a change of the list is kept.
     fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
         let ui = self.ui;
         let picked = pick::picked_elements(self.tag, &r.path)
@@ -338,11 +338,10 @@ impl Cx<'_, '_> {
         } else {
             None
         };
-        ui.text_disabled("Editing");
-        ui.same_line();
         let dest_width = dest.map_or(0.0, |d| ui.calc_text_size(d.words())[0] + 2.0 * GAP);
         let room = (ui.content_region_avail()[0] - dest_width).max(40.0);
-        ui.text(crate::ui::controls::fit_text(ui, &words, room));
+        let line = format!("Fields below edit {words}");
+        ui.text_colored(theme::FAINT, crate::ui::controls::fit_text(ui, &line, room));
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
             let chunk = if picked > 1 {
@@ -354,7 +353,7 @@ impl Cx<'_, '_> {
         }
         if let Some(dest) = dest {
             ui.same_line_with_spacing(0.0, 2.0 * GAP);
-            ui.text_disabled(dest.words());
+            ui.text_colored(theme::FAINT, dest.words());
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(match dest {
                     structure::Destination::Package => "A package line keeps this list's changes",

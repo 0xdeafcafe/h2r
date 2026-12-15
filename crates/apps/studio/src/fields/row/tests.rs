@@ -218,9 +218,9 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         &context(Link::Viewing),
     );
     let chips: Vec<_> = viewing.iter().map(|r| r.chip).collect();
-    // Viewing, a changed field waits in Pending; an unchanged one of
-    // unknown effect has no chip; a list applies after reload.
-    assert_eq!(chips, [Some("Waiting"), None, None, Some("After reload")]);
+    // Viewing, a changed field waits in Pending; an unchanged field or
+    // list has no chip, whatever its effect.
+    assert_eq!(chips, [Some("Waiting"), None, None, None]);
     assert_eq!(viewing[0].sending, Some(Sending::Waiting));
     let editing = rows(
         &app.tags,
@@ -240,7 +240,8 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         None,
         "read-only"
     );
-    assert_eq!(chip(Link::Editing, Effect::Now, false, false), Some("Now"));
+    assert_eq!(chip(Link::Editing, Effect::Now, false, false), None, "unchanged: no chip on every row");
+    assert_eq!(chip(Link::Editing, Effect::Now, true, false), Some("Now"));
 }
 
 #[test]

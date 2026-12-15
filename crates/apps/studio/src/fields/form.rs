@@ -250,12 +250,14 @@ pub fn reorder(
     }))
 }
 
-/// Where a list's shown element is in it: `1 of 2`, or `Empty`.
+/// Where a list's shown element is in it: `1 of 2`, `1 of 8,895` (grouped
+/// as the list's count is), or `Empty`.
 pub fn position(count: u32, shown: u32) -> String {
     if count == 0 {
         "Empty".to_owned()
     } else {
-        format!("{} of {count}", shown + 1)
+        let group = crate::app::tag_structure::thousands;
+        format!("{} of {}", group(shown + 1), group(count))
     }
 }
 
@@ -513,6 +515,7 @@ mod tests {
         assert_eq!(at(&shown), (true, 0));
         assert_eq!(position(0, 0), "Empty");
         assert_eq!(position(4, 1), "2 of 4");
+        assert_eq!(position(8895, 0), "1 of 8,895");
     }
 
     /// The invented weapon's page: one bar, `parts`, full (two elements

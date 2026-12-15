@@ -594,6 +594,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod tag_bsp_shots;
+
+#[cfg(all(test, unix))]
 mod flicker;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
@@ -2220,7 +2223,8 @@ mod tests {
         assert_eq!(h.studio.tags.panel.link, crate::fields::Link::Viewing);
         let viewing = same_rows(&h, &mut app);
         let parts = viewing.iter().find(|r| r["path"] == "parts").unwrap();
-        assert_eq!(parts["chip"], "After reload");
+        assert!(parts["chip"].is_null(), "an unchanged list has no chip");
+        assert_eq!(parts["effect"]["id"], "reload");
         let speed = viewing.iter().find(|r| r["path"] == "speed").unwrap();
         assert!(speed["chip"].is_null(), "an unchanged not_known field has no chip");
         assert_eq!(speed["effect"]["id"], "not_known");

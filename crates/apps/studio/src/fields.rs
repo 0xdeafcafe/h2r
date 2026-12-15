@@ -902,6 +902,7 @@ fn panel_inner(
         trailing: 0.0,
         column: 0.0,
         label_need: 0.0,
+        controls_at: None,
         ops_right: 0.0,
         scope: Vec::new(),
         form,
@@ -965,6 +966,9 @@ struct Cx<'a, 'm> {
     /// What the section's widest label needs, its `?` slot included: the
     /// rows' label column is as wide as this ([`sheet::Grid::fitted`]).
     label_need: f32,
+    /// The screen x the controls of the section drawn now start at, for an
+    /// element opened inside it to stand its own on ([`Cx::column_of`]).
+    controls_at: Option<f32>,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
@@ -1244,9 +1248,10 @@ impl Cx<'_, '_> {
         let mut section = String::new();
         // Each section's rows share one label column; a nested element
         // measures its own and gives this one back.
-        let outer_column = (self.column, self.label_need);
+        let outer_column = (self.column, self.label_need, self.controls_at);
+        let enclosing = self.controls_at;
         let in_section = |s: &str| named.iter().filter(|row| row.field.section == s).copied().collect::<Vec<_>>();
-        self.column = self.column_of(&in_section(""));
+        self.column = self.column_of(&in_section(""), enclosing);
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
         let mut i = 0;
@@ -1254,7 +1259,7 @@ impl Cx<'_, '_> {
             let r = named[i];
             i += 1;
             if r.field.section != section {
-                self.column = self.column_of(&in_section(&r.field.section));
+                self.column = self.column_of(&in_section(&r.field.section), enclosing);
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -1306,26 +1311,32 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
-            self.column = self.column_of(&unnamed);
+            self.column = self.column_of(&unnamed, enclosing);
             self.unnamed(at, layout, &unnamed, no_names);
         }
-        (self.column, self.label_need) = outer_column;
+        (self.column, self.label_need, self.controls_at) = outer_column;
     }
 
     /// The label column `rows` share: the Sheet grid's ([`sheet::Grid`]),
     /// only as wide as their widest label needs (a list's with its arrow),
     /// from the label's start past the change bar to where every control
     /// starts, so a list's or data's summary starts at the controls' x.
-    /// Keeps the need for the rows' own grids ([`Cx::label`]).
-    fn column_of(&mut self, rows: &[&Row]) -> f32 {
+    /// Keeps the need for the rows' own grids ([`Cx::label`]). Inside an
+    /// open element, `enclosing` is where the controls around it start:
+    /// the column widens to put its controls on that x where the grid has
+    /// the room, so an element's fields line up with the list's own.
+    fn column_of(&mut self, rows: &[&Row], enclosing: Option<f32>) -> f32 {
         let ui = self.ui;
         let arrow = ui.frame_height();
         let widest = rows
             .iter()
             .map(|r| ui.calc_text_size(&r.label)[0] + if matches!(r.field.kind, Kind::Block(_) | Kind::Data) { arrow } else { 0.0 })
             .fold(0.0, f32::max);
-        self.label_need = widest + sheet::HELP + 4.0;
+        let x = ui.cursor_screen_pos()[0];
+        let own = widest + sheet::HELP + 4.0;
+        self.label_need = enclosing.map_or(own, |at| own.max(at - x - sheet::LEAD - sheet::GAP));
         let grid = sheet::Grid::fitted(ui.content_region_avail()[0], ui.io().display_size()[0], self.label_need);
+        self.controls_at = Some(x + grid.control_x);
         grid.control_x - grid.label_x
     }
 
@@ -1474,6 +1485,15 @@ impl Cx<'_, '_> {
         {
             let chip_w = ui.calc_text_size(chip)[0] + 18.0 + GAP;
             place.w = (place.w - chip_w).max(sheet::S.min(place.w));
+        }
+        // A run of two or three numbers (bounds, a point) is that many
+        // number boxes, each a number's width, so they stand on the single
+        // numbers' grid.
+        if let Kind::Int { count: k @ 2..=3, .. } | Kind::Float { count: k @ 2..=3, .. } = r.field.kind
+            && colour::form(r.field).is_none()
+        {
+            let k = k as f32;
+            place.w = place.w.min(k * sheet::S + (k - 1.0) * RUN_GAP);
         }
         // A named field's label is dim, an unnamed one's faint.
         let ink = if r.field.named { theme::DIM } else { theme::FAINT };
@@ -1653,7 +1673,11 @@ impl Cx<'_, '_> {
         };
         let Some(other) = other.filter(|o| Some(*o) != values.draft.as_deref()) else { return };
         let h = theme::control_h();
-        let x = row.grid.unit_at(row.place) + row.grid.unit_w + GAP;
+        // After the unit where the row has one, else right after the control.
+        let x = match row::suffix(f) {
+            Some(unit) => row.grid.unit_at(row.place) + ui.calc_text_size(unit)[0] + GAP,
+            None => row.place.x + row.place.w + GAP,
+        };
         let text = format!("{word} {other}");
         let room = row.grid.menu_x - GAP - h - x;
         if room < 40.0 {
@@ -1687,7 +1711,12 @@ impl Cx<'_, '_> {
                 }
             }
         }
-        ui.set_cursor_screen_pos(back);
+        // Back to where the next row starts, through an item: a bare
+        // SetCursorPos at the form's end trips ImGui's boundary check. The
+        // empty item lands one item spacing up, so the rows keep their pitch.
+        let spacing = ui.clone_style().item_spacing()[1];
+        ui.set_cursor_screen_pos([back[0], back[1] - spacing]);
+        ui.dummy([0.0, 0.0]);
     }
 
     /// A row's details in words: its type and offset, unit, description,
@@ -3365,6 +3394,9 @@ mod tests {
             h.step(&mut app, &Step::Wait(4)).unwrap();
             app.go(Dest::Key(key(&app, weap))).unwrap();
             h.step(&mut app, &Step::Wait(4)).unwrap();
+            // A weapon opens on its kind tab: Tag data holds the form.
+            h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
 
             // The value is on its label's line, at the grid's control x.
             let label = rect(&h, "Speed##label");
@@ -3381,10 +3413,13 @@ mod tests {
             assert_eq!(speed(&app), 2.5, "the drag is one undo step");
 
             h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Left)).unwrap();
-            h.step(&mut app, &Step::Wait(1)).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
+            assert!(crate::theme::number_typing().is_some(), "one click puts the box in typing");
             h.step(&mut app, &Step::Type("4".into())).unwrap();
+            assert_eq!(crate::theme::number_typing().as_deref(), Some("4"), "the typed text replaces the value");
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
-            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value");
+            h.step(&mut app, &Step::Wait(2)).unwrap();
+            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
 
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
