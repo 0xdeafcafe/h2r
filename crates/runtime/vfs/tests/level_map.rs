@@ -552,19 +552,20 @@ fn level_map_table_levels_are_ready_ahead_once_per_sandbox() {
     assert_eq!(builds(&r), 12);
 }
 
-/// A builder whose every image takes two seconds: as a job off the
-/// builds' lock (`image_job`), or under it (`image`, which the backend
-/// never calls when there is a job).
+/// A builder whose every image takes `delay`: as a job off the builds'
+/// lock (`image_job`), or under it (`image`, which the backend never calls
+/// when there is a job).
 struct Slow {
     images: HashMap<String, LevelImage>,
     jobs: Arc<AtomicU64>,
+    delay: std::time::Duration,
 }
 impl LevelBuilds for Slow {
     fn id(&mut self, level: &str, _sandbox: &str) -> std::result::Result<Option<String>, String> {
         Ok(self.images.get(level).map(|i| i.id.clone()))
     }
     fn image(&mut self, level: &str, _sandbox: &str) -> Answer {
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(self.delay);
         Ok(self.images.get(level).cloned())
     }
     fn image_job(
@@ -572,9 +573,9 @@ impl LevelBuilds for Slow {
         level: &str,
         _sandbox: &str,
     ) -> std::result::Result<Option<vfs::level_map::ImageJob>, String> {
-        let (img, jobs) = (self.images.get(level).cloned(), Arc::clone(&self.jobs));
+        let (img, jobs, delay) = (self.images.get(level).cloned(), Arc::clone(&self.jobs), self.delay);
         Ok(Some(Box::new(move || {
-            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::thread::sleep(delay);
             jobs.fetch_add(1, Ordering::SeqCst);
             Ok(img)
         })))
@@ -603,7 +604,11 @@ fn level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check() {
         levels.push((format!("{DEVICE}\\maps\\{l}.map"), data));
     }
     let jobs = Arc::new(AtomicU64::new(0));
-    let slow = Arc::new(Mutex::new(Slow { images, jobs: Arc::clone(&jobs) }));
+    let slow = Arc::new(Mutex::new(Slow {
+        images,
+        jobs: Arc::clone(&jobs),
+        delay: Duration::from_secs(2),
+    }));
     let active = ActiveSandbox::default();
     active.set("halo1");
     let disc = bytes(7, LEN);
@@ -668,4 +673,164 @@ fn level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check() {
     assert!(turns > 10, "the game thread ran while the levels resolved ({turns} turns)");
     assert!(worst_read < Duration::from_millis(50), "a game read waited {worst_read:?}");
     assert!(worst_id < Duration::from_millis(50), "an identity check waited {worst_id:?}");
+}
+
+/// A disc of several files: `maps\` and whatever else, by lower-case path.
+struct Shelf(HashMap<String, Vec<u8>>);
+impl Backend for Shelf {
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn stat(&mut self, path: &str) -> Result<Metadata> {
+        if path.eq_ignore_ascii_case("maps") {
+            return Ok(meta(0, true));
+        }
+        let f = self.0.get(&path.to_ascii_lowercase()).ok_or(Error::ObjectNameNotFound)?;
+        Ok(meta(f.len() as u64, false))
+    }
+    fn read_directory(&mut self, path: &str) -> Result<Vec<DirectoryEntry>> {
+        let dir = format!("{}\\", path.to_ascii_lowercase());
+        Ok(self
+            .0
+            .iter()
+            .filter_map(|(p, f)| {
+                let name = p.strip_prefix(&dir).filter(|n| !n.contains('\\'))?;
+                Some(DirectoryEntry {
+                    name: name.to_owned(),
+                    metadata: meta(f.len() as u64, false),
+                })
+            })
+            .collect())
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        let f = self.0.get(&path.to_ascii_lowercase()).ok_or(Error::ObjectNameNotFound)?;
+        let start = (offset as usize).min(f.len());
+        let n = (f.len() - start).min(buffer.len());
+        buffer[..n].copy_from_slice(&f[start..start + n]);
+        Ok(n)
+    }
+    fn volume_info(&mut self) -> Result<VolumeInfo> {
+        Err(Error::NotSupported)
+    }
+}
+
+/// A disc map of `len` bytes whose 0x800-byte header (`daeh` ... `toof`)
+/// has cache type `kind` (0 campaign, 1 multiplayer, 2 main menu).
+fn disc_map(kind: u32, seed: u8, len: usize) -> Vec<u8> {
+    let mut m = bytes(seed, len);
+    m[..4].copy_from_slice(b"daeh");
+    m[0x140..0x144].copy_from_slice(&kind.to_le_bytes());
+    m[0x7fc..0x800].copy_from_slice(b"toof");
+    m
+}
+
+/// A disc of two campaign levels (`c0`, `c1`), a multiplayer level (`m0`)
+/// and the main menu, each with an image in the store that takes `delay`
+/// to resolve, served over the DVD (`LevelMapBackend::new`) with `sandbox`
+/// in force from the start.
+fn campaign_disc(
+    dir: &TempDir,
+    sandbox: &str,
+    delay: std::time::Duration,
+) -> (LevelMapBackend<Shelf>, ActiveSandbox, Arc<AtomicU64>, Vec<(String, Vec<u8>)>) {
+    let mut files = HashMap::new();
+    let mut images = HashMap::new();
+    let mut levels = Vec::new();
+    for (i, (l, kind)) in [("c0", 0), ("c1", 0), ("m0", 1), ("mainmenu", 2)].iter().enumerate() {
+        files.insert(format!("maps\\{l}.map"), disc_map(*kind, 90 + i as u8, LEN));
+        let data = bytes(100 + i as u8, LEN);
+        images.insert(l.to_string(), image(&dir.0, &dir.0, &format!("{l}id"), &data));
+        if *kind == 0 {
+            levels.push((format!("maps\\{l}.map"), data));
+        }
+    }
+    files.insert("maps\\notes.txt".into(), bytes(7, LEN));
+    let jobs = Arc::new(AtomicU64::new(0));
+    let slow = Arc::new(Mutex::new(Slow { images, jobs: Arc::clone(&jobs), delay }));
+    let active = ActiveSandbox::default();
+    active.set(sandbox);
+    let backend = LevelMapBackend::new(
+        Shelf(files),
+        &dir.0,
+        SharedBuilds(slow as Arc<Mutex<dyn LevelBuilds>>),
+        active.clone(),
+    );
+    (backend, active, jobs, levels)
+}
+
+/// The guest opens campaign levels in the menus (the main loop's predictive
+/// copy, `0x163820`, opens the session's level on the game thread) and our
+/// readers open one at a game's start (the Forge hologram material from
+/// `00a_introduction`). Over the DVD the worker resolves the disc's
+/// campaign levels ahead under the native sandbox, and only them (not the
+/// multiplayer level, not the main menu): while they resolve (half a second
+/// each) the game thread's read of another file and its identity check
+/// each return within 50 ms, and once they are ready the game's open and
+/// read of each returns within 50 ms, with its image's bytes and no
+/// resolve of its own.
+#[test]
+fn level_map_campaign_levels_are_ready_before_the_game_opens_them() {
+    use std::time::{Duration, Instant};
+    const DEVICE: &str = "\\Device\\Disc";
+    let dir = TempDir::new();
+    let (backend, _active, jobs, levels) =
+        campaign_disc(&dir, vfs::level_map::NATIVE, Duration::from_millis(500));
+    let mut fs = Vfs::new();
+    fs.mount(DEVICE, backend).unwrap();
+
+    let other = format!("{DEVICE}\\maps\\notes.txt");
+    let end = Instant::now() + Duration::from_secs(60);
+    let (mut worst_read, mut turns) = (Duration::ZERO, 0);
+    loop {
+        // Not ready: a first look would wait (asked as a background reader,
+        // which only looks).
+        let pending = levels.iter().any(|(path, _)| {
+            vfs::level_map::as_background_reader(|| fs.resolves_on_use(&format!("{DEVICE}\\{path}")))
+        });
+        if !pending {
+            break;
+        }
+        assert!(Instant::now() < end, "the campaign levels were never ready");
+        let t = Instant::now();
+        let h = fs.open(&other, OpenOptions::default()).unwrap().handle;
+        let mut buf = vec![0u8; LEN];
+        assert_eq!(fs.read(h, Offset::Absolute(0), &mut buf).unwrap(), LEN);
+        fs.close(h).unwrap();
+        worst_read = worst_read.max(t.elapsed());
+        turns += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(turns > 10, "the game thread ran while the levels resolved ({turns} turns)");
+    assert!(worst_read < Duration::from_millis(50), "a game read waited {worst_read:?}");
+    assert_eq!(jobs.load(Ordering::SeqCst), 2, "the two campaign levels resolved ahead, nothing else");
+
+    for (path, data) in &levels {
+        let t = Instant::now();
+        let h = fs.open(&format!("{DEVICE}\\{path}"), OpenOptions::default()).unwrap().handle;
+        let mut buf = vec![0u8; data.len()];
+        assert_eq!(fs.read(h, Offset::Absolute(0), &mut buf).unwrap(), data.len());
+        fs.close(h).unwrap();
+        let took = t.elapsed();
+        assert_eq!(&buf, data, "{path}: the image's bytes");
+        assert!(took < Duration::from_millis(50), "the game's open of {path} waited {took:?}");
+    }
+    assert_eq!(jobs.load(Ordering::SeqCst), 2, "the game's opens resolved nothing");
+}
+
+/// Under another sandbox a campaign level is a build of its own: none is
+/// resolved ahead. Back under the native sandbox, the disc's campaign
+/// levels are, and only they.
+#[test]
+fn level_map_campaign_levels_are_resolved_ahead_under_the_native_sandbox_only() {
+    use std::time::Duration;
+    let dir = TempDir::new();
+    let (backend, active, jobs, _) = campaign_disc(&dir, "halo1", Duration::from_millis(50));
+    assert!(backend.settle(Duration::from_secs(30)));
+    assert_eq!(backend.ready_levels(), 0);
+    assert_eq!(jobs.load(Ordering::SeqCst), 0, "no campaign level resolved under halo1");
+
+    active.set(vfs::level_map::NATIVE);
+    assert!(backend.settle(Duration::from_secs(60)));
+    assert_eq!(backend.ready_levels(), 2);
+    assert_eq!(jobs.load(Ordering::SeqCst), 2, "c0 and c1, not m0 nor the main menu");
 }

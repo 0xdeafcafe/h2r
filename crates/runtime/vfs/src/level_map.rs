@@ -26,8 +26,10 @@
 //!
 //! No level is built, opened or checked on the thread that asks for it
 //! ([`ahead`]): over a [`LevelPaths`] table a worker keeps every level it
-//! names ready under the sandbox in force, and a level that is not ready
-//! resolves on a thread of its own while the caller waits for that level.
+//! names ready under the sandbox in force, over the DVD it keeps the disc's
+//! campaign levels ready under [`NATIVE`] while they fit, and a level that
+//! is not ready resolves on a thread of its own while the caller waits for
+//! that level.
 use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
@@ -560,14 +562,17 @@ const IDLE_IMAGES: usize = 2;
 
 impl<B: Backend> LevelMapBackend<B> {
     /// Serve the levels of the store at `root` over `inner`, each under the
-    /// sandbox `active` holds, from the images `builds` gives.
+    /// sandbox `active` holds, from the images `builds` gives. The disc's
+    /// campaign levels ([`campaign_levels`]) are resolved ahead under
+    /// [`NATIVE`], after everything else ([`ahead`]).
     pub fn new(
-        inner: B,
+        mut inner: B,
         root: impl Into<PathBuf>,
         builds: SharedBuilds,
         active: ActiveSandbox,
     ) -> Self {
-        Self::over(inner, root.into(), builds, active, None)
+        let campaign = campaign_levels(&mut inner);
+        Self::over(inner, root.into(), builds, active, None, campaign)
     }
 
     fn over(
@@ -576,8 +581,15 @@ impl<B: Backend> LevelMapBackend<B> {
         builds: SharedBuilds,
         active: ActiveSandbox,
         paths: Option<LevelPaths>,
+        campaign: Vec<String>,
     ) -> Self {
-        let ahead = ahead::Ahead::new(builds.clone(), root.join("raw"), active.clone(), paths.clone());
+        let ahead = ahead::Ahead::new(
+            builds.clone(),
+            root.join("raw"),
+            active.clone(),
+            paths.clone(),
+            campaign,
+        );
         Self {
             inner,
             builds,
@@ -622,7 +634,7 @@ impl<B: Backend> LevelMapBackend<B> {
         active: ActiveSandbox,
         paths: LevelPaths,
     ) -> Self {
-        Self::over(inner, root.into(), builds, active, Some(paths))
+        Self::over(inner, root.into(), builds, active, Some(paths), Vec::new())
     }
 
     /// The level `path` is served as, if it is one.
@@ -797,6 +809,48 @@ impl<B: Backend> LevelMapBackend<B> {
             .filter(|h| !matches!(h.loaded, Loaded::Pending))
             .map(|h| h.sandbox.as_str())
     }
+}
+
+/// The length of a Halo 2 cache file's header.
+const MAP_HEADER_LEN: usize = 0x800;
+/// The header's cache type word: 0 is a campaign level.
+const MAP_HEADER_TYPE: usize = 0x140;
+
+/// The campaign levels of `disc`, by name: each `maps\<level>.map` whose
+/// header (`daeh` ... `toof`) has cache type 0. The game opens them in the
+/// menus and at a game's start, not only when one is played: the main
+/// loop's predictive copy (`0x12b571` calls `0x163820`, which names the
+/// session's campaign level through `0x163680` and `0x163610` and asks the
+/// copy machine for it, `0x213d20`; the machine opens it in state 1 on the
+/// game thread), and our own readers (the Forge hologram material read from
+/// `00a_introduction` in every multiplayer objects load). So the worker
+/// resolves them ahead, last ([`ahead`]). Read at the mount: one directory
+/// listing and one header read a map.
+fn campaign_levels(disc: &mut impl Backend) -> Vec<String> {
+    let Ok(entries) = disc.read_directory("maps") else {
+        return Vec::new();
+    };
+    let mut levels: Vec<String> = entries
+        .into_iter()
+        .filter(|e| !e.metadata.is_directory())
+        .filter_map(|e| {
+            let path = format!("maps\\{}", e.name);
+            let name = is_map_path(&path)?;
+            let level = name[..name.len() - 4].to_ascii_lowercase();
+            let mut h = [0u8; MAP_HEADER_LEN];
+            if disc.read_at(&path, 0, &mut h).ok()? != MAP_HEADER_LEN
+                || &h[..4] != b"daeh"
+                || &h[MAP_HEADER_LEN - 4..] != b"toof"
+            {
+                return None;
+            }
+            let kind = u32::from_le_bytes(h[MAP_HEADER_TYPE..MAP_HEADER_TYPE + 4].try_into().ok()?);
+            (kind == 0).then_some(level)
+        })
+        .collect();
+    levels.sort();
+    levels.dedup();
+    levels
 }
 
 fn file_meta(len: u64) -> Metadata {
