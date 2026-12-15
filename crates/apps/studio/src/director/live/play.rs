@@ -124,7 +124,7 @@ impl NativeEncounter {
         Ok(())
     }
 
-    fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<(), String> {
+    fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<Value, String> {
         let Self { index, commit, .. } = self;
         let confirmed = |reply: &Value| {
             reply["epoch"] == epoch
@@ -136,18 +136,16 @@ impl NativeEncounter {
             ENCOUNTER,
             json!({"action":"stop","epoch":epoch,"index":index,"commit":commit}),
         ) {
-            Ok(reply) if confirmed(&reply) => return Ok(()),
+            Ok(reply) if confirmed(&reply) => return Ok(reply),
             Ok(_) => "missing native retirement receipt".to_string(),
             Err(error) => error,
         };
-        // A lost response can follow a completed erase. Only the same
-        // encounter's confirmed retirement permits the next start.
-        if link
-            .call(STATUS, json!({"epoch":epoch,"index":index}))
-            .as_ref()
-            .is_ok_and(confirmed)
+        // A lost response can follow a completed erase. Recover the full
+        // receipt because it can also carry a late encounter failure.
+        if let Ok(reply) = link.call(STATUS, json!({"epoch":epoch,"index":index}))
+            && confirmed(&reply)
         {
-            return Ok(());
+            return Ok(reply);
         }
         Err(format!(
             "native retirement unconfirmed for index {index}, commit {commit}: {error}"
@@ -378,17 +376,52 @@ impl Run {
         self.index > 0 && !self.encounter.is_null() && self.encounter["phase"] != "bypass"
     }
 
-    fn retire(&mut self, link: &mut dyn GameLink, previous: Option<u32>) -> Result<(), String> {
+    fn retire(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        previous: Option<u32>,
+    ) -> Result<(), String> {
+        let stop_error = |error: &String| {
+            shared
+                .lock()
+                .unwrap()
+                .record(json!({"kind":"stop_error","error":error}));
+        };
         if let Some(owned) = self.native_encounter {
-            owned.retire(link, self.epoch)?;
+            let reply = owned.retire(link, self.epoch).inspect_err(stop_error)?;
+            // Cleanup is final even if the host failed while we published.
+            // Release this nonce before propagating the encounter failure.
             self.native_encounter = None;
+            let native = &reply["native"];
+            if reply["phase"] != "stopped"
+                || native["phase"] != "stopped"
+                || !reply["error"].is_null()
+                || !native["error"].is_null()
+            {
+                let reason = reply["error"]
+                    .as_str()
+                    .or_else(|| native["error"].as_str())
+                    .unwrap_or("unexpected terminal phase");
+                let error = format!(
+                    "native encounter failed for index {}, commit {}: {reason}",
+                    owned.index, owned.commit
+                );
+                shared
+                    .lock()
+                    .unwrap()
+                    .record(json!({"kind":"encounter_error",
+                    "index":owned.index,"error":error,"status":reply}));
+                return Err(error);
+            }
         } else if !self.native
             && let Some(index) = previous
         {
             link.call(
                 ENCOUNTER,
                 json!({"action":"stop","epoch":self.epoch,"index":index}),
-            )?;
+            )
+            .inspect_err(stop_error)?;
         }
         Ok(())
     }
@@ -873,7 +906,7 @@ impl Run {
                 self.native,
             )
         });
-        self.retire(link, retiring)?;
+        self.retire(link, shared, retiring)?;
         if !settled? || !shared.lock().unwrap().active() {
             return Ok(());
         }
@@ -1041,13 +1074,10 @@ pub(super) fn drive(
     let result = run.play(link, shared, config, &tx, first.tick);
     // Retry an unconfirmed handover even if the new region has no encounter.
     let previous = run.live().then_some(run.index);
-    if let Err(error) = run.retire(link, previous) {
-        shared
-            .lock()
-            .unwrap()
-            .record(json!({"kind":"stop_error","error":error}));
+    if let Err(error) = run.retire(link, shared, previous) {
         return Err(match result {
-            Err(cause) => format!("{cause}. Cleanup failed: {error}"),
+            Err(cause) if cause != error => format!("{cause}. {error}"),
+            Err(cause) => cause,
             Ok(()) => error,
         });
     }
@@ -1097,6 +1127,9 @@ impl Run {
             let earned = !self.live() || self.encounter["objective_complete"] == true;
             if !config.observe_only && at_exit && earned {
                 if self.index == MAX_INDEX {
+                    if self.native {
+                        self.retire(link, shared, None)?;
+                    }
                     self.watch.event(tick, "route_complete");
                     self.observe(shared, config, &sample, tx);
                     break;

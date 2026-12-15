@@ -212,6 +212,7 @@ enum Fault {
     NativeStopRejected,
     NativeStopReplyLost,
     NativeFinalStopFailed,
+    NativeFailedRetired { index: u64, lost: bool },
     NativeEmptyActors,
     NativeReplacement,
     NativeDeath,
@@ -227,6 +228,7 @@ impl Fault {
                 | Self::NativeStopRejected
                 | Self::NativeStopReplyLost
                 | Self::NativeFinalStopFailed
+                | Self::NativeFailedRetired { .. }
                 | Self::NativeEmptyActors
                 | Self::NativeReplacement
                 | Self::NativeDeath
@@ -255,6 +257,15 @@ struct Game {
 }
 
 impl Game {
+    fn retirement(&self, index: u64, commit: &Value) -> Value {
+        let failed =
+            matches!(self.fault, Fault::NativeFailedRetired { index: at, .. } if at == index);
+        let phase = if failed { "failed" } else { "stopped" };
+        let error = failed.then_some("lost native actor during publication");
+        json!({"epoch":17,"index":index,"phase":phase,"error":error,
+            "native":{"commit":commit,"retired":true,"phase":phase,"error":error}})
+    }
+
     fn on_sample(&mut self) {
         let mut state = self.shared.lock().unwrap();
         let obs = state.observation.clone();
@@ -566,6 +577,9 @@ impl GameLink for Game {
                             if self.fault == Fault::NativeFinalStopFailed && index == 2 {
                                 return Err("native erase failed".into());
                             }
+                            if self.fault == (Fault::NativeFailedRetired { index, lost: true }) {
+                                return Err("stop receipt lost".into());
+                            }
                             if self.stops.len() == 1 {
                                 match self.fault {
                                     Fault::NativeStopRejected => {
@@ -577,8 +591,7 @@ impl GameLink for Game {
                                     _ => {}
                                 }
                             }
-                            return Ok(json!({"epoch":17,"index":index,"phase":"stopped",
-                                "native":{"commit":params["commit"],"retired":true}}));
+                            return Ok(self.retirement(index, &params["commit"]));
                         }
                         self.stops.push(index)
                     }
@@ -587,10 +600,11 @@ impl GameLink for Game {
                 }
                 let plan = self.starts.last().unwrap();
                 if self.fault.native() {
-                    if self.fault == Fault::NativeStopReplyLost && self.stops.last() == Some(&index)
+                    if self.stops.last() == Some(&index)
+                        && (self.fault == Fault::NativeStopReplyLost
+                            || self.fault == (Fault::NativeFailedRetired { index, lost: true }))
                     {
-                        return Ok(json!({"epoch":17,"index":index,"phase":"stopped",
-                            "native":{"commit":plan["native"]["commit"],"retired":true}}));
+                        return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
                     let slot = 2 * (index - 1);
                     let mut actors = json!([
@@ -665,6 +679,30 @@ fn verified_native_losses_keep_the_same_roster_through_handover() {
             && encounter["alive"] == 1
             && encounter["native"]["actors"][1]["alive"] == false
     }));
+}
+
+#[test]
+fn confirmed_retirement_preserves_late_failure_without_repeating_stop() {
+    for index in [1, 2] {
+        for lost in [false, true] {
+            let fault = Fault::NativeFailedRetired { index, lost };
+            let (game, rows, result) = trial_source(false, fault, true, Some(42));
+            assert_eq!(game.commits, 3);
+            assert_eq!(game.starts.len(), index as usize);
+            assert_eq!(game.stops, (1..=index).collect::<Vec<_>>());
+            assert!(!rows.iter().any(|r| r["kind"] == "stop_error"));
+            assert!(rows.iter().any(|r| r["kind"] == "encounter_error"
+                && r["index"] == index
+                && r["status"]["native"]["retired"] == true));
+            let mut state = game.shared.lock().unwrap();
+            state.finish(result);
+            let status = state.status();
+            assert_eq!(status["state"], "failed");
+            let error = status["error"].as_str().unwrap();
+            assert!(error.contains("lost native actor during publication"));
+            assert!(error.contains(&format!("index {index}, commit {}", 13 + 10 * index)));
+        }
+    }
 }
 
 #[test]
