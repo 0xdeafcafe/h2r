@@ -656,6 +656,28 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).
 
+## Campaign Evolved imports
+
+`evolved.import` starts a level import on a worker and immediately returns
+`{"id": integer}`. Its parameters are `container` (the source `.utoc`),
+`stem` (the level stem), optional `data` (the tag store root; defaults to
+Studio’s data root), and optional `definitions` (the directory of public
+Campaign Evolved definitions). When supplied, `data` also selects Studio’s data root for opening the result. Studio remembers a supplied definitions path
+for subsequent imports and saves it under the selected data root for later Studio sessions. Only `e10` is supported. With no definitions path set,
+the method returns `REFUSED`.
+
+`evolved.import.progress` takes `{"id": integer}` and returns `id`,
+`status` (`running`, `done` or `failed`), `stage`, `done` and `total`
+(stage counts), `losses` (reason to count), `error` (null or a message),
+and `level`. Once tag writing finishes, `counts` also holds BSP, triangle,
+collision-surface, placement and substitution counts. `cleanup_warning` is
+present if removal of superseded files fails. The stages are `read_scenario`, `write_tags`, `sweep`, `index`,
+`store_scenario`, and `done`. An unknown id returns `REFUSED`. When done,
+open the imported level with `imports.open {"game":"evolved","map":"e10"}`.
+The provider tests in `crates/apps/studio/src/api/evolved_import.rs` cover
+missing parameters and unknown job ids.
+
+
 ## The Content tree
 
 `assets.tree {path?, filter?, depth?}` answers the Content tree's model

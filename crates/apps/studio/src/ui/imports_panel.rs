@@ -58,7 +58,8 @@ fn wrapped(ui: &Ui, text: &str, colour: [f32; 4]) {
 
 /// The game the tab shows.
 fn current_game(app: &App) -> Game {
-    Game::ALL[app.imports.tab.min(Game::ALL.len() - 1)]
+    let games = Game::all();
+    games[app.imports.tab.min(games.len() - 1)]
 }
 
 /// The Imports drawer in `r`: the maps under the drawer's head, or, once
@@ -115,10 +116,10 @@ fn list_body(ui: &Ui, app: &mut App) {
             parts.push((format!("{n} {what}"), tone));
         }
     }
-    if evolved { head.summary(&[("Read only".into(), theme::DIM)]); } else { head.summary(&parts); }
-    let mut options: Vec<drawer::Segment<'_>> = Game::ALL.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
-    options.push(("Campaign Evolved", None));
-    let tab = app.imports.tab.min(Game::ALL.len());
+    head.summary(&parts);
+    let games = Game::all();
+    let options: Vec<drawer::Segment<'_>> = games.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
+    let tab = app.imports.tab.min(games.len() - 1);
     if let Some(i) = head.filter("Game", "imports-game", &options, tab) {
         app.imports.tab = i;
         app.imports.picked = None;
@@ -147,7 +148,7 @@ fn list_body(ui: &Ui, app: &mut App) {
         if evolved { super::evolved_scan::draw(ui, app, &app.imports.query, app.imports.only_problems); return; }
         // Short drawers should show maps immediately when there is something to open.
         let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
-        if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
+        if game.dir() != "evolved" && theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
             sources(ui, app, game, &rows);
             theme::section_gap(ui);
         }
@@ -159,6 +160,30 @@ fn list_body(ui: &Ui, app: &mut App) {
 /// The running conversion's bar, at the top of the list so it is seen the
 /// moment the tab is.
 fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
+    if let Some(p) = app.evolved_import_latest() {
+        let status = p["status"].as_str().unwrap_or("");
+        if status == "running" {
+            let stage = match p["stage"].as_str().unwrap_or("") {
+                "read_scenario" => "Reading scenario",
+                "write_tags" => "Writing tags",
+                "sweep" => "Cleaning superseded tags",
+                "index" => "Updating the store index",
+                "store_scenario" => "Saving the source scenario",
+                _ => "Importing",
+            };
+            let done = p["done"].as_u64().unwrap_or(0);
+            let total = p["total"].as_u64().unwrap_or(0);
+            let mut loading = Loading::step(format!("E10: {stage}"));
+            if total > 0 { loading = loading.fraction(done as f32 / total as f32); }
+            states::loading(ui, &loading);
+            return;
+        } else if game.dir() == "evolved" && status == "failed" {
+            states::failed(ui, "The import did not finish", p["error"].as_str().unwrap_or("Unknown error"));
+            return;
+        } else if game.dir() == "evolved" && let Some(warning) = p["cleanup_warning"].as_str() {
+            wrapped(ui, &format!("Superseded tags were not removed: {warning}"), theme::WARN);
+        }
+    }
     let Some(p) = app.content_progress().filter(|p| p.finished.is_none()) else {
         return;
     };
@@ -442,27 +467,45 @@ fn detail_view(ui: &Ui, app: &mut App) {
     };
     head.summary(&[(row.title.clone(), theme::TEXT), (row.stem.clone(), theme::FAINT)]);
     let ok = matches!(row.state, "converted" | "stale");
-    let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
-    let off = busy.or_else(|| row.source.is_none().then(|| "No source found for this map".to_owned()));
+    let evolved = game.dir() == "evolved";
+    let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source))
+        .or_else(|| app.evolved_import_latest().filter(|p| p["status"] == "running").map(|_| "Campaign Evolved is importing".to_owned()));
+    let off = busy.or_else(|| (!evolved && row.source.is_none()).then(|| "No source found for this map".to_owned()));
     let force = row.state == "converted";
     let acts = [
         drawer::Act::button("Open", "imports-open", ButtonKind::Secondary).off((!ok).then_some("Convert the map first")),
-        drawer::Act::button(convert_label(row.state), "imports-convert-map", ButtonKind::Secondary)
+        drawer::Act::button(if evolved { if ok { "Import again" } else { "Import" } } else { convert_label(row.state) }, "imports-convert-map", ButtonKind::Secondary)
             .off(off.as_deref())
-            .tip(convert_tip(force)),
-        drawer::Act::button("Open log", "imports-log", ButtonKind::Ghost).tip("Read this map\u{2019}s section of the last conversion log"),
+            .tip(if evolved { "Import this level from its source container" } else { convert_tip(force) }),
+        drawer::Act::button("Open log", "imports-log", ButtonKind::Ghost).off(evolved.then_some("Import details are shown here")).tip("Read this map\u{2019}s section of the last conversion log"),
     ];
     match head.actions(&acts) {
         Some(0) => app.imports.note = app.imports_open(game, &row.stem).err(),
+        Some(1) if evolved => app.imports.note = start_evolved(app, &row.stem),
         Some(1) => app.imports.note = app.imports_convert(game, None, Some(&row.stem), force).err(),
         Some(2) => app.show_import_log(game),
         _ => {}
     }
     head.end();
+    if evolved { progress(ui, app, game, &rows); }
     if let Some(note) = &app.imports.note {
         wrapped(ui, note, theme::WARN);
     }
     detail_body(ui, app, row);
+}
+
+/// Select the source for this map and ask for definitions only on first use.
+fn start_evolved(app: &mut App, stem: &str) -> Option<String> {
+    let container = app.evolved_import_source(stem).or_else(|| rfd::FileDialog::new().set_title("Choose the Campaign Evolved container").add_filter("IoStore container", &["utoc"]).pick_file())?;
+    let path = container.to_string_lossy();
+    match app.evolved_import_start(&path, stem, None, None) {
+        Ok(_) => None,
+        Err(e) if e == "definitions folder is not set" || e.starts_with("definitions folder does not exist:") => {
+            let definitions = rfd::FileDialog::new().set_title("Choose the Campaign Evolved definitions folder").pick_folder()?;
+            app.evolved_import_start(&path, stem, None, Some(&definitions.to_string_lossy())).err()
+        }
+        Err(e) => Some(e),
+    }
 }
 
 /// The picked map under its head: where it came from, then the import
