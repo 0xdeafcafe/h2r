@@ -11,7 +11,9 @@
 //! everything must agree, the dead stack below esp included: the push's
 //! uninitialised record copies the same stale stack bytes the lifted one
 //! does. Floats are seeded with zeros, NaNs, infinities and denormals,
-//! under every MXCSR and x87 rounding mode. Without the image the tests
+//! under every MXCSR and x87 rounding mode. Under unmasked exceptions and
+//! with pointers past guest memory the kernel must fault where the lifted
+//! leaf traps, before the same transfer. Without the image the tests
 //! return.
 #![cfg(feature = "differential")]
 
@@ -191,13 +193,14 @@ fn stub(cpu: &mut Cpu, m: &mut FlatMemory) -> bool {
     true
 }
 
-/// The lifted function from `cpu.eip` to its return or a stub.
-fn run(code: &mut lifted::Original, cpu: &mut Cpu, m: &mut FlatMemory) {
+/// The lifted function from `cpu.eip` to its return or a stub, or the
+/// interpreter's exit (a trap, an unmapped access).
+fn run(code: &mut lifted::Original, cpu: &mut Cpu, m: &mut FlatMemory) -> Result<(), String> {
     for _ in 0..2_000_000 {
         if matches!(cpu.eip, EXIT | ALLOC_STUB | LIFO_FREE_STUB | FREE_STUB | weld_leaves::ARRAY_GROW) {
-            return;
+            return Ok(());
         }
-        lifted::code::step_original(code, cpu, m).unwrap_or_else(|e| panic!("{e}"));
+        lifted::code::step_original(code, cpu, m).map_err(|e| e.to_string())?;
     }
     panic!("the lifted call did not stop");
 }
@@ -213,19 +216,34 @@ fn first_difference(a: &[u8], b: &[u8], skip: Option<u32>) -> Option<String> {
 /// The leaf at `pc` from `start` on `before`, lifted and in Rust, compared
 /// at every guest call and at the return. Returns the guest calls made.
 fn compare(code: &mut lifted::Original, pc: u32, start: CpuAbi, before: &FlatMemory, why: &str) -> Vec<u32> {
+    compare_faults(code, pc, start, before, why).unwrap_or_else(|n| panic!("{why}: both faulted before transfer {n}"))
+}
+
+/// As [`compare`], where a fault is allowed if both sides take it: the
+/// kernel's fault (an unmasked float exception, an unmapped access) must
+/// come where the lifted leaf's interpreter exits, before the same guest
+/// call or return. `Err(n)`: both faulted before transfer `n`.
+fn compare_faults(code: &mut lifted::Original, pc: u32, start: CpuAbi, before: &FlatMemory, why: &str) -> Result<Vec<u32>, usize> {
     let mut lifted = before.clone();
     let mut l = to_interp(&CpuAbi { eip: pc, ..start });
     let mut c = start;
     let mut g = guest(before);
-    let mut leaf = weld_leaves::enter(pc, &mut c, &mut g).unwrap_or_else(|f| panic!("{why}: fault {f:?}"));
+    let mut step = weld_leaves::enter(pc, &mut c, &mut g);
     let mut calls = Vec::new();
     loop {
-        run(code, &mut l, &mut lifted);
+        let n = calls.len();
+        let ran = run(code, &mut l, &mut lifted);
+        let leaf = match (step, ran) {
+            (Ok(leaf), Ok(())) => leaf,
+            (Err(_), Err(_)) => return Err(n),
+            (Err(f), Ok(())) => panic!("{why}: transfer {n}: the kernel faults ({f:?}), the lifted leaf reaches {:#x}", l.eip),
+            (Ok(_), Err(e)) => panic!("{why}: transfer {n}: the lifted leaf exits ({e}), the kernel does not"),
+        };
         let (target, skip) = match leaf {
             Leaf::Call { target, .. } => (target, Some(l.gpr[4])),
             Leaf::Done { target } => (target, None),
         };
-        assert_eq!(l.eip, target, "{why}: transfer {}", calls.len());
+        assert_eq!(l.eip, target, "{why}: transfer {n}");
         let mut port = c;
         port.eip = l.eip;
         if skip.is_some() {
@@ -233,15 +251,26 @@ fn compare(code: &mut lifted::Original, pc: u32, start: CpuAbi, before: &FlatMem
             port.esp = l.gpr[4];
         }
         let regs = diff(&to_interp(&port), &l);
-        assert!(regs.is_empty(), "{why}: transfer {} registers {regs:?}", calls.len());
+        assert!(regs.is_empty(), "{why}: transfer {n} registers {regs:?}");
         let at = first_difference(&lifted.bytes, &bytes(&g), skip);
-        assert_eq!(at, None, "{why}: transfer {} first different byte", calls.len());
-        let Leaf::Call { target, then } = leaf else { return calls };
+        assert_eq!(at, None, "{why}: transfer {n} first different byte");
+        let Leaf::Call { target, then } = leaf else { return Ok(calls) };
         calls.push(target);
         assert!(stub(&mut l, &mut lifted), "{why}: {target:#x} is no stub");
         c = from_interp(&l);
         g = guest(&lifted);
-        leaf = weld_leaves::resume(then, &mut c, &mut g).unwrap_or_else(|f| panic!("{why}: fault {f:?}"));
+        step = weld_leaves::resume(then, &mut c, &mut g);
+    }
+}
+
+/// Unmask some of the float exceptions: MXCSR's in `mode` 0 and 2, the
+/// x87 control word's in 1 and 2. At least one stays unmasked in each.
+fn unmask(r: &mut Rng, c: &mut CpuAbi, mode: u64) {
+    if mode != 1 {
+        c.mxcsr = (c.mxcsr & !0x1f80) | r.below(0x3f) << 7;
+    }
+    if mode != 0 {
+        c.x87.control = (c.x87.control & !0x3f) | r.below(0x3f) as u16;
     }
 }
 
@@ -431,4 +460,82 @@ fn pushes_match_the_lifted_leaf() {
         grown += calls.len();
     }
     assert!(grown > 40, "{grown} pushes grew the array");
+}
+
+/// Unmasked float exceptions (MXCSR's, the x87's or both) over the float
+/// leaves: where the lifted leaf traps, the kernel faults before the same
+/// transfer; elsewhere every transfer matches.
+#[test]
+fn unmasked_exceptions_fault_where_the_lifted_leaves_trap() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut faulted, mut clean) = (0, 0);
+    for seed in 0..768u64 {
+        let mut r = Rng(0x00f9_e000 + seed);
+        let mut m = base.clone();
+        let (pc, args) = match seed % 3 {
+            0 => {
+                floats(&mut r, &mut m, DATA, 12);
+                floats(&mut r, &mut m, QUERY, 4);
+                (points::HAVOK_ROTATE.base, vec![DATA, QUERY])
+            }
+            1 => {
+                seed_test(&mut r, &mut m);
+                (points::HAVOK_WELD_TEST.base, vec![OUT, QUERY, CANDIDATE, TOLERANCES])
+            }
+            _ => {
+                let count = 1 + r.below(8);
+                seed_candidates(&mut r, &mut m, count);
+                let from = r.below(count);
+                (points::HAVOK_WELD.base, vec![QUERY, HEADER, from, count, TOLERANCES])
+            }
+        };
+        world(&mut r, &mut m, &args);
+        let ecx = if pc == points::HAVOK_ROTATE.base { OUT } else { r.u32() };
+        let mut start = cpu(&mut r, seed, ecx);
+        unmask(&mut r, &mut start, (seed / 3) % 3);
+        let why = format!("unmasked seed {seed} at {pc:#x}, mxcsr {:#x}, control {:#x}", start.mxcsr, start.x87.control);
+        match compare_faults(&mut code, pc, start, &m, &why) {
+            Ok(_) => clean += 1,
+            Err(_) => faulted += 1,
+        }
+    }
+    assert!(faulted > 50 && clean > 50, "{faulted} faulted, {clean} ran clean");
+}
+
+/// The array leaves on a memory system or an array whose pointer is past
+/// guest memory: the kernel faults where the lifted leaf does.
+#[test]
+fn unmapped_arrays_fault_where_the_lifted_leaves_do() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let mut faulted = 0;
+    for seed in 0..192u64 {
+        let mut r = Rng(0x00f9_c000 + seed);
+        let mut m = base.clone();
+        let count = r.below(4);
+        word(&mut m, HEADER, DATA);
+        word(&mut m, HEADER + 4, count);
+        word(&mut m, HEADER + 8, count + r.below(2));
+        word(&mut m, HEADER + 0xc, ALLOC_BLOCK);
+        word(&mut m, HEADER + 0x10, 8);
+        let (pc, args) = match seed % 3 {
+            0 => (points::HAVOK_WELD_ARRAY_NEW.base, vec![r.below(48)]),
+            1 => (points::HAVOK_WELD_ARRAY_FREE.base, vec![]),
+            _ => (points::HAVOK_WELD_PUSH.base, vec![]),
+        };
+        world(&mut r, &mut m, &args);
+        word(&mut m, SYSTEM + 0x14, ALLOC_BLOCK);
+        let gone = 0x0f00_0000 + 0x100 * r.below(16);
+        let mut ecx = HEADER;
+        match r.below(3) {
+            0 => word(&mut m, 0x0048_0118, gone),
+            1 => word(&mut m, SYSTEM, gone),
+            _ => ecx = gone,
+        }
+        let start = cpu(&mut r, seed, ecx);
+        let why = format!("unmapped seed {seed} at {pc:#x}");
+        faulted += usize::from(compare_faults(&mut code, pc, start, &m, &why).is_err());
+    }
+    assert!(faulted > 40, "{faulted} faulted");
 }

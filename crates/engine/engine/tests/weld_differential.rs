@@ -21,7 +21,9 @@
 //! floats (zeros, NaNs, infinities, denormals), the existing points per
 //! child, the LIFO's room, the monitor stream and every rounding mode.
 //! More than four candidates grow the inline array, so its owned buffer
-//! is freed at the end. Without the image the tests return.
+//! is freed at the end. Under unmasked exceptions and with pointers past
+//! guest memory the port must fault where the lifted call traps, before
+//! the same transfer. Without the image the tests return.
 #![cfg(feature = "differential")]
 
 use engine::sim_physics::weld::{Next, Weld};
@@ -251,16 +253,17 @@ fn stub(cpu: &mut Cpu, m: &mut FlatMemory) -> bool {
     true
 }
 
-/// The lifted run until `stop`, stubs answered on the way.
-fn run(code: &mut lifted::Original, cpu: &mut Cpu, m: &mut FlatMemory, stop: impl Fn(&Cpu) -> bool, why: &str) {
+/// The lifted run until `stop`, stubs answered on the way, or the
+/// interpreter's exit (a trap, an unmapped access).
+fn run(code: &mut lifted::Original, cpu: &mut Cpu, m: &mut FlatMemory, stop: impl Fn(&Cpu) -> bool, why: &str) -> Result<(), String> {
     for _ in 0..4_000_000 {
         if stop(cpu) {
-            return;
+            return Ok(());
         }
         if stub(cpu, m) {
             continue;
         }
-        lifted::code::step_original(code, cpu, m).unwrap_or_else(|e| panic!("{why}: {e}"));
+        lifted::code::step_original(code, cpu, m).map_err(|e| format!("{why}: {e}"))?;
     }
     panic!("{why}: the lifted call did not stop");
 }
@@ -360,23 +363,36 @@ fn world(r: &mut Rng, m: &mut FlatMemory, seed: u64) -> CpuAbi {
 /// The pass from `start` on `before`, lifted and ported, compared at every
 /// guest call and at the return. Returns the guest calls' targets.
 fn compare(code: &mut lifted::Original, start: CpuAbi, before: &FlatMemory, why: &str) -> Vec<u32> {
+    compare_faults(code, start, before, why).unwrap_or_else(|n| panic!("{why}: both faulted before transfer {n}"))
+}
+
+/// As [`compare`], where a fault is allowed if both sides take it: the
+/// port's fault (an unmasked float exception, an unmapped access) must come
+/// where the lifted call's interpreter exits, before the same guest call or
+/// return. `Err(n)`: both faulted before transfer `n`.
+fn compare_faults(code: &mut lifted::Original, start: CpuAbi, before: &FlatMemory, why: &str) -> Result<Vec<u32>, usize> {
     let entry = points::HAVOK_WELD_CONTACTS.base;
     let mut lifted = before.clone();
     let mut l = to_interp(&CpuAbi { eip: entry, ..start });
     let mut c = start;
     let mut g = guest(before);
-    let (mut weld, mut next) = Weld::begin(&mut c, &mut g, l.tsc).unwrap_or_else(|f| panic!("{why}: fault {f:?}"));
+    let (mut weld, mut next) = match Weld::begin(&mut c, &mut g, l.tsc) {
+        Ok(begun) => begun,
+        Err(f) => return faulted(code, &mut l, &mut lifted, 0, &format!("{f:?}"), why),
+    };
     let mut calls = Vec::new();
     loop {
         let n = calls.len();
         let (target, skip) = match next {
             Next::Call { target } => {
                 let esp = c.esp.wrapping_sub(4);
-                run(code, &mut l, &mut lifted, |l| l.eip == target && l.gpr[4] == esp, why);
+                let ran = run(code, &mut l, &mut lifted, |l| l.eip == target && l.gpr[4] == esp, why);
+                ran.unwrap_or_else(|e| panic!("transfer {n}: the lifted call exits ({e}), the port does not"));
                 (target, Some(esp))
             }
             Next::Done { target } => {
-                run(code, &mut l, &mut lifted, |l| l.eip == EXIT, why);
+                let ran = run(code, &mut l, &mut lifted, |l| l.eip == EXIT, why);
+                ran.unwrap_or_else(|e| panic!("transfer {n}: the lifted call exits ({e}), the port does not"));
                 (target, None)
             }
         };
@@ -390,13 +406,26 @@ fn compare(code: &mut lifted::Original, start: CpuAbi, before: &FlatMemory, why:
         assert!(regs.is_empty(), "{why}: transfer {n} to {target:#x}: registers {regs:?}");
         let at = first_difference(&lifted.bytes, &bytes(&g), skip);
         assert_eq!(at, None, "{why}: transfer {n} to {target:#x}: first different byte");
-        let Some(esp) = skip else { return calls };
+        let Some(esp) = skip else { return Ok(calls) };
         calls.push(target);
         let back = read(&lifted, esp);
-        run(code, &mut l, &mut lifted, |l| l.eip == back && l.gpr[4] > esp, why);
+        run(code, &mut l, &mut lifted, |l| l.eip == back && l.gpr[4] > esp, why).unwrap_or_else(|e| panic!("{e}: in {target:#x}"));
         c = from_interp(&l);
         g = guest(&lifted);
-        next = weld.resume(&mut c, &mut g, l.tsc).unwrap_or_else(|f| panic!("{why}: fault {f:?}"));
+        next = match weld.resume(&mut c, &mut g, l.tsc) {
+            Ok(next) => next,
+            Err(f) => return faulted(code, &mut l, &mut lifted, calls.len(), &format!("{f:?}"), why),
+        };
+    }
+}
+
+/// The port faulted before transfer `n`: the lifted call must exit before
+/// it reaches any guest call the port makes or its return.
+fn faulted(code: &mut lifted::Original, l: &mut Cpu, lifted: &mut FlatMemory, n: usize, fault: &str, why: &str) -> Result<Vec<u32>, usize> {
+    let stop = |l: &Cpu| l.eip == EXIT || STUBS.contains(&l.eip) || engine::sim_physics::weld::GUEST_CALLS.contains(&l.eip);
+    match run(code, l, lifted, stop, why) {
+        Err(_) => Err(n),
+        Ok(()) => panic!("{why}: the port faults ({fault}) before transfer {n}; the lifted call reaches {:#x}", l.eip),
     }
 }
 
@@ -419,4 +448,83 @@ fn weld_passes_match_the_lifted_call() {
         grown += usize::from(calls.contains(&FREE_STUB));
     }
     assert!(added > 50 && refreshed > 150 && grown > 10, "{added} adds, {refreshed} refreshes, {grown} owned buffers");
+}
+
+/// Unmasked float exceptions (MXCSR's, the x87's or both): where the lifted
+/// call traps, the port faults before the same transfer; elsewhere every
+/// transfer matches.
+#[test]
+fn unmasked_exceptions_fault_where_the_lifted_call_traps() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut faulted, mut clean) = (0, 0);
+    for seed in 0..256u64 {
+        let mut r = Rng(0x00fa_2f00 + seed);
+        let mut m = base.clone();
+        let mut start = world(&mut r, &mut m, seed);
+        let mode = seed % 3;
+        if mode != 1 {
+            start.mxcsr = (start.mxcsr & !0x1f80) | r.below(0x3f) << 7;
+        }
+        if mode != 0 {
+            start.x87.control = (start.x87.control & !0x3f) | r.below(0x3f) as u16;
+        }
+        let why = format!("unmasked weld seed {seed}, mxcsr {:#x}, control {:#x}", start.mxcsr, start.x87.control);
+        match compare_faults(&mut code, start, &m, &why) {
+            Ok(_) => clean += 1,
+            Err(_) => faulted += 1,
+        }
+    }
+    assert!(faulted > 16 && clean > 16, "{faulted} faulted, {clean} ran clean");
+}
+
+/// The monitor stream off, with room for the entry's record only, for
+/// both, and with its head past its end: every record and head as the
+/// lifted call's.
+#[test]
+fn monitor_records_match_as_the_stream_fills() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    for seed in 0..160u64 {
+        let mut r = Rng(0x0154_0000 + seed);
+        let mut m = base.clone();
+        let start = world(&mut r, &mut m, seed);
+        let (head, end) = match seed % 5 {
+            0 => (MONITOR, MONITOR),
+            1 => (MONITOR, MONITOR + 0xc),
+            2 => (MONITOR, MONITOR + 0x18),
+            3 => (MONITOR + 4, MONITOR + 0xc),
+            _ => (MONITOR + 0x100, MONITOR),
+        };
+        word(&mut m, 0x0048_0154, head);
+        word(&mut m, 0x0048_0158, end);
+        compare(&mut code, start, &m, &format!("monitor seed {seed}, head {head:#x}, end {end:#x}"));
+    }
+}
+
+/// A pointer the pass reads (the agent's children, a child agent, the
+/// tolerances, B's motion, A's object) past guest memory: the port faults
+/// where the lifted call does.
+#[test]
+fn unmapped_pointers_fault_where_the_lifted_call_does() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let mut faulted = 0;
+    for seed in 0..160u64 {
+        let mut r = Rng(0x00fa_3000 + seed);
+        let mut m = base.clone();
+        let start = world(&mut r, &mut m, seed);
+        let gone = 0x0f00_0000 + 0x100 * r.below(16);
+        let at = match seed % 5 {
+            0 => AGENT + 0xc,
+            1 => CHILDREN + 8,
+            2 => INPUT + 0xc,
+            3 => B + 8,
+            _ => A,
+        };
+        word(&mut m, at, gone);
+        let why = format!("unmapped weld seed {seed} at {at:#x}");
+        faulted += usize::from(compare_faults(&mut code, start, &m, &why).is_err());
+    }
+    assert!(faulted > 20, "{faulted} faulted");
 }
