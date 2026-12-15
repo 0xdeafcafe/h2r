@@ -250,8 +250,9 @@ pub fn import(
 }
 
 /// `name`, or `name 2`, `name 3`... the first that `taken` (lowercased)
-/// lacks, cut on a character to fit the name's cap.
-fn free_name(name: &str, taken: &[String]) -> String {
+/// lacks, cut on a character to fit the name's cap: an import's preset,
+/// and an editor's new or duplicated one.
+pub fn free_name(name: &str, taken: &[String]) -> String {
     let name = if name.trim().is_empty() { "Imported" } else { name.trim() };
     if !taken.contains(&name.to_lowercase()) {
         return name.to_string();
