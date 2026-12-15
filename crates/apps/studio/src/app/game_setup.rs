@@ -923,6 +923,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Blind review #14: with a different variant under the name, the
+    /// inspector's words keep both files: the warning names the file kept,
+    /// the copy line names the copy and its name, Save says it writes a
+    /// copy, and Replace names the file it would overwrite.
+    #[test]
+    fn the_overwrite_warning_names_both_files() {
+        let (mut app, dir) = with_package("overwrite");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
+        let first = app.variants_save().unwrap();
+        assert_eq!(app.variants_destination().unwrap().save_label(), "Save", "its own file");
+        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
+        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
+        let d = app.variants_destination().unwrap();
+        assert_eq!(d.save_label(), "Save a copy");
+        let [warning, copy, replace] = d.copy_words().expect("a different variant holds the name");
+        let kept = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(warning.contains(&kept), "{warning}");
+        assert!(copy.contains("Slayer Pro 2") && copy.contains("Slayer Pro 2.h2variant"), "{copy}");
+        assert_eq!(replace, format!("Replace {kept}..."));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Review #10: with the Game variants form in front, Edit > Undo is the
     /// form's Undo whatever tool is behind, and is off when the form has
     /// no step, never a background document's.

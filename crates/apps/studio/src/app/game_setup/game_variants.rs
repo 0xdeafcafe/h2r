@@ -661,6 +661,26 @@ impl Destination {
         self.copy.as_ref().map_or(self.named.as_path(), |(p, _)| p.as_path())
     }
 
+    /// The inspector's Save button: `Save a copy` while a different variant
+    /// holds the name, so the button says what it does.
+    pub fn save_label(&self) -> &'static str {
+        if self.copy.is_some() { "Save a copy" } else { "Save" }
+    }
+
+    /// While a different variant holds the name, the inspector's three
+    /// lines, each naming its file: the warning, what Save a copy writes,
+    /// and the Replace button (which asks before it overwrites).
+    pub fn copy_words(&self) -> Option<[String; 3]> {
+        let file_of = |p: &Path| p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let (copy, name) = self.copy.as_ref()?;
+        let named = file_of(&self.named);
+        Some([
+            format!("A different variant is saved as {named}."),
+            format!("Save a copy keeps it and saves this one as {name} ({}).", file_of(copy)),
+            format!("Replace {named}..."),
+        ])
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "file": self.named.display().to_string(),

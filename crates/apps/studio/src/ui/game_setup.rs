@@ -49,6 +49,8 @@ pub struct GameSetupUi {
     /// for (the target, the name or key, where it came from).
     skull_place: Option<(String, Option<sk::Destination>)>,
     campaign_place: Option<(String, Option<camp::Destination>)>,
+    /// The file **Replace** would overwrite, while its confirmation is up.
+    replace_confirm: Option<std::path::PathBuf>,
 }
 
 fn send(actions: &mut Vec<Action>, a: SetupAction) {
@@ -1864,6 +1866,7 @@ fn variant_setting(
 pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     app.variants_editor();
     variant_replace_dialog(ui, app, actions);
+    variant_overwrite_dialog(ui, st, actions);
     entry_dialog(ui, app, st, actions);
     let entries = app.variants_entries();
     let dest = app.variants_destination();
@@ -1883,8 +1886,11 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     };
     // A number typed and not yet committed is a change too: Revert drops it.
     let changed = page.dirty();
+    // A different variant under the name: Save keeps it and writes a copy,
+    // and says so on the button.
+    let save = dest.as_ref().map_or("Save", |d| d.save_label());
     controls::action_group(ui, |row| {
-        if row.button(&format!("{} Save###variants-save", icon::SAVE), ButtonKind::Primary) {
+        if row.button(&format!("{} {save}###variants-save", icon::SAVE), ButtonKind::Primary) {
             send(actions, SetupAction::Save(Saved::Variants));
             st.variant_files = None;
             st.type_variants = None;
@@ -1898,18 +1904,16 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     // under the same file is never overwritten unless Replace is chosen.
     let file_of = |p: &std::path::Path| p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     match &dest {
-        Ok(d) => match &d.copy {
-            Some((copy, name)) => {
-                ui.text_colored(
-                    theme::WARN,
-                    format!("{} is a different variant. Save keeps it and saves this one as {name} ({}).", file_of(&d.named), file_of(copy)),
-                );
-                if controls::action(ui, "Replace it", "variants-replace-file") {
-                    send(actions, SetupAction::ReplaceVariant);
-                    st.variant_files = None;
-                    st.type_variants = None;
+        Ok(d) => match d.copy_words() {
+            Some([warning, copy, replace]) => {
+                // Wrapped, each file on its own line: the warning, what
+                // Save a copy writes, and what Replace would overwrite.
+                controls::note(ui, &warning, Some(theme::WARN));
+                controls::note(ui, &copy, None);
+                if controls::action(ui, &replace, "variants-replace-file") {
+                    st.replace_confirm = Some(d.named.clone());
                 }
-                ui.set_item_tooltip(format!("Overwrite {} with this variant", d.named.display()));
+                ui.set_item_tooltip(format!("Asks first: overwrites {} with this variant", d.named.display()));
             }
             None => controls::readout(ui, &format!("Saves to {}", file_of(d.saves_to())), None),
         },
@@ -1971,6 +1975,42 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         && let Some((p, n)) = picked
     {
         send(actions, SetupAction::UseVariant { playlist: p, entry: n });
+    }
+}
+
+const VARIANT_OVERWRITE_POPUP: &str = "Replace a saved variant###variants-overwrite";
+
+/// The confirmation **Replace <file>...** asks before it overwrites a
+/// different variant's file: the exact file, and the one way to do it.
+/// Closing it is Cancel.
+fn variant_overwrite_dialog(ui: &Ui, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    let mut want = st.replace_confirm.is_some();
+    if !want && !ui.is_popup_open(VARIANT_OVERWRITE_POPUP) {
+        return;
+    }
+    let file = st.replace_confirm.clone().unwrap_or_default();
+    let mut answer = None;
+    controls::dialog(ui, VARIANT_OVERWRITE_POPUP, &mut want, [380.0, 150.0], [560.0, 280.0], || {
+        ui.text_wrapped(format!("Overwrite {}?", file.display()));
+        ui.text_wrapped("The variant saved there is replaced by this one; it cannot be brought back.");
+        ui.spacing();
+        controls::action_group(ui, |row| {
+            if row.button("Replace###variants-overwrite-yes", ButtonKind::Danger) {
+                answer = Some(true);
+            }
+            if row.button("Cancel###variants-overwrite-no", ButtonKind::Secondary) {
+                answer = Some(false);
+            }
+        });
+        answer.is_some()
+    });
+    if answer == Some(true) {
+        send(actions, SetupAction::ReplaceVariant);
+        st.variant_files = None;
+        st.type_variants = None;
+    }
+    if answer.is_some() || !want {
+        st.replace_confirm = None;
     }
 }
 

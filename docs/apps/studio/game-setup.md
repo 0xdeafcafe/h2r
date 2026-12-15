@@ -187,13 +187,16 @@ script's options are edited in the Game type script editor, not here.
 The inspector shows where Save writes (`App::variants_destination`).
 The file name comes from the variant's name, so two names can share one
 (`A:B` and `A?B` both give `A_B.h2variant`). When that file exists and is
-not the open one, the inspector warns, and **Save** (and **Save and
-launch**, which saves first) writes a copy under a free name instead
+not the open one, the inspector warns, wrapped, one file a line
+(`Destination::copy_words`): the file kept, then what **Save a copy**
+writes. The Save button reads **Save a copy** then, and it (and **Save
+and launch**, which saves first) writes a copy under a free name instead
 (`Slayer Pro 2`, renaming the variant to match). A name at the 31-unit
 limit is shortened on a character boundary to leave the number room, and
 a copy name the record refuses writes nothing; the open variant is then
-the copy, so the next Save rewrites it. **Replace it** is the
-only way to overwrite the other file (`SaveAs::Replace`).
+the copy, so the next Save rewrites it. **Replace <file>...** is the
+only way to overwrite the other file (`SaveAs::Replace`), and it asks
+first, naming the exact path.
 
 New, Open, a built-in, a saved row, another game type or Close never
 drops a changed variant. Each asks **Save**, **Discard** or **Cancel**
