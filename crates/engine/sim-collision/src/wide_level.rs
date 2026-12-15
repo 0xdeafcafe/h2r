@@ -258,7 +258,8 @@ pub fn hit_of(record: u32, tick: u32) -> Option<WideHit> {
 
 /// The plane of `hit`'s surface, read from the installed level.
 pub fn plane_of_hit(hit: &WideHit) -> Option<WidePlane> {
-    plane_in(&level()?, hit)
+    let level = level()?;
+    plane_in(&level, hit)
 }
 
 /// Drops the hit held under `rest`: its owner was deleted. Nothing
