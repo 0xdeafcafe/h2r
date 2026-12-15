@@ -614,8 +614,49 @@ pub fn scripted_motion(unit_flags: u32, state: u8) -> bool {
     unit_flags & (1 << 22) != 0 || state & HOVER != 0
 }
 
+/// Halo 2's vehicle step, registered under `halo2` like any game's
+/// (docs/dev/game-capabilities.md, "Vehicle physics"): its run is Halo 2's
+/// vehicle update ([`update`]), which the dispatch runs in place
+/// ([`crate::movement::Route::Native`]), so it costs no call and no
+/// allocation. It moves vehicles only; it claims every vehicle definition
+/// (Halo 2's form is the hub every game's drive meets), and [`update`]
+/// names the gap of one with no Halo 2 drive. It claims no biped format,
+/// so it never makes a format's vehicles ambiguous
+/// ([`crate::steps::MovementSteps::vehicle_model`]).
+pub struct Halo2Step;
+
+impl crate::steps::MovementStep for Halo2Step {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo2
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Vehicle
+    }
+    fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+        false
+    }
+    fn claims_vehicle(&self, _: u32, _: &mut dyn crate::steps::StepHost) -> bool {
+        true
+    }
+    fn native(&self) -> bool {
+        true
+    }
+    /// Not called: the dispatch runs Halo 2's update in place. A caller
+    /// that asks anyway gets a named gap, and Halo 2's update runs.
+    fn step(&self, _: crate::movement::Kind, _: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        crate::steps::Step::Unported("Halo 2's vehicle step is the vehicle update, run in place (Route::Native)")
+    }
+}
+
+/// Registers Halo 2's vehicle step ([`Halo2Step`]) in the process's
+/// registry: the composition root, once at startup, beside the other
+/// games' steps.
+pub fn register() {
+    crate::steps::register(std::sync::Arc::new(Halo2Step));
+}
+
 /// Runs `f` over a step's view of the vehicle (for a claim on its
-/// definition, [`crate::steps::MovementSteps::claim_vehicle`]), handing
+/// definition, [`crate::steps::MovementSteps::vehicle_claim`]), handing
 /// back any stores it took.
 fn with_view<H: VehicleHost, R>(
     host: &mut H,
@@ -891,8 +932,21 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
     let steps = host.movement_steps();
     let game = steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete());
-    let claim = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.claim_vehicle(game, datum, view));
-    match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
+    let (driver, mut data) = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_claim(game, datum, view));
+    // Halo 2's step drives on the definition's Halo 2 drive. One with no
+    // friction and no hover points that carries another game's drive
+    // record has none of its own (a converted vehicle the level build refit
+    // no drive onto): it lacks the step's data, a named gap. Only the types
+    // that drive on points can be told this way (0 tread, 1 wheeled, 4
+    // hover): a flier, plane, boat or turret has no points in Halo 2's own
+    // definitions either.
+    if data.native && data.claim == crate::movement::Claim::Has && matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
+        let other = with_view(host, body, driver, datum, def.body.powered_seats, |view| steps.vehicle_record(driver, datum, view));
+        if other.is_some() {
+            data.claim = crate::movement::Claim::Lacks;
+        }
+    }
+    match crate::movement::route(driver, crate::movement::Kind::Vehicle, data) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
@@ -900,21 +954,8 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
                 return eax;
             }
         }
-        crate::movement::Route::Halo2 => {
-            // Halo 2's update reads the definition's Halo 2 drive. One with
-            // no friction and no hover points that carries another game's
-            // drive record has none of its own (a converted vehicle the
-            // level build refit no drive onto): a named gap. Only the types
-            // that drive on points can be told this way (0 tread, 1 wheeled,
-            // 4 hover): a flier, plane, boat or turret has no points in
-            // Halo 2's own definitions either.
-            if matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
-                let other = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_record(game, datum, view));
-                if other.is_some() {
-                    crate::movement::note_gap(crate::movement::MovementModel::Halo2, crate::movement::Kind::Vehicle, datum);
-                }
-            }
-        }
+        // Halo 2's step: its update, below.
+        crate::movement::Route::Native(_) | crate::movement::Route::Halo2 => {}
     }
     note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
