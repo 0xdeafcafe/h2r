@@ -1358,3 +1358,28 @@ fn scenario_undo_reaches_the_tag_edits_the_dirty_mark_counts() {
     app.dispatch(Action::Redo);
     assert_eq!(fields(&app)["speed"], json!(4.0));
 }
+
+/// A block the map stores once and points two tags at (two shaders'
+/// parameters): the weapon's parts list lies in tag 3's own bytes. An
+/// edit of it through the weapon is refused by name and changes neither
+/// tag, so no dirty mark, diff or patch is put on the other tag.
+#[test]
+fn an_edit_of_data_another_tag_holds_is_refused_and_changes_nothing() {
+    let t = Temp::new("shared-block");
+    let mut src = map();
+    let w = META_FILE + 0x1100;
+    let other = fixture::id(3);
+    put(&mut src, w + 8, 1);
+    put(&mut src, w + 0xc, META + 0x1200);
+    let (mut app, _, _) = app_on(&t.0, src);
+    let owner = app.tags.tag(other).unwrap().name.clone();
+    let before = app.tags.read(other, META + 0x1200, 0xc).unwrap();
+
+    let a = set_field(&app.tags, weap_id(), "parts[0].value", &json!(5)).unwrap();
+    tag(&mut app, a);
+    assert_eq!(app.tags.read(other, META + 0x1200, 0xc).unwrap(), before);
+    assert!(!app.tags.is_changed(other));
+    assert!(!app.tags.is_changed(weap_id()));
+    let said = app.status().map(|s| s.text().to_owned()).unwrap_or_default();
+    assert!(said.contains(&owner) && said.contains("shares"), "{said}");
+}
