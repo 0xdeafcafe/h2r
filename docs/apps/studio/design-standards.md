@@ -722,7 +722,7 @@ The layout file can't bring an old place back: `lib.rs::context` drops its
 
 Left movable, and why (`MOVABLE` in `anchored.rs`):
 
-- `web/shell.rs`: the browser build's panels dock into its own dock space,
+- `crates/apps/studio/src/web/shell.rs`: the browser build's panels dock into its own dock space,
   which is their region; a user may float or redock them.
 - `headless/`: the test harness's own test windows.
 

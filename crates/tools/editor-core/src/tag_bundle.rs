@@ -425,6 +425,7 @@ mod tests {
             reserved: false,
             axes: Vec::new(),
             view: None,
+            range: None,
         }
     }
 

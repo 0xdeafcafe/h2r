@@ -4639,7 +4639,6 @@ impl Drop for PopupStyle<'_> {
     }
 }
 
-#[cfg(feature = "native")]
 pub mod motion;
 pub mod type_glyph;
 
