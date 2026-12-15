@@ -324,13 +324,17 @@ anchor, flags, registrations, offsets and effects: its frame) gets
 `0x0806` (`walk::DEPLETION_FRAME`) and the same two inputs. The native
 layered shield keeps its own draw.
 
-While the shield reads zero the two flash as Halo 3's shield does
+While the shield reads zero they flash as Halo 3's shield does
 ([the note](../../../games/h3/notes/2026-12-15-shield-empty-evidence.md)):
 
 | Piece | Rest | Peak | Where |
 |---|---|---|---|
 | the meter, drawn whole | `WARNING_REST`, `#032037` | `WARNING_PEAK`, `#f02525` | `walk::bitmap_widget` gives its shader a fill of 1; `walk::depletion_colour`, applied by `hud_native::tint_meter` |
 | the frame | its own colours | `#f02525` | `walk::frame_warning`, applied by `hud_native::blend` |
+| a glow, special type `0x0810` (`walk::DEPLETION_GLOW`), its own inputs | a tenth of its texels' alpha (`GLOW_REST`) in `GLOW_COLOUR`, `#ff1111` | all of it | shown only while empty (`walk::target_shown`); `walk::glow_colour` by way of `target_colour`, applied by `hud_native::tint` through `widget_gradient_flash`; its shader is given no inputs |
+
+The Halo 3 converter writes the glow itself (`h3_convert::hud::GLOW_SPECIAL`:
+the shield on input 16, the HUD clock on input 2), not the build.
 
 `walk::warning_strength` is the flash: rest to peak in `WARNING_RISE`
 (0.15 seconds) and as long back, on the HUD clock. A frame's shader is
@@ -345,7 +349,8 @@ Tests: `a_depleted_meter_flashes_red_until_the_first_recharge`,
 `the_warning_flash_rises_and_falls_in_equal_time`,
 `an_empty_depletion_meter_is_drawn_whole`,
 `a_depletion_frame_moves_to_the_flash_colour_and_gives_its_shader_no_inputs`,
-`a_warning_moves_the_tinted_endpoints_and_keeps_their_alpha`.
+`a_warning_moves_the_tinted_endpoints_and_keeps_their_alpha`,
+`a_depletion_glow_shows_only_while_its_meter_is_empty_and_pulses_its_alpha`.
 
 ### Health meter colours
 

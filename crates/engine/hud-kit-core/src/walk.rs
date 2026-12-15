@@ -325,19 +325,56 @@ pub fn on_target(widget: &[u8], inputs: &[f32; 4]) -> bool {
 /// [`RETICLE_HALVES`]). A stock widget that reads `0x12` with any other
 /// special type keeps its own colour.
 pub fn target_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    // A depletion glow takes its colour the same way ([`glow_colour`]).
+    if special(widget) == Some(DEPLETION_GLOW) {
+        return glow_colour(widget, inputs);
+    }
     let reticle = special(widget).is_some_and(|s| s == TARGET_RETICLE || s == FOLLOW_RETICLE || RETICLE_HALVES.contains(&s));
     (reticle && on_target(widget, inputs)).then_some(TARGET_COLOUR)
 }
 
 /// Whether bitmap widget `widget` is shown for the aim: a
 /// [`TARGET_RETICLE`] only on a target, a [`REST_RETICLE`] only off one,
-/// any other widget always.
+/// a [`DEPLETION_GLOW`] only while its meter is empty, any other widget
+/// always.
 pub fn target_shown(widget: &[u8], inputs: &[f32; 4]) -> bool {
     match special(widget) {
         Some(TARGET_RETICLE) => on_target(widget, inputs),
         Some(REST_RETICLE) => !on_target(widget, inputs),
+        Some(DEPLETION_GLOW) => empty(inputs),
         _ => true,
     }
+}
+
+/// Bitmap special type of a glow around an empty meter: shown only while
+/// its first input (the meter's fill) is empty ([`target_shown`]), the
+/// second the HUD clock; its shader is given neither. It draws its
+/// texels' alpha in [`GLOW_COLOUR`], scaled from [`GLOW_REST`] to 1 on
+/// the warning flash ([`glow_colour`]), through a shader whose colour
+/// [`target_colour`] sets (`widget_gradient_flash`). Clear of the run
+/// from [`DEPLETION_METER`] up.
+pub const DEPLETION_GLOW: u16 = 0x0810;
+
+/// The colour of a [`DEPLETION_GLOW`], RGB: Halo 3's shield glow
+/// (V `ui\chud\spartan`, `shield_meter`, widget `flahsy`: custom colour
+/// a, `#ff1111`, on all its colour outputs).
+pub const GLOW_COLOUR: u32 = 0x00ff_1111;
+
+/// How much of its texels' alpha a [`DEPLETION_GLOW`] keeps at the
+/// flash's rest: Halo 3's `flahsy` (`chud_meter`'s unfilled alpha
+/// `(1 - flash) * d + flash * c`, scalar d 0.1, c 1).
+pub const GLOW_REST: f32 = 0.1;
+
+/// The colour of a [`DEPLETION_GLOW`] while its meter is empty, ARGB: the
+/// RGB is [`GLOW_COLOUR`], the alpha what of the texels' alpha it keeps,
+/// from [`GLOW_REST`] at the flash's rest to 1 at its peak
+/// ([`warning_strength`]).
+pub fn glow_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if special(widget) != Some(DEPLETION_GLOW) || !empty(inputs) {
+        return None;
+    }
+    let kept = GLOW_REST + (1.0 - GLOW_REST) * warning_strength(inputs[1]);
+    Some((((kept * 255.0).round() as u32).min(255) << 24) | GLOW_COLOUR)
 }
 
 /// The colour an empty meter rests at between flashes, RGB: Halo 3's shield
@@ -842,7 +879,7 @@ pub fn bitmap_widget(
     // shader is not given.
     match u16_at(w, 0x60) {
         DEPLETION_METER if empty(inputs) => pending[0].1 = 1.0f32.to_bits(),
-        DEPLETION_FRAME => {
+        DEPLETION_FRAME | DEPLETION_GLOW => {
             pending[0].1 = 0;
             pending[1].1 = 0;
         }

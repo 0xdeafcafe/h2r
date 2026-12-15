@@ -924,3 +924,33 @@ fn a_digit_widget_draws_its_places_digit_as_that_sprite() {
     let d = bitmap_widget(&w, &[7.0, 0.0, 0.0, 0.0], &record(), &FULL, None, &sheet, &art(), &no_effects).unwrap().unwrap();
     assert_eq!(d.sprite.image, 0);
 }
+
+#[test]
+fn a_depletion_glow_shows_only_while_its_meter_is_empty_and_pulses_its_alpha() {
+    let mut w = bitmap(1, 1, 0);
+    w[5] = 2;
+    let mut r = record();
+    put_f32(&mut r, 0x2c, 0.0);
+    let mut s = session();
+    s.clock = (0, WARNING_RISE);
+    let read = |w: &[u8], r: &[u8], s: &Session| {
+        let i = inputs(&w[4..8], r, None, s);
+        (target_shown(w, &i), target_colour(w, &i))
+    };
+    // Unmarked, a widget on the shield is shown in its own colour.
+    assert_eq!(read(&w, &r, &s), (true, None));
+    put_u16(&mut w, 0x60, DEPLETION_GLOW);
+    // At the flash's rest a tenth of its alpha, all of it at the peak.
+    assert_eq!(read(&w, &r, &s), (true, Some(0x1aff_1111)));
+    s.clock.0 = 1;
+    assert_eq!(read(&w, &r, &s), (true, Some(0xffff_1111)));
+    // With any charge it is not drawn.
+    for fill in [0.001, 1.0, 2.0] {
+        put_f32(&mut r, 0x2c, fill);
+        assert_eq!(read(&w, &r, &s), (false, None));
+    }
+    // Its shader sees no inputs, as a frame's does.
+    let d = bitmap_widget(&w, &[0.0, 7.5, 0.0, 0.0], &r, &FULL, None, &WHOLE, &art(), &no_effects).unwrap().unwrap();
+    assert_eq!([d.quads[0].writes[0].1, d.quads[0].writes[1].1], [0, 0]);
+    assert_eq!((GLOW_COLOUR, GLOW_REST), (0xff_1111, 0.1));
+}
