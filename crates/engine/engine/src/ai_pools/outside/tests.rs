@@ -10,6 +10,8 @@ const STACK: u32 = 0x00d0_0000;
 const ARENA: u32 = 0xa0c8_1000;
 /// Where the block's retail allocations go in these tests.
 const BLOCK: u32 = 0x0080_0000;
+/// The arrays' name string: the init copies its first bytes into each header.
+const NAME: u32 = 0x00d1_0000;
 
 /// A WIDE plan with no room in the block, settled from a bump allocator over the arena.
 fn wide() -> Pools {
@@ -29,6 +31,7 @@ fn made(pools: &Pools) -> FakeGuest {
     set_record(TEST_RECORD);
     let mut g = FakeGuest::new();
     g.put_u32(BLOCK_USED, 0x1000).put_u32(BLOCK_TOP, 0).map(STACK, 0x100).map(TEST_RECORD, RECORD_BYTES);
+    g.put(NAME, b"ai\0");
     for &(at, len) in &pools.outside_spans() {
         g.map(at, len);
     }
@@ -52,7 +55,7 @@ fn made(pools: &Pools) -> FakeGuest {
             Answer::Pass => (block, pool.retail),
             Answer::Refused(r) => panic!("{r}"),
         };
-        DatumArray::at(buffer).initialize_contiguous(&mut g, 0, count as i32, pool.element as i32, 0, 0).unwrap();
+        DatumArray::at(buffer).initialize_contiguous(&mut g, NAME, count as i32, pool.element as i32, 0, 0).unwrap();
         g.put_u32(pool.global, buffer);
     }
     g.put_u16(CHECKPOINT_SLOT, u16::MAX);
