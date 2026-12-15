@@ -53,7 +53,7 @@ group phmo 0x110 align 4
     0xc string alignment_marker_name
     0x10 pad 0x8
     0x18 f32 hookes_law_e
-    0x1c f32 linear_dead_radius -- D public layout name
+    0x1c f32 linear_dead_radius min=0 -- D public layout name
     0x20 f32 center_acceleration -- D public layout name
     0x24 f32 center_max_velocity -- D public layout name
     0x28 f32 axis_acceleration -- D public layout name
@@ -85,7 +85,7 @@ group phmo 0x110 align 4
     0x4 i16 permutation_index
     0x6 pad 0x2
     0x8 f32[3] bounding_sphere_offset -- D collision.rs RigidBody::bounding_sphere_offset
-    0x14 f32 bounding_sphere_radius -- D collision.rs RigidBody::bounding_sphere_radius
+    0x14 f32 bounding_sphere_radius min=0 -- D collision.rs RigidBody::bounding_sphere_radius
     0x18 flags16 flags bits=no_collisions_with_self|only_collide_with_environment|disable_effects|does_not_interact_with_environment|best_early_mover_body|has_no_phantom_power_version
     0x1a enum16 motion_type values=sphere|stabilized_sphere|box|stabilized_box|keyframed|fixed
     0x1c i16 no_phantom_body_index
@@ -121,10 +121,10 @@ group phmo 0x110 align 4
     0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26 (collision.md "Shapes")
     0x28 u32 user_data
-    0x2c f32 radius -- D collision.rs Sphere::radius
+    0x2c f32 radius min=0 -- D collision.rs Sphere::radius
     0x30 u32 transform_runtime_code_pointer runtime=1 -- E transform shape at +0x30 (0x001eaf30 returns +0x30)
     0x34 i16 transform_size
-    0x36 i16 transform_count
+    0x36 i16 transform_count min=0
     0x38 u32 transform_user_data reserved=1 -- Havok header +8, before the child pointer at +0x3c
     0x3c u32 transform_child_pointer reserved=1 -- Pointer after the transform shape header
     0x40 f32[3] rotation_x -- D transform rotation row 0 (collision.rs transform)
@@ -142,7 +142,7 @@ group phmo 0x110 align 4
     0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
     0x28 u32 user_data
-    0x2c f32 radius -- D; V repeated in the w of both end points on 1,242 of 1,263 pills
+    0x2c f32 radius min=0 -- D; V repeated in the w of both end points on 1,242 of 1,263 pills
     0x30 f32[3] bottom -- D end point (collision.rs Pill::bottom)
     0x3c f32 bottom_w -- usually the radius again (collision.md)
     0x40 f32[3] top -- D end point (collision.rs Pill::top)
@@ -153,12 +153,12 @@ group phmo 0x110 align 4
     0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
     0x28 u32 user_data
-    0x2c f32 radius
+    0x2c f32 radius min=0
     0x30 f32[3] half_extents -- D collision.rs BoxShape::half_extents
-    0x3c f32 convex_radius -- D collision.rs BoxShape::radius
+    0x3c f32 convex_radius min=0 -- D collision.rs BoxShape::radius
     0x40 u32 transform_runtime_code_pointer runtime=1 -- E transform shape at +0x40 (0x001eaf30 returns +0x40)
     0x44 i16 transform_size
-    0x46 i16 transform_count
+    0x46 i16 transform_count min=0
     0x48 u32 transform_user_data reserved=1 -- Havok header +8, before the child pointer at +0x4c
     0x4c u32 transform_child_pointer reserved=1 -- Pointer after the transform shape header
     0x50 f32[3] rotation_x -- D; V unit length on all 1,117 boxes
@@ -176,7 +176,7 @@ group phmo 0x110 align 4
     0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
     0x28 u32 user_data
-    0x2c f32 radius
+    0x2c f32 radius min=0
     0x30 f32[3] aabb_half_extents -- E/V collision.rs Polyhedron::aabb_half_extents
     0x3c f32 w_axis_aligned_bounding_box_half_extents
     0x40 f32[3] aabb_center -- E/V collision.rs Polyhedron::aabb_center
@@ -209,7 +209,7 @@ group phmo 0x110 align 4
   0x90 block lists 0x38 align 16 -- E shape type 0xe, V
     0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
     0x4 i16 size
-    0x6 i16 count
+    0x6 i16 count min=0
     0x8 u32 list_shape_user_data reserved=1 -- Havok header +8, before the child array at +0xc
     0xc u32 runtime_children_pointer reserved=1 -- E runtime pointer (collision.rs List)
     0x10 u32 child_count -- E 0x001ea9c0
@@ -233,7 +233,7 @@ group phmo 0x110 align 4
   0xa0 block mopps 0x14 align 8 -- E shape type 0xf, V
     0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
     0x4 i16 size
-    0x6 i16 count
+    0x6 i16 count min=0
     0x8 u32 user_data
     0xc u16 child_shape_type -- E 0x001eae11..0x001eae24: the child must be a list
     0xe u16 child_shape_index -- E
@@ -291,12 +291,12 @@ group phmo 0x110 align 4
   0x108 block type6_shapes 0x20 align 4 -- E shape type 6 (0x001eaf30), V
     0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
     0x4 i16 size
-    0x6 i16 count
+    0x6 i16 count min=0
     0x8 u32 user_data
     0xc u16 child_shape_type -- E 0x001eaeb6..0x001eaed3 resolves the child through the shape resolver
     0xe u16 child_shape_index -- E
     0x10 i32 collision_filter
     0x14 u32 child_runtime_code_pointer runtime=1
     0x18 i16 child_size
-    0x1a i16 child_count
+    0x1a i16 child_count min=0
     0x1c u32 material_key -- E 0x001eae93..0x001eaefa preserves the callback's +8, 0x001eb229 reads it, 0x001d25a9 indexes materials with it

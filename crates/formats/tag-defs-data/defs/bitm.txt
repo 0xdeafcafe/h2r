@@ -8,7 +8,7 @@ group bitm 0x4c align 4
   0xc f32 sharpening doc="Sets the sharpening strength for the bitmap." -- V: source span +0xc..+0x10 seen=5; floats
   0x10 f32 bump_height doc="Sets the height scale for a bump map." -- V: source span +0x10..+0x14 seen=many; floats
   0x14 enum16 sprite_sheet_budget doc="Selects the sheet size used to budget sprite storage." values=f_32x32|f_64x64|f_128x128|f_256x256|f_512x512|f_1024x1024 -- V: source span +0x14..+0x18 seen=14
-  0x16 i16 sprite_sheet_count doc="Sets the number of sheets budgeted for sprites."
+  0x16 i16 sprite_sheet_count min=0 doc="Sets the number of sheets budgeted for sprites."
   0x18 i16 source_plate_width doc="Gives the source plate width in pixels." -- V: source span +0x18..+0x1c seen=many
   0x1a i16 source_plate_height doc="Gives the source plate height in pixels."
   0x1c u32 compressed_plate_size reserved=1 -- V retained size of source colour plate data, data itself stripped
@@ -22,7 +22,7 @@ group bitm 0x4c align 4
   0x3c block sequences 0x3c align 4 -- V count/stride spans bounded and aligned (rebuild.rs:60) (docs/formats/map/map-format.md:375)
     0x0 u8[32] name -- retail reference fixed ASCII sequence name
     0x20 i16 first_image doc="Indexes the first image belonging to the sequence." -- V: source span +0x20..+0x24 seen=many
-    0x22 i16 image_count doc="Counts the images belonging to the sequence."
+    0x22 i16 image_count min=0 doc="Counts the images belonging to the sequence."
     0x24 pad 0x10 -- V zero on Xbox
     0x34 block sprites 0x20 align 4 -- V spans bounded (rebuild.rs:77); coordinates never rendered (map-format.md:376)
       0x0 i16 image_index doc="Selects the image used by this sprite." -- V: the packed word at +0 has eight observed values

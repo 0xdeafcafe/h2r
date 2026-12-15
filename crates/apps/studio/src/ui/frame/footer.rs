@@ -360,6 +360,8 @@ fn activity(ui: &Ui, app: &mut App, room: Cell, work: &Work) -> f32 {
     }
     if clicked && imports {
         app.imports_show(true, None);
+    } else if clicked && lead.key == "extract" {
+        app.extract_show();
     } else if clicked {
         app.frame.drawer = Some(Drawer::Jobs);
         app.jobs.focus = Some(lead.key.clone());
@@ -387,7 +389,14 @@ fn work_tip(ui: &Ui, work: &Work, imports: bool) {
             }
             ui.dummy([TIP_W, ui.text_line_height() + 4.0]);
         }
-        ui.text_colored(theme::FAINT, if imports { "Click to open Imports" } else { "Click to open Jobs" });
+        let opens = if imports {
+            "Click to open Imports"
+        } else if work.lead().key == "extract" {
+            "Click to open Extract"
+        } else {
+            "Click to open Jobs"
+        };
+        ui.text_colored(theme::FAINT, opens);
     });
 }
 

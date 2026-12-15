@@ -4,8 +4,8 @@
 # (LightmapLighting, LightProbe) and geometry.rs (GeometryBlockInfo, BlockResource, parts);
 # evidence in docs/formats/tags/structure-bsp.md ("Lightmap") and lighting.md.
 group ltmp 0x104 align 4
-  0x0 f32 search_distance_lower_bound
-  0x4 f32 search_distance_upper_bound
+  0x0 f32 search_distance_lower_bound min=0
+  0x4 f32 search_distance_upper_bound min=0
   0x8 f32 luminels_per_world_unit
   0xc f32 output_white_reference
   0x10 f32 output_black_reference
@@ -42,9 +42,9 @@ group ltmp 0x104 align 4
       0x14 enum16 geometry_classification values=worldspace|rigid|rigid_boned|skinned|unsupported
       0x16 flags16 geometry_compression_flags bits=compressed_position|compressed_texcoord|compressed_secondary_texcoord
       0x18 u8[8] compression_info_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
-      0x20 i8 hardware_node_count
+      0x20 i8 hardware_node_count min=0
       0x21 i8 node_map_size
-      0x22 i16 software_plane_count
+      0x22 i16 software_plane_count min=0
       0x24 u16 subpart_count -- V equals the loaded subpart count (structure-bsp.md:70)
       0x26 flags16 section_lighting_flags bits=has_lightmap_texcoords|has_lightmap_incident_radiance|has_lightmap_colors|has_lightmap_precomputed_radiance_transfer
       0x28 raw block_raw -- V raw pointer of the geometry block info, 0xffffffff in lightmaps (geometry.rs:243; structure-bsp.md:105,117)
@@ -74,7 +74,7 @@ group ltmp 0x104 align 4
           0xa u16 first_subpart -- V tiling (geometry.rs:703)
           0xc u16 subpart_count -- V tiling (geometry.rs:704)
           0xe i8 maximum_nodes_vertex
-          0xf i8 contributing_compound_node_count
+          0xf i8 contributing_compound_node_count min=0
           0x10 f32[3] bounding_sphere_center -- V the centre of the box at +0x30 (structure-bsp.md:218)
           0x1c i8 node_index_0
           0x1d i8 node_index_1
@@ -83,7 +83,7 @@ group ltmp 0x104 align 4
           0x20 f32 node_weight_0
           0x24 f32 node_weight_1
           0x28 f32 node_weight_2
-          0x2c f32 bounding_sphere_radius -- E 0x00045da1 (structure-bsp.md:219)
+          0x2c f32 bounding_sphere_radius min=0 -- E 0x00045da1 (structure-bsp.md:219)
           0x30 f32[6] bounds -- V box of the part's vertices, x/y/z min,max (structure-bsp.md:220)
         0x8 block subparts 0x8 align 4 -- V element 8 (structure.rs:26; structure-bsp.md:178)
           0x0 u16 first_index -- V (geometry.rs:711)
@@ -107,8 +107,8 @@ group ltmp 0x104 align 4
           0x14 u32[3] runtime_resource_header reserved=1 -- E 0x00223d0f builds the resource header
         0x40 u32 runtime_index_buffer reserved=1 -- Xbox section layout, index buffer pointer
     0x28 block cluster_render_info 0x4 align 4 -- E 0x0004d3f3, 0x000d1732 [group+2Ch], one per cluster (structure-bsp.md:279; structure.rs:545)
-      0x0 i16 bitmap_index -- E 0x0004d3ff: page in the lightmap bitmap, -1 none (structure.rs:356,481)
-      0x2 i8 palette_index -- E 0x0004d406, cmp -1 at 0x0004d40a (structure.rs:357,482)
+      0x0 i16 bitmap_index min=-1 -- E 0x0004d3ff: page in the lightmap bitmap, -1 none (structure.rs:356,481)
+      0x2 i8 palette_index min=-1 -- E 0x0004d406, cmp -1 at 0x0004d40a (structure.rs:357,482)
       0x3 pad 0x1
     0x30 block instance_geometry 0x54 align 8 -- V geometry header, one per instanced definition (structure-bsp.md:280; structure.rs:546)
       0x0 u16 total_vertex_count -- V (structure.rs:74)
@@ -132,9 +132,9 @@ group ltmp 0x104 align 4
         0x20 f32[2] texcoord_bounds_y axes=min|max
         0x28 f32[2] secondary_texcoord_bounds_x axes=min|max
         0x30 f32[2] secondary_texcoord_bounds_y axes=min|max
-      0x20 i8 hardware_node_count
+      0x20 i8 hardware_node_count min=0
       0x21 i8 node_map_size
-      0x22 i16 software_plane_count
+      0x22 i16 software_plane_count min=0
       0x24 u16 subpart_count -- V (structure-bsp.md:70)
       0x26 flags16 section_lighting_flags bits=has_lightmap_texcoords|has_lightmap_incident_radiance|has_lightmap_colors|has_lightmap_precomputed_radiance_transfer
       0x28 raw block_raw -- V (geometry.rs:243)
@@ -164,7 +164,7 @@ group ltmp 0x104 align 4
           0xa u16 first_subpart -- V (geometry.rs:703)
           0xc u16 subpart_count -- V (geometry.rs:704)
           0xe i8 maximum_nodes_vertex
-          0xf i8 contributing_compound_node_count
+          0xf i8 contributing_compound_node_count min=0
           0x10 f32[3] bounding_sphere_center -- V (structure-bsp.md:218)
           0x1c i8 node_index_0
           0x1d i8 node_index_1
@@ -173,7 +173,7 @@ group ltmp 0x104 align 4
           0x20 f32 node_weight_0
           0x24 f32 node_weight_1
           0x28 f32 node_weight_2
-          0x2c f32 bounding_sphere_radius -- E 0x00045da1 (structure-bsp.md:219)
+          0x2c f32 bounding_sphere_radius min=0 -- E 0x00045da1 (structure-bsp.md:219)
           0x30 f32[6] bounds -- V (structure-bsp.md:220)
         0x8 block subparts 0x8 align 4 -- V (structure.rs:26)
           0x0 u16 first_index -- V (geometry.rs:711)
@@ -207,7 +207,7 @@ group ltmp 0x104 align 4
       0x94 f32[3] rotation_axis axes=x|y|z
       0xa0 f32 rotation -- E 0x00022850: sine/cosine into coefficient rotation 0x00143600 (lighting.md:87; lighting.rs:94)
       0xa4 f32[3] interpolated_direction -- E 0x00022cf0: interpolated alongside the coefficients (lighting.md:88; lighting.rs:95)
-      0xb0 f32[3] color_tint view=rgb -- retail reference RGB floats
+      0xb0 f32[3] color_tint view=rgb min=0 max=1 -- retail reference RGB floats
       0xbc enum16 procedural_override values=no_override|cie_clear_sky|cie_partly_cloudy|cie_cloudy|directional_light|cone_light|sphere_light|hemisphere_light
       0xbe flags16 flags bits=lock_values
       0xc0 f32[3] procedural_parameter_0 axes=x|y|z

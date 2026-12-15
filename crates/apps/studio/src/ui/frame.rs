@@ -669,7 +669,7 @@ impl Studio {
             }
             Body::Bench => self.bench(ui, app, gpu, r.main, actions),
             Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r.main, actions),
-            Body::Page(page) => self.page(ui, app, page, r.main),
+            Body::Page(page) => self.page(ui, app, gpu, page, r.main),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r.above, actions);
@@ -693,20 +693,22 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Devices and Imports
-    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with no
-    /// game paired and says how to pair one.
-    fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
+    /// the dock holds or hides: the Engine pages, Devices, Imports and Pose
+    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
+    /// nothing to show (no game paired, no character) and says what to do.
+    fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs) = (&mut self.workspace, &self.fonts, self.dialogs);
+        let (workspace, fonts, dialogs, pose) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose);
         window.build(|| match page {
             LinkPage::Session => super::engine_session::draw(ui, app),
             LinkPage::Rendering => super::engine_rendering::draw(ui, app),
             LinkPage::Objects => super::engine_objects::draw(ui, app),
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
+            LinkPage::Pose => super::pose_page::draw(ui, app, gpu, pose),
+            LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
         });
@@ -1687,7 +1689,7 @@ mod page_tests {
 
         // The Engine pages, Devices and Imports draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

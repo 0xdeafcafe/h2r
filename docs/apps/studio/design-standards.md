@@ -877,18 +877,22 @@ The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
 
 A frame is drawn only while something changes: an animation asks for
 frames while it runs and stops when it ends. Nothing loops at rest. With
-the system's Reduce Motion on every duration is 0 and the looping forms
-are still. The timings are the constants `theme::ANIM_*`, in seconds; the
-controls do not animate with them yet.
+the system's Reduce Motion on (`accessibilityDisplayShouldReduceMotion`,
+read once a second) every duration is 0 and the looping forms are still.
+The timings are the constants `theme::ANIM_*`, in seconds.
 
 | What | Motion | Time |
 |---|---|---|
 | Hover fill on rows, ghost buttons, tabs | fade in, fade out | 0.08, 0.14 (`ANIM_HOVER_IN`, `_OUT`) |
-| A press, a selection moving, an error on a field | none: at once | 0 |
+| A press | lands at once, lets go over 0.08 | 0, 0.08 |
+| A selection moving in a list, an error on a field | none: at once | 0 |
 | A tab's underline, a segmented pill | slides to the new place, ease-out cubic | 0.16 (`ANIM_MOVE`) |
 | A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
 | A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
-| A popup, a menu, a tooltip | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
+| A popup, a menu | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
+| A tooltip | opens 0.4 s into a hover, fades in; a neighbour's within 0.3 s swaps in at once | 0.4, 0.09 (`TOOLTIP_DELAY`, `ANIM_POPUP`, `TOOLTIP_SWAP`) |
+| A preview's picture or waveform | fades in over its skeleton, same rectangle | 0.12 (`ANIM_PREVIEW`) |
+| A load's spinner (`states::loading`) | shows only once the load has run 0.15 s: a short load never flashes it | 0.15 (`states::LOADING_SHOW`) |
 | A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
 | A toast | slides in 12 pt and fades; fades out | 0.16, 0.20 (`ANIM_TOAST_IN`, `_OUT`) |
 | A determinate bar | eases to each new value | 0.12 (`ANIM_PROGRESS`) |
@@ -897,3 +901,67 @@ controls do not animate with them yet.
 
 The three looping forms run only while what they report runs and its row
 is on screen.
+
+### How the controls move
+
+`theme::motion` holds one value per key, a `u32`: the item's ImGui id, or
+a strip's id for its underline or pill.
+
+| Call | Does | Starts at |
+|---|---|---|
+| `fade(key, on, rise, fall)` | linear 0 to 1 while `on`, back to 0 | 0 |
+| `slide(key, target, dur)` | ease-out cubic to `target`, from where it is when the target moves | its target: nothing moves on first sight |
+| `item_states(hovered, held)` | the last item's hover and press, for painters with no `Ui` | rest |
+
+- A key no frame touches for two frames is dropped, so a control that
+  scrolls back into view starts at rest.
+- Two callers that give one key different targets in a frame make it
+  snap from then on, never animate forever.
+- One step is at most 1/30 s: the first frame after an idle wait does not
+  finish an 80 ms hover in one jump.
+
+The shared controls draw through it:
+
+| Control | What eases |
+|---|---|
+| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards, menu rows) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
+| button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
+| `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
+| tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |
+| segments (`theme::segmented`, `drawer::segments`) | underline or pill slides under the labels (`Layers`) |
+| a menu row's switch | knob slides, track fills (`ANIM_SWITCH`) |
+| checkbox, combo, splitters | fill, border, rule |
+| field rows (`fields::hierarchy::row_backdrop`), Bytes cells | hover fill, cell outline |
+
+### Hover
+
+- A clickable control shows the hand cursor (`press_box`).
+- Stacked rows tile: `row_press_box` reaches each row's hit box down over
+  the item spacing to the next row at the same pitch, and a tree node or
+  a field row holds its hover over that spacing, so the pointer never
+  falls between rows.
+- Moving within an item keeps its look steady.
+
+### The idle rule
+
+`Studio::frame` ends with `theme::fade_floating` and `motion::settle`:
+while any value is between rest and target it asks for the next frame
+(`perf::keep_drawing("motion")`); a settled frame asks for nothing and the
+window idles. Headless captures snap every ease
+(`motion::force_reduced(Some(true))`) so a picture is never mid-fade.
+
+### Preview slots
+
+A preview that loads (the tag hover card's picture and waveform, the Tags
+gallery's thumbnails) is laid out at its final size from the first frame,
+so its card never changes shape (`theme::preview_slot`).
+
+| Part | Look |
+|---|---|
+| Slot | the hover card's 4:3 at the card's width, a bitmap fitted and centred in it; a 56 pt waveform band |
+| Skeleton, until read | the input well, the kind's glyph faint in its middle |
+| Media | fades in over the skeleton; ready on first sight, shown at once |
+| A read that stalls its frame | waits one frame, so the skeleton shows first |
+
+Measured by `headless::flicker` (still pages compared pixel by pixel, a
+pointer swept across rows, the idle rule, a card's rectangle).

@@ -70,6 +70,10 @@ const OTHER_KINDS: &[&str] = &[
     "imports",
     // The tools' pages (docs/apps/studio/frame.md, "Tool pages").
     "tool",
+    // The Pose page (docs/apps/studio/pose-studio.md).
+    "pose",
+    // The Extract tool (docs/apps/studio/extract.md).
+    "extract",
 ];
 
 impl Address {

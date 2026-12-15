@@ -553,6 +553,13 @@ Studio), and brought to the loudness of their lines on the disc.
 **Fine-tune** trains the clone on the whole dataset for a closer voice; it
 needs about ten minutes of their speech and takes a while.
 
+**Inventory**, under Setup, shows what your disc and your imported Halo 1
+and Halo 3 levels hold for voices before you build anything: per game, the
+minutes of usable speech, how many lines have a subtitle, a transcript or
+are still waiting, and the share of speech with a subtitle. **Read
+sources** reads every map once (it changes no file); hover a game for its
+matches and the lines it could not pair.
+
 Everything stays on your Mac: the clips, the transcripts, the model and
 the lines are under `<data>/voices/` and Studio's caches, and nothing is
 uploaded. A line with a clip id can be copied into a checkout like an

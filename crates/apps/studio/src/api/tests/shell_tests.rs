@@ -1029,7 +1029,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let pages = [
-        "session", "rendering", "objects", "devices", "imports", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
+        "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
         "playlists", "rules", "skulls", "campaigns", "game-variants",
     ];
     for page in pages {
@@ -1047,7 +1047,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     }
 
-    for page in ["session", "rendering", "objects", "devices", "imports", "vr", "strings", "fonts", "films"] {
+    for page in ["session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films"] {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": page}));
         assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")), "{closed}");

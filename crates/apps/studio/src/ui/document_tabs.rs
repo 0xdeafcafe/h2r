@@ -463,6 +463,8 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Objects => "Objects: the paired game's object table, pools and memory",
         LinkPage::Devices => "Devices: build, install and debug apps for Apple devices, Quest and Xbox",
         LinkPage::Imports => "Imports: Halo 1, Halo 3 and Campaign Evolved conversions and their gaps",
+        LinkPage::Pose => "Pose: pose a character's bones and face and see it drawn",
+        LinkPage::Extract => "Extract: tags out as glb, wav, png and json files",
         LinkPage::Films => "Captures: the films and screenshots of this machine's game",
         LinkPage::Packages => "Packages: the packages the open scenario writes to",
         LinkPage::Strings => "Strings: the string tables",

@@ -132,6 +132,8 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("tool", "shortcuts") => icon::COMMAND,
         ("tool", "new-asset") => icon::PALETTE,
         ("tool", "generate-lightmaps") => icon::ZAP,
+        ("pose", _) => icon::RUN,
+        ("extract", _) => icon::PACKAGE_OPEN,
         (crate::app::films::LIBRARY | crate::app::films::FILM, _) => icon::FILM,
         (crate::app::films::SHOT, _) => icon::IMAGE,
         ("text", _) => strings_page().0,

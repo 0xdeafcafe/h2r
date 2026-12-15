@@ -9,19 +9,19 @@ group ligh 0xe4 align 4
   0x10 f32 shadow_quality_bias
   0x14 enum16 shadow_tap_bias values=3_tap|_|1_tap
   0x16 pad 0x2 -- V zero on Xbox
-  0x18 f32 radius -- V a sphere's radius, world units
-  0x1c f32 specular_radius -- V equal to the radius on most spheres; name D
-  0x20 f32 near_width -- V a cone's width at its apex
+  0x18 f32 radius min=0 -- V a sphere's radius, world units
+  0x1c f32 specular_radius min=0 -- V equal to the radius on most spheres; name D
+  0x20 f32 near_width min=0 -- V a cone's width at its apex
   0x24 f32 height_stretch -- V a cone's height over width
   0x28 f32 field_of_view -- V a cone's full angle, radians in the cache
   0x2c f32 falloff_distance -- V where a cone starts to fade
-  0x30 f32 cutoff_distance -- V a cone's range
+  0x30 f32 cutoff_distance min=0 -- V a cone's range
   0x34 u32 interpolation applies=frame -- E 0x000c0dc9: how the colours follow intensity
   0x38 f32[2] bloom_bounds axes=min|max doc="Lower and upper bloom values." -- V Xbox bounds at +0x38 and +0x3c
-  0x40 f32[3] specular_colour_lower applies=frame view=rgb -- E record +0xe0 interpolates +0x40/+0x4c by intensity
-  0x4c f32[3] specular_colour_upper applies=frame view=rgb -- E as above
-  0x58 f32[3] diffuse_colour_lower applies=frame view=rgb -- E record +0xd4 interpolates +0x58/+0x64 by intensity
-  0x64 f32[3] diffuse_colour_upper applies=frame view=rgb -- E as above
+  0x40 f32[3] specular_colour_lower applies=frame view=rgb min=0 max=1 -- E record +0xe0 interpolates +0x40/+0x4c by intensity
+  0x4c f32[3] specular_colour_upper applies=frame view=rgb min=0 max=1 -- E as above
+  0x58 f32[3] diffuse_colour_lower applies=frame view=rgb min=0 max=1 -- E record +0xd4 interpolates +0x58/+0x64 by intensity
+  0x64 f32[3] diffuse_colour_upper applies=frame view=rgb min=0 max=1 -- E as above
   0x70 f32[2] brightness applies=frame -- E record +0xec, a scalar from these bounds
   0x78 tagref bitmap groups=bitm -- V class; the gel (D)
   0x80 enum16 specular_mask values=default|none|gel_alpha|gel_color
@@ -32,7 +32,7 @@ group ligh 0xe4 align 4
   0x8c enum16 specular_contrast values=default|high|low|very_low
   0x8e enum16 falloff_geometry values=default|directional|spherical
   0x90 tagref lens_flare groups=lens -- V class
-  0x98 f32 bounding_radius
+  0x98 f32 bounding_radius min=0
   0x9c tagref mgs2 groups=MGS2 -- V class; E the effect part switch creates this class (0x0017a8db)
   0xa4 enum16 default_lightmap_setting values=dynamic_only|dynamic_with_lightmaps|lightmaps_only
   0xa6 pad 0x2 -- V zero on Xbox

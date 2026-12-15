@@ -30,6 +30,7 @@ mod light_bake;
 mod mesh_ask;
 mod imports_page;
 mod tool_pages;
+mod extract_page;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -39,6 +40,7 @@ mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;
+mod pose_page;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
@@ -307,6 +309,8 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
+    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    pose: pose_page::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
@@ -472,6 +476,7 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
+            pose: pose_page::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
@@ -543,6 +548,7 @@ impl Studio {
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
+        app.extract_tick();
         game_script::poll(app);
         self.play.update(app);
         app.sync_tabs();
@@ -552,6 +558,8 @@ impl Studio {
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
         states::begin(self.fonts);
+        // The system's Reduce Motion snaps every transition (theme::motion).
+        theme::motion::set_reduced(theme::motion::system_reduced());
         app.tool_options.shown = None;
         // The Bitmaps canvas drawn in the frame before is the one a PNG
         // dropped now goes into (`Textures::png_drop`).
@@ -578,6 +586,8 @@ impl Studio {
         app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
+        // The Extract tool's run: one tag a frame.
+        app.extract_tick();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);
@@ -705,6 +715,14 @@ impl Studio {
         theme::float_shadows();
         // The text field being typed in keeps one steady outline.
         theme::active_field_ring();
+        // A popup or tooltip that opened fades in; then, while any
+        // transition is still under way, the next frame is drawn at full
+        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
+        // "Motion").
+        theme::fade_floating();
+        if theme::motion::settle(ui) {
+            crate::perf::keep_drawing("motion");
+        }
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;

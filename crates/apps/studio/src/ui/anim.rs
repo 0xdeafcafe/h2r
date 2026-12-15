@@ -26,7 +26,7 @@ use crate::viewport::Gpu;
 mod checks;
 mod edit;
 mod pose;
-mod skeleton;
+pub(crate) mod skeleton;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
@@ -1141,7 +1141,7 @@ fn gizmo(
 
 /// The world matrix has only rigid transforms and uniform scale. Invert the
 /// parent basis directly so a gizmo edits the child in its own local space.
-fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
+pub(crate) fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
     let Some(parent) = parent else {
         return Ok(world);
     };

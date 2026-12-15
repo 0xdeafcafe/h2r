@@ -308,10 +308,9 @@ fn words(ui: &Ui, fonts: &Fonts) {
     theme::group_header(ui, "After H2EK");
     controls::note(
         ui,
-        "The Halo 2 Editing Kit made the tags and levels of Halo 2 for Windows and exported its \
-         scenes as .ass files. Its Error Report showed a bare backside captioned .ASS Error!. ick \
-         keeps the joke, trousers on; the photo turns up in the Problems drawer too when a check \
-         ends with warnings and no errors.",
+        "Someone at Bungie's ass slipped into the H2EK for the Vista public release and gave us \
+         all the ick, especially Microsoft. Some traditions are more important than ass, and need \
+         to be maintained, so ick keeps this one strong. Ickarus flies again.",
         Some(theme::DIM),
     );
 

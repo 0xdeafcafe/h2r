@@ -24,16 +24,16 @@ struct unit 0x1c8
   0x114 f32 hard_death_threshold
   0x118 f32 feign_death_threshold
   0x11c f32 feign_death_time
-  0x120 f32 distance_of_evade_animation
-  0x124 f32 distance_of_dive_animation
+  0x120 f32 distance_of_evade_animation min=0
+  0x124 f32 distance_of_dive_animation min=0
   0x128 f32 stunned_movement_threshold doc="Sets the movement threshold for a stunned unit."
-  0x12c f32 feign_probability doc="Sets the chance of the unit feigning death."
-  0x130 f32 feign_repeat_probability doc="Sets the chance of feigning death again."
+  0x12c f32 feign_probability min=0 max=1 doc="Sets the chance of the unit feigning death."
+  0x130 f32 feign_repeat_probability min=0 max=1 doc="Sets the chance of feigning death again."
   0x134 tagref spawned_turret_character doc="Identifies the character to spawn for the turret."
-  0x13c i16[2] spawn_count_bounds doc="Sets the lower and upper limits on the number of actors to spawn."
+  0x13c i16[2] spawn_count_bounds min=0 doc="Sets the lower and upper limits on the number of actors to spawn."
   0x140 f32 spawned_actor_speed doc="Sets the initial speed of a spawned actor."
-  0x144 f32 aiming_velocity_maximum unit=degrees -- E the movement update 0x000c60c0 turns the aim by it (yaw) and by the next float (pitch), each times the third float when the unit's rate byte is 1
-  0x148 f32 aiming_acceleration_maximum unit=degrees -- E the aim's second rate in 0x000c60c0, with the float before it
+  0x144 f32 aiming_velocity_maximum unit=degrees min=0 -- E the movement update 0x000c60c0 turns the aim by it (yaw) and by the next float (pitch), each times the third float when the unit's rate byte is 1
+  0x148 f32 aiming_acceleration_maximum unit=degrees min=0 -- E the aim's second rate in 0x000c60c0, with the float before it
   0x14c f32 casual_aiming_modifier -- E the factor 0x000c60c0 multiplies both pairs by when the unit's rate byte is 1
   0x150 f32 look_speed_limit doc="Limits the angular speed of the unit's gaze." -- E the look's first rate in 0x000c60c0
   0x154 f32 look_acceleration_limit doc="Limits how quickly the unit's gaze can change speed." -- E the look's second rate in 0x000c60c0
@@ -59,7 +59,7 @@ struct unit 0x1c8
     0x4 u32[2] dialogue_reference reserved=1 -- every Xbox dialogue variant has a null group and datum
   0x1b0 f32 grenade_velocity
   0x1b4 enum16 grenade_type values=human_fragmentation|covenant_plasma
-  0x1b6 i16 grenade_count
+  0x1b6 i16 grenade_count min=0
   0x1b8 block powered_seats 0x8 align 4 doc="Lists the power transitions available to the driver."
     0x0 f32 driver_power_rise_time doc="Sets how long driver power takes to rise." -- E the powered seats update 0x000c5eb0 takes each element's first float as the seat's seconds, times the tick rate
     0x4 f32 driver_power_fall_time doc="Sets how long driver power takes to fall."
@@ -102,9 +102,9 @@ group bipd 0x39c retail=0x314
     0x84 u32 enter_seat_string_id reserved=1 -- null in every Hunter seat, no string relocation
     0x88 f32[2] yaw unit=degrees
     0x90 u32[2] built_in_gunner_reference reserved=1 -- char with a null datum in every Hunter seat
-    0x98 f32 entry_radius
-    0x9c f32 entry_marker_cone_angle unit=degrees
-    0xa0 f32 entry_marker_facing_angle unit=degrees
+    0x98 f32 entry_radius min=0
+    0x9c f32 entry_marker_cone_angle unit=degrees min=0
+    0xa0 f32 entry_marker_facing_angle unit=degrees min=0
     0xa4 f32 maximum_relative_velocity
     0xa8 u32 invisible_seat_region_id reserved=1 -- null in every Hunter seat, no string relocation
     0xac i32 invisible_seat_region_index
@@ -116,9 +116,9 @@ group bipd 0x39c retail=0x314
   0x1e0 f32 boost_dead_time
   0x1e4 f32 lipsync_attack_weight
   0x1e8 f32 lipsync_decay_weight
-  0x1ec f32 moving_turning_speed unit=degrees
+  0x1ec f32 moving_turning_speed unit=degrees min=0
   0x1f0 flags32 flags bits=turns_without_animating|passes_through_other_bipeds|immune_to_falling_damage|_|uses_limp_body_physics|_|_|_|_|spawn_death_children_on_destroy|stunned_by_emp_damage|dead_physics_when_stunned -- E bit 11 gates the ragdoll body set (collision.md: biped physics set-up), set on the sentinel (0xe00 = bits 9..11) and clear on the Chief (0x10 = bit 4); bits 0..2 are the Halo 1 flags the conversion maps (rebuild.rs BIPED_FLAG_BITS); names D, from the flag labels of the tag editors, other bits unproven
-  0x1f4 f32 stationary_turning_threshold unit=degrees
+  0x1f4 f32 stationary_turning_threshold unit=degrees min=0
   0x1f8 f32 jump_velocity
   0x1fc f32 maximum_soft_landing_time
   0x200 f32 maximum_hard_landing_time
@@ -127,18 +127,18 @@ group bipd 0x39c retail=0x314
   0x20c f32 maximum_hard_landing_velocity
   0x210 f32 death_hard_landing_velocity
   0x214 f32 stun_duration
-  0x218 f32 standing_camera_height
-  0x21c f32 crouching_camera_height
+  0x218 f32 standing_camera_height min=0
+  0x21c f32 crouching_camera_height min=0
   0x220 f32 crouch_transition_time
   0x224 f32 camera_interpolation_start unit=degrees
   0x228 f32 camera_interpolation_end unit=degrees
   0x22c f32 camera_forward_movement_scale
   0x230 f32 camera_side_movement_scale
   0x234 f32 camera_vertical_movement_scale
-  0x238 f32 camera_exclusion_distance
-  0x23c f32 autoaim_width
+  0x238 f32 camera_exclusion_distance min=0
+  0x23c f32 autoaim_width min=0
   0x240 flags32 lock_on_flags bits=locked_by_human_targeting|locked_by_plasma_targeting|always_locked_by_plasma_targeting
-  0x244 f32 lock_on_distance
+  0x244 f32 lock_on_distance min=0
   0x248 i16 physics_control_node_index
   0x24a pad 0x2
   0x24c f32 cosine_stationary_turning_threshold
@@ -148,9 +148,9 @@ group bipd 0x39c retail=0x314
   0x258 f32 headshot_acceleration_scale
   0x25c tagref area_damage_effect
   0x264 flags32 physics_flags bits=centered_at_origin|shape_spherical|use_player_physics|climb_any_surface|flying|not_physical|dead_character_collision_group
-  0x268 f32 height_standing
-  0x26c f32 height_crouching
-  0x270 f32 radius
+  0x268 f32 height_standing min=0
+  0x26c f32 height_crouching min=0
+  0x270 f32 radius min=0
   0x274 f32 mass
   0x278 string living_global_material_name
   0x27c string dead_global_material_name
@@ -170,12 +170,12 @@ group bipd 0x39c retail=0x314
     0x1f i8 collision_group
     0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
-    0x26 i16 count
+    0x26 i16 count min=0
     0x28 u32 user_data
-    0x2c f32 radius
+    0x2c f32 radius min=0
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
-    0x36 i16 transform_count
+    0x36 i16 transform_count min=0
     0x38 u32 transform_user_data reserved=1 -- Havok transform header, zero on disc
     0x3c u32 transform_child_pointer reserved=1 -- E 0x1c2390 installs the child sphere
     0x40 f32[3] rotation_i
@@ -200,9 +200,9 @@ group bipd 0x39c retail=0x314
     0x1f i8 collision_group
     0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
-    0x26 i16 count
+    0x26 i16 count min=0
     0x28 u32 user_data
-    0x2c f32 radius
+    0x2c f32 radius min=0
     0x30 f32[3] bottom
     0x3c f32 w_bottom
     0x40 f32[3] top
@@ -221,12 +221,12 @@ group bipd 0x39c retail=0x314
     0x1f i8 collision_group
     0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
-    0x26 i16 count
+    0x26 i16 count min=0
     0x28 u32 user_data
-    0x2c f32 radius
+    0x2c f32 radius min=0
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
-    0x36 i16 transform_count
+    0x36 i16 transform_count min=0
     0x38 u32 transform_user_data reserved=1 -- Havok transform header, zero on disc
     0x3c u32 transform_child_pointer reserved=1 -- E 0x1c2390 installs the child sphere
     0x40 f32[3] rotation_i
@@ -237,11 +237,12 @@ group bipd 0x39c retail=0x314
     0x6c f32 w_rotation_k
     0x70 f32[3] translation
     0x7c f32 w_translation
-  0x29c f32 maximum_slope_angle unit=degrees
-  0x2a0 f32 downhill_falloff_angle unit=degrees
-  0x2a4 f32 downhill_cutoff_angle unit=degrees
-  0x2a8 f32 uphill_falloff_angle unit=degrees
-  0x2ac f32 uphill_cutoff_angle unit=degrees
+  # Slope angles are a ground slope from level, so 0 to 90 degrees.
+  0x29c f32 maximum_slope_angle unit=degrees min=0 max=90
+  0x2a0 f32 downhill_falloff_angle unit=degrees min=0 max=90
+  0x2a4 f32 downhill_cutoff_angle unit=degrees min=0 max=90
+  0x2a8 f32 uphill_falloff_angle unit=degrees min=0 max=90
+  0x2ac f32 uphill_cutoff_angle unit=degrees min=0 max=90
   0x2b0 f32 downhill_velocity_scale
   0x2b4 f32 uphill_velocity_scale
   0x2b8 f32 cosine_maximum_slope_angle
@@ -257,14 +258,14 @@ group bipd 0x39c retail=0x314
   0x2e0 f32 maximum_sidestep_velocity
   0x2e4 f32 acceleration
   0x2e8 f32 deceleration
-  0x2ec f32 angular_velocity_maximum unit=degrees
-  0x2f0 f32 angular_acceleration_maximum unit=degrees
+  0x2ec f32 angular_velocity_maximum unit=degrees min=0
+  0x2f0 f32 angular_acceleration_maximum unit=degrees min=0
   0x2f4 f32 crouch_velocity_modifier
   0x2f8 block contact_points 0x4 align 16
     0x0 string marker_name
   0x300 tagref reanimation_character
   0x308 tagref death_spawn_character
-  0x310 i16 death_spawn_count
+  0x310 i16 death_spawn_count min=0
   0x312 pad 0x2
   0x314 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail bipd ends at 0x314
   0x318 flags32 h3_flags_2 bits=suppress_ground_planes_on_bipeds beside=height_standing -- D engine extension: Halo 3 bipd +0x38c (biped_flags_2) bit 7, kept from bit 0; bits 0..6 are physics_flags
@@ -278,8 +279,8 @@ group bipd 0x39c retail=0x314
   0x338 f32 root_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4b8
   0x33c f32 following_camera_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4bc
   0x340 f32 root_leaning_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c0
-  0x344 f32 foot_roll_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c4, radians
-  0x348 f32 foot_pitch_maximum unit=degrees beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4c8, radians
+  0x344 f32 foot_roll_maximum unit=degrees beside=crouch_velocity_modifier min=0 -- D engine extension: Halo 3 bipd +0x4c4, radians
+  0x348 f32 foot_pitch_maximum unit=degrees beside=crouch_velocity_modifier min=0 -- D engine extension: Halo 3 bipd +0x4c8, radians
   0x34c f32 pivot_on_foot_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4cc
   0x350 f32 pivot_minimum_foot_delta beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d0
   0x354 f32 pivot_stride_length_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d4
@@ -298,25 +299,25 @@ group bipd 0x39c retail=0x314
 struct vehicle_multisphere 0x90
   0x0 u32 runtime_code_pointer reserved=1
   0x4 i16 size reserved=1
-  0x6 i16 count reserved=1
+  0x6 i16 count reserved=1 min=0
   0x8 u32 user_data reserved=1
   0xc u32 number_of_spheres
   0x10 f32[3] sphere_0 axes=x|y|z
-  0x1c f32 sphere_radius_0
+  0x1c f32 sphere_radius_0 min=0
   0x20 f32[3] sphere_1 axes=x|y|z
-  0x2c f32 sphere_radius_1
+  0x2c f32 sphere_radius_1 min=0
   0x30 f32[3] sphere_2 axes=x|y|z
-  0x3c f32 sphere_radius_2
+  0x3c f32 sphere_radius_2 min=0
   0x40 f32[3] sphere_3 axes=x|y|z
-  0x4c f32 sphere_radius_3
+  0x4c f32 sphere_radius_3 min=0
   0x50 f32[3] sphere_4 axes=x|y|z
-  0x5c f32 sphere_radius_4
+  0x5c f32 sphere_radius_4 min=0
   0x60 f32[3] sphere_5 axes=x|y|z
-  0x6c f32 sphere_radius_5
+  0x6c f32 sphere_radius_5 min=0
   0x70 f32[3] sphere_6 axes=x|y|z
-  0x7c f32 sphere_radius_6
+  0x7c f32 sphere_radius_6 min=0
   0x80 f32[3] sphere_7 axes=x|y|z
-  0x8c f32 sphere_radius_7
+  0x8c f32 sphere_radius_7 min=0
 
 # vehi 0x300..0x3d8 is an engine extension: Halo 3's Hornet and Chopper
 # behaviours and water values that Halo 2's vehicle types have no field for, written by
@@ -357,9 +358,9 @@ group vehi 0x3d8 retail=0x300
     0x84 string enter_seat_string doc="Identifies the text used to prompt entry into this seat."
     0x88 f32[2] yaw unit=degrees
     0x90 tagref built_in_gunner doc="Names the character assigned as the built-in gunner."
-    0x98 f32 entry_radius
-    0x9c f32 entry_marker_cone_angle unit=degrees
-    0xa0 f32 entry_marker_facing_angle unit=degrees
+    0x98 f32 entry_radius min=0
+    0x9c f32 entry_marker_cone_angle unit=degrees min=0
+    0xa0 f32 entry_marker_facing_angle unit=degrees min=0
     0xa4 f32 maximum_relative_velocity
     0xa8 string invisible_seat_region
     0xac i32 invisible_seat_region_index
@@ -443,7 +444,7 @@ group vehi 0x3d8 retail=0x300
   0x2d8 f32 anti_gravity_bank_lift
   0x2dc f32 steering_bank_reaction_scale
   0x2e0 f32 gravity_scale
-  0x2e4 f32 vehicle_physics_radius doc="Sets the radius specified for vehicle physics."
+  0x2e4 f32 vehicle_physics_radius min=0 doc="Sets the radius specified for vehicle physics."
   0x2e8 block anti_gravity_points 0x4c align 4 doc="Lists the points where the vehicle generates lift."
     0x0 string marker_name
     0x4 flags32 hover_point_flags bits=gets_damage_from_region doc="Configures this vehicle lift point."
@@ -453,7 +454,7 @@ group vehi 0x3d8 retail=0x300
     0x14 f32 antigrav_damp_factor
     0x18 f32 antigrav_normal_k1
     0x1c f32 antigrav_normal_k0
-    0x20 f32 radius
+    0x20 f32 radius min=0
     0x24 pad 0xe -- zero on Xbox before the resolved damage region
     0x32 i16 damage_region_index doc="Identifies the region whose damage affects this lift point."
     0x34 string damage_source_region_name
@@ -465,9 +466,9 @@ group vehi 0x3d8 retail=0x300
   0x2f0 block friction_points 0x4c align 4 doc="Lists the ground contact points that generate friction."
     0x0 string marker_name
     0x4 flags32 flags bits=gets_damage_from_region|powered|front_turning|rear_turning|attached_to_e_brake|can_be_destroyed
-    0x8 f32 fraction_of_total_mass
-    0xc f32 radius
-    0x10 f32 damaged_contact_radius doc="Sets the size of the ground contact when damaged."
+    0x8 f32 fraction_of_total_mass min=0 max=1
+    0xc f32 radius min=0
+    0x10 f32 damaged_contact_radius min=0 doc="Sets the size of the ground contact when damaged."
     0x14 enum16 contact_friction_type values=point|forward doc="Selects the friction model for this contact."
     0x16 pad 0x2
     0x18 f32 slip_velocity_difference doc="Sets the velocity difference used by moving friction."
@@ -483,7 +484,7 @@ group vehi 0x3d8 retail=0x300
   0x2f8 block phantom_shapes 0x2a0 align 16
     0x0 u32 runtime_code_pointer runtime=1
     0x4 i16 size
-    0x6 i16 count
+    0x6 i16 count min=0
     0x8 u32 user_data reserved=1 -- Havok list shape header
     0xc u32 child_shapes_pointer reserved=1 -- V points to inline storage at +0x18 for populated lists
     0x10 i32 child_shapes_size
@@ -507,7 +508,7 @@ group vehi 0x3d8 retail=0x300
     0x5c f32 z1
     0x60 u32 child_runtime_code_pointer runtime=1
     0x64 i16 child_size
-    0x66 i16 child_count
+    0x66 i16 child_count min=0
     0x68 u32 child_user_data
     0x6c u32 number_of_spheres
     0x70 f32[3] sphere_0
@@ -538,7 +539,7 @@ group vehi 0x3d8 retail=0x300
   0x318 f32 vtol_lift_dead_angle_up unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x1c, radians
   0x31c f32 vtol_full_lift_angle_down unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x20, radians
   0x320 f32 vtol_lift_dead_angle_down unit=degrees beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x24, radians
-  0x324 f32 vtol_lift_arm_pivot_length unit=world_units beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x4c
+  0x324 f32 vtol_lift_arm_pivot_length unit=world_units beside=thrust_multiplier min=0 -- D engine extension: Halo 3 vtol_type +0x4c
   0x328 f32 vtol_lift_angles_acceleration unit=degrees_per_second beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x64, radians a second
   0x32c f32 vtol_render_lift_angles_acceleration unit=degrees_per_second beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x68, radians a second
   0x330 f32[2] vtol_propeller_rotation_speed beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0x6c

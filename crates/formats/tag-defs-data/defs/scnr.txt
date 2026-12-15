@@ -205,8 +205,8 @@ group scnr 0x3e0 align 4
     0x32 i16 editor_folder_index
     0x34 enum32 volume_type values=sphere|vertical_cylinder
     0x38 f32 height
-    0x3c f32[2] override_distance_bounds axes=min|max
-    0x44 f32[2] override_cone_angle_bounds axes=min|max unit=degrees
+    0x3c f32[2] override_distance_bounds axes=min|max min=0
+    0x44 f32[2] override_cone_angle_bounds axes=min|max unit=degrees min=0
     0x4c f32 override_outer_cone_gain
   0xe0 block sound_scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=ssce -- scenario-edit/src/layout.rs; scenario-editor.md §2
@@ -237,11 +237,12 @@ group scnr 0x3e0 align 4
     0x44 f32 lightmap_half_life
     0x48 f32 lightmap_light_scale
     0x4c f32[3] target_point axes=x|y|z
-    0x58 f32 width
+    0x58 f32 width min=0
     0x5c f32 height_scale
-    0x60 f32 field_of_view unit=degrees
+    # A light's cone opens under 180 degrees.
+    0x60 f32 field_of_view unit=degrees min=0 max=180
     0x64 f32 falloff_distance
-    0x68 f32 cutoff_distance
+    0x68 f32 cutoff_distance min=0
   0xf0 block light_fixture_palette 0x28 align 4 -- h1-convert/src/convert.rs (BASE_BLOCKS); formats/effects.md
     0x0 tagref light groups=ligh -- h1-convert/src/convert.rs
     0x8 pad 0x20
@@ -255,10 +256,10 @@ group scnr 0x3e0 align 4
     0x34 tagref secondary_weapon
     0x3c i16 rounds_loaded_2
     0x3e i16 rounds_total_2
-    0x40 i8 starting_fragmentation_grenade_count
-    0x41 i8 starting_plasma_grenade_count
-    0x42 i8 starting_grenade_slot_2_count -- Extra slot, spike grenades on imported Halo 3 profiles
-    0x43 i8 starting_grenade_slot_3_count -- Extra slot, firebombs on imported Halo 3 profiles
+    0x40 i8 starting_fragmentation_grenade_count min=0
+    0x41 i8 starting_plasma_grenade_count min=0
+    0x42 i8 starting_grenade_slot_2_count min=0 -- Extra slot, spike grenades on imported Halo 3 profiles
+    0x43 i8 starting_grenade_slot_3_count min=0 -- Extra slot, firebombs on imported Halo 3 profiles
   0x100 block starting_locations 0x34 align 4 -- scenario-edit/src/layout.rs (BLOCKS)
     0x0 f32[3] position -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0xc f32 facing -- scenario-edit/src/layout.rs; scenario-editor.md §2 (radians)
@@ -285,7 +286,7 @@ group scnr 0x3e0 align 4
     0x18 f32[3] up -- h1-convert/src/convert.rs (volume frame); h1-campaign/src/scenario.rs
     0x24 f32[3] origin -- h1-convert/src/convert.rs (volume frame); h1-campaign/src/scenario.rs
     0x30 f32[3] extents -- h1-campaign/src/scenario.rs (writes trigger volume extents)
-    0x3c f32 bounding_radius reserved=1 -- V half the length of the extents vector on every retail trigger volume
+    0x3c f32 bounding_radius reserved=1 min=0 -- V half the length of the extents vector on every retail trigger volume
     0x40 i16 kill_trigger_volume
     0x42 pad 0x2
   0x110 block recorded_animations 0x34 align 4 -- h1-campaign/src/cutscenes.rs (H2_RECORDINGS)
@@ -354,8 +355,8 @@ group scnr 0x3e0 align 4
     0x24 u16 team -- game-rules/src/firefight/guest.rs (scenario::SQUAD_TEAM)
     0x26 i16 squad_group -- an index into +0x158, -1 none
     0x28 f32 delay
-    0x2c i16 normal_count
-    0x2e i16 legendary_count
+    0x2c i16 normal_count min=0
+    0x2e i16 legendary_count min=0
     0x30 u16 major_upgrade
     0x32 pad 0x2
     0x34 i16 vehicle -- an index into the vehicle palette (+0x78), -1 none
@@ -381,17 +382,17 @@ group scnr 0x3e0 align 4
       0x28 i16 vehicle
       0x2a u16 seat_type
       0x2c u16 grenade_type
-      0x2e i16 swarm_count
+      0x2e i16 swarm_count min=0
       0x30 string actor_variant
       0x34 string vehicle_variant
-      0x38 f32 initial_movement_distance
+      0x38 f32 initial_movement_distance min=0
       0x3c i16 emitter_vehicle -- E 0x002016e1 (read at +0x3c of the start)
       0x3e u16 movement_mode
       0x40 u8[32] placement_script
-      0x60 i16 placement_script_index -- -1 none; the compiled script the name resolves to
+      0x60 i16 placement_script_index min=-1 -- -1 none; the compiled script the name resolves to
       0x62 pad 0x2
     0x50 u8[32] placement_script
-    0x70 i16 placement_script_index -- -1 on retail
+    0x70 i16 placement_script_index min=-1 -- -1 on retail
     0x72 pad 0x2
   0x168 block zones 0x38 align 4 -- E 0x00204fbc (scales the zone index by 0x38 over +0x16c); h1-campaign/src/ai/h2.rs (layout::ZONES)
     0x0 u8[32] name
@@ -414,7 +415,7 @@ group scnr 0x3e0 align 4
       0x32 pad 0x2
       0x34 f32 deviation
       0x38 i16 first_firing_position
-      0x3a i16 firing_position_count
+      0x3a i16 firing_position_count min=0
       0x3c word clusters_0 -- cluster bit mask, 0x3c..0x7c; kept as bytes: retail masks on 03a, 05b, 06b, 08b hold values inside the metadata space
       0x40 word clusters_1
       0x44 word clusters_2
@@ -520,7 +521,7 @@ group scnr 0x3e0 align 4
     0x10 tagref structure_bsp groups=sbsp -- native-render/src/load.rs; formats/map-format.md
     0x18 tagref lightmap groups=ltmp -- native-render/src/load.rs; formats/map-format.md
     0x20 pad 0x4
-    0x24 f32 radiance_estimated_search_distance
+    0x24 f32 radiance_estimated_search_distance min=0
     0x28 pad 0x4
     0x2c f32 luminels_per_world_unit
     0x30 f32 output_white_reference
@@ -563,7 +564,7 @@ group scnr 0x3e0 align 4
     0x2c u8[32] entry_script
     0x4c i16 script_index
     0x4e i16 follow_squad
-    0x50 f32 follow_radius
+    0x50 f32 follow_radius min=0
     0x54 block primary_area_set 0x8 align 4
       0x0 enum16 area_type values=deault|search|goal
       0x2 pad 0x2
@@ -615,7 +616,7 @@ group scnr 0x3e0 align 4
     0x20 tagref sound groups=lsnd -- h1-convert/src/ambience.rs
     0x28 tagref inside_sound groups=lsnd -- h1-convert/src/ambience.rs
     0x30 pad 0x14
-    0x44 f32 cutoff_distance -- h1-convert/src/ambience.rs
+    0x44 f32 cutoff_distance min=0 -- h1-convert/src/ambience.rs
     0x48 u32 scale_flags -- h1-convert/src/ambience.rs
     0x4c f32 interior_scale -- h1-convert/src/ambience.rs
     0x50 f32 portal_scale -- h1-convert/src/ambience.rs
@@ -625,7 +626,7 @@ group scnr 0x3e0 align 4
   0x258 block sound_environment_palette 0x48 align 4 -- h1-convert/src/ambience.rs (write_palette)
     0x0 u8[32] name -- h1-convert/src/ambience.rs
     0x20 tagref environment groups=snde -- h1-convert/src/ambience.rs
-    0x28 f32 cutoff_distance -- h1-convert/src/ambience.rs
+    0x28 f32 cutoff_distance min=0 -- h1-convert/src/ambience.rs
     0x2c f32 interpolation_speed -- h1-convert/src/ambience.rs
     0x30 pad 0x18
   0x260 block weather_palette 0x88 align 4
@@ -696,8 +697,8 @@ group scnr 0x3e0 align 4
     0x48 block dynamic_spawn_overloads 0x10 align 4
       0x0 enum16 overload_type values=enemy|friend|enemy_vehicle|friendly_vehicle|empty_vehicle|oddball_inclusion|oddball_exclusion|hill_inclusion|hill_exclusion|last_race_flag|dead_ally|controlled_territory|medic
       0x2 pad 0x2
-      0x4 f32 inner_radius
-      0x8 f32 outer_radius
+      0x4 f32 inner_radius min=0
+      0x8 f32 outer_radius min=0
       0xc f32 weight
     0x50 block static_respawn_zones 0x30 align 4
       0x0 string name
@@ -707,8 +708,8 @@ group scnr 0x3e0 align 4
       0x10 f32[3] position axes=x|y|z
       0x1c f32 lower_height
       0x20 f32 upper_height
-      0x24 f32 inner_radius
-      0x28 f32 outer_radius
+      0x24 f32 inner_radius min=0
+      0x28 f32 outer_radius min=0
       0x2c f32 weight
     0x58 block static_initial_spawn_zones 0x30 align 4
       0x0 string name
@@ -718,8 +719,8 @@ group scnr 0x3e0 align 4
       0x10 f32[3] position axes=x|y|z
       0x1c f32 lower_height
       0x20 f32 upper_height
-      0x24 f32 inner_radius
-      0x28 f32 outer_radius
+      0x24 f32 inner_radius min=0
+      0x28 f32 outer_radius min=0
       0x2c f32 weight
   0x320 u8[8] sound_effect_collection_reference reserved=1 -- V null on Xbox, no cache fixup
   0x328 block crates 0x4c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
@@ -745,28 +746,28 @@ group scnr 0x3e0 align 4
   0x338 tagref global_lighting
   0x340 block atmospheric_fog_palette 0xf4 align 4
     0x0 string name
-    0x4 f32[3] color view=rgb -- retail reference, RGB float triplet
-    0x10 f32 spread_distance
+    0x4 f32[3] color view=rgb min=0 max=1 -- retail reference, RGB float triplet
+    0x10 f32 spread_distance min=0
     0x14 pad 0x4
     0x18 f32 maximum_density
-    0x1c f32 start_distance
-    0x20 f32 opaque_distance
-    0x24 f32[3] color_2 view=rgb -- retail reference, RGB float triplet
+    0x1c f32 start_distance min=0
+    0x20 f32 opaque_distance min=0
+    0x24 f32[3] color_2 view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0x30 pad 0x4
     0x34 f32 maximum_density_2
-    0x38 f32 start_distance_2
-    0x3c f32 opaque_distance_2
+    0x38 f32 start_distance_2 min=0
+    0x3c f32 opaque_distance_2 min=0
     0x40 pad 0x4
-    0x44 f32[3] planar_color view=rgb -- retail reference, RGB float triplet
+    0x44 f32[3] planar_color view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0x50 f32 planar_max_density
     0x54 f32 planar_override_amount
     0x58 f32 planar_min_distance_bias
     0x5c pad 0x28
     0x84 u32 planar_fog_cache_word reserved=1 label="Planar fog cache data (unverified)" -- Retail cache data after the planar fog overrides. Purpose unverified.
-    0x88 f32[3] patchy_color view=rgb -- retail reference, RGB float triplet
+    0x88 f32[3] patchy_color view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0x94 f32[3] patchy_fog_secondary_rgb reserved=1 -- V three floats following patchy_color, each a multiple of 1/255. Use unverified.
     0xa0 f32[2] patchy_density
-    0xa8 f32[2] patchy_distance
+    0xa8 f32[2] patchy_distance min=0
     0xb0 pad 0x20
     0xd0 tagref patchy_fog
     0xd8 block mixers 0x10 align 8
@@ -784,7 +785,7 @@ group scnr 0x3e0 align 4
   0x348 block planar_fog_palette 0x10 align 4
     0x0 string name
     0x4 tagref planar_fog
-    0xc i16 global_material_index reserved=1 -- V references the water material in matg or -1
+    0xc i16 global_material_index reserved=1 min=-1 -- V references the water material in matg or -1
     0xe pad 0x2
   0x350 block flocks 0x84 align 4
     0x0 i16 bsp_index -- E 0x00293b82 (the flock step compares it with the loaded bsp's index at [0x4686c4])
@@ -795,31 +796,31 @@ group scnr 0x3e0 align 4
     0xc block sources 0x1c align 4
       0x0 f32[3] position axes=x|y|z
       0xc f32[2] starting_direction unit=degrees
-      0x14 f32 radius
+      0x14 f32 radius min=0
       0x18 f32 weight
     0x14 block sinks 0x10 align 4
       0x0 f32[3] position axes=x|y|z
-      0xc f32 radius
+      0xc f32 radius min=0
     0x1c f32 spawn_rate -- E 0x00293b30 (objects a second the flock spawns)
     0x20 f32[2] scale axes=min|max
     0x28 tagref creature
     0x30 i16 minimum_objects -- Paired with maximum_objects in the retail boid count range
     0x32 i16 maximum_objects -- E 0x00293bc0 (the most objects the flock holds)
-    0x34 f32 neighborhood_radius
-    0x38 f32 avoidance_radius
+    0x34 f32 neighborhood_radius min=0
+    0x38 f32 avoidance_radius min=0
     0x3c f32 forward_scale
     0x40 f32 alignment_scale
     0x44 f32 avoidance_scale
     0x48 f32 leveling_force_scale
     0x4c f32 sink_scale
-    0x50 f32 perception_angle unit=degrees
+    0x50 f32 perception_angle unit=degrees min=0
     0x54 f32 average_throttle
     0x58 f32 maximum_throttle
     0x5c f32 position_scale
-    0x60 f32 position_minimum_radius
-    0x64 f32 position_maximum_radius
+    0x60 f32 position_minimum_radius min=0
+    0x64 f32 position_maximum_radius min=0
     0x68 f32 movement_weight_threshold
-    0x6c f32 danger_radius
+    0x6c f32 danger_radius min=0
     0x70 f32 danger_scale
     0x74 f32 random_offset_scale
     0x78 f32[2] random_offset_period axes=min|max

@@ -143,12 +143,82 @@ whose lines have text (the build transcribes the rest) is cloned by
 "Say it" with no training, from a dataset clip (default: the subtitled
 line nearest 7 s, else the longest line with text up to 12 s).
 
+## Inventory
+
+The inventory says what the sources hold for voice datasets before any is
+built, read only: `voice.inventory` and the **Inventory** under a voice's
+**Setup** pane (`ui/voices/inventory.rs`). It reads what the dataset builder
+reads and runs the builder's own cleaning (`dataset::clean`) and pairing,
+without writing a clip.
+
+```text
+open disc's maps ──┐                       ┌─ by game ─ alignment, coverage, drops
+                   ├─ voice::inventory ────┼─ by map
+level store:       │   ::survey            ├─ by character
+ halo1/, halo3/  ──┘   (clean + pair)      └─ rows: clips, ambiguous, unmatched
+datasets' manifests ── ASR marking (read only)
+```
+
+| Part | Where |
+|---|---|
+| The pure survey and report | `voice/inventory.rs` (`survey`, `Inventory::json`, `Inventory::detail`) |
+| The read off the UI thread, the store's levels, the game split | `app/voice_inventory.rs` |
+| The agent API | `api/voice_inventory.rs` ([agent-api-media.md](agent-api/agent-api-media.md), "Voices") |
+
+**Sources.** The open disc's maps (as `voice.dataset.build` reads them) and
+the level store's levels under the tags root (`<tags root>/<game>/`): each
+game's `index` gives its dialogue `snd!` rows (main files) by the level
+that first gave them, and a stored sound's payload is decoded here (Xbox
+ADPCM or PCM). The store keeps no subtitle tables for Halo 1 or Halo 3
+levels, so their clips have no subtitle match.
+
+**Game.** The game registry names the games: the host (Halo 2) for the
+disc's maps, and each level store game (`halo1`, `halo3`) for its levels
+and for a disc map named with its prefix (`halo1_<stem>`). A store tag's
+path keeps its key prefix (`halo1\sound\dialog\...`); the rules and the
+character see the path under it.
+
+**Character.** The first `CHARACTERS` entry whose rules match, else the
+speaker group `voice.characters` shows (`code:<letters>` or
+`folder:<first two folders>`), else `other`.
+
+**Text source** of each kept clip: `subtitle` when the builder would pair
+it (one permutation, a subtitle of the same lowercased name with text);
+else what a dataset's `manifest.jsonl` says of the same clip id: `asr`
+(transcribed), `none` (the Whisper heard nothing); else `pending`.
+
+**Matches.** For each tag, against its map's subtitles:
+
+| Kind | Rule | The builder pairs by it |
+|---|---|---|
+| `exact` | the string id name is the tag's last part, as spelled | yes |
+| `normalised` | the same, lowercased | yes |
+| `fuzzy` | letters and digits only, `1 - edit distance / longer length` at least 0.8, among subtitles no tag matched exactly or normalised; the best and any within 0.05 of it | no |
+
+A tag with several candidates is **ambiguous**; a subtitle that is the best
+candidate of several tags is **contested**. Both are listed with tag paths,
+string id names and scores. A subtitle with no candidate is unmatched; so
+is a kept clip with none.
+
+**Coverage** is the paired (subtitle) seconds over the usable (kept)
+seconds, and the same by count. The cleaning's drops are counted by reason
+(`too_short`, `too_long`, `silent`, `clipped`, `radio`, `decode`).
+
+**Read only.** The read runs on its own thread, apart from the voice jobs
+(it does not wait for one or hold one up), and stops before its next map on
+Cancel. It writes nothing: no clip, manifest, summary, transcript or cache
+file; the report stays in memory until **Read again** (`refresh`). It
+starts no sidecar and no training. The aggregate holds counts, durations,
+tag paths, string id names and scores; only `detail {tag, perm}` shows one
+clip's own text.
+
 ## Interfaces
 
 - Agent API: `voice.characters`, `voice.dataset.build`,
   `voice.dataset.status`, `voice.clone.train`, `voice.clone.say`
   ([agent-api.md](agent-api/agent-api.md), "Voices").
 - Agent API: new lines, `voice.newline.*` (agent-api-media.md, "New lines").
+- Agent API: `voice.inventory`, the read-only inventory (above; agent-api-media.md, "Voices").
 - Agent API: the batch, `voice.say_batch`, `voice.batch.status`,
   `voice.batch.run`, `voice.batch.save` (agent-api.md, "Voices").
 - The voice document (`Doc::Voice`; a row of the Browser's **Voices** kind
@@ -353,7 +423,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 - No audio, transcript or weight is sent anywhere. The only network the
   clone uses is the install's one model download (`curl`).
 - One background job at a time; a build or a train while one runs is
-  `REFUSED`. A line asked for before the model is installed starts the
+  `REFUSED`. The inventory's read is not a job. A line asked for before the model is installed starts the
   install and is `REFUSED` with `step: install`.
 - Sounds whose decode needs the game's executable need it here too
   ([rich-editors.md](rich-editors.md)).
@@ -363,6 +433,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 
 - The filters, the resampler, the manifest, the reference pick and the
   build over invented maps: **Test** `voice/dataset/tests.rs`.
+- The inventory: three games, an exact, normalised and fuzzy match, an ambiguous tag and a contested subtitle, a transcribed clip, an unmatched subtitle, the filters and paging, no text in the aggregate: **Test** `voice/inventory/tests.rs`; every file under `<data root>/voices` byte-identical after a read: **Test** `api/voice_inventory/tests.rs`.
 - New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the tag and CSV rules: **Test** `app/new_line.rs`.
 - The jobs, the install on first use, the clone's line and loudness, the
   fine-tune record: **Test** `api/voice_clone/tests.rs` (fake sidecar).
@@ -378,7 +449,8 @@ traceback is cut to its last line, and the whole text stays in the API's
 - That the game shows a kept line's subtitle: nothing reads `dialogue/new-lines.json` yet, and a `strings` override can only change a string the map has.
 - The folders and speaker codes of `CHARACTERS` against a disc.
 - That subtitle string ids are named as their sounds, and how many lines
-  pair that way.
+  pair that way. `voice.inventory` on a disc answers it; not run on one yet.
+- Reading a stored Halo 1 or Halo 3 dialogue sound on a real store, and how long the inventory of a whole disc takes.
 - The radio thresholds on real radio and intercom lines, and Cortana's
   effected voice.
 - The sidecar's install and `transcribe` against a real `whisper-cli` and model, and how

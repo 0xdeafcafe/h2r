@@ -27,7 +27,7 @@ use crate::App;
 
 mod ai;
 mod aim;
-mod anim;
+pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
 mod bsp_whole;
@@ -67,6 +67,7 @@ mod fonts;
 mod films;
 mod docs;
 mod content;
+mod extract;
 mod imports;
 mod disc;
 mod forge_variants;
@@ -104,6 +105,7 @@ mod bench_draft;
 mod world;
 mod light_tools;
 mod lighting;
+mod pose;
 mod physics_lab;
 mod environment;
 mod sky;
@@ -137,7 +139,7 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
-mod scenario;
+pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;
@@ -181,6 +183,7 @@ pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
 mod voice_newline;
+mod voice_inventory;
 mod nodes;
 mod chain;
 mod patches;
@@ -1501,7 +1504,7 @@ impl Api {
         }
         // A call may write a package: the window's cached set is read
         // again (`app::package_set`). The window's own reads do not.
-        if !matches!(method, m::STUDIO_PERF | m::RULES_VIEW) && !method.starts_with("session.") {
+        if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW) && !method.starts_with("session.") {
             app.packages_changed();
         }
         for p in &mut self.providers {

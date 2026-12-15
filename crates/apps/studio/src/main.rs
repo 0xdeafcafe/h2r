@@ -304,6 +304,9 @@ fn ini_path() -> PathBuf {
 mod incursion_companion;
 
 fn main() -> Result<()> {
+    // The games, before any subcommand runs: a sandbox file names its games
+    // by their keys, and the level store's games are theirs.
+    boot::register_games();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
         return incursion_companion::run();
     }
@@ -1564,10 +1567,16 @@ impl ApplicationHandler for Runner {
             _ => self.redraw.wake(std::time::Instant::now(), "input"),
         }
         match event {
-            WindowEvent::Resized(size) => win.resize(size.width, size.height),
+            // A new size is drawn in the same step of a live resize, so macOS
+            // never shows the last frame stretched to it.
+            WindowEvent::Resized(size) => {
+                win.resize(size.width, size.height);
+                win.window.request_redraw();
+            }
             WindowEvent::ScaleFactorChanged { .. } => {
                 let size = win.window.inner_size();
                 win.resize(size.width, size.height);
+                win.window.request_redraw();
             }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);

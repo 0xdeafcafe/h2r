@@ -97,6 +97,9 @@ impl Headless {
         studio.defer_slow = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
+        // And every control at rest or fully hovered, never mid-ease: a test
+        // of the motion itself turns it back on (`theme::motion::force_reduced`).
+        crate::theme::motion::force_reduced(Some(true));
         // Menu requests are serviced by the ImGui frame, just as in the window.
         let mut api = crate::api::Api::new();
         api.window = true;
@@ -586,6 +589,9 @@ mod tag_page;
 
 #[cfg(all(test, unix))]
 mod tag_search;
+
+#[cfg(all(test, unix))]
+mod flicker;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test

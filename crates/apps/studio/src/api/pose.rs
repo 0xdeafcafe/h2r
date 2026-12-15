@@ -1,0 +1,406 @@
+//! `pose.*` (docs/apps/studio/agent-api/agent-api-models.md, "The Pose
+//! page"; docs/apps/studio/pose-studio.md): the Pose page as socket calls,
+//! the same `app::pose` functions its controls call. A character is an
+//! object of the map the Tags tool shows whose model names a graph; its
+//! pose is a one-frame document, so every edit is one undo step of it.
+
+use std::path::PathBuf;
+
+use anim_edit::{angles_to_rotation, rotation_to_angles};
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::models::size;
+use super::view::Gpu;
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
+use crate::app::pose::{self, Angle, Backdrop, Light};
+
+const OPEN: MethodDef = def(
+    m::POSE_OPEN,
+    "Put a character on the Pose page and bring the page forward: `character` an object tag of the map the Tags tool shows whose model names an animation graph (a biped, a vehicle...). Its pose is a one-frame document on the graph's skeleton, kept while Studio runs: opening it again finds the pose as it was left. Without `character` only the characters answer (as the page's picker lists them). REFUSED for an object whose model names no graph or does not use it",
+    r#"{"character?":"string (a tag, bipd:<path>)"}"#,
+    r#"{"characters":"[{tag,name,group,graph}]","character":"{tag,name,group,graph,bones}|null"}"#,
+    r#"{"character":"bipd:invented\\stickman"}"#,
+);
+const GET: MethodDef = def(
+    m::POSE_GET,
+    "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo, and the stage's view",
+    "{}",
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","view":"{yaw,pitch,zoom,backdrop,light}","notes":"[string]"}"#,
+    "{}",
+);
+const SET: MethodDef = def(
+    m::POSE_SET,
+    "Pose one bone (`node` by name or index) as the page's dials do: `rotation` a quaternion [x,y,z,w] or `angles` [yaw,pitch,roll] degrees, local to its parent, and `translation` [x,y,z] local; one undo step. `select` makes it the page's selected bone. REFUSED for a bone the skeleton lacks and with nothing to set",
+    r#"{"node":"string|integer","rotation?":"[x,y,z,w]","angles?":"[yaw,pitch,roll] (degrees)","translation?":"[x,y,z]","select?":"boolean"}"#,
+    r#"{"node":"integer","changed":"integer","bone":"{index,name,...} (as pose.get)"}"#,
+    r#"{"node":"arm","angles":[45,0,0]}"#,
+);
+const RESET: MethodDef = def(
+    m::POSE_RESET,
+    "Back to the model's rest: `node`'s rotation and translation, or every bone's; one undo step",
+    r#"{"node?":"string|integer"}"#,
+    r#"{"removed":"integer"}"#,
+    r#"{"node":"arm"}"#,
+);
+const MIRROR: MethodDef = def(
+    m::POSE_MIRROR,
+    "Mirror the pose across the character's left-right plane (y = 0): with `node`, that bone's turn and move from rest onto the bone on its other side (paired by a l/left or r/right word in their names); without, the whole pose swapped side for side, a bone with no side reflecting its own. One undo step. REFUSED for a bone with no partner",
+    r#"{"node?":"string|integer"}"#,
+    r#"{"wrote":"[string] (the bones keyed)"}"#,
+    "{}",
+);
+const UNDO: MethodDef = def(
+    m::POSE_UNDO,
+    "Undo the pose's newest step, or with `redo` redo the one undone last: the page's Undo and Redo",
+    r#"{"redo?":"boolean"}"#,
+    r#"{"moved":"boolean","can_undo":"boolean","can_redo":"boolean"}"#,
+    "{}",
+);
+const PRESETS: MethodDef = def(
+    m::POSE_PRESETS,
+    "The saved pose presets (kept under the data root, studio/pose-presets.json): each one's name, the character it was made on and its bones",
+    "{}",
+    r#"{"presets":"[{name,from,bones:[string]}]"}"#,
+    "{}",
+);
+const PRESET_SAVE: MethodDef = def(
+    m::POSE_PRESET_SAVE,
+    "Keep the pose's posed bones as preset `name` (one of that name is replaced), by bone name. REFUSED with nothing posed",
+    r#"{"name":"string"}"#,
+    r#"{"name":"string","bones":"integer","path":"string"}"#,
+    r#"{"name":"wave"}"#,
+);
+const PRESET_APPLY: MethodDef = def(
+    m::POSE_PRESET_APPLY,
+    "Put preset `name` on the character: every bone back to rest, then each of the preset's bones the skeleton has (by name, any case) as the preset holds it; one undo step. `missing` names the preset's bones this skeleton lacks",
+    r#"{"name":"string"}"#,
+    r#"{"bones":"integer","missing":"[string]"}"#,
+    r#"{"name":"wave"}"#,
+);
+const MOUTH: MethodDef = def(
+    m::POSE_MOUTH,
+    "Open the mouth by `weight` (0 closed to 1 open), by hand: the graph's talk overlay at that weight over the pose, else the schematic jaw turn; with neither the mouth does not move and `drive` is none",
+    r#"{"weight":"number (0 to 1)"}"#,
+    r#"{"weight":"number","drive":"talk|jaw|none","talk":"string"}"#,
+    r#"{"weight":0.5}"#,
+);
+const LIPSYNC: MethodDef = def(
+    m::POSE_LIPSYNC,
+    "Open the mouth as a sound says it at `at_ms`: the byte of the 30 Hz tick of `sound`'s first permutation's lip-sync curve over 255, as the game reads it (sound.face's weight). An unvoiced sound closes it",
+    r#"{"sound":"string (a snd! tag)","at_ms":"integer"}"#,
+    r#"{"weight":"number","voiced":"boolean","tick":"integer|null","ticks":"integer|null","byte":"integer|null","drive":"talk|jaw|none"}"#,
+    r#"{"sound":"snd!:invented\\line","at_ms":120}"#,
+);
+const RENDER: MethodDef = def(
+    m::POSE_RENDER,
+    "Draw the pose as the page's stage does (the native preview renderer: base maps, one key light, no game shaders) to a PNG outside Git: `view` front, side or three_quarter framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter","backdrop?":"dark|mid|light","light?":"camera|top|rim"}"#,
+    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
+    r#"{"path":"$OUT/pose.png","view":"front"}"#,
+);
+
+#[derive(Default)]
+pub struct PoseApi {
+    gpu: Option<Result<Gpu, String>>,
+}
+
+impl Provider for PoseApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![OPEN, GET, SET, RESET, MIRROR, UNDO, PRESETS, PRESET_SAVE, PRESET_APPLY, MOUTH, LIPSYNC, RENDER]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        Some(match method {
+            m::POSE_OPEN => open(app, &p),
+            m::POSE_GET => get(app),
+            m::POSE_SET => set(app, &p),
+            m::POSE_RESET => reset(app, &p),
+            m::POSE_MIRROR => mirror(app, &p),
+            m::POSE_UNDO => undo(app, &p),
+            m::POSE_PRESETS => presets(app),
+            m::POSE_PRESET_SAVE => preset_save(app, &p),
+            m::POSE_PRESET_APPLY => preset_apply(app, &p),
+            m::POSE_MOUTH => mouth(app, &p),
+            m::POSE_LIPSYNC => lipsync(app, &p),
+            m::POSE_RENDER => self.render(app, &p),
+            _ => return None,
+        })
+    }
+}
+
+fn failed(e: AnimError) -> agent_proto::RpcError {
+    match e {
+        AnimError::Refused(m) => err(code::REFUSED, m),
+        AnimError::Failed(m) => err(code::FAILED, m),
+    }
+}
+
+fn refused(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::REFUSED, why)
+}
+
+fn tag_text(app: &App, id: map::TagId) -> String {
+    match app.shown_tags().tag(id) {
+        Some(t) => format!("{}:{}", tags::defs::fourcc_text(t.group), t.name),
+        None => format!("{:#010x}", id.0),
+    }
+}
+
+/// The `node` param: a bone by name or index.
+fn node_of(app: &App, p: &P) -> Result<Option<usize>, agent_proto::RpcError> {
+    match p.get("node") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .map(|i| app.pose_node(&i.to_string()).map(Some).map_err(failed))
+            .unwrap_or_else(|| Err(err(code::INVALID_PARAMS, format!("node: a bone's name or index, not {n}")))),
+        Some(Value::String(s)) => app.pose_node(s).map(Some).map_err(failed),
+        Some(v) => Err(err(code::INVALID_PARAMS, format!("node: a bone's name or index, not {v}"))),
+    }
+}
+
+fn floats<const N: usize>(p: &P, key: &str) -> Result<Option<[f32; N]>, agent_proto::RpcError> {
+    let Some(v) = p.get(key) else {
+        return Ok(None);
+    };
+    let bad = || err(code::INVALID_PARAMS, format!("{key}: {N} numbers, not {v}"));
+    let a = v.as_array().filter(|a| a.len() == N).ok_or_else(bad)?;
+    let mut out = [0.0; N];
+    for (o, x) in out.iter_mut().zip(a) {
+        *o = x.as_f64().map(|x| x as f32).filter(|x| x.is_finite()).ok_or_else(bad)?;
+    }
+    Ok(Some(out))
+}
+
+fn character_json(app: &App) -> Value {
+    match app.pose_character() {
+        Ok(c) => json!({
+            "tag": tag_text(app, c.object),
+            "name": c.name,
+            "group": c.group,
+            "graph": tag_text(app, c.graph),
+            "bones": c.rest.len(),
+        }),
+        Err(_) => Value::Null,
+    }
+}
+
+/// One bone as `pose.get` lists it.
+fn bone_json(app: &App, i: usize, depth: usize, face: Option<&FacePose>) -> Value {
+    let nodes = app.pose_nodes().unwrap_or(&[]);
+    let (rotation, translation) = app.pose_local(i).unwrap_or(([0.0, 0.0, 0.0, 1.0], [0.0; 3]));
+    let posed = app.pose_keyed(i).unwrap_or([false; 2]);
+    let world = face.and_then(|f| f.pose.nodes.get(i)).and_then(|n| n.world);
+    json!({
+        "index": i,
+        "name": node_label(nodes, i),
+        "parent": parent_of(nodes, i),
+        "depth": depth,
+        "opposite": pose::opposite(nodes, i).map(|o| node_label(nodes, o)),
+        "posed": {"rotation": posed[0], "translation": posed[1]},
+        "rotation": rotation,
+        "angles": rotation_to_angles(rotation),
+        "translation": translation,
+        "world": world,
+    })
+}
+
+fn open(app: &mut App, p: &P) -> Reply {
+    let rows = app.pose_characters().map_err(|e| err(code::FAILED, e))?;
+    let characters: Vec<Value> = rows
+        .iter()
+        .map(|r| json!({"tag": tag_text(app, r.object), "name": r.name, "group": r.group, "graph": tag_text(app, r.graph)}))
+        .collect();
+    if let Some(want) = p.get("character").cloned() {
+        let object = super::tag_fields::resolve(app, &P(&json!({ "tag": want })))?;
+        app.pose_open(object).map_err(failed)?;
+        app.dispatch(crate::app::Action::OpenPage(crate::app::shell::LinkPage::Pose.key().into()));
+    }
+    Ok(json!({"characters": characters, "character": character_json(app)}))
+}
+
+fn get(app: &mut App) -> Reply {
+    app.pose_character().map_err(failed)?;
+    let face = app.pose_picture();
+    let mut notes = Vec::new();
+    let shown = match &face {
+        Ok(f) => {
+            notes.extend(f.pose.notes.iter().cloned());
+            Some(f)
+        }
+        Err(e) => {
+            notes.push(format!("the pose is not drawn: {e}"));
+            None
+        }
+    };
+    let nodes = app.pose_nodes().map_err(failed)?.to_vec();
+    let bones: Vec<Value> = tree_order(&nodes).into_iter().map(|(i, depth)| bone_json(app, i, depth, shown)).collect();
+    let [can_undo, can_redo] = app.pose_history().map_err(failed)?;
+    let m = &app.pose.mouth;
+    let v = &app.pose.view;
+    Ok(json!({
+        "character": character_json(app),
+        "bones": bones,
+        "selected": app.pose.selected,
+        "mouth": {
+            "weight": m.weight,
+            "drive": shown.map(|f| f.drive.kind()),
+            "talk": shown.map(|f| f.talk.clone()),
+            "sound": m.sound.as_ref().map(|s| tag_text(app, s.0)),
+            "at_ms": m.sound.as_ref().map(|_| m.at_ms),
+            "ticks": m.ticks,
+            "byte": m.byte,
+        },
+        "can_undo": can_undo,
+        "can_redo": can_redo,
+        "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "backdrop": app.pose.backdrop.name(), "light": app.pose.light.name()},
+        "notes": notes,
+    }))
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let node = node_of(app, p)?.ok_or_else(|| err(code::INVALID_PARAMS, "node is required"))?;
+    let rotation = match (floats::<4>(p, "rotation")?, floats::<3>(p, "angles")?) {
+        (Some(_), Some(_)) => return Err(err(code::INVALID_PARAMS, "rotation and angles cannot be combined")),
+        (Some(q), None) => {
+            if q.iter().map(|v| v * v).sum::<f32>() < 1e-12 {
+                return Err(err(code::INVALID_PARAMS, "rotation: a zero quaternion"));
+            }
+            Some(q)
+        }
+        (None, Some(a)) => Some(angles_to_rotation(a)),
+        (None, None) => None,
+    };
+    let translation = floats::<3>(p, "translation")?;
+    let changed = app.pose_set(node, rotation, translation).map_err(failed)?;
+    if p.bool("select")? {
+        app.pose.selected = Some(node);
+    }
+    let depth = tree_order(app.pose_nodes().map_err(failed)?).into_iter().find(|n| n.0 == node).map_or(0, |n| n.1);
+    let face = app.pose_picture().ok();
+    Ok(json!({"node": node, "changed": changed, "bone": bone_json(app, node, depth, face.as_ref())}))
+}
+
+fn reset(app: &mut App, p: &P) -> Reply {
+    let node = node_of(app, p)?;
+    let removed = app.pose_reset(node).map_err(failed)?;
+    Ok(json!({"removed": removed}))
+}
+
+fn mirror(app: &mut App, p: &P) -> Reply {
+    let node = node_of(app, p)?;
+    let wrote = app.pose_mirror(node).map_err(failed)?;
+    let nodes = app.pose_nodes().map_err(failed)?;
+    Ok(json!({"wrote": wrote.iter().map(|&i| node_label(nodes, i)).collect::<Vec<_>>()}))
+}
+
+fn undo(app: &mut App, p: &P) -> Reply {
+    let moved = app.pose_undo(p.bool("redo")?).map_err(failed)?;
+    let [can_undo, can_redo] = app.pose_history().map_err(failed)?;
+    Ok(json!({"moved": moved, "can_undo": can_undo, "can_redo": can_redo}))
+}
+
+fn presets(app: &mut App) -> Reply {
+    let presets = app.pose_presets().map_err(|e| err(code::FAILED, e))?;
+    let rows: Vec<Value> = presets
+        .iter()
+        .map(|p| json!({"name": p.name, "from": p.from, "bones": p.nodes.iter().map(|n| n.node.clone()).collect::<Vec<_>>()}))
+        .collect();
+    Ok(json!({"presets": rows}))
+}
+
+fn preset_save(app: &mut App, p: &P) -> Reply {
+    let name = p.str("name")?.to_owned();
+    let saved = app.pose_preset_save(&name).map_err(refused)?;
+    let bones = saved.nodes.len();
+    let name = saved.name.clone();
+    let path = app.data_root().join(pose::PRESETS_FILE);
+    Ok(json!({"name": name, "bones": bones, "path": path.display().to_string()}))
+}
+
+fn preset_apply(app: &mut App, p: &P) -> Reply {
+    let (bones, missing) = app.pose_preset_apply(p.str("name")?).map_err(refused)?;
+    Ok(json!({"bones": bones, "missing": missing}))
+}
+
+fn mouth(app: &mut App, p: &P) -> Reply {
+    let weight = p.opt_f32("weight")?.ok_or_else(|| err(code::INVALID_PARAMS, "weight is required"))?;
+    if !(0.0..=1.0).contains(&weight) {
+        return Err(err(code::INVALID_PARAMS, "weight: a number from 0 to 1"));
+    }
+    app.pose_mouth(weight).map_err(failed)?;
+    let face = app.pose_picture().map_err(failed)?;
+    Ok(json!({"weight": face.weight, "drive": face.drive.kind(), "talk": face.talk}))
+}
+
+fn lipsync(app: &mut App, p: &P) -> Reply {
+    let sound = super::tag_fields::resolve(app, &P(&json!({ "tag": p.str("sound")? })))?;
+    let at = p.opt_u64("at_ms")?.ok_or_else(|| err(code::INVALID_PARAMS, "at_ms is required"))?;
+    let w = app.pose_lipsync(sound, at).map_err(refused)?;
+    let face = app.pose_picture().map_err(failed)?;
+    Ok(json!({
+        "weight": face.weight,
+        "voiced": w.is_some(),
+        "tick": w.map(|w| w.tick),
+        "ticks": w.map(|w| w.ticks),
+        "byte": w.and_then(|w| w.byte),
+        "drive": face.drive.kind(),
+    }))
+}
+
+impl PoseApi {
+    fn render(&mut self, app: &mut App, p: &P) -> Reply {
+        let mut view = app.pose.view;
+        if let Some(v) = p.opt_str("view")? {
+            let angle = Angle::parse(v).ok_or_else(|| err(code::INVALID_PARAMS, format!("view is front, side or three_quarter, not {v:?}")))?;
+            view.turn_to(angle);
+            view.frame(None);
+        }
+        let backdrop = match p.opt_str("backdrop")? {
+            Some(b) => Backdrop::parse(b).ok_or_else(|| err(code::INVALID_PARAMS, format!("backdrop is dark, mid or light, not {b:?}")))?,
+            None => app.pose.backdrop,
+        };
+        let light = match p.opt_str("light")? {
+            Some(l) => Light::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("light is camera, top or rim, not {l:?}")))?,
+            None => app.pose.light,
+        };
+        let size = size(p)?;
+        let face = app.pose_picture().map_err(failed)?;
+        let mut notes = face.pose.notes.clone();
+        let out = match p.opt_str("path")? {
+            Some(o) => PathBuf::from(o),
+            None => {
+                let stem = app.pose_character().map_err(failed)?.name.rsplit(['\\', '/']).next().unwrap_or("pose").to_owned();
+                studio_proto::output_dir().join("pose").join(format!("{stem}.png"))
+            }
+        };
+        let Some(model) = &face.pose.model else {
+            notes.push("no model to draw".into());
+            return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "notes": notes}));
+        };
+        super::docs::outside_git(&out)?;
+        let gpu = self.gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
+        let gpu = match gpu {
+            Ok(g) => g,
+            Err(e) => {
+                notes.push(format!("no renderer here: {e}"));
+                return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "notes": notes}));
+            }
+        };
+        let camera = view.camera(model, size);
+        let (rgba, width, height) =
+            pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;
+        if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+        }
+        crate::headless::write_png(&out, &rgba, width, height)
+            .map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;
+        let covered = scenario_edit::native_view::preview::covered(&rgba, backdrop.colour());
+        Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "notes": notes}))
+    }
+}

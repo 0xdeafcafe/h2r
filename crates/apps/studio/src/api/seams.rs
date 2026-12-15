@@ -139,6 +139,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
     api.register(Box::new(super::imports::ImportsApi));
+    // The Extract tool: tags out as standard files.
+    api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
@@ -150,6 +152,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Lighting tool: every light of the level, one edited, placements.
     api.register(Box::new(super::lighting::LightingApi));
+    // The Pose page: a character posed, its face, presets and the stage.
+    api.register(Box::new(super::pose::PoseApi::default()));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
@@ -169,6 +173,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::world_pick::WorldPickApi));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
+    // studio.threads: CPU per thread name since the last call.
+    api.register(Box::new(super::perf::Threads::default()));
     // studio.update and studio.restart: a newer Studio or game on disk.
     api.register(Box::new(super::update::Update));
     // ground.status and ground.build: the open map's AI ground
@@ -337,6 +343,9 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
+    // voice.inventory: what the sources hold for voice datasets, read only
+    // (app::voice_inventory).
+    api.register(Box::new(super::voice_inventory::VoiceInventory));
     // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));

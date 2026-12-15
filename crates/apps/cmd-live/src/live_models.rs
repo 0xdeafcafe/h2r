@@ -814,7 +814,9 @@ pub struct Model {
     pub parts: Vec<Part>,
 }
 
-/// A separately posed piece of a model: its own node and mesh.
+/// A separately posed piece of a model: its own node and mesh. Rigid,
+/// unless its primitives name joints: then it is skinned to the model's
+/// skeleton and its `local` is the identity (Studio's Extract variants).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     /// Node name: `turret_<n>`, `turret_<n>_pitch_<k>`.
@@ -1301,6 +1303,12 @@ pub fn write_glb(model: &Model) -> Vec<u8> {
         if !meshes[i + 1].is_empty() {
             node["mesh"] = json!(mesh_list.len());
             mesh_list.push(json!({"name": part.name, "primitives": meshes[i + 1]}));
+            // A part whose vertices name joints (Studio's Extract writes
+            // each variant as one) is skinned to the skeleton too; Live's
+            // turret parts carry none and stay rigid.
+            if !skins.is_empty() && part.primitives.iter().any(|p| !p.joints.is_empty()) {
+                node["skin"] = json!(0);
+            }
         }
         if !part.extras.is_empty() {
             node["extras"] = Value::Object(part.extras.clone());
