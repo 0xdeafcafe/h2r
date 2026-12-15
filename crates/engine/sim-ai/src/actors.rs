@@ -1656,6 +1656,7 @@ pub fn f1e4500(cx: &mut AiCx, actor: Handle, level: i16) {
 #[cfg(test)]
 mod perception_rate_tests {
     use super::*;
+    use crate::Ai;
     use crate::entry::Ret;
     use crate::limits::Limits;
     use crate::nav::Nav;
