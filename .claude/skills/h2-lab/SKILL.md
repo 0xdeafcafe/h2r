@@ -246,6 +246,27 @@ The fetched `buildtime.tsv` has one row per timed build (`label`, `case`,
 timing report is `<label>-<case>-<profile>.html`. Quote rows with a high
 `load1` with care, and report the job ID and the revisions.
 
+## Run Rust tests on the host
+
+`h2 lab test` runs `cargo xtask test` on the host's checkout at a commit.
+Use it for suites that need the retail XBE or ISO (`--disc` gives the
+runner the host's disc) and to keep test builds off the driving Mac.
+GitHub runners have no disc. Packages are literal names (`-p`, 1 to 32),
+and `-E` takes one nextest filter expression. The job waits for player
+consent like a build. See
+[Test runs](../../../docs/apps/cli/lab-runs.md#test-runs).
+
+```sh
+h2 lab test --host "$lab_host" --name "engine disc" --branch my-work \
+  -p engine -p lift --disc --wait --to "$lab_results"
+```
+
+`--wait` prints the job, then the summary (`tests: N passed, N failed, N
+ignored` and each failed test with its panic lines), then the fetched
+folder, and exits 1 when a test failed. `test.log` there has the full
+output, and `meta.json`'s `tests` has every failure. Check the job's
+`commit` against the one you meant to test, and report the job ID.
+
 ## Read the results
 
 ```sh

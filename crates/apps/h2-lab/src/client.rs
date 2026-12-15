@@ -226,6 +226,31 @@ pub(crate) static HELP_BUILD: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
+pub(crate) static HELP_TEST: Help = Help {
+    name: "h2 lab test",
+    usage: &["h2 lab test --name <TEXT> [--branch <NAME> | --rev <REV>] -p <PACKAGE>... [OPTIONS]"],
+    summary: "Run Rust test suites on the host with cargo xtask test and summarize the results.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label, up to 60 characters (required)"),
+        ("-p, --package <PACKAGE>", "a package to test (repeatable, 1 to 32)"),
+        ("-E, --filter <EXPR>", "a nextest filter expression (no ledger, no doctests)"),
+        ("--disc", "the disc tier too, with the host's disc (H2_XBE, H2_DISC, H1_ISO)"),
+        ("--branch <NAME>", "test this branch, synced first (default: this checkout's branch)"),
+        ("--rev <REV>", "test this commit, which the host already has"),
+        ("--no-sync", "use the host's last synced lab/<branch> without syncing"),
+        ("--wait", "wait, fetch the run and print its summary; exit 1 when a test failed"),
+        ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &[
+        "h2 lab test --host lab-mac --name map --branch master -p map --wait",
+        "h2 lab test --host lab-mac --name 'engine disc' -p engine -p lift --disc --wait --to /tmp/lab",
+        "h2 lab test --host lab-mac --name one -p h2-lab -E 'test(/summary/)' --wait",
+    ],
+    see: &["docs/apps/cli/lab.md"],
+};
+
 pub(crate) static HELP_WAIT: Help = Help {
     name: "h2 lab wait",
     usage: &["h2 lab wait <ID> [--timeout <SECONDS>]"],
@@ -544,6 +569,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         "buildtime" => buildtime_cmd(&r, args),
         "bake" => bake_cmd(&r, args),
         "build" => build_cmd(&r, args),
+        "test" => test_cmd(&r, args),
         "wait" => {
             let (id, timeout) = id_and_timeout(&args)?;
             let mut c = r.connect()?;
@@ -650,8 +676,12 @@ fn finished_ok(v: &Value) -> Result<()> {
     if v["finished"] != Value::Bool(true) {
         std::process::exit(3);
     }
-    if v["job"]["kind"] == "check" && v["job"]["state"] == "skipped" {
-        bail!("the host skipped the Cargo check");
+    if v["job"]["state"] == "skipped" {
+        match v["job"]["kind"].as_str() {
+            Some("check") => bail!("the host skipped the Cargo check"),
+            Some("test") => bail!("the host skipped the test run"),
+            _ => {}
+        }
     }
     if !matches!(v["job"]["state"].as_str(), Some("done" | "skipped")) {
         std::process::exit(1);
@@ -1080,6 +1110,80 @@ fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     let id = v["id"].as_str().context("no id in the answer")?.to_string();
     let v = c.call(json!({"cmd": "wait", "id": id}))?;
     print(&v)?;
+    finished_ok(&v)
+}
+
+/// `h2 lab test`'s flags once `--branch`, `--rev`, `--current` and
+/// `--no-sync` are taken by `src`: the request (its rev still unset),
+/// `--wait` and `--to`. Refuses what the host would before syncing.
+fn parse_test_args(args: Vec<String>, src: &mut Source) -> Result<(proto::TestReq, bool, Option<PathBuf>)> {
+    let mut req = proto::TestReq {
+        name: String::new(),
+        build: BuildSpec::default(),
+        packages: Vec::new(),
+        filter: None,
+        disc: false,
+    };
+    let (mut wait, mut to, mut name) = (false, None, None);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        if src.take(&a, &mut it)? {
+            continue;
+        }
+        // `--package=map` and `--filter=EXPR` as well as the spaced forms.
+        let (flag, inline) = match a.split_once('=') {
+            Some((f, v)) if matches!(f, "--name" | "--package" | "--filter" | "--to") => (f.to_owned(), Some(v.to_owned())),
+            _ => (a.clone(), None),
+        };
+        let mut val = || match inline.clone() {
+            Some(v) => Ok(v),
+            None => it.next().with_context(|| format!("{flag} needs a value")),
+        };
+        match flag.as_str() {
+            "--name" => name = Some(proto::job_name(&val()?)?.to_owned()),
+            "-p" | "--package" => req.packages.push(val()?),
+            "-E" | "--filter" => {
+                ensure!(req.filter.is_none(), "give one -E filter; nextest's `|` joins expressions");
+                req.filter = Some(val()?);
+            }
+            "--disc" => req.disc = true,
+            "--wait" => wait = true,
+            "--to" => to = Some(PathBuf::from(val()?)),
+            _ => return Err(HELP_TEST.unknown(&a)),
+        }
+    }
+    req.name = name.ok_or_else(|| HELP_TEST.error("h2 lab test needs --name TEXT"))?;
+    ensure!(!src.current, "h2 lab test needs a branch or commit; --current has no checkout");
+    ensure!(to.is_none() || wait, "--to needs --wait");
+    // Refuse malformed packages and filters before syncing a branch.
+    proto::validate_test(&proto::TestReq {
+        build: BuildSpec { rev: Some("x".into()), ..BuildSpec::default() },
+        ..req.clone()
+    })?;
+    Ok((req, wait, to))
+}
+
+fn test_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
+    let mut src = Source::default();
+    let (mut req, wait, to) = parse_test_args(args, &mut src)?;
+    src.apply(r, &mut req.build)?;
+    proto::validate_test(&req)?;
+    let mut body = serde_json::to_value(&req)?;
+    body["cmd"] = "test".into();
+    let mut c = r.connect()?;
+    let v = c.call(body)?;
+    if !wait {
+        return print(&v);
+    }
+    let id = v["id"].as_str().context("no id in the answer")?.to_string();
+    eprintln!("lab: test job {id} started");
+    let v = c.call(json!({"cmd": "wait", "id": id}))?;
+    let dest = fetch(r, &id, to)?;
+    print(&v)?;
+    for line in v["job"]["summary"].as_array().into_iter().flatten() {
+        println!("{}", line.as_str().unwrap_or(""));
+    }
+    println!("{}", dest.display());
     finished_ok(&v)
 }
 
@@ -1793,7 +1897,7 @@ mod tests {
         // --abbrev-ref and --porcelain are arguments to git.
         // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
         cli_help::assert_help_documented!(
-            [super::HELP_RUN, super::HELP_AGENT, super::HELP_STUDIO, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
+            [super::HELP_RUN, super::HELP_AGENT, super::HELP_STUDIO, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_TEST, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
             &[
             "--abbrev-ref",
             "--porcelain",
@@ -1832,6 +1936,46 @@ mod tests {
         assert_eq!(body["build"]["rev"], "HEAD");
         let image = build_request(spec, vec![]).unwrap();
         assert_eq!(image, json!({"cmd":"build","rev":"HEAD","features":[],"env":{}}));
+    }
+
+    #[test]
+    fn test_takes_a_name_packages_a_filter_and_the_disc_before_syncing() {
+        let parse = |args: &[&str]| {
+            let mut src = Source::default();
+            parse_test_args(args.iter().map(|a| a.to_string()).collect(), &mut src).map(|p| (p, src))
+        };
+        let ((req, wait, to), src) = parse(&[
+            "--name", "suite", "--rev", "HEAD", "-p", "map", "--package=h2-lab", "-E", "test(=a::b) | test(/c/)",
+            "--disc", "--wait", "--to", "/tmp/lab",
+        ])
+        .unwrap();
+        assert_eq!(req.name, "suite");
+        assert_eq!(req.packages, ["map", "h2-lab"]);
+        assert_eq!(req.filter.as_deref(), Some("test(=a::b) | test(/c/)"));
+        assert!(req.disc && wait);
+        assert_eq!(to, Some(PathBuf::from("/tmp/lab")));
+        assert_eq!(src.rev.as_deref(), Some("HEAD"));
+        // The rev comes from the source; the build carries nothing else.
+        assert_eq!(req.build, BuildSpec::default());
+        let ((req, wait, _), _) = parse(&["--name", "t", "--package", "map", "--filter=test(=x)"]).unwrap();
+        assert_eq!(req.filter.as_deref(), Some("test(=x)"));
+        assert!(!req.disc && !wait);
+        for args in [
+            &["-p", "map"][..],
+            &["--name", "  ", "-p", "map"],
+            &["--name", "t"],
+            &["--name", "t", "-p"],
+            &["--name", "t", "-p", "map", "-p", "map"],
+            &["--name", "t", "-p", "--workspace"],
+            &["--name", "t", "-p", "map", "--current"],
+            &["--name", "t", "-p", "map", "--feature", "perf"],
+            &["--name", "t", "-p", "map", "-E", "a", "-E", "b"],
+            &["--name", "t", "-p", "map", "-E", "--all"],
+            &["--name", "t", "-p", "map", "--to", "/tmp/lab"],
+            &["--name", "t", "-p", "map", "--check", "map"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

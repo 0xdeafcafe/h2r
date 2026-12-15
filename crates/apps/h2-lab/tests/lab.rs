@@ -225,6 +225,22 @@ if [ "$1" = check ]; then
   [ "$*" != "check --locked --tests -p check-fails" ] || exit 101
   exit 0
 fi
+if [ "$1" = xtask ]; then
+  [ -n "$CARGO_BUILD_JOBS" ] && [ "$CARGO_INCREMENTAL" = 0 ] && [ -z "$H2_LEAK" ] || exit 2
+  echo "fake xtask: $* disc=$H2_DISC xbe=$H2_XBE"
+  echo "    Starting 3 tests across 1 binary (1 test skipped)"
+  case "$*" in
+    *fails*)
+      echo "        FAIL [   0.010s] fails tests::broken"
+      echo "--- STDERR:              fails tests::broken ---"
+      echo "thread 'tests::broken' panicked at src/lib.rs:3:5:"
+      echo "it broke"
+      echo "     Summary [   0.100s] 3 tests run: 2 passed, 1 failed, 1 skipped"
+      exit 1;;
+  esac
+  echo "     Summary [   0.100s] 3 tests run: 3 passed, 1 skipped"
+  exit 0
+fi
 gate="$(dirname "$0")/cargo.hold"
 waits=0
 while [ -f "$gate" ]; do
@@ -1287,6 +1303,60 @@ fn cargo_checks_sync_log_and_trim_without_publishing_or_invalidating_an_image() 
     assert_eq!(fs::read(&receipt).unwrap(), before);
     assert_eq!(build()["job"]["cached"], true);
     assert_eq!(fs::read_to_string(&lab.cargo_log).unwrap().lines().count(), 3);
+}
+
+#[test]
+fn test_jobs_run_the_runner_on_the_checkout_and_summarize_its_output() {
+    let lab = Lab::with_host_options("test", &["--target-limit", "0"]);
+    git(&lab.dev, &["checkout", "-qb", "test-branch"]);
+    fs::write(lab.dev.join("README"), "test this revision\n").unwrap();
+    git(&lab.dev, &["commit", "-qam", "test"]);
+    let head = git(&lab.dev, &["rev-parse", "HEAD"]);
+    // The host's disc folder: `--disc` passes its image and XBE.
+    fs::write(lab.dir.join("default.xbe"), b"xbe").unwrap();
+    let to = lab.dir.join("fetched");
+    let to = to.to_str().unwrap();
+
+    let out = ok(&lab.lan(&[
+        "test", "--name", "suite", "--branch", "test-branch", "-p", "map", "--disc", "--wait", "--to", to,
+    ]));
+    let job = &json(&out)["job"];
+    assert_eq!(job["kind"], "test");
+    assert_eq!(job["name"], "suite");
+    assert_eq!(job["state"], "done");
+    assert_eq!(job["commit"], head.as_str());
+    assert_eq!(job["tests"]["passed"], 3);
+    assert_eq!(job["tests"]["failed"], 0);
+    assert_eq!(job["tests"]["ignored"], 1);
+    assert!(out.contains("\ntests: 3 passed, 0 failed, 1 ignored\n"), "{out}");
+    let id = job["id"].as_str().unwrap();
+    let text = fs::read_to_string(lab.dir.join("fetched").join(id).join("test.log")).unwrap();
+    assert!(text.contains("fake xtask: xtask test -p map --disc disc="), "{text}");
+    assert!(text.contains("halo2.iso xbe=") && text.contains("default.xbe"), "{text}");
+    assert_eq!(git(&lab.root.join("src/current"), &["rev-parse", "HEAD"]), head);
+    assert!(variants(&lab.root).is_empty());
+    assert_eq!(fs::read_dir(lab.root.join("target")).unwrap().count(), 0);
+
+    // A failing test fails the job and the command, and names the test.
+    let failure = lab.local(&[
+        "test", "--name", "broken", "--rev", &head, "-p", "fails", "-E", "test(broken)", "--wait", "--to", to,
+    ]);
+    assert_eq!(failure.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&failure.stdout);
+    let failed = &json(&stdout)["job"];
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["tests"]["failures"][0]["name"], "fails tests::broken");
+    assert_eq!(failed["tests"]["failures"][0]["message"][1], "it broke");
+    assert!(stdout.contains("\nFAILED fails tests::broken\n"), "{stdout}");
+    let id = failed["id"].as_str().unwrap();
+    let text = fs::read_to_string(lab.dir.join("fetched").join(id).join("test.log")).unwrap();
+    // The filter is one argument, and without --disc no disc variable is set.
+    assert!(text.contains("fake xtask: xtask test -p fails --filter=test(broken) disc= xbe=\n"), "{text}");
+
+    // `runs` lists the job with its summary.
+    let runs = ok(&lab.local(&["runs"]));
+    assert!(runs.contains(&format!("{id} test failed exit 1")), "{runs}");
+    assert!(runs.contains("    FAILED fails tests::broken"), "{runs}");
 }
 
 #[test]

@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use super::proto::{self, BakeReq, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
 use super::forensics::Summary;
 use super::transfer::{Artifacts, Transfers};
-use super::{build_cache, discovery, lan, service, simbench, takeover, transfer, watch};
+use super::{build_cache, discovery, lan, service, simbench, takeover, testrun, transfer, watch};
 
 /// Where the host keeps everything, and what it runs.
 #[derive(Clone, Debug)]
@@ -129,6 +129,10 @@ pub struct Meta {
     /// (`host/player.rs`); also the summary's last lines.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub player: Vec<String>,
+    /// A test job's counts and failures, read from its `test.log`
+    /// (`h2 lab test`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tests: Option<testrun::TestSummary>,
 }
 
 pub(super) fn is_final(state: &str) -> bool {
@@ -814,6 +818,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         Request::Bake(b) => start(sh, Job::Bake(b), requester),
         Request::Build(b) => start(sh, Job::Build(BuildJob::Image(b)), requester),
         Request::Check(c) => start(sh, Job::Build(BuildJob::Check(c)), requester),
+        Request::Test(t) => start(sh, Job::Build(BuildJob::Test(t)), requester),
         Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
         Request::Stop { id } => stop(sh, &id),
         Request::Clean { all } => clean(sh, all),
@@ -923,6 +928,8 @@ enum Job {
 enum BuildJob {
     Image(BuildSpec),
     Check(proto::CheckReq),
+    /// `h2 lab test`: `cargo xtask test` in the checkout; no image.
+    Test(proto::TestReq),
 }
 
 /// What a job that builds no image builds: nothing, the host's own `h2`.
@@ -942,6 +949,7 @@ impl Job {
             Job::Bake(b) => &b.build,
             Job::Build(BuildJob::Image(b)) => b,
             Job::Build(BuildJob::Check(c)) => &c.build,
+            Job::Build(BuildJob::Test(t)) => &t.build,
         }
     }
 }
@@ -1037,6 +1045,7 @@ fn start(sh: &Arc<Shared>, mut job: Job, requester: &str) -> Result<Value> {
         Job::Bake(b) => ("bake", Some(b.name.clone()), serde_json::to_value(b)?),
         Job::Build(BuildJob::Image(b)) => ("build", None, serde_json::to_value(b)?),
         Job::Build(BuildJob::Check(c)) => ("check", None, serde_json::to_value(c)?),
+        Job::Build(BuildJob::Test(t)) => ("test", Some(t.name.clone()), serde_json::to_value(t)?),
     };
     let m = Meta {
         id: id.clone(),
@@ -1280,7 +1289,15 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         Err(e) => ("failed", Some(format!("{e:#}"))),
     };
     let run_dir = sh.cfg.dir("runs").join(id);
-    let summary = if matches!(job, Job::Buildtime(_)) {
+    // A test job's counts and failures, from its log (none before the
+    // checkout started it).
+    let tests = matches!(job, Job::Build(BuildJob::Test(_)))
+        .then(|| fs::read(run_dir.join(testrun::LOG)).ok())
+        .flatten()
+        .map(|log| testrun::TestSummary::parse(&String::from_utf8_lossy(&log)));
+    let summary = if let Some(t) = &tests {
+        t.lines()
+    } else if matches!(job, Job::Buildtime(_)) {
         // The table without its crates column.
         fs::read_to_string(run_dir.join(super::buildtime::TSV))
             .map(|t| super::buildtime::summary_lines(&t))
@@ -1345,6 +1362,7 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         m.signal = status.and_then(|s| s.signal());
         m.summary = summary;
         m.summary.extend(m.player.iter().cloned());
+        m.tests = tests;
         m.postmortem = postmortem;
         if write_meta(&sh.cfg, m).is_ok() {
             inner.jobs.remove(id);
@@ -1424,6 +1442,7 @@ fn takeover_request(
         Job::Bake(b) => b.name.clone(),
         Job::Build(BuildJob::Image(_)) => "Image build".into(),
         Job::Build(BuildJob::Check(_)) => "Cargo check".into(),
+        Job::Build(BuildJob::Test(t)) => t.name.clone(),
     };
     let spec = job.spec();
     let source = match (commit, &spec.rev) {
@@ -1566,6 +1585,20 @@ fn run_job(
         let log = File::create(run_dir.join("build.log"))?;
         check_packages(sh, id, commit, &c.packages, &log)?;
         return Ok(JobOutcome::Finished(None));
+    }
+    // Tests too: the checkout at the commit, the one target, no image.
+    if let Job::Build(BuildJob::Test(t)) = job {
+        if let Some(skipped) = consent(false)? {
+            return Ok(skipped);
+        }
+        let commit = commit.context("a test job needs a resolved commit")?;
+        sh.update(id, |m| {
+            m.state = "running".into();
+            m.run_elapsed_s = Some(started.elapsed().as_secs_f64());
+        });
+        let log = File::create(run_dir.join(testrun::LOG))?;
+        let status = test_packages(sh, id, commit, t, &log)?;
+        return Ok(JobOutcome::Finished(Some(status)));
     }
     let planned = commit.map(|c| plan_image(cfg, job.spec(), c)).transpose()?;
     let builds_image = planned.as_ref().is_some_and(|p| !p.cached);
@@ -2794,6 +2827,65 @@ fn check_packages(sh: &Shared, id: &str, commit: &str, packages: &[String], log:
         return Err(err);
     }
     prune
+}
+
+/// Run `cargo xtask test` on the pinned checkout, in the target and with the
+/// worker limit of image builds and checks; `--disc` gets the host's disc
+/// ([`testrun::disc_env`]). The runner's status is the job's: a failed test
+/// fails the job, with its summary read from the log afterwards.
+fn test_packages(
+    sh: &Shared,
+    id: &str,
+    commit: &str,
+    req: &proto::TestReq,
+    log: &File,
+) -> Result<std::process::ExitStatus> {
+    let cfg = &sh.cfg;
+    let mut w = log.try_clone()?;
+    let src = cfg.dir("src/current");
+    let target = build_cache::target_dir(cfg);
+    build_cache::ensure_dir(&target)?;
+    build_cache::ensure_free_for_profile(
+        cfg,
+        None,
+        "debug",
+        &mut || build_cache::disk(&cfg.root).map(|d| d.free_bytes),
+        &mut w,
+    )?;
+    checkout_commit(sh, id, commit, log, &mut w)?;
+    let args = testrun::xtask_args(req);
+    let mut cargo = build_cache::test_cargo_command(cfg, &src, &args);
+    if req.disc {
+        let env = testrun::disc_env(&cfg.disc, Path::exists, &testrun::oracle_fixtures(&cfg.disc));
+        if env.is_empty() {
+            writeln!(w, "lab: no disc at {}; the disc tier will fail", cfg.disc.display())?;
+        }
+        for (k, v) in &env {
+            writeln!(w, "lab: {k}={v}")?;
+        }
+        cargo.envs(&env);
+    }
+    writeln!(
+        w,
+        "lab: cargo {} at {commit} into {}, {} workers",
+        args.join(" "),
+        target.display(),
+        build_cache::workers()
+    )?;
+    let tested = sh.step(id, cargo, log);
+    let prune = build_cache::prune_target(cfg, "debug", &mut w);
+    let status = match tested {
+        Ok(status) => status,
+        Err(err) => {
+            if let Err(prune) = prune {
+                writeln!(w, "lab: target cleanup failed: {prune:#}")?;
+            }
+            return Err(err);
+        }
+    };
+    writeln!(w, "lab: cargo xtask test exited {status}")?;
+    prune?;
+    Ok(status)
 }
 
 /// From the image cache when built before, else build a detached checkout
