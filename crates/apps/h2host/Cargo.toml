@@ -17,6 +17,8 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 anyhow.workspace = true
 boot.workspace = true
+content.workspace = true
+content-hash.workspace = true
 device-pack = { path = "../device-pack" }
 vfs.workspace = true
 xiso.workspace = true

@@ -158,6 +158,24 @@ pub fn wrote(app: &mut App) {
     app.pairing.environment.draft.clouds.clear();
 }
 
+/// Drops the draft over the source (`EnvState::cloud_draft`): the
+/// source's layer is in force again, the `clouds.*` overrides the draft
+/// sent are reset, and the step undoes like any cloud edit. The
+/// unsaved-edits list's Discard and the Environment header's Revert run
+/// it. Nothing to do with no draft, or with the tag in the open map (its
+/// edits are the tag document's).
+pub fn discard_draft(app: &mut App) -> Result<(), String> {
+    let t = find(app)?;
+    let (None, Some(saved)) = (t.doc, t.saved) else { return Ok(()) };
+    if app.pairing.environment.draft.clouds.is_empty() {
+        return Ok(());
+    }
+    let before = now(app, &t).unwrap_or(saved);
+    app.pairing.environment.cloud_undo.push(before);
+    super::environment_undo::note_clouds(app);
+    put(app, &t, saved, "revert clouds", true).map(|_| ())
+}
+
 /// The layer a `clds` root holds, unchecked (a root mid-edit may be out of
 /// range; `sky_clouds::tag::read_root` checks).
 pub fn layer_of(root: &[u8]) -> SkyClouds {

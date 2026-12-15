@@ -362,8 +362,11 @@ impl Open {
         let n = width(form) as u32;
         let now = doc.read(tag, address, n)?;
         let colour = decode(form, &now);
+        // Its own element's file value (`TagDoc::element_origin`).
         let file = doc
-            .read_source(tag, address, n)
+            .read_origin(tag, address - f.offset, f.offset, n)
+            .ok()
+            .flatten()
             .map_or(colour, |b| decode(form, b));
         Some(Open {
             tag,

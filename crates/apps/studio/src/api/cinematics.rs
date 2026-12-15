@@ -28,7 +28,7 @@ const LIST: MethodDef = def(
 
 const READ: MethodDef = def(
     m::CINEMATIC_READ,
-    "One cutscene's timeline: each camera, title, fade, recording, control, script and wait call with the tick its literal sleeps place it at (30 a second), the ticks its effect takes when an argument says, and its byte span in the script's source (script.source). after_open marks a call an untimed wait or a branch precedes: its tick is a lower bound",
+    "One cutscene's timeline: each camera, title, fade, recording, control, script and wait call with the tick its sleeps place it at (30 a second), the ticks its effect takes when an argument or the map says (a camera animation's frame count), and its byte span in the script's source (script.source). A sleep is counted when it is a number, a global no script sets, or (camera_time) (what is left of the camera's last move) and sums of those. after_open marks a call an untimed wait or a branch precedes: its tick is a lower bound",
     r#"{"name":"string (case-insensitive)"}"#,
     r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","events":"[{tick,track:control|camera|title|fade|recording|script|wait,call,args,ticks?,span:[start,end],after_open}]"}"#,
     r#"{"name":"intro"}"#,
@@ -76,9 +76,9 @@ const UNDO: MethodDef = def(
 
 const CINE_READ: MethodDef = def(
     m::CINE_READ,
-    "One cutscene as a set piece, read from its source as it is now (a pending edit's, else the map's): its shots (each camera_set or camera animation to the next, with the camera points, travel ticks, the literal sleep that sets its length, and open when an untimed wait or a branch makes a tick a lower bound), its actors (the objects, units and squads its recording, animation, teleport, create and ai_place calls name, each cue with its tick and what it plays, a recording's own length, and where it stands at `tick`: pose is always schematic, at its last teleport's cutscene flag or its placement, since a recording holds control input and not positions), its lines (sounds, dialogue lines and titles) and every call with its tick and track. Each shot has its cut style (cut: no travel; ease: the travel ends inside the shot; travel: still moving when the next starts; other). tracks is the timeline the panel draws: Camera, one track an actor, Dialogue, Sound, Points (camera points, cutscene flags) and Calls, each item with its ticks, label, the call as written, whether a drag moves it, and what a pick focuses. studio is the panel's state: the actor possessed in the paired game, the take recording, whether Studio's own play runs, follow, the pinned props and the view. pending is a shot edit the map's scripts did not compile, with why",
+    "One cutscene as a set piece, read from its source as it is now (a pending edit's, else the map's): its shots (each camera_set or camera animation to the next, or to the animation's end, with the camera points, travel ticks, the literal sleep that sets its length, and open when an untimed wait or a branch makes a tick a lower bound), its actors (the objects, units and squads its recording, animation, teleport, create and ai_place calls name, each cue with its tick and what it plays, an animation's frame count or a recording's own length, and where it stands at `tick`: pose is always schematic, at its last teleport's cutscene flag or its placement, since a recording holds control input and not positions), its lines (sounds, dialogue lines and titles) and every call with its tick, track and length (ticks; a counted sleep of an expression is on track sleep). Each shot has its cut style (cut: no travel; ease: the travel ends inside the shot; travel: still moving when the next starts; other). tracks is the timeline the panel draws: Camera, one track an actor, Dialogue, Sound, Points (camera points, cutscene flags) and Calls, each item with its ticks, label, the call as written, whether a drag moves it, and what a pick focuses. studio is the panel's state: the actor possessed in the paired game, the take recording, whether Studio's own play runs, follow, the pinned props and the view. pending is a shot edit the map's scripts did not compile, with why",
     r#"{"name?":"string (default the shown one)","tick?":"integer (default the playhead)"}"#,
-    r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","tick":"integer","shots":"[{index,call,start,ticks,points,travel?,span,open,sleep?:{tick,ticks,span}}]","actors":"[{name,kind,named,start,end,cues:[{tick,call,source?,ticks?,after_open}],pose:schematic,at:flag|placement|null,position:[x,y,z]|null,recording?:{name,ticks,channels:[{name,kind:curve|flag|slot,keys:[{tick,value,interp}]}]}|{name,problem}}]","lines":"[{tick,call,sound?,text?,span,after_open}]","calls":"[{tick,track,call,args,span,after_open,top}]","tracks":"[{kind,name,actor?:{kind,possessable},items:[{start,end,label,detail,what,open,span?,movable,target}]}]","studio":"{possessed,take,playing,follow,props,view}","pending?":"{why,source}"}"#,
+    r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","tick":"integer","shots":"[{index,call,start,ticks,points,travel?,span,open,sleep?:{tick,ticks,span}}]","actors":"[{name,kind,named,start,end,cues:[{tick,call,source?,ticks?,after_open}],pose:schematic,at:flag|placement|null,position:[x,y,z]|null,recording?:{name,ticks,channels:[{name,kind:curve|flag|slot,keys:[{tick,value,interp}]}]}|{name,problem}}]","lines":"[{tick,call,sound?,text?,span,after_open}]","calls":"[{tick,track,call,args,ticks?,span,after_open,top}]","tracks":"[{kind,name,actor?:{kind,possessable},items:[{start,end,label,detail,what,open,span?,movable,target}]}]","studio":"{possessed,take,playing,follow,props,view}","pending?":"{why,source}"}"#,
     r#"{"name":"intro"}"#,
 );
 
@@ -656,10 +656,14 @@ pub(crate) fn piece_json(app: &App, piece: &SetPiece, tick: u32) -> Value {
         .calls
         .iter()
         .map(|c| {
-            json!({
+            let mut v = json!({
                 "tick": c.tick, "track": c.track, "call": c.call, "args": c.args,
                 "span": [c.span.0, c.span.1], "after_open": c.after_open, "top": c.top,
-            })
+            });
+            if let Some(t) = c.ticks {
+                v["ticks"] = json!(t);
+            }
+            v
         })
         .collect();
     let mut out = json!({

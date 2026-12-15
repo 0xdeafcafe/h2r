@@ -259,3 +259,120 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
     let undone = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap}));
     assert_eq!(undone["in_project"], false, "the disc's tag again");
 }
+
+/// The speed's bytes as a float.
+fn speed(app: &App) -> f32 {
+    let b = app.tags.read(tag_tests::weap_id(), tag_tests::WEAP, 4).unwrap();
+    f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
+
+/// The page key of a tag of the open map (`tag:<group>:<path>`).
+fn tag_key(app: &App, id: map::TagId) -> String {
+    let t = app.tags.tag(id).unwrap();
+    format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name)
+}
+
+/// A drag on a number row writes every frame with the row's merge key
+/// (`fields::write_action`) and seals when it ends: the whole drag is one
+/// undo step, and the next drag is another.
+#[test]
+fn a_drag_on_a_number_row_is_one_undo_step() {
+    let t = Temp::new("form-drag");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let weap = tag_tests::weap_id();
+    let at = tag_tests::WEAP;
+    for v in [2.6f32, 2.9, 3.4] {
+        app.dispatch(crate::fields::write_action(weap, at, v.to_le_bytes().to_vec(), "speed"));
+    }
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert_eq!(speed(&app), 3.4);
+    for v in [3.0f32, 1.5] {
+        app.dispatch(crate::fields::write_action(weap, at, v.to_le_bytes().to_vec(), "speed"));
+    }
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    app.dispatch(Action::Undo);
+    assert_eq!(speed(&app), 3.4, "the second drag is its own step");
+    app.dispatch(Action::Undo);
+    assert_eq!(speed(&app), 2.5, "the first drag is one step");
+    assert!(!app.is_dirty());
+}
+
+/// An edit made in a tag's form is the document's, not the page's: away
+/// to another tab and back, the row still holds it, marked edited, and
+/// one undo takes it back.
+#[test]
+fn an_edit_survives_a_tab_round_trip() {
+    let t = Temp::new("form-tab-trip");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let (mut api, weap) = (Api::new(), tag_tests::weap_id());
+    let (weap_key, kit_key) = (tag_key(&app, weap), tag_key(&app, fixture::id(3)));
+    app.go(crate::app::shell::Dest::Key(weap_key.clone())).unwrap();
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weap)));
+    let id = format!("{:#010x}", weap.0);
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": id, "path": "speed", "value": 4.0}));
+
+    app.go(crate::app::shell::Dest::Key(kit_key)).unwrap();
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(fixture::id(3))));
+    app.go(crate::app::shell::Dest::Key(weap_key)).unwrap();
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weap)));
+    assert_eq!(speed(&app), 4.0);
+    let rows = crate::fields::rows(
+        &app.tags,
+        weap,
+        app.tags.tag(weap).unwrap().address,
+        app.tags.layout(weap).unwrap(),
+        &crate::fields::row::Context {
+            link: crate::fields::Link::Off,
+            issues: crate::play::issues::IssueIndex::empty(),
+            prefix: "",
+        },
+    );
+    let row = rows.iter().find(|r| r.path == "speed").unwrap();
+    assert!(row.edited, "the row is marked edited after the round trip");
+    app.dispatch(Action::Undo);
+    assert_eq!(speed(&app), 2.5);
+}
+
+/// A reference row's **Open** goes through `App::go`: the target's tab,
+/// the one every other link to the tag opens. In the inspector it follows
+/// the trail (Back returns to the field); on a browsed map it shows the
+/// tag in place.
+#[test]
+fn a_reference_rows_open_goes_through_app_go() {
+    let t = Temp::new("form-ref-open");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let (weap, kit) = (tag_tests::weap_id(), fixture::id(3));
+    let key = tag_key(&app, kit);
+    let jump = crate::fields::reference_jump(&app.tags, None, "parts[0].", "item", kit, false);
+    assert_eq!(jump, Action::Go(crate::app::shell::Dest::Key(key)));
+    app.dispatch(jump);
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+    let tabs = app.tabs().len();
+    app.dispatch(crate::fields::reference_jump(&app.tags, None, "parts[0].", "item", kit, false));
+    assert_eq!(app.tabs().len(), tabs, "the same tab again, not a second one");
+
+    let follow = crate::fields::reference_jump(&app.tags, Some(&[weap]), "parts[0].", "item", kit, false);
+    assert_eq!(follow, crate::fields::reference_action(Some(&[weap]), "parts[0].", "item", kit));
+    assert!(matches!(follow, Action::Navigate(crate::app::NavAction::Follow { .. })));
+    let browsed = crate::fields::reference_jump(&app.tags, None, "parts[0].", "item", kit, true);
+    assert_eq!(browsed, Action::Tag(crate::app::TagAction::Select(kit)));
+}
+
+/// A row's **Reset to file value** runs `tag_api::reset`: the file's value
+/// back in one undo step, and nothing to do (the menu item off) once it
+/// has it.
+#[test]
+fn a_rows_reset_puts_the_file_value_back() {
+    let t = Temp::new("form-reset");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let weap = tag_tests::weap_id();
+    let set = crate::app::tag_api::set_field(&app.tags, weap, "speed", &json!(4.0)).unwrap();
+    app.dispatch(Action::Tag(set));
+    let reset = crate::app::tag_api::reset(&app.tags, weap, "speed").unwrap().unwrap();
+    app.dispatch(Action::Tag(reset));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert_eq!(speed(&app), 2.5);
+    assert_eq!(crate::app::tag_api::reset(&app.tags, weap, "speed"), Ok(None), "nothing to put back");
+    app.dispatch(Action::Undo);
+    assert_eq!(speed(&app), 4.0, "the reset is one step");
+}

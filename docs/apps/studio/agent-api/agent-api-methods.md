@@ -607,8 +607,10 @@ Notes on some:
   `INVALID_PARAMS` ([bytes-lens.md](../bytes-lens.md)).
   `tag.reset {tag, path}` puts a field back to its value in the loaded
   file, as **Reset to file value** does: one undo step, and none when it
-  already has that value. It returns `{value}`. Lists and data are
-  refused with `INVALID_PARAMS`, and the scenario's fields and a browsed
+  already has that value. The value is the one the field's own element
+  had in the file, wherever list inserts and removals since moved it
+  (`TagDoc::element_origin`). It returns `{value}`. Lists, data and a
+  field of an element the edits made are refused with `INVALID_PARAMS`, and the scenario's fields and a browsed
   map's are refused with `REFUSED`.
 - **Scenario tree.** `tag.tree {"root":"scenario","depth":2}` reads the
   open scenario and returns `{root, unreachable, incomplete, truncated}`.

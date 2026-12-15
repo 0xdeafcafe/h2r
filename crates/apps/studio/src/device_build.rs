@@ -121,6 +121,12 @@ pub struct Options {
     pub mappack: String,
     pub halo1: String,
     pub halo3: String,
+    /// Custom map package names under `custom_data`/maps (the recipe's
+    /// `custom=`), checked against the last look by
+    /// `device_discovery::custom_picks`.
+    pub custom: Vec<String>,
+    /// The absolute data root the custom maps are under (`customdata=`).
+    pub custom_data: String,
     pub team: String,
     pub signing_dir: String,
     pub external: bool,
@@ -183,6 +189,18 @@ impl Options {
                         return Err(format!("Choose an absolute path for {key}."));
                     }
                     option(key, path)?;
+                }
+                if !self.custom.is_empty() {
+                    if let Some(bad) = self.custom.iter().find(|n| {
+                        n.as_str() == content::CACHE_DIR || !content::manifest::is_map_name(n)
+                    }) {
+                        return Err(format!("{bad} is not a custom map package name."));
+                    }
+                    if !Path::new(self.custom_data.trim()).is_absolute() {
+                        return Err("Custom maps need the absolute data root that holds them.".into());
+                    }
+                    option("custom", &self.custom.join(","))?;
+                    option("customdata", &self.custom_data)?;
                 }
             }
         }
@@ -575,6 +593,45 @@ mod tests {
         assert!(apple.carry(Action::Data, &imports).is_ok());
         assert_eq!(apple.halo3, "/disc/halo3.iso");
         assert!(!Target::Ios.takes_simulator(Action::Install));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_maps_go_as_names_and_their_data_root_alone_or_beside_discs() {
+        let mut opts = Options {
+            target: Target::Ios,
+            device: "UDID-A".into(),
+            custom: vec!["courtyard".into()],
+            custom_data: "/Users/me/h2 data".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            opts.preview(Action::Install).unwrap(),
+            "just ios-install device=UDID-A custom=courtyard 'customdata=/Users/me/h2 data'"
+        );
+        // Beside retail content: the discs first, then the maps.
+        opts.custom.push("arena_2".into());
+        opts.mappack = "/discs/mappack.iso".into();
+        opts.halo1 = "/discs/halo1.iso".into();
+        assert_eq!(
+            opts.preview(Action::Data).unwrap(),
+            "just ios-data device=UDID-A mappack=/discs/mappack.iso halo1=/discs/halo1.iso 'custom=courtyard,arena_2' 'customdata=/Users/me/h2 data'"
+        );
+        opts.target = Target::Xbox;
+        assert_eq!(
+            opts.preview(Action::Build).unwrap(),
+            "just xbox mappack=/discs/mappack.iso halo1=/discs/halo1.iso 'custom=courtyard,arena_2' 'customdata=/Users/me/h2 data'"
+        );
+        // A recipe that takes no content leaves them out.
+        assert_eq!(opts.preview(Action::Run).unwrap(), "just xbox-run ip=UDID-A");
+        // Names the recipe refuses, and a data root it cannot find.
+        for bad in ["cache", "../courtyard", "a,b", ""] {
+            opts.custom = vec![bad.into()];
+            assert!(opts.preview(Action::Build).is_err(), "{bad:?}");
+        }
+        opts.custom = vec!["courtyard".into()];
+        opts.custom_data = "relative/data".into();
+        assert!(opts.preview(Action::Build).is_err());
     }
 
     #[cfg(unix)]

@@ -1,12 +1,15 @@
 //! The device seed is a fresh converter output, never a desktop data root.
-//! Accept selected games and their shared Halo 2 tag dependencies only.
+//! Accept selected games and their shared Halo 2 tag dependencies, and
+//! custom map packages with the files their manifests name, only.
 //! Paths are enumerated locally. The transfer marker supplies no paths.
+//! ship/platform/pack-content.sh writes the seed.
 
+use content::manifest::{MANIFEST_FILE, is_map_name, relative};
 use level_store::{LevelEntry, key::Game};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 const MARKER: &str = "device-imports";
 
@@ -56,14 +59,96 @@ fn text(path: &Path, limit: u64) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
-fn selection(marker: &str) -> io::Result<&'static [Game]> {
+/// What a seed's marker selects: `v1 <id>`, then `halo1`, `halo3` and
+/// `maps` (custom maps) in that order, at least one.
+#[derive(Clone, Copy)]
+struct Selection {
+    games: &'static [Game],
+    maps: bool,
+}
+
+fn selection(marker: &str) -> io::Result<Selection> {
     let fields: Vec<_> = marker.split_ascii_whitespace().collect();
-    match fields.as_slice() {
-        ["v1", id, "halo1"] if hex(id, 32) => Ok(&[Game::Halo1]),
-        ["v1", id, "halo3"] if hex(id, 32) => Ok(&[Game::Halo3]),
-        ["v1", id, "halo1", "halo3"] if hex(id, 32) => Ok(&Game::ALL),
-        _ => Err(invalid("invalid device-imports marker")),
+    let bad = || invalid("invalid device-imports marker");
+    let ["v1", id, rest @ ..] = fields.as_slice() else {
+        return Err(bad());
+    };
+    if !hex(id, 32) {
+        return Err(bad());
     }
+    let (games, maps) = match rest {
+        [games @ .., "maps"] => (games, true),
+        games => (games, false),
+    };
+    let games: &'static [Game] = match games {
+        [] if maps => &[],
+        ["halo1"] => &[Game::Halo1],
+        ["halo3"] => &[Game::Halo3],
+        ["halo1", "halo3"] => &Game::ALL,
+        _ => return Err(bad()),
+    };
+    Ok(Selection { games, maps })
+}
+
+/// The custom map packages of a seed: each package directory's name and
+/// the files it may hold, its manifest and the files that names
+/// (`content::Manifest::files`).
+type Packages = BTreeMap<String, BTreeSet<PathBuf>>;
+
+fn sha256(path: &Path) -> io::Result<content_hash::Sha256> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = content_hash::Hasher::default();
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut buf)? {
+            0 => return Ok(hasher.finish()),
+            n => hasher.update(&buf[..n]),
+        }
+    }
+}
+
+// Read every package's manifest as the game will and check that each file
+// it names is there. With `hash`, check each against the manifest's hash
+// too, so a stale map or a truncated transfer installs nothing.
+fn packages(root: &Path, hash: bool) -> io::Result<Packages> {
+    let dir = content::store::maps_dir(root);
+    directory(&dir)?;
+    let mut out = Packages::new();
+    for entry in fs::read_dir(&dir)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str().filter(|n| !n.starts_with('.')) else {
+            continue;
+        };
+        if name == content::CACHE_DIR || !is_map_name(name) {
+            return Err(invalid(&format!("invalid custom map name {name:?}")));
+        }
+        let package = dir.join(name);
+        directory(&package)?;
+        let manifest = text(&package.join(MANIFEST_FILE), 1 << 20)?;
+        let manifest = content::Manifest::from_toml(&manifest)
+            .map_err(|e| invalid(&format!("custom map {name}: {e}")))?;
+        let mut files = BTreeSet::from([PathBuf::from(MANIFEST_FILE)]);
+        for (file, want) in manifest.files() {
+            let rel: PathBuf = relative(file)
+                .map_err(|e| invalid(&format!("custom map {name}: {e}")))?
+                .components()
+                .filter(|c| matches!(c, Component::Normal(_)))
+                .collect();
+            let path = package.join(&rel);
+            regular(&path)?;
+            if hash && want.is_some_and(|want| sha256(&path).ok() != Some(want)) {
+                return Err(invalid(&format!(
+                    "custom map {name}: {file} does not match its manifest"
+                )));
+            }
+            files.insert(rel);
+        }
+        out.insert(name.to_owned(), files);
+    }
+    if out.is_empty() {
+        return Err(invalid("no custom maps in the device import"));
+    }
+    Ok(out)
 }
 
 // Read the same canonical records the level builder uses. Recompute the
@@ -141,11 +226,13 @@ fn bsp(name: &str) -> bool {
         .is_some_and(|(map, index)| stem(map) && index.parse::<u16>().is_ok())
 }
 
-// Only the importers' runtime outputs. Do not accept settings, package
-// scripts, saves, source logs, build caches or arbitrary campaign files.
-fn allowed(rel: &Path, dir: bool, games: &[Game]) -> bool {
+// Only the importers' runtime outputs and the files custom map manifests
+// name. Do not accept settings, package scripts, saves, source logs, build
+// caches, Studio's map sources and receipts or arbitrary campaign files.
+fn allowed(rel: &Path, dir: bool, games: &[Game], packages: &Packages) -> bool {
     let h1 = games.contains(&Game::Halo1);
     let h3 = games.contains(&Game::Halo3);
+    let maps = !packages.is_empty();
     let parts: Vec<_> = rel.iter().map(|s| s.to_str().unwrap_or("")).collect();
     if parts
         .iter()
@@ -195,23 +282,36 @@ fn allowed(rel: &Path, dir: bool, games: &[Game]) -> bool {
             "game-variants",
             "Halo 1 Rally.h2variant" | "Halo 1 Team Race.h2variant" | "Halo 1 Team Rally.h2variant",
         ] => !dir && h1,
-        ["h3" | "lightmaps" | "materials"] => dir && h3,
+        ["h3" | "materials"] => dir && h3,
+        ["lightmaps"] => dir && (h3 || maps),
         ["h3", "weapon-glyphs.h3wg"] => !dir && h3,
-        ["materials" | "lightmaps", name] => dir && h3 && bsp(name),
+        ["materials", name] => dir && h3 && bsp(name),
+        ["lightmaps", name] => dir && (h3 || maps) && bsp(name),
         ["materials", name, "textures.h2tp" | "water.h2wp"] => !dir && h3 && bsp(name),
+        // Halo 3's transport, and Halo 3's or a custom map's baked bundles.
         ["lightmaps", name, file] => {
-            !dir && h3
-                && bsp(name)
-                && (*file == "transport.h2gi"
-                    || file.strip_suffix(".h2lm").is_some_and(|hash| hex(hash, 64)))
+            !dir && bsp(name)
+                && ((h3 && *file == "transport.h2gi")
+                    || ((h3 || maps)
+                        && file.strip_suffix(".h2lm").is_some_and(|hash| hex(hash, 64))))
         }
+        ["maps"] => dir && maps,
+        ["maps", name, rest @ ..] => packages.get(*name).is_some_and(|files| {
+            let rel: PathBuf = rest.iter().collect();
+            match (rest.is_empty(), dir) {
+                (true, _) => dir,
+                (false, true) => files.iter().any(|f| *f != rel && f.starts_with(&rel)),
+                (false, false) => files.contains(&rel),
+            }
+        }),
         _ => false,
     }
 }
 
-/// Seed the selected store on the guest worker. Publish its receipt last
-/// so an interrupted install resumes. Only tvOS may evict individual files
-/// in a live store, so it always walks the seed to repair missing files.
+/// Seed the selected store and custom maps on the guest worker. Publish its
+/// receipt last so an interrupted install resumes. Only tvOS may evict
+/// individual files in a live store, so it always walks the seed to repair
+/// missing files.
 pub(crate) fn install(from: &Path, to: &Path) -> io::Result<usize> {
     if from.is_symlink() || to.is_symlink() {
         return Err(invalid("device import root is a link"));
@@ -221,30 +321,37 @@ pub(crate) fn install(from: &Path, to: &Path) -> io::Result<usize> {
         return Ok(0);
     }
     let marker = text(&source, 128)?;
-    let games = selection(&marker)?;
+    let Selection { games, maps } = selection(&marker)?;
     let receipt = to.join(MARKER);
     let installed = boot::store_status::root(to);
     let keys = boot::finish_stamp::levels_index_path(to);
     if keys.parent().is_some_and(Path::is_symlink) {
         return Err(invalid("level index directory is a link"));
     }
-    let current =
-        text(&receipt, 128).as_deref().ok() == Some(marker.as_str()) && regular(&keys).is_ok();
+    let current = text(&receipt, 128).as_deref().ok() == Some(marker.as_str())
+        && (games.is_empty() || regular(&keys).is_ok());
+    // A current receipt has had every hash checked already.
+    let carried = if maps { packages(from, !current)? } else { Packages::new() };
     if !cfg!(target_os = "tvos")
         && current
-        && directory(&installed).is_ok()
+        && (games.is_empty() || directory(&installed).is_ok())
         && games.iter().all(|game| {
             let dir = installed.join(game.dir());
             directory(&dir).is_ok()
                 && regular(&dir.join("revision")).is_ok()
                 && directory(&dir.join("levels")).is_ok()
         })
+        && carried.keys().all(|name| {
+            regular(&content::store::maps_dir(to).join(name).join(MANIFEST_FILE)).is_ok()
+        })
     {
         return Ok(0);
     }
-    validate(&boot::store_status::root(from), games)?;
+    if !games.is_empty() {
+        validate(&boot::store_status::root(from), games)?;
+    }
     let copied = super::transfer(from, to, false, |rel, dir| {
-        if !allowed(rel, dir, games) {
+        if !allowed(rel, dir, games, &carried) {
             return Ok(false);
         }
         // Player edits to variants are never replaced with the defaults.
@@ -263,7 +370,10 @@ pub(crate) fn install(from: &Path, to: &Path) -> io::Result<usize> {
     if copied != 0 || !current {
         // Build from installed keys, including the other game if an earlier
         // transfer supplied it. A Mac's finish/ directory is never imported.
-        boot::store_status::build_levels_index(to).map_err(io::Error::other)?;
+        // Custom maps need no index: the game lists <data>/maps at boot.
+        if !games.is_empty() {
+            boot::store_status::build_levels_index(to).map_err(io::Error::other)?;
+        }
         super::copy_atomic(&source, &receipt, None)?;
     }
     Ok(copied)

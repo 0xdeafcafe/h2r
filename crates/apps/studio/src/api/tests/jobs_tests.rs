@@ -546,9 +546,11 @@ fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup()
             carry: Some(carry),
             unavailable: None,
             levels: vec!["a".into(), "b".into(), "c".into()],
+            custom: None,
         }],
         apple_listed: true,
         notes: Vec::new(),
+        data: "/data".into(),
     });
     // Single: blank takes the one available device by UDID; a name resolves too.
     let reply = preview(&mut api, &mut app, json!({})).unwrap();
@@ -565,6 +567,62 @@ fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup()
     // A Separate ISO build cannot carry levels.
     assert_eq!(
         code_of(preview(&mut api, &mut app, json!({"action":"build","external":true,"carry":true}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_missing_ones() {
+    use crate::device_discovery::{Found, detect_content};
+    let mut app = App::new();
+    let temp = Temp::new("device-custom");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let data = temp.path("data");
+    for (name, map, recorded) in [
+        ("courtyard", "a whole map", "a whole map"),
+        ("stale", "edited since", "the map as saved"),
+    ] {
+        let dir = data.join("maps").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.map")), map).unwrap();
+        let sha = content_hash::Sha256::of(recorded.as_bytes());
+        std::fs::write(
+            dir.join("manifest.toml"),
+            format!("[package]\nformat = 1\nname = \"{name}\"\ntool = \"studio\"\n\n[base]\nmap = \"{name}\"\nderived = true\n\n[[patch]]\nfile = \"{name}.map\"\nsha256 = \"{sha}\"\n"),
+        )
+        .unwrap();
+    }
+    let preview = |api: &mut Api, app: &mut App, extra: Value| {
+        let mut params = json!({"op":"preview","target":"xbox","action":"build"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        api.call(app, m::DEVICE_BUILD, params)
+    };
+    // Custom maps need a look first.
+    assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":["courtyard"]}))), code::REFUSED);
+    app.device_build.scan.set_for_test(Found {
+        content: detect_content(&data, &[]),
+        data: data.clone(),
+        ..Default::default()
+    });
+    let alone = preview(&mut api, &mut app, json!({"custom":["courtyard"]})).unwrap();
+    let alone = alone["command"].as_str().unwrap();
+    assert!(alone.starts_with("just xbox custom=courtyard "), "{alone}");
+    assert!(alone.contains(&format!("customdata={}", data.display())), "{alone}");
+    let mixed = preview(&mut api, &mut app, json!({"custom":["courtyard"],"halo1":"/discs/halo1.iso"})).unwrap();
+    assert!(mixed["command"].as_str().unwrap().starts_with("just xbox halo1=/discs/halo1.iso custom=courtyard "));
+    // Missing from the look, or stale since its manifest: refused with why.
+    for name in ["gone", "stale"] {
+        assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":[name]}))), code::REFUSED, "{name}");
+    }
+    // Not a list, a recipe without content, a Separate ISO build.
+    assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":"courtyard"}))), code::INVALID_PARAMS);
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"run","custom":["courtyard"]}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"target":"ios","external":true,"custom":["courtyard"]}))),
         code::INVALID_PARAMS
     );
 }
