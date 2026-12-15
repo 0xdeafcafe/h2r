@@ -450,6 +450,14 @@ pub fn fields(
     st.panel.curve_docked = panes.aside.is_some() || narrow;
     let mut drawn = crate::app::tag_view::PaneRects::default();
     if form {
+        // Band C: the tab's tools, on the grid's edge.
+        let [x, y] = ui.cursor_screen_pos();
+        let row = theme::control_h();
+        ui.set_cursor_screen_pos([x, y + ((grid::TOOLBAR_H - row) * 0.5).round()]);
+        toolbar(ui, app, st, id, width);
+        ui.set_cursor_screen_pos([x, y + grid::TOOLBAR_H]);
+    }
+    if form {
         let [x, y] = ui.cursor_screen_pos();
         let row = theme::control_h();
         ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - row) * 0.5).round()]);
@@ -479,10 +487,9 @@ pub fn fields(
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
         let _quiet = theme::quiet_fields(ui);
         // A narrow page has no outline column: the results stand in the
-        // form, under the search.
+        // form, under the toolbar's search.
         let find = &app.tag_views.live.find;
         if hits_in_form && (!find.hidden || find.last_query != st.panel.settings.search) {
-            search_row(ui, st, id, ui.content_region_avail()[0]);
             st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
             if search::results(ui, app, st, id, actions) {
                 return;
@@ -1175,8 +1182,7 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The one search stands above the rows.
-    search_row(ui, st, id, ui.content_region_avail()[0]);
+    // The one search is the toolbar's, above the path bar (`toolbar`).
     st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
     // Nothing is pinned over the rows: the header scrolls with them, in
     // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
@@ -1197,54 +1203,75 @@ fn tag_fields(
     st.panel.store(app);
 }
 
-/// The one search of a tag's form: **Find a field** `width` wide less
-/// the menu (at least 120), then one **Filter** menu (Changed only, Show
-/// unnamed fields, and the lists' open and fold). The Bench head draws it
-/// on its view row (`frame::tag_header`); a sheet with no tag head, above
-/// the rows.
-pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32) {
+/// The Find well's width on the toolbar.
+const FIND_W: f32 = 280.0;
+
+/// Band C of a tag's Tag data (docs/apps/studio/design-standards.md, "The
+/// tag document grid"; tag-editing.md, "The tag sheet"), from the edge:
+/// **Find a field** (280, its clear inside it; Cmd+F), a divider, the
+/// **Changed** chip with the unsaved count and the **Unnamed** chip, a
+/// divider, **Compare** (Off, Saved, Disc: `fields::Compare`), and at the
+/// right **Open every list** and **Fold every list** where the tag has
+/// lists. No hint text. The filters are the tab's; **Unnamed** is the
+/// user's, saved with the layout.
+pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
     let mut settings = st.panel.settings.clone();
     let lists = st.panel.expandable(id);
-    let label = filter_label(&settings);
-    let menu_w = super::controls::menu_width(ui, &label);
+    let [x0, y0] = ui.cursor_screen_pos();
+    let h = theme::control_h();
     let find = super::interact::find_asked(super::interact::Panel::TagData);
-    crate::theme::search_focus(ui, "##field-search", "Find a field", &mut settings.search, (width - menu_w).max(120.0), find);
-    ui.same_line();
+    let hint = format!("Find a field  {}", keys::keys("find"));
+    let room = width - grid::EDGE;
+    let find_w = FIND_W.min((room * 0.5).max(160.0));
+    crate::theme::search_focus(ui, "##field-search", &hint, &mut settings.search, find_w, find);
+    let divider = |ui: &Ui| {
+        ui.same_line_with_spacing(0.0, grid::GAP);
+        let [x, y] = ui.cursor_screen_pos();
+        theme::paint().add_line([x, y + 4.0], [x, y + h - 4.0], theme::LINE).build();
+        ui.dummy([1.0, h]);
+        ui.same_line_with_spacing(0.0, grid::GAP);
+    };
+    divider(ui);
+    let editable = app.shown_tags().tag(id).is_some_and(|t| t.access == Access::Edit) && app.browsing().is_none();
+    let unsaved = if editable { changes::unsaved(app, &mut st.changes, id) } else { 0 };
+    let changed = match unsaved {
+        n if n > 0 && n != super::controls::UNCOUNTED => format!("Changed {n}"),
+        _ => "Changed".to_owned(),
+    };
+    if super::controls::filter_chip(ui, None, &changed, "filter-changed", settings.changed) {
+        settings.changed = !settings.changed;
+    }
+    ui.set_item_tooltip("Only the fields that differ from the saved tag, lists included");
+    ui.same_line_with_spacing(0.0, grid::GAP);
+    if super::controls::filter_chip(ui, None, "Unnamed", "filter-unnamed", settings.unnamed) {
+        settings.unnamed = !settings.unnamed;
+    }
+    ui.set_item_tooltip("Show the fields no definition names yet, and padding, in place");
+    divider(ui);
+    let labels: Vec<&str> = fields::Compare::ALL.iter().map(|c| c.label()).collect();
+    let on = fields::Compare::ALL.iter().position(|c| *c == settings.compare).unwrap_or(0);
+    ui.text_disabled("Compare");
+    ui.same_line_with_spacing(0.0, grid::GAP);
+    if let Some(i) = super::controls::segmented(ui, &labels, "tag-compare", on) {
+        settings.compare = fields::Compare::ALL[i];
+    }
+    // At the right edge: the lists' open and fold.
     let mut expand = None;
-    if let Some(_menu) = super::controls::menu(
-        ui,
-        &label,
-        "field-filter",
-        "Changed only, unnamed fields, and open or fold every list",
-    ) {
-        crate::theme::checkbox(ui, "Changed only##filter-changed", &mut settings.changed);
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
+    if lists {
+        let right = x0 + width - grid::EDGE;
+        ui.set_cursor_screen_pos([right - 2.0 * h - 2.0, y0]);
+        if theme::chevron_button(ui, "tag-expand-all", "Open every list", theme::Chevron::Down) {
+            expand = Some(fields::form::Expand::All);
         }
-        crate::theme::checkbox(ui, "Show unnamed fields##filter-unnamed", &mut settings.unnamed);
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Open every element's Unnamed fields group");
-        }
-        if lists {
-            ui.separator();
-            if ui.selectable_config("Open every list").build() {
-                expand = Some(fields::form::Expand::All);
-            }
-            if ui.selectable_config("Fold every list").build() {
-                expand = Some(fields::form::Expand::None);
-            }
+        ui.same_line_with_spacing(0.0, 2.0);
+        if theme::chevron_button(ui, "tag-collapse-all", "Fold every list", theme::Chevron::Up) {
+            expand = Some(fields::form::Expand::None);
         }
     }
     if let Some(what) = expand {
         st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
-}
-
-/// The **Filter** menu's words: the count of filters on after it.
-pub(in crate::ui) fn filter_label(settings: &fields::Settings) -> String {
-    let active = usize::from(settings.changed) + usize::from(settings.unnamed);
-    if active > 0 { format!("Filter \u{b7} {active}") } else { "Filter".to_owned() }
 }
 
 fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {

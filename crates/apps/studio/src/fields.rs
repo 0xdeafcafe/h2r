@@ -122,6 +122,44 @@ impl View {
     }
 }
 
+/// What the form sets each value beside (docs/apps/studio/tag-editing.md,
+/// "Save and live"): nothing, the Saved value (Disc with the enabled
+/// packages) or the Disc's, the map as shipped. A row whose value differs
+/// says the other one (`was 1200`, `disc 1100`) with a **Revert** to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compare {
+    #[default]
+    Off,
+    Saved,
+    Disc,
+}
+
+impl Compare {
+    pub const ALL: [Compare; 3] = [Compare::Off, Compare::Saved, Compare::Disc];
+
+    /// Its word on the toolbar's switch.
+    pub fn label(self) -> &'static str {
+        match self {
+            Compare::Off => "Off",
+            Compare::Saved => "Saved",
+            Compare::Disc => "Disc",
+        }
+    }
+
+    /// Its id in `tag.view`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Compare::Off => "off",
+            Compare::Saved => "saved",
+            Compare::Disc => "disc",
+        }
+    }
+
+    pub fn of_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
+}
+
 /// How the panel shows unnamed fields, kept in [`crate::App`] and saved
 /// with the layout (the `[Studio][Tags]` section of the editor's ini),
 /// with the filter row's state, which is not saved.
@@ -141,6 +179,9 @@ pub struct Settings {
     /// The filter row's **Changed only**: the fields that differ from the
     /// file. Not saved with the layout.
     pub changed: bool,
+    /// The toolbar's **Compare**: what a row's value is set beside (none,
+    /// Saved or Disc), with its **Revert**. Not saved with the layout.
+    pub compare: Compare,
     /// The tab shown for a tag whose group has tag views
     /// ([`rich::tab`]): `""` or `fields` for the field panel. Not saved
     /// with the layout.
@@ -239,6 +280,7 @@ impl Settings {
         ViewSettings {
             search: std::mem::take(&mut self.search),
             changed: std::mem::take(&mut self.changed),
+            compare: std::mem::take(&mut self.compare),
             tab: std::mem::take(&mut self.tab),
             form: std::mem::take(&mut self.form),
         }
@@ -248,6 +290,7 @@ impl Settings {
     pub fn put_view(&mut self, view: ViewSettings) {
         self.search = view.search;
         self.changed = view.changed;
+        self.compare = view.compare;
         self.tab = view.tab;
         self.form = view.form;
     }
@@ -259,6 +302,7 @@ impl Settings {
 pub struct ViewSettings {
     pub search: String,
     pub changed: bool,
+    pub compare: Compare,
     pub tab: String,
     pub form: form::Shown,
 }
@@ -951,6 +995,8 @@ struct RowAt {
     place: sheet::Place,
     control_y: f32,
     mark: sheet::Mark,
+    /// Under the pointer, selected or with its menu open: `?` and `⋯` show.
+    hot: bool,
 }
 
 fn key(address: u32) -> u64 {
@@ -1511,7 +1557,7 @@ impl Cx<'_, '_> {
         let control_y = if place.under { below } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.trailing = (ui.content_region_avail()[0] - place.w).max(0.0);
-        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r) });
+        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot: hot || pinned });
         ui.set_next_item_width(place.w);
     }
 
@@ -1579,10 +1625,69 @@ impl Cx<'_, '_> {
             }
         }
         if let Some(row) = row {
+            self.compared(r, row);
             let bottom = ui.item_rect_max()[1].max(row.control_y + theme::control_h());
             sheet::bar(ui, row.mark, [row.x, row.top], bottom - row.top);
         }
         self.trailing = 0.0;
+    }
+
+    /// The compare column (the toolbar's **Compare**, [`Compare`]): where
+    /// the row's value differs from the one compared with, that value,
+    /// faint (`was 1200`, `disc 1100`), and **Revert** to it, one undo
+    /// step. Nothing where they agree, on a read-only row, or where the
+    /// row has no room after its unit.
+    fn compared(&mut self, r: &Row, row: RowAt) {
+        let compare = self.st.settings.compare;
+        if compare == Compare::Off || r.read_only.is_some() {
+            return;
+        }
+        let ui = self.ui;
+        let f = r.field;
+        let at = r.address.wrapping_sub(f.offset);
+        let Some(values) = row::values(self.doc, self.tag, at, f) else { return };
+        let (word, other) = match compare {
+            Compare::Saved => ("was", values.saved.as_deref()),
+            Compare::Disc => ("disc", values.disc.as_deref()),
+            Compare::Off => return,
+        };
+        let Some(other) = other.filter(|o| Some(*o) != values.draft.as_deref()) else { return };
+        let h = theme::control_h();
+        let x = row.grid.unit_at(row.place) + row.grid.unit_w + GAP;
+        let text = format!("{word} {other}");
+        let room = row.grid.menu_x - GAP - h - x;
+        if room < 40.0 {
+            return;
+        }
+        let shown = controls::fit_text(ui, &text, room - GAP);
+        let y = (row.control_y + (h - ui.text_line_height()) * 0.5).round();
+        ui.get_window_draw_list().add_text([row.x + x, y], theme::FAINT, &shown);
+        if shown != text && ui.is_mouse_hovering_rect([row.x + x, row.control_y], [row.x + x + room, row.control_y + h]) {
+            ui.tooltip_text(&text);
+        }
+        let back = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([row.x + x + ui.calc_text_size(&shown)[0] + GAP, row.control_y]);
+        let tip = match compare {
+            Compare::Disc => "Revert to the disc's value",
+            _ => "Revert to the saved value",
+        };
+        if theme::icon_button(ui, theme::icon::UNDO, &format!("##compare-revert-{:x}", r.address), tip, false) {
+            match compare {
+                Compare::Disc => {
+                    if let Some(bytes) = row::disc_bytes(self.doc, self.tag, at, f) {
+                        self.write(r.address, bytes, &f.name);
+                        self.actions.push(Action::Tag(TagAction::Seal));
+                    }
+                }
+                _ => {
+                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
+                        self.actions.push(Action::Tag(action));
+                        self.actions.push(Action::Tag(TagAction::Seal));
+                    }
+                }
+            }
+        }
+        ui.set_cursor_screen_pos(back);
     }
 
     /// A row's details in words: its type and offset, unit, description,
@@ -1924,6 +2029,22 @@ impl Cx<'_, '_> {
             self.hover(at, layout, r);
         }
         off.end();
+        // A value that cannot change here: a faint eye in the label column's
+        // `?` slot (the `?` there while the row is hot), why on hover.
+        if let (Some(why), Some(row)) = (r.read_only, self.row)
+            && !is_ref
+            && !well
+        {
+            let h = theme::control_h();
+            if !row.hot {
+                let y = (row.control_y + (h - ui.text_line_height()) * 0.5).round();
+                ui.get_window_draw_list().add_text([row.x + row.grid.help_x(), y], theme::FAINT, theme::icon::EYE);
+            }
+            let lo = [row.x + row.place.x, row.control_y];
+            if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, [lo[0] + row.place.w, lo[1] + h]) {
+                ui.tooltip_text(why);
+            }
+        }
         // A stored value outside the definition's range (a retail value)
         // is kept as it is and said, amber, under the control.
         if note.is_none()
