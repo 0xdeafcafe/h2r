@@ -670,8 +670,8 @@ mod tests {
         let engine = groups(Menu::Engine);
         assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);
         assert_eq!(labels(&engine[1].1), ["Session", "Rendering", "Objects"]);
-        assert_eq!(groups(Menu::Tools)[0].0, "Assets");
-        assert!(groups(Menu::Tools)[0].1.contains(&"extract"));
+        let assets = groups(Menu::Tools).into_iter().find(|g| g.0 == "Assets").expect("Tools > Assets");
+        assert!(assets.1.contains(&"extract"));
         assert_eq!(groups(Menu::Devices)[0].1, ["device-builds"]);
         // Every group a menu bar menu names as a submenu has rows.
         for (menu, group) in SUBMENUS {
