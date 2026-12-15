@@ -1193,11 +1193,10 @@ fn a_stored_tag_carries_its_games_format_marker() {
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
     assert_eq!(s3.repo().group_label(&b), "eqip\u{b7}h3");
+    // A whole record, so the format is what refuses it.
     let c = TagKey::new(g(b"eqip"), "halo3\\c");
-    let mut wrong = unmarked(&c, 1, &[]);
-    if let Body::Tree(t) = &mut wrong.body {
-        t.format = TagFormat::Halo1;
-    }
+    let wrong = tags::defs::encode_as(eqip, c.clone(), &tags::defs::default_record(eqip), tags::repo::Region::Metadata, TagFormat::Halo1).unwrap();
+    assert_eq!(wrong.format(), TagFormat::Halo1);
     let e = s3.put(&src(SourceKind::Disc, "guardian"), 1, &wrong, h(3)).unwrap_err();
     assert!(matches!(e, Error::Format { format: TagFormat::Halo1, game: Game::Halo3, .. }), "{e}");
     assert_eq!(s3.repo().format_of(&c).unwrap(), None, "nothing was written");
