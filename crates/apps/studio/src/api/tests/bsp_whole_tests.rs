@@ -1,5 +1,4 @@
-    let r = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
-    assert!(r["does"].as_str().unwrap_or("").contains("open the whole BSP"), "{r}");//! `bsp.whole.*` on the invented textured map with a level (one cluster,
+//! `bsp.whole.*` on the invented textured map with a level (one cluster,
 //! the 4 by 4 floor at z = 0 in two triangles): the whole BSP opens, a
 //! click and the selections by normal reach it, a soft raise moves the
 //! neighbours by the falloff curve, and the level collision is rebuilt in

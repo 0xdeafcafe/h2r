@@ -529,7 +529,7 @@ fn a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept() {
     let shared = t.0.join("shared.map");
     std::fs::write(&shared, crate::app::tag_tests::map()).unwrap();
     let shipped = std::fs::read(&shared).unwrap();
-    let api = Api::new();
+    let mut api = Api::new();
     api.call(&mut app, m::TAG_BROWSE, json!({"map": "shared"})).unwrap();
     assert_eq!(app.browsing(), Some("shared"));
     let tag = weap_ref(&app);

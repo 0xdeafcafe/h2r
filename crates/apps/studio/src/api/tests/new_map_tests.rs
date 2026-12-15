@@ -56,11 +56,11 @@ fn map_fork_scopes_only_selected_items() {
     let items = &loaded.package.manifest.items;
     assert_eq!(
         items[0].maps,
-        content::package::Maps::Names(vec!["orphaned".into()])
+        ::content::package::Maps::Names(vec!["orphaned".into()])
     );
     assert_eq!(
         items[1].maps,
-        content::package::Maps::Names(vec!["example".into()])
+        ::content::package::Maps::Names(vec!["example".into()])
     );
     assert_eq!(items[2].maps, items[0].maps);
     let patch = std::fs::read_to_string(dir.join("patches.yaml")).unwrap();

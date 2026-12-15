@@ -226,7 +226,7 @@ mod tests {
         };
         let path = texture_pack::path_for(data.path(), "sample", 0);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, pack.to_bytes().unwrap()).unwrap();
+        pack.write(&path).unwrap();
         let params = json!({"donor": {"map": "sample", "bitmap": bitmap}});
         let (stem, png) = read_png(data.path(), &P(&params)).unwrap();
         assert_eq!(stem, "metal");
