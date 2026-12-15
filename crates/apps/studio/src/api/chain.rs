@@ -240,6 +240,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }).transpose()?;
     let drawer = p.opt_str("drawer")?.map(|name| match name {
         "" => Ok(None),
+        "imports" => Err(err(code::INVALID_PARAMS, "imports is a page of the strip, not a drawer: imports.view or shell.open {page: \"imports\"} opens it")),
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;

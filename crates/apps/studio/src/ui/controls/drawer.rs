@@ -1,6 +1,6 @@
 //! The drawer panels' one shape (docs/apps/studio/design-standards.md,
-//! "Drawer panels"): Console, Problems, Jobs, Pending edits, Imports and
-//! Review each draw a [`head`] bar, a body of [`Row`]s under [`section`]
+//! "Drawer panels"): Console, Problems, Jobs, Pending edits and Review
+//! each draw a [`head`] bar, a body of [`Row`]s under [`section`]
 //! heads, and one [`empty`] state. The footer's tab for a panel and the
 //! panel's head show the same [`Mark`]: its glyph, accent when open, and
 //! its count in the same pill.
@@ -46,19 +46,6 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
         // Everything running, not only the Jobs entries (`App::activity`).
         Drawer::Jobs => (icon::LOG, count(app.activity().len()), theme::ACCENT),
         Drawer::Patches => (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT),
-        Drawer::Imports => {
-            let share = app.content_progress().filter(|p| p.finished.is_none()).map(|p| {
-                match (p.done * 100).checked_div(p.total) {
-                    Some(share) => format!("{}%", share.min(100)),
-                    None => "\u{2026}".into(),
-                }
-            }).or_else(|| app.campaign_evolved_import_latest().filter(|p| p["status"] == "running").map(|p| {
-                let done = p["done"].as_u64().unwrap_or(0);
-                let total = p["total"].as_u64().unwrap_or(0);
-                (done * 100).checked_div(total).map(|share| format!("{}%", share.min(100))).unwrap_or_else(|| "…".into())
-            }));
-            (icon::PACKAGE, share.unwrap_or_default(), theme::ACCENT)
-        }
         Drawer::Review => (icon::CHECK, count(app.reviews.count(crate::app::review::State::Pending)), theme::ACCENT),
     };
     Mark { glyph, count, tone }
