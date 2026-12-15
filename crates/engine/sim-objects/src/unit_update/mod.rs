@@ -148,8 +148,8 @@ pub trait UnitHost {
     fn grenade_model(&mut self) -> crate::movement::MovementModel {
         crate::movement::resolve()
     }
-    /// The format of the match's globals (`sim_tags::formats`), which a
-    /// registered grenade step claims.
+    /// The format of the match's globals (`sim_tags::formats`): its home is
+    /// the globals' model word the grenade router reads.
     fn grenade_format(&self) -> sim_tags::formats::TagFormat {
         sim_tags::formats::TagFormat::Halo2
     }

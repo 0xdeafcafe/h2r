@@ -1,7 +1,7 @@
 # Game capabilities: what each game declares, and the bridge every object crosses
 
-Status: Partly built. Slice 0 (the registry, a manifest per game, `h2 games`), slice 1 (vehicles: every vehicle crosses a registered step, Halo 2's included), slice 2's build half (dual modes for every biped under a dual-wield weapon set) and slice 4 (health and HUD: model words resolved through the registry) are built; the routers read the registered steps, not yet a recorded bridge. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
-Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` and `crates/games/campaign-evolved-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` and `crates/apps/web-runtime/src/services.rs` (registration), `crates/engine/sim-objects/src/{movement,steps,vehicle,vehicle_behaviour}.rs` (the vehicle routers, `vehicle::Halo2Step`), `crates/tools/workspace/src/sandbox_source/dual_wield.rs` (dual modes at build), `crates/extensions/game-core/src/{health,hud,hud_swap}.rs` (the health and HUD models at run). Tests: `crates/engine/game-registry/src/tests.rs`, `crates/tools/workspace/src/sandbox_dual_wield_tests.rs`, each manifest crate's `answers_keep_the_rules`, `sim_objects::movement::tests` (the route table), `game-core` `health/tests.rs` (`the_health_word_picks_the_model_whatever_the_hud`), `hud.rs`, `hud_swap_tests.rs`.
+Status: Partly built. Slice 0 (the registry, a manifest per game, `h2 games`), slice 1 (vehicles: every vehicle crosses a registered step, Halo 2's included), slice 2's build half (dual modes for every biped under a dual-wield weapon set), slice 4 (health and HUD: model words resolved through the registry) and slice 5 (the other step seams cross one shared router, `sim_objects::bridge`, Halo 2's native entries included) are built; the routers read the registered entries and the definition's home, not yet a recorded bridge. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
+Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` and `crates/games/campaign-evolved-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` and `crates/apps/web-runtime/src/services.rs` (registration), `crates/engine/sim-objects/src/{movement,steps,vehicle,vehicle_behaviour}.rs` (the vehicle routers, `vehicle::Halo2Step`), `crates/tools/workspace/src/sandbox_source/dual_wield.rs` (dual modes at build), `crates/extensions/game-core/src/{health,hud,hud_swap}.rs` (the health and HUD models at run), `crates/engine/sim-objects/src/{bridge,native}.rs` (the shared step router, Halo 2's entries). Tests: `crates/engine/game-registry/src/tests.rs`, `crates/tools/workspace/src/sandbox_dual_wield_tests.rs`, each manifest crate's `answers_keep_the_rules`, `sim_objects::movement::tests` (the vehicle route table), `sim_objects::bridge::check_table` run by each seam's `*_routes_by_the_shared_table` test, `sim_objects::native::tests`, `game-core` `health/tests.rs` (`the_health_word_picks_the_model_whatever_the_hud`), `hud.rs`, `hud_swap_tests.rs`.
 Switch: none.
 
 Every game, Halo 2 included, registers a **manifest** that answers every
@@ -31,8 +31,8 @@ back in silence.
 |---|---|---|
 | A game says what it can do | nowhere; inferred from `TagFormat`, path prefixes, sandbox words | its manifest, one answer per capability |
 | A new capability | a branch per game that needs it, found by playing | a compile error in every game until each answers |
-| Halo 2's content | its vehicles cross Halo 2's registered step (`vehicle::Halo2Step`); its bipeds take Halo 2's update (its step serves none); the other routers still return Halo 2's update for `halo2` first | crosses its own bridge like any game's |
-| A missing piece | a named gap, then Halo 2's update (vehicles, bipeds) | a named bridge or a build error, per object |
+| Halo 2's content | its vehicles cross Halo 2's registered step (`vehicle::Halo2Step`); its bipeds take Halo 2's update (its step serves none); every other step seam routes it through Halo 2's native or off entry (`sim_objects::native`) | crosses its own bridge like any game's |
+| A missing piece | a named gap, then Halo 2's update (vehicles, bipeds, every step seam: `movement::Gaps`, `bridge::gaps`) | a named bridge or a build error, per object |
 
 ## Terms
 
@@ -114,8 +114,9 @@ h2_game::register(); h1_game::register(); h3_game::register(); campaign_evolved_
 Halo 2 registers like any other game. Its steps are the engine's native
 updates, marked native (`MovementStep::native`) so the router runs them in
 place: its vehicle step is built (`sim_objects::vehicle::Halo2Step`, slice
-1), the others come with their routers. The router treats Halo 2 the same
-as any other game.
+1), and its entries on the other step seams (`sim_objects::native::register`,
+slice 5) are native where it has behaviour and off where it has none. The
+router treats Halo 2 the same as any other game.
 
 ### Health and HUD models
 
@@ -194,6 +195,63 @@ capability:
 The bridge goes into the image beside `ImageEntry::homes`. The router reads
 it there and never asks which game a tag came from.
 
+## The step router
+
+Built (slice 5): `sim_objects::bridge`. Every step seam other than movement
+and vehicle behaviour is one `bridge::Registry` keyed by model word, and one
+router over (capability, model word) routes it. A game registers, per
+capability, the entry its manifest answers:
+
+| Entry | Manifest answer | Its objects run |
+|---|---|---|
+| `Step` | `own`, with a step | the game's step |
+| `Native` | `own`, by the engine's update (Halo 2's) | the engine's update in place, no step call |
+| `Host` | `host` | the native entry's |
+| `Off` | `off` | nothing |
+
+`Registry::route(want, data)` resolves both words through their entries (a
+host to the native entry's word) and they meet, or the object is a named gap
+(`bridge::note_gap`, listed by `bridge::gaps`), and the engine's own code
+runs:
+
+| Wanted | Data | Route |
+|---|---|---|
+| another word | a game's own step | gap (`Why::Refused`): the match does not enable the object's game; the grenade and weapon routers panic in tests on it (`logging::gap!`) |
+| `w` | `w` | `w`'s step, or the native update |
+| any | off | nothing |
+| `w` | another word | gap: the object lacks `w`'s data |
+| off | a word | gap: the match does not run the object's data |
+| no entry, or a host with no native entry | any | gap |
+
+The registries are read once per object per seam per tick, so a read takes
+no lock: `bridge::Published` holds the registry behind an atomic pointer and
+each registration publishes a new one (the old one is leaked; registrations
+are a few dozen at startup). The match's movement model is mirrored in
+atomics under its lock (`movement::model`, `movement::resolve` once sealed).
+
+| Seam (capability) | Wanted word | Halo 1 | Halo 2 | Halo 3 |
+|---|---|---|---|---|
+| `DamageStep` (`unit.hit_aftermath`) | the match's | off | off | step |
+| `GravityScale` (`object.gravity`) | the match's | step | native | host |
+| `FloaterSource` (`object.floating`) | the object's | step | step (`Halo2Floats`) | step |
+| `GrenadeStep` (`unit.grenades`) | the match's | host | native | step |
+| `LaunchStep` (`grenade.launch`) | the match's | step | native | host |
+| `EquipmentStep` (`unit.equipment`) | the match's | off | off | step |
+| `WeaponStep` (`weapon.fire`) | the match's | host | native | step |
+| `ProjectileStep` (`projectile.flight`) | the match's | host | native | step |
+| `DetachRule` (`vehicle.detach`) | the object's | off | off | step |
+| `MachineRules` (`device.machines`) | the object's | host | native | step |
+
+The match's word gates a seam (`bridge::gated`) where the data and the match
+must both be the game's (decision 1 of [weapon-sim.md](../games/h3/weapon-sim.md)).
+The data's word is the definition's home, the game of its format
+(`bridge::model_of`); the image records no per-datum bridge yet, and
+`model_of` is where it is read once it does. The traits keep `model()` and
+their step methods; none has `claims(TagFormat)`. Halo 2 registers its
+entries in `sim_objects::native::register`, Halo 1 in
+`h1_sim::seam::register_entries` and Halo 3 beside its steps
+(`h3_sim::seam::register`), each as its manifest answers.
+
 ## The three that hurt most
 
 ### Vehicle physics
@@ -269,7 +327,7 @@ throw in a seat, first person). A mode a game lacks gets its own answer:
 
 | Today | Where | Becomes |
 |---|---|---|
-| 11 step traits with `model()` and `claims(TagFormat)`, about 5 copies of the route | `sim-objects` `steps`, `damage_steps`, `grenade_steps`, `weapon_steps`, `equipment_steps`, `vehicle_behaviour`, `gravity`, `detach_rules`, projectile and machine routes | one router per capability over the recorded bridge; the traits keep only their step method |
+| `MovementStep` and `VehicleBehaviour` with `claims(TagFormat)` | `sim-objects` `steps`, `vehicle_behaviour` | the step router over the recorded bridge, as the other seams ([The step router](#the-step-router)) |
 | `MovementModel::{Halo1,Halo2,Halo3}` | `sim-objects/src/movement.rs` | the manifest's key |
 | `sandbox::Game` (the build's health meter fit, the store's game) | `workspace/src/sandbox.rs`, `sandbox_source.rs` | the registered health and HUD models (`game_core::{health,hud}` resolve them at run, slice 4) |
 | Halo 1 hit aftermath hard-coded to nothing | `damage_steps::branch`, `damage/instance.rs` | an answer in Halo 1's manifest |
@@ -317,12 +375,13 @@ unaffected. This list replaces its slice 5.
 | 2 | Dual wield (build half and Halo 3's HUD built; the record is not yet in the image) | the Weapons axis's `weapon.dual_wield` read at build and recorded (`Applied::dual_wield`); dual modes for every biped lacking them ("Dual modes at build"); Halo 3's HUD drawing two | nothing: Halo 1's `off` keeps `arsenal.rs` single | `sandbox_dual_wield_tests` per mix; a dual-wield match in game |
 | 3 | Animation modes | mode coverage in the answer | `campaign_seats` in the sandbox files | the seat and dual modes per mix |
 | 4 | Health and HUD (built) | answers for `unit.health` and `hud`; health and HUD models in the manifest | `HealthModel`, `HudStyle`'s game arms, the `Built` booleans | `hud.render` per mix |
-| 5 | The other steps | routers for damage, grenades, launch, weapons, equipment, projectiles, machines, detach, gravity | every `claims(TagFormat)` | the slice-5 grep of cross-game-data.md |
+| 5 | The other steps (built, but the recorded bridge and the `sim_biped.rs` globals reads: the router reads the definition's home) | one router over (capability, model word) for damage, grenades, launch, weapons, equipment, projectiles, machines, detach, gravity and floating (`sim_objects::bridge`); Halo 2's entries (`sim_objects::native`) | `claims(TagFormat)` on those traits; `damage_steps::branch`'s Halo 1 and Halo 2 arm; the quiet Halo 2 route of the grenade, weapon, equipment and projectile routers | the route table per seam (`bridge::check_table`); the slice-5 grep of cross-game-data.md |
 | 6 | Identity | the registry as the list of games | `store_game`, `game_word`, `HALO1_LEVELS`, the per-crate game enums | `level_catalog_tests`, the bots' tests |
 
 ## Not verified
 
 - Slice 1 under each Gameplay in the headless behaviour suite. The route table and the vehicle update's routes are unit-tested (`sim_objects::movement::tests`, `sim_objects::vehicle::tests`, `h1_sim` `gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle`).
+- Slice 5 in a running game: the seams' route tables and Halo 2's entries are unit-tested (`sim_objects::bridge`, each seam's `*_routes_by_the_shared_table`, `sim_objects::native::tests`); no match was played. That a gated seam's gaps are rare enough to read: a Halo 2 object under another game's gated seam is a named gap (a Halo 2 weapon, grenade table or projectile under Halo 3's gameplay; a Halo 2 object under Halo 1's gravity), and so is a Halo 3 biped hit under Halo 2's or Halo 1's gameplay.
 - The owed answers: `h2 games list` counts them per game; each note names what runs instead.
 - That the Halo 3 HUD draws two weapons: the wield gates and the crosshair split are unit-tested on invented collections (`h3-convert` `hud_tests.rs`), not run on the disc or rendered. The health meter fit on it is unit-tested (`workspace` `sandbox_health_tests.rs`, `halo1_health_with_the_halo3_hud_wraps_the_band_under_the_shield_border_at_the_shields_scale`).
 - Retargeted dual modes in a running game: the build half is tested on fixtures and on the disc store (Blood Gulch under Halo 1 bipeds and Halo 2 weapons: the cyborg takes 56 clips from masterchief, the Elite 93 from dervish; `real_store_dual_wield_follows_the_weapons`, ignored without the store). Playback, the aliased aim overlays and the dropped root motion were not seen.

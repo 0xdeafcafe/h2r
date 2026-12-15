@@ -4,10 +4,11 @@
 //! kept as two signed bytes in the unit body (`unit_part` `grenade_counts`),
 //! a selected byte and a wanted byte; a game with more slots keeps the rest
 //! in its own store and answers for all of them. The engine names no game: a
-//! step says which [`MovementModel`] key it serves and claims the match's
-//! globals by their format (rule 5, by content), and the unit update asks the
-//! registry ([`GrenadeSteps::route`]) the way the weapon update does
-//! ([`crate::weapon_steps`]).
+//! step is registered under its [`MovementModel`] word, Halo 2's two slots
+//! are the native entry ([`crate::native`]), and the unit update routes the
+//! match's globals through the shared router ([`crate::bridge`],
+//! `unit.grenades`, [`step_for`]) by the match's model and the globals'
+//! model word, the way the weapon update does ([`crate::weapon_steps`]).
 //!
 //! The values cross as plain data. The host owns the unit's bytes: it passes
 //! the held state ([`Held`]: selected, wanted, the first two counts) and
@@ -25,14 +26,14 @@
 //! | spawning the grenade, starting the animation mode, creating a dropped item | the host, from the step's answer |
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use sim_tags::formats::TagFormat;
 use sim_tags::grenade::Grenades;
 use sim_world::Store;
 
 use crate::movement::MovementModel;
-pub use crate::weapon_steps::{Route, Unported};
+use crate::bridge::{self, Capability, Entry, Global, Registry, Route, Why};
+pub use crate::weapon_steps::Unported;
 
 /// The slots a unit may have across every game; Halo 2 uses the first two.
 pub const SLOTS: usize = 4;
@@ -220,12 +221,10 @@ impl GrenadeStepHost for NoHost {
     }
 }
 
-/// A game's grenade behaviour for the matches whose globals it claims.
+/// A game's grenade behaviour for the matches whose globals carry its data.
 pub trait GrenadeStep: Send + Sync {
-    /// The sandbox key this step runs under ([`MovementModel::word`]).
+    /// The model word this step is registered under ([`MovementModel::word`]).
     fn model(&self) -> MovementModel;
-    /// Whether globals in `format` carry this game's grenade table.
-    fn claims(&self, format: TagFormat) -> bool;
     /// `cbec0`'s question: the slot to take walking from `want` (`-1` is 0),
     /// all ones for none; `third` is the walk's direction (zero keeps `want`
     /// when it has grenades).
@@ -253,60 +252,48 @@ pub trait GrenadeStep: Send + Sync {
     fn forget(&self, unit: u32, host: &mut dyn GrenadeStepHost);
 }
 
-/// The registered steps, one per model key.
-#[derive(Clone, Default)]
-pub struct GrenadeSteps(Vec<Arc<dyn GrenadeStep>>);
+/// The registered entries, one per model word.
+pub type GrenadeSteps = Registry<dyn GrenadeStep>;
 
-impl GrenadeSteps {
-    /// Registers `step`, replacing an earlier step for the same model.
+impl Registry<dyn GrenadeStep> {
+    /// Registers `step` under its model word, replacing an earlier entry.
     pub fn register(&mut self, step: Arc<dyn GrenadeStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
-    }
-
-    /// The step `model` runs under, if one is registered.
-    pub fn for_model(&self, model: MovementModel) -> Option<&dyn GrenadeStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
-    }
-
-    /// Whether no step is registered: every match is Halo 2's.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// Whether any registered step claims globals in `format`.
-    pub fn claims_any(&self, format: TagFormat) -> bool {
-        self.0.iter().any(|s| s.claims(format))
-    }
-
-    /// What a match with globals in `format` runs under `model`: the data
-    /// and the model must both be the game's. An empty registry, or globals
-    /// no step claims, is Halo 2's with no gap.
-    pub fn route(&self, model: MovementModel, format: TagFormat) -> Route {
-        if !self.claims_any(format) {
-            return Route::Halo2;
-        }
-        match self.for_model(model) {
-            Some(s) if s.claims(format) => Route::Registered(model),
-            _ => Route::Gap(model),
-        }
+        self.insert(step.model(), Entry::Step(step));
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<GrenadeSteps>>> = Mutex::new(None);
+/// The step a match's grenade slots take when its globals' data is in
+/// `data` and its movement model is `model`: the data and the model must
+/// both be the game's. Halo 2's slots are the native entry (`None`, Halo
+/// 2's path); another game's table is a named gap.
+pub fn step_for(steps: &GrenadeSteps, model: MovementModel, data: MovementModel) -> Option<(MovementModel, &dyn GrenadeStep)> {
+    match bridge::route_data(steps, Capability::Grenades, model, data, 0) {
+        Route::Step(m, s) => Some((m, s)),
+        // A named gap (a test run panics on it, `H2_GAPS=panic`).
+        Route::Gap(m) if m.why == Why::Refused => {
+            logging::gap!(None, "{model} grenades: the match has another game's grenade table and its movement model does not enable it")
+        }
+        Route::Native(_) | Route::Off | Route::Gap(_) => None,
+    }
+}
+
+static REGISTERED: Global<dyn GrenadeStep> = Global::new();
 
 /// The process's registry, which the composition root fills at startup
-/// ([`register`]); the hosts' default `grenade_steps`.
+/// ([`register`], [`register_entry`]); the hosts' default `grenade_steps`.
 pub fn registered() -> Arc<GrenadeSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.get()
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn GrenadeStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    REGISTERED.insert(step.model(), Entry::Step(step));
+}
+
+/// Registers `model`'s entry other than a step ([`Entry::Native`]: the
+/// engine's two slots; [`Entry::Host`]: the native entry's).
+pub fn register_entry(model: MovementModel, entry: Entry<dyn GrenadeStep>) {
+    REGISTERED.insert(model, entry);
 }
 
 /// What a throw's start (`e7730`) does with the unit's counts and which
@@ -408,37 +395,47 @@ pub struct Launch {
     pub velocity: [f32; 3],
 }
 
-/// A game's grenade release, claimed by the thrower's definition format
-/// (rule 5, by content).
+/// A game's grenade release, routed by the thrower's definition's model
+/// word ([`launch_for`]).
 pub trait LaunchStep: Send + Sync {
-    /// The sandbox key this step runs under.
+    /// The model word this step is registered under.
     fn model(&self) -> MovementModel;
-    /// Whether a unit definition in `format` carries this game's data.
-    fn claims(&self, format: TagFormat) -> bool;
     /// The release's placement and velocity; `Ok(None)` keeps the host's.
     fn launch(&self, thrower: &Throwing, host: &mut dyn GrenadeStepHost) -> Result<Option<Launch>, Unported>;
 }
 
-static LAUNCHES: Mutex<Vec<Arc<dyn LaunchStep>>> = Mutex::new(Vec::new());
+static LAUNCHES: Global<dyn LaunchStep> = Global::new();
 
-/// Registers `step`, replacing an earlier one for the same model.
+/// Registers `step`, replacing an earlier entry for the same model.
 pub fn register_launch(step: Arc<dyn LaunchStep>) {
-    let mut g = LAUNCHES.lock().unwrap_or_else(|e| e.into_inner());
-    g.retain(|s| s.model() != step.model());
-    g.push(step);
+    LAUNCHES.insert(step.model(), Entry::Step(step));
 }
 
-/// Whether any launch step is registered: a host asks before it reads the
-/// thrower's definition format.
+/// Registers `model`'s launch entry other than a step ([`Entry::Native`]:
+/// the engine's release; [`Entry::Host`]: the native entry's).
+pub fn register_launch_entry(model: MovementModel, entry: Entry<dyn LaunchStep>) {
+    LAUNCHES.insert(model, entry);
+}
+
+/// The process's launch registry.
+pub fn launches() -> Arc<Registry<dyn LaunchStep>> {
+    LAUNCHES.get()
+}
+
+/// Whether any game registered a launch step of its own: a host asks
+/// before it reads the thrower's definition.
 pub fn has_launches() -> bool {
-    !LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    LAUNCHES.load().has_steps()
 }
 
-/// The launch step of `model` that claims a thrower whose definition is in
-/// `format`, if one is registered.
-pub fn launch_for(model: MovementModel, format: TagFormat) -> Option<Arc<dyn LaunchStep>> {
-    let g = LAUNCHES.lock().unwrap_or_else(|e| e.into_inner());
-    g.iter().find(|s| s.model() == model && s.claims(format)).cloned()
+/// The launch step a thrower whose definition `definition` (its full
+/// datum) has its data in `data` takes under the match's `model` (the
+/// shared router, `grenade.launch`); `None` keeps the engine's release (the
+/// native entry's, or a named gap).
+pub fn launch_for(model: MovementModel, data: MovementModel, definition: u32) -> Option<Arc<dyn LaunchStep>> {
+    let all = LAUNCHES.load();
+    let (model, _) = bridge::step_of_data(&all, Capability::GrenadeLaunch, model, data, definition)?;
+    all.step_arc(model)
 }
 
 #[cfg(test)]
@@ -451,20 +448,19 @@ mod tests {
         fn model(&self) -> MovementModel {
             MovementModel::Halo1
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo1
-        }
         fn launch(&self, t: &Throwing, _: &mut dyn GrenadeStepHost) -> Result<Option<Launch>, Unported> {
             Ok(Some(Launch { position: None, velocity: t.aim }))
         }
     }
 
     #[test]
-    fn a_launch_step_is_found_by_model_and_the_throwers_format() {
+    fn a_launch_step_is_found_by_model_and_the_throwers_data() {
         register_launch(Arc::new(Launcher));
-        assert!(launch_for(MovementModel::Halo1, TagFormat::Halo2).is_none());
-        assert!(launch_for(MovementModel::Halo2, TagFormat::Halo1).is_none());
-        let step = launch_for(MovementModel::Halo1, TagFormat::Halo1).expect("registered");
+        register_launch_entry(MovementModel::Halo2, Entry::Native);
+        assert!(launch_for(MovementModel::Halo1, MovementModel::Halo2, 1).is_none());
+        assert!(launch_for(MovementModel::Halo2, MovementModel::Halo1, 1).is_none());
+        assert!(launch_for(MovementModel::Halo2, MovementModel::Halo2, 1).is_none(), "the engine's release");
+        let step = launch_for(MovementModel::Halo1, MovementModel::Halo1, 1).expect("registered");
         let t = Throwing {
             unit: 1,
             definition: 2,
@@ -485,9 +481,6 @@ mod tests {
     impl GrenadeStep for Fake {
         fn model(&self) -> MovementModel {
             self.0
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
         }
         fn pick(&self, _: u32, _: i16, _: i16, _: Held, _: &mut dyn GrenadeStepHost) -> Result<u16, Unported> {
             Ok(3)
@@ -524,22 +517,28 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_registry_is_halo_2_for_every_format() {
-        let steps = GrenadeSteps::default();
-        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
-            for format in [TagFormat::Halo1, TagFormat::Halo2, TagFormat::Halo3] {
-                assert_eq!(steps.route(model, format), Route::Halo2);
-            }
-        }
+    fn grenades_route_by_the_shared_table() {
+        bridge::check_table::<dyn GrenadeStep>(Capability::Grenades, || Arc::new(Fake(MovementModel::Halo1)));
     }
 
     #[test]
-    fn globals_in_a_claimed_format_need_the_model_that_enables_it() {
+    fn the_grenade_launch_routes_by_the_shared_table() {
+        bridge::check_table::<dyn LaunchStep>(Capability::GrenadeLaunch, || Arc::new(Launcher));
+    }
+
+    #[test]
+    fn globals_with_a_games_data_need_the_model_that_enables_it() {
+        use MovementModel::{Halo1, Halo2, Halo3};
         let mut steps = GrenadeSteps::default();
-        steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-        assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-        assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo2), Route::Halo2);
+        steps.insert(Halo2, Entry::Native);
+        steps.insert(Halo1, Entry::Host);
+        steps.register(Arc::new(Fake(Halo3)));
+        assert_eq!(step_for(&steps, Halo3, Halo3).map(|(m, _)| m), Some(Halo3));
+        assert!(matches!(steps.route(Halo2, Halo3), bridge::Route::Gap(m) if m.why == bridge::Why::Refused));
+        assert!(matches!(steps.route(Halo3, Halo2), bridge::Route::Gap(m) if m.why == bridge::Why::Apart));
+        for (want, data) in [(Halo2, Halo2), (Halo1, Halo1), (Halo1, Halo2), (Halo2, Halo1)] {
+            assert!(matches!(steps.route(want, data), bridge::Route::Native(Halo2)), "{want} {data}: Halo 2's slots");
+        }
     }
 
     #[test]
@@ -547,8 +546,8 @@ mod tests {
         let mut steps = GrenadeSteps::default();
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        assert_eq!(steps.0.len(), 1);
-        let step = steps.for_model(MovementModel::Halo3).unwrap();
+        assert_eq!(steps.steps().count(), 1);
+        let step = steps.step(MovementModel::Halo3).unwrap();
         assert_eq!(step.pick(1, 0, 0, Held::NONE, &mut NoHost), Ok(3));
         assert_eq!(step.pickup(1, 2, Held::NONE, &mut NoHost), Err("fake"));
     }
@@ -593,9 +592,6 @@ mod tests {
     impl GrenadeStep for Thrower {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
         }
         fn pick(&self, _: u32, _: i16, _: i16, _: Held, _: &mut dyn GrenadeStepHost) -> Result<u16, Unported> {
             Ok(0)

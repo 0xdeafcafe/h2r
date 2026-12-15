@@ -807,20 +807,17 @@ impl MovementSteps {
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<MovementSteps>>> = Mutex::new(None);
+static REGISTERED: crate::bridge::Published<MovementSteps> = crate::bridge::Published::new();
 
 /// The process's registry, which the composition root fills at startup
 /// ([`register`]); the hosts' default `movement_steps`.
 pub fn registered() -> Arc<MovementSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.load().clone()
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn MovementStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    REGISTERED.update(|steps| steps.register(step));
 }
 
 /// How a game makes the store its step holds in the world

@@ -304,9 +304,9 @@ async fn launch(cx: &Cx, reserve: &Scratch, a: &Args, body: u32, definition: u32
     if !grenade_steps::has_launches() {
         return None;
     }
-    let format = sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(cx.clone()), definition);
+    let data = sim_objects::bridge::home(sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(cx.clone()), definition));
     let model = sim_objects::movement::resolve();
-    let step = grenade_steps::launch_for(model, format)?;
+    let step = grenade_steps::launch_for(model, data, m.u32(body))?;
     let dropped = match share(&m, a.dropped, state) {
         Some(share) if share < 1.0 => Some(DropShare { share, draw: draw(cx, reserve, 0, 1.0f32.to_bits()).await }),
         _ => None,

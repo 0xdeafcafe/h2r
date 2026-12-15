@@ -61,6 +61,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use sim_tags::formats::TagFormat;
 
@@ -80,6 +81,16 @@ impl MovementModel {
             MovementModel::Halo1 => "halo1",
             MovementModel::Halo2 => "halo2",
             MovementModel::Halo3 => "halo3",
+        }
+    }
+
+    /// The home word of a definition in `format`: the game whose data it
+    /// carries (`sim_tags::formats`).
+    pub const fn of_format(format: TagFormat) -> MovementModel {
+        match format {
+            TagFormat::Halo1 => MovementModel::Halo1,
+            TagFormat::Halo2 => MovementModel::Halo2,
+            TagFormat::Halo3 => MovementModel::Halo3,
         }
     }
 
@@ -179,14 +190,7 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
 /// match's `model`, or, when the match plays the level's own game
 /// (`own_game`), the game of the definition's format.
 pub fn vehicle_game(model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
-    if !own_game {
-        return model;
-    }
-    match format {
-        TagFormat::Halo1 => MovementModel::Halo1,
-        TagFormat::Halo2 => MovementModel::Halo2,
-        TagFormat::Halo3 => MovementModel::Halo3,
-    }
+    if own_game { MovementModel::of_format(format) } else { model }
 }
 
 /// One gap: a definition that lacks the model's data.
@@ -297,8 +301,28 @@ static MATCH: Mutex<Match> = Mutex::new(Match {
     gaps: Gaps(BTreeSet::new()),
 });
 
+// The match's model, its own-game flag and its seal, mirrored after each
+// change under the lock: a dispatch reads them once per object per seam
+// per tick, without the lock.
+static MODEL: AtomicU8 = AtomicU8::new(MovementModel::Halo2 as u8);
+static OWN_GAME: AtomicBool = AtomicBool::new(false);
+static SEALED: AtomicBool = AtomicBool::new(false);
+
 fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
-    f(&mut MATCH.lock().unwrap_or_else(|e| e.into_inner()))
+    let mut m = MATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let r = f(&mut m);
+    MODEL.store(m.model as u8, Ordering::Release);
+    OWN_GAME.store(m.own_game, Ordering::Release);
+    SEALED.store(m.sealed, Ordering::Release);
+    r
+}
+
+fn mirrored_model() -> MovementModel {
+    match MODEL.load(Ordering::Acquire) {
+        x if x == MovementModel::Halo1 as u8 => MovementModel::Halo1,
+        x if x == MovementModel::Halo3 as u8 => MovementModel::Halo3,
+        _ => MovementModel::Halo2,
+    }
 }
 
 /// Game start: the sandbox's `movement` becomes the match's model, with
@@ -307,6 +331,7 @@ fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
 pub fn start(model: MovementModel, own_game: bool) {
     current_match(|m| *m = Match::start(model, own_game));
     crate::steps::clear_unported();
+    crate::bridge::clear_gaps();
 }
 
 /// A rules capability's override of the model, before the first tick.
@@ -316,17 +341,20 @@ pub fn rules_override(model: MovementModel) -> Result<(), Sealed> {
 
 /// The model the dispatch uses; the first call seals it.
 pub fn resolve() -> MovementModel {
+    if SEALED.load(Ordering::Acquire) {
+        return mirrored_model();
+    }
     current_match(Match::resolve)
 }
 
 /// The model without sealing it.
 pub fn model() -> MovementModel {
-    current_match(|m| m.model())
+    mirrored_model()
 }
 
 /// Whether the match plays the level's own game ([`vehicle_game`]).
 pub fn own_game() -> bool {
-    current_match(|m| m.own_game())
+    OWN_GAME.load(Ordering::Acquire)
 }
 
 /// Records and logs (once per definition and model) that `definition`

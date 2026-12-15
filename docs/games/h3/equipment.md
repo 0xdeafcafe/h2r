@@ -99,7 +99,7 @@ The step's state per deployed item (kind, owner, age, a mine's countdown, whethe
 
 ## The seam
 
-`sim_objects::equipment_steps::EquipmentStep` is the seam, claimed by definition format and keyed by the sandbox `MovementModel` as the weapon, grenade and projectile seams are (`route`: Halo 2's when nothing claims the format, a gap when the data is Halo 3's and the model is not). It takes the definition's root as a word reader, as the vehicle and water extensions are read, so the engine names no Halo 3 field. `h3_sim::register` registers `Halo3Equipment`.
+`sim_objects::equipment_steps::EquipmentStep` is the seam, routed by the shared router (`sim_objects::bridge`, `unit.equipment`) by the definition's model word and the sandbox `MovementModel`, as the weapon, grenade and projectile seams are (`step_for`: nothing for Halo 2's items, whose game answers off; a gap when the data is Halo 3's and the model is not). It takes the definition's root as a word reader, as the vehicle and water extensions are read, so the engine names no Halo 3 field. `h3_sim::register` registers `Halo3Equipment`.
 
 | Call | Answers |
 |---|---|

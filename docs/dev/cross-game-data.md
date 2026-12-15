@@ -216,7 +216,7 @@ donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its it
 
 | Record | Where | Read by |
 |---|---|---|
-| per datum: each ladder facet's home after the build (`unit.hud` to `halo2`) | the image entry's `homes`, beside `formats` (`ImageEntry::homes`) | nothing yet; the seams' routing reads it in slice 5 |
+| per datum: each ladder facet's home after the build (`unit.hud` to `halo2`) | the image entry's `homes`, beside `formats` (`ImageEntry::homes`) | nothing yet: the step router reads each definition's format home (`sim_objects::bridge::model_of`, [game-capabilities.md](game-capabilities.md#the-step-router)) |
 | per fill: object, facet, rung, donor (a fill whose value the object already had is left out) | `Applied::fills` | tests |
 | per prompt with no stored text: vehicle, name, why | `Applied::prompt_gaps`, logged once, printed by `h2 tags build` | the owner; tests |
 | the resolved rows | the image id | a changed donor is a new image |
@@ -430,7 +430,7 @@ for a shader family's claim. The simulation stops reading it.
 | Globals parts are four struct fields | `sandbox::GlobalSheets`, `sandbox_globals` | a new part is a new field and branch | `globals.*` facets with an axis each |
 | Halo 3's materials are appended for a Halo 3 level | `SandboxSource` (`Game::Halo3.owns`) | asks which game a level is | `globals.materials`, a need of the level's tags |
 | Extension areas are per source format (`h3_`, `h1_` fields) | `tag-defs-data/defs/*.txt`, [tag-definitions.md](../formats/tags/tag-definitions.md#engine-extensions) | a filled Halo 2 tag cannot hold another model's numbers; engine definitions name games | one area per facet, fields named by meaning |
-| Steps claim a definition by its format | `claims(TagFormat)` on `MovementStep`, `DamageStep`, `GrenadeStep`, `LaunchStep`, `WeaponStep`, `VehicleBehaviour`, `GravityScale` | seven copies of one rule | one router over the home table |
+| Movement and vehicle behaviour claim a definition by its format | `claims(TagFormat)` on `MovementStep`, `VehicleBehaviour`; the other step seams route by model word through one router (`sim_objects::bridge`) | two copies of one rule | the step router over the home table |
 
 ## Migration
 

@@ -229,7 +229,7 @@ impl<H: WeaponHost> Tr<'_, H> {
                         let mark = barrel_mark(t.first);
                         if self.body.b8(mark - 3) == 1 && self.body.b16(mark + 2) != 0 {
                             let tag = self.body.field(ObjectCore::DEFINITION);
-                            if self.host.weapon_steps().cancels_repeat(self.host.format_of(tag.raw())) {
+                            if self.host.weapon_steps().cancels_repeat(crate::bridge::home(self.host.format_of(tag.raw()))) {
                                 self.body.put8(mark, self.body.b8(mark) & !1);
                             }
                         }

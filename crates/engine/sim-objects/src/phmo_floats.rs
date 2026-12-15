@@ -38,7 +38,6 @@
 //! no volume (and every biped, whose model is a ragdoll) takes the named
 //! neutral default of its kind.
 
-use sim_tags::formats::TagFormat;
 use sim_tags::read::{MAX_ELEMENTS, bytes, f32_at, i16_at, i32_at, u16_at, u32_at};
 use sim_tags::{Fault, TagBytes};
 
@@ -418,12 +417,8 @@ pub fn physics_model_of(def: &Definition<'_>) -> Option<u32> {
 pub struct Halo2Floats;
 
 impl FloaterSource for Halo2Floats {
-    fn id(&self) -> &'static str {
-        "halo2-phmo"
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo2
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo2
     }
 
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {

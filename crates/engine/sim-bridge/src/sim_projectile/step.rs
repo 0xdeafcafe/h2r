@@ -51,7 +51,7 @@ use sim_objects::projectile_part::BODY_LEN;
 use guest_layout::Datum;
 use sim_objects::ObjectRecord;
 use sim_objects::object_core::ObjectCore;
-use sim_objects::projectile_steps::{self, Contact, ProjectileStep, ProjectileStepHost, Route, Unported};
+use sim_objects::projectile_steps::{self, Contact, ProjectileStep, ProjectileStepHost, Unported};
 use sim_tags::generated::Proj;
 use std::sync::Arc;
 
@@ -293,7 +293,7 @@ fn attaches(p: &Proj, material: u16) -> bool {
 }
 
 impl StepCalls {
-    /// The game's step for the projectile's definition, when its format and
+    /// The game's step for the projectile's definition, when its data and
     /// the match's movement model are the game's (the projectile seam,
     /// `sim_objects::projectile_steps`); `None` leaves Halo 2's step. An
     /// unported answer is a named gap, logged, and Halo 2's runs.
@@ -304,9 +304,7 @@ impl StepCalls {
     ) -> Option<R> {
         let definition = body.field(ObjectCore::DEFINITION).raw();
         let steps = projectile_steps::registered();
-        let model = sim_objects::movement::model();
-        let Route::Registered(model) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
-        let step = steps.for_model(model)?;
+        let (_, step) = projectile_steps::step_for(&steps, sim_objects::movement::model(), definition)?;
         match ask(step, definition, &mut ProjTags::new(self.cx.clone())) {
             Ok(r) => r,
             Err(e) => logging::gap!(None, "projectile step: {e}"),
@@ -318,8 +316,7 @@ impl StepCalls {
     fn game_step_data<R>(&self, body: &ObjectRecord, read: impl FnOnce(&Proj) -> R) -> Option<R> {
         let definition = body.field(ObjectCore::DEFINITION).raw();
         let steps = projectile_steps::registered();
-        let model = sim_objects::movement::model();
-        let Route::Registered(_) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
+        projectile_steps::step_for(&steps, sim_objects::movement::model(), definition)?;
         ProjTags::new(self.cx.clone()).projectile(definition).map(|p| read(&p))
     }
 }

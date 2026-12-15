@@ -42,7 +42,6 @@ use sim_objects::machine_rules::{
 };
 use sim_objects::movement::MovementModel;
 use sim_tags::device::machine_flags;
-use sim_tags::formats::TagFormat;
 
 pub const GAP_BLOCKING_DEFAULT: &str = "h3 machine: the blocking flag's value when the door test leaves it (0x82196b98, caller's)";
 pub const GAP_MOBILE_DEFAULT: &str = "h3 machine: pathfinding-mobile answer for bit 4 and other types (0x8250c9fc fragment, caller untraced)";
@@ -208,10 +207,6 @@ pub struct Halo3Machines;
 impl MachineRules for Halo3Machines {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
     }
 
     fn door_obstacle(&self, def: &ObstacleDef, door: &DoorFacts, reach: &mut dyn FnMut() -> bool) -> DoorObstacle {

@@ -2,9 +2,11 @@
 //! a game other than Halo 2 runs a unit's deployable equipment (a bubble
 //! shield, a trip mine, a regenerator) through an [`EquipmentStep`] it
 //! registers at startup. Halo 2 has no equipment a unit carries and uses:
-//! its `eqip` is a powerup or grenade pickup. The engine names no game: a
-//! step says which [`MovementModel`] key it serves and claims a definition
-//! by its format (rule 5, by content), as the weapon, grenade and projectile
+//! its `eqip` is a powerup or grenade pickup, and it answers [`Entry::Off`]
+//! ([`crate::native`]). The engine names no game: a step is registered
+//! under its [`MovementModel`] word, and a definition routes through the
+//! shared router ([`crate::bridge`], `unit.equipment`) by the match's model
+//! and its model word ([`step_for`]), as the weapon, grenade and projectile
 //! steps do.
 //!
 //! The values cross as plain data. The host owns the world: it says who used
@@ -30,8 +32,9 @@ use std::sync::{Arc, Mutex};
 use sim_tags::formats::TagFormat;
 use sim_world::Store;
 
+use crate::bridge::{self, Capability, Entry, Global, Registry};
 use crate::movement::MovementModel;
-pub use crate::weapon_steps::{Route, Unported};
+pub use crate::weapon_steps::Unported;
 
 /// A position, direction or velocity.
 pub type Vec3 = [f32; 3];
@@ -190,13 +193,11 @@ impl EquipmentStepHost for NoHost {
     }
 }
 
-/// A game's equipment behaviour for the definitions it claims. `word` reads
+/// A game's equipment behaviour for the definitions that carry its data. `word` reads
 /// the definition's root by offset, as the vehicle and water readers do.
 pub trait EquipmentStep: Send + Sync {
-    /// The sandbox key this step runs under ([`MovementModel::word`]).
+    /// The model word this step is registered under ([`MovementModel::word`]).
     fn model(&self) -> MovementModel;
-    /// Whether definitions in `format` carry this game's equipment data.
-    fn claims(&self, format: TagFormat) -> bool;
     /// Whether the definition is a deployable kind of this game.
     fn deployable(&self, format: TagFormat, word: &dyn Fn(u32) -> u32) -> bool;
     /// The use input: whether and where the item deploys.
@@ -282,59 +283,45 @@ pub fn jammed(unit: u32, now: u32) -> bool {
     g.iter().any(|(u, _)| *u == unit)
 }
 
-/// The registered steps, one per model key.
-#[derive(Clone, Default)]
-pub struct EquipmentSteps(Vec<Arc<dyn EquipmentStep>>);
+/// The registered entries, one per model word.
+pub type EquipmentSteps = Registry<dyn EquipmentStep>;
 
-impl EquipmentSteps {
-    /// Registers `step`, replacing an earlier step for the same model.
+impl Registry<dyn EquipmentStep> {
+    /// Registers `step` under its model word, replacing an earlier entry.
     pub fn register(&mut self, step: Arc<dyn EquipmentStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
-    }
-
-    /// The step `model` runs under, if one is registered.
-    pub fn for_model(&self, model: MovementModel) -> Option<&dyn EquipmentStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
-    }
-
-    /// Whether no step is registered: every match is Halo 2's.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// Whether any registered step claims definitions in `format`.
-    pub fn claims_any(&self, format: TagFormat) -> bool {
-        self.0.iter().any(|s| s.claims(format))
-    }
-
-    /// What a match with equipment in `format` runs under `model`: the data
-    /// and the model must both be the game's. An empty registry, or data no
-    /// step claims, is Halo 2's with no gap.
-    pub fn route(&self, model: MovementModel, format: TagFormat) -> Route {
-        if !self.claims_any(format) {
-            return Route::Halo2;
-        }
-        match self.for_model(model) {
-            Some(s) if s.claims(format) => Route::Registered(model),
-            _ => Route::Gap(model),
-        }
+        self.insert(step.model(), Entry::Step(step));
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<EquipmentSteps>>> = Mutex::new(None);
+/// The step an equipment definition `definition` (its full datum) whose
+/// data is in `data` takes under the match's `model`: the data and the
+/// model must both be the game's. A game with no equipment (off) has
+/// nothing; another game's data is a named gap.
+pub fn step_for(
+    steps: &EquipmentSteps,
+    model: MovementModel,
+    data: MovementModel,
+    definition: u32,
+) -> Option<(MovementModel, &dyn EquipmentStep)> {
+    bridge::step_of_data(steps, Capability::Equipment, model, data, definition)
+}
 
-/// The process's registry, filled at startup ([`register`]).
+static REGISTERED: Global<dyn EquipmentStep> = Global::new();
+
+/// The process's registry, filled at startup ([`register`], [`register_entry`]).
 pub fn registered() -> Arc<EquipmentSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.get()
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn EquipmentStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    REGISTERED.insert(step.model(), Entry::Step(step));
+}
+
+/// Registers `model`'s entry other than a step ([`Entry::Off`]: its units
+/// carry no equipment).
+pub fn register_entry(model: MovementModel, entry: Entry<dyn EquipmentStep>) {
+    REGISTERED.insert(model, entry);
 }
 
 /// A step's answer: the value when it ran; an unported step logs its gap
@@ -366,9 +353,6 @@ mod tests {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
-        }
         fn deployable(&self, _: TagFormat, _: &dyn Fn(u32) -> u32) -> bool {
             true
         }
@@ -391,19 +375,22 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_registry_is_halo_twos() {
-        let steps = EquipmentSteps::default();
-        assert!(steps.is_empty());
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Halo2);
+    fn equipment_routes_by_the_shared_table() {
+        bridge::check_table::<dyn EquipmentStep>(Capability::Equipment, || Arc::new(Fake));
     }
 
     #[test]
-    fn a_claimed_format_runs_the_registered_step_and_another_model_is_a_gap() {
+    fn a_games_data_runs_its_step_under_its_model_and_a_game_with_none_has_nothing() {
+        use MovementModel::{Halo1, Halo2, Halo3};
         let mut steps = EquipmentSteps::default();
+        steps.insert(Halo1, Entry::Off);
+        steps.insert(Halo2, Entry::Off);
         steps.register(Arc::new(Fake));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-        assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
+        assert_eq!(step_for(&steps, Halo3, Halo3, 1).map(|(m, _)| m), Some(Halo3));
+        assert!(step_for(&steps, Halo2, Halo3, 1).is_none(), "a gap");
+        assert!(matches!(steps.route(Halo2, Halo3), bridge::Route::Gap(_)));
+        assert!(matches!(steps.route(Halo3, Halo2), bridge::Route::Off), "Halo 2's pickups carry no equipment");
+        assert!(matches!(steps.route(Halo2, Halo2), bridge::Route::Off));
     }
 
     #[test]
@@ -411,7 +398,7 @@ mod tests {
         let mut steps = EquipmentSteps::default();
         steps.register(Arc::new(Fake));
         steps.register(Arc::new(Fake));
-        assert_eq!(steps.0.len(), 1);
+        assert_eq!(steps.steps().count(), 1);
     }
 
     #[test]

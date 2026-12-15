@@ -150,10 +150,8 @@ fn the_offset_scales() {
 }
 
 #[test]
-fn the_step_claims_halo_3_data_under_the_halo_3_model() {
+fn the_step_is_registered_under_the_halo_3_model() {
     assert_eq!(Halo3Projectile.model(), MovementModel::Halo3);
-    assert!(Halo3Projectile.claims(TagFormat::Halo3));
-    assert!(!Halo3Projectile.claims(TagFormat::Halo2));
 }
 
 #[test]
