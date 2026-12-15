@@ -576,9 +576,13 @@ fn disc_model_parts_of_the_containment_shield() {
     app.dispatch(Action::OpenSource(disc));
     let mut api = Api::new();
     let r = call(&mut api, &mut app, m::MODEL_PARTS, json!({"tag": "door_tron_lg_containment_shield", "map": "04b_floodlab"}));
-    for p in r["parts"].as_array().unwrap() {
-        eprintln!("{p}");
-    }
+    // The runner swallows what a passing test prints: the table goes to a
+    // file too.
+    let table = super::parts_table(&r);
+    eprint!("{table}");
+    let out = std::env::temp_dir().join("model-parts-containment-shield.txt");
+    std::fs::write(&out, &table).unwrap();
+    eprintln!("wrote {}", out.display());
     let shield: Vec<&Value> = r["parts"]
         .as_array()
         .unwrap()

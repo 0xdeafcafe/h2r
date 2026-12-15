@@ -61,19 +61,18 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
             st.revealed = Some(n);
         }
         let rows = st.skeleton.rows(doc);
-        // The tree takes what the Face card and its own card (its band,
-        // padding and the gap above it) leave, as they were last drawn, so
-        // the column does not scroll.
-        let gap = controls::card::card_gap();
-        let tree_h = (ui.content_region_avail()[1] - st.face_h - st.skeleton_extra - gap).floor().max(160.0);
+        // The card takes the column's height left but the Face card's
+        // (as it was last drawn, and the gap above it), and the tree fills
+        // the card, so the column does not scroll.
+        let below = if has_face(c, st) { st.face_h } else { 0.0 };
         let mut picked = None;
         let count = doc.nodes().len();
-        controls::card(ui, "##pose-bones-card", controls::CardHead::new("Skeleton").count(count), || {
-            theme::fixed_pane(ui, "##pose-skeleton", [0.0, tree_h], || {
+        let head = controls::CardHead::new("Skeleton").count(count);
+        controls::card_filling_above(ui, "##pose-bones-card", head, below, || {
+            theme::fixed_pane(ui, "##pose-skeleton", [0.0, 0.0], || {
                 picked = st.skeleton.panel(ui, doc, &rows, selected.unwrap_or(usize::MAX));
             });
         });
-        st.skeleton_extra = (ui.item_rect_size()[1] - tree_h).max(0.0);
         if let Some(n) = picked {
             app.pose.selected = Some(n);
             st.revealed = Some(n);
@@ -85,7 +84,7 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
     }
     let mut open = st.face_open;
     controls::card(ui, "##pose-face-card", controls::CardHead::new("Face").fold(&mut open), || face(ui, app, st));
-    st.face_h = ui.item_rect_size()[1] + controls::card::card_gap() + 8.0;
+    st.face_h = ui.item_rect_size()[1] + controls::card::card_gap();
     st.face_open = open;
 }
 

@@ -74,16 +74,24 @@ pub fn card_metrics() -> (f32, [f32; 2]) {
 /// A card as tall as its body, at the cursor across the room left; the
 /// head's command pressed, if one was.
 pub fn card(ui: &Ui, id: &str, head: CardHead<'_>, body: impl FnOnce()) -> Option<usize> {
-    draw(ui, id, head, false, body)
+    draw(ui, id, head, None, body)
 }
 
 /// A [`card`] that takes the pane's height left, for a body ending in a
 /// list that scrolls on its own. Folded, it is its head alone.
 pub fn card_filling(ui: &Ui, id: &str, head: CardHead<'_>, body: impl FnOnce()) -> Option<usize> {
-    draw(ui, id, head, true, body)
+    draw(ui, id, head, Some(0.0), body)
 }
 
-fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) -> Option<usize> {
+/// A [`card_filling`] that leaves `below` points of the pane under it, for
+/// the cards drawn after it (their heights and the gaps above them).
+pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, body: impl FnOnce()) -> Option<usize> {
+    draw(ui, id, head, Some(below.max(0.0)), body)
+}
+
+/// `fill`: the card takes the pane's height left but this much under it;
+/// `None` sizes it to its body.
+fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
     let spacing = ui.clone_style().item_spacing()[1];
     if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
         let h = card_gap() - 2.0 * spacing;
@@ -102,7 +110,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
     // ImGui shows it from the second): on that frame the card draws no
     // band and no frame, so it is never an empty box. The body itself is
     // drawn as always, so it is measured.
-    let unmeasured = !fill && open && first_frame(ui);
+    let unmeasured = fill.is_none() && open && first_frame(ui);
     theme::beneath(
         ui,
         || {
@@ -122,10 +130,10 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: bool, body: impl FnOnce()) 
             let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
             let _bg = ui.push_style_color(StyleColor::ChildBg, [0.0; 4]);
             let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-            if !fill {
+            if fill.is_none() {
                 flags |= ChildFlags::AUTO_RESIZE_Y;
             }
-            let h = if fill { (room - band).max(band) } else { 0.0 };
+            let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
             ui.child_window("##card-body").size([w, h]).child_flags(flags).build(ui, body);
         },
         |_, max| {

@@ -1978,3 +1978,39 @@ mod grip;
 mod hold;
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// A `model.parts` answer as text, a line per part (where it is, how the
+/// preview draws it, its template, first-pass blend and shader), for a
+/// disc test to leave where whoever runs it can read it.
+#[cfg(test)]
+pub(crate) fn parts_table(r: &Value) -> String {
+    let s = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    let mut out = format!("{} (render model {})\n", s(&r["name"]), s(&r["render_model"]));
+    out += "region/permutation section.part kind indices preview template first_pass shader\n";
+    for p in r["parts"].as_array().into_iter().flatten() {
+        let pass = &p["first_pass"];
+        let pass = if pass.is_null() {
+            "-".to_owned()
+        } else {
+            format!("blend={} {}/{}", pass["alpha_blend"], s(&pass["src"]), s(&pass["dst"]))
+        };
+        out += &format!(
+            "{}/{} {}.{} {} {} {} {} {} {}",
+            s(&p["region"]),
+            s(&p["permutation"]),
+            p["section"],
+            p["part"],
+            p["kind"],
+            p["indices"],
+            s(&p["preview"]),
+            s(&p["template"]),
+            pass,
+            s(&p["shader_name"]),
+        );
+        if let Some(e) = p["error"].as_str() {
+            out += &format!(" error={e}");
+        }
+        out.push('\n');
+    }
+    out
+}

@@ -156,10 +156,9 @@ pub struct PoseUi {
     chose: bool,
     /// The bone the list last scrolled to.
     revealed: Option<usize>,
-    /// The Face card's height and what the Skeleton card adds round its
-    /// tree, as last drawn: the tree takes the rest of the column.
+    /// The Face card's height and the gap above it, as last drawn: the
+    /// Skeleton card takes the rest of the column.
     face_h: f32,
-    skeleton_extra: f32,
     /// How much of the stage's left the drawer covers this frame: the
     /// stage's left corner bars stand right of it.
     covered: f32,
@@ -185,7 +184,6 @@ impl Default for PoseUi {
             chose: false,
             revealed: None,
             face_h: 190.0,
-            skeleton_extra: 70.0,
             covered: 0.0,
         }
     }

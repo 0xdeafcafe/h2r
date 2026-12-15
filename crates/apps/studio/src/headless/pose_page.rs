@@ -313,6 +313,15 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     app.browse_tags(Some(&other));
     shot(h, app, "pose-other-map");
     app.pose_pick("lockout", chief.1.object).unwrap();
+
+    // What the long-name stage drew, part by part (`model.parts`), for
+    // whoever reads the shot: the runner swallows what a passing test
+    // prints. Last, as the call opens the character's map.
+    let params = serde_json::json!({"tag": longest.1.name, "map": longest.0});
+    let parts = crate::api::Api::new().call(app, studio_proto::method::MODEL_PARTS, params).expect("model.parts");
+    let out = std::env::temp_dir().join("model-parts-pose-long-name.txt");
+    std::fs::write(&out, crate::api::models::parts_table(&parts)).unwrap();
+    eprintln!("wrote {}", out.display());
 }
 
 /// The page with no source, and with the catalogue still reading (the
