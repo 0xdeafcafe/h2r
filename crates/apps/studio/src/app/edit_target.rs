@@ -51,6 +51,9 @@ pub enum EditChoice {
 pub struct Picker {
     /// The name typed for **New package...**.
     pub new_name: String,
+    /// What is waiting on the choice, as the picker heads it: `Choose
+    /// where to save the playlist file`. `None` when nothing waits.
+    pub why: Option<String>,
 }
 
 /// Where edits go, and what is waiting for it.
@@ -102,6 +105,9 @@ pub(super) struct Journalled {
 enum HeldSave {
     Document(Action),
     Prompt,
+    /// The Pending edits list's Save all (`None`) or one row's Save,
+    /// waiting on a package: it runs again once one is picked.
+    List(Option<super::pending_edits::PendingEdit>),
 }
 
 impl EditState {
@@ -112,6 +118,29 @@ impl EditState {
     /// Open the first-edit picker with nothing held.
     pub fn open_picker(&mut self) {
         self.picker.get_or_insert_with(Picker::default);
+    }
+
+    /// Open the picker for a save that waits on it, headed with `why`.
+    fn ask_for_save(&mut self, why: String) {
+        self.picker.get_or_insert_with(Picker::default).why = Some(why);
+    }
+}
+
+/// The picker's heading for a save of `what` that waits on a package, and
+/// the line the Log keeps. A choice, not a refusal: nothing went wrong.
+fn save_question(what: &str) -> String {
+    format!("Choose where to save {what}: it is saved as an item of a package, so pick one or make one")
+}
+
+/// What a held save writes, in the picker's words.
+fn save_what(action: &Action) -> &'static str {
+    match action {
+        Action::SaveHopper => "this playlist file",
+        Action::SaveRules => "this rules script",
+        Action::SaveAnimation { .. } => "this animation",
+        Action::SaveVoiceLines(_) | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => "these voice lines",
+        Action::SaveVrGrip(_) => "this VR pose",
+        _ => "this document",
     }
 }
 
@@ -198,10 +227,24 @@ impl App {
         Some(action)
     }
 
+    /// A save with no package to go to: the picker asks, headed with what
+    /// waits, and the save runs once one is chosen. The Log keeps the
+    /// question as information; the agent API's own refusal is `NO_TARGET`.
     pub(super) fn hold_target_save(&mut self, action: Action) {
+        let why = save_question(save_what(&action));
         self.edits.held_save = Some(HeldSave::Document(action));
-        self.edits.open_picker();
-        self.error(NO_TARGET);
+        self.edits.ask_for_save(why.clone());
+        self.info(why);
+    }
+
+    /// The Pending edits list's Save all (`row` `None`) or one row's Save
+    /// waits on a package for `what`: the picker asks, and the save runs
+    /// again with the package picked. Cancel leaves the list as it was.
+    pub(super) fn hold_list_save(&mut self, row: Option<super::pending_edits::PendingEdit>, what: &str) {
+        let why = save_question(what);
+        self.edits.held_save = Some(HeldSave::List(row));
+        self.edits.ask_for_save(why.clone());
+        self.info(why);
     }
 
     /// Whether Save asked for Export map... (it left edits a package
@@ -245,7 +288,8 @@ impl App {
                 if let Some(save) = self.edits.held_save.take() {
                     match save {
                         HeldSave::Document(action) => self.run(action),
-                        HeldSave::Prompt => self.resolve(super::Answer::Save),
+                        HeldSave::Prompt | HeldSave::List(None) => self.resolve(super::Answer::Save),
+                        HeldSave::List(Some(row)) => self.save_pending_row(&row),
                     }
                     return;
                 }

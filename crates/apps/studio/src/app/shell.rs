@@ -732,8 +732,10 @@ impl App {
             return Ok(());
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
-        self.run(action);
-        if self.doc_dirty(doc) { Err("the save failed: the Log says why".into()) } else { Ok(()) }
+        // The save's own reason, as every caller says it (Close page,
+        // Quit, the Pending edits list), never a pointer to the log.
+        let lines = self.run_logged(action);
+        if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }
 
     /// Drop the edits closing `doc` asks about: the set, campaign or

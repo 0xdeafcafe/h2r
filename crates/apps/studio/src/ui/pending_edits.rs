@@ -41,6 +41,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
     ui.text_disabled("Save writes a row here; Review opens it in its editor.");
+    // What this list's saves already wrote: Cancel does not take a written
+    // file back, so the list says so.
+    for receipt in &list.saved {
+        ui.text_colored(theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
+    }
     drop(wrap);
     let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
     let rows = list.edits.len() + notes;

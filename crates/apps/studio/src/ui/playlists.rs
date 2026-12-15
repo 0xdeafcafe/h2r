@@ -126,7 +126,7 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, p.package),
         Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, p.package),
         Some(Err(why)) => format!("Save: {why}"),
-        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+        None => "Save: asks which package to save it in (none is chosen yet)".to_owned(),
     };
     controls::note(ui, &save, None);
     ui.separator();

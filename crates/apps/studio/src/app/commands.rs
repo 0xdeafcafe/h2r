@@ -871,6 +871,27 @@ impl App {
         Ok(lines.iter().map(|l| l.status.text().to_owned()).collect())
     }
 
+    /// Runs `action` and answers the lines it logged, each with whether it
+    /// is an error: what a caller that saves on someone's behalf (the
+    /// Pending edits list) says back, rather than pointing at the log.
+    pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
+        let before = self.logged;
+        self.run(action);
+        self.logged_since(before)
+    }
+
+    /// The lines logged since the count was `before`, each with whether it
+    /// is an error.
+    pub(super) fn logged_since(&self, before: u64) -> Vec<(bool, String)> {
+        let new = (self.logged - before).min(self.log.len() as u64) as usize;
+        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error(), l.status.text().to_owned())).collect()
+    }
+
+    /// The log's count of lines, for [`Self::logged_since`].
+    pub(super) fn log_mark(&self) -> u64 {
+        self.logged
+    }
+
     /// [`Action::SetField`].
     pub(super) fn set_field(
         &mut self,
