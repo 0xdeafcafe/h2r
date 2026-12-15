@@ -301,7 +301,7 @@ async fn lift_under<H: Callout>(h: &mut H, s: &mut Sse, f: &mut Fpu, fr: &Frame,
         let count = h.read_u32(set.wrapping_add(0x3c)) as i32;
         let next = (h.read_u32(l(0x1c)) as i32).wrapping_add(1);
         // The loop runs only while `i < count`, so `count` is positive.
-        let q = next.checked_div(count).expect("contact forces: the anti-gravity count is positive in its loop");
+        let q = ripple_quotient(next, count);
         h.write_u32(l(0x14), q as u32);
         f.ld_int(h.read_u32(l(0x14)) as i32);
         f.op_mem(arith_op::MUL, h.read_u32(K_RIPPLE_SPREAD));
@@ -334,4 +334,26 @@ async fn lift_under<H: Callout>(h: &mut H, s: &mut Sse, f: &mut Fpu, fr: &Frame,
     }
     h.write_u8(p(0x30), 1);
     h.put_f32(p(0x54), x1);
+}
+
+/// `(i + 1) / count` (`idiv`). The loop runs only while `i < count`, so a
+/// count that is not positive here means guest memory changed under it; retail
+/// would fault, the port logs a gap and takes 0.
+fn ripple_quotient(next: i32, count: i32) -> i32 {
+    match next.checked_div(count) {
+        Some(q) => q,
+        None => logging::gap!(0, "contact forces anti-gravity ripple: the count {count:#x} is zero or overflows the quotient; phase 0"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ripple_quotient;
+
+    #[test]
+    fn a_bad_count_is_a_gap_not_a_panic() {
+        assert_eq!(ripple_quotient(3, 0), 0);
+        assert_eq!(ripple_quotient(i32::MIN, -1), 0);
+        assert_eq!(ripple_quotient(3, 2), 1);
+    }
 }

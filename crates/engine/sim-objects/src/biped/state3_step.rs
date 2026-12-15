@@ -118,8 +118,12 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         h.write_u32(l(0x14), period as u32);
         let tick = h.read_u32(clock.wrapping_add(8)).wrapping_add(idx) as i32;
         // `idiv`: a zero or overflowing divisor faults on retail's CPU.
-        assert!(period != 0 && !(tick == i32::MIN && period == -1), "biped state 1: the periodic's divide faults ({tick} / {period})");
-        if tick % period == 0 {
+        // A zero or overflowing divisor faults on retail; the periodic is skipped.
+        let due = match tick.checked_rem(period) {
+            Some(r) => r == 0,
+            None => logging::gap!(false, "biped state 1: the periodic's divide faults ({tick} / {period}); periodic skipped"),
+        };
+        if due {
             super::state1::periodic(h, a.wrapping_sub(4), object).await;
         }
         // `e1a80` and `e0e00` are `super::state1`'s kernels, called at `A`.
