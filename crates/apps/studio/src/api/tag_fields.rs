@@ -316,9 +316,9 @@ pub(super) fn linked(app: &App) -> (panel::Link, &IssueIndex) {
 
 const FIND: MethodDef = def(
     m::TAG_FIND,
-    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`",
-    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer"}"#,
-    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)"}"#,
+    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`. `mode` asks as the tag page's search does (docs/apps/studio/tag-editing.md, \"Finding a field\"): `names` answers `fields`, each field of the schema once with its `pattern` (lists as `[]`), the `path` of its first element, its `lists` and how many `elements` hold it; `values` walks the values (`refs` for references only) from list element `from` (default 0) for `budget` list elements (default 5,000), answering the hits, `searched` (elements walked so far), `total` and `next`, the `from` that continues the walk (null past the last element); `changed` answers the tag's change records whose path or draft value holds the words",
+    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer","mode?":"names|values|refs|changed","from?":"integer (values, refs)","budget?":"integer (values, refs)"}"#,
+    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)","fields?":"[{label, pattern, path, lists, elements, on}] (names)","searched?":"integer","total?":"integer","next?":"integer|null (values, refs)","changes?":"[{path, words, draft, state, why}] (changed)"}"#,
     r#"{"tag":"itmc","query":"reload"}"#,
 );
 
@@ -339,6 +339,15 @@ fn find(app: &mut App, p: &P) -> Reply {
         Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "ranked: a boolean"))?,
     };
     let limit = p.opt_usize("limit")?;
+    match p.opt_str("mode")? {
+        None => {}
+        Some(mode @ ("names" | "values" | "refs" | "changed")) => {
+            return find_mode(app, p, tag, mode, query, path, unnamed);
+        }
+        Some(other) => {
+            return Err(err(code::INVALID_PARAMS, format!("mode: names, values, refs or changed, not {other:?}")));
+        }
+    }
     let (link, issues) = linked(app);
     let mut found = panel::find::find(app.shown_tags(), tag, path, link, issues, query, changed, unnamed)
         .map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
@@ -367,6 +376,89 @@ fn find(app: &mut App, p: &P) -> Reply {
         "truncated": shown < total || found.truncated,
         "why": found.why,
     }))
+}
+
+/// `tag.find` with a `mode`: the tag page's three searches
+/// (`fields::find`'s `Schema`, `ValueWalk` and `changed`).
+fn find_mode(app: &mut App, p: &P, tag: TagId, mode: &str, query: &str, path: &str, unnamed: bool) -> Reply {
+    let steps = tag_api::element_steps(app.shown_tags(), tag, path).map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
+    match mode {
+        "names" => {
+            let schema = panel::find::Schema::of(app.shown_tags(), tag, &steps);
+            let fields: Vec<Value> = schema
+                .find(query, unnamed)
+                .into_iter()
+                .map(|h| {
+                    let f = &schema.fields[h.at];
+                    json!({
+                        "label": f.label,
+                        "pattern": f.pattern,
+                        "path": f.first,
+                        "lists": f.lists,
+                        "elements": f.elements,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "fields": fields }))
+        }
+        "changed" => {
+            let records = app.tag_records(Some(tag), false);
+            let root = steps.last().map_or(String::new(), |s| s.path.clone());
+            let changes: Vec<Value> = panel::find::changed(&records, tag, &root, query)
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "path": r.addr.path.as_str(),
+                        "words": r.addr.path.words(),
+                        "draft": r.draft,
+                        "state": r.state.word(),
+                        "why": r.state.why(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "changes": changes }))
+        }
+        _ => {
+            let from = p.opt_usize("from")?.unwrap_or(0);
+            let budget = p.opt_usize("budget")?.unwrap_or(5_000).max(1);
+            let (link, issues) = linked(app);
+            let doc = app.shown_tags();
+            let mut walk = panel::find::ValueWalk::new(doc, tag, steps, query, mode == "refs", unnamed);
+            // The cursor: walk to `from` (its hits, the scope's own fields'
+            // too, were answered by the call before), then `budget` more.
+            let before = if from > 0 {
+                walk.step(doc, link, issues, from);
+                walk.hits.len()
+            } else {
+                0
+            };
+            walk.step(doc, link, issues, budget);
+            let hits: Vec<Value> = walk.hits[before..]
+                .iter()
+                .map(|h| {
+                    json!({
+                        "path": h.row["path"],
+                        "breadcrumbs": h.breadcrumbs,
+                        "label": h.row["label"],
+                        "type": h.row["type"],
+                        "value": h.row["value"],
+                        "value_text": h.value,
+                        "matched": h.matched,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "hits": hits,
+                "truncated": !walk.done,
+                "why": null,
+                "searched": walk.searched,
+                "total": walk.total,
+                "next": (!walk.done).then_some(walk.searched),
+            }))
+        }
+    }
 }
 
 /// A `show_as` param, `{path, as}`, as the settings key and the view (none
