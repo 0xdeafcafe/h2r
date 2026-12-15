@@ -126,7 +126,7 @@ h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps 
 | `import MAP --out FILE` | writes a Halo 2 Vista map as a cache file for this engine, over the Xbox tag store ([vista-import.md](vista-import.md#the-command)) |
 | `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([pc-container.md](pc-container.md)); `--json` prints it as JSON |
 
-| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches DIR` (default: `MAP`'s folder) and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `check` runs the same export and writes nothing |
+| `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches DIR` (default: `MAP`'s folder) and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `--disc ISO\|XBE` gives the Xbox disc or its `default.xbe`, whose scene palette P8 bump pictures widen through (default: `$H2_DISC`, then the disc in `disc/`; with none, each P8 bump picture is refused saying to pass it). `check` runs the same export and writes nothing |
 
 `MAP` is a map file. A report with a refusal writes nothing. A PC export
 prints, after its report, what it carried as the Xbox map had it: the
@@ -183,7 +183,7 @@ bytes `raws::to_pc` made (by hash), then a donor's, then the source's.
 | a tag not in the source | named with the tag that names it |
 | a group outside the PC group table (`fkcu`) | no PC form |
 | what `convert::to_pc` refuses: `jmad` it cannot split, MCC `snd!` and `ugh!` | [pc-layouts.md](../tags/pc-layouts.md), "Converting a tag" |
-| what `raws::to_pc` refuses: a bump picture that needs the game's palette, a vertex kind with no settled conversion, every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
+| what `raws::to_pc_with_bump_palette` refuses: a P8 bump picture with no disc palette given, a P8 picture, a vertex kind with no settled conversion, every MCC resource of `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | [pc-layouts.md](../tags/pc-layouts.md), "Converting raw resources" |
 | what `to_pc_set` or `PcSet::build` refuses | [pc-layouts.md](../tags/pc-layouts.md), "Laying out a PC map" |
 
 A donor of the other kind is an error before anything is read. Tests:
@@ -205,7 +205,7 @@ on an Xbox `TagSet` answers `cache_export::PC_REFUSAL` for `vista` and
 | Container | its header, index pointers as offsets, BSPs and lightmaps as ordinary tags, regions on `0x80` | all | Built (`map_pc::build`) |
 | Tags of the same layout | a copy with datums, string ids and addresses renumbered | about 50, e.g. `weap`, `proj`, `effe`, `scen` | Built (`to_pc_set`) |
 | Tags with fields added | bytes appended or inserted from a table; structs holding runtime pointers widened to 64 bits | `bitm`, `shad`, `wgit`, `hudg`, `sbsp`, `scnr`, `char`, `lsnd`, `matg`, `sncl`, `bipd`, `crea`, `phmo`, `phys`, `coll`, `ltmp`, `vehi` | Built (`convert::to_pc`) |
-| Bitmap pixels | unswizzled, 16-bit and palettised formats widened, stored as zlib chunks | `bitm` | Built for Vista (`raws::to_pc`); MCC refused |
+| Bitmap pixels | unswizzled, 16-bit formats widened, P8 bump through the disc's bump palette, stored as zlib chunks | `bitm` | Built for Vista (`raws::to_pc`); MCC refused |
 | Geometry | compressed vertices unpacked to floats | `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | Built for Vista for the settled vertex kinds (`raws::to_pc`); MCC refused |
 | Animations | the raw resource split into data on each animation | `jmad` | Built (`tags::pc_anim`) |
 | Sounds | the gestalt laid out again with a codec table | `snd!`, `ugh!` | Design; refused |

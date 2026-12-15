@@ -53,6 +53,10 @@ pub struct ExportOptions<'a> {
     /// The target's shared map's tags and their datums: these keys are
     /// not converted and stay shared slots.
     pub shared: Vec<(TagKey, TagId)>,
+    /// The game's bump palette (`tags::lighting::scene_palette` of the
+    /// Xbox disc's `default.xbe`), which P8 bump images widen through;
+    /// `None` refuses them.
+    pub bump_palette: Option<[u32; 256]>,
 }
 
 /// What [`to_pc_map`] did.
@@ -186,7 +190,7 @@ pub(crate) fn to_pc_map_with(
                 .push((key, format!("group `{}` has no PC form", tag.key.group)));
             continue;
         }
-        match pc_form(table, &tag, kind, src) {
+        match pc_form(table, &tag, kind, opts.bump_palette.as_ref(), src) {
             Ok((pc, res)) => {
                 for r in pc.references() {
                     todo.push_back((r, Some(key.clone()), false));
@@ -252,10 +256,11 @@ fn pc_form(
     table: &Table,
     tag: &LooseTag,
     kind: PcKind,
+    bump_palette: Option<&[u32; 256]>,
     src: &mut dyn TagSource,
 ) -> Result<(LooseTag, Vec<(RawRes, Vec<u8>)>)> {
     let conv = convert::to_pc_with(table, tag, kind, &mut |r: &RawRes| src.raw(r).ok())?;
-    let res = raws::to_pc(&conv.tag, kind, &mut |r: &RawRes| src.raw(r))?;
+    let res = raws::to_pc_with_bump_palette(&conv.tag, kind, bump_palette, &mut |r: &RawRes| src.raw(r))?;
     Ok((res.tag, res.made))
 }
 
