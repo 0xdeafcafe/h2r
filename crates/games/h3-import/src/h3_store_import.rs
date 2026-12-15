@@ -368,6 +368,14 @@ impl Sink for StoreSink<'_> {
 
 /// The converters' version text, every part's version
 /// ([`crate::h3_store_parts::converter_version`]), recorded in the store.
+/// Whether `stem`'s texture pack is on disk (its first BSP's,
+/// `<data>/materials/<stem>-bsp0/textures.h2tp`). A map without it is
+/// imported again though its receipts are current: someone removed
+/// `materials/`, and the level would draw with no textures.
+pub fn packs_present(data: &Path, stem: &str) -> bool {
+    level_packs::texture_pack::path_for(data, stem, 0).is_file()
+}
+
 pub fn converter_version() -> String {
     crate::h3_store_parts::converter_version()
 }
@@ -1543,8 +1551,11 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let bytes = r.source().read_map(&file)?;
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
-    let redo = if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version) {
+    let redo = if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version)
+        && packs_present(r.data, &source.stem)
+    {
         // Imported already: what changed since, by part (h3_store_parts).
+        // A map whose texture pack is gone (`packs_present`) converts whole.
         crate::h3_store_parts::redo(run.parts.of(&source.stem), version)
     } else {
         crate::h3_store_parts::Redo::Whole
