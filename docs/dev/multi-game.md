@@ -104,6 +104,8 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 | `engine` | `render::level_light::Footprint` supplies extra lightmap sample offsets in units of bounding radius. `h1-render` registers the four scenery offsets for converted levels. | none |
 | `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free); `render::level_light::LevelObjectLight`: a level that lights its objects itself, whose light the record refresh writes over Halo 2's build for the body's sphere (built; `h3-render` answers from its probes while a Halo 3 level is installed) | none |
 
+Which game answers which capability, and the one router a seam's steps sit behind, is [game-capabilities.md](game-capabilities.md).
+
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
 it to this table.
