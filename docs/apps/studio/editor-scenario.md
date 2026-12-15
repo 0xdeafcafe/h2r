@@ -492,12 +492,19 @@ The Marine joins the player's team. The first defender is
 a campaign Elite and the remaining defenders are Grunts. The generic
 kit's multiplayer Elite stays parked.
 
-The desktop menu prepares the map and checks Ick before handing off to
-the private process. Start queues the selected options during preparation.
-Leaving the lobby, opening a dialog or changing the variant cancels that
-request. The private process reopens the game window for loopback networking.
+The [desktop menu](../../../crates/apps/cli/src/play_cmd/incursion_menu.rs)
+prepares the map and checks Ick in the background. Start queues the selected
+options during preparation. Leaving the lobby, opening a dialog or changing
+the variant cancels that request.
 
-One player joins a private loopback
+Solo Split Screen loads the generated map in the running game. The menu
+applies Quick Options to the built-in Incursion record. The Director starts
+only once the game confirms the local round. Before acknowledging Ick,
+the launcher checks that `session.takeover_info` identifies this window's
+process. Returning to the menu stops the companion. Another expedition
+waits for it to exit and takes a fresh map and option selection.
+
+In direct play, one player joins a private loopback
 Incursion host with unlimited lives, no time or score limit and friendly
 fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries

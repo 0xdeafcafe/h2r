@@ -785,6 +785,11 @@ impl Encounter {
 }
 
 fn authority(m: &dyn GuestMemory) -> Result<i8, RpcError> {
+    if editor_bots::requested().is_none() {
+        let team = editor_bots::local_incursion_team(m)
+            .ok_or_else(|| unavailable("no owned solo Incursion round on this console"))?;
+        return Ok(if team == 0 { 1 } else { 0 });
+    }
     if !editor_bots::requested().is_some_and(|r| r.count == 0) || agent_glue::remote_live_game(m) {
         return Err(unavailable(
             "start a private Incursion host with h2 play --level incursion",
@@ -851,6 +856,9 @@ fn apply(
     match req {
         Request::Start(plan) => {
             plan.check()?;
+            if editor_bots::requested().is_none() && plan.native.is_none() {
+                return Err(unavailable("local Incursion requires native squads"));
+            }
             if let Some(e) = current.as_ref().filter(|e| e.plan.epoch == epoch)
                 && (index <= e.plan.index
                     || (!e.complete() && !e.stopped)

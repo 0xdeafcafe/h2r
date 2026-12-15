@@ -667,6 +667,28 @@ pub fn submit(queue: &Shared, call: Call) -> Result<PendingCall, String> {
     lock(queue).submit(queue, call, None)
 }
 
+/// Claim the next game transition and recheck its lobby at dispatch, before
+/// any options calls run. A local start has no editor reload to reconcile.
+pub fn queue_local_game(
+    queue: &Shared,
+    steps: Vec<GameStep>,
+    check: impl FnOnce(&dyn GuestMemory) -> Result<(), String> + Send + 'static,
+) -> Result<PendingCall, String> {
+    let mut q = lock(queue);
+    if q.reload_transition_pending() || q.waiting.values().any(|c| c.queues_game) {
+        return Err("another game transition is already queued".into());
+    }
+    let check = Box::new(move |m: &dyn GuestMemory| {
+        if m.u8(OPTIONS_PENDING).ok() != Some(0) {
+            return Err(refused("the game already has a pending map transition"));
+        }
+        check(m).map_err(refused)
+    });
+    let ticket = q.submit(queue, Call::QueueGame { steps }, Some(check))?;
+    q.game_ticket = Some(ticket.ticket);
+    Ok(ticket)
+}
+
 pub(super) fn queue_edit(
     queue: &Shared,
     call: Call,
@@ -829,7 +851,7 @@ impl Queue {
             );
         }
         if game && self.game_ticket.is_some() {
-            return Err("an editor reload already owns the pending transition".into());
+            return Err("another game start already owns the pending transition".into());
         }
         self.next += 1;
         let ticket = self.next;
@@ -2304,7 +2326,9 @@ async fn run_batch(
             .get_mut(&ticket)
             .filter(|w| w.answer.is_some())
             .map(|w| w.check.take());
-        let editor_reload = matches!(&check, Some(Some(_))) && matches!(&call, Call::QueueGame { .. });
+        let editor_reload = matches!(&check, Some(Some(_)))
+            && matches!(&call, Call::QueueGame { .. })
+            && lock(&queue).reload.as_ref().is_some_and(|r| r.ticket == ticket);
         let authorized = match check {
             Some(Some(check)) => cx.read(check),
             Some(None) => Ok(()),

@@ -169,8 +169,8 @@ h2 agent bots.remove '{"count":1}'
 
 ## Incursion encounters
 
-The default [Incursion launch](../../apps/studio/editor-scenario.md#new-maps)
-hosts a private team game. Use `edit.map` for the epoch and publish the
+The [Incursion launch](../../apps/studio/editor-scenario.md#new-maps)
+requires a private team game. Use `edit.map` for the epoch and publish the
 [region](agent-api-edit.md#incursion-regions) before starting an encounter.
 The game checks the human roster and the walk from yard to deck against
 live collision.
@@ -353,8 +353,13 @@ A patrol that cannot deploy withdraws, leaving the control available.
 Stop retires this encounter's phantoms.
 
 Defeating or retiring the last defender keeps the round open for the
-next patrol. Only the private Incursion host skips the last-player forfeit
-while its original squad still has one human. Explicit game ends remain available.
+next patrol. The private command-line host skips the last-player forfeit
+while its original squad still has one human. A local menu launch accepts
+only native squads. Both local encounter authority and the forfeit exception
+require the menu's owned map and epoch, the Incursion team script, local
+simulation and controller one alone. A connected squad must use local
+protocol with no remote peers. This grants no phantom hosting rights.
+Explicit game ends remain available.
 
 Status reports `ready` and `refusal` for host admission. `traversal_ready`
 requires both `ready` and an empty phantom roster. An unmatched index

@@ -179,6 +179,14 @@ pub fn reload_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, Stri
     matching_keys(m, source)
 }
 
+/// A temporary multiplayer source can only be swapped from the menu.
+pub(crate) fn round_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
+    if m.u32(CURRENT) != Some(2) || m.u32(STATE) != Some(0) {
+        return Err("waiting for the main menu and an idle map copier".into());
+    }
+    matching_keys(m, source)
+}
+
 fn matching_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
     let mut keys = Vec::new();
     for slot in SLOTS {
@@ -628,6 +636,27 @@ mod tests {
         assert_eq!(m.u32(RECORDS + 3 * STRIDE), Some(1), "handle kept");
         assert_ne!(header(&m, 4), vec![0; HEADER_LEN], "unchanged map kept");
         assert_eq!(candidates(&m), vec![(4, disc("01a_tutorial"))]);
+    }
+
+    #[test]
+    fn private_round_rejects_busy_slots_restores_on_refusal_and_invalidates_on_return() {
+        let mut m = world(2, PATHS);
+        let original = m.0.clone();
+        let source = r"D:\maps\LOCKOUT.map";
+        let mut keys = round_keys(&m, source).unwrap();
+        keys.retire(&mut m).unwrap();
+        assert_eq!(path_at(&m, 3).as_deref(), Some(""));
+        keys.restore(&mut m).unwrap();
+        assert_eq!(m.0, original);
+        m.set_u32(STATE, 1);
+        assert!(round_keys(&m, source).is_err());
+        m.set_u32(STATE, 0);
+        m.set_u32(CURRENT, 3);
+        assert!(round_keys(&m, source).is_err());
+        m.set_u32(CURRENT, 2);
+        round_keys(&m, source).unwrap().retire(&mut m).unwrap();
+        assert_eq!(path_at(&m, 3).as_deref(), Some(""));
+        assert_eq!(path_at(&m, 4).as_deref(), Some(PATHS[4]));
     }
 
     #[test]

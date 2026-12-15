@@ -1,6 +1,6 @@
 //! Incursion is a standalone Custom Games game type with script Quick Options.
-//! Start hands the selected record to the desktop host for a private expedition.
-//! Even from Xbox Live, the Director runs offline on its own map.
+//! Solo Split Screen queues a local game. Network lobbies hand off to a
+//! private desktop session, so the Director always runs offline.
 
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +11,7 @@ use hooks::{Call, Flow};
 use runtime::GuestFault;
 use variants::record::{GameVariant, RECORD_SIZE};
 
-use crate::lobby_tabs::{RetailMode, header};
+use crate::lobby_tabs::{Place, RetailMode, header};
 use crate::ui_kit::input::Input;
 #[cfg(feature = "rules")]
 use crate::variant_quick;
@@ -19,9 +19,15 @@ use crate::{lobby_start, skulls};
 
 /// The selected variant with the same effective block Quick Options edits.
 pub type Options = [u8; RECORD_SIZE];
-type Launch = dyn Fn(Options) -> Result<(), String> + Send + Sync;
+mod local;
+pub use local::{install_finish, install_launch, install_queue, install_started, local_day_night, prepare_map};
+#[cfg(feature = "rules")]
+pub(crate) use local::local_owned;
+
+type Selection = (Options, Place);
+type NetworkLaunch = dyn Fn(Options) -> Result<(), String> + Send + Sync;
 type Attempt = Option<(Options, Result<(), String>)>;
-static LAUNCH: OnceLock<Box<Launch>> = OnceLock::new();
+static NETWORK: OnceLock<Box<NetworkLaunch>> = OnceLock::new();
 static BLOCKED: OnceLock<&'static str> = OnceLock::new();
 static PRIVATE_LOADED: AtomicBool = AtomicBool::new(false);
 
@@ -35,7 +41,7 @@ pub fn unavailable(reason: &'static str) {
 }
 type Preflight = dyn Fn(bool) -> Result<bool, String> + Send + Sync;
 static PREFLIGHT: OnceLock<Box<Preflight>> = OnceLock::new();
-static QUEUED: Mutex<Option<Options>> = Mutex::new(None);
+static QUEUED: Mutex<Option<Selection>> = Mutex::new(None);
 
 pub fn private_loading() -> bool {
     crate::editor_bots::requested().is_some_and(|r| r.count == 0)
@@ -44,9 +50,9 @@ pub fn private_loading() -> bool {
 static LAST: Mutex<Attempt> = Mutex::new(None);
 
 /// Installed only by a desktop play session that can restart into private play.
-pub fn install_launch(callback: impl Fn(Options) -> Result<(), String> + Send + Sync + 'static) {
+pub fn install_network_launch(callback: impl Fn(Options) -> Result<(), String> + Send + Sync + 'static) {
     assert!(
-        LAUNCH.set(Box::new(callback)).is_ok(),
+        NETWORK.set(Box::new(callback)).is_ok(),
         "Incursion launcher already installed"
     );
 }
@@ -146,7 +152,7 @@ fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static
             .map_err(|_| SESSION)
     };
     let class = read(crate::variant_ext::SESSION_NETWORK_CLASS)?;
-    if class > 2 {
+    if class > 2 || (class == 0 && read(at::PROTOCOL)? != 0) {
         return Err(SESSION);
     }
     let players = read(at::PLAYER_COUNT)?;
@@ -173,13 +179,17 @@ fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static
     Ok(())
 }
 
-fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
+fn available(m: &dyn GuestMemory) -> Result<Place, &'static str> {
     // The automatic host briefly shows the same lobby with the same rule.
     // A second Start there would restart the game while it is loading.
     if private_loading() {
         return Err("Incursion  |  Loading the starting area...");
     }
-    if LAUNCH.get().is_none() {
+    let place = header::place_now(m).ok_or(SESSION)?;
+    if !(match place {
+        Place::SplitScreen => local::installed(),
+        _ => NETWORK.get().is_some(),
+    }) {
         return Err(BLOCKED.get().copied().unwrap_or(UNAVAILABLE));
     }
     if !bots::phantom::global().is_empty() {
@@ -189,7 +199,15 @@ fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
     if variant_quick::page::changes().waiting() {
         return Err("Waiting for Quick Options. Press Start again.");
     }
-    eligible(m, lobby_start::mode())
+    eligible(m, lobby_start::mode())?;
+    Ok(place)
+}
+
+fn ready(m: &dyn GuestMemory) -> Result<Place, &'static str> {
+    if matches!(&*LAST.lock().unwrap_or_else(|e| e.into_inner()), Some((_, Ok(())))) {
+        return Err(STARTING);
+    }
+    available(m)
 }
 
 pub(crate) fn status(m: &dyn GuestMemory) -> Option<String> {
@@ -198,15 +216,16 @@ pub(crate) fn status(m: &dyn GuestMemory) -> Option<String> {
     if !custom(m) {
         return None;
     }
-    if let Err(why) = ready(m) {
-        return Some(why.into());
-    }
+    let place = match ready(m) {
+        Ok(place) => place,
+        Err(why) => return Some(why.into()),
+    };
     if let Some(check) = PREFLIGHT.get() {
         match check(false) {
             Err(why) => return Some(why),
             Ok(false) => {
                 let queued = QUEUED.lock().unwrap_or_else(|e| e.into_inner());
-                return Some(if queued.as_ref() == Some(&options) {
+                return Some(if queued.as_ref() == Some(&(options, place)) {
                     "Preparing Incursion. Leave the lobby to cancel."
                 } else {
                     "Preparing Incursion. Press Start to launch when ready."
@@ -263,14 +282,14 @@ pub(crate) fn start(c: &mut Call, row: bool) -> Result<Flow, GuestFault> {
         if !custom(&*mem) {
             return Ok(Flow::Continue);
         }
-        (options, port == 0 && ready(&*mem).is_ok())
+        (options, ready(&*mem).ok().filter(|_| port == 0))
     };
-    if allowed && let Some(launch) = LAUNCH.get() {
+    if let Some(place) = allowed {
         let ready = PREFLIGHT.get().map_or(Ok(true), |check| check(true));
         *QUEUED.lock().unwrap_or_else(|e| e.into_inner()) =
-            matches!(ready, Ok(false)).then_some(options);
+            matches!(ready, Ok(false)).then_some((options, place));
         if matches!(ready, Ok(true)) {
-            request(&LAST, options, launch.as_ref());
+            dispatch((options, place));
         }
     }
     // Consume a refused Start too. No guest countdown, including on failure.
@@ -280,13 +299,14 @@ pub(crate) fn start(c: &mut Call, row: bool) -> Result<Flow, GuestFault> {
 
 pub(crate) fn cancel_start() {
     *QUEUED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    local::cancel_start();
 }
 
 fn take_prepared(
-    queued: &mut Option<Options>,
-    current: Option<Options>,
+    queued: &mut Option<Selection>,
+    current: Option<Selection>,
     check: impl FnOnce() -> Result<bool, String>,
-) -> Option<Options> {
+) -> Option<Selection> {
     if current.is_none() || current != *queued {
         *queued = None;
         return None;
@@ -307,29 +327,35 @@ pub(crate) fn advance(o: &hooks::Obs) {
     if QUEUED.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
         return;
     }
-    let current = {
-        let mem = o.guest();
-        let ui = crate::ui_watch::read(&crate::layout_glue::ReadGm(&*mem));
-        if ui.dialog.is_none()
-            && ui.top.is_some_and(|s| s.id == crate::lobby_options::SCREEN)
-            && ready(&*mem).is_ok()
-        {
-            crate::pause_change_map::lobby_variant(&*mem).and_then(|v| selected(&v))
-        } else {
-            None
-        }
-    };
+    let current = current_selection(&*o.guest());
     let options = take_prepared(
         &mut QUEUED.lock().unwrap_or_else(|e| e.into_inner()),
         current,
         || PREFLIGHT.get().map_or(Ok(true), |check| check(false)),
     );
-    if let (Some(options), Some(launch)) = (options, LAUNCH.get()) {
-        request(&LAST, options, launch.as_ref());
+    if let Some(selection) = options {
+        dispatch(selection);
     }
 }
 
-fn request(last: &Mutex<Attempt>, options: Options, launch: &Launch) {
+fn current_selection(m: &dyn GuestMemory) -> Option<Selection> {
+    let ui = crate::ui_watch::read(&crate::layout_glue::ReadGm(m));
+    if ui.dialog.is_some() || !ui.top.is_some_and(|s| s.id == crate::lobby_options::SCREEN) {
+        return None;
+    }
+    let place = available(m).ok()?;
+    let record = crate::pause_change_map::lobby_variant(m)?;
+    Some((selected(&record)?, place))
+}
+
+fn dispatch((options, place): Selection) {
+    request(&LAST, options, &|bytes| match place {
+        Place::SplitScreen => local::enqueue(bytes),
+        Place::SystemLink | Place::XboxLive => NETWORK.get().ok_or(UNAVAILABLE)?(bytes),
+    });
+}
+
+fn request(last: &Mutex<Attempt>, options: Options, launch: &dyn Fn(Options) -> Result<(), String>) {
     {
         let mut attempt = last.lock().unwrap_or_else(|e| e.into_inner());
         if matches!(&*attempt, Some((_, Ok(())))) {
@@ -467,12 +493,12 @@ mod tests {
 
     #[test]
     fn a_queued_start_requires_the_same_eligible_lobby_until_completion() {
-        let selected = Some([5; RECORD_SIZE]);
+        let selected = Some(([5; RECORD_SIZE], Place::SplitScreen));
         let mut queued = selected;
         assert_eq!(take_prepared(&mut queued, selected, || Ok(false)), None);
         assert_eq!(take_prepared(&mut queued, selected, || Ok(true)), selected);
         assert_eq!(take_prepared(&mut queued, selected, || panic!("duplicate")), None);
-        for current in [None, Some([6; RECORD_SIZE])] {
+        for current in [None, Some(([6; RECORD_SIZE], Place::SplitScreen)), Some(([5; RECORD_SIZE], Place::SystemLink))] {
             let mut queued = selected;
             assert_eq!(take_prepared(&mut queued, current, || panic!("cancelled")), None);
             assert!(queued.is_none());

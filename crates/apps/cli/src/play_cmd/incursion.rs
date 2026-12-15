@@ -1,14 +1,18 @@
-//! Own the child from before the game opens until the window returns.
+//! Own the child for one round or a direct play session.
 //! Only the matching Ick binary runs the Director. No editor or lab boot.
 use anyhow::{Context, Result, ensure};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 mod feedback;
+
+const STOPPED: &str =
+    "Incursion Director stopped. Objectives are paused. Exit and restart Incursion to play again.";
 
 /// The app crate bakes the revision even when the caller supplied no
 /// build environment. A missing revision must never pair two local builds.
@@ -20,7 +24,7 @@ fn identity(sha: &str) -> Result<String> {
         "Incursion requires a known h2 build revision. Rebuild h2 and Ick (h2studio) from the same commit"
     );
     Ok(format!(
-        "incursion-native-v4 {} {} {} {} {sha}\n",
+        "incursion-native-v5 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -49,14 +53,16 @@ enum Shutdown {
 pub(super) struct Companion {
     stop: mpsc::Sender<Shutdown>,
     worker: Option<JoinHandle<Result<()>>>,
+    votes: Arc<Mutex<Option<app::incursion_feedback::Guard>>>,
 }
 
 impl Companion {
     // The preflight child is never acknowledged. It cannot attach to
-    // the menu's game. The relaunched game verifies its own child again.
+    // the menu's game. The round verifies its own child again.
     #[cfg(unix)]
     pub(super) fn preflight(data: &Path) -> Result<()> {
         let path = Self::endpoint()?;
+        check_game(&path)?;
         let (child, want, hello) = Self::hello(&path, data, Some(0), None)?;
         let check = acknowledge(&want, &hello, std::io::sink());
         drop(child);
@@ -88,7 +94,11 @@ impl Companion {
         let want = identity(app::BuildInfo::baked().sha)?;
         let mut command = crate::tools::studio::companion()?;
         let editor = command.get_program().to_owned();
-        command.arg("--incursion-companion").arg(path).arg(data);
+        command
+            .arg("--incursion-companion")
+            .arg(path)
+            .arg(data)
+            .arg(std::process::id().to_string());
         if let Some(bits) = options {
             command.arg(bits.to_string());
         }
@@ -147,26 +157,78 @@ impl Companion {
             .as_mut()
             .context("missing Incursion companion input")?;
         acknowledge(&want, &hello, pipe)?;
+        Self::monitor(data, banner, feedback, move |rx| supervise(process, rx))
+    }
+
+    // Invoked at the first owned gameplay boundary. No RPC, child handshake
+    // or join on the guest thread. The socket already belongs to this game.
+    #[cfg(unix)]
+    pub(super) fn attach(data: &Path, banner: app::Banner, options: u32) -> Result<Self> {
+        let root = data.to_owned();
+        let feedback = feedback::Feedback::default();
+        Self::monitor(data, banner, feedback.clone(), move |rx| {
+            let path = Self::endpoint()?;
+            let (mut process, want, hello) =
+                Self::hello(&path, &root, Some(options), Some(feedback))?;
+            // The player may have quit while Ick was starting. An unacknowledged
+            // child has never been allowed to send any request to the game.
+            if !matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                return Ok(());
+            }
+            acknowledge(
+                &want,
+                &hello,
+                process
+                    .0
+                    .stdin
+                    .as_mut()
+                    .context("missing Incursion companion input")?,
+            )?;
+            supervise(process, rx)
+        })
+    }
+
+    fn monitor(
+        data: &Path,
+        banner: app::Banner,
+        feedback: feedback::Feedback,
+        run: impl FnOnce(Receiver<Shutdown>) -> Result<()> + Send + 'static,
+    ) -> Result<Self> {
         let root = data.join("director").join("incursion");
         let votes = app::incursion_feedback::install(move |like| feedback.vote(&root, like));
+        let votes = Arc::new(Mutex::new(Some(votes)));
+        let active = votes.clone();
+        if banner
+            .visible()
+            .is_some_and(|notice| notice.text == STOPPED)
+        {
+            banner.set(None);
+        }
         let (stop, rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("incursion-companion".into())
             .spawn(move || {
-                let result = supervise(process, rx);
-                drop(votes);
+                let result = run(rx);
+                let playing = active
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .is_some();
                 if let Err(e) = &result {
                     eprintln!("play: Incursion Director failed: {e:#}");
-                    banner.set(Some(app::Notice {
-                        kind: app::NoticeKind::Error,
-                        text: "Incursion Director stopped. Objectives are paused. Exit and restart Incursion to play again.".into(),
-                    }));
+                    if playing {
+                        banner.set(Some(app::Notice {
+                            kind: app::NoticeKind::Error,
+                            text: STOPPED.into(),
+                        }));
+                    }
                 }
                 result
             })?;
         Ok(Self {
             stop,
             worker: Some(worker),
+            votes,
         })
     }
 
@@ -186,6 +248,19 @@ impl Companion {
         self.shutdown()
     }
 
+    #[cfg(unix)]
+    pub(super) fn stop_round(&self) {
+        // Release input before the child drains, even when it is still
+        // waiting for an RPC or the handshake.
+        self.votes.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let _ = self.stop.send(Shutdown::Stop);
+    }
+
+    #[cfg(unix)]
+    pub(super) fn finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     fn shutdown(&mut self) -> Result<()> {
         let Some(worker) = self.worker.take() else {
             return Ok(());
@@ -195,6 +270,20 @@ impl Companion {
             .join()
             .map_err(|_| anyhow::anyhow!("Incursion companion monitor failed"))?
     }
+}
+
+#[cfg(unix)]
+fn check_game(path: &Path) -> Result<()> {
+    use agent_proto::takeover;
+    let mut client = agent_proto::Client::connect(path)?;
+    client.set_timeout(Some(Duration::from_secs(5)))?;
+    let info: takeover::Info =
+        serde_json::from_value(client.call(takeover::INFO, serde_json::Value::Null)?)?;
+    ensure!(
+        info.window && info.pid == Some(std::process::id()),
+        "Incursion requires this window's game socket"
+    );
+    Ok(())
 }
 
 impl Drop for Companion {
@@ -269,6 +358,7 @@ mod tests {
         let companion = Companion {
             stop,
             worker: None,
+            votes: Arc::default(),
         };
         for outcome in ["Deadlock { threads: [2] }", "Stopped { thread: 1 }"] {
             companion.on_game_return()(outcome);
@@ -278,6 +368,32 @@ mod tests {
             companion.on_game_return()(outcome);
             assert!(matches!(rx.try_recv(), Ok(Shutdown::GameReturned)));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leaving_the_round_releases_votes_before_child_exit() {
+        let (ready, waiting) = mpsc::channel();
+        let (release, drain) = mpsc::channel();
+        let child = Companion::monitor(
+            Path::new("."),
+            app::Banner::new(),
+            feedback::Feedback::default(),
+            move |stop| {
+                assert!(matches!(stop.recv(), Ok(Shutdown::Stop)));
+                ready.send(()).unwrap();
+                drain.recv_timeout(Duration::from_secs(3)).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(child.votes.lock().unwrap().is_some());
+        child.stop_round();
+        waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(child.votes.lock().unwrap().is_none());
+        assert!(!child.finished());
+        release.send(()).unwrap();
+        child.finish().unwrap();
     }
 
     #[cfg(unix)]
@@ -314,7 +430,7 @@ mod tests {
             identity("12abcdf").unwrap(),
             expected.replace("12abcde", "local"),
             expected.replace("12abcde", "unknown"),
-            expected.replace("native-v4", "native-v3"),
+            expected.replace("native-v5", "native-v4"),
             expected.trim_end().to_owned(),
         ] {
             assert!(acknowledge(&expected, &stale, &mut reply).is_err());

@@ -1002,6 +1002,18 @@ fn run_configured(
     let external_maps = map_rebind.clone().filter(|_| {
         !host.embedded_live && _live.as_ref().is_some_and(|hle| hle.config().server_url.is_some())
     });
+    if let (Some(mount), Some(hle)) = (external_maps.clone(), &_live) {
+        // A temporary private round can attach the DVD before an editor reload.
+        hle.set_logon_map_check(Box::new(move || {
+            if !mount.blocks_external_live() {
+                live_hle::status::OK
+            } else if mount.has_editor_binding() {
+                live_hle::status::CANNOT_ACCESS_SERVICE
+            } else {
+                live_hle::status::TASK_BUSY
+            }
+        }));
+    }
     live_notice::install_for_maps(&loaded.runtime, live, external_maps)
         .context("installing the Live notice")?;
     if let (Some(ready), Some(vfs)) = (host.on_vfs.take(), k.vfs()) {
@@ -1892,6 +1904,16 @@ fn run_configured(
             &opts.disc,
             &opts.data_root,
         );
+        if let Some(calls) = a.sim.as_ref().and_then(|s| s.calls())
+            && let Some((vfs, binding)) = k.vfs().zip(map_rebind.clone())
+        {
+            game::incursion_menu::install_queue(
+                &a.agent,
+                &loaded.runtime,
+                calls,
+                game::map_override::IncursionMount::new(vfs, binding, &opts.data_root),
+            );
+        }
     }
     // Paired editor presentation and the debug menu's host methods.
     if let Some(a) = &agent {
@@ -2211,19 +2233,7 @@ fn run_configured(
                 map_slots::can_reload(&*mem, &source)?;
                 (slot, index, source, campaign_cache::reload_limits(&mem, map, extended_campaign.then_some(&store_campaign))?)
             };
-            let attached = handle.attach(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()))?;
-            if attached && let Some(hle) = &external_live {
-                let mount = handle.clone();
-                hle.set_logon_map_check(Box::new(move || {
-                    if !mount.blocks_external_live() {
-                        live_hle::status::OK
-                    } else if mount.has_ever_bound() {
-                        live_hle::status::CANNOT_ACCESS_SERVICE
-                    } else {
-                        live_hle::status::TASK_BUSY
-                    }
-                }));
-            }
+            handle.attach(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()))?;
             let rt = Arc::clone(&rt);
             let external_live = external_live.clone();
             let store_campaign = Arc::clone(&store_campaign);
