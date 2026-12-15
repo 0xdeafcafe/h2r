@@ -884,6 +884,10 @@ impl Studio {
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            // The bar places its parts with set_cursor_screen_pos; an
+            // item after the last one closes the window cleanly (ImGui's
+            // "SetCursorPos extends the window" check aborts otherwise).
+            ui.dummy([0.0, 0.0]);
         });
         if click == Some(super::tags::status::StatusClick::Live) {
             tag_header::select_lens(app, "live");
