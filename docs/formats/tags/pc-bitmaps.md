@@ -21,11 +21,24 @@ flowchart LR
 | Shape | `Shape::of`: 2D, volume (depth slices) or cube (6 square faces); `mip_count + 1` levels | same |
 | Levels | DXT 2D and cube chains keep the levels the Xbox stores (to the first level that fits one 4x4 block); `mip_count` says so | the same cut |
 | Order | face-major, then level; Xbox faces padded to 128 bytes (not the last) | the padding added, the chain padded to 128 |
-| Storage | swizzled levels unswizzled (`Morton`), linear rows lose the 64-byte pitch | a single 2D level of a format the decoders read linear (`assets::bitmap::FORMAT_TABLE`) goes linear; any other uncompressed level is swizzled and must be a power of two |
+| Storage | swizzled levels unswizzled (`Morton`), linear rows lose the 64-byte pitch | an uncompressed image whose sides are powers of two is swizzled; a single 2D level that is not, of a format the decoders read linear (`assets::bitmap::FORMAT_TABLE`), goes linear ([Layout on the Xbox](#layout-on-the-xbox)) |
 | Format | widened (table below) | kept |
 | Flags | bit 3 (swizzled) cleared, bit 13 set, bit 2 (palettised) cleared for P8 bump and P8 | bits 13, 4 and 3 cleared, then 4 or 3 set as laid out |
 
 Swizzling hands address bits out from the bottom, round-robin x, y, z, skipping an axis whose bits are used up: the classic interleave for a square, a row of square tiles otherwise ([gfx swizzle](../../platform/gfx/graphics.md), **Code** `crates/platform/gfx/src/swizzle.rs`).
+
+### Layout on the Xbox
+
+| Image | Xbox maps | `from_pc` |
+|---|---|---|
+| power of two, cache policy other than HUD or UI | swizzled, every one | swizzled |
+| power of two, HUD or UI | mostly swizzled, some one-level images linear | swizzled |
+| not a power of two | linear, one level | linear |
+
+The game's object and structure passes refuse a linear stage image
+(`crates/engine/native-render/src/stage_images.rs`, `decode` with
+`refuse_linear`): a power-of-two material picture made linear draws
+nothing. Counts in the [2026-12-15 note](notes/2026-12-15-xbox-bitmap-layouts.md).
 
 ## Formats
 

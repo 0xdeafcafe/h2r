@@ -182,6 +182,23 @@ fn one_level_images_go_linear_with_a_padded_pitch() {
 }
 
 #[test]
+fn one_level_power_of_two_images_are_swizzled() {
+    // An invented 4x4 X8R8G8B8 single level (a sky picture's shape): a
+    // material stage refuses a linear image, so it goes swizzled.
+    let pc = image(4, 4, 1, TextureKind::D2, PixelFormat::Xrgb8888, 0, FLAG_PC, counting(4 * 4 * 4));
+    let x = from_pc(&pc).unwrap();
+    assert_eq!(x.flags & (FLAG_LINEAR | FLAG_SWIZZLED), FLAG_SWIZZLED);
+    assert_eq!(x.pixels.len(), 128);
+    // Texel 2 of the swizzled level is row-major texel 4 (x0 y0 x1 y1).
+    assert_eq!(&x.pixels[8..12], &pc.pixels[16..20]);
+    round_trip(pc);
+    // A one-texel-high strip is a power of two on both sides too.
+    let pc = image(8, 1, 1, TextureKind::D2, PixelFormat::A8, 0, FLAG_PC, counting(8));
+    assert_eq!(from_pc(&pc).unwrap().flags & (FLAG_LINEAR | FLAG_SWIZZLED), FLAG_SWIZZLED);
+    round_trip(pc);
+}
+
+#[test]
 fn not_power_of_two_with_levels_is_refused() {
     let mut pc = image(6, 4, 1, TextureKind::D2, PixelFormat::Argb8888, 1, 0, Vec::new());
     pc.pixels = vec![0; pc_lod_len(&pc, 0).unwrap()];
