@@ -75,6 +75,7 @@ impl<R: Read + Seek> Map<R> {
             appended: Vec::new(),
             raw: Vec::new(),
             strings: Vec::new(),
+            growth: crate::arena::GROWTH,
         }
     }
 }
@@ -94,6 +95,8 @@ pub struct MapEditor<'a, R> {
     raw: Vec<u8>,
     /// New string IDs, after the source's.
     strings: Vec<String>,
+    /// The arena growth the edit is bounded for ([`MapEditor::for_arena_growth`]).
+    growth: u32,
 }
 
 /// Growth granularity of the ordinary metadata region: every size the
@@ -101,6 +104,18 @@ pub struct MapEditor<'a, R> {
 /// multiples of this when they were before (all retail maps are).
 pub const METADATA_GROWTH_ALIGN: u32 = 0x1000;
 impl<R: Read + Seek> MapEditor<'_, R> {
+    /// Bound the edit for a runtime whose tag arena grows by `growth`
+    /// instead of [`crate::arena::GROWTH`] (the limit [`max_metadata_size_for`]
+    /// gives). A map grown past today's bound loads only on such a runtime.
+    /// A growth [`crate::arena::growth_refusal`] refuses is refused.
+    pub fn for_arena_growth(mut self, growth: u32) -> Result<Self> {
+        if let Some(why) = crate::arena::growth_refusal(growth) {
+            return Err(Error::Invalid(why));
+        }
+        self.growth = growth;
+        Ok(self)
+    }
+
     /// Inspect the immutable source map (queued edits are not reflected).
     pub fn source(&self) -> &Map<R> {
         self.map
@@ -289,7 +304,8 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// [`METADATA_GROWTH_ALIGN`] (zero padded). Refused when the region does
     /// not end the file, when the file has trailing bytes past its declared
     /// length, or when the grown sizes exceed the engine's limits
-    /// ([`max_metadata_size`] for `+0x1c`, and the per-type cache size).
+    /// ([`max_metadata_size_for`] at the editor's arena growth for `+0x1c`,
+    /// and the per-type cache size).
     pub fn append_metadata(&mut self, bytes: &[u8], align: u32) -> Result<u32> {
         if !align.is_power_of_two() || align > METADATA_GROWTH_ALIGN {
             return Err(Error::Invalid("append alignment"));
@@ -420,7 +436,7 @@ impl<R: Read + Seek> MapEditor<'_, R> {
             .checked_add(growth)
             .and_then(|f| f.checked_add(inserted))
             .ok_or(Error::Limit)?;
-        if growth != 0 && total > max_metadata_size(h.cache_type)? {
+        if growth != 0 && total > max_metadata_size_for(h.cache_type, self.growth)? {
             return Err(Error::Invalid(
                 "grown metadata exceeds the engine's tag memory",
             ));
@@ -877,7 +893,13 @@ pub fn cache_size_limit(cache_type: crate::CacheType) -> Result<u64> {
 }
 
 /// The largest total metadata size (header `+0x1c`: index, BSP space and
-/// ordinary metadata) an append may produce for a cache type.
+/// ordinary metadata) an append may produce for a cache type, on our
+/// runtime's arena ([`max_metadata_size_for`] at [`crate::arena::GROWTH`]).
+pub fn max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
+    max_metadata_size_for(cache_type, crate::arena::GROWTH)
+}
+
+/// [`max_metadata_size`] on an arena grown by `growth`.
 ///
 /// The loader (`0x1228f0`) takes `+0x1c` rounded up to a page from the low
 /// end of the physical arena (`crate::arena`) and fails only when it would
@@ -885,14 +907,24 @@ pub fn cache_size_limit(cache_type: crate::CacheType) -> Result<u64> {
 /// load, `0x12c1e0` gives every page left between the cursors to one pool,
 /// so growth is taken from that pool. The bound is the largest total of any
 /// retail map of the same type on the owner's disc (V), which that pool is
-/// known to tolerate on a retail arena, plus [`crate::arena::GROWTH`], the
-/// pages our runtime adds to the arena: the pool keeps at least retail's
-/// worst case. See docs/formats/map/map-format.md, "Growing the metadata".
-pub fn max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
+/// known to tolerate on a retail arena, plus `growth`, the pages the
+/// runtime adds to the arena: the pool keeps at least retail's worst case.
+/// A growth [`crate::arena::growth_refusal`] refuses is refused here. See
+/// docs/formats/map/map-format.md, "Growing the metadata".
+pub fn max_metadata_size_for(cache_type: crate::CacheType, growth: u32) -> Result<u32> {
+    if let Some(why) = crate::arena::growth_refusal(growth) {
+        return Err(Error::Invalid(why));
+    }
     Ok(match cache_type {
-        crate::CacheType::Multiplayer => MULTIPLAYER_METADATA_BOUND,
-        other => retail_max_metadata_size(other)? + crate::arena::GROWTH,
+        crate::CacheType::Multiplayer => multiplayer_metadata_bound(growth),
+        other => retail_max_metadata_size(other)? + growth,
     })
+}
+
+/// The multiplayer bound on an arena grown by `growth`: the campaign's
+/// (see [`MULTIPLAYER_METADATA_BOUND`]).
+pub const fn multiplayer_metadata_bound(growth: u32) -> u32 {
+    RETAIL_CAMPAIGN_METADATA + growth
 }
 
 /// The multiplayer tag-memory bound: the largest header `+0x1c` a
@@ -909,7 +941,7 @@ pub fn max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
 /// retail's largest campaign left it: retail's worst case, measured, not
 /// guessed. Snowbound under the halo3 sandbox needs `0xf2d000`
 /// (docs/games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md).
-pub const MULTIPLAYER_METADATA_BOUND: u32 = RETAIL_CAMPAIGN_METADATA + crate::arena::GROWTH;
+pub const MULTIPLAYER_METADATA_BOUND: u32 = multiplayer_metadata_bound(crate::arena::GROWTH);
 
 /// The largest `+0x1c` of any retail campaign map on the owner's disc (V).
 const RETAIL_CAMPAIGN_METADATA: u32 = 0x00c2_4000;

@@ -614,6 +614,25 @@ fn multiplayer_and_the_menu_have_the_native_limits() {
     assert!(NATIVE_MULTIPLAYER_FILE_LIMIT < NATIVE_CAMPAIGN_FILE_LIMIT);
     // A store multiplayer level's slot reaches the bound, no further.
     assert_eq!(crate::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, NATIVE_CAMPAIGN_FILE_LIMIT);
+    // Tag memory follows the arena's growth; the file limits do not. At
+    // today's growth and at the raised one, every type's metadata bound
+    // fits in its file, and multiplayer takes the campaign's.
+    use crate::arena::{GROWTH, RAISED_GROWTH};
+    use crate::writer::{MULTIPLAYER_METADATA_BOUND, max_metadata_size, max_metadata_size_for};
+    assert_eq!(max_metadata_size(CacheType::Multiplayer).unwrap(), MULTIPLAYER_METADATA_BOUND);
+    for growth in [GROWTH, RAISED_GROWTH] {
+        let campaign = max_metadata_size_for(CacheType::Campaign, growth).unwrap();
+        assert_eq!(max_metadata_size_for(CacheType::Multiplayer, growth).unwrap(), campaign);
+        for t in [CacheType::Campaign, CacheType::Multiplayer, CacheType::MainMenu, CacheType::Shared] {
+            let memory = u64::from(max_metadata_size_for(t, growth).unwrap());
+            assert!(memory < cache_size_limit(t).unwrap(), "{t:?} at {growth:#x}");
+        }
+    }
+    assert_eq!(
+        max_metadata_size_for(CacheType::Campaign, RAISED_GROWTH).unwrap(),
+        max_metadata_size(CacheType::Campaign).unwrap() + (RAISED_GROWTH - GROWTH)
+    );
+    assert!(max_metadata_size_for(CacheType::Campaign, GROWTH + 0x1000).is_err());
 }
 
 #[test]
@@ -961,4 +980,24 @@ fn appending_raw_is_refused_where_something_would_move() {
     b.extend([0; 512]);
     let mut map = parse(b).unwrap();
     assert!(map.edit().append_raw(&[1], 4).is_err());
+}
+
+#[test]
+fn a_map_grows_to_the_raised_bound_only_when_built_for_it() {
+    use crate::arena::{GROWTH, RAISED_GROWTH};
+    let raised = writer::max_metadata_size_for(CacheType::Campaign, RAISED_GROWTH).unwrap();
+    assert!(raised > writer::max_metadata_size(CacheType::Campaign).unwrap());
+    let mut b = fixture_at_end();
+    put(&mut b, 0x1c, raised - 0x1000);
+    let mut map = parse(b).unwrap();
+    // Today's arena refuses it: the map would not load.
+    assert!(map.edit().append_metadata(&[1; 0x1000], 4).is_err());
+    // A growth off the step is refused, never taken.
+    assert!(map.edit().for_arena_growth(GROWTH + 0x1000).is_err());
+    let mut edit = map.edit().for_arena_growth(RAISED_GROWTH).unwrap();
+    assert_eq!(edit.append_metadata(&[1; 0x1000], 4).unwrap(), META + 0x600);
+    assert!(edit.append_metadata(&[1], 4).is_err());
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    assert_eq!(parse(out.into_inner()).unwrap().header().meta_size, raised);
 }

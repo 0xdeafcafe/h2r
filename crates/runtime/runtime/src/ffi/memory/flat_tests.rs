@@ -361,10 +361,15 @@ fn flat_faults_and_exact_watch_epochs() {
 }
 
 /// h2fastmem.h strides the store mirror and bounds physical addresses by
-/// its own `H2_RAM_SIZE`; it has to name the guest's RAM size.
+/// `H2_RAM_SIZE`. Its own value is what objects built without emit's
+/// `-DH2_RAM_SIZE` assume (`emit::compile::ram_size_flag` passes the guest's
+/// whenever it differs), so it has to be a guest RAM some arena growth gives.
 #[test]
-fn the_fast_memory_header_names_the_guest_ram_size() {
+fn the_fast_memory_header_names_a_guest_ram_size() {
     let header = include_str!("../../../../../recompiler/emit/c/h2fastmem.h");
-    let want = format!("#define H2_RAM_SIZE UINT32_C({:#010x})", crate::guest::RAM_SIZE);
-    assert!(header.contains(&want), "h2fastmem.h lacks `{want}`");
+    let define = "#define H2_RAM_SIZE UINT32_C(0x";
+    let at = header.find(define).expect("h2fastmem.h names H2_RAM_SIZE") + define.len();
+    let named = u32::from_str_radix(&header[at..at + 8], 16).unwrap();
+    let growth = named.checked_sub(map::arena::RETAIL_RAM).unwrap();
+    assert_eq!(map::arena::growth_refusal(growth), None, "{named:#x}");
 }
