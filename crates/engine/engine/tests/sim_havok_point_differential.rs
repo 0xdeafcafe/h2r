@@ -20,7 +20,9 @@ use lifted::Code as _;
 use lifted::cpu::from_interp as abi_cpu;
 use lifted::image::{Image, Rng};
 use sim_havok::commit;
-use sim_havok::contact_point::{self, Fallback};
+use engine::sim_physics::contact_point as point_arm;
+use runtime::{Guest, guest::Permissions};
+use sim_havok::contact_point;
 use sim_havok::convex;
 use sim_havok::jacobian::Fpu;
 use sim_havok::manifold::{self, Added, PointArgs, PointCalls};
@@ -346,10 +348,19 @@ fn refused_and_cut_points_match_the_lifted_call() {
     assert!(refused >= 300 && cut >= 600 && short >= 100, "{refused} refused, {cut} cut, {short} cut below four");
 }
 
+fn guest(m: &FlatMemory) -> Guest {
+    let mut g = Guest::new();
+    g.map_zeroed(0, RAM as u32, Permissions::RW).unwrap();
+    g.write_bytes(0, &m.bytes, 1).unwrap();
+    g
+}
+
 /// A manager whose add is the contact commit, past 250 properties: the
 /// lifted commit returns at its first exit with B's low half set to
 /// `0xffff`, so the call refuses with that eax. The model answers it
-/// through `answer_all`; the arm's entry declines it (`commit`).
+/// through `answer_all`, and so does the arm's entry; the arm
+/// (`sim_physics::contact_point`) applied leaves eax, the kept registers
+/// and every byte outside the frame as the lifted call does.
 #[test]
 fn a_full_manager_refuses_as_the_lifted_commit() {
     let Some((image, base)) = ram() else { return };
@@ -364,11 +375,23 @@ fn a_full_manager_refuses_as_the_lifted_commit() {
         let why = format!("seed {seed} {fpu:x?}");
         let before = mem.clone();
         let view = Flat(&before);
-        assert_eq!(contact_point::answer(&mut Journal::new(&view), &args(), fpu), Err(Fallback::Commit), "{why}: the arm declines");
+        assert_eq!(contact_point::answer(&mut Journal::new(&view), &args(), fpu), Ok(Added::Refused { eax: B | 0xffff }), "{why}: the arm's entry");
         let mut j = Journal::new(&view);
         let added = contact_point::answer_all(&mut j, &args(), fpu).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
         assert_eq!(added, Added::Refused { eax: B | 0xffff }, "{why}");
+        // The arm on the same memory.
+        let mut cpu = runtime::CpuAbi { ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+        cpu.x87.control = fpu.control;
+        let prediction = point_arm::capture(&cpu, &guest(&before)).unwrap_or_else(|f| panic!("{why}: the arm declined {f:?}"));
+        assert_eq!(prediction.added, added, "{why}: the arm");
+        let mut applied = guest(&before);
+        assert!(prediction.apply(&mut cpu, &mut applied), "{why}: applied");
         let after = run_call(&mut code, &mut mem, fpu);
+        assert_eq!((cpu.eax, cpu.ebx, cpu.ebp, cpu.esi, cpu.edi, cpu.esp), (after.eax, 0x1111, 0x2222, 0x3333, 0x4444, STACK + 4), "{why}: the arm's registers");
+        let mut model = FlatMemory { bytes: applied.physical_ram()[applied.mappings()[0].physical_start as usize..][..RAM].to_vec(), ..before.clone() };
+        let mut lifted = mem.clone();
+        clear_frame([&mut lifted, &mut model]);
+        assert_eq!(first_difference(&lifted, &model), None, "{why}: the arm, first different byte");
         compare(&why, &before, j, &mut mem, &after, added);
     }
 }

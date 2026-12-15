@@ -483,3 +483,148 @@ fn a_call_out_on_one_journal_is_first() {
     let mut j = Journal::new(&view);
     assert_eq!(commit::world_add(&mut j, WORLD, MANAGER + commit::manager::CONSTRAINT), Err(commit::Fallback::First));
 }
+
+// The arm (`engine::sim_physics::contact_commit::Drive`, docs/engine/sim-havok/havok-convex.md,
+// "The commit arm") on the same managers: it stores each advance into guest
+// memory, leaves each guest call at retail's esp with ecx and its argument
+// set, and returns with the registers the call leaves.
+
+use engine::sim_physics::contact_commit::{Drive, Next};
+use engine::sim_physics::parity;
+
+fn guest(m: &FlatMemory) -> runtime::Guest {
+    let mut g = runtime::Guest::new();
+    g.map_zeroed(0, RAM as u32, runtime::guest::Permissions::RW).unwrap();
+    g.write_bytes(0, &m.bytes, 1).unwrap();
+    g
+}
+
+fn flat(g: &runtime::Guest, base: &FlatMemory) -> FlatMemory {
+    let start = g.mappings()[0].physical_start as usize;
+    FlatMemory { bytes: g.physical_ram()[start..start + RAM].to_vec(), ..base.clone() }
+}
+
+/// [`stub`] on guest memory: the callee the runtime would enter, with
+/// `ret 4` (esp past the return address and the argument). eax is left as
+/// the call found it: the manager's vtable for the removal.
+fn stub_guest(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, esp: u32) {
+    let this = cpu.ecx;
+    let get = |g: &runtime::Guest, a: u32| g.u32(a).unwrap();
+    let arg = get(g, esp + 4);
+    let ret = get(g, esp);
+    let n = get(g, LOG);
+    for (k, v) in [this, arg, esp, ret].into_iter().enumerate() {
+        g.set_u32(LOG + 4 + 16 * n + 4 * k as u32, v).unwrap();
+    }
+    g.set_u32(LOG, n + 1).unwrap();
+    if this == MANAGER {
+        cpu.eax = get(g, MANAGER);
+    } else {
+        let does = get(g, this + 4);
+        if does & 1 != 0 {
+            g.set_u32(arg + commit::event::REJECT, 1).unwrap();
+        }
+        if does & 2 != 0 {
+            let entry = get(g, this + 8);
+            g.set_u32(entry, 0).unwrap();
+        }
+    }
+    cpu.esp = esp + 8;
+}
+
+fn entry_cpu(fpu: Fpu) -> runtime::CpuAbi {
+    let mut abi = runtime::CpuAbi { eax: B, ecx: MANAGER, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+    abi.x87.control = fpu.control;
+    abi
+}
+
+/// The arm to its return on guest memory, each guest call answered by
+/// [`stub_guest`] as the runtime would make it. How it ended and the
+/// guest calls it made.
+fn drive_arm(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, why: &str) -> (Committed, u32) {
+    let (mut drive, mut next) = Drive::begin(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+    assert_eq!(drive.target, EXIT, "{why}: the return address");
+    loop {
+        match next {
+            Next::Done(done) => return (done, drive.calls),
+            Next::Call(call) => {
+                assert_eq!((cpu.esp, cpu.ecx), (call.esp + 4, call.this), "{why}: esp and ecx at the call");
+                assert_eq!(g.u32(call.esp).unwrap(), call.ret, "{why}: retail's return address");
+                assert_eq!(g.u32(call.esp + 4).unwrap(), call.arg, "{why}: the argument");
+                assert_eq!(call.target, STUB, "{why}: the target");
+                // The runtime pushes its token where retail's return is.
+                cpu.esp = call.esp;
+                stub_guest(g, cpu, call.esp);
+                // The callee leaves the callee-saved registers as it found
+                // them and scratches the rest.
+                cpu.ecx = 0xdead_0001;
+                cpu.edx = 0xdead_0002;
+                next = drive.resume(cpu, g).unwrap_or_else(|f| panic!("{why}: declined {f:?} after {} calls", drive.calls));
+            }
+        }
+    }
+}
+
+/// A first point of each constraint class through the arm, with every
+/// activation, constraint and contact listener and the removal a guest
+/// call: the stubs see the same calls as the lifted call's (in order, with
+/// the same `esp` and return address), and the registers and every byte
+/// outside the dead stack equal the lifted call's, under every rounding
+/// mode.
+#[test]
+fn the_arm_drives_its_guest_calls_as_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut called, mut rejected) = (0, 0);
+    for seed in 0..192u64 {
+        let mut r = Rng(0x318c_6000 + seed);
+        let mut mem = base.clone();
+        first_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize]);
+        stack(&mut mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        let mut g = guest(&mem);
+        let mut regs = entry_cpu(fpu);
+        let (done, calls) = drive_arm(&mut g, &mut regs, &why);
+        let mut cpu = lifted::cpu::to_interp(&entry_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        match done {
+            Committed::Added { .. } => assert_eq!((regs.eax, regs.ecx, regs.edx), (after.eax, after.ecx, after.edx), "{why}: added"),
+            Committed::Rejected { .. } => {
+                assert_eq!(regs.eax, after.eax, "{why}: rejected");
+                rejected += 1;
+            }
+            Committed::Full { .. } => panic!("{why}: a first point is never full"),
+        }
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x14), "{why}: kept, ret 0x10");
+        let mut model = flat(&g, &base);
+        clear_frame([&mut mem, &mut model]);
+        assert_eq!(first_difference(&mem, &model), None, "{why}: first different byte");
+        called += u32::from(calls > 0);
+    }
+    assert!(called > 100 && rejected > 8, "called {called} rejected {rejected}");
+}
+
+/// A constraint class outside the three: the kernel declines before any
+/// store or guest call, so the arm writes nothing, counts the decline by
+/// reason and on the arm, and leaves the call to the lifted body.
+#[test]
+fn a_decline_before_any_guest_call_leaves_the_call_to_the_lifted_body() {
+    let Some((_, base)) = ram() else { return };
+    let mut r = Rng(0x318c_6f00);
+    let mut mem = base.clone();
+    first_world(&mut r, &mut mem, 0x0075_5900);
+    stack(&mut mem);
+    let mut g = guest(&mem);
+    let mut cpu = entry_cpu(fpu(0));
+    let index = commit::Fallback::ALL.iter().position(|f| *f == commit::Fallback::First).unwrap();
+    let before = commit::fallbacks()[index].1;
+    let declined = parity::status()[10].3;
+    assert!(parity::commit_begin(&mut cpu, &mut g).is_none());
+    assert!(commit::fallbacks()[index].1 > before, "counted by reason");
+    assert!(parity::status()[10].3 > declined, "counted on the arm");
+    assert_eq!((cpu.esp, cpu.ecx, cpu.eax), (STACK, MANAGER, B), "the registers are the guest's");
+    assert!(flat(&g, &base).bytes == mem.bytes, "nothing written");
+}
