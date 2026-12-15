@@ -281,6 +281,7 @@ def root_exports():
             "content/modes/rules/gun_game.rules",
             "content/modes/rules/headhunter.rules",
             "content/modes/rules/hide_and_seek.rules",
+            "content/modes/rules/incursion.rules",
             "content/modes/rules/infection.rules",
             "content/modes/rules/jousting.rules",
             "content/modes/rules/matchmaking/assault.rules",
