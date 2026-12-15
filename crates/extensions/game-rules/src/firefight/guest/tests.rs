@@ -967,6 +967,30 @@ fn casts(calls: &[GuestCall]) -> usize {
 }
 
 #[test]
+fn incursion_marine_takes_the_players_team_only_on_the_private_route() {
+    let mut kit = layout();
+    kit.bases.clear();
+    kit.zones = vec![kit.zones[0].clone(); 16];
+    kit.classes[1] = ("marine".into(), 1);
+    kit.factions.insert(1, Faction::Human);
+    let spot = plateau_spot(1., None);
+    let p = Placement { character: 1, ..placement_at(spot) };
+    assert_eq!(kit.placement_team(1, p.team).unwrap(), Faction::Human.team());
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    let (result, calls, _) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_incursion_marine(&cx, &kit, p, spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.25)),
+    );
+    result.unwrap();
+    assert_eq!(calls.last(), Some(&GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5)));
+}
+
+#[test]
 fn a_squad_at_a_point_starts_on_the_ground_around_it() {
     let spot = plateau_spot(1.0, Some(std::f32::consts::FRAC_PI_2));
     let cells = cells(&spot);

@@ -5,9 +5,9 @@ Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion)
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination an ally on the upper ramp and a defender on the dispatch deck face each other across the crest. Both use native AI. No manual Studio start or Rush login is needed.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces a campaign Elite and up to two Grunts guarding the dispatch control. No manual Studio start or Rush login is needed.
 
-On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for the pair on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
+On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for native squads on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 
 In [Firefight](#start-a-run), the Director reads the game once a second
 and compares the pace with a room plan. The game's script runs the waves.
@@ -48,8 +48,9 @@ All live modes support one human and four fixed joins after the canyon. The host
 | Stage | What happens |
 |---|---|
 | Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
-| Arrival | Only the opposing bot pilot sends a patrol to a named destination and warns of redirects. Native encounters report `mobile: false` and issue no patrol orders. |
-| Control | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
+| Arrival | Only the bot pilot accepts patrol redirects. Native squads receive local crest and landing orders (`area_orders: true`). They have no cross-site patrol (`mobile: false`). |
+| Native | Clear the defenders, then sweep the deck, deliver intel or extract as directed by the HUD. |
+| Traversal and pilot | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
 | Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
@@ -87,7 +88,7 @@ The owner and this match's Director can use the following tools.
 | `redirect` | Only when `can_redirect` is true. Set `target` to `visit.zone` (yard or deck). Leaves the objective and next plan intact. |
 | `wait` | No additional fields. |
 
-`sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host reports the current `encounter.objective`, `sequence`, ordered `secured` zone strings and `objective_complete`. During a warning `pending_target` names the new zone while `target` stays put, then returns to null on release or cancellation.
+For native play, `single` means Sweep, `relay` means Recover and `either` means Extract. For traversal and the pilot, `sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host reports the current `encounter.objective`, `sequence`, ordered `secured` zone strings and `objective_complete`. During a warning `pending_target` names the new zone while `target` stays put, then returns to null on release or cancellation.
 
 `live/watch.rs` reports `visit` after four seconds on foot within three world units in the rim, yard, deck, north or south zone. A return requires a second settled on each visit and a second physically outside the area, on foot or in a vehicle. Death, missing positions, stale samples, pause timeouts, mandatory holds and a new place break continuity. The evidence includes `id`, `zone`, `dwell_ticks` (30 per second), `revisits` and `response` (null, plan, redirect or wait).
 

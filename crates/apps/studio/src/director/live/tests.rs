@@ -489,7 +489,7 @@ impl GameLink for Game {
                     _ => x,
                 };
                 let riding = match self.fault {
-                    Fault::NativeJourney { .. } => matches!(self.tick, 36 | 48 | 60),
+                    Fault::NativeJourney { .. } => matches!(self.tick, 36 | 60),
                     Fault::NativeDuplicateDefender | Fault::NativeExtraWrongFloor => self.tick == 24,
                     _ => self.tick == 6,
                 };
@@ -570,7 +570,7 @@ impl GameLink for Game {
                         // original generation survives the portal edits.
                         receipt["walk"] = json!({"index":index,"generation":self.commits*10,"y":y,
                             "surfaces":[10,11,12,13,14],"sectors":[20,21,22,23,24],
-                            "crew":[x+95,y,6.625],"defender":[x+106,y,7.5],
+                            "crew":[x as f32+99.5,y,7.0625],"defender":[x+114,y,7.5],
                             "start":[x+63,y,4.051],"deck":[x+116,y,7.518],"below":[x+116,y,4.03]});
                         if self.fault == Fault::NativeControlAsPost && index == 2 {
                             receipt["walk"]["defender"] = receipt["walk"]["deck"].clone();
@@ -673,7 +673,7 @@ impl GameLink for Game {
                     let defenders = plan["squad_size"].as_u64().unwrap();
                     let mut actors = json!([
                         {"role":"crew","slot":slot,"squad":slot+7,"team":0,"opposed_to_player":false,
-                         "class_row":0,"character":2,"actor":salt+1,"unit":salt+0x10002,
+                         "class_row":1,"character":2,"actor":salt+1,"unit":salt+0x10002,
                          "position":plan["native"]["start"],"alive":true}
                     ]);
                     let [x, y, z]: [f32; 3] =
@@ -681,9 +681,9 @@ impl GameLink for Game {
                     for j in 0..defenders {
                         actors.as_array_mut().unwrap().push(json!({
                             "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":1,
-                            "opposed_to_player":true,"class_row":0,"character":2,
+                            "opposed_to_player":true,"class_row":2+j.min(1),"character":3+j.min(1),
                             "actor":salt+2+j,"unit":salt+0x10003+j,
-                            "position":[x+3.*j as f32,y,z],"alive":true
+                            "position":[x-3.*j as f32,y,z],"alive":true
                         }));
                     }
                     if self.fault == Fault::NativeDuplicateDefender {
@@ -738,7 +738,7 @@ impl GameLink for Game {
                     return Ok(
                         json!({"mode":"native","epoch":17,"index":index,"phase":"active","traversal":false,
                         "native":{"commit":plan["native"]["commit"],"generation":plan["native"]["generation"],
-                            "phase":"active","mobile":false,"retired":false,"placement":placement,"actors":actors,"alive":alive},
+                            "phase":"active","mobile":false,"area_orders":true,"retired":false,"placement":placement,"actors":actors,"alive":alive},
                         "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
                         "objective_complete":complete,"alive":alive,"at":{"map_ticks":now}}),
                     );
@@ -794,7 +794,7 @@ fn delayed_start_recovery_keeps_verified_movement_and_loss_but_refuses_substitut
         assert_eq!(game.starts.len(), 2);
         assert!(rows.iter().any(|row| {
             let n = &row["obs"]["encounter"]["native"];
-            n["placement"][0]["position"][0].as_f64() == Some(319.)
+            n["placement"][0]["position"][0].as_f64() == Some(323.5)
                 && n["actors"][0]["position"][0].as_f64() == Some(321.)
                 && n["placement"][1]["alive"] == true
                 && n["actors"][1]["alive"] == false
@@ -811,7 +811,7 @@ fn verified_native_losses_keep_the_same_roster_through_handover() {
     assert!(rows.iter().any(|row| {
         let encounter = &row["obs"]["encounter"];
         encounter["index"] == 1
-            && encounter["alive"] == 1
+            && encounter["alive"] == 2
             && encounter["native"]["actors"][1]["alive"] == false
     }));
 }
@@ -890,9 +890,9 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
                 .unwrap();
             let walk = &reveal["counts"]["walk"];
             let native = &start["native"];
-            // On foot, driving, driving after clearing dispatch with the
+            // On foot, driving, on foot after clearing dispatch with the
             // ally alive, then driving past surviving defenders.
-            let defenders = [1usize, 2, 3, 2][i];
+            let defenders = [2usize, 3, 3, 3][i];
             assert_eq!(start["squad_size"], defenders);
             assert_eq!(reveal["plan"]["squad_size"], defenders);
             assert_eq!(start["index"], index);
@@ -921,6 +921,11 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
                 assert_eq!(actors[j]["slot"], i * 4 + j);
                 assert_eq!(actors[j]["opposed_to_player"], j != 0);
                 assert_eq!(actors[j]["alive"], true);
+                if j > 0 {
+                    let control = start["deck"][0].as_f64().unwrap();
+                    let post = actors[j]["position"][0].as_f64().unwrap();
+                    assert_eq!(control - post, 2. + 3. * (j - 1) as f64);
+                }
             }
             assert_ne!(actors[0]["actor"], actors[1]["actor"]);
             assert_ne!(actors[0]["unit"], actors[1]["unit"]);
@@ -973,7 +978,7 @@ fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
     for (i, p) in game.starts.iter().enumerate() {
         assert_eq!(p["native"]["commit"], 23 + i * 10);
         assert_eq!(p["native"]["generation"], 20 + i * 10);
-        assert_eq!(p["squad_size"], 1);
+        assert_eq!(p["squad_size"], 2);
         assert_eq!(p["arrivals"], json!([]));
     }
     let (game, _, result) = trial_source(false, Fault::MissingWebCommit, true, Some(42));

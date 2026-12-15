@@ -62,7 +62,7 @@ entries; retail uses 0 to 38 and the store 94 to 100).
 
 Incursion's Quick Options put Objectives and Exits ahead of respawn time,
 starting weapon and shields. The launch record stores Objectives in bits
-0–1 (Director, Single, Relay, Either) and Exits in bits 2–3 (Director,
+0–1 (Director, Sweep, Recover, Extract) and Exits in bits 2–3 (Director,
 Tunnels, Passes) of the script options word. Director is the default for
 both. The private launcher reads the choices before preparing the map and
 starts a team game with unlimited lives and no score or time limit.

@@ -25,6 +25,32 @@ fn key(base: &[u8], unit: &str, rows: &EliteRows) -> String {
     format!("{:x}", hash.finalize())
 }
 
+// Bind the cache to the installed donor variant, character roots and actual
+// bipeds. The map hash separately checks the complete packed result.
+fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
+    use tags::repo::{TagKey, TagRepo};
+    let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
+    let mut hash = Sha256::new();
+    hash.update(b"incursion-campaign-flights-v1");
+    hash.update(base_key.as_bytes());
+    hash.update(open::CAMPAIGN_DONOR.as_bytes());
+    hash.update(Sha256::digest(std::fs::read(
+        tree.join("maps")
+            .join(format!("{}.txt", open::CAMPAIGN_DONOR)),
+    )?));
+    for (name, path, body, _) in open::CAMPAIGN {
+        hash.update(name.as_bytes());
+        for (group, path) in [(*b"char", path), (*b"bipd", body)] {
+            let tag = TagKey::new(map::FourCC(group), path);
+            let bytes = repo
+                .file(&tag)?
+                .with_context(|| format!("missing {name} campaign tag {path}"))?;
+            hash.update(Sha256::digest(bytes));
+        }
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 fn receipt(key: &str, map: &[u8]) -> String {
     format!("{key} {:x}\n", Sha256::digest(map))
 }
@@ -79,23 +105,28 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
                 tree.display()
             )
         })?;
-    let input = key(&base, unit, &rows);
+    let input = campaign_key(&key(&base, unit, &rows), &tree).with_context(|| {
+        format!(
+            "Incursion campaign classes unavailable in {}",
+            tree.display()
+        )
+    })?;
     let output = directory(data).join(file);
     let stamp = output.with_extension("stamp");
     if let Ok(saved) = std::fs::read_to_string(&stamp)
         && saved.starts_with(&input)
         && let Ok(bytes) = std::fs::read(&output)
         && saved == receipt(&input, &bytes)
-        && open::validate(&bytes, INCURSION, unit).is_ok()
+        && open::validate_campaign(&bytes, INCURSION).is_ok()
     {
         eprintln!(
-            "play: verified cached Incursion Open kit {} (16 slots, 8 starts each, 1 installed class, no zones or orders, input {input})",
+            "play: verified cached Incursion Open kit {} (16 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp zones and orders, input {input})",
             output.display()
         );
         return Ok(());
     }
 
-    let built = open::build(&base, INCURSION, unit, &rows).with_context(|| {
+    let built = open::build_campaign(&base, INCURSION, &rows, &tree).with_context(|| {
         format!(
             "building Incursion Open kit from {} and {}",
             starter.display(),
@@ -105,7 +136,7 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
     let bytes = starter_map::incursion::pack(&built)
         .map_err(anyhow::Error::msg)
         .context("packing Incursion navigation")?;
-    open::validate(&bytes, INCURSION, unit).context("checking packed Incursion Open kit")?;
+    open::validate_campaign(&bytes, INCURSION).context("checking packed Incursion Open kit")?;
     write_atomic(&output, &bytes).with_context(|| format!("saving {}", output.display()))?;
     let saved =
         std::fs::read(&output).with_context(|| format!("reading back {}", output.display()))?;
@@ -117,7 +148,7 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
     write_atomic(&stamp, receipt(&input, &saved).as_bytes())
         .with_context(|| format!("saving {}", stamp.display()))?;
     eprintln!(
-        "play: built and verified Incursion Open kit {} (16 slots, 8 starts each, 1 installed class, no zones or orders, input {input})",
+        "play: built and verified Incursion Open kit {} (16 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp zones and orders, input {input})",
         output.display()
     );
     Ok(())
@@ -126,6 +157,22 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_donor_manifest_without_the_marine_cannot_reuse_a_cached_kit() {
+        let tree = firefight_kit::testkit::Tree::new();
+        let repo = tags::repo::TagRepo::open(tree.path()).unwrap();
+        repo.write_manifest(&tags::repo::store::Manifest {
+            map: open::CAMPAIGN_DONOR.into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let error = campaign_key("fixture", tree.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("missing marine campaign tag"),
+            "{error:#}"
+        );
+    }
 
     #[test]
     fn incursion_keeps_the_kit_elite_separate_from_the_player() {

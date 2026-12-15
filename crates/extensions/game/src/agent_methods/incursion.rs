@@ -585,7 +585,11 @@ struct Encounter {
 impl Encounter {
     fn new(plan: Plan, start: u64, team: i8) -> Self {
         Self {
-            objective: Objective::new(plan.objective),
+            objective: Objective::new(if plan.native.is_some() && plan.sequence == Sequence::Single {
+                Zone::Deck
+            } else {
+                plan.objective
+            }),
             #[cfg(feature = "gpu")]
             music: Default::default(),
             native: None,
@@ -645,15 +649,17 @@ impl Encounter {
             false
         };
         let local = body(m, None);
-        let secured = self
-            .objective
-            .advance(&self.plan, local.map(|b| (b.unit, b.at)), || {
-                let player = local.expect("only a living player can finish");
-                player
-                    .body
-                    .set_shield(m, state::SHIELD_MAX as f32)
-                    .map_err(|_| "could not grant overshield".to_owned())
-            })?;
+        let defenders = self.native.as_ref().map(native::Native::defenders);
+        let player = local.map(|b| (b.unit, b.at));
+        let award = || {
+            local.expect("only a living player can finish").body
+                .set_shield(m, state::SHIELD_MAX as f32)
+                .map_err(|_| "could not grant overshield".to_owned())
+        };
+        let secured = match &defenders {
+            Some(alive) => self.objective.advance_native(&self.plan, player, alive, award),
+            None => self.objective.advance(&self.plan, player, award),
+        }?;
         if let Some(id) = announcer::line(native_started, local.is_some(), secured) {
             crate::medal_announcer::announce_id(id);
         }
@@ -662,12 +668,7 @@ impl Encounter {
             self.music.update(m, !self.objective.secured.is_empty(), self.objective.complete());
         }
         if let Some(zone) = secured {
-            let message = match (self.complete(), zone) {
-                (true, _) => "Control secured. Overshield online.",
-                (false, Zone::Yard) => "Yard secured. Hold the upper deck.",
-                (false, Zone::Deck) => "Upper deck secured. Hold the yard.",
-            };
-            hud_kit::notify(0, message);
+            hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
         }
         #[cfg(feature = "rules")]
         {
@@ -675,9 +676,11 @@ impl Encounter {
             let hidden = m.u32(HUD_GLOBALS).ok()
                 .filter(|&ptr| ptr != 0)
                 .and_then(|ptr| m.u8(ptr.checked_add(HUD_SHOWN)?).ok()) == Some(0);
-            hud_kit::set_incursion(
-                (!hidden).then(|| self.objective.guidance(&self.plan, local.map(|b| b.at))),
-            );
+            let pos = local.map(|b| b.at);
+            hud_kit::set_incursion((!hidden).then(|| match &defenders {
+                Some(alive) => self.objective.native_guidance(&self.plan, pos, alive),
+                None => self.objective.guidance(&self.plan, pos),
+            }));
         }
 
         let complete = self.complete();

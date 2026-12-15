@@ -35,9 +35,13 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
 
-Objectives can
-require a single control, a relay through both controls in the chosen
-order, or either control. Exits can require tunnels or open passes after
+In native play the waypoint tracks the nearest surviving defender first.
+Sweep requires clearing the defenders and reaching the upper deck.
+Recover picks up intel at the marked control and delivers it at the other.
+Losing the carrier resets the pickup.
+
+Extract accepts either marker after
+clearance. Director selects the task. Exits can require tunnels or open passes after
 destinations 1–3. The starting canyon and terminal remain unchanged.
 
 Studio applies these choices before comparing candidate routes and to
@@ -68,13 +72,14 @@ Native play also requires `incursion.status.native_ready`. Check
 within 42 world units horizontally of the ally or past its X coordinate
 on either fork activates the encounter.
 
-The host checks one ally on the
-ramp and one to three defenders on the upper landing against the walk
-binding, class and teams. Defenders stand three units apart.
+The host checks one ally on the ramp and one to three defenders on the
+upper landing against the walk binding, classes and teams. The first
+defender starts inside the deck control radius. Additional defenders
+cover its approach at five and eight world units from the control.
 
-Vehicle
-travel at reveal and clearing the last group with the ally alive each
-add one defender. A player death resets the next group to one.
+The Director starts with two defenders. Driving at reveal or clearing
+the previous group with the ally alive raises the count to three.
+A player death takes precedence and reduces the next group to one.
 
 An ally can transfer squads when boarding. The host verifies the seat
 and actor identity, then leaves the receiving squad intact on retirement.
@@ -86,8 +91,12 @@ between the posts at 0.6 world units above each floor must clear the
 solid hulls. This checks geometry only. Placement failure ends the run.
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
-The encounter's `native.actors` list identifies the roster and `mobile: false`
-indicates that no travel orders are issued. The [Rush pilot](director.md#incursion-pilot)
+The encounter's `native.actors` list identifies the roster. Studio requires
+`area_orders: true` on activation.
+
+The Marine holds the crest and defenders
+contest the landing on the checked strip. `mobile: false` excludes patrols
+between sites. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 
 Both neural modes use local inference without Rush or a language model.
@@ -126,7 +135,15 @@ foot or a qualified return, just like a deck.
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on the sum of distance and affinity. Affinity rewards road choice, driving, exploration, visits and returns. Neutral evidence adds zero. Both scores are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity rewards road choice, driving, exploration, visits and returns. Neutral evidence adds zero. Both scores are null without a previous shaped design. |
+
+A scale change adds 0.32 to the score, or 0.95 after two consecutive
+destinations of one scale. Repeating the last published task costs 0.65.
+A forced task applies to all candidates.
+
+Compact forks bring the outer bank
+up against the high road. Wide forks lower it to open the view. Both keep
+the same running surface and gate locations.
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values

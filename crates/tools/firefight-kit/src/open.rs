@@ -1,6 +1,6 @@
-//! A point-only kit on a locally assembled multiplayer scenario. The
-//! scenario already owns the configured unit and all of its dependencies.
-use super::{Config, Dropship, EliteRows, Labels, Mode, ai, build_with_elite};
+//! Open kits on locally assembled multiplayer scenarios. Incursion adds
+//! campaign characters and ramp orders to the generic point-placement kit.
+use super::{ClassSpec, Classes, Config, Dropship, EliteRows, Labels, Mode, ai, build_with_elite};
 use anyhow::{Context, Result, ensure};
 use h1_campaign::ai::h2::{Character, ScenarioAi};
 use map::{CacheType, FourCC, Map, TagQuery};
@@ -9,11 +9,69 @@ use tags::geometry::TagView;
 
 pub use super::ai::ELITE_UNIT;
 
+/// All three classes share one campaign map, including its resource and sound tables.
+/// Row zero remains reserved for the stage-one kit class and is never deployed.
+pub const CAMPAIGN_DONOR: &str = ai::character::ELITE_MAP;
+pub const CAMPAIGN: [(&str, &str, &str, firefight::Faction); 3] = [
+    (
+        "marine",
+        super::retail::donors::MARINE,
+        r"objects\characters\marine\marine",
+        firefight::Faction::Human,
+    ),
+    (
+        "campaign_elite",
+        ai::character::ELITE_TAG,
+        r"objects\characters\elite\elite",
+        firefight::Faction::Covenant,
+    ),
+    (
+        "grunt",
+        r"objects\characters\grunt\ai\grunt",
+        r"objects\characters\grunt\grunt",
+        firefight::Faction::Covenant,
+    ),
+];
+
+/// Add all three campaign classes or surface the exact fit or donor failure.
+pub fn build_campaign(
+    base: &[u8],
+    name: &str,
+    rows: &EliteRows,
+    tree: &std::path::Path,
+) -> Result<Vec<u8>> {
+    let classes = Classes {
+        tree,
+        donors: vec![CAMPAIGN_DONOR],
+        cut_to_fit: false,
+        specs: CAMPAIGN
+            .iter()
+            .map(|&(name, path, _, faction)| ClassSpec {
+                name: name.into(),
+                path: path.into(),
+                donor: 0,
+                faction,
+            })
+            .collect(),
+    };
+    build_open(base, name, ELITE_UNIT, rows, Some(&classes))
+}
+
 const SLOTS: usize = firefight::director::SQUAD_SLOTS;
 
 /// No donor packages, carriers, waves or map-library registration. Use the
 /// same installed class properties and fit checks as the built-in kit.
 pub fn build(base: &[u8], name: &str, unit_path: &str, rows: &EliteRows) -> Result<Vec<u8>> {
+    build_open(base, name, unit_path, rows, None)
+}
+
+fn build_open(
+    base: &[u8],
+    name: &str,
+    unit_path: &str,
+    rows: &EliteRows,
+    classes: Option<&Classes<'_>>,
+) -> Result<Vec<u8>> {
     let config = Config {
         dropship: Dropship::None,
         no_pods: true,
@@ -25,8 +83,12 @@ pub fn build(base: &[u8], name: &str, unit_path: &str, rows: &EliteRows) -> Resu
         Mode::Open,
         &config,
         &Labels::default(),
-        None,
-        ai::Elite { rows, unit_path },
+        classes,
+        ai::Elite {
+            rows,
+            unit_path,
+            incursion: classes.is_some(),
+        },
     )?;
     ensure!(
         built.cut.is_empty() && built.problems.is_empty(),
@@ -38,6 +100,20 @@ pub fn build(base: &[u8], name: &str, unit_path: &str, rows: &EliteRows) -> Resu
 /// Check the actual served file after all map packing, including on cache
 /// hits. A recognized slot alone suffices to activate multiplayer AI.
 pub fn validate(bytes: &[u8], name: &str, unit_path: &str) -> Result<()> {
+    validate_open(bytes, name, unit_path, &[])
+}
+
+/// Verify campaign character and biped identities as well as parked slot records.
+pub fn validate_campaign(bytes: &[u8], name: &str) -> Result<()> {
+    validate_open(bytes, name, ELITE_UNIT, &CAMPAIGN)
+}
+
+fn validate_open(
+    bytes: &[u8],
+    name: &str,
+    unit_path: &str,
+    extra: &[(&str, &str, &str, firefight::Faction)],
+) -> Result<()> {
     let mut map = Map::from_reader(Cursor::new(bytes))?;
     ensure!(
         map.header().cache_type == CacheType::Multiplayer
@@ -74,13 +150,32 @@ pub fn validate(bytes: &[u8], name: &str, unit_path: &str) -> Result<()> {
             "Open class has no unique {property} row"
         );
     }
+    let mut palette = vec![class];
+    for &(label, path, body, _) in extra {
+        let expected = map.tag(TagQuery::NameInGroup(body, FourCC(*b"bipd")))?.id;
+        let tag = map.tag(TagQuery::NameInGroup(path, FourCC(*b"char")))?;
+        let id = tag.id;
+        let address = tag.location.context("campaign class has no data")?.address;
+        let data = map.read_tag_bytes(id)?;
+        let actor = Character::read(&TagView::new(&data, address))?;
+        ensure!(
+            actor.unit == expected && expected != unit,
+            "wrong campaign biped for {label}"
+        );
+        palette.push(id);
+    }
     let records = ScenarioAi::read_map(&mut map)?;
+    if extra.is_empty() {
+        ensure!(
+            records.zones.is_empty() && records.orders.is_empty(),
+            "unexpected Open orders"
+        );
+    } else {
+        ai::verify_flights(&mut map, &records)?;
+    }
     ensure!(
-        records.zones.is_empty()
-            && records.orders.is_empty()
-            && records.character_palette == [class]
-            && records.squads.len() == SLOTS + 1,
-        "expected the Open slot bank and one installed class"
+        records.character_palette == palette && records.squads.len() == SLOTS + palette.len(),
+        "expected the Open slot bank and the installed class palette"
     );
     let park = records.squads[0]
         .starting_locations
@@ -88,15 +183,26 @@ pub fn validate(bytes: &[u8], name: &str, unit_path: &str) -> Result<()> {
         .context("missing Open park")?
         .position;
     for (i, squad) in records.squads.iter().enumerate() {
-        let expected = if i < SLOTS {
-            format!("ff_slot_{i:02}")
+        let (expected, faction, row) = if i < SLOTS {
+            (format!("ff_slot_{i:02}"), firefight::Faction::Covenant, -1)
+        } else if i == SLOTS {
+            (
+                format!("{}elite", ai::CLASS_PREFIX),
+                firefight::Faction::Covenant,
+                0,
+            )
         } else {
-            format!("{}elite", ai::CLASS_PREFIX)
+            let (label, _, _, faction) = extra[i - SLOTS - 1];
+            (
+                format!("{}{label}", ai::CLASS_PREFIX),
+                faction,
+                (i - SLOTS) as i16,
+            )
         };
         ensure!(
             squad.name == expected
-                && squad.character == if i < SLOTS { -1 } else { 0 }
-                && squad.team == u16::from(firefight::Faction::Covenant.team())
+                && squad.character == row
+                && squad.team == u16::from(faction.team())
                 && squad.normal_count == 0
                 && squad.insane_count == 0
                 && squad.initial_zone == -1
@@ -127,6 +233,7 @@ mod tests {
         let unit = ai::Elite::from(&rows).unit_path;
         let built = build(&base, testkit::NAME, unit, &rows).unwrap();
         validate(&built, testkit::NAME, unit).unwrap();
+        assert!(validate_campaign(&built, testkit::NAME).is_err());
         assert!(validate(&base, testkit::NAME, unit).is_err());
         assert!(validate(&built, "another", unit).is_err());
         assert!(validate(&built, testkit::NAME, "missing").is_err());
