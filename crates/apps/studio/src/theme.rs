@@ -1493,6 +1493,32 @@ fn pop_vars(n: i32) {
 
 /// An invisible button of `size` under `label` (its `##` rules hold):
 /// whether it was clicked, is hovered and is held.
+/// The tallest control whose line [`control_baseline`] sets: a control,
+/// not a card or a tile.
+const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
+
+/// A painted control `h` high gives its line the text baseline a framed
+/// widget gives (its label's [`text_top`]), so plain text after it on the
+/// same line sits on the control's text line instead of at its top
+/// (design-standards.md, "Geometry", Baseline). An invisible button sets
+/// none of its own. Taller items (cards, tiles) leave the line as it is.
+fn control_baseline(ui: &Ui, h: f32) {
+    if h > BASELINE_MAX_H {
+        return;
+    }
+    let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window. Writes the line state the item
+    // just submitted left for a `same_line` after it.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let dc = &mut (*window).DC;
+            dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
 pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
     let clicked = ui.invisible_button_flags(
         label,
@@ -1501,6 +1527,7 @@ pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bo
     );
     #[cfg(feature = "native")]
     crate::probe::label_last_item(label);
+    control_baseline(ui, size[1]);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {

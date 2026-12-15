@@ -421,6 +421,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
 | Focus | A 1 pt inset accent outline follows the control’s radius |
+| Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`theme::press_box`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
 | Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
 
