@@ -429,7 +429,7 @@ impl super::Walk<'_, '_> {
             store: wgpu::StoreOp::Store,
         });
         let [r, g, b, a] = clear.map(f64::from);
-        let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let _ = self.encoder.get().begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("lake mirror clear"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &colour.view,
@@ -460,7 +460,7 @@ impl super::Walk<'_, '_> {
             load: wgpu::LoadOp::Clear(0),
             store: wgpu::StoreOp::Store,
         });
-        let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let _ = self.encoder.get().begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("mirror depth clear"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {

@@ -83,6 +83,32 @@ path together. `crates/hooking/hooks/src/switches.rs` (`NATIVE`,
 not reach it. `the_native_master_switch_gates_every_stage_and_walk` checks
 that every stage gate follows it. There are no per-stage switches.
 
+### The walk's passes
+
+The frame graph's walk records a frame into one encoder
+(`frame_graph::encoder::Encoder`). wgpu-core's cost is per render
+pass and per state set, so the walk keeps both few:
+
+| Op | Pass |
+|---|---|
+| a clear of whole attachments | waits; the next packet pass on its attachments takes it as its load ops. A second clear of the same attachments merges into it (the later one's values win). Any other command encodes it first, as a pass of its own. A clear that sets nothing is no pass |
+| a masked clear (some colour channels) | its own pass and draw (`masked_clear`), after a waiting clear |
+| a stage's packets (`StageWork::Draws`) | the pass open on the same colour, depth and multiview mask, when the stage has no writes; else a new pass, after its writes are copied |
+| a stage whose packets are all scissored out | no pass; its writes are still copied |
+| encoded commands, copies, post, clouds, mirrors, probes, submits | end the open pass and encode a waiting clear first |
+
+A stage with writes (`ExternalDraws::writes`, the world's view rows)
+always begins its own pass: its copies go in draw order, after the draws
+before it. Inside a pass, a draw sets only the pipeline, bind groups,
+viewport, scissor, blend constant, stencil reference and vertex and
+index ranges that differ from what the pass holds, across the stages
+that share it (`gfx::renderer::PassState`, `encode_in_pass_with`).
+
+A timed walk (GPU timing armed, [agent-api-render.md](../../extensions/agent/agent-api-render.md#gpu-time-per-stage))
+keeps every clear and every stage's packets a pass of their own, so each
+takes its own stamps. `FrameReport::render_passes` counts the passes
+begun. Tests: `frame_graph::encoder::tests`.
+
 ## Stages
 
 | Stage | Page | Modules | What it replaces |

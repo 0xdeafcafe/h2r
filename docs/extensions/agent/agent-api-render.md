@@ -445,6 +445,10 @@ stage can reach asks for its pass's stamps as
 `timestamp_writes: gfx::timing::pass_stamps("label").render()` (or
 `.compute()`); inside a scope that gives the pass a pair of timestamps
 at its first and last GPU work, outside one it gives none.
+An armed walk gives every clear and every stage's packets a pass of
+their own; unarmed, a clear becomes the next pass's loads and stages on
+the same attachments share a pass
+([native-renderer.md](../../engine/native-render/native-renderer.md#the-walks-passes)).
 
 So a stage
 that encodes its own passes (post, water, shadows, particles,

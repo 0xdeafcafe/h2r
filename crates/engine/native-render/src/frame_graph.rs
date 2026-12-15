@@ -1,7 +1,8 @@
 //! The frame graph (docs/engine/native-render/native-renderer.md, "How a frame
 //! flows"): walks a [`Frame`]'s ops in order on [`Targets`]. A bind sets
-//! the attachments, a clear and a copy are their own commands, and each
-//! [`Stage`] records on the bound attachments with its view's inputs. The
+//! the attachments, a copy is its own command, a clear waits to be the next
+//! pass's loads ([`encoder`], "The walk's passes"), and each [`Stage`]
+//! records on the bound attachments with its view's inputs. The
 //! graph adds its own stages: the object shadows after each game view's
 //! last opaque op ([`shadows`]), and after each game view's last op the GPU
 //! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]),
@@ -13,6 +14,7 @@
 pub mod display_rate;
 pub mod observe;
 mod bodies;
+mod encoder;
 mod exposure;
 pub mod game_stages;
 pub mod lake;
@@ -376,7 +378,9 @@ struct Walk<'a, 'g> {
     gpu: &'a Gpu<'g>,
     targets: &'a mut Targets,
     options: RenderOptions,
-    encoder: wgpu::CommandEncoder,
+    /// The commands, the clear waiting for its pass and the open pass
+    /// ([`encoder`]).
+    encoder: encoder::Encoder,
     arena: gfx::ring::SubmissionUploads,
     bound: (TargetRef, TargetRef),
     report: FrameReport,
@@ -446,7 +450,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             gpu,
             targets,
             options,
-            encoder: gpu.device.create_command_encoder(&Default::default()),
+            encoder: encoder::Encoder::new(gpu.device),
             arena: gpu.uploads.begin(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0 },
@@ -530,7 +534,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         crate::light_probe::frame_done();
         let mut timing = self.timing.take();
         if self.source == gfx::timing::Source::Private {
-            let resolved = timing.as_ref().is_some_and(|t| t.resolve(&mut self.encoder));
+            let resolved = timing.as_ref().is_some_and(|t| t.resolve(self.encoder.get()));
             self.submit();
             if let Some(t) = timing.take().filter(|_| resolved) {
                 t.submitted();
@@ -538,6 +542,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         } else {
             self.submit();
         }
+        // The passes the encoder began itself: the clears it encoded and the
+        // stages' packet passes.
+        self.report.render_passes += self.encoder.passes;
         if let Some(mut observer) = self.watch.observer.take() {
             observer.gpu_times(&self.gpu.timer.latest(), self.gpu.timer.skipped());
             observer.complete(&self.report, summary_hash(scene));
@@ -553,7 +560,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// ([`gfx::turn`]): the window's present does not come in while the
     /// encoder is finished, where it would stall this submit.
     fn submit(&mut self) {
-        let encoder = std::mem::replace(&mut self.encoder, self.gpu.device.create_command_encoder(&Default::default()));
+        let encoder = self.encoder.take(self.gpu.device);
         let uploads = self.arena.upload_commands(self.gpu.queue);
         crate::target_stats::track_submission(&encoder, self.source);
         gfx::turn::submit(self.gpu.queue, uploads, encoder);
@@ -607,9 +614,25 @@ impl<'a, 'g> Walk<'a, 'g> {
             store: wgpu::StoreOp::Store,
         };
         let wants_pass = load_colour.is_some() || clear.depth.is_some() || clear.stencil.is_some() || masked.is_none();
+        // Untimed, a whole clear waits for the next pass on its attachments,
+        // which takes it as its loads ([`encoder`]). A timed walk keeps each
+        // clear a pass of its own, which its stamps time.
+        if masked.is_none() && self.timing.is_none() {
+            let loads = encoder::Loads {
+                colour: load_colour.map(|[r, g, b, a]| wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: a.into() }),
+                depth: clear.depth,
+                stencil: clear.stencil.map(u32::from),
+            };
+            let depth_view = d.map(|d| {
+                let stencil = d.format.has_stencil_aspect();
+                (d.view, stencil)
+            });
+            self.encoder.defer_clear(encoder::PendingClear::new(c.map(|c| c.view), depth_view, loads));
+            return;
+        }
         let scope = self.open(gfx::timing::StageKey::frame("clear"));
         if wants_pass {
-        let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let _ = self.encoder.get().begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("frame clear"),
             color_attachments: &[c.as_ref().map(|c| wgpu::RenderPassColorAttachment {
                 view: &c.view,
@@ -629,7 +652,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += 1;
         }
         if let (Some(colour), Some(c)) = (masked, c.as_ref()) {
-            masked_clear::encode(self.gpu.device, &mut self.encoder, &c.view, c.format, channels, colour);
+            masked_clear::encode(self.gpu.device, self.encoder.get(), &c.view, c.format, channels, colour);
             self.report.render_passes += 1;
             self.report.draws += 1;
         }
@@ -644,10 +667,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         let scope = self.open(gfx::timing::StageKey::frame("smaa"));
         let smaa = self.targets.smaa(self.gpu.device, self.gpu.queue);
         let (passes, smoothed) = if for_grade {
-            let (count, view) = smaa.for_grade(self.gpu.device, &mut self.encoder, &scene);
+            let (count, view) = smaa.for_grade(self.gpu.device, self.encoder.get(), &scene);
             (count, Some(view))
         } else {
-            (smaa.apply(self.gpu.device, &mut self.encoder, &scene), None)
+            (smaa.apply(self.gpu.device, self.encoder.get(), &scene), None)
         };
         if let Some(scope) = scope {
             scope.close(None);
@@ -710,7 +733,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             arena: &self.arena,
             device: self.gpu.device,
             queue: self.gpu.queue,
-            encoder: &mut self.encoder,
+            encoder: self.encoder.get(),
         };
         let passes = self.targets.clouds(self.gpu.device).apply(
             &mut uploads,
@@ -785,7 +808,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let Some(rect) = guest_rect(camera) else { return false };
         let Some(lens) = crate::glamour::Lens::of(camera, texel_viewport(rect, scene.size)) else { return false };
         let scope = self.open(gfx::timing::StageKey::frame("glamour_contact"));
-        let passes = self.targets.glamour(self.gpu.device).contact(self.gpu.device, &mut self.encoder, &scene, &depth, lens);
+        let passes = self.targets.glamour(self.gpu.device).contact(self.gpu.device, self.encoder.get(), &scene, &depth, lens);
         if let Some(scope) = scope {
             scope.close(None);
         }
@@ -825,7 +848,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         look.glare *= crate::sun_live::noted_light().map_or(1.0, |l| l.seen.clamp(0.0, 1.0));
         let passes = self.targets.glamour(self.gpu.device).record(
             self.gpu.device,
-            &mut self.encoder,
+            self.encoder.get(),
             &scene,
             depth.as_ref(),
             &look,
@@ -851,14 +874,14 @@ impl<'a, 'g> Walk<'a, 'g> {
         let scope = self.timing.as_ref().filter(|t| t.in_encoders()).map(|t| t.open(key));
         let queries = scope.as_ref().and_then(|s| s.encoder_queries());
         if let Some(q) = &queries {
-            self.encoder.write_timestamp(&q.set, q.pair.begin);
+            self.encoder.get().write_timestamp(&q.set, q.pair.begin);
         }
         // Texel for texel at one size; a smaller target (the refraction
         // target `0x16`) takes the whole colour downsampled, as the guest's
         // `0x000352e0` makes it (`Targets::copy`).
-        self.targets.copy(self.gpu.device, &mut self.encoder, &from, &to);
+        self.targets.copy(self.gpu.device, self.encoder.get(), &from, &to);
         if let Some(q) = &queries {
-            self.encoder.write_timestamp(&q.set, q.pair.end);
+            self.encoder.get().write_timestamp(&q.set, q.pair.end);
         }
         match (scope, &self.timing) {
             (Some(scope), _) => scope.close(None),
@@ -1177,7 +1200,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                         arena: &self.arena,
                         device: self.gpu.device,
                         queue: self.gpu.queue,
-                        encoder: &mut self.encoder,
+                        encoder: self.encoder.get(),
                     };
                     if !sun.replay_view(&mut uploads, &ViewInputs { size: c.size, ..inputs }) {
                         logging::warn_once!(target: "native_render", "reflection: singular camera, skipping opaque replay");
@@ -1186,7 +1209,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                 }
                 self.draws(&c, &d, draws, key);
                 if let Some(sun) = sun {
-                    sun.restore_view(&mut self.encoder);
+                    sun.restore_view(self.encoder.get());
                 }
             }
             StageWork::Encoded(encoded) => {
@@ -1196,11 +1219,11 @@ impl<'a, 'g> Walk<'a, 'g> {
                 let scope = self.open(key);
                 let queries = scope.as_ref().and_then(|s| s.encoder_queries());
                 if let Some(q) = &queries {
-                    self.encoder.write_timestamp(&q.set, q.pair.begin);
+                    self.encoder.get().write_timestamp(&q.set, q.pair.begin);
                 }
-                (encoded.commands)(&mut self.encoder);
+                (encoded.commands)(self.encoder.get());
                 if let Some(q) = &queries {
-                    self.encoder.write_timestamp(&q.set, q.pair.end);
+                    self.encoder.get().write_timestamp(&q.set, q.pair.end);
                 }
                 if let Some(scope) = scope {
                     let drew = encoded.passes > 0 || encoded.draws > 0;
@@ -1252,6 +1275,11 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
     }
 
+    /// A stage's packets on `c` and `d`. Untimed, a stage with no writes
+    /// draws in the pass open on the same attachments, the stage's before
+    /// it; a pass it begins takes the clear waiting on its attachments as
+    /// its loads ([`encoder`]). A timed walk gives every stage a pass of
+    /// its own, which its stamps time.
     fn draws(&mut self, c: &Target, d: &Target, draws: ExternalDraws, key: gfx::timing::StageKey) {
         let name = key.stage;
         if draws.packets.is_empty() {
@@ -1267,47 +1295,45 @@ impl<'a, 'g> Walk<'a, 'g> {
         // in-order copy of the same range: a mirror's replay of the world
         // writes its rows into the material blocks the view's own world
         // stage copied its rows into earlier in the frame
-        // (`ProgramSet::selected_writes`), and drew with the view's.
-        let mut uploads = gfx::ring::EncoderUploads {
-            arena: &self.arena,
-            device: self.gpu.device,
-            queue: self.gpu.queue,
-            encoder: &mut self.encoder,
+        // (`ProgramSet::selected_writes`), and drew with the view's. So a
+        // stage with writes ends the open pass: its copies come after the
+        // draws before it.
+        if !draws.writes.is_empty() {
+            let mut uploads = gfx::ring::EncoderUploads {
+                arena: &self.arena,
+                device: self.gpu.device,
+                queue: self.gpu.queue,
+                encoder: self.encoder.for_buffer_copies(),
+            };
+            for (buffer, offset, bytes) in &draws.writes {
+                uploads.write(buffer, *offset, bytes);
+            }
+        }
+        self.report.draws += draws.packets.len() as u64;
+        // Every packet scissored out: the stage draws nothing, and opens no pass.
+        if draws.packets.iter().all(|p| p.scissored_out()) {
+            return;
+        }
+        let timed = self.timing.is_some();
+        let on = encoder::Attachments {
+            colour: c.view.clone(),
+            depth: d.view.clone(),
+            stencil: d.format.has_stencil_aspect(),
+            multiview: self.stereo.as_ref().map(|_| crate::stereo::single_pass::MULTIVIEW_MASK),
         };
-        for (buffer, offset, bytes) in &draws.writes {
-            uploads.write(buffer, *offset, bytes);
-        }
-        // The stage's one pass writes its own first and last timestamp.
+        // The stage's own pass writes its own first and last timestamp.
         let scope = self.open(key);
-        let mut pass = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(name),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &c.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &d.view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                stencil_ops: d.format.has_stencil_aspect().then_some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }),
-            }),
-            timestamp_writes: gfx::timing::pass_stamps(name).render(),
-            occlusion_query_set: None,
-            multiview_mask: self.stereo.as_ref().map(|_| crate::stereo::single_pass::MULTIVIEW_MASK),
-        });
-        if let Err(e) = gfx::renderer::encode_in_pass(&mut pass, &draws.packets) {
-            logging::error_once!(target: "native_render", "frame graph: stage {name} packets: {e}; the pass is dropped");
+        let join = !timed && draws.writes.is_empty();
+        let (open, _) = self.encoder.pass_on(&on, join, name);
+        if let Err(e) = gfx::renderer::encode_in_pass_with(&mut open.pass, &draws.packets, &mut open.state) {
+            logging::error_once!(target: "native_render", "frame graph: stage {name} packets: {e}; they are dropped");
         }
-        drop(pass);
+        if timed {
+            self.encoder.end_pass();
+        }
         if let Some(scope) = scope {
             scope.close(None);
         }
-        self.report.draws += draws.packets.len() as u64;
-        self.report.render_passes += 1;
     }
 }
 

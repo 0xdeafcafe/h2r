@@ -964,7 +964,7 @@ impl super::Walk<'_, '_> {
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SIZE, world: true, objects };
         self.cube_faces(ops, plan.view, plan.centre, &plan.camera, &plan.faces, &into, clear, inputs);
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("probe mips") });
-        let encoder = &mut self.encoder;
+        let encoder = self.encoder.get();
         let dispatches = self.targets.with_probe(device, plan.view, |p| {
             p.objects = if objects { OBJECTS.with_borrow(|seen| seen.len() as u64) } else { 0 };
             p.mips.encode(device, encoder, &cube, &plan.faces)
@@ -1040,7 +1040,7 @@ impl super::Walk<'_, '_> {
                 }
             }
             self.into_target = None;
-            self.encoder.copy_texture_to_texture(
+            self.encoder.get().copy_texture_to_texture(
                 into.colour.texture.as_image_copy(),
                 wgpu::TexelCopyTextureInfo {
                     texture: into.cube,
@@ -1092,7 +1092,7 @@ impl super::Walk<'_, '_> {
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: SKY_SIZE, world: false, objects: false };
         self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, clear, inputs);
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds sky") });
-        let passes = self.targets.clouds(device).sky_cube(device).finish(device, &mut self.encoder);
+        let passes = self.targets.clouds(device).sky_cube(device).finish(device, self.encoder.get());
         if let Some(scope) = scope {
             scope.close(None);
         }
@@ -1138,7 +1138,7 @@ impl super::Walk<'_, '_> {
             self.cube_faces(ops, view, camera.position, camera, faces, &into, [0.0; 4], inputs);
         }
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds paint") });
-        let passes = self.targets.clouds(device).paint_cube(device).finish(&mut self.encoder, faces);
+        let passes = self.targets.clouds(device).paint_cube(device).finish(self.encoder.get(), faces);
         if let Some(scope) = scope {
             scope.close(None);
         }

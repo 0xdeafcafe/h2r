@@ -75,7 +75,7 @@ fn peek_layers(left: &mut Walk<'_, '_>, right: &mut Walk<'_, '_>, frame: &Frame,
         let layered = left.targets.stereo_peek(left.gpu.device, r, l.size, l.format);
         let extent = wgpu::Extent3d { width: l.size.0, height: l.size.1, depth_or_array_layers: 1 };
         for (n, target) in [&l, &rt].into_iter().enumerate() {
-            right.encoder.copy_texture_to_texture(target.image_copy(), layered.layer_copy(n as u32), extent);
+            right.encoder.get().copy_texture_to_texture(target.image_copy(), layered.layer_copy(n as u32), extent);
         }
         peeks.push((r, layered));
     }
@@ -311,8 +311,8 @@ impl Stepped<'_, '_> {
     ) {
         let (colour, depth) = layers;
         match clear {
-            Some(clear) => clear_layers(&mut self.walk.encoder, colour, depth, clear),
-            None => copy(&mut self.walk.encoder, eyes, layers, true),
+            Some(clear) => clear_layers(self.walk.encoder.get(), colour, depth, clear),
+            None => copy(self.walk.encoder.get(), eyes, layers, true),
         }
         self.walk.stereo = Some(Attachments::of(colour, depth, peeks));
         {
@@ -330,7 +330,7 @@ impl Stepped<'_, '_> {
             }
         }
         self.walk.stereo = None;
-        copy(&mut self.walk.encoder, eyes, layers, false);
+        copy(self.walk.encoder.get(), eyes, layers, false);
     }
 }
 
