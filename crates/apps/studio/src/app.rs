@@ -25,6 +25,7 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
@@ -3122,7 +3123,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tag_tests;
 #[cfg(test)]
-mod tag_data_tests;
+pub(crate) mod tag_data_tests;
 #[cfg(test)]
 mod audition_tests;
 #[cfg(test)]
