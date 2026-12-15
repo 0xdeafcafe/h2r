@@ -295,9 +295,9 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let per_row = per_row as usize;
     for (n, card) in all.iter().enumerate() {
         if n == content::skull_set::RETAIL {
-            theme::section(ui, "Ours");
+            theme::section(ui, "Our skulls");
         } else if n == 0 {
-            theme::section(ui, "Halo 2's");
+            theme::section(ui, "Halo 2 skulls");
         }
         let column = if n < content::skull_set::RETAIL { n } else { n - content::skull_set::RETAIL };
         if column % per_row != 0 {

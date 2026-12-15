@@ -60,9 +60,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut Map
     // draft can still be named a file and saved.
     let count = match &app.font_edit.list {
         Err(e) => {
-            let detail = format!(
-                "Halo 2's fonts are files under maps/fonts, not tags: open a disc image or a maps folder. ({e})"
-            );
+            // One instruction: with nothing open the reason is the hint
+            // itself; an open source that failed says why.
+            let detail = if app.font_edit.origin.is_none() {
+                "Halo 2's fonts are files under maps/fonts, not tags: open a disc image, a maps folder or a font file.".to_owned()
+            } else {
+                format!("The fonts could not be read: {e}")
+            };
             controls::view_state(ui, ViewState::NoSource, "No fonts to read", &detail, None);
             None
         }

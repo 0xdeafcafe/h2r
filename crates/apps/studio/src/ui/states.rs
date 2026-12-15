@@ -190,13 +190,20 @@ pub fn loading_step(ui: &Ui, step: &str) {
 const EMPTY_CENTRE_MIN_H: f32 = 160.0;
 
 /// `what` as the empty state's title and its dim hint: split at the first
-/// `. ` or `: `.
-pub(super) fn split_what(what: &str) -> (&str, &str) {
+/// `. ` or `: `. The hint stands on its own line, so it starts with a
+/// capital (`No mission yet: pick a level` hints `Pick a level`).
+pub(super) fn split_what(what: &str) -> (&str, String) {
     let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
-    match cut {
+    let (title, hint) = match cut {
         Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),
         None => (what, ""),
-    }
+    };
+    let mut chars = hint.chars();
+    let hint = match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    (title, hint)
 }
 
 /// The glyph of the panel the cursor's window is.
@@ -219,6 +226,7 @@ fn panel_glyph(window: &str) -> &'static str {
 
 fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
     let (title, hint) = split_what(what);
+    let hint = hint.as_str();
     let glyph = panel_glyph(&crate::probe::current_window());
     let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
     match (tall, action) {
@@ -362,6 +370,7 @@ fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
                 Some(glyph) => {
                     record(Kind::Empty, &e.what);
                     let (title, hint) = split_what(&e.what);
+                    let hint = hint.as_str();
                     match label {
                         Some(label) => {
                             theme::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
