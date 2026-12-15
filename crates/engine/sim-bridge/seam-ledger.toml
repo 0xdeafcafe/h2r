@@ -172,8 +172,8 @@ seats = 0
 # The native contact process leaves the contact add callback in the physics row.
 # The Havok shell 0x1c3d30 calls the monitor stream (2d8910 2d8890 2d8ab0) when the timer is live.
 [callout_rows]
-rng = 362
-objects = 447
+rng = 360
+objects = 445
 physics = 46
 anim = 0
 players = 71
