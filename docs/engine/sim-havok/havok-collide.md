@@ -115,8 +115,9 @@ collision across calls.
 | `0x002ed7f0` | The phantom and empty methods return immediately. |
 | `0x002eeb40` | `engine::havok_agent::convex_pair` runs the whole call, `sim_havok::convex::process_full`, on a journal at the call's own stack pointer: the separated path, the closest-feature query, the manifold's add and refresh, and the manager's add (`0x00318c10`) and removal (`0x00318e60`) through `halo::calls::Halo`. Stores below that stack pointer are dropped, as the arm drops them. A decline writes nothing and makes the guest call, whose arm runs the same model and counts the reason. |
 | `0x002efe60` | `sim_havok::sphere` compares the squared distance to the squared sum of the tolerance and both radii. It appends the contact, reuses its cached ID or asks the manager's slot 1 for a new ID. A refusal decrements the array count. Separation retires the ID through `halo::removal`. |
+| `0x002ea410` | The BV-tree agent ([havok-level-agents.md](havok-level-agents.md#the-bv-tree-agent)): its child-list update `0x002e96a0` is a `havok_agent_collide` call (its own entry answers it), then each child: the container's `vt[+0x34](key, buffer)` as a `havok_shape_aabb` call, whose eax is the shape, then the child's agent dispatched as any, on the collidable `{shape, key, B's motion, B}` in a frame below the tree's. |
 
-The ordinary and welded trees, biped agent, other shape methods and a
+The welded trees, biped agent, other shape methods and a
 declined convex call run through `havok_agent_collide`. The tick holds a single store seam
 around successive child calls through that slot. Each child keeps its own
 count and time.

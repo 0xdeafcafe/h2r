@@ -207,7 +207,8 @@ one (**S**: a swapped agent's `+0x18` slot is the one shown).
 | none: the shared empty agent | `0x0041357c` (`0x002ed7f0`), built once at start-up |
 
 A row pairs a registration function with the vtables its creation
-functions construct. Which shape-type pair each serves is slice 5 and 6
+functions construct. The BV-tree and welding agents are typed entries in part
+([havok-level-agents.md](havok-level-agents.md)). Which shape-type pair each serves is slice 5 and 6
 step 0. Which agents appear in a match is `havok.agents`' `kind`
 and `vtable` (a run question).
 
