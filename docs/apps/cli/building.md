@@ -48,7 +48,7 @@ recipe and lists the keys it takes.
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
 | `install-studio [dir= app_dir=]` | `cargo h2-all --release`, then `h2` and `h2studio` into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
-| `dock [dir= app_dir=]` | `h2 update --app-only --dock`: writes `ick.app`, then adds it to the Dock once | macOS, `h2` and `h2studio` installed in `dir` |
+| `mac-studio-dock [dir= app_dir=]` | `h2 update --app-only --dock`: writes `ick.app`, then adds it to the Dock once | macOS, `h2` and `h2studio` installed in `dir` |
 | `ios`, `iphone`, `ipad`, `tvos` | Release app (unsigned unless `team=` is supplied) in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
 | `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
 | `windows-dll [iso= out=]` | `ship/platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
@@ -336,7 +336,7 @@ Keep it in the Dock once and every later update keeps the tile.
 
 ```sh
 h2 update --app-only --dock   # write ick.app for the installed h2, add it to the Dock once
-just dock                     # the same
+just mac-studio-dock          # the same
 h2 update --app-dir /Applications   # put the app somewhere else
 ```
 
@@ -353,7 +353,7 @@ ick.app/Contents/
 | One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
 | Icon | The `ick` wordmark on Studio's dark plate, rendered at the ten iconset sizes with `ab_glyph`, then `iconutil`. It comes from the font, so nothing generated is committed. |
 | Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
-| `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just dock` touches the Dock. |
+| `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
 
 `just install-studio` writes the app too, after it installs both binaries.
 `--no-app` leaves it alone.

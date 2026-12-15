@@ -101,7 +101,7 @@ install-studio *args:
 
 # Add ick.app to the Dock, once; writes the app first (h2 update --app-only --dock) [dir=~/.cargo/bin app_dir=~/Applications]
 [group('install')]
-dock *args:
+mac-studio-dock *args:
     #!/usr/bin/env bash
     set -euo pipefail
     . scripts/just.sh
