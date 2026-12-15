@@ -51,9 +51,12 @@ fn content_sources_names_each_source_by_its_contents() {
     assert_eq!(ce["id"], format!("ce:{}", dir.join("ce").display()));
     let vista = rows.iter().find(|s| s["kind"] == "halo2-vista").expect("the Vista folder");
     assert_eq!(vista["game"], "Halo 2");
-    assert_eq!(vista["state"], "unsupported");
+    // Vista installs (the halo2-vista converter), but its probe cannot read
+    // this invented header; ick does not open its maps itself.
+    assert_eq!(vista["state"], "probe_failed");
     assert_eq!(vista["opens"], false);
-    assert!(vista["why_not"].as_str().unwrap().contains("Vista"));
+    let why = vista["why_not"].as_str().unwrap();
+    assert!(why.contains("Vista") && why.contains("Install converts"), "{why}");
     let unknown = r["unknown"].as_array().unwrap();
     assert_eq!(unknown.len(), 1, "{r}");
     assert!(unknown[0]["reason"].as_str().unwrap().contains("not a map"));
@@ -76,15 +79,16 @@ fn content_install_refuses_what_it_cannot_install() {
     // Nothing read yet: no folder named.
     assert_eq!(code_of(api.call(&mut app, m::CONTENT_INSTALL, json!({"source": "ce"}))), code::REFUSED);
     sources(&mut api, &mut app, &dir);
-    for source in ["halo2-vista", "halo3", "nope", "ce:/not/there"] {
+    for source in ["halo3", "nope", "ce:/not/there"] {
         assert_eq!(
             code_of(api.call(&mut app, m::CONTENT_INSTALL, json!({"source": source}))),
             code::REFUSED,
             "{source}"
         );
     }
-    let e = api.call(&mut app, m::CONTENT_INSTALL, json!({"source": "halo2-vista"})).unwrap_err();
-    assert!(e.message.contains("not supported"), "{e}");
+    // A kind the folder does not hold says so.
+    let e = api.call(&mut app, m::CONTENT_INSTALL, json!({"source": "halo3"})).unwrap_err();
+    assert!(e.message.contains("holds no"), "{e}");
     // The install job's form is in the catalogue the console shows.
     let forms = call(&mut api, &mut app, m::JOB_LIST, json!({}));
     assert!(forms["catalog"].as_array().unwrap().iter().any(|f| f["key"] == "install-content"));

@@ -217,7 +217,8 @@ fn every_launch_rule_has_an_editable_starter_in_one_library() {
         assert_eq!(entry.group, "Rules");
         let starter = entry.mode.starter().unwrap_or_else(|| panic!("no starter for {}", entry.label));
         editor.open_starter(&starter).unwrap();
-        assert!(editor.dirty() && editor.path.is_none(), "a starter is an unsaved copy of {starter}");
+        // An untouched starter opens clean, with no file: its Save writes a copy.
+        assert!(!editor.dirty() && editor.path.is_none() && editor.is_starter(), "a starter opens as a clean, unsaved starter: {starter}");
         assert_eq!(editor.text, crate::app::rules_edit::find_starter(&starter).unwrap().1);
     }
     assert_eq!(Mode::from_params(None, Some("firefight"), None), Ok(Some(Mode::Firefight)));
