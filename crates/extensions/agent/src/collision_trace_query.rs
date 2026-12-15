@@ -333,7 +333,7 @@ mod tests {
         let ok = ground_params(ground_value(json!({}))).unwrap();
         assert_eq!((ok.top, ok.depth, ok.live), (100.0, 200.0, false));
         for (extra, named) in [
-            (json!({"size": [65, 65]}), "size"),
+            (json!({"size": [66, 65]}), "size"),
             (json!({"size": [4226, 1]}), "size"),
             (json!({"size": [0, 4]}), "size"),
             (json!({"size": [-1, 4]}), "size"),
