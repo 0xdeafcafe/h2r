@@ -138,12 +138,12 @@ mod published {
         PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// A short dust fall on selected vertices. Spans are fixed for the
-    /// group's mesh revision. The front is the jamb X and strength is the remaining lifetime.
+    /// Surface tags are fixed for the group's mesh revision. Only the
+    /// gate uses the jamb X and remaining lifetime.
     #[derive(Clone, Default)]
     pub struct Formation {
-        /// Model index, vertex range, one-based channel (1..=4 for
-        /// jambs, 5..=8 for their removable faces).
+        /// Model index, vertex range, channel (1..=4 for jambs, 5..=8
+        /// for their removable faces, 9 for canvas, 10 for shade mesh).
         pub spans: Arc<[(usize, std::ops::Range<usize>, u8)]>,
         pub front: [f32; 4],
         pub strength: [f32; 4],

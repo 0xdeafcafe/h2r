@@ -8,7 +8,7 @@
 //! (`built_light`), `draft` flat. The first frame says `drawn: true` in every
 //! `world.instance.*` answer.
 //!
-//! Each material's shader is the one the structure draws it with: the tag
+//! Incursion's two shelter fabrics are procedural. Other materials use the tag
 //! path `content/blockout/materials.yaml` picks (`blockout_build::Starter`),
 //! its base map read from the running level's map, else the disc map the set
 //! was picked from, and bound per material by the bodies' stage, on the
@@ -31,6 +31,45 @@ use native_render::model_gpu::{BuiltLight, Lighting};
 use crate::built_light::{self, Item, Key};
 
 mod formation;
+
+// The blue byte of the existing vertex light stream. Channels 1..=8
+// belong to the gate. These two select procedural surfaces in models.wgsl.
+fn fabric_channel(name: &str) -> Option<u8> {
+    match name {
+        "incursion/canvas" => Some(9),
+        "incursion/mesh" => Some(10),
+        _ => None,
+    }
+}
+
+/// Only quick instances have a baked light stream. Face fans have private
+/// vertices, but one draw can contain several separated faces of a hull.
+/// Record exact runs once on mesh build so intervening steel stays bare.
+fn bind_fabric(incursion: bool, groups: &mut [(&str, InstanceGroup)]) {
+    if !incursion {
+        return;
+    }
+    for (light, group) in groups {
+        if *light != "quick" || !group.materials.iter().any(|m| fabric_channel(m).is_some()) {
+            continue;
+        }
+        let mut spans = group.formation.spans.to_vec();
+        for (index, body) in group.set.models.iter().enumerate() {
+            let model = &body.model;
+            for draw in &model.draws {
+                let Some(channel) = fabric_channel(&group.materials[usize::from(draw.material)]) else { continue };
+                let first = draw.first_index as usize;
+                let mut vertices = model.indices[first..first + draw.index_count as usize].to_vec();
+                vertices.sort_unstable();
+                vertices.dedup();
+                for run in vertices.chunk_by(|a, b| *b == *a + 1) {
+                    spans.push((index, run[0] as usize..run[run.len() - 1] as usize + 1, channel));
+                }
+            }
+        }
+        group.formation.spans = spans.into();
+    }
+}
 
 /// What `quick` lights with: the sun's direction when the world has one, the
 /// ambient the level's objects are lit by (`instance_models::ambient`, from
@@ -423,7 +462,7 @@ pub fn group_rev(rev: u64, loads: u64) -> u64 {
 
 /// The models of the set as of the instances' change count and the loads'
 /// count, built once per change.
-static BUILT: Mutex<Option<((u64, u64), Vec<(&'static str, InstanceGroup)>)>> = Mutex::new(None);
+static BUILT: Mutex<Option<((u64, u64, bool), Vec<(&'static str, InstanceGroup)>)>> = Mutex::new(None);
 
 /// Once a frame: publishes the live instances to the frame graph, and says
 /// the renderer draws them. The sun is the world's, as the frame's sun pass
@@ -440,11 +479,19 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
     let running = crate::native_map::running_name();
     let loads = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).publish(preload);
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
-    if held.as_ref().is_none_or(|(at, _)| *at != (rev, loads)) {
-        request(&materials_of(&all), running.as_deref());
+    let incursion = agent::hot::region::is_incursion(running.as_deref());
+    let key = (rev, loads, incursion);
+    if held.as_ref().is_none_or(|(at, _)| *at != key) {
+        let mut names = materials_of(&all);
+        if incursion {
+            names.retain(|name| fabric_channel(name).is_none());
+        }
+        request(&names, running.as_deref());
         let instance_image = |m: &str| IMAGES.lock().unwrap_or_else(|e| e.into_inner())
             .image(running.as_deref().unwrap_or_default(), m, true);
-        *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &instance_image)));
+        let mut built = groups(group_rev(rev, loads), &all, to_sun, ambient, &instance_image);
+        bind_fabric(incursion, &mut built);
+        *held = Some((key, built));
     }
     let out: Vec<(&'static str, InstanceGroup)> = held
         .as_ref()
@@ -535,6 +582,29 @@ mod tests {
                 planes: Vec::new(),
             }],
         }
+    }
+
+    #[test]
+    fn shelter_fabric_only_tags_matching_quick_faces_in_incursion() {
+        let mut frame = one_box("starter/human_metal", "quick");
+        let faces = &mut frame.hulls[0].faces;
+        faces[0].material = "incursion/mesh".into();
+        faces[2].material = "incursion/canvas".into();
+        faces[5].material = "incursion/mesh".into();
+        let mut gate = one_box("starter/forerunner_panel", "quick");
+        gate.id = "live.0.web.1:0".into();
+        let all = [frame, gate, one_box("incursion/canvas", "draft")];
+        let mut built = groups(1, &all, None, None, &|_| None);
+        let spans = |g: &[(&str, InstanceGroup)]| {
+            g.iter().find(|(light, _)| *light == "quick").unwrap().1.formation.spans.clone()
+        };
+        bind_fabric(false, &mut built);
+        assert_eq!(&*spans(&built), &[(0, 24..48, 5)]);
+        bind_fabric(true, &mut built);
+        assert_eq!(&*spans(&built), &[(0, 24..48, 5), (0, 0..4, 10), (0, 20..24, 10), (0, 8..12, 9)]);
+        assert!(built.iter().find(|(light, _)| *light == "draft").unwrap().1.formation.spans.is_empty());
+        assert_eq!(fabric_channel("incursion/mesh_trim"), None);
+        assert_eq!(fabric_channel("starter/human_wall"), None);
     }
 
     #[test]

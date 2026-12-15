@@ -96,7 +96,7 @@ struct V {
     // One corner of the triangle by its index (see world.wgsl).
     @location(3) bary: vec3<f32>,
     // The vertex's own light (`model_gpu::vertex_light`): r the share of
-    // the sky it sees, g the share of the sun, b the formation channel,
+    // the sky it sees, g the share of the sun, b the surface channel,
     // a 1 where it has one and 0
     // where the frame's light lights it.
     @location(4) light: vec4<f32>,
@@ -240,15 +240,60 @@ fn gate_dust(colour: vec3f, lit: vec3f, p: vec3f, jamb: f32, remaining: f32,
     return mix(occluded, dust, amount * (0.08 + 0.36 * fleck) * (0.5 + 0.5 * grazing));
 }
 
+// Six widths of stitched olive duck in one 2.56-unit tile. Tension
+// wrinkles gather at the lap. Fade the weave before it falls below a pixel.
+fn canvas(uv: vec2f, pixel: vec2f, up: f32) -> vec3f {
+    let panel = uv.x * 6.0;
+    let hem = abs(fract(panel + 0.5) - 0.5);
+    let lap = 1.0 - smoothstep(0.018, 0.038, hem);
+    let welt = 1.0 - smoothstep(0.002, 0.010, abs(hem - 0.026));
+    let grain = sin(uv.x * 1206.37) * sin(uv.y * 1005.31);
+    let width = max(pixel.x, pixel.y);
+    let ripple = sin(panel * 18.85 + 1.3 * sin(uv.y * 9.0 + panel));
+    let tension = ripple * (1.0 - smoothstep(0.0, 0.45, hem));
+    let folds = 0.065 * tension * (1.0 - smoothstep(0.01, 0.025, width));
+    let seam = (0.25 * lap - 0.19 * welt) * (1.0 - smoothstep(0.002, 0.012, pixel.x));
+    let thread = 0.075 * grain * (1.0 - smoothstep(0.001, 0.0025, width));
+    return vec3f(0.400, 0.420, 0.267) * (0.92 + 0.14 * max(up, 0.0) + folds - seam + thread);
+}
+
+// Coarse interlaced tapes. As a cell approaches four pixels, close the
+// apertures and fade the over/under contrast into the distant cloth.
+fn shade_mesh(uv: vec2f, pixel: vec2f) -> vec4f {
+    let grid = uv * 40.0;
+    let d = abs(fract(grid) - 0.5);
+    let size = max(pixel.x, pixel.y) * 40.0;
+    let resolved = 1.0 - smoothstep(0.09, 0.24, size);
+    let edge = max(d.x, d.y);
+    let warp = smoothstep(0.30, 0.36, d.x);
+    let weft = smoothstep(0.30, 0.36, d.y);
+    let over = fract(0.5 * (floor(grid.x + 0.5) + floor(grid.y + 0.5)));
+    let tape = mix(warp, weft, over * 2.0);
+    let ridge = 0.23 * tape - 0.12 * (1.0 - tape) - 0.15 * (1.0 - smoothstep(0.29, 0.40, edge));
+    let colour = vec3f(0.286, 0.318, 0.204) * (1.0 + resolved * ridge);
+    return vec4f(colour, select(1.0, 0.0, edge < 0.31 * resolved));
+}
+
 @fragment
-fn fs_main(v: V) -> Out {
+fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     var base = textureSample(base_map, linear, v.uv.xy);
+    let channel = u32(round(v.light.b * 255.0));
+    let pixel = fwidth(v.uv.xy);
+    var hole = false;
     let len = length(v.normal);
     var n = vec3<f32>(0.0, 0.0, 1.0);
     var facing = 0.0;
     if (len > 1e-6) {
         n = v.normal / len;
         facing = max(dot(n, frame.light.xyz), 0.0);
+    }
+    if (channel == 9u) {
+        base = vec4f(canvas(v.uv.xy, pixel, n.z), 1.0);
+    } else if (channel == 10u) {
+        base = shade_mesh(v.uv.xy, pixel);
+        // A thin convex roof has two skins. Keep one optical layer so
+        // the far skin cannot fill the gaps at an oblique angle.
+        hole = !front || base.a == 0.0;
     }
     // A heightfield's horizontal axes are (+X, -Y). As it turns up a
     // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
@@ -285,7 +330,6 @@ fn fs_main(v: V) -> Out {
     } else if (mode > 0.5) {
         c = debug_color(mode, v, c);
     } else if (any(frame.strength > vec4f(0.0))) {
-        let channel = u32(round(v.light.b * 255.0));
         let footprint = length(fwidth(v.world));
         if (channel >= 1u && channel <= 8u) {
             let i = (channel - 1u) % 4u;
@@ -295,5 +339,9 @@ fn fs_main(v: V) -> Out {
             }
         }
     }
-    return Out(vec4<f32>(c, 1.0), w_depth(v.position));
+    let depth = w_depth(v.position);
+    if (hole) {
+        discard;
+    }
+    return Out(vec4<f32>(c, 1.0), depth);
 }
