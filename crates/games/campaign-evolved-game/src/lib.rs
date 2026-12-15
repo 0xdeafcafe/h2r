@@ -9,7 +9,7 @@
 //! the game whose object runs, every answer but the world's own is owed, and
 //! the note says what runs instead.
 
-use game_registry::{Capability, Game, Health, Hud, Reply};
+use game_registry::{Capability, Game, Health, Hud, Reply, Store};
 
 /// Halo: Campaign Evolved, key `campaign-evolved`: the store's folder and
 /// prefix. `evolved` alone would read as Combat Evolved.
@@ -33,6 +33,22 @@ impl Game for CampaignEvolved {
 
     fn name(&self) -> &'static str {
         "Halo: Campaign Evolved"
+    }
+
+    fn label(&self) -> &'static str {
+        "Campaign Evolved"
+    }
+
+    /// Its key: its levels run under another sandbox, whose game keys their
+    /// light and sky.
+    fn level_word(&self) -> &'static str {
+        "campaign-evolved"
+    }
+
+    /// `<store>/campaign-evolved/`, its tags stored as Halo 2's
+    /// (`campaign_evolved_import`).
+    fn store(&self) -> Option<Store> {
+        Some(Store { dir: "campaign-evolved", key_prefix: "campaign-evolved\\", map_prefix: "campaign-evolved_", format: "halo2" })
     }
 
     /// None: its levels run under another sandbox's.
