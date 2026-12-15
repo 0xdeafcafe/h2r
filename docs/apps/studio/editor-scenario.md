@@ -511,6 +511,9 @@ Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play
 refuses a mismatch before opening the window or attaching the Director.
 
+Direct play and lobby preparation allow 45 seconds for the first Ick
+identity reply. Attaching the prepared companion in play allows ten seconds.
+
 The [startup probe](../../../crates/apps/studio/src/incursion_companion/startup.rs)
 waits on `session.status` while the game prepares content. It reports progress
 after ten seconds and every thirty seconds thereafter. Closing the game

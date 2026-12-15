@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 
 mod feedback;
 
+// The first launch can include OS verification of a freshly linked Ick.
+// An in-game attachment has already passed this preflight.
+const COLD_START: Duration = Duration::from_secs(45);
+
 const STOPPED: &str =
     "Incursion Director stopped. Objectives are paused. Exit and restart Incursion to play again.";
 
@@ -63,7 +67,7 @@ impl Companion {
     pub(super) fn preflight(data: &Path) -> Result<()> {
         let path = Self::endpoint()?;
         check_game(&path)?;
-        let (child, want, hello) = Self::hello(&path, data, Some(0), None)?;
+        let (child, want, hello) = Self::hello(&path, data, Some(0), None, COLD_START)?;
         let check = acknowledge(&want, &hello, std::io::sink());
         drop(child);
         check
@@ -90,6 +94,7 @@ impl Companion {
         data: &Path,
         options: Option<u32>,
         feedback: Option<feedback::Feedback>,
+        timeout: Duration,
     ) -> Result<(OwnedChild, String, String)> {
         let want = identity(app::BuildInfo::baked().sha)?;
         let mut command = crate::tools::studio::companion()?;
@@ -132,7 +137,7 @@ impl Companion {
                 }
             })?;
         let hello = hello
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(timeout)
             .with_context(|| format!("waiting for the Incursion build identity from {editor:?}"))?;
         Ok((process, want, hello))
     }
@@ -150,7 +155,8 @@ impl Companion {
         );
 
         let feedback = feedback::Feedback::default();
-        let (mut process, want, hello) = Self::hello(&path, data, options, Some(feedback.clone()))?;
+        let (mut process, want, hello) =
+            Self::hello(&path, data, options, Some(feedback.clone()), COLD_START)?;
         let pipe = process
             .0
             .stdin
@@ -168,8 +174,13 @@ impl Companion {
         let feedback = feedback::Feedback::default();
         Self::monitor(data, banner, feedback.clone(), move |rx| {
             let path = Self::endpoint()?;
-            let (mut process, want, hello) =
-                Self::hello(&path, &root, Some(options), Some(feedback))?;
+            let (mut process, want, hello) = Self::hello(
+                &path,
+                &root,
+                Some(options),
+                Some(feedback),
+                Duration::from_secs(10),
+            )?;
             // The player may have quit while Ick was starting. An unacknowledged
             // child has never been allowed to send any request to the game.
             if !matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
