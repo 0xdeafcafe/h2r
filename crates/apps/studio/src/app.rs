@@ -130,6 +130,7 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_structure;
 pub mod assets;
 pub mod content_tree;
 pub mod links;
@@ -715,6 +716,9 @@ pub enum Action {
     // Tags.
     /// A tag editor command: select a tag, write a field, change a block.
     Tag(TagAction),
+    /// A list command with what changes with it (a deep copy, index
+    /// fields renumbered), one undo step (`app::tag_structure`).
+    Structure(tag_structure::Command),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -2344,6 +2348,7 @@ impl App {
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
+            Action::Structure(c) => self.run_structure(c),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
