@@ -287,8 +287,15 @@ tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
 Saving keeps the disc or loose source map intact.
 
 A package holds tag edits and level geometry. Moved, added or removed
-objects (placements) are not edit lines: Save says they are not saved,
-keeps the `*`, and opens **Export map...** for them. Quitting asks the
+objects (placements) are not edit lines, and nor are a curve's or another
+data field's bytes: Save says they are not saved, keeps the `*`, and opens
+**Export map...** for them. Save counts the tag edits the package's build
+applies on the map: an edit whose patch the build skips (its guard reads
+another value, or the patch is off) is named as not saved, with why.
+Choosing another edit target writes nothing: edits made before the switch
+stay in the package they went to, and Save names that package for them
+(it never counts the new target as holding them) and checks they are
+still there. Quitting asks the
 same way and offers **Export map...** in place of Save.
 
 A package is small: it holds only the difference from your disc's map,

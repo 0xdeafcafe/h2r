@@ -532,11 +532,19 @@ fn to_val(kind: &Fk, cur: &Val, value: &Value) -> Result<Val, String> {
             Ok(Val::Enum(small(n, *bytes)?))
         }
         (Fk::Flags { bytes, bits }, Val::Flags(_)) => {
+            // A bit with no name is `bit<N>`, as Studio shows and writes it
+            // (`app/tag_api.rs`): the same raw bit, so a line's `from` and
+            // value in that form guard and apply as the field holds them.
             let one = |v: &Value| -> Result<u32, String> {
                 match v {
                     Value::String(s) => bits
                         .iter()
                         .position(|b| b == s)
+                        .or_else(|| {
+                            s.strip_prefix("bit")
+                                .and_then(|n| n.parse::<usize>().ok())
+                                .filter(|&n| n < 8 * usize::from(*bytes))
+                        })
                         .map(|p| 1u32 << p)
                         .ok_or_else(|| format!("{s:?} is not a flag: {}", bits.join(", "))),
                     v => Ok(int_in(v, *bytes, false)? as u32),

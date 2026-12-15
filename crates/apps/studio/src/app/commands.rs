@@ -834,7 +834,7 @@ impl App {
         let lines = &self.log[self.log.len() - new..];
         let errors: Vec<String> = lines
             .iter()
-            .filter(|l| l.status.is_error())
+            .filter(|l| l.status.is_error() && !l.notice)
             .map(|l| l.status.text().to_owned())
             .collect();
         if !errors.is_empty() {

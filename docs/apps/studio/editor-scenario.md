@@ -14,8 +14,9 @@ shown while no map is open) opens it, unless the open map has unsaved edits
 (the guard asks). **File > Export map...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
-(tag edits and level geometry; placements are no edit line, so Save names
-them as not saved and opens Export map, `App::save_to_edit_target`) and **Open package...** opens a map package in
+(tag edits and level geometry; placements and a tag change no edit line
+says, such as a curve's data bytes, are not, so Save names them as not
+saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** opens a map package in
 `<data>/maps` (scenario-editor.md §5, [maps.md](../../formats/content/maps.md) §8).
 
 ### Properties
