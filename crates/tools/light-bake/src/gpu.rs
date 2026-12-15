@@ -15,7 +15,6 @@
 //! [`Tracer::record_indirect`] a count the device wrote (the paths'
 //! compacted rays, `gpu_paths`).
 use crate::flat::{Ray, Record, Scene};
-use bytemuck::{Pod, Zeroable};
 use std::time::{Duration, Instant};
 use wgpu::util::DeviceExt;
 

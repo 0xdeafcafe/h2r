@@ -354,16 +354,6 @@ struct Resolved {
     no_shadow: bool,
 }
 
-impl Resolved {
-    fn drawn(&self) -> bool {
-        self.name.drawn()
-    }
-
-    fn collides(&self) -> bool {
-        self.name.collides()
-    }
-}
-
 /// The pictures made so far, so equal ones share and names stay unique.
 #[derive(Default)]
 struct Pictures {
@@ -2775,7 +2765,7 @@ pub fn build(
     shader: &dyn Fn(&str) -> Option<TagKey>,
 ) -> Result<Built> {
     let mut t: Vec<Timing> = Vec::new();
-    let (space, resolved, mut palette, world, tris, portal_tris, counts) = timing::timed(&mut t, "gather", || -> Result<_> {
+    let (space, resolved, palette, world, tris, portal_tris, counts) = timing::timed(&mut t, "gather", || -> Result<_> {
         let space = Space::new(scene, opts)?;
         let resolved = resolve_all(scene, shader, opts);
         let mut palette = Palette::new(resolved.len());
