@@ -790,6 +790,128 @@ fn the_typed_component_nodes_with_the_rust_composition_match_1d3920() {
     }
 }
 
+// `a9820`, `a98b0` and `a9940`.
+
+const MOTION_RECORDS: u32 = 0x0066_a000;
+const MOTION_CLASSES: u32 = 0x0066_9100;
+const MOTION_THIS: u32 = 0x0066_9200;
+const MOTION_TABLE: u32 = 0x0066_9300;
+const MOTION_OUT: u32 = 0x0066_9400;
+const MOTION_OUT2: u32 = 0x0066_9440;
+/// The record class's `+88` virtual function (a stub).
+const MOTION_CLASS_FILL: u32 = 0x0066_9020;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motion {
+    Query,
+    Position,
+    Basis,
+}
+
+fn motion_query_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_query_entry(cx))
+}
+
+fn motion_position_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_position_entry(cx))
+}
+
+fn motion_basis_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(motion_basis_entry(cx))
+}
+
+/// One seeded motion call: the object attached or not, with motion or
+/// not; the mode 4, 5 or another; the record index none or one of four,
+/// live or not, of one of two classes whose `+88` is a stub that answers
+/// zero or not and writes the out record's flags and one word. `eax`, the
+/// out records and the frame above the virtual call's (the saved
+/// registers, the record, the query's return address) are compared.
+fn check_motion(seed: u32, which: Motion) -> bool {
+    let entry = STACK;
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    objects(&mut w);
+    fill(&mut w, BODY, 0x200, &mut r);
+    let other = r.next();
+    put(&mut w, BODY + 0x14, r.pick(&[NONE, NONE, NONE, other]));
+    let flags = r.next() as u8 & !1;
+    byte(&mut w, BODY + 0xd8, flags | r.pick(&[1, 1, 1, 0]) as u8);
+    let index = r.next() & !0x3ff | r.next() % 4;
+    put(&mut w, BODY + 0xd4, r.pick(&[index, index, index, NONE]));
+    put(&mut w, motion::STATE, GLOBALS);
+    put(&mut w, GLOBALS + 4, MOTION_RECORDS);
+    put(&mut w, GLOBALS + 8, r.pick(&[4, 5, 4, 5, 3, 0x104]));
+    fill(&mut w, MOTION_RECORDS + 0x20ac, 4 * 0x20 + 0x20, &mut r);
+    for k in 0..4 {
+        let rec = MOTION_RECORDS + 0x20 * k + 0x20ac;
+        byte(&mut w, rec + 6, r.pick(&[0, 1, 0x80, 1]) as u8);
+        half(&mut w, rec + 4, r.pick(&[0, 1, 1]) as u16);
+    }
+    put(&mut w, motion::CLASSES, MOTION_CLASSES);
+    for class in 0..2 {
+        let this = MOTION_THIS + 0x10 * class;
+        put(&mut w, MOTION_CLASSES + 4 + 4 * class, this);
+        put(&mut w, this, MOTION_TABLE);
+    }
+    put(&mut w, MOTION_TABLE + 0x88, MOTION_CLASS_FILL);
+    fill(&mut w, MOTION_OUT, 0x80, &mut r);
+    let s = motion::frame(entry);
+    fill(&mut w, s - 0x10, 0x10 + 0x2c, &mut r);
+    // The record the class fills: the query's argument, or the frame's.
+    let out = if which == Motion::Query { MOTION_OUT2 } else { s + 4 };
+    let word_at = r.pick(&[4, 8, 0x10, 0x1c, 0x24]);
+    let fill_stub = Stub {
+        effect: Some((out, r.pick(&[0, 1, 2, 3, 0xff]))),
+        second: Some((out + word_at, r.next())),
+        ..stub(MOTION_CLASS_FILL, 3, r.pick(&[0, 1, 0x100, 0xabcd_0001]))
+    };
+    let (stack, point, e): (&[u32], u32, &EntryFn) = match which {
+        Motion::Query => (&[MOTION_OUT2], points::OBJECT_REPLICATED_READ.base, &motion_query_test_entry),
+        Motion::Position => (&[], points::OBJECT_MOTION_POSITION.base, &motion_position_test_entry),
+        Motion::Basis => (&[], points::OBJECT_MOTION_BASIS.base, &motion_basis_test_entry),
+    };
+    let ebx = r.next();
+    // Above the virtual call's return address and arguments, which the
+    // typed side writes as its host does.
+    let frame = if which == Motion::Query { (entry - 8, 8) } else { (s - 0x10, 0x10 + 0x2c) };
+    let case = Case {
+        point,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: OBJECT, edx: 0x3333, ebx, ebp: 0x5555, esi: MOTION_OUT, edi: MOTION_OUT + 0x20, ..Default::default() },
+        stack,
+        stubs: &[fill_stub],
+        watch: &[(MOTION_OUT, 0x80), frame],
+    };
+    check_masked(&format!("{which:?} seed {seed}"), &case, e, u32::MAX)
+}
+
+#[test]
+fn the_typed_motion_query_matches_a9820() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Query) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_motion_position_matches_a98b0() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Position) {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_typed_motion_basis_matches_a9940() {
+    for seed in 1..=600 {
+        if !check_motion(seed, Motion::Basis) {
+            return;
+        }
+    }
+}
+
 // Without the image: the installed host's gaps, and a running `bd090`
 // under an MXCSR that unmasks an exception.
 

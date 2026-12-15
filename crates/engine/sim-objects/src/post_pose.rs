@@ -1,8 +1,9 @@
 //! The post-update shell's typed kernels (docs/engine/sim-objects/object-update.md,
 //! "Slice 4 bodies"; docs/engine/sim-bridge/lifted-to-rust-map.md, "Post-update
 //! shell and node matrices"): the physics component's transform `bc5e0`,
-//! the node matrices `bd090`, its animate `bdb60`, the node-matrix notify `be1d0` and the
-//! attachment refresh `bef30`.
+//! the node matrices `bd090`, its animate `bdb60`, the node-matrix notify `be1d0`, the
+//! attachment refresh `bef30`, the component nodes `1d3920` and the live
+//! motion `a9820`, `a98b0` and `a9940` ([`motion`]).
 //!
 //! Each is a transcription of the retail function over a [`Callout`] host:
 //! the reads and writes are retail's, every callee stays one call of the
@@ -18,6 +19,7 @@ pub mod animate;
 pub mod attachments;
 pub mod component_nodes;
 pub mod component_transform;
+pub mod motion;
 pub mod node_matrices;
 pub mod nodes_notify;
 
@@ -112,6 +114,9 @@ pub mod addr {
     pub const MOTION_POSITION: u32 = points::OBJECT_MOTION_POSITION.base;
     /// `(ecx object, esi up out, edi forward out) -> al`.
     pub const MOTION_BASIS: u32 = points::OBJECT_MOTION_BASIS.base;
+    /// `a9820 (ecx object; record) -> al`; `ret 4`: the motion query the
+    /// two make (`motion::query`).
+    pub const MOTION_QUERY: u32 = points::OBJECT_REPLICATED_READ.base;
     /// `bdc40 (eax forward, ecx up, bl mirrored, position, scale, flags,
     /// parent, out)`; `ret 14`: the root transform.
     pub const ROOT_TRANSFORM: u32 = points::OBJECT_ROOT_TRANSFORM.base;

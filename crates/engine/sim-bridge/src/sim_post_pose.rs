@@ -1,7 +1,9 @@
 //! The post-update shell's typed entries (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Post-update shell and node matrices"), replacing the register-level
-//! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`. All five
-//! are installed and marked `replaces_guest`.
+//! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`, `1d3920`,
+//! `a9820`, `a98b0` and `a9940`. All are installed and marked
+//! `replaces_guest` but the motion query `a9820`, whose lifted callers keep
+//! its body.
 //!
 //! | Entry | Point | In | Kernel (`sim_objects::post_pose`) |
 //! |---|---|---|---|
@@ -10,6 +12,10 @@
 //! | `bdb60` | `OBJECT_ANIMATE` | `eax` count, `ecx` mask, `edx` object; stack: skeleton, block, out; `ret c` | `animate` |
 //! | `be1d0` | `OBJECT_NODES_NOTIFY` | `eax` object; `ret` | `nodes_notify` |
 //! | `bef30` | `OBJECT_ATTACHMENTS` | stack: object, lights, lists, recurse, keep; `ret 14` | `attachments` |
+//! | `1d3920` | `PHYSICS_COMPONENT_NODES` | stack: record, mask, scale; `ret c` | `component_nodes` |
+//! | `a9820` | `OBJECT_REPLICATED_READ` | `ecx` object; stack: record; `ret 4` | `motion::query` |
+//! | `a98b0` | `OBJECT_MOTION_POSITION` | `ecx` object, `esi` out; `ret` | `motion::position` |
+//! | `a9940` | `OBJECT_MOTION_BASIS` | `ecx` object, `esi` up, `edi` forward; `ret` | `motion::basis` |
 //!
 //! The kernels transcribe the retail functions over [`Calls`]: guest
 //! memory through the entry's [`Cx`], and each callee one call made below
@@ -24,7 +30,7 @@
 //! `a9940`, `1c6440` and `1d3920` through their leaf ports
 //! (`engine::sim_native::pose_callees`, `impl.sim.pose-callees`) where a
 //! port takes the call; a port that declines leaves the guest call, but
-//! for `1c6440`, whose declined calls (the preload on) run
+//! for `1d3920`, `a98b0` and `a9940` (their kernels, below) and `1c6440`, whose declined calls (the preload on) run
 //! [`Calls::graph_element`]: the element and the preload `1dd9d0` in Rust,
 //! each cache request `1236f0` a guest call. Each leaf runs on a CPU of its own entered at the call's `ESP`, with the call's
 //! registers and stack words and the return address below them, under the
@@ -38,6 +44,10 @@
 //! (`sim_objects::post_pose::component_nodes`) in place over [`NestedCalls`]
 //! where the leaf port declines or the ports are off: its virtual calls,
 //! `1d08e0` and `1d3d20` guest calls, the composition a Rust leaf.
+//! The motion `a98b0` and `a9940` run their kernels
+//! (`sim_objects::post_pose::motion`) in place over [`NestedCalls`] where
+//! the leaf port declines (the motion record is live): the query `a9820`
+//! in Rust, the record class's `+88` a guest call.
 //! The animate `bdb60` runs its kernel in place over [`NestedCalls`]:
 //! the count trim `13e530` and the type pose `109050` (its kernel
 //! `object_update::type_pose`) in Rust, the element `1daea0`, the base
@@ -84,7 +94,8 @@
 //! | `bfe20` set flag | `eax` body `+4`, `ecx` `1e`, `edx` set |
 //! | `b6780`, `1c6440` (port declined and its dry pass faulted) | `eax` block; `ecx` block |
 //! | `1236f0` request (`1c6440`'s preload) | `eax` resource, `ecx` table with `cl` 1, `ebx` clip, `esi` element, `edi` graph (`edx` graph until a request returns) |
-//! | `a98b0`, `a9940` motion (port declined) | `ecx` object, `esi` out (`edi` second out) |
+//! | `a98b0`, `a9940` motion (ports off, or under [`Calls::new`]) | `ecx` object, `esi` out (`edi` second out) |
+//! | the motion record class's `+88` (`a9820`, virtual) | `ecx` this, `eax` record `+18`, `edx` table, `ebx` with `bl` 0, `esi` record `+1c`; stack: record `+18`, `+1c`, out |
 //! | `1090d0` after root | `ebx` object; stack: matrices |
 //! | `1daea0` element (`bdb60`) | `eax` tag index `<< 4`, `ecx` clip, `edx` graph, `ebx` object, `esi` count, `edi` mask; stack: clip |
 //! | `1cd590` base pose (`bdb60`) | `eax` out, `ecx` skeleton, `ebx`, `esi`, `edi`; stack: block, skeleton, 1.0, mask, out, 0, object |
@@ -110,7 +121,7 @@ use sim_objects::damage::guest::GuestMem;
 use sim_objects::object_getters::{self as getters, TrimStack};
 use sim_objects::object_update;
 use sim_objects::post_pose::node_matrices::Walk;
-use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, node_matrices, nodes_notify};
+use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, motion, node_matrices, nodes_notify};
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -119,8 +130,11 @@ use crate::typed_entries::TypedEntries;
 pub const LABEL: &str = "post-update shell: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 6] = [
+pub const REPLACED: [&points::Point; 9] = [
     &points::PHYSICS_COMPONENT_NODES,
+    &points::OBJECT_REPLICATED_READ,
+    &points::OBJECT_MOTION_POSITION,
+    &points::OBJECT_MOTION_BASIS,
     &points::OBJECT_COMPONENT_TRANSFORM,
     &points::OBJECT_NODE_MATRICES,
     &points::OBJECT_ANIMATE,
@@ -379,6 +393,36 @@ impl Calls {
         let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
         let mut h = NestedCalls { calls: inner, rust: true };
         let eax = component_nodes::component_nodes(&mut h, esp, r).await;
+        Some(Regs { eax, ..Regs::default() })
+    }
+
+    /// `a98b0` or `a9940`, the motion position or basis, as Rust from the
+    /// installed `bd090` where its leaf port declines (the record live): its
+    /// kernel (`sim_objects::post_pose::motion`)
+    /// entered at the call's `ESP` over [`NestedCalls`], the query `a9820`
+    /// in Rust and the record class's `+88` a guest call. `None` (a gap)
+    /// when its frame does not write.
+    async fn motion(&self, c: &GuestCall) -> Option<Regs> {
+        let esp = match self.framed(c, |_, esp| Ok(esp)) {
+            Ok(esp) => esp,
+            Err(f) => {
+                return logging::gap!(None, "node matrices bd090: the motion {:#x} frame faulted at {:#x}; it is a guest call", c.target, f.addr);
+            }
+        };
+        let e = self.cx.entry();
+        let r = motion::In {
+            object: c.ecx.unwrap_or(e.ecx),
+            ebx: c.ebx.unwrap_or(e.ebx),
+            esi: c.esi.unwrap_or(e.esi),
+            edi: c.edi.unwrap_or(e.edi),
+        };
+        let inner = Calls { cx: self.cx.clone(), low: self.low, leaves: self.leaves, mxcsr: self.mxcsr };
+        let mut h = NestedCalls { calls: inner, rust: true };
+        let eax = if c.target == addr::MOTION_POSITION {
+            motion::position(&mut h, esp, r).await
+        } else {
+            motion::basis(&mut h, esp, r).await
+        };
         Some(Regs { eax, ..Regs::default() })
     }
 
@@ -680,6 +724,8 @@ impl Callout for Calls {
                 addr::AFTER_ROOT => self.dispatcher(&c).await,
                 addr::ANIMATE => self.animate(&c).await,
                 addr::COMPONENT_NODES => self.component_nodes(&c).await,
+                // The leaf port declined (the record is live, or a fault).
+                addr::MOTION_POSITION | addr::MOTION_BASIS if self.leaves == (Leaves::Pose { ports: true }) => self.motion(&c).await,
                 // The leaf port declined (the preload is on, or a fault).
                 addr::ANIMATION_GRAPH if self.leaves == (Leaves::Pose { ports: true }) => {
                     let entry = c.esp(self.cx.entry().esp);
@@ -845,6 +891,33 @@ async fn component_nodes_with(cx: Cx, mut h: NestedCalls) -> EntryResult {
     Ok(Ret::new(eax, 12))
 }
 
+/// `a9820 (object: ecx; record)`; `ret 4`: the motion query, the record
+/// class's `+88` a guest call.
+pub async fn motion_query_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut h = Calls::new(&cx);
+    let eax = motion::query(&mut h, e.esp, e.ecx, motion::Saved { ebx: e.ebx, esi: e.esi }).await;
+    Ok(Ret::new(eax, 4))
+}
+
+/// `a98b0 (object: ecx, out: esi)`; `ret`: the query in Rust.
+pub async fn motion_position_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut h = Calls::new(&cx);
+    let r = motion::In { object: e.ecx, ebx: e.ebx, esi: e.esi, edi: e.edi };
+    let eax = motion::position(&mut h, e.esp, r).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `a9940 (object: ecx, up: esi, forward: edi)`; `ret`: the query in Rust.
+pub async fn motion_basis_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut h = Calls::new(&cx);
+    let r = motion::In { object: e.ecx, ebx: e.ebx, esi: e.esi, edi: e.edi };
+    let eax = motion::basis(&mut h, e.esp, r).await;
+    Ok(Ret::new(eax, 0))
+}
+
 /// `be1d0 (object: eax)`; `ret`.
 pub async fn nodes_notify_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
@@ -864,9 +937,17 @@ pub async fn attachments_entry(cx: Cx) -> EntryResult {
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS], install };
 
-/// The six run no guest body (docs/recompiler/emit/lift-pruning.md, "The
-/// replaced list").
+/// All but the motion query `a9820` run no guest body
+/// (docs/recompiler/emit/lift-pruning.md, "The replaced list"); the
+/// query's lifted callers `a969e`, `a970c` and `a97ac` keep its body.
 pub(crate) fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::OBJECT_REPLICATED_READ, LABEL, |cx| -> EntryFuture { Box::pin(motion_query_entry(cx)) });
+    b.raw()
+        .implement_async(&points::OBJECT_MOTION_POSITION, LABEL, |cx| -> EntryFuture { Box::pin(motion_position_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::OBJECT_MOTION_BASIS, LABEL, |cx| -> EntryFuture { Box::pin(motion_basis_entry(cx)) })
+        .replaces_guest();
     b.raw()
         .implement_async(&points::PHYSICS_COMPONENT_NODES, LABEL, |cx| -> EntryFuture { Box::pin(component_nodes_entry(cx)) })
         .replaces_guest();
