@@ -721,10 +721,8 @@ fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool
                 out.actions.push(copy(x.to_string()));
             }
         }
-        (_, Value::Float(x)) => {
-            if ui.menu_item(format!("Copy {x}")) {
-                out.actions.push(copy(x.to_string()));
-            }
+        (_, Value::Float(x)) if ui.menu_item(format!("Copy {x}")) => {
+            out.actions.push(copy(x.to_string()));
         }
         _ => {}
     }

@@ -894,7 +894,7 @@ impl TextUi {
         }
         match &self.note {
             Some(Ok(done)) => ui.text_disabled(done),
-            Some(Err(why)) => crate::ui::message::line(ui, "text-1", &why, theme::ERROR),
+            Some(Err(why)) => crate::ui::message::line(ui, "text-1", why, theme::ERROR),
             None => {}
         }
         if save || reset {

@@ -124,7 +124,7 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     };
     let of = app.imports_source_rows(game, rows).into_iter().find(|s| s.id == p.source).map(|s| s.kind.label().to_owned());
     let what = of.unwrap_or_else(|| p.source.clone());
-    let share = if p.total > 0 { format!(" {} %", (p.done * 100 / p.total).min(100)) } else { String::new() };
+    let share = (p.done * 100).checked_div(p.total).map(|v| format!(" {} %", v.min(100))).unwrap_or_default();
     let step = if p.line.is_empty() { format!("Converting {what}{share}") } else { format!("{what}{share}: {}", p.line) };
     let width = ui.content_region_avail()[0];
     if width < 260.0 {
@@ -370,7 +370,7 @@ fn detail_body(ui: &Ui, app: &mut App) {
     if let Some(log) = &app.imports.log
         && log.game == game && log.map == app.imports.picked
     {
-        theme::section(ui, &format!("Import log · {}", log.map.as_deref().unwrap_or(game.dir())));
+        theme::section(ui, format!("Import log · {}", log.map.as_deref().unwrap_or(game.dir())));
         let mut back = false;
         let mut refresh = false;
         let mut reveal = None;

@@ -83,8 +83,7 @@ pub fn take_name(
             a.cues
                 .iter()
                 .filter(|c| c.call.starts_with("recording_play") && c.tick <= tick)
-                .filter(|c| c.ticks.is_none_or(|t| tick < c.tick.saturating_add(t.max(1))))
-                .next_back()
+                .rfind(|c| c.ticks.is_none_or(|t| tick < c.tick.saturating_add(t.max(1))))
                 .and_then(|c| c.source.clone())
         });
     if let Some(r) = retake {

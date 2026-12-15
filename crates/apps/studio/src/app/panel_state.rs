@@ -775,6 +775,18 @@ impl App {
     }
 }
 
+/// Whether a link's reason is the game still coming up: its map name, its
+/// editable tag index or its loaded map are not there yet.
+fn is_waiting(why: &str) -> bool {
+    why.starts_with("waiting for") || why.starts_with("the game is loading")
+}
+
+/// `text` as a sentence: its first letter in capitals.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -919,16 +931,4 @@ mod tests {
         assert_eq!(app.panel_state(Panel::Problems).fix(), Some(Fix::CheckProblems));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-/// Whether a link's reason is the game still coming up: its map name, its
-/// editable tag index or its loaded map are not there yet.
-fn is_waiting(why: &str) -> bool {
-    why.starts_with("waiting for") || why.starts_with("the game is loading")
-}
-
-/// `text` as a sentence: its first letter in capitals.
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

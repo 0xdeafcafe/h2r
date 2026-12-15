@@ -960,6 +960,9 @@ impl App {
     }
 }
 
+/// The status line when Block-out has no sketch to work on.
+pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1111,6 +1114,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
-/// The status line when Block-out has no sketch to work on.
-pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";

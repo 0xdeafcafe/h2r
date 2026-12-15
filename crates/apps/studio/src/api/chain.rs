@@ -223,7 +223,7 @@ fn sidebar_groups_json(app: &App) -> Value {
             .collect::<std::collections::HashSet<_>>()
     });
     let label = |g: map::FourCC| crate::fields::row::kind_name(&app.tags, g);
-    let groups = map_tags::groups(tags, view, only.as_ref(), &label);
+    let groups = map_tags::groups(tags, view, only.as_ref(), label);
     let label: &dyn Fn(map::FourCC) -> String = &label;
     map_tags::json(view, Some((tags, groups.as_slice(), label)))
 }

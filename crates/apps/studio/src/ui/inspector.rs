@@ -1228,6 +1228,11 @@ fn flag_bits(ui: &Ui, f: &FieldDef, first: i64, values: &[Value]) -> Option<Fiel
     out
 }
 
+/// A float field with `decimals` shown, for the volume frame's rows.
+fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
+    theme::number_f32(ui, label, value, width, speed, decimals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1350,9 +1355,4 @@ mod tests {
         assert_ne!(merge_key(&a, "position"), merge_key(&b, "position"));
         assert_ne!(merge_key(&a, "position"), merge_key(&a, "rotation"));
     }
-}
-
-/// A float field with `decimals` shown, for the volume frame's rows.
-fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
-    theme::number_f32(ui, label, value, width, speed, decimals)
 }

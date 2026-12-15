@@ -1200,7 +1200,7 @@ fn each_menu_page_opens_once_from_its_row_and_its_key() {
         app.sync_pages();
         let (keys, lit) = strip(&app);
         assert_eq!(keys.iter().filter(|k| **k == key).count(), 1, "{id}: one page, {keys:?}");
-        assert_eq!(lit, [key.clone()], "{id}: the one tab lit");
+        assert_eq!(lit, std::slice::from_ref(&key), "{id}: the one tab lit");
         let body = app.page_body(page);
         // The Tags home is the dock; no other page draws in the dock's Bench.
         assert!(page == Page::Tags || body != Body::Dock, "{id}: never in the dock's Bench");

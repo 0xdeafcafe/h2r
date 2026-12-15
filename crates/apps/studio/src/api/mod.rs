@@ -1698,7 +1698,7 @@ impl Api {
     /// Lends the serve loop's game link to the calls of one turn
     /// (`shell.capture` draws with it).
     pub(crate) fn lend(&mut self, play: &mut crate::play::Play) {
-        self.lent = Some(std::mem::replace(play, crate::play::Play::new()));
+        self.lent = Some(std::mem::take(play));
     }
 
     /// Takes the game link back after [`Self::lend`].
