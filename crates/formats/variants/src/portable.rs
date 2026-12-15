@@ -278,6 +278,23 @@ impl Bundle {
         description: &str,
         script: Option<Attach>,
     ) -> Result<Bundle, PortableError> {
+        Bundle::build(v, name, description, script, false)
+    }
+
+    /// [`Bundle::new`] keeping `v`'s extras: a preset's record, whose
+    /// extras are the script's settings with the preset's laid over them
+    /// (`crate::game_type::record_for_preset`).
+    pub fn of_preset(v: &GameVariant, name: &str, description: &str, script: Attach) -> Result<Bundle, PortableError> {
+        Bundle::build(v, name, description, Some(script), true)
+    }
+
+    fn build(
+        v: &GameVariant,
+        name: &str,
+        description: &str,
+        script: Option<Attach>,
+        keep_extras: bool,
+    ) -> Result<Bundle, PortableError> {
         check_name(name)?;
         check_description(description)?;
         let mut v = v.clone();
@@ -295,7 +312,7 @@ impl Bundle {
                 // The script's settings are the only source of the block's
                 // extras: the input record's own are not kept.
                 game_type = ir.header.game_type.row().label.to_owned();
-                let mut e = attached_settings(&ir, &v)?.ext();
+                let mut e = if keep_extras { attached_settings(&ir, &v)?; v.ext() } else { attached_settings(&ir, &v)?.ext() };
                 e.script = ext::Script {
                     mode: Mode::Rules,
                     prefix: id.0[..8].try_into().unwrap(),

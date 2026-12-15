@@ -134,12 +134,6 @@ impl App {
             ),
             Doc::Skulls => Err("a skull set has no preview: Play from here starts a mission with it".into()),
             Doc::Campaigns => Err("a campaign has no preview: Play from here starts one of its missions".into()),
-            Doc::GameVariants if self.session.is_open() => {
-                Err("a game variant previews by playing it: Save and launch in the open level".into())
-            }
-            Doc::GameVariants => {
-                Err("a game variant previews by playing it: open a level, then Save and launch in it".into())
-            }
             Doc::GameContent => Err("Game content has no preview: open a row in its editor to preview it".into()),
             Doc::Voice => Err(
                 "a voice has no preview in the game: a line previews as the sound it replaces".into(),

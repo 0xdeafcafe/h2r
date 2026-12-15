@@ -1,0 +1,137 @@
+# Game type presets: a game type and its variants in one `.rules` file
+
+Status: Built in the language, the record builder, the import and Studio. The game's own lists still take a variant as a `.h2variant` or a listed script, not a preset by name.
+Code: `crates/formats/rules/src/preset.rs` (`Preset`, `render`, `splice`), `lang/parse.rs` (`Parser::preset`), `lang/check.rs` (`Cx::presets`), `crates/formats/variants/src/game_type.rs` (`record_for_preset`, `from_preset`, `preset_of`, `import`). Tests: `rules::preset::tests`, `variants::game_type::tests`.
+Switch: none.
+
+A game type is one `.rules` file: its rules, its `settings`, and its
+presets. A preset is a named variant of the game type: the settings,
+record settings and option values a `.h2variant` holds, written as a
+block of the file. The rule that must hold: the record of a preset is
+the script's own record with the preset laid over it, and nothing else,
+so the same file gives the same variant everywhere.
+
+```text
+rules "Slayer+" 1                   preset "Pro"          preset "Quick"
+type slayer                         +-------------------+ +-------------------+
+option kill_points: int 1..5 = 1    | score_limit = 50  | | time_limit = 300s |
+settings { score_limit = 25 }  -->  | motion_sensor =   | |                   |
+on kill(victim, killer) { ... }     |   false           | |                   |
+                                    | kill_points = 2   | |                   |
+                                    +-------------------+ +-------------------+
+        one IR, one hash                 record_for_preset: the script's
+                                         record, the preset over it
+```
+
+## How it works
+
+### The block
+
+```text
+preset "Pro" {
+    about "Fifty kills, no radar."
+    score_limit = 50
+    motion_sensor = false
+    kill_points = 2
+    pace = fast
+    grace = 10s
+    setting_15 = 1
+}
+```
+
+A line is one of three, one a line or `;` between them:
+
+| Line | Names | Checked as |
+|---|---|---|
+| a row of `rules::settings::TABLE` | `score_limit`, `gravity` | the `settings` block's lines: `setting.unknown`, `setting.twice`, `setting.type`, `setting.value` |
+| one of the script's options | `kill_points` | the option's type and range; an enum takes a value's bare name or `Pace.fast`, a time whole seconds |
+| `setting_<n>` | a record setting no row names | a whole number; a number a row names is `setting.raw` ("setting_91 has a name: write team_play"); the record's clean-up holds its range when the variant is made |
+
+`about "..."` is the variant's description, at most 150 characters. A
+preset's name is a variant's name (1 to 31 characters, no `|`), unique in
+the file regardless of case (`preset.twice`, `preset.name`); a file holds
+at most 32 (`preset.many`). `preset` is a header word only before a
+string: a handler may still name a variable `preset`.
+
+### Not in the IR
+
+The compiler checks the presets and hands them back beside the blob
+(`lang::Compiled::presets`). They are not encoded: the blob, and so the
+script's hash, is the same whatever presets the file holds
+(`presets_leave_the_scripts_hash_alone`). Editing or adding a preset
+orphans nothing, and every preset's variant names the one script.
+
+### The record of a preset
+
+`variants::game_type::record_for_preset(ir, preset)`:
+
+1. The script's settings with the preset's rows laid over them
+   (`Preset::settings_over`), through `portable::settings_record`, which
+   picks the stock record as a script's own variant does.
+2. Each `setting_<n>` through `GameVariant::set`, then `record::refused`.
+3. The preset's name, and the mode-2 reference: the script's hash
+   prefix and the option bits of the preset's options over the defaults.
+
+`from_preset` makes the `.h2variant` of it: that record, the preset's
+`about` (else the script's), and the script with its source. A preset's
+extras (gravity, speed and the rest) are the script's and the preset's
+(`Bundle::of_preset`), where a script's own variant keeps only the
+script's.
+
+### Import
+
+`.h2variant` survives as the import from Halo 2 and as the export a
+playlist entry or Live needs. `preset_of(ir, record, name, about)` is the
+preset that makes a record: every row whose value differs from the
+script's own record, every other record setting that differs by number
+(settings that share a field, the score settings 1 to 9, count once),
+and, for a record that names this script, every option off its default.
+It returns what the preset still cannot carry, each by name, so an
+import says so.
+
+`import` files a variant under its game type: the script its record
+names (the file's own source, else one the caller knows by hash prefix),
+or, for a retail record with no script, a file that uses the built-in
+(`builtin_source`: `rules "Slayer" 1`, `type slayer`, `uses slayer`). The
+preset joins the file the caller already has for that game type; a name
+the file holds already gets a free one (`Pro 2`). A variant that names a
+script whose source is not at hand does not import (`NoSource`).
+
+### Editing one block
+
+`rules::preset::render` writes a preset as source (rows by index, then
+options, then record settings) and `splice(src, name, text)` replaces the
+named block, adds one after the last preset (or at the end), or removes
+one with the blank line before it. It returns `None` for text that does
+not parse, so an editor never rewrites a file it cannot read. A rendered
+preset compiles back to the same preset
+(`render_writes_what_compiles_back_to_the_same_preset`).
+
+## Interfaces
+
+- `rules::lang::diagnose` gives `Compiled::presets`; `rules::preset`
+  holds `Preset`, `render`, `splice`, `spans`, `check_name`.
+- `variants::game_type` makes records and `.h2variant` files of presets
+  and imports variants as presets.
+- Studio's game type page edits presets through `splice`
+  ([game-setup.md](../../apps/studio/game-setup.md#game-type-page)).
+
+## Rules and limits
+
+- A preset sets what a `.h2variant`'s record holds through rows,
+  options and record settings; bytes of the record that are no setting
+  (the unknown tail) are not carried.
+- A `uses` script has no options, so its presets name settings only.
+- Presets are root-file only: a module named with `use` may hold none
+  that the root file's editor rewrites.
+
+## Not verified
+
+- A preset's variant played through Custom Games or a playlist on a
+  running game. The tests stop at the record and the `.h2variant`.
+
+## Related
+
+- [rules-variants.md](../variants/rules-variants.md): the `settings`
+  block, the record of a script.
+- [variants.md](../variants/variants.md): the record and `.h2variant`.

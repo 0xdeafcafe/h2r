@@ -134,6 +134,8 @@ mod codex_menu;
 mod new_asset;
 mod textures;
 mod game_setup;
+mod game_content;
+mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 mod content_home;
@@ -1268,57 +1270,46 @@ impl Studio {
         }
     }
 
-    /// Game setup's tabs (docs/apps/studio/game-setup.md), each its own
-    /// document `doc`: Game content's filters, rows and the selected row's
-    /// detail; or Skulls', Campaigns' or Game variants' list, cards or
-    /// missions or form, and inspector.
+    /// Game setup's Skulls and Campaigns tabs (docs/apps/studio/
+    /// game-setup.md), each its own document `doc`: the list, the cards or
+    /// missions, and the inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let gs = &mut self.game_setup;
         frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| match doc {
-            Doc::GameContent => game_setup::content_filters(ui, app, actions),
-            Doc::Skulls => game_setup::skulls_list(ui, app, gs, actions),
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
-            _ => game_setup::variants_list(ui, app, gs, actions),
+            _ => game_setup::skulls_list(ui, app, gs, actions),
         });
-        // Game variants' inspector has nothing until a variant is open, and
-        // Campaigns' until there is a mission: the centre takes the rail
-        // meanwhile (the variants' form draws the page's dialogs).
-        let rail = match doc {
-            Doc::GameContent | Doc::Skulls => true,
-            Doc::Campaigns => !app.game_setup.campaign.missions.is_empty(),
-            _ => game_setup::variant_open(app),
-        };
+        // Campaigns' inspector has nothing until there is a mission: the
+        // centre takes the rail meanwhile.
+        let rail = doc != Doc::Campaigns || !app.game_setup.campaign.missions.is_empty();
         let centre = if rail {
             r[1]
         } else {
             frame::Rect { pos: r[1].pos, size: [r[2].pos[0] + r[2].size[0] - r[1].pos[0], r[1].size[1]] }
         };
         frame::pinned(ui.window("###game-setup-centre"), centre, WindowFlags::empty()).build(|| match doc {
-            Doc::GameContent => game_setup::content_rows(ui, app, actions),
-            Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => {
-                game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions);
-                if !rail {
-                    game_setup::variants_dialogs(ui, app, gs, actions);
-                }
-            }
+            _ => game_setup::skulls_cards(ui, app, actions),
         });
         if !rail {
             return;
         }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
-            Doc::GameContent => game_setup::content_detail(ui, app, actions),
-            Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
-            _ => game_setup::variants_inspector(ui, app, gs, actions),
+            _ => game_setup::skulls_inspector(ui, app, actions),
         });
     }
 
+    /// Game content over the whole bench: every game type in one table.
+    fn game_content_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect, actions: &mut Vec<Action>) {
+        frame::pinned(ui.window("Game content###game-content"), r, WindowFlags::empty())
+            .build(|| game_content::page(ui, app, actions));
+    }
+
     /// The game type page over the whole bench: the lens switch, then the
-    /// script editor, the game type's variants or its map setup.
+    /// script editor, the game type's presets or its map setup.
     fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Script {
+        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Rules {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
             WindowFlags::empty()

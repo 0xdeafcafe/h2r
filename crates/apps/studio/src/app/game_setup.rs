@@ -1,28 +1,25 @@
-//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets,
-//! the campaigns and the game variants, each a tab of its own
-//! (`Doc::Skulls`, `Doc::Campaigns`, `Doc::GameVariants`, opened by page
-//! key with `App::open_page`), and the Firefight and Siege tools of the
-//! Map home. Each saves as content of the edit target: a
-//! skull set and a campaign as a `data` item, a Firefight or Siege setup as
-//! the open map's map variant (`map-variant` item). The Game variants page
-//! makes `.h2variant` files of the game's `game-variants` folder.
+//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets
+//! and the campaigns, each a tab of its own (`Doc::Skulls`,
+//! `Doc::Campaigns`, opened by page key with `App::open_page`), and the
+//! Firefight and Siege tools of the Map home. Each saves as content of the
+//! edit target: a skull set and a campaign as a `data` item, a Firefight
+//! or Siege setup as the open map's map variant (`map-variant` item).
 //!
 //! **Game content** (`Doc::GameContent`, page key `game-content`,
-//! [`game_content`]) is the one way in to all of it, a tab of its own:
-//! one searchable list of the game types and rules scripts, the saved
-//! game variants, the map variants and the films. A game type
-//! opens on the game type page ([`game_type`]: its Script, Variants and
-//! Map setup lenses, each saving on its own). A mode the open level cannot
-//! take stays listed with [`mode_blocker`]'s reason.
+//! [`game_content`]) lists the game types, one `.rules` file each. A game
+//! type opens on the game type page ([`game_type`]: its Rules, Presets and
+//! Map setup lenses; the rules and the presets are one file and save
+//! together). A mode the open level cannot take stays listed with
+//! [`mode_blocker`]'s reason.
 pub mod campaign;
 pub mod game_content;
 pub mod game_type;
 pub mod firefight;
+pub mod presets;
 pub mod siege;
 pub mod skulls;
 pub mod steps;
 pub mod variant_doc;
-pub mod game_variants;
 
 use super::level_tab::LevelTab;
 pub use super::rules_edit::Resolve;
@@ -151,19 +148,18 @@ impl Check {
 pub struct GameSetup {
     pub skulls: skulls::SkullsPage,
     pub campaign: campaign::CampaignEditor,
-    pub variants: game_variants::VariantsPage,
+    /// The game type page's Presets lens.
+    pub presets: presets::PresetsPage,
     pub firefight: firefight::FirefightTool,
     pub siege: siege::SiegeTool,
     /// Game content's tab is open (`Doc::GameContent`): set by its page
     /// key, cleared when the tab closes.
     pub hub: bool,
-    /// Game content's search, kind filter and selected row (its id).
+    /// Game content's search and filter.
     pub content_query: String,
-    pub content_kind: Option<game_content::RowKind>,
-    pub content_pick: Option<String>,
-    /// Game content's rows, kept between frames, with whether the films
-    /// had been scanned when they were read.
-    pub rows: Option<(bool, Vec<game_content::Row>)>,
+    pub content_origin: Option<game_content::Origin>,
+    /// Game content's rows, kept between frames.
+    pub rows: Option<Vec<game_content::Row>>,
     /// The mode Game content points at: the one asked for that the open
     /// level cannot take.
     pub hub_focus: Option<MapMode>,
@@ -182,22 +178,8 @@ pub enum SetupAction {
     Campaign(campaign::CampaignEdit),
     Firefight(firefight::FirefightEdit),
     Siege(siege::SiegeEdit),
-    /// An edit of the Game variants page.
-    Variants(game_variants::VariantsEdit),
-    /// Give the open game variant to a playlist entry.
-    UseVariant { playlist: usize, entry: usize },
-    /// Save the open game variant and start it in Launch.
-    LaunchVariant,
-    /// Save the open game variant over a different variant saved under
-    /// its file name: only when chosen (Save keeps that one and saves a
-    /// copy).
-    ReplaceVariant,
-    /// Open the script a variant names in the Game types editor, by its
-    /// starter label (`rules.open {starter}` opens the same script).
-    OpenScript(String),
-    /// Open a game type's page on its Variants lens, by its starter label:
-    /// the way back to the open variant's own game type.
-    OpenGameType(String),
+    /// An edit of the open game type's presets (its Presets lens).
+    Preset(presets::PresetEdit),
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -205,7 +187,7 @@ pub enum SetupAction {
     Save(Saved),
     /// Save a skull set or a campaign whose file holds a different one in
     /// the edit target, as chosen: a copy beside it, or over it.
-    SaveAs(Saved, game_variants::SaveAs),
+    SaveAs(Saved, SaveAs),
     /// The answer to New or another saved set or campaign, waiting on the
     /// open one's unsaved edits ([`Replace`]).
     ResolveSkulls(Resolve),
@@ -217,10 +199,8 @@ pub enum SetupAction {
     /// Show Game content in the Game setup document, or go back to its
     /// page (`shell.menu game-content` shows it).
     Hub(bool),
-    /// Select a Game content row by its id.
-    ContentPick(String),
-    /// Show one kind of Game content row, or all.
-    ContentKind(Option<game_content::RowKind>),
+    /// Show the game types of one origin, or all.
+    ContentOrigin(Option<game_content::Origin>),
     /// Read Game content's rows again.
     ContentRefresh,
     /// Run a row's action ([`App::game_content_open`]).
@@ -253,8 +233,16 @@ pub enum Saved {
     Campaign,
     Firefight,
     Siege,
-    /// The open game variant, as a file of the `game-variants` folder.
-    Variants,
+}
+
+/// How Save treats a different skull set or campaign saved under the open
+/// one's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveAs {
+    /// Keep it: save the open one beside it under a free name.
+    Copy,
+    /// Overwrite it. Only when chosen.
+    Replace,
 }
 
 impl super::App {
@@ -271,23 +259,19 @@ impl super::App {
             SetupAction::ResolveCampaign(answer) => self.campaign_resolve(answer),
             SetupAction::Firefight(edit) => self.firefight_edit(edit),
             SetupAction::Siege(edit) => self.game_setup.siege.apply(edit),
-            SetupAction::Variants(edit) => self.variants_apply(edit),
-            SetupAction::UseVariant { playlist, entry } => self.variants_use(playlist, entry),
-            // The script editor's one dirty check asks before a changed
-            // script is replaced.
-            SetupAction::OpenScript(name) => match super::rules_edit::find_starter(&name) {
-                Some((label, _)) => self.game_type_open(&label, None, game_type::Lens::Script, false).map(|_| ()),
-                None => Err(format!("no built-in or example script named {name}")),
-            },
-            SetupAction::OpenGameType(label) => self.game_type_open(&label, None, game_type::Lens::Variants, false).map(|_| ()),
-            SetupAction::ReplaceVariant => {
-                self.game_setup.rows = None;
-                self.variants_save_as(game_variants::SaveAs::Replace).map(|path| self.info(format!("saved {}", path.display())))
+            SetupAction::Preset(edit) => {
+                // Only what the person did is said: the form's own changes
+                // show in the form.
+                let said = matches!(
+                    edit,
+                    presets::PresetEdit::Import(_) | presets::PresetEdit::Export(_) | presets::PresetEdit::Playtest
+                );
+                self.preset_apply(edit).map(|line| {
+                    if said {
+                        self.info(line);
+                    }
+                })
             }
-            // The game confirms a round on its own; until then it is asked.
-            SetupAction::LaunchVariant => self
-                .variants_launch()
-                .map(|path| self.info(format!("Launch requested: {} (the game starts the round when it answers)", path.display()))),
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
             SetupAction::OpenCampaign { package, path } => self.campaign_replace(Replace::Open { package, path }),
             SetupAction::Save(what) => {
@@ -316,19 +300,15 @@ impl super::App {
                 self.close_doc(super::Doc::GameContent);
                 Ok(())
             }
-            SetupAction::ContentPick(id) => {
-                self.game_setup.content_pick = Some(id);
-                Ok(())
-            }
-            SetupAction::ContentKind(kind) => {
-                self.game_setup.content_kind = kind;
+            SetupAction::ContentOrigin(origin) => {
+                self.game_setup.content_origin = origin;
                 Ok(())
             }
             SetupAction::ContentRefresh => {
                 self.game_setup.rows = None;
                 Ok(())
             }
-            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, false).map(|said| self.info(said)),
+            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, None, false).map(|said| self.info(said)),
             SetupAction::Lens(lens) => {
                 self.game_type_lens(lens);
                 Ok(())
@@ -393,8 +373,7 @@ impl super::App {
         self.game_setup.hub = true;
         self.game_setup.hub_focus = Some(mode);
         self.game_setup.content_query.clear();
-        self.game_setup.content_kind = None;
-        self.game_setup.content_pick = Some(game_content::mode_row(mode));
+        self.game_setup.content_origin = None;
         if let Err(why) = self.open_page(game_content::KIND) {
             self.error(why);
         }
@@ -418,18 +397,12 @@ impl super::App {
 
     /// Save `what` to the edit target.
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
-        if what == Saved::Variants {
-            let path = self.variants_save()?;
-            self.info(format!("saved {}", path.display()));
-            return Ok(());
-        }
         let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
         let path = match what {
             Saved::Skulls => self.skulls_save(&package),
             Saved::Campaign => self.campaign_save(&package),
             Saved::Firefight => self.firefight_save(&package),
             Saved::Siege => self.siege_save(&package),
-            Saved::Variants => unreachable!("saved to the game-variants folder above"),
         }
         .map_err(|e| e.to_string())?;
         self.info(format!("saved {path} in {package}"));
@@ -439,7 +412,7 @@ impl super::App {
     /// [`SetupAction::SaveAs`]: a skull set or a campaign to the edit
     /// target, as a copy beside a different one saved under its file, or
     /// over it.
-    fn save_setup_as(&mut self, what: Saved, how: game_variants::SaveAs) -> Result<(), String> {
+    fn save_setup_as(&mut self, what: Saved, how: SaveAs) -> Result<(), String> {
         let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
         let path = match what {
             Saved::Skulls => self.skulls_save_as(&package, how),
@@ -580,7 +553,7 @@ mod tests {
         assert!(app.game_setup.hub);
         assert_eq!(app.game_setup.hub_focus, Some(MapMode::Siege));
         assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent), "Game content is a tab, not a dialog");
-        assert_eq!(app.game_setup.content_pick, Some(game_content::mode_row(MapMode::Siege)));
+        assert_eq!(game_content::mode_row(MapMode::Siege), "script:siege", "Game content names the mode's row");
         let why = app.playtest_map_mode(MapMode::Firefight).unwrap_err();
         assert!(why.starts_with("Firefight: Needs a Halo 2 multiplayer map"), "{why}");
         app.run_game_setup(SetupAction::Hub(false));
@@ -588,7 +561,7 @@ mod tests {
     }
 
     use super::campaign::CampaignEdit;
-    use super::game_variants::{SaveAs, VariantsEdit};
+    use super::SaveAs;
     use super::skulls::SkullsEdit;
     use crate::app::package_doc;
     use content::package::Kind;
@@ -787,258 +760,4 @@ mod tests {
         assert_eq!(app.game_setup.campaign.missions.len(), 2, "Redo replays up to the last Remove");
     }
 
-    /// Review #9 and journey #2: 40 typed in a number field and Save
-    /// clicked straight away (no Enter) saves 40, the same record Enter
-    /// then Save writes; text that is not a number blocks Save and stays.
-    #[test]
-    fn save_takes_the_number_being_typed() {
-        let (mut app, dir) = with_package("typed");
-        let edit = |app: &mut crate::App, e: VariantsEdit| app.run_game_setup(SetupAction::Variants(e));
-        edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
-        let id = {
-            let e = app.variants_editor();
-            let v = e.current().unwrap();
-            let pages = e.schema().pages_for(v.game_type());
-            pages
-                .iter()
-                .flat_map(|p| p.settings.iter().copied())
-                .find(|id| e.schema().settings.get(id).is_some_and(|d| d.choices.is_empty()) && v.get(*id).is_some())
-                .expect("a setting typed as a number")
-        };
-        let now = app.variants_editor().current().unwrap().get(id).unwrap();
-        let typed = if now > 1 { now - 1 } else { now + 1 };
-        edit(&mut app, VariantsEdit::Name("Typed".into()));
-        // What the field holds after typing, before Enter, Tab or a click.
-        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
-        assert!(app.game_setup.variants.dirty());
-        let clicked = app.variants_save().unwrap();
-        assert!(app.game_setup.variants.drafts.is_empty());
-        assert_eq!(app.variants_editor().current().unwrap().get(id), Some(typed));
-        let read = |path: &std::path::Path| variants::portable::import(&std::fs::read_to_string(path).unwrap()).unwrap().0;
-        assert_eq!(read(&clicked).get(id), Some(typed), "Save wrote what was typed");
-
-        // Enter then Save: the same record.
-        edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
-        edit(&mut app, VariantsEdit::Name("Entered".into()));
-        app.game_setup.variants.drafts.insert(id, format!("{typed}"));
-        edit(&mut app, VariantsEdit::Commit);
-        let entered = app.variants_save().unwrap();
-        assert_eq!(read(&entered).get(id), read(&clicked).get(id));
-
-        // Not a number: Save refuses and the text stays.
-        app.game_setup.variants.drafts.insert(id, "4x".into());
-        let why = app.variants_save().unwrap_err();
-        assert!(why.contains("not a whole number"), "{why}");
-        assert_eq!(app.game_setup.variants.drafts.get(&id).map(String::as_str), Some("4x"));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// The fallback model's flag settings 11 and 12, each a bit (0 or 1).
-    fn flag_settings(app: &mut crate::App) -> (variants::record::SettingId, variants::record::SettingId) {
-        use super::game_variants::setting_bounds;
-        let e = app.variants_editor();
-        let v = e.current().unwrap();
-        let mut ids = e
-            .schema()
-            .pages_for(v.game_type())
-            .into_iter()
-            .flat_map(|p| p.settings)
-            .filter(|id| setting_bounds(*id) == Some((0, 1)) && v.get(*id).is_some() && e.schema().settings[id].choices.is_empty());
-        (ids.next().expect("a 0-or-1 number"), ids.next().expect("another"))
-    }
-
-    /// Blind review #10: `1a` left in one setting, then another setting
-    /// changed: the first keeps its text and its reason, and Save refuses
-    /// naming it until it is corrected. A value out of the setting's
-    /// range is refused at its field with the values it takes.
-    #[test]
-    fn a_correction_waits_at_its_own_field_while_another_is_edited() {
-        let (mut app, dir) = with_package("drafts");
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        app.variants_apply(VariantsEdit::Name("Corrected".into())).unwrap();
-        let (a, b) = flag_settings(&mut app);
-        app.game_setup.variants.drafts.insert(a, "1a".into());
-        let _ = app.variants_apply(VariantsEdit::Commit);
-        let next = 1 - app.variants_editor().current().unwrap().get(b).unwrap();
-        app.game_setup.variants.drafts.insert(b, next.to_string());
-        let why = app.variants_apply(VariantsEdit::Commit).unwrap_err();
-        assert!(why.contains("not a whole number"), "{why}");
-        assert_eq!(app.variants_editor().current().unwrap().get(b), Some(next), "the other setting committed");
-        assert_eq!(app.game_setup.variants.drafts.get(&a).map(String::as_str), Some("1a"), "the correction still waits");
-        assert!(app.variants_save().is_err(), "Save waits for it");
-        app.game_setup.variants.drafts.insert(a, "10".into());
-        let why = app.variants_save().unwrap_err();
-        assert!(why.contains("10 is not 0 or 1"), "{why}");
-        app.game_setup.variants.drafts.insert(a, "0".into());
-        app.variants_save().unwrap();
-        assert!(app.game_setup.variants.drafts.is_empty());
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Blind review #9: a changed variant with a typed number left in a
-    /// field, its tab closed with Discard and close: nothing is unsaved,
-    /// so the exit has no row for it and the next New asks nothing.
-    #[test]
-    fn discard_and_close_leaves_no_hidden_variant() {
-        use crate::app::Doc;
-        let (mut app, dir) = with_package("discard");
-        app.open_page("game-variants").unwrap();
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        let (a, _) = flag_settings(&mut app);
-        app.variants_apply(VariantsEdit::Name("Gone".into())).unwrap();
-        app.game_setup.variants.drafts.insert(a, "1a".into());
-        assert!(app.game_setup.variants.dirty());
-        app.discard_doc_edits(Doc::GameVariants);
-        assert!(!app.game_setup.variants.dirty(), "the typed number went too");
-        assert!(app.game_setup.variants.drafts.is_empty());
-        assert!(app.unsaved_drafts().is_empty(), "the exit asks about nothing: {:?}", app.unsaved_drafts());
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        assert!(app.game_setup.variants.pending.is_none(), "New asks nothing");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Review #5: Slow slayer open on Slayer's page, then the page switched
-    /// to Oddball: the Oddball page offers no Save of the Slayer variant,
-    /// says whose it is and how to get back, and the variant is kept.
-    #[test]
-    fn another_game_types_variant_is_not_saved_from_this_page() {
-        use super::game_type::Lens;
-        let mut app = crate::App::new();
-        let label = |name: &str| crate::app::rules_edit::find_starter(name).unwrap().0;
-        let (slayer, oddball) = (label("slayer"), label("oddball"));
-        assert!(app.game_type_open(&slayer, None, Lens::Variants, false).unwrap());
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        app.variants_apply(VariantsEdit::Name("Slow slayer".into())).unwrap();
-        assert!(app.variants_elsewhere().is_none());
-        assert!(app.game_type_save_refusal(Lens::Variants).is_none());
-        assert!(app.game_type_open(&oddball, None, Lens::Variants, true).unwrap());
-        let other = app.variants_elsewhere().expect("the Slayer variant is not Oddball's");
-        assert_eq!(other.name, "Slow slayer");
-        assert_eq!(other.home.as_deref(), Some(slayer.as_str()));
-        let why = app.game_type_save(Lens::Variants).unwrap_err();
-        assert!(why.contains("Slow slayer"), "{why}");
-        assert!(app.game_setup.variants.dirty(), "the variant and its edits are kept");
-        assert!(app.game_type_open(&slayer, None, Lens::Variants, true).unwrap());
-        assert!(app.variants_elsewhere().is_none(), "back on its own page");
-    }
-
-    /// Review #8: the entry picked in friday.dat is not the destination
-    /// once saturday.dat is open: Give to entry needs a fresh pick.
-    #[test]
-    fn a_playlist_entry_stays_in_its_own_file() {
-        let (mut app, dir) = with_package("entry");
-        let (friday, saturday) = (dir.join("friday.dat"), dir.join("saturday.dat"));
-        for p in [&friday, &saturday] {
-            std::fs::write(p, hopper_edit::fixture::sample().build()).unwrap();
-        }
-        app.dispatch(crate::app::Action::OpenHopper(friday.clone()));
-        let entries = app.variants_entries();
-        let (p, _, list) = entries.first().expect("a playlist in use");
-        let at = (*p, list.first().expect("an entry").0);
-        app.variants_apply(VariantsEdit::Target(Some(at))).unwrap();
-        assert_eq!(app.variants_target(), Some(at));
-        app.dispatch(crate::app::Action::OpenHopper(saturday));
-        assert_eq!(app.variants_target(), None, "another file: no destination");
-        app.dispatch(crate::app::Action::OpenHopper(friday));
-        assert_eq!(app.variants_target(), Some(at), "its own file again");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Blind review #4: the entry picked is moved down a row; Give to entry
-    /// gives the variant to that entry in its new row, not to whatever
-    /// took its old row, and a removed entry asks for a fresh pick.
-    #[test]
-    fn give_to_entry_follows_the_entry_not_the_row() {
-        let (mut app, dir) = with_package("follow");
-        let hop = dir.join("multiplayer_hopper.dat");
-        std::fs::write(&hop, hopper_edit::fixture::sample().build()).unwrap();
-        app.dispatch(crate::app::Action::OpenHopper(hop));
-        let p = app.variants_entries().iter().find(|(_, _, l)| l.len() >= 2).expect("a playlist of two").0;
-        app.variants_apply(VariantsEdit::Target(Some((p, 0)))).unwrap();
-        let picked = app.hoppers.hoppers().unwrap()[p].records[0].clone();
-        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Move { playlist: p, entry: 0, to: 1 }));
-        assert_eq!(app.variants_target(), Some((p, 1)), "the entry moved down a row");
-        assert_eq!(app.hoppers.hoppers().unwrap()[p].records[1], picked);
-        app.hoppers.edit(|h| h[p].title = "Renamed".into());
-        assert_eq!(app.variants_target(), Some((p, 1)), "a renamed playlist keeps the entry");
-        app.dispatch(crate::app::Action::EditPlaylist(crate::app::PlaylistEdit::Remove { playlist: p, entry: 1 }));
-        assert_eq!(app.variants_target(), None, "the entry is gone: pick again");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Blind review #8: a different variant saved under a name at the
-    /// 31-unit limit: Save writes one copy whose name the record holds and
-    /// differs from the original, and saving again rewrites that copy
-    /// rather than making a third file.
-    #[test]
-    fn a_copy_of_a_full_length_name_is_one_file_and_renamed() {
-        let (mut app, dir) = with_package("dupname");
-        let full = "1234567890123456789012345678901";
-        assert_eq!(full.encode_utf16().count(), variants::record::MAX_NAME_UNITS);
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
-        let first = app.variants_save().unwrap();
-        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
-        app.variants_apply(VariantsEdit::Name(full.into())).unwrap();
-        let copy = app.variants_save().unwrap();
-        assert_ne!(copy, first);
-        let name = app.variants_editor().current().unwrap().name();
-        assert_ne!(name, full, "the copy is told apart by name");
-        assert!(name.ends_with(" 2") && name.encode_utf16().count() <= variants::record::MAX_NAME_UNITS, "{name}");
-        let again = app.variants_save().unwrap();
-        assert_eq!(again, copy, "the second Save rewrites the copy");
-        assert_eq!(app.variants_files_typed().len(), 2, "two files, not three");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Blind review #14: with a different variant under the name, the
-    /// inspector's words keep both files: the warning names the file kept,
-    /// the copy line names the copy and its name, Save says it writes a
-    /// copy, and Replace names the file it would overwrite.
-    #[test]
-    fn the_overwrite_warning_names_both_files() {
-        let (mut app, dir) = with_package("overwrite");
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
-        let first = app.variants_save().unwrap();
-        assert_eq!(app.variants_destination().unwrap().save_label(), "Save", "its own file");
-        app.variants_apply(VariantsEdit::New(variants::GameType::Oddball)).unwrap();
-        app.variants_apply(VariantsEdit::Name("Slayer Pro".into())).unwrap();
-        let d = app.variants_destination().unwrap();
-        assert_eq!(d.save_label(), "Save a copy");
-        let [warning, copy, replace] = d.copy_words().expect("a different variant holds the name");
-        let kept = first.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(warning.contains(&kept), "{warning}");
-        assert!(copy.contains("Slayer Pro 2") && copy.contains("Slayer Pro 2.h2variant"), "{copy}");
-        assert_eq!(replace, format!("Replace {kept}..."));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Review #10: with the Game variants form in front, Edit > Undo is the
-    /// form's Undo whatever tool is behind, and is off when the form has
-    /// no step, never a background document's.
-    #[test]
-    fn edit_undo_is_the_variant_forms_own() {
-        use crate::app::edit_owner::EditOwner;
-        use crate::app::{Doc, ToolKind};
-        let (mut app, dir) = with_package("undo");
-        let hop = dir.join("multiplayer_hopper.dat");
-        std::fs::write(&hop, hopper_edit::fixture::sample().build()).unwrap();
-        app.dispatch(crate::app::Action::OpenHopper(hop));
-        app.hoppers.edit(|h| h[0].title = "Edited".into());
-        assert!(app.tool_dirty(ToolKind::Playlists));
-        app.open_page("game-variants").unwrap();
-        app.variants_apply(VariantsEdit::New(variants::GameType::Slayer)).unwrap();
-        app.variants_apply(VariantsEdit::Name("Score".into())).unwrap();
-        assert_eq!(app.front_page(), crate::app::shell::Page::Doc(Doc::GameVariants));
-        assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::GameVariants)));
-        app.edit_run(true);
-        assert_ne!(app.variants_editor().current().unwrap().name(), "Score", "the form's step was taken");
-        assert!(app.tool_dirty(ToolKind::Playlists), "the playlist edit is left alone");
-        while app.variants_editor().can_undo() {
-            app.edit_run(true);
-        }
-        assert_eq!(app.edit_owner(true), None, "off, not the playlist's");
-        let _ = std::fs::remove_dir_all(dir);
-    }
 }

@@ -163,8 +163,8 @@ mod tests {
         let app = App::new();
         let (what, discard) = doing(&app, Some(&Action::CloseDoc(Doc::Skulls)));
         assert_eq!((what.as_str(), discard), ("closing the Skulls tab", "Discard and close"));
-        let (what, _) = doing(&app, Some(&Action::CloseDoc(Doc::GameVariants)));
-        assert_eq!(what, "closing the Game variants tab");
+        let (what, _) = doing(&app, Some(&Action::CloseDoc(Doc::Campaigns)));
+        assert_eq!(what, "closing the Campaigns tab");
         assert!(doing(&app, Some(&Action::CloseDoc(Doc::Map))).0.starts_with("closing the scenario "));
         assert_eq!(doing(&app, Some(&Action::Quit)).0, "quitting");
     }

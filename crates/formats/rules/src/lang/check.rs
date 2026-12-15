@@ -83,6 +83,9 @@ pub struct Checked<'s> {
     pub settings: Vec<ir::Setting>,
     /// The Quick Options marks, in the script's order.
     pub quick: Vec<ir::Quick>,
+    /// The `preset` blocks, in the script's order, each checked as the
+    /// `settings` block is (docs/formats/rules/rules-presets.md).
+    pub presets: Vec<crate::preset::Preset>,
     /// The `type` line's game type; `None` when it is missing or unknown.
     pub game_type: Option<game::Type>,
     /// The `uses` line's built-in game: the script holds settings only.
@@ -177,6 +180,9 @@ struct Var {
 struct Opt {
     name: String,
     ty: Type,
+    /// The lowest and highest value, whole seconds for a `time`; `None`
+    /// while the declaration is in error.
+    range: Option<(i32, i32)>,
 }
 
 struct Table {
@@ -346,6 +352,7 @@ struct Cx<'s> {
     engine: Option<u8>,
     settings: Vec<ir::Setting>,
     quick: Vec<ir::Quick>,
+    presets: Vec<crate::preset::Preset>,
     game_type: Option<game::Type>,
     uses: Option<game::Type>,
 }
@@ -491,6 +498,7 @@ impl<'s> Cx<'s> {
             engine: None,
             settings: Vec::new(),
             quick: Vec::new(),
+            presets: Vec::new(),
             game_type: None,
             uses: None,
         }
@@ -549,6 +557,7 @@ impl<'s> Cx<'s> {
             templates: self.templates,
             settings: self.settings,
             quick: self.quick,
+            presets: self.presets,
             game_type: self.game_type,
             uses: self.uses,
         }
@@ -621,6 +630,7 @@ impl<'s> Cx<'s> {
         }
         self.show_decls();
         self.quick_marks();
+        self.presets();
         self.label_clashes();
         self.const_clashes();
         for item in &script.items {
@@ -788,37 +798,152 @@ impl<'s> Cx<'s> {
         let Some(block) = &s.settings else { return };
         let mut seen: Vec<(u16, Pos)> = Vec::new();
         for line in &block.lines {
-            let Some((index, row)) = settings::named(&line.name) else {
-                let m = match settings::nearest(&line.name) {
-                    Some(near) => format!("no setting named {}. Did you mean {near}?", line.name),
-                    None => format!("no setting named {}", line.name),
-                };
-                self.err("setting.unknown", line.pos, m);
-                continue;
-            };
-            if let Some(&(_, first)) = seen.iter().find(|(i, _)| *i == index) {
-                let m = format!("{} is set twice; it is first set on line {}", line.name, first.line);
-                self.err("setting.twice", line.pos, m);
-                continue;
-            }
-            seen.push((index, line.pos));
-            if let Some(e) = self.engine
-                && !row.applies(e)
-            {
-                let m = format!(
-                    "{} is a {} setting; this script's record is {}'s",
-                    row.name,
-                    row.carrier_words(),
-                    settings::carrier_label(e)
-                );
-                self.err("setting.type", line.pos, m);
-                continue;
-            }
-            if let Some(value) = self.setting_value(row, &line.value) {
-                self.settings.push(ir::Setting { index, value });
+            if let Some(setting) = self.setting_line(line, &mut seen) {
+                self.settings.push(setting);
             }
         }
         self.settings.sort_by_key(|s| s.index);
+    }
+
+    /// One `name = value` line naming a row of [`settings::TABLE`]: the row
+    /// is known, named once among `seen`, applies to the script's game and
+    /// takes the value; else `None` after reporting why.
+    fn setting_line(&mut self, line: &SettingLine, seen: &mut Vec<(u16, Pos)>) -> Option<ir::Setting> {
+        let Some((index, row)) = settings::named(&line.name) else {
+            let m = match settings::nearest(&line.name) {
+                Some(near) => format!("no setting named {}. Did you mean {near}?", line.name),
+                None => format!("no setting named {}", line.name),
+            };
+            self.err("setting.unknown", line.pos, m);
+            return None;
+        };
+        if let Some(&(_, first)) = seen.iter().find(|(i, _)| *i == index) {
+            let m = format!("{} is set twice; it is first set on line {}", line.name, first.line);
+            self.err("setting.twice", line.pos, m);
+            return None;
+        }
+        seen.push((index, line.pos));
+        if let Some(e) = self.engine
+            && !row.applies(e)
+        {
+            let m = format!(
+                "{} is a {} setting; this script's record is {}'s",
+                row.name,
+                row.carrier_words(),
+                settings::carrier_label(e)
+            );
+            self.err("setting.type", line.pos, m);
+            return None;
+        }
+        let value = self.setting_value(row, &line.value)?;
+        Some(ir::Setting { index, value })
+    }
+
+    /// The `preset` blocks (docs/formats/rules/rules-presets.md): each a
+    /// name of its own, at most [`crate::preset::MAX_PRESETS`] of them, an
+    /// `about` within the description's cap, and lines that each name a
+    /// row of the table (checked as the `settings` block's are), a
+    /// `setting_<n>` the table has no row for, or one of the script's
+    /// options with a value in its range, each named once.
+    fn presets(&mut self) {
+        use crate::preset::{self, Preset, Raw};
+        let s = self.script;
+        if let Some(extra) = s.presets.get(preset::MAX_PRESETS) {
+            let m = format!("a game type has at most {} presets; this one has {}", preset::MAX_PRESETS, s.presets.len());
+            self.err("preset.many", extra.pos, m);
+        }
+        let mut names: Vec<(&str, Pos)> = Vec::new();
+        for decl in &s.presets {
+            if let Err(why) = preset::check_name(&decl.name) {
+                self.err("preset.name", decl.pos, format!("the preset's name {why}"));
+            }
+            if let Some(&(_, first)) = names.iter().find(|(n, _)| n.eq_ignore_ascii_case(&decl.name)) {
+                let m = format!("a preset named \"{}\" is first declared on line {}", decl.name, first.line);
+                self.err("preset.twice", decl.pos, m);
+                continue;
+            }
+            names.push((decl.name.as_str(), decl.pos));
+            if let Some((about, at)) = &decl.about
+                && let Err(why) = preset::check_about(about)
+            {
+                self.err("preset.about", *at, format!("the preset's about {why}"));
+            }
+            let mut out = Preset {
+                name: decl.name.clone(),
+                about: decl.about.as_ref().map(|(a, _)| a.clone()),
+                settings: Vec::new(),
+                raw: Vec::new(),
+                options: Vec::new(),
+            };
+            let mut seen: Vec<(u16, Pos)> = Vec::new();
+            let mut seen_other: Vec<(&str, Pos)> = Vec::new();
+            for line in &decl.lines {
+                let other = preset::raw_setting(&line.name).is_some()
+                    || self.options.iter().any(|o| o.name == line.name);
+                if !other {
+                    if let Some(setting) = self.setting_line(line, &mut seen) {
+                        out.settings.push(setting);
+                    }
+                    continue;
+                }
+                if let Some(&(_, first)) = seen_other.iter().find(|(n, _)| *n == line.name) {
+                    let m = format!("{} is set twice; it is first set on line {}", line.name, first.line);
+                    self.err("setting.twice", line.pos, m);
+                    continue;
+                }
+                seen_other.push((line.name.as_str(), line.pos));
+                if let Some(setting) = preset::raw_setting(&line.name) {
+                    let engine = self.engine;
+                    if let Some(row) = settings::TABLE.iter().find(|r| engine.and_then(|e| r.setting(e)) == Some(setting)) {
+                        let m = format!("{} has a name: write {}", line.name, row.name);
+                        self.err("setting.raw", line.pos, m);
+                        continue;
+                    }
+                    match self.fold(&line.value, true) {
+                        Ok(Folded { ty: Type::Int, v }) if i32::try_from(v).is_ok() => {
+                            out.raw.push(Raw { setting, value: v as i32 });
+                        }
+                        Ok(_) => self.err("setting.value", line.value.pos, format!("{} takes a whole number", line.name)),
+                        Err(NoFold::NotConstant) => {
+                            let m = format!("{} takes a constant value, not {}", line.name, describe(&line.value));
+                            self.err("setting.value", line.value.pos, m);
+                        }
+                        Err(NoFold::Reported) => {}
+                    }
+                    continue;
+                }
+                let Some(index) = self.options.iter().position(|o| o.name == line.name) else { continue };
+                let (ty, range) = (self.options[index].ty, self.options[index].range);
+                let Some((lo, hi)) = range else { continue };
+                let value = match (&line.value.kind, ty) {
+                    // An enum option takes a value's bare name, as a choice
+                    // setting does.
+                    (ExprKind::Name(n), Type::Enum(e)) if self.const_ix(n).is_none() => {
+                        match self.enums[e as usize].1.iter().position(|v| v == n) {
+                            Some(k) => Some(k as i32),
+                            None => {
+                                let (ename, variants) = &self.enums[e as usize];
+                                let m = format!("{} is a {ename}: {}", line.name, variants.join(", "));
+                                self.err("setting.value", line.value.pos, m);
+                                None
+                            }
+                        }
+                    }
+                    _ => self.option_value(&line.value, ty),
+                };
+                let Some(value) = value else { continue };
+                if !(lo..=hi).contains(&value) {
+                    let unit = if ty == Type::Time { "s" } else { "" };
+                    let m = format!("{} is {lo}{unit} to {hi}{unit}, and {value}{unit} is outside", line.name);
+                    self.err("setting.value", line.value.pos, m);
+                    continue;
+                }
+                out.options.push((line.name.clone(), ir::OptionValue::Int(i64::from(value))));
+            }
+            out.settings.sort_by_key(|s| s.index);
+            out.raw.sort_by_key(|r| r.setting);
+            self.presets.push(out);
+        }
     }
 
     /// The value a settings line gives its row, or `None` after reporting
@@ -1473,6 +1598,7 @@ impl<'s> Cx<'s> {
         self.options.push(Opt {
             name: o.name.clone(),
             ty,
+            range: None,
         });
         let time = ty == Type::Time;
         let range = match ty {
@@ -1516,6 +1642,9 @@ impl<'s> Cx<'s> {
         let description_len = o.description.as_ref().map_or(0, |d| d.len());
         if label_len > ir::MAX_TEXT_BYTES || description_len > ir::MAX_TEXT_BYTES {
             self.err("limit", pos, "text is at most 128 bytes");
+        }
+        if let Some(last) = self.options.last_mut() {
+            last.range = Some(range);
         }
         let bits_of = |lo: i32, hi: i32| {
             let span = (hi as i64 - lo as i64).max(0) as u64;

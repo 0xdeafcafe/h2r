@@ -12,9 +12,8 @@
 //! link page with a stack of its own: the font is the whole chain, and a
 //! step it lacks is off rather than taken from an editor behind the page.
 //! The Cinematics page is the cinematic's history alone
-//! ([`EditOwner::Cinematic`]). The open game variant's form (the Game
-//! variants tab, or the game type page's Variants lens) is the variant's
-//! stack alone, as the font is. A document drawn over the Engine bench
+//! ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
+//! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
 //! never the Playlists tool's behind it, and while it holds unsaved edits
 //! it has no step for, nothing behind it is taken either: its newest edit
@@ -69,13 +68,6 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
-        }
-        // The open game variant's form in front (its own tab, or the game
-        // type page's Variants lens) claims the keys whatever tool is
-        // behind it: the menu, the keys and the form's Undo take the same
-        // step, and a step it lacks is off.
-        if self.variant_form_in_front() {
-            return vec![EditOwner::Doc(Doc::GameVariants)];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -166,12 +158,11 @@ impl App {
             if undo { u } else { r }
         };
         let front = self.edit_chain().into_iter().find(can);
-        // With a font open on the Fonts page, or a game variant's form in
-        // front, a step it lacks is off: it never falls through to an
-        // editor behind the page (undoing another document stays an
-        // explicit choice, made in that document). Nor does it from a
+        // With a font open on the Fonts page, a step it lacks is off: it
+        // never falls through to an editor behind the page (undoing another
+        // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for.
-        if front.is_some() || self.fonts_in_front() || self.variant_form_in_front() || self.front_doc_unstepped() {
+        if front.is_some() || self.fonts_in_front() || self.front_doc_unstepped() {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
@@ -192,24 +183,6 @@ impl App {
     /// font's alone.
     fn fonts_in_front(&self) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
-    }
-
-    /// The open game variant's form is in front: the Game variants tab,
-    /// or the game type page on its Variants lens showing that variant. A
-    /// retail type's page shows no form for a variant of another retail
-    /// type (`App::variants_elsewhere`), so the keys are not its there.
-    fn variant_form_in_front(&self) -> bool {
-        let Some(e) = self.game_setup.variants.editor() else { return false };
-        let Some(v) = e.current() else { return false };
-        match self.front_page() {
-            super::shell::Page::Doc(Doc::GameVariants) => true,
-            super::shell::Page::Doc(Doc::Rules) => {
-                let retail = self.game_type_info().retail;
-                self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Variants
-                    && retail.is_none_or(|t| t == v.game_type())
-            }
-            _ => false,
-        }
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs

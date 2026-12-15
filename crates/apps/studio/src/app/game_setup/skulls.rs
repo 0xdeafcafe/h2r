@@ -17,7 +17,7 @@ use super::super::App;
 use super::super::edit_target::slug_of;
 use super::super::package_doc::{self, Refusal};
 use super::Replace;
-use super::game_variants::SaveAs;
+use super::SaveAs;
 use super::steps::Steps;
 
 /// Where an open set was read from or last saved to.

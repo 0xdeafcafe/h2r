@@ -68,6 +68,7 @@ mod interact_tests;
 mod forge_mode_tests;
 mod forge_tests;
 mod live_account_tests;
+mod playlists_tests;
 mod mods_tests;
 mod camera_track_tests;
 mod cinematic_authoring_tests;
@@ -312,10 +313,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SIEGE_PLAN
         | m::SIEGE_SET
         | m::SIEGE_SAVE
-        | m::VARIANTS_SET
-        | m::VARIANTS_SAVE
-        | m::VARIANTS_USE
         | m::GAME_TYPE_SAVE => game_setup_tests::setup(api, app, t, name),
+        n if n.starts_with("game_type.preset.") => game_setup_tests::setup(api, app, t, n),
         // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
@@ -976,13 +975,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(
                 m::DOC_OPEN,
                 json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}),
-            )
+            );
+            // Playlists are a Live admin's tool.
+            app.live_account = crate::app::live_account::tests::admin();
         }
         m::PLAYLIST_ENTRY_VARIANT => {
             c(
                 m::DOC_OPEN,
                 json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}),
             );
+            app.live_account = crate::app::live_account::tests::admin();
             // The entry takes the script open in the editor.
             app.rules.open_starter("slayer").unwrap();
         }
@@ -2215,6 +2217,8 @@ fn every_method_in_methods_has_a_test() {
                         // The mission's level is open, and its start goes
                         // to a game (api/tests/game_setup_tests.rs).
                         | m::CAMPAIGN_PLAY
+                        // So does a preset's playtest.
+                        | m::GAME_TYPE_PRESET_PLAYTEST
                         // No game of its own to shoot, and no disc or h2 here.
                         | m::STAGE_SHOOT
                         | m::STAGE_OPEN
@@ -3970,6 +3974,7 @@ fn undo_and_redo_through_the_api_for_each_document() {
 
     let hop = t.path("multiplayer_hopper.dat").display().to_string();
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": hop}));
+    app.live_account = crate::app::live_account::tests::admin();
     call(
         &mut api,
         &mut app,
@@ -4048,6 +4053,7 @@ fn the_window_and_the_api_make_identical_documents() {
 
     // Playlists: the table's row buttons apply the same edits.
     let hop = |t: &Temp| t.path("multiplayer_hopper.dat");
+    agent.live_account = crate::app::live_account::tests::admin();
     ui.dispatch(Action::OpenHopper(hop(&t)));
     let edits = [
         PlaylistEdit::Weight {
@@ -4608,6 +4614,7 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
     // The title field: each keystroke's text as a PlaylistEdit, merged
     // under the field's key, then sealed.
     let hop = |t: &Temp| t.path("multiplayer_hopper.dat");
+    agent.live_account = crate::app::live_account::tests::admin();
     ui.dispatch(Action::OpenHopper(hop(&t)));
     for text in ["T", "Te", "Team"] {
         let e = PlaylistEdit::Title {

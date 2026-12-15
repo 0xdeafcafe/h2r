@@ -1,0 +1,145 @@
+//! Game content and the game type page's Presets lens
+//! (docs/apps/studio/game-setup.md), drawn headless over the repo's
+//! built-in scripts and a temporary data root whose package holds game
+//! types of its own: one with presets, one under a long name, one that
+//! does not build. One PNG each in `<temp>/studio-game-type-shots/`, at
+//! 1440 x 900 and 900 x 700, each checked with the gate's geometry, text
+//! and control checks scoped to the page's window.
+use serde_json::json;
+use studio_proto::method as m;
+
+use super::*;
+use crate::api::Api;
+use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::game_content::Origin;
+use crate::app::game_setup::game_type::Lens;
+use crate::app::game_setup::presets::PresetEdit;
+use crate::app::{Action, App};
+
+const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [900.0, 700.0]];
+
+/// Where the shots are written.
+fn out_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("studio-game-type-shots")
+}
+
+/// A long name, past the Name column at either size.
+const LONG: &str = "A game type with a name long enough to be cut in its column";
+
+/// Saves `source` to package `rules-example` as a rules item; answers the
+/// file.
+fn save(api: &mut Api, app: &mut App, source: &str) -> std::path::PathBuf {
+    api.call(app, m::RULES_OPEN, json!({"source": source})).unwrap();
+    let saved = api.call(app, m::GAME_TYPE_SAVE, json!({"lens": "rules", "package": "rules-example"})).unwrap();
+    std::path::PathBuf::from(saved["path"].as_str().unwrap())
+}
+
+/// An app over `root` whose package holds three game types: Team Rush with
+/// three presets, one under a long name, and one that does not build.
+fn with_package(root: &std::path::Path) -> App {
+    let mut app = App::new();
+    app.set_data_root(root.to_path_buf());
+    let mut api = Api::new();
+    api.call(&mut app, m::PACKAGE_NEW, json!({"id": "rules-example", "name": "Rules example"})).unwrap();
+    save(
+        &mut api,
+        &mut app,
+        "rules \"Team Rush\" 1\ntype slayer\nuses slayer\nabout \"Teams race to the score.\"\n\npreset \"Rush\" {\n    about \"First to twenty.\"\n    score_limit = 20\n}\n\npreset \"Long rush\" {\n    score_limit = 50\n    starting_weapon = magnum\n}\n\npreset \"Practice\" {\n}\n",
+    );
+    save(&mut api, &mut app, &format!("rules \"{LONG}\" 1\ntype slayer\nuses slayer\n"));
+    let broken = save(&mut api, &mut app, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n");
+    std::fs::write(&broken, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n\non score(p) {\n").unwrap();
+    app.dispatch(Action::GameSetup(SetupAction::ContentRefresh));
+    app
+}
+
+/// Draw `app`, write `name`'s PNG, and fail on any finding in a window
+/// whose name holds `window`.
+fn shot(h: &mut Headless, app: &mut App, name: &str, window: &str, mouse: Option<[f32; 2]>) -> std::path::PathBuf {
+    let size = h.size;
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Some(at) = mouse {
+        h.mouse(at, false);
+    }
+    let path = dir.join(format!("{name}-{}x{}.png", size[0], size[1]));
+    h.screenshot(app, 6, &path).unwrap();
+    let mine = |w: &str| w.contains(window);
+    let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
+    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
+    found.extend(crate::ui::controls::check_chips(&h.chips));
+    found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    let widths = super::gate::text_widths(h, items.iter());
+    found.extend(
+        crate::layout_check::check(&items, &windows, size)
+            .into_iter()
+            .chain(crate::layout_check::check_items(&items, &windows))
+            .chain(crate::layout_check::check_text(&items, |t| widths.get(t).copied()))
+            .filter(|f| mine(f.window.as_str()))
+            .map(|f| f.line()),
+    );
+    assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
+    path
+}
+
+/// The rectangle of the item whose label holds `what`, drawn last frame.
+fn item_at(h: &Headless, what: &str) -> Option<[f32; 4]> {
+    h.scene.items.iter().find(|i| i.label.contains(what)).map(|i| i.rect)
+}
+
+#[test]
+fn game_content_and_the_presets_lens_draw_on_real_data() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("game-type-shots");
+    let mut written = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        // Game content: the built-ins, the examples and the package's, a
+        // row under the mouse showing its commands.
+        let mut app = with_package(&t.0.join(format!("data-{}", size[0])));
+        app.open_page("game-content").unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let row = item_at(&h, "content-row-").expect("a row is drawn");
+        written.push(shot(&mut h, &mut app, "content", "game-content", Some([row[0] + 40.0, (row[1] + row[3]) * 0.5])));
+        h.mouse([-1.0e4, -1.0e4], false);
+        // The packages' rows alone: Team Rush, the long name, the broken one.
+        app.dispatch(Action::GameSetup(SetupAction::ContentOrigin(Some(Origin::Package))));
+        written.push(shot(&mut h, &mut app, "content-packages", "game-content", None));
+        app.game_setup.content_query = "no such game type".into();
+        written.push(shot(&mut h, &mut app, "content-no-match", "game-content", None));
+        // A data root with no package: Packages has none.
+        let mut bare = App::new();
+        bare.set_data_root(t.0.join(format!("bare-{}", size[0])));
+        bare.open_page("game-content").unwrap();
+        bare.dispatch(Action::GameSetup(SetupAction::ContentOrigin(Some(Origin::Package))));
+        written.push(shot(&mut h, &mut bare, "content-empty", "game-content", None));
+
+        // The Presets lens over the package's Team Rush.
+        let id = app.game_content_rows().into_iter().find(|r| r.title == "Team Rush").expect("Team Rush is listed").id;
+        app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
+        app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
+        written.push(shot(&mut h, &mut app, "presets", "rules-script", None));
+        // A preset name at the 31-character cap in the list and the head.
+        app.preset_apply(PresetEdit::Rename("Twenty-minute rush, magnum only".into())).unwrap();
+        written.push(shot(&mut h, &mut app, "presets-long-name", "rules-script", None));
+        // The long-named game type has no presets.
+        let id = app.game_content_rows().into_iter().find(|r| r.title == LONG).expect("the long name is listed").id;
+        app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
+        written.push(shot(&mut h, &mut app, "presets-empty", "rules-script", None));
+        // The broken one says why and offers the Rules lens.
+        let id = app.game_content_rows().into_iter().find(|r| r.title == "Broken rush").expect("the broken one is listed").id;
+        app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
+        written.push(shot(&mut h, &mut app, "presets-error", "rules-script", None));
+        // Slayer, built in, with a preset of its own.
+        app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap();
+        let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
+        app.rules.set_text(text);
+        written.push(shot(&mut h, &mut app, "presets-slayer", "rules-script", None));
+    }
+    for path in &written {
+        eprintln!("shot: {}", path.display());
+    }
+    drop(turn);
+}
