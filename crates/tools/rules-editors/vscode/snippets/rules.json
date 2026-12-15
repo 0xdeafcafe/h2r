@@ -54,6 +54,17 @@
       "}"
     ]
   },
+  "preset": {
+    "prefix": "preset",
+    "description": "A named variant of the game type: settings and options over the script's own.",
+    "body": [
+      "preset \"${1:Name}\" {",
+      "\tabout \"${2:Description}\"",
+      "\t${3:score_limit} = ${4:50}",
+      "\t$0",
+      "}"
+    ]
+  },
   "option int": {
     "prefix": "option int",
     "description": "An int option with a range, a default, a label and a description.",
