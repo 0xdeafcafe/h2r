@@ -152,21 +152,23 @@ impl Job {
                 if !body(m, None).is_some_and(|p| distance2(p.at, point) > 9.0) {
                     return Err("native start occupied by or too near local player".into());
                 }
+                owned_slot(m, squad, &[])?;
                 if actors(m)?
                     .iter()
-                    .any(|a| a.squad == squad || distance2(a.position, point) < 2.25)
+                    .any(|a| distance2(a.position, point) < 2.25)
                 {
                     return Err(format!("native slot {slot} or its start is occupied"));
                 }
                 guest::switch_ai_on(m).map_err(|e| format!("{e:?}"))?;
                 active(m)
             })?;
+            self.roster().attempted.push((slot, squad));
             let result = guest::place_squad_around(cx, &k, p, spot, scratch).await;
             // Reconcile even when the team call failed after creating a unit.
             let rows = cx.read(actors)?;
             let added: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
             for a in &added {
-                self.members().push(Member {
+                self.roster().members.push(Member {
                     role: ["crew", "defender"][i],
                     slot,
                     squad,
@@ -198,34 +200,25 @@ impl Job {
     }
 
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
-        let k = cx.read(|m| {
-            self.authorize(m, false)?;
-            no_waves()?;
-            kit(m)
-        })?;
-        let members = self.members().clone();
-        for slot in slots(self.index) {
-            let squad = guest::squad_index(&k, slot).map_err(|e| e.to_string())?;
-            let owned: Vec<_> = members.iter().filter(|a| a.slot == slot).collect();
-            if owned.is_empty() {
+        let roster = self.roster().clone();
+        for &(slot, squad) in &roster.attempted {
+            let check = |m: &dyn GuestMemory| -> Result<_, String> {
+                self.authorize(m, false)?;
+                no_waves()?;
+                let k = kit(m)?;
+                if guest::squad_index(&k, slot).map_err(|e| e.to_string())? != squad {
+                    return Err("native slot mapping changed".into());
+                }
+                Ok((k, owned_slot(m, squad, &roster.members)?))
+            };
+            let (k, occupied) = cx.read(check)?;
+            if !occupied {
                 continue;
             }
-            if owned.iter().any(|a| a.squad != squad) {
-                return Err("native slot mapping changed".into());
-            }
-            let rows = cx.read(actors)?;
-            let current: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
-            if current.is_empty() {
-                continue;
-            }
-            if current.iter().any(|a| !owned.iter().any(|o| o.owns(a))) {
-                return Err(format!("refusing to erase foreign members of slot {slot}"));
-            }
-            cx.read(|m| self.authorize(m, false))?;
             guest::erase_squad(cx, &k, slot)
                 .await
                 .map_err(|e| e.to_string())?;
-            if cx.read(actors)?.iter().any(|a| a.squad == squad) {
+            if cx.read(check)?.1 {
                 return Err(format!("native slot {slot} was not retired"));
             }
         }

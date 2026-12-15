@@ -60,7 +60,14 @@ struct Job {
     index: u8,
     home: u8,
     cancelled: Arc<AtomicBool>,
-    owned: Arc<Mutex<Vec<Member>>>,
+    owned: Arc<Mutex<Roster>>,
+}
+
+#[derive(Clone, Default)]
+struct Roster {
+    // A placement may have run even if its roster read failed.
+    attempted: Vec<(u8, u16)>,
+    members: Vec<Member>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -89,6 +96,61 @@ fn actors(m: &dyn GuestMemory) -> Result<Vec<sim_state::ActorView>, String> {
     sim_state::visit_ai_units(m, false, |a| list.push(a))
         .map_err(|e| format!("native actor read failed: {e:?}"))?;
     Ok(list)
+}
+
+// The AI view omits unpaired actors, player-owned units and missing pools.
+// Check the raw squad as well before a squad-wide erase or an absence receipt.
+#[cfg(any(feature = "rules", test))]
+fn owned_slot(m: &dyn GuestMemory, squad: u16, members: &[Member]) -> Result<bool, String> {
+    use guest_layout::{DatumHandle, ObjectHeader, actor, global, object, view::Datums};
+    let read = |e| format!("native ownership read: {e:?}");
+    let pool = Datums::<actor::Actor>::from_global(m, global::ACTORS.base)
+        .map_err(read)?
+        .ok_or("missing native actor pool")?;
+    let units = objects::array(m)
+        .map_err(read)?
+        .ok_or("missing native object pool")?;
+    let rows = actors(m)?;
+    let mut occupied = false;
+    for row in pool.live_iter(m, actor::CAPACITY).map_err(read)? {
+        let (id, actor) = row.map_err(read)?;
+        if actor.squad(m).map_err(read)? as u16 != squad {
+            continue;
+        }
+        if !rows
+            .iter()
+            .any(|a| a.datum == id.raw() && members.iter().any(|o| o.owns(a)))
+        {
+            return Err(format!(
+                "foreign or unverified actor in native squad {squad}"
+            ));
+        }
+        occupied = true;
+    }
+    for member in members.iter().filter(|o| o.squad == squad) {
+        if rows.iter().any(|a| member.owns(a)) {
+            continue;
+        }
+        if pool
+            .get(m, DatumHandle(member.actor))
+            .map_err(read)?
+            .is_some()
+        {
+            return Err(format!(
+                "lost native actor identity in slot {}",
+                member.slot
+            ));
+        }
+        if let Some(header) = units.get(m, DatumHandle(member.unit)).map_err(read)? {
+            let header = ObjectHeader::at(header.addr);
+            if header.flags(m).map_err(read)? & object::header::DELETE == 0
+                && (header.body(m).map_err(read)? == 0 || living(m, member.unit)?)
+            {
+                return Err(format!("unaccounted native unit in slot {}", member.slot));
+            }
+        }
+    }
+    Ok(occupied)
 }
 
 fn living(m: &dyn GuestMemory, unit: u32) -> Result<bool, String> {
@@ -147,14 +209,14 @@ impl Job {
         Ok(())
     }
 
-    fn members(&self) -> std::sync::MutexGuard<'_, Vec<Member>> {
+    fn roster(&self) -> std::sync::MutexGuard<'_, Roster> {
         self.owned.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn sample(&self, m: &dyn GuestMemory, first: bool) -> Result<(), String> {
         self.binding()?;
         let rows = actors(m)?;
-        let mut members = self.members();
+        let members = &mut self.roster().members;
         if members.len() != 2 {
             return Err("native placement did not supply both squads".into());
         }
@@ -214,11 +276,40 @@ pub(super) fn ready(_: &dyn GuestMemory) -> Result<(), String> {
     Err("native Incursion needs the game rules runtime".into())
 }
 
+// A failed erase waits for a new, authorized Stop. Keep the ticket separate:
+// guest access can fail while an earlier call is still in flight.
+pub(super) enum Retirement {
+    Open,
+    Failed(String),
+    Confirmed,
+}
+
+impl Retirement {
+    pub fn retry(&mut self, authorize: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        if matches!(self, Self::Failed(_)) {
+            authorize()?;
+            *self = Self::Open;
+        }
+        Ok(())
+    }
+
+    pub fn error(&self) -> Option<&String> {
+        match self {
+            Self::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+struct Ticket {
+    call: PendingCall,
+    cleanup: bool,
+}
+
 pub(super) struct Native {
     job: Job,
-    pending: Option<PendingCall>,
-    cleaning: bool,
-    pub retired: bool,
+    pending: Option<Ticket>,
+    pub retirement: Retirement,
     pub activated: bool,
     pub failure: Option<String>,
 }
@@ -247,15 +338,14 @@ impl Native {
         Ok(Self {
             job,
             pending: Some(pending),
-            cleaning: false,
-            retired: false,
+            retirement: Retirement::Open,
             activated: false,
             failure: None,
         })
     }
 
-    fn queue(calls: &Shared, job: Job, cleanup: bool) -> Result<PendingCall, String> {
-        calls::submit_incursion(calls, move |cx: Cx, scratch| {
+    fn queue(calls: &Shared, job: Job, cleanup: bool) -> Result<Ticket, String> {
+        let call = calls::submit_incursion(calls, move |cx: Cx, scratch| {
             let job = job.clone();
             async move {
                 #[cfg(feature = "rules")]
@@ -275,11 +365,15 @@ impl Native {
                     Err(unavailable("game rules runtime unavailable"))
                 }
             }
-        })
+        })?;
+        Ok(Ticket { call, cleanup })
     }
 
-    pub fn cleaning_failed(&self) -> bool {
-        self.cleaning && self.pending.is_none() && !self.retired
+    pub fn retry_cleanup(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
+        self.retirement.retry(|| self.job.authorize(m, false))
+    }
+    pub fn retired(&self) -> bool {
+        matches!(self.retirement, Retirement::Confirmed)
     }
     pub fn cancel(&self) {
         self.job.cancelled.store(true, Ordering::Release);
@@ -291,20 +385,21 @@ impl Native {
     // Keep ownership of a drained ticket until its guest calls settle. A
     // cancelled or partially successful placement still needs reconciliation.
     pub fn advance(&mut self, m: &dyn GuestMemory, calls: &Shared) -> Result<(), String> {
-        if self.retired {
+        if !matches!(self.retirement, Retirement::Open) {
             return Ok(());
         }
         if let Some(ticket) = &self.pending {
-            let Some(result) = ticket.outcome() else {
+            let Some(result) = ticket.call.outcome() else {
                 return Ok(());
             };
+            let cleanup = ticket.cleanup;
             self.pending = None;
-            if self.cleaning {
+            if cleanup {
                 result.map_err(|e| e.message)?;
-                for member in self.job.members().iter_mut() {
+                for member in &mut self.job.roster().members {
                     member.alive = false;
                 }
-                self.retired = true;
+                self.retirement = Retirement::Confirmed;
                 return Ok(());
             }
             if let Err(e) = result
@@ -314,11 +409,10 @@ impl Native {
             }
         }
         if self.job.cancelled.load(Ordering::Acquire) {
-            if self.job.members().is_empty() {
-                self.retired = true;
-            } else if !self.cleaning {
+            if self.job.roster().attempted.is_empty() {
+                self.retirement = Retirement::Confirmed;
+            } else {
                 self.pending = Some(Self::queue(calls, self.job.clone(), true)?);
-                self.cleaning = true;
             }
             return Ok(());
         }
@@ -331,9 +425,10 @@ impl Native {
     }
 
     pub fn view(&self) -> Value {
-        let phase = if self.failure.is_some() {
+        let error = self.retirement.error().or(self.failure.as_ref());
+        let phase = if error.is_some() {
             "failed"
-        } else if self.retired {
+        } else if self.retired() {
             "stopped"
         } else if self.job.cancelled.load(Ordering::Acquire) {
             "stopping"
@@ -342,11 +437,11 @@ impl Native {
         } else {
             "placing"
         };
-        let members = self.job.members();
+        let members = &self.job.roster().members;
         json!({"phase":phase,"commit":self.commit(),"generation":self.job.intent.generation,
-            "mobile":false,"actors":&*members,"retired":self.retired,
-            "alive":members.iter().filter(|a|a.alive && !self.retired).count(),
-            "error":self.failure})
+            "mobile":false,"actors":members,"retired":self.retired(),
+            "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
+            "error":error})
     }
 }
 
@@ -391,9 +486,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reused_units_or_actor_slots_never_authorize_squad_cleanup() {
-        let own = Member {
+    fn member() -> Member {
+        Member {
             role: "crew",
             slot: 0,
             squad: 7,
@@ -405,7 +499,79 @@ mod tests {
             class_row: 0,
             character: 2,
             opposed_to_player: false,
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_authorized_stop_reopens_failed_cleanup() {
+        let mut state = Retirement::Failed("erase failed".into());
+        assert!(state.retry(|| Err("authority changed".into())).is_err());
+        assert_eq!(state.error().map(String::as_str), Some("erase failed"));
+        state.retry(|| Ok(())).unwrap();
+        assert!(matches!(state, Retirement::Open));
+        state.retry(|| panic!("duplicate stop")).unwrap();
+        state = Retirement::Confirmed;
+        state.retry(|| panic!("already retired")).unwrap();
+        assert!(matches!(state, Retirement::Confirmed));
+    }
+
+    #[test]
+    fn erase_rechecks_raw_ownership_and_requires_proof_of_absence_on_retry() {
+        use guest_layout::{
+            Datum, Object, Unit,
+            actor::Actor,
+            global,
+            testing::FakeGuest,
+            view::{fake, objects::Header},
         };
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x1_0000, 4);
+        let units = fake::datums::<Header>(&mut m, 0x2_0000, 4);
+        m.put_u32(global::ACTORS.base, pool.array.addr)
+            .put_u32(global::OBJECTS.base, units.array.addr);
+        let (id, actor) = fake::push(&mut m, &pool);
+        let (handle, header) = fake::push(&mut m, &units);
+        let body = Object::at(0x3_0000);
+        m.map(body.addr, Unit::SIZE);
+        header.set_body(&mut m, body.addr).unwrap();
+        actor.set_unit(&mut m, Some(handle)).unwrap();
+        actor.set_squad(&mut m, 7).unwrap();
+        let unit = body.as_unit();
+        unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
+        unit.set(&mut m, Unit::PLAYER, Datum::NONE).unwrap();
+        body.set(&mut m, Object::PARENT, Datum::NONE).unwrap();
+        let roster = [Member {
+            actor: id.raw(),
+            unit: handle.raw(),
+            ..member()
+        }];
+        assert!(owned_slot(&m, 7, &roster).unwrap());
+        assert!(owned_slot(&m, 7, &[]).is_err());
+        // A reassignment, broken reciprocal link or extra unpaired actor
+        // must never turn a filtered roster into permission to erase.
+        actor.set_squad(&mut m, 8).unwrap();
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        actor.set_squad(&mut m, 7).unwrap();
+        unit.set(&mut m, Unit::ACTOR, Datum::NONE).unwrap();
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
+        let (foreign, extra) = fake::push(&mut m, &pool);
+        extra.set_squad(&mut m, 7).unwrap();
+        extra.set_unit(&mut m, None).unwrap();
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        pool.array.delete(&mut m, foreign).unwrap();
+        assert!(owned_slot(&m, 7, &roster).unwrap());
+        pool.array.delete(&mut m, id).unwrap();
+        assert!(owned_slot(&m, 7, &roster).is_err());
+        units.array.delete(&mut m, handle).unwrap();
+        assert!(!owned_slot(&m, 7, &roster).unwrap());
+        m.put_u32(global::ACTORS.base, 0);
+        assert!(owned_slot(&m, 7, &roster).is_err());
+    }
+
+    #[test]
+    fn reused_units_or_actor_slots_never_authorize_squad_cleanup() {
+        let own = member();
         let row = sim_state::ActorView {
             datum: own.actor,
             unit: own.unit,

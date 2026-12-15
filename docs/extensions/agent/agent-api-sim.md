@@ -176,7 +176,13 @@ Their fixed slots are `2 * (index - 1)` and the following slot.
 
 Start acknowledges both verified members. Stop requires their original
 `commit` even after the next region publishes. It erases only owned squads
-and waits for cleanup. `native.actors` lists each role, slot, scenario squad,
+and waits for cleanup. If the reply is lost, check `native.retired` for the
+same epoch, index and commit. A failed cleanup blocks the next start. Retry
+Stop with that same identity after correcting the failure. Each attempt
+checks host authority, slot mapping and salted actor and unit identities.
+An unresolved identity prevents erasure and leaves retirement unconfirmed.
+
+`native.actors` lists each role, slot, scenario squad,
 palette row, character index, salted actor and unit IDs, team, opposition
 to the local player, position and living state. `native.mobile` stays false.
 Native AI uses its own perception. No wave, redirect or patrol order runs.

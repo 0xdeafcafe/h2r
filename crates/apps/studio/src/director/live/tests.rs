@@ -211,6 +211,7 @@ enum Fault {
     MissingWebCommit,
     NativeStopRejected,
     NativeStopReplyLost,
+    NativeFinalStopFailed,
 }
 
 impl Fault {
@@ -221,6 +222,7 @@ impl Fault {
                 | Self::MissingWebCommit
                 | Self::NativeStopRejected
                 | Self::NativeStopReplyLost
+                | Self::NativeFinalStopFailed
         )
     }
 }
@@ -553,6 +555,9 @@ impl GameLink for Game {
                             assert_eq!(params["index"], start["index"]);
                             assert_eq!(params["commit"], start["native"]["commit"]);
                             self.stops.push(index);
+                            if self.fault == Fault::NativeFinalStopFailed && index == 2 {
+                                return Err("native erase failed".into());
+                            }
                             if self.stops.len() == 1 {
                                 match self.fault {
                                     Fault::NativeStopRejected => {
@@ -602,6 +607,20 @@ impl GameLink for Game {
 }
 
 #[test]
+fn explicit_stop_reports_failure_until_native_retirement_is_confirmed() {
+    let (game, rows, result) = trial_source(false, Fault::NativeFinalStopFailed, true, Some(42));
+    assert_eq!(game.stops, [1, 2]);
+    assert!(rows.iter().any(|r| r["kind"] == "stop_error"));
+    let mut state = game.shared.lock().unwrap();
+    assert_eq!(state.phase, "stopping");
+    state.finish(result);
+    let status = state.status();
+    assert_eq!(status["state"], "failed");
+    let error = status["error"].as_str().unwrap();
+    assert!(error.contains("index 2, commit 33") && error.contains("native erase failed"));
+}
+
+#[test]
 fn failed_native_handover_retries_only_the_old_pair_during_cleanup() {
     let (game, _, result) = trial_source(false, Fault::NativeStopRejected, true, Some(42));
     assert!(result.unwrap_err().contains("index 1, commit 23"));
@@ -614,7 +633,9 @@ fn failed_native_handover_retries_only_the_old_pair_during_cleanup() {
 #[test]
 fn lost_native_stop_reply_is_reconciled_without_a_second_erase() {
     let (game, _, result) = trial_source(false, Fault::NativeStopReplyLost, true, Some(42));
-    result.unwrap();
+    let mut state = game.shared.lock().unwrap();
+    state.finish(result);
+    assert_eq!(state.status()["state"], "stopped");
     assert_eq!(game.starts.len(), 2);
     assert_eq!(game.stops, [1, 2]);
 }

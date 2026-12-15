@@ -963,8 +963,10 @@ pub(super) fn drive(
             .lock()
             .unwrap()
             .record(json!({"kind":"stop_error","error":error}));
-        result?;
-        return Err(error);
+        return Err(match result {
+            Err(cause) => format!("{cause}. Cleanup failed: {error}"),
+            Ok(()) => error,
+        });
     }
     result
 }

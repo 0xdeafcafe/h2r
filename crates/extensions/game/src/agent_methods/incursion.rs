@@ -711,6 +711,7 @@ impl Encounter {
             status["mode"] = json!("native");
             status["traversal"] = json!(false);
             status["phase"] = native["phase"].clone();
+            status["error"] = native["error"].clone();
             status["alive"] = native["alive"].clone();
             status["native"] = native;
         }
@@ -788,7 +789,7 @@ fn apply(
             if let Some(e) = current.as_ref().filter(|e| e.plan.epoch == epoch)
                 && (index <= e.plan.index
                     || (!e.complete() && !e.stopped)
-                    || e.native.as_ref().is_some_and(|n| !n.retired))
+                    || e.native.as_ref().is_some_and(|n| !n.retired()))
             {
                 return Err(invalid("encounter already started or stale index"));
             }
@@ -828,6 +829,10 @@ fn apply(
             } else if let Request::Stop { commit, .. } = req {
                 if commit != e.native.as_ref().map(native::Native::commit) {
                     return Err(invalid("wrong Incursion encounter commit"));
+                }
+                if let Some(n) = &mut e.native {
+                    ctx.read_guest(|m| n.retry_cleanup(m))?
+                        .map_err(unavailable)?;
                 }
                 e.stop()
             }
@@ -886,12 +891,15 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
                         return Some(Err(unavailable("native encounter superseded")));
                     };
                     let n = e.native.as_ref()?;
-                    if let Some(why) = &n.failure
-                        && (!stop || n.cleaning_failed())
-                    {
+                    let error = if stop {
+                        n.retirement.error()
+                    } else {
+                        n.failure.as_ref()
+                    };
+                    if let Some(why) = error {
                         return Some(Err(unavailable(why.clone())));
                     }
-                    if stop && n.retired || !stop && n.activated && !e.stopped {
+                    if stop && n.retired() || !stop && n.activated && !e.stopped {
                         return Some(Ok(e.view()));
                     }
                     if !stop && e.stopped {
@@ -914,7 +922,7 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         if e.stopped
             && e.native
                 .as_ref()
-                .is_none_or(|n| n.retired || n.cleaning_failed())
+                .is_none_or(|n| !matches!(n.retirement, native::Retirement::Open))
         {
             return;
         }
@@ -933,6 +941,11 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         });
         if let Err(err) = result {
             if let Some(n) = &mut e.native {
+                if e.stopped {
+                    n.retirement = native::Retirement::Failed(err.message);
+                    hud_kit::notify(0, "Native cleanup failed. Check Incursion status.");
+                    return;
+                }
                 n.failure = Some(err.message.clone());
             }
             e.stop();
