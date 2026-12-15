@@ -186,9 +186,12 @@ pub(crate) enum Use {
     Type,
     /// The word `variant`.
     Variant,
-    /// A setting named on the `quick` line that the `settings` block does
-    /// not set, by its index in `settings::TABLE`.
+    /// A setting named on the `quick` line or a preset's line that the
+    /// `settings` block does not set, by its index in `settings::TABLE`.
     Setting(u16),
+    /// A preset's `setting_<n>` line: a record setting by its number, one
+    /// no table row names (docs/formats/rules/rules-presets.md).
+    RecordSetting(u32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -443,6 +446,7 @@ impl<'s> Model<'s> {
         header.extend(script.about.iter().map(|a| a.1));
         header.extend(script.quick.iter().map(|q| q.1));
         header.extend(script.settings.iter().map(|b| b.pos));
+        header.extend(script.presets.iter().map(|p| p.pos));
         for p in header {
             bounds.push(self.li.line_start(self.li.line_of(self.byte(p))));
         }
@@ -696,6 +700,26 @@ impl<'s> Model<'s> {
                 }
             }
         }
+        // A preset's line names a record setting by number, one of the
+        // script's options or a row of the table, read in that order as
+        // the checker reads them (docs/formats/rules/rules-presets.md). An
+        // option, or a setting the `settings` block sets, is a use of its
+        // declaration, as on the `quick` line.
+        for decl in &script.presets {
+            for line in &decl.lines {
+                let span = self.tok_at(line.pos);
+                if let Some(n) = crate::preset::raw_setting(&line.name) {
+                    self.add_use(span, Use::RecordSetting(n));
+                } else if let Some(d) = self
+                    .top_kind(&line.name, DefKind::Option)
+                    .or_else(|| self.top_kind(&line.name, DefKind::Setting))
+                {
+                    self.add_ref(span, d, None);
+                } else if let Some((index, _)) = settings::named(&line.name) {
+                    self.add_use(span, Use::Setting(index));
+                }
+            }
+        }
     }
 
     // ---- bodies ----
@@ -707,16 +731,13 @@ impl<'s> Model<'s> {
         if let Some(block) = &script.settings {
             let mut env = Env::default();
             for line in &block.lines {
-                match &line.value.kind {
-                    ExprKind::Name(n) => {
-                        if let Some(d) = self.top_kind(n, DefKind::Const) {
-                            let span = self.tok_at(line.value.pos);
-                            let ty = self.checked.ty(&line.value);
-                            self.use_of(span, d, ty, &env);
-                        }
-                    }
-                    _ => self.expr(&line.value, &mut env),
-                }
+                self.setting_value(line, &mut env);
+            }
+        }
+        for decl in &script.presets {
+            let mut env = Env::default();
+            for line in &decl.lines {
+                self.setting_value(line, &mut env);
             }
         }
         for (i, item) in script.items.iter().enumerate() {
@@ -780,6 +801,32 @@ impl<'s> Model<'s> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The value of a `settings` or preset line. A bare name is a `const`,
+    /// else a value of the enum of the option the line names (`pace =
+    /// fast`, a preset's), else a choice's value (`shields = none`); any
+    /// other value is an expression.
+    fn setting_value(&mut self, line: &'s SettingLine, env: &mut Env) {
+        let ExprKind::Name(n) = &line.value.kind else {
+            self.expr(&line.value, env);
+            return;
+        };
+        let span = self.tok_at(line.value.pos);
+        if let Some(d) = self.top_kind(n, DefKind::Const) {
+            let ty = self.checked.ty(&line.value);
+            self.use_of(span, d, ty, env);
+            return;
+        }
+        let Some(o) = self.top_kind(&line.name, DefKind::Option) else { return };
+        let T::V(Type::Enum(e)) = self.defs[o].ty else { return };
+        let Some(ed) = self.enum_names.get(e as usize).and_then(|name| self.top_kind(name, DefKind::Enum)) else {
+            return;
+        };
+        let member = self.children(ed, DefKind::Member).find(|&c| self.defs[c].name == *n);
+        if let Some(c) = member {
+            self.add_ref(span, c, None);
         }
     }
 
@@ -1386,30 +1433,41 @@ impl<'s> Model<'s> {
         Some(self.text(&self.code[i + 1]).to_string())
     }
 
-    /// The code indices of the header words `settings`, `quick`, `type`,
-    /// `uses`, `scoring`, `points` and `about`: the first word of a
+    /// The code indices of the header words `settings`, `preset`, `quick`,
+    /// `type`, `uses`, `scoring`, `points` and `about`: the first word of a
     /// top-level line followed by what the parser looks for (a `{`, a name
-    /// or a string). Elsewhere they are names.
+    /// or a string), and `about` before a string where it starts a line of
+    /// a preset block. Elsewhere they are names.
     pub fn header_words(&self) -> Vec<usize> {
         let mut out = Vec::new();
-        let mut depth = 0i32;
+        // The open brackets, each with whether it opens a preset block.
+        let mut open: Vec<bool> = Vec::new();
         for (i, t) in self.code.iter().enumerate() {
             match t.k {
                 K::Punct => match self.text(t) {
-                    "{" | "(" | "[" => depth += 1,
-                    "}" | ")" | "]" => depth = (depth - 1).max(0),
+                    "{" => open.push(open.is_empty() && self.preset_open(i)),
+                    "(" | "[" => open.push(false),
+                    "}" | ")" | "]" => {
+                        open.pop();
+                    }
                     _ => {}
                 },
-                K::Ident if depth == 0 => {
-                    let first = i == 0 || self.li.line_of(self.code[i - 1].s) < self.li.line_of(t.s);
+                K::Ident if open.is_empty() || open == [true] => {
                     let Some(next) = self.code.get(i + 1) else { continue };
-                    let ok = match self.text(t) {
-                        "settings" => next.k == K::Punct && self.text(next) == "{",
-                        "quick" | "type" | "uses" | "scoring" => next.k == K::Ident,
-                        "points" | "about" | "use" => next.k == K::Str,
-                        _ => false,
+                    let line_start = i == 0 || self.li.line_of(self.code[i - 1].s) < self.li.line_of(t.s);
+                    let ok = if open.is_empty() {
+                        line_start
+                            && match self.text(t) {
+                                "settings" => next.k == K::Punct && self.text(next) == "{",
+                                "quick" | "type" | "uses" | "scoring" => next.k == K::Ident,
+                                "preset" | "points" | "about" | "use" => next.k == K::Str,
+                                _ => false,
+                            }
+                    } else {
+                        let starts = line_start || self.is_punct(i - 1, "{") || self.is_punct(i - 1, ";");
+                        starts && self.text(t) == "about" && next.k == K::Str
                     };
-                    if first && ok {
+                    if ok {
                         out.push(i);
                     }
                 }
@@ -1417,6 +1475,12 @@ impl<'s> Model<'s> {
             }
         }
         out
+    }
+
+    /// Whether the `{` at code index `open` opens a preset block: it
+    /// follows `preset "Name"`.
+    pub fn preset_open(&self, open: usize) -> bool {
+        open >= 2 && self.code[open - 1].k == K::Str && self.is_word(open - 2, "preset")
     }
 
     /// A type's name as the language writes it.

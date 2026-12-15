@@ -106,6 +106,7 @@
   "about"
   "quick"
   "settings"
+  "preset"
   "requires"
   "option"
   "palette"
