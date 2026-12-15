@@ -604,6 +604,19 @@ impl Kernel {
         let name = storage.slot_view(slot)?.slot().to_owned();
         storage.check_slot_views().into_iter().find(|e| e.slot() == name).map(|e| e.to_string())
     }
+    /// A slot source's whole-payload checksum stored under `key` by this or
+    /// an earlier process (`vfs::Vfs::slot_checksum`).
+    pub fn slot_checksum(&self, key: &str) -> Option<u64> {
+        let storage = self.lock().storage.clone()?;
+        let storage = storage.lock().unwrap_or_else(|e| e.into_inner());
+        storage.slot_checksum(key)
+    }
+    /// Stores (or, with `None`, forgets) the checksum under `key`
+    /// (`vfs::Vfs::set_slot_checksum`).
+    pub fn set_slot_checksum(&self, key: &str, xor: Option<u64>) {
+        let Some(storage) = self.lock().storage.clone() else { return };
+        storage.lock().unwrap_or_else(|e| e.into_inner()).set_slot_checksum(key, xor);
+    }
     /// The raw disk's written sectors, when the kernel mounted the device.
     pub fn raw_disk(&self) -> Option<rawdisk::RawSectors> {
         self.lock().raw_disk.clone()

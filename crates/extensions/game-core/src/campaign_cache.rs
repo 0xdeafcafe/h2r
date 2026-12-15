@@ -423,7 +423,29 @@ pub fn configure(
     }
     // XAPI may choose any utility partition for N:.
     cfg.extra_cache_bytes = extra_cache_bytes(campaign, multiplayer, menu);
+    // A slot bound in an earlier process comes back only at its row's
+    // capacity now (docs/runtime/cache-slots-host-copy.md, "Bound slots
+    // across launches").
+    cfg.bindable_slots = if slot_views { bindable_slots(&rt.memory()) } else { Vec::new() };
     Ok(())
+}
+
+/// Every slot of the slot table's rows (`0x448f98`, {first, last,
+/// capacity}) as its file name and the row's capacity, as the boot left
+/// them: the capacities `map_copy_direct::slot_capacity` binds views at.
+fn bindable_slots(memory: &Guest) -> Vec<(String, u64)> {
+    let mut slots = Vec::new();
+    for row in 0..5 {
+        let at = MAIN_MENU_ROW + 12 * row;
+        let (Ok(first), Ok(last), Ok(capacity)) = (memory.u32(at), memory.u32(at + 4), memory.u32(at + 8)) else {
+            continue;
+        };
+        for slot in first..=last.min(5) {
+            slots.push((format!("cache{slot:03}.map"), u64::from(capacity)));
+        }
+    }
+    slots.sort();
+    slots
 }
 
 /// What each utility partition gains for N:'s slots past retail's: slot 2's
@@ -792,6 +814,18 @@ mod tests {
         // A row left at 640 MiB refuses it whatever the ceiling.
         assert_eq!(result(held, view, views), REJECTED);
         assert_eq!(result(held, held, views), REJECTED | 1);
+
+        // The slots a persisted binding may come back to, at their rows'
+        // capacities as the boot left them.
+        let mut m = retail_table();
+        resize_slots(&mut m, view).unwrap();
+        let slots = bindable_slots(&m);
+        let capacity = |name: &str| slots.iter().find(|(n, _)| n == name).map(|(_, c)| *c);
+        assert_eq!(slots.len(), 6);
+        assert_eq!(capacity("cache004.map"), Some(u64::from(view)));
+        assert_eq!(capacity("cache005.map"), Some(u64::from(view)));
+        assert_eq!(capacity("cache003.map"), Some(u64::from(RETAIL_MULTIPLAYER_FILE_LIMIT)));
+        assert_eq!(capacity("cache000.map"), Some(0x0b40_0000));
     }
 
     #[test]

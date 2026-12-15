@@ -402,8 +402,8 @@ Rules:
   than the capacity (`STATUS_FILE_TOO_LARGE`), when the source's backend
   gives no `FileSource`, when the raw overlay edits the source, or when the
   source changes while it is opened.
-- Bindings live in the `Vfs` only: snapshots and a relaunch do not carry
-  them.
+- A snapshot, a relaunch and N:'s format carry bindings
+  ([bound slots across launches](cache-slots-host-copy.md#bound-slots-across-launches)).
 
 Tests: `crates/runtime/vfs/tests/slot_view.rs`, `slot_view::tests`.
 
@@ -444,9 +444,9 @@ checksum cached])`.
 
 What stays: the slot's host file is not written past its header while
 bound, so N: grows by nothing for the payload. The header the game zeroed
-at state 8 stays zero on disk: after a relaunch the boot reads the slot as
-empty and it is copied (bound) again. Bindings and the checksum cache live
-in the host process only: snapshots and relaunches carry neither.
+at state 8 stays zero on disk; the binding, its header and the checksum are
+recorded beside it and come back at the next launch
+([bound slots across launches](cache-slots-host-copy.md#bound-slots-across-launches)).
 `H2_FEATURES=-map-copy.alias` copies as `map-copy.direct` does.
 
 Tests (`map_copy_direct::tests`, the synthetic machine with a modelled
