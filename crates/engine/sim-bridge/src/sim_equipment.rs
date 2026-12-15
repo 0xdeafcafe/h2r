@@ -600,7 +600,13 @@ fn blind(host: &mut World, m: &Mem, unit: u32, ticks: u32, strength: f32) {
     let _ = m.0.write(|g| engine::players_seam::fade::flash(g, local as u32, strength.clamp(0.0, 1.0), seconds));
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 /// Declares the guest functions the entries call to the lift.
 pub(crate) fn install(b: &mut hooks::Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
 }

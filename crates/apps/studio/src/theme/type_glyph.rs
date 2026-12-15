@@ -69,6 +69,18 @@ pub fn tags_home() -> Glyph {
     (icon::LAYERS, super::DIM)
 }
 
+/// The Fonts page's mark: its strip tab, its header, the menu row that
+/// opens it and its empty states.
+pub fn fonts_page() -> Glyph {
+    (icon::TYPE, DIM)
+}
+
+/// The Strings page's mark, everywhere the page is named (as
+/// [`fonts_page`]).
+pub fn strings_page() -> Glyph {
+    (icon::LANGUAGES, DIM)
+}
+
 pub fn placement(kind: BlockKind) -> Glyph {
     opaque((super::block_icon(kind), family_of_block(kind).colour()))
 }
@@ -112,8 +124,8 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("devices", _) => icon::MONITOR_SMARTPHONE,
         (crate::app::films::LIBRARY | crate::app::films::FILM, _) => icon::FILM,
         (crate::app::films::SHOT, _) => icon::IMAGE,
-        ("text", _) => icon::LANGUAGES,
-        ("font", _) => icon::TYPE,
+        ("text", _) => strings_page().0,
+        ("font", _) => fonts_page().0,
         _ => icon::FILE,
     }
 }

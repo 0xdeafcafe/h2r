@@ -1,6 +1,11 @@
 //! `be8e0` OBJECT_CHANGE_COLORS `(object: stack 0) -> al; ret 4`
 //! (docs/engine/sim-objects/object-update.md, "Slice 3 bodies").
 //!
+//! In play `be8e0` is a typed entry (`sim_bridge::sim_function_values`, over
+//! `sim_objects::functions::values::change_colors`) and the body table leaves
+//! this body out; it stays in `BODIES` for the fused transcripts of
+//! `tests/sim_objects_differential.rs`.
+//!
 //! The per-function port (`sim_physics::colors`, now a test oracle) taken
 //! into the body table. When the definition's byte `+1c` has bit 0 set,
 //! each change colour (body `+124` bytes, `+126` offset, `0c`-byte RGB

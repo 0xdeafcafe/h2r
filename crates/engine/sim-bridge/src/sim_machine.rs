@@ -27,11 +27,16 @@
 //! | `bb050` spatial visit | stack: 1, 3, location, centre, radius, buffer, 16 | `ax` the count |
 //! | `b8d30` marker | `ebx` the marker block, stack: object, the marker name, 1 | `ax` |
 //! | `b9fc0` basis | `eax` object, `esi` the basis block | none |
-//! | `1071e0` group set | stack: group, value | none |
+//! | `1071e0` group set | stack: group, value | none ([`Leaves::Guest`] only) |
 //! | `bd020` object reset | stack: object | none |
 //! | `115b10` machine awake | `eax` object, stack: 0 | none |
 //! | `bba20` wake for post | `eax` object | `eax` |
 //! | `115c70` machine asleep | `eax` object | `eax` |
+//!
+//! The group set is Rust, `sim_objects::device_use::group_set` over
+//! [`UseCalls::below`] (its frame under the machine's), unless the host
+//! is built with [`Leaves::Guest`]: the differential against the lifted
+//! update keeps it a seeded guest call on both sides.
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_00115.c`.
 
@@ -50,6 +55,7 @@ use x87::abi::{self as fp, arith_op, src_kind};
 
 use crate::callouts::{Scratch, call};
 use crate::sim_device::DEVICE_GROUPS;
+use crate::sim_device_use::{Leaves, UseCalls};
 
 /// The label of the entry.
 pub const LABEL: &str = "machine: typed";
@@ -84,8 +90,8 @@ const ASLEEP: u32 = 0x0011_5c70;
 /// Every guest function the entry calls: the lift keeps them although the
 /// replaced body was their caller (docs/recompiler/emit/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
-    COMPONENT_UPDATE, DRIVER_RESET, DRIVER_PLAY, ATTACH_EFFECT, NOTIFY, MARKER_GET, BASIS, GROUP_SET,
-    OBJECT_RESET, AWAKE, ASLEEP,
+    COMPONENT_UPDATE, DRIVER_RESET, DRIVER_PLAY, ATTACH_EFFECT, NOTIFY, MARKER_GET, BASIS, OBJECT_RESET,
+    AWAKE, ASLEEP,
 ];
 
 /// Retail's frame under the entry's `ESP`, and where it keeps what the
@@ -98,11 +104,13 @@ const VISIT_BUFFER: u32 = 0x98;
 /// The visit's capacity, in words.
 const VISIT_CAPACITY: u32 = 16;
 
-/// The live host: the object, and its body, read through the entry's `Cx`.
+/// The live host: the object, and its body, read through the entry's
+/// `Cx`; whether the ported leaves run as Rust or as guest calls.
 pub struct MachineCalls {
     pub cx: Cx,
     pub object: u32,
     pub body: u32,
+    pub leaves: Leaves,
 }
 
 impl MachineCalls {
@@ -411,7 +419,15 @@ impl MachineHost for MachineCalls {
     }
 
     async fn group_set(&mut self, group: u32, value: f32) {
-        call(&self.cx, "machine group set 1071e0", GuestCall::new(GROUP_SET).args([group, value.to_bits()])).await;
+        match self.leaves {
+            Leaves::Rust => {
+                sim_objects::device_use::group_set(&mut UseCalls::below(self.cx.clone(), FRAME), group, value).await;
+            }
+            Leaves::Guest => {
+                let g = GuestCall::new(GROUP_SET).args([group, value.to_bits()]);
+                call(&self.cx, "machine group set 1071e0", g).await;
+            }
+        }
     }
 
     async fn reset(&mut self, object: u32) {
@@ -435,13 +451,18 @@ impl MachineHost for MachineCalls {
 
 /// `1152e0 (object: stack 0) -> al`; `ret 4`.
 pub async fn update_entry(cx: Cx) -> EntryResult {
+    update_entry_with(cx, Leaves::Rust).await
+}
+
+/// [`update_entry`] with the ported leaves as `leaves` says.
+pub async fn update_entry_with(cx: Cx, leaves: Leaves) -> EntryResult {
     let object = cx.arg(0)?;
     let body = cx.read(|m| -> Result<u32, MemFault> {
         let array = m.u32(points::OBJECTS.base)?;
         let data = m.u32(array.wrapping_add(DATA))?;
         m.u32(data.wrapping_add((object & 0xffff) * 12 + 8))
     })?;
-    let mut host = MachineCalls { cx: cx.clone(), object, body };
+    let mut host = MachineCalls { cx: cx.clone(), object, body, leaves };
     let eax = machine::update(&mut host).await;
     Ok(Ret::new(eax, 4))
 }
@@ -449,10 +470,16 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::MACHINE_UPDATE];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list").
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::MACHINE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

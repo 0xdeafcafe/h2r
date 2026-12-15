@@ -166,7 +166,9 @@ impl Panel {
 
         if width >= 770. {
             let left = (width * 0.59).floor();
-            theme::panel_pane(ui, "##device-settings", left, WindowFlags::empty(), || {
+            // The gutter is kept, so the fields keep their width when the
+            // found content makes the form scroll.
+            theme::panel_pane(ui, "##device-settings", left, WindowFlags::ALWAYS_VERTICAL_SCROLLBAR, || {
                 self.form(ui, app, dialogs);
             });
             ui.same_line();
@@ -363,9 +365,6 @@ impl Panel {
             if apple && action == Action::Data {
                 self.installed_choice(ui, app, target);
             }
-            if target.takes_iso(action) && !external {
-                self.detected_content(ui, app, action);
-            }
             if target.takes_iso(action)
                 && path_input(
                     ui,
@@ -419,6 +418,9 @@ impl Panel {
                         None,
                     );
                 }
+                // What the look found goes under the fields, which stay put
+                // while it arrives.
+                self.detected_content(ui, app, action);
             }
         }
         if action == Action::Reload {

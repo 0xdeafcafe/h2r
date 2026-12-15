@@ -10,6 +10,7 @@ use super::{
 use anyhow::{Context, Result, bail, ensure};
 use assets::ResourceFiles;
 use bvh::{Bvh, Triangle};
+use level_geo::store::StructureSections;
 use h1_assets::sky::h2::{LightParams, Sky};
 use map::{Map, TagId};
 use mask::{Coverage, Materials};
@@ -265,6 +266,34 @@ fn select_light<R: Read + Seek>(
     ))
 }
 
+/// The structure's sections as its map file holds them: its `wgeo` tag's
+/// render block when it has one, in retail form, else the `sbsp`'s blocks
+/// (docs/engine/wide-geometry.md, "What the guest keeps").
+pub(in crate::lighting) fn structure_sections<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+) -> Result<StructureSections> {
+    StructureSections::read(map, &mut Raw(files), bsp.tag).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// Instanced definition `index`'s opaque-vertex count (section info
+/// `+0xc`), which sizes a placement's lightmap bucket run. Refused on a
+/// wide twin, whose `sbsp` keeps the count zero and whose `wgeo` tag
+/// carries none (`StructureSections::opaque_vertices`).
+pub(in crate::lighting) fn opaque_vertices(
+    sections: &StructureSections,
+    header: &tags::structure::GeometryHeader,
+    index: usize,
+) -> Result<usize> {
+    sections.opaque_vertices(header).with_context(|| {
+        format!(
+            "instanced definition {index}: the map is a wide twin, which keeps no opaque-vertex count \
+             (section info +0xc) for a placement's lightmap bucket run"
+        )
+    })
+}
+
 fn world_geometry<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
@@ -273,8 +302,9 @@ fn world_geometry<R: Read + Seek>(
 ) -> Result<Vec<Triangle>> {
     let shaders = bsp_shaders(map, bsp.tag)?;
     let mut world = Vec::new();
-    for c in &bsp.clusters {
-        if let Some(section) = c.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+    let sections = structure_sections(map, files, bsp)?;
+    for (ci, c) in bsp.clusters.iter().enumerate() {
+        if let Some(section) = sections.cluster(ci, &c.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(
                 map,
@@ -292,8 +322,9 @@ fn world_geometry<R: Read + Seek>(
     let defs = bsp
         .instance_definitions
         .iter()
-        .map(|d| {
-            let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else {
+        .enumerate()
+        .map(|(di, d)| {
+            let Some(section) = sections.definition(di, &d.geometry, &mut Raw(files), Some(shaders.len()))? else {
                 return Ok(None);
             };
             let v = section.vertices(None)?;
@@ -622,6 +653,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
 ) -> Result<GiGeometry> {
     let shaders = bsp_shaders(map, bsp.tag)?;
     let mut materials = Materials::for_gi(map, palette)?;
+    let sections = structure_sections(map, files, bsp)?;
     let mut tris = Vec::new();
     let mut water = Vec::new();
     let mut out = Vec::new();
@@ -629,7 +661,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
     };
     for (c, cluster) in bsp.clusters.iter().enumerate() {
-        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+        if let Some(section) = sections.cluster(c, &cluster.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
             take(&mut tris, &mut out, Some(c));
@@ -639,7 +671,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     for (i, instance) in bsp.instances.iter().enumerate() {
         let def = usize::try_from(instance.definition).context("negative placement definition")?;
         let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
-        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
+        let Some(section) = sections.definition(def, &d.geometry, &mut Raw(files), Some(shaders.len()))? else { continue };
         let v = section.vertices(None)?;
         let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
         add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;

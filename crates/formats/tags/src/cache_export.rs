@@ -27,6 +27,7 @@ use std::io::Cursor;
 
 use map::build::{Block, BuildLayout, FixupKind, PinnedImage, TagPayload, TagSet};
 use map::target::is_retail_group;
+use map::limits::{OBJECT_TYPE_NAMES, PLACEMENT_BLOCKS};
 use map::{CacheTarget, Error, FourCC, Map, Result, TagId};
 
 use crate::defs::{Defs, EXTENSION_SIGNATURE, StructDef};
@@ -41,7 +42,8 @@ use crate::defs::{Defs, EXTENSION_SIGNATURE, StructDef};
 pub const MARKS: [u32; 1] = [u32::from_le_bytes(*b"H1MV")];
 
 /// `scnr +0x120`: the netgame equipment block's count
-/// ([`map::limits::Limits::netgame_equipment`]).
+/// ([`map::limits::Limits::netgame_equipment`]). The placement blocks are
+/// [`map::limits::PLACEMENT_BLOCKS`] ([`map::limits::Limits::placements`]).
 const NETGAME_EQUIPMENT_AT: usize = 0x120;
 
 const PAGE: u32 = map::build::PAGE;
@@ -169,14 +171,28 @@ pub fn export(set: &mut TagSet, target: CacheTarget) -> Result<Report> {
     give_back_metadata(set, &mut report);
     set.file_size_limit = Some(target.file_size_limit(set.cache_type)?);
     set.metadata_limit = Some(target.metadata_limit(set.cache_type)?);
-    let limit = target.limits().netgame_equipment;
-    if let Some(n) = netgame_equipment(set)
-        && n as usize > limit
+    let limits = target.limits();
+    if let Some(n) = block_count(set, NETGAME_EQUIPMENT_AT)
+        && n as usize > limits.netgame_equipment
     {
         report.refused.push(format!(
-            "the scenario has {n} netgame equipment entries; {} keeps state for {limit}",
-            target.label()
+            "the scenario has {n} netgame equipment entries; {} keeps state for {}",
+            target.label(),
+            limits.netgame_equipment
         ));
+    }
+    for (t, at) in PLACEMENT_BLOCKS.iter().enumerate() {
+        let Some(at) = at else { continue };
+        let limit = limits.placements[t];
+        if let Some(n) = block_count(set, *at as usize)
+            && n as usize > limit
+        {
+            report.refused.push(format!(
+                "the scenario has {n} {} placements; {} places {limit}",
+                OBJECT_TYPE_NAMES[t],
+                target.label()
+            ));
+        }
     }
     Ok(report)
 }
@@ -535,16 +551,16 @@ fn give_back_metadata(set: &mut TagSet, report: &mut Report) {
     }
 }
 
-/// The scenario's netgame equipment count, when the scenario has its root
-/// in the set.
-fn netgame_equipment(set: &TagSet) -> Option<u32> {
+/// The count of the scenario block whose `(count, address)` pair is at
+/// `at` in its root, when the scenario has its root in the set.
+fn block_count(set: &TagSet, at: usize) -> Option<u32> {
     match &set.tag(set.scenario)?.payload {
         TagPayload::Pinned { bytes, .. } => {
-            (bytes.len() >= NETGAME_EQUIPMENT_AT + 4).then(|| word(bytes, NETGAME_EQUIPMENT_AT))
+            (bytes.len() >= at + 4).then(|| word(bytes, at))
         }
         TagPayload::Built(root) => root.fixups.iter().find_map(|f| match &f.kind {
-            FixupKind::Block { count, .. } if f.offset as usize == NETGAME_EQUIPMENT_AT => Some(*count),
-            FixupKind::TagOffset { count, .. } if f.offset as usize == NETGAME_EQUIPMENT_AT => Some(*count),
+            FixupKind::Block { count, .. } if f.offset as usize == at => Some(*count),
+            FixupKind::TagOffset { count, .. } if f.offset as usize == at => Some(*count),
             _ => None,
         }),
         _ => None,

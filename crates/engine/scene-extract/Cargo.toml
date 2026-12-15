@@ -23,6 +23,9 @@ sim-state = { path = "../sim-state" }
 sim-core.workspace = true
 sim-objects.workspace = true
 sim-tags.workspace = true
+# The decal store the view's decals are read from once the game installs it (src/decals.rs).
+sim-effects.workspace = true
+level-geo = { path = "../level-geo", default-features = false }
 # The HUD walk the guest readers in `hud` feed.
 hud-kit-core = { path = "../hud-kit-core", optional = true }
 # The retail image's constants the screen fog pass reads (fog_screen.rs).

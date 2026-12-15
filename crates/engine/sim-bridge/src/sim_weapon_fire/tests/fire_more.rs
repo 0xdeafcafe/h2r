@@ -1,7 +1,8 @@
 //! `1027b0`, `102100` and `fdd50` against the lifted bodies, over seeded
 //! random worlds. Their guest callees (`a7cd0`, `102b90`, `1008f0`,
-//! `105a80`, `102540`, `fdc70`, `102c60`, `102cc0`) are stubs; the
-//! `_ftol2` of the input gap runs as the lifted runtime has it.
+//! `105a80`, `102540`, `102cc0`, and below the tick's Rust `fdc70` and
+//! `102c60` the unit action `e68c0` and the feedback `105fa0`) are stubs;
+//! the `_ftol2` of the input gap runs as the lifted runtime has it.
 
 use super::*;
 use crate::lifted_diff::STACK;
@@ -162,14 +163,21 @@ fn magazine_tick_matches() {
             put16(&mut w, at + 0xc, r.pick(&[0u16, 1, 8, 0xffff]));
         }
         put8(&mut w, body(1) + 0x16e, r.pick(&[0u8, 2, 4, 6]));
+        // The holder the notice `fdc70` tells (slot 3), and its two hands.
+        put8(&mut w, body(1) + 0x12c, r.pick(&[0u8, 1]));
+        put(&mut w, body(1) + 0x154, r.pick(&[GRAND, NONE]));
+        put8(&mut w, body(3) + 0x212, r.pick(&[0u8, 1, 0xff]));
+        put8(&mut w, body(3) + 0x213, r.pick(&[0u8, 1, 0xff]));
+        put(&mut w, body(3) + 0x218, r.pick(&[WEAPON, PARENT, NONE]));
+        put(&mut w, body(3) + 0x21c, r.pick(&[WEAPON, PARENT, NONE]));
         let stubs = [
             Stub::new(magazine::MARK, 0, 0, 0),
             Stub::new(magazine::FILL, 1, 4, 0),
             Stub::new(magazine::TOTAL, 2, 8, r.pick(&[0u32, 5, 0xffff_fffe])),
             Stub::new(magazine::INSTALL, 2, 8, 0),
             Stub::new(magazine::START, 3, 12, r.pick(&[0u32, 1])),
-            Stub::new(magazine::NOTICE, 2, 8, r.pick(&[0u32, 1])),
-            Stub::new(magazine::FINISH, 1, 4, 0),
+            Stub::new(magazine::UNIT_ACTION, 1, 4, r.pick(&[0u32, 1, 0x100])),
+            Stub::new(magazine::FEEDBACK, 1, 4, 0),
             Stub::new(magazine::BEGIN, 1, 4, 0),
         ];
         let case = Case {

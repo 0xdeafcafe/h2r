@@ -239,6 +239,12 @@ resolved file offsets, payload lengths and names, followed by whole-map group
 counts. Without an explicit disc, these use the existing `H2_DISC`/`disc/`
 selection. A local map path does not need a disc. Group filters use the printed
 FourCC order. Neither command writes game data.
+`h2 maps widen MAP --out PATH [--disc disc.iso] [--force]` writes MAP's wide
+twin to PATH, a new map file with each structure's render sections in a
+`wgeo` tag ([wide-geometry.md](../../engine/wide-geometry.md), "The render twin").
+It never overwrites MAP and refuses an existing PATH without `--force`. Load
+the twin by its map name from an override directory: `H2_MAP_DIR=DIR h2 play
+--level NAME` with the twin at `DIR/NAME.map`.
 
 **V:** validation opened every map on the supplied disc, parsed both indexed
 string tables and the class hierarchy, resolved scenario/globals and BSPs,
@@ -504,8 +510,10 @@ That last bound is empirical, and one named constant,
 [`memory.tags`](../../extensions/agent/agent-api-world.md#memorytags) reads the
 room a loaded level leaves. No constant in the loader limits `+0x1c`; the
 real limit is the arena: after the load `0x12c1e0` gives every free page to
-one pool, so growth shrinks that pool, and how much the high side has used by
-then was not measured. The bound is the largest `+0x1c` of any retail map of
+one pool, so growth shrinks that pool. `memory.tags` reads that pool (its
+pages, what its entries hold, the requests it refused, and their marks over a
+play-through) and the carves on the high side, so the floor the pool needs is
+read from a running game. The bound is the largest `+0x1c` of any retail map of
 the same type on the owner's disc (V, `writer::retail_max_metadata_size`):
 campaign `0xc24000`, multiplayer `0x62c000`, main menu `0x1d3000`, shared
 `0x445000`, campaign-shared `0x69e000`, plus the arena's growth

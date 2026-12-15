@@ -413,8 +413,8 @@ server's copy:
   Live server serves before any file is published) and **Open** (either
   form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
-  publishes), then the 16 playlists as painted rows: number, title, a bar
-  of how full it is, and a mark on those that would not save. The document
+  publishes), then the 16 playlists as painted rows: number, title, its entry
+  count faint at the right, and a mark on those that would not save. The document
   header's **Save** writes that form as a `playlist` item in the edit
   target: the open file's own item when it is one there, else a new
   `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
@@ -425,12 +425,14 @@ server's copy:
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists).
-- **Entries** (centre): a type badge and a bar of the entries used, the
+- **Entries** (centre): a type badge and a bar of the entries used with
+  its count (`3/100`), the
   playlist's title (15 bytes) and description (127 bytes) and its entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
   numbers without a disc), the game variant, the weight (1..1000) as a bar
   with its number alone under the **Weight** heading, the resulting
-  chance as a share bar, and the row's icons (move up, move down,
+  chance as a 6 pt share bar with its percentage to one decimal in a well
+  at its right (`ui::playlists::share_bar`), and the row's icons (move up, move down,
   duplicate, remove). The map and variant pickers fill their columns,
   each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
   `ui/playlists.rs`); a pane too narrow for both side by side stacks them
@@ -450,9 +452,9 @@ server's copy:
 ```text
  Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector
  (+)(✦)(📂)            Title        [ Team Slayer                ]    Start from a preset
- 1  Social Slayer ▓▓░  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
- 2  Team Slayer   ▓▓▓  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
- 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
+ 1  Social Slayer   4  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
+ 2  Team Slayer     8  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
+ 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░ 25.0%  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
                        (+)                                        (📂) │ (📦)(↻)
 ```
 

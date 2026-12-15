@@ -1120,7 +1120,7 @@ fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
 
     let eyes = fog_eyes();
     let view = |eye: usize| fog_view(&eyes, eye);
-    let selected = [(Owner::Cluster(0), 0u8)];
+    let selected = [(Owner::Cluster(0), 0u32)];
     let fogs: std::collections::HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
         [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
     let viewport = gfx::external::external_viewport((0, 0, SIZE, SIZE), (SIZE, SIZE), (SIZE, SIZE));
@@ -1177,7 +1177,7 @@ fn a_structure_pass_peeking_a_target_in_stereo_equals_two_single_eye_draws() {
 
     let eyes = fog_eyes();
     let view = |eye: usize| fog_view(&eyes, eye);
-    let selected = [(Owner::Cluster(0), 0u8)];
+    let selected = [(Owner::Cluster(0), 0u32)];
     let fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
         [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
     // Each eye's target: a solid, red for the left eye and blue for the right.
@@ -1456,7 +1456,7 @@ fn a_structure_pass_peeking_a_copy_of_the_colour_in_stereo_equals_two_single_eye
 
     let eyes = fog_eyes();
     let view = |eye: usize| fog_view(&eyes, eye);
-    let selected = [(Owner::Cluster(0), 0u8)];
+    let selected = [(Owner::Cluster(0), 0u32)];
     let fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
         [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
     let pool = gfx::ring::UploadPool::default();
@@ -1531,7 +1531,7 @@ fn a_structure_pass_peeking_the_structure_copy_in_stereo_equals_two_single_eye_d
 
     let eyes = fog_eyes();
     let view = |eye: usize| fog_view(&eyes, eye);
-    let selected = [(Owner::Cluster(0), 0u8)];
+    let selected = [(Owner::Cluster(0), 0u32)];
     let fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
         [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
     let pool = gfx::ring::UploadPool::default();

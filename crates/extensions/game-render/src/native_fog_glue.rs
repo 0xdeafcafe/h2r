@@ -53,9 +53,9 @@ pub struct FogView {
     pub words: HashMap<u16, FogWords>,
     /// The parts the pass draws, in the world's draw order: owner and
     /// part, index range, lightmap page and material.
-    pub parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+    pub parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>,
     /// Each drawn part with its material's shader by tag index.
-    pub part_set: HashMap<(Owner, u8), u16>,
+    pub part_set: HashMap<(Owner, u32), u16>,
     /// The materials left on the D3D path, by reason (the render census,
     /// `render_census`).
     pub refused: Vec<(String, Vec<u16>)>,
@@ -78,7 +78,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
 ) -> FogView {
     let mut programs: HashMap<u16, Vec<FogProgram>> = HashMap::new();
     let mut words: HashMap<u16, FogWords> = HashMap::new();
-    let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
+    let mut parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
     let mut refusals: (Vec<(String, Vec<u16>)>, Vec<(String, Vec<u16>)>) = Default::default();
     let materials: Vec<u16> = world.draws.iter().map(|d| d.material).collect::<BTreeSet<_>>().into_iter().collect();
     if !materials.is_empty() {
@@ -215,7 +215,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
             }
         }
     }
-    let part_set: HashMap<(Owner, u8), u16> = parts
+    let part_set: HashMap<(Owner, u32), u16> = parts
         .iter()
         .filter_map(|&(k, (_, _, _, m))| Some((k, shaders.get(usize::from(m))?.0 as u16)))
         .collect();
@@ -272,7 +272,7 @@ struct Glue {
 }
 
 /// Select the loaded layer geometry in map order for the visible sections.
-pub(super) fn scene_parts(parts: &[((Owner, u8), (u32, u32, Option<LightmapKey>, u16))],
+pub(super) fn scene_parts(parts: &[((Owner, u32), (u32, u32, Option<LightmapKey>, u16))],
     clusters: &[u16], placements: &[u16]) -> Vec<(LatePart, u16)> {
     let owners: BTreeSet<_> = clusters.iter().map(|&c| Owner::Cluster(c.into()))
         .chain(placements.iter().map(|&p| Owner::Instance(p.into()))).collect();
@@ -343,7 +343,7 @@ pub fn late_fogs(materials: &[LateMaterial]) -> HashMap<u16, (shaders::psh::fog:
 }
 
 /// The scene's parts as the GPU world names them.
-pub fn late_selected(parts: &[LatePart]) -> Vec<(Owner, u8)> {
+pub fn late_selected(parts: &[LatePart]) -> Vec<(Owner, u32)> {
     parts.iter().map(|p| (p.owner, p.part)).collect()
 }
 
@@ -366,7 +366,7 @@ pub(super) fn late_viewport(view: &ViewInputs) -> [f32; 4] {
 struct FogViewPass {
     ready: Arc<Ready>,
     /// Parts in layer order.
-    selected: Vec<(Owner, u8)>,
+    selected: Vec<(Owner, u32)>,
     samples: Arc<fog_gpu::LayerSamples>,
     /// Each material's fog unit and colour, resolved per view.
     fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,

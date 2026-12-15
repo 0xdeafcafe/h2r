@@ -2,9 +2,10 @@
 //! (docs/engine/sim-ai/ai-boundary.md, "Lanes for B", row 13; the region is described in [`super::search`]).
 //! `270930` and `270d90` are [`super::head`]'s.
 //!
-//! The path state `b` (docs/engine/sim-ai/ai-port-plan.md, "Lane 3") is the guest's data: the island reads and
-//! writes it where it is, as [`super::head`] does. Its list of 0x44-byte records starts at `+0xb0` (`+0xae` counts
-//! them), its open list is at `+0x110b0` and its hash of sectors at `+0x120b6` ([`super::head`] has the rest).
+//! The path state `b` (docs/engine/sim-ai/path-state.md) is the guest's block: its header is read and written where
+//! it is, as [`super::head`] does. Its records (0x44 bytes from `+0xb0`, `+0xae` counts them), its open list
+//! (`+0x110b0`) and its hash of sectors (`+0x120b6`) go through [`super::state`], which keeps them in the block at
+//! retail's limits and in Rust past them.
 //!
 //! | Guest | Here | What it does |
 //! |---|---|---|
@@ -14,8 +15,12 @@
 //! | `2713f0` | [`f2713f0`] | the first record, from the start's sector |
 //! | `2715a0` | [`f2715a0`] | the search of one request: first record, loop, and the retry counter |
 //! | `271630` | [`f271630`] | the search loop: the cheapest record, its edges, and the records they make |
+//! | `272700` | [`super::state::f272700`] | the state's record at a sector, from the hash |
 //!
-//! `27084e` is the padding inside `270750` that the census takes for a function: it has no port.
+//! `2715a0`, `271630` and `270750` are entries that replace the guest's bodies (`replaces_guest`): their lifted
+//! callers (`2715a0`: `1adff0`, `1b3fd0`, `1b99d0`, `1c0b80`, `1c2130`, `1f8a70`; `270750`: `1b3fd0`, `1b99d0`,
+//! `1c0b80`) run these. `271630` has no caller but `2715a0`. `27084e` is the padding inside `270750` that the census
+//! takes for a function: it has no port.
 //!
 //! The x87 sequences run on [`Fx`], one instruction at a time. `210970` leaves its distance in `st0` at 53
 //! bits, and its callers here add to it before they round, so [`distance`] is that function's body over [`Fx`]
@@ -25,11 +30,12 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use super::gm::{copy, r8, r16, r32, rf, rv3, w8, w16, w32, wf};
+use super::state::{self as st, NONE};
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::fx::{Fx, jbe};
-use crate::x::{self, path as xp, path_build as xb};
+use crate::x::{self, path_build as xb};
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
@@ -39,10 +45,37 @@ pub const PORTS: &[Port] = &[
     (0x2713f0, "path::build2::f2713f0"),
     (0x2715a0, "path::build2::f2715a0"),
     (0x271630, "path::build2::f271630"),
+    (0x272700, "path::state::f272700"),
 ];
 
-/// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+/// Functions of this module called from outside the AI. They read and write the path state and call out to the
+/// guest for the level; none reads the AI's tags.
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x2715a0, Sig::new(&[Reg::Eax], 0, RetKind::Al), thunk_2715a0).replaces_guest().reads_no_tags(),
+    Entry::new(0x271630, Sig::new(&[], 1, RetKind::Al), thunk_271630).replaces_guest().reads_no_tags(),
+    Entry::new(0x270750, Sig::new(&[Reg::Eax, Reg::Edx, Reg::Ecx], 3, RetKind::Al), thunk_270750)
+        .replaces_guest()
+        .reads_no_tags(),
+    Entry::new(0x272700, Sig::new(&[Reg::Edx, Reg::Esi], 0, RetKind::Eax), thunk_272700).replaces_guest().reads_no_tags(),
+];
+
+fn thunk_2715a0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(f2715a0(cx, a.eax()).await) })
+}
+
+fn thunk_271630<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(f271630(cx, a.stack(0)).await) })
+}
+
+fn thunk_270750<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::al(f270750(cx, a.eax(), a.edx(), a.ecx(), a.stack(0), a.stack(1), a.stack(2)).await) })
+}
+
+fn thunk_272700<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move { Ret::eax(u32::from(st::f272700(cx, a.edx(), a.esi()))) })
+}
 
 /// `[0x44aed4]`: the largest `f32`, the cost of nothing.
 pub(crate) const FLT_MAX: f32 = f32::MAX;
@@ -52,14 +85,6 @@ const REACH: f32 = 0.8;
 const COST_SCALE: f32 = 10.0;
 /// `[0x45df28]`: `-1000.0`, what the start's `+0x1c` must be above.
 const LEAST: f32 = -1000.0;
-/// The size of a record of the state's list, from `+0xb0`.
-const RECORD: i32 = 0x44;
-
-/// A record's address: the state `b`, from `+0xb0`, the record's number sign extended.
-pub(crate) fn record_at(b: u32, index: u16) -> u32 {
-    b.wrapping_add(0xb0).wrapping_add((i32::from(index as i16) * RECORD) as u32)
-}
-
 /// The 16 bytes of the point at `at` (three floats and the sector word).
 fn point_at(cx: &mut AiCx<'_>, at: u32) -> [u32; 4] {
     [r32(cx, at), r32(cx, at + 4), r32(cx, at + 8), r32(cx, at + 0xc)]
@@ -99,8 +124,8 @@ fn vec3_of(p: [u32; 4]) -> [f32; 3] {
 /// state's start (`+0x14`) to the point it stops at (`p` when it walked to the first, else the point of the record
 /// before the one it stopped at).
 pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32, out_near: u32, out_dir: u32) -> bool {
-    let index = xp::f272700(cx, b, key).await;
-    if index == 0xffff {
+    let index = st::find(cx, b, key);
+    if index == NONE {
         if out_near != 0 {
             wf(cx, out_near, FLT_MAX);
         }
@@ -112,14 +137,13 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
         wf(cx, out_cost, FLT_MAX);
         return false;
     }
-    let rec = record_at(b, index);
     let mut x = Fx::new();
-    let (here, there) = (point_at(cx, rec + 0x18), point_at(cx, p));
+    let (here, there) = (st::point_of(cx, b, index), point_at(cx, p));
     distance(cx, &mut x, here, there).await;
-    x.fadd(rf(cx, rec + 0x30));
+    x.fadd(st::rf_of(cx, b, index, 0x30));
     let cost = x.fstp();
     let near = if r8(cx, b + 0x28) != 0 {
-        let pa = point_at(cx, rec + 0x18);
+        let pa = st::point_of(cx, b, index);
         let pb = point_at(cx, p);
         let from = x::game::f210850(cx, pa).await;
         let to = x::game::f210850(cx, pb).await;
@@ -145,7 +169,7 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
         x.fstp_st(0);
         x.fstp_st(0);
         let away = x.fstp();
-        let limit = rf(cx, rec + 0x2c);
+        let limit = st::rf_of(cx, b, index, 0x2c);
         let mut x = Fx::new();
         x.fld(limit);
         x.fld(away);
@@ -163,31 +187,35 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
         return true;
     }
     // The chain's links turned about: each record keeps the one it came after.
-    let mut before = 0xffffu16;
+    let mut before = NONE;
     let mut at = index;
     loop {
-        let r = record_at(b, at);
-        w16(cx, r, before);
+        st::set_back(cx, b, at, before);
         before = at;
-        at = r16(cx, r + 2);
-        if at == 0xffff {
+        at = st::parent(cx, b, at);
+        if at == NONE {
             break;
         }
     }
-    // `before` is the last record, never -1 here (the chain starts at a record that was found).
+    // `before` is the last record, never none here (the chain starts at a record that was found). The walk stops at
+    // `p` (`None`) or at the point of a record.
     let mut along = 0.0f32;
     let mut at = before;
-    let mut last = record_at(b, at);
+    let mut last = before;
     let target = loop {
         if !(REACH > along) {
-            break if at == 0xffff { p } else { last + 0x18 };
+            break if at == NONE { None } else { Some(last) };
         }
-        last = record_at(b, at);
-        along += rf(cx, last + 0x28);
-        at = r16(cx, last);
-        if at == 0xffff {
-            break p;
+        last = at;
+        along += st::rf_of(cx, b, last, 0x28);
+        at = st::back(cx, b, last);
+        if at == NONE {
+            break None;
         }
+    };
+    let target = match target {
+        None => p,
+        Some(r) => st::stage(cx, b, r, 0) + 0x18,
     };
     xb::f210be0(cx, out_dir, b + 0x14, target).await;
     let mut v = rv3(cx, out_dir);
@@ -243,7 +271,7 @@ pub fn f2713c0(cx: &mut AiCx<'_>, goal: u32, b: u32, word: u32, limit: f32) {
 
 /// `2713f0` (`esi` the path state `b`): the first record, for the start's sector (`+0x24`) of the state's element
 /// (`+0x8c`). False when there is no element, the sector is outside it, or the start's `+0x1c` is not above `-1000`;
-/// and when there is a goal, when its distance (ten times it, truncated) is `0x7fff` or more. The record is the next
+/// and when there is a goal, when its distance (ten times it, truncated) is `0x7fff` or more (`Limits::path_cost`). The record is the next
 /// of the list (`+0xae` counts them): no parent (`+2` and `+4` are -1), the sector at `+8`, the start's point at `+0x18`,
 /// the cost `+0x28` and `+0x30` and `+0x34` zero, `+0x2c` the largest float, the distance at `+0x38`, the integer cost at
 /// `+0x3c`, the sector's flags (bit 12 at `+0xc`, any of `0x3c0` at `+0xd`), and `+0x10` and `+0x14` -1. With a goal it is
@@ -262,6 +290,7 @@ pub async fn f2713f0(cx: &mut AiCx<'_>, b: u32) -> bool {
         return false;
     }
     let goal = r8(cx, b + 0x54) != 0;
+    let shape = st::shape(cx);
     let (away, cost) = if goal {
         let mut x = Fx::new();
         let (a, g) = (point_at(cx, b + 0x14), point_at(cx, b + 0x58));
@@ -269,7 +298,8 @@ pub async fn f2713f0(cx: &mut AiCx<'_>, b: u32) -> bool {
         let away = x.fst();
         x.fmul(COST_SCALE);
         let cost = x.ftol();
-        if cost >= 0x7fff {
+        if cost >= shape.cost {
+            crate::stats::note_cost_drop();
             return false;
         }
         (away, cost)
@@ -277,52 +307,56 @@ pub async fn f2713f0(cx: &mut AiCx<'_>, b: u32) -> bool {
         (0.0, 0)
     };
     let flags_at = r32(cx, element + 4).wrapping_add(sector.wrapping_mul(8));
-    let count = r16(cx, b + 0xae);
-    let r = record_at(b, count);
-    w16(cx, b + 0xae, count.wrapping_add(1));
-    w16(cx, r + 2, 0xffff);
-    w32(cx, r + 4, u32::MAX);
-    w32(cx, r + 8, sector);
-    copy(cx, r + 0x18, b + 0x14, 16);
-    wf(cx, r + 0x28, 0.0);
-    wf(cx, r + 0x30, 0.0);
-    wf(cx, r + 0x2c, FLT_MAX);
-    wf(cx, r + 0x34, 0.0);
-    wf(cx, r + 0x38, away);
-    w16(cx, r + 0x3c, cost as u16);
-    w16(cx, r + 0x3e, 0);
+    let count = st::count(cx, b);
+    st::set_count(cx, b, count.wrapping_add(1));
+    st::set_parent(cx, b, count, NONE);
+    st::w32_of(cx, b, count, 4, u32::MAX);
+    st::w32_of(cx, b, count, 8, sector);
+    for k in 0..4 {
+        let v = r32(cx, b + 0x14 + 4 * k);
+        st::w32_of(cx, b, count, 0x18 + 4 * k, v);
+    }
+    st::wf_of(cx, b, count, 0x28, 0.0);
+    st::wf_of(cx, b, count, 0x30, 0.0);
+    st::wf_of(cx, b, count, 0x2c, FLT_MAX);
+    st::wf_of(cx, b, count, 0x34, 0.0);
+    st::wf_of(cx, b, count, 0x38, away);
+    st::set_cost(cx, b, count, cost);
+    st::w16_of(cx, b, count, 0x3e, 0);
     let flags = r16(cx, flags_at);
-    w8(cx, r + 0xc, (flags >> 12 & 1) as u8);
-    w8(cx, r + 0xe, 0);
-    w8(cx, r + 0xd, u8::from(flags & 0x3c0 != 0));
-    w16(cx, r + 0x10, 0xffff);
-    w32(cx, r + 0x14, u32::MAX);
+    st::w8_of(cx, b, count, 0xc, (flags >> 12 & 1) as u8);
+    st::w8_of(cx, b, count, 0xe, 0);
+    st::w8_of(cx, b, count, 0xd, u8::from(flags & 0x3c0 != 0));
+    st::w16_of(cx, b, count, 0x10, 0xffff);
+    st::w32_of(cx, b, count, 0x14, u32::MAX);
     if goal {
         copy(cx, b + 0x9c, b + 0x14, 16);
-        w16(cx, b + 0x90, count);
+        w16(cx, b + 0x90, st::word_of_index(count));
         wf(cx, b + 0x94, away);
         wf(cx, b + 0x98, away);
     }
-    let bucket = (r32(cx, r + 8) & 0x1ff) << 4;
-    w16(cx, b + bucket + 0x120b6, count);
-    xb::f271fd0(cx, b, u32::from(count), cost as u32).await;
+    // The table was just cleared: the record takes its sector's first slot, unprobed.
+    let at_sector = st::r32_of(cx, b, count, 8);
+    st::hash_set(cx, b, shape.bucket(at_sector), count);
+    st::push(cx, b, count, cost);
     true
 }
 
 /// `2715a0` (`eax` the path state `b`): one request's search. The record count is cleared, the open count is 1, the
-/// bucket table (`+0x120b6`, 4096 words) is -1, and the best (`+0x90`) is none with `+0x94` and `+0x98` the largest float.
+/// sector hash (`+0x120b6`, 4096 words at retail's limits) is none, and the best (`+0x90`) is none with `+0x94` and `+0x98` the largest float.
 /// With a first record (`2713f0`) the loop runs (`271630`) and a request it answers is the state's answer. Otherwise
 /// the retry counter (`+0x70`) is 0x20 when it was 0 and counts up from there, back to 0 after 0x20; the answer is false.
 pub async fn f2715a0(cx: &mut AiCx<'_>, b: u32) -> bool {
-    w16(cx, b + 0xae, 0);
-    w16(cx, b + 0x110b0, 1);
-    for i in 0..0x1000 {
-        w16(cx, b + 0x120b6 + 2 * i, 0xffff);
-    }
+    st::set_count(cx, b, 0);
+    st::set_open_count(cx, b, 1);
+    st::hash_clear(cx, b);
     w16(cx, b + 0x90, 0xffff);
     wf(cx, b + 0x94, FLT_MAX);
     wf(cx, b + 0x98, FLT_MAX);
-    if f2713f0(cx, b).await && f271630(cx, b).await {
+    let answered = f2713f0(cx, b).await && f271630(cx, b).await;
+    let made = st::count(cx, b);
+    crate::stats::note_state_search(made);
+    if answered {
         return true;
     }
     let tries = r16(cx, b + 0x70);
@@ -367,8 +401,8 @@ const ONE: f32 = 1.0;
 /// point `M` is its middle, or with a goal and a long edge the point on the edge nearest the goal, held a clearance
 /// from its ends. The cost is the distance from `R`'s point to `M` plus `R`'s `+0x30` (and, with an extra goal at
 /// `+0x28`, `272810`'s scaling), and the record's integer cost is ten times it plus the distance to the goal; one
-/// of `0x7fff` or more drops the edge. The record is found in the sector's hash (`+0x120b6`, probed from the sector's
-/// low nine bits times 8, wrapping at 4096), or added (at most `0x400` records), or, for a record already there,
+/// of `0x7fff` or more (`Limits::path_cost`) drops the edge. The record is found in the sector's hash (`+0x120b6`, probed from the sector's
+/// low nine bits times 8, wrapping at 4096), or added (at most `0x400` records, `Limits::path_records`), or, for a record already there,
 /// improved when its cost is lower and it is still open; and it is put on the open list or moved up it. A record
 /// that is nearer the goal than the best is the state's best. The answer is true when there is no goal, else when the
 /// limit (`+0x6c`) is not under the best.
@@ -379,40 +413,41 @@ pub async fn f271630(cx: &mut AiCx<'_>, b: u32) -> bool {
     };
     let d = rf(cx, b + 0x4c);
     loop {
-        if r16(cx, b + 0x110b0) as i16 <= 1 {
+        if st::open_count(cx, b) <= 1 {
             break;
         }
-        let r_idx = r16(cx, b + 0x110b6);
-        let rec = record_at(b, r_idx);
-        w16(cx, rec + 0x40, 0xffff);
-        let count = (r16(cx, b + 0x110b0) as i16).wrapping_sub(1);
-        w16(cx, b + 0x110b0, count as u16);
+        let (r_idx, _) = st::open_entry(cx, b, 1);
+        st::set_open_at(cx, b, r_idx, NONE);
+        let count = st::open_count(cx, b).wrapping_sub(1);
+        st::set_open_count(cx, b, count);
         if count > 1 {
-            let last = r32(cx, b.wrapping_add((i32::from(count) * 4) as u32).wrapping_add(0x110b2));
-            w32(cx, b + 0x110b6, last);
-            xb::f271ef0(cx, b, 1).await;
+            let (node, key) = st::open_entry(cx, b, count);
+            st::set_open_entry(cx, b, 1, node, key);
+            st::sift_down(cx, b, 1);
         }
-        if r_idx == 0xffff {
+        if r_idx == NONE {
             break;
         }
         let goal = r8(cx, b + 0x54) != 0;
         if goal {
-            if r32(cx, rec + 8) == r32(cx, b + 0x68) {
+            if st::r32_of(cx, b, r_idx, 8) == r32(cx, b + 0x68) {
                 copy(cx, b + 0x9c, b + 0x58, 16);
-                w16(cx, b + 0x90, r_idx);
+                w16(cx, b + 0x90, st::word_of_index(r_idx));
                 wf(cx, b + 0x94, 0.0);
                 break;
             }
             let best = rf(cx, b + 0x94);
             let reach = (if FIVE > best { FIVE } else { best }) * COST_SCALE + rf(cx, b + 0x98);
-            if rf(cx, rec + 0x38) > reach {
+            if st::rf_of(cx, b, r_idx, 0x38) > reach {
                 break;
             }
         }
         let net = r32(cx, b + 0x8c);
+        // `272020` reads the record through its address: the guest's record, or a wide record lent to the block.
+        let rec = st::stage(cx, b, r_idx, 0);
         let edges = xb::f272020(cx, net, rec, b).await;
         for e in &edges {
-            expand(cx, b, &Step { c, d, goal, r_idx, rec }, e).await;
+            expand(cx, b, &Step { c, d, goal, r_idx }, e).await;
         }
     }
     r8(cx, b + 0x54) == 0 || rf(cx, b + 0x6c) >= rf(cx, b + 0x94)
@@ -425,21 +460,20 @@ struct Step {
     /// The state's `+0x4c`: what a record of some hint kinds costs more.
     d: f32,
     goal: bool,
-    /// The record `R` that is being expanded, its number and its address.
-    r_idx: u16,
-    rec: u32,
+    /// The record `R` that is being expanded.
+    r_idx: u32,
 }
 
 /// One edge of `272020`'s list (the body of `271630`'s inner loop, from `271760`): `e` is the entry's twelve words.
 async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
-    let (c, rec) = (s.c, s.rec);
+    let (c, r) = (s.c, s.r_idx);
     let (sector, flags, kind_word) = (e[0], e[1] as u16, e[2] as u16);
     let (flag_28, flag_29, flag_2a) = (e[11] as u8, (e[11] >> 8) as u8, (e[11] >> 16) as u8);
     // An edge back to where the record came from, unless either asks for it.
-    if sector == r32(cx, rec + 4) && flag_2a == 0 && r8(cx, rec + 0xe) == 0 {
+    if sector == st::r32_of(cx, b, r, 4) && flag_2a == 0 && st::r8_of(cx, b, r, 0xe) == 0 {
         return;
     }
-    if flags & 1 == 0 || (r8(cx, rec + 0xc) != 0 && flags & 0x1000 != 0) {
+    if flags & 1 == 0 || (st::r8_of(cx, b, r, 0xc) != 0 && flags & 0x1000 != 0) {
         return;
     }
     // The refused edges: bit `k` of the state's `+0x70` makes `+0x74 + 8k` and `+0x78 + 8k` the pair that is not taken.
@@ -497,14 +531,16 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
     // The sector's word is the low half of the point's last dword: the high half is what the stack held in retail.
     let m4 = [m[0].to_bits(), m[1].to_bits(), m[2].to_bits(), e[7] & 0xffff];
     let mut x = Fx::new();
-    let from = point_at(cx, rec + 0x18);
+    let from = st::point_of(cx, b, r);
     distance(cx, &mut x, from, m4).await;
     let step = x.fst();
-    x.fadd(rf(cx, rec + 0x30));
+    x.fadd(st::rf_of(cx, b, r, 0x30));
     let spent = x.fstp();
     let (mut extra, held) = if r8(cx, b + 0x28) != 0 {
-        let (f, away) = xb::f272810(cx, rec + 0x18, b, m4).await;
-        let limit = rf(cx, rec + 0x2c);
+        // `272810` reads the record's point through its address.
+        let from_at = st::stage(cx, b, r, 0) + 0x18;
+        let (f, away) = xb::f272810(cx, from_at, b, m4).await;
+        let limit = st::rf_of(cx, b, r, 0x2c);
         ((f + ONE) * step, if limit > away { away } else { limit })
     } else {
         (step, 0.0)
@@ -515,7 +551,7 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
             extra += s.d;
         }
     }
-    let along = rf(cx, rec + 0x34) + extra;
+    let along = st::rf_of(cx, b, r, 0x34) + extra;
     let (to_goal, total) = if s.goal {
         let mut x = Fx::new();
         let goal_pt = point_at(cx, b + 0x58);
@@ -526,74 +562,85 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
     } else {
         (0.0, along)
     };
+    let shape = st::shape(cx);
     let cost = cvtt(total * COST_SCALE);
-    if cost >= 0x7fff {
+    if cost >= shape.cost {
+        crate::stats::note_cost_drop();
         return;
     }
     if r8(cx, b + 0x45) != 0 && spent > rf(cx, b + 0x48) {
         return;
     }
-    // The sector's hash: a record at the sector that is the same place, else the first empty slot.
-    let mut slot = ((sector as u16) & 0x1ff) << 3;
-    let mut found = r16(cx, b + 0x120b6 + 2 * u32::from(slot));
+    // The sector's hash: a record at the sector that is the same place, else the first empty slot. At most one probe
+    // a slot: retail would spin on a full table, which its record count keeps from happening.
+    let mut slot = shape.bucket(sector & 0xffff);
+    let mut found = st::hash_get(cx, b, slot);
     let mut same = None;
-    while found != 0xffff {
-        let at = record_at(b, found);
-        if r32(cx, at + 8) == sector {
-            let (q, n) = (rv3(cx, at + 0x18), p);
+    let mut probes = 1;
+    while found != NONE {
+        if st::r32_of(cx, b, found, 8) == sector {
+            let (q, n) = (st::rv3_of(cx, b, found, 0x18), p);
             let (dx, dz, dy) = (q[0] - n[0], q[2] - n[2], q[1] - n[1]);
             let apart = (dx * dx + dz * dz) + dy * dy;
-            if (r8(cx, at + 0xe) == 0 && flag_2a == 0) || !(apart > f32::from_bits(SAME_PLACE_BITS)) {
-                same = Some((found, at));
+            if (st::r8_of(cx, b, found, 0xe) == 0 && flag_2a == 0) || !(apart > f32::from_bits(SAME_PLACE_BITS)) {
+                same = Some(found);
                 break;
             }
         }
-        slot = (slot + 1) & 0xfff;
-        found = r16(cx, b + 0x120b6 + 2 * u32::from(slot));
+        if probes >= shape.hash {
+            crate::gap!((), "path state's hash full", 0x271630u32);
+            return;
+        }
+        probes += 1;
+        slot = (slot + 1) & (shape.hash - 1);
+        found = st::hash_get(cx, b, slot);
     }
     let idx = match same {
-        Some((idx, at)) => {
+        Some(idx) => {
             // A record there is improved only while it is open and costs more.
-            if cost >= i32::from(r16(cx, at + 0x3c) as i16) || r16(cx, at + 0x40) == 0xffff {
+            if cost >= st::cost(cx, b, idx) || st::open_at(cx, b, idx) == NONE {
                 return;
             }
             idx
         }
         None => {
-            let count = r16(cx, b + 0xae);
-            if count as i16 >= 0x400 {
+            let count = st::count(cx, b);
+            if count >= shape.records {
+                crate::stats::note_full_records();
                 return;
             }
-            w16(cx, b + 0xae, count.wrapping_add(1));
-            w16(cx, b + 0x120b6 + 2 * u32::from(slot), count);
-            w16(cx, record_at(b, count) + 0x40, 0xffff);
+            st::set_count(cx, b, count + 1);
+            st::hash_set(cx, b, slot, count);
+            st::set_open_at(cx, b, count, NONE);
             count
         }
     };
-    if idx == 0xffff {
+    if idx == NONE {
         return;
     }
-    let n = record_at(b, idx);
-    w16(cx, n + 2, s.r_idx);
-    let parent_sector = r32(cx, rec + 8);
-    w32(cx, n + 4, parent_sector);
-    w32(cx, n + 8, sector);
-    for (i, v) in m4.into_iter().enumerate() {
-        w32(cx, n + 0x18 + 4 * i as u32, v);
+    if cost >= st::RETAIL_COST {
+        crate::stats::note_past_retail_cost();
     }
-    w16(cx, n + 0x3c, cost as u16);
-    wf(cx, n + 0x28, step);
-    wf(cx, n + 0x2c, held);
-    wf(cx, n + 0x30, spent);
-    wf(cx, n + 0x34, along);
-    wf(cx, n + 0x38, total);
-    w8(cx, n + 0xc, (flags >> 12 & 1) as u8);
-    w8(cx, n + 0xd, u8::from(flags & 0x3c0 != 0));
-    w8(cx, n + 0xe, flag_2a);
-    w32(cx, n + 0x10, e[2]);
-    w32(cx, n + 0x14, e[3]);
+    st::set_parent(cx, b, idx, r);
+    let parent_sector = st::r32_of(cx, b, r, 8);
+    st::w32_of(cx, b, idx, 4, parent_sector);
+    st::w32_of(cx, b, idx, 8, sector);
+    for (i, v) in m4.into_iter().enumerate() {
+        st::w32_of(cx, b, idx, 0x18 + 4 * i as u32, v);
+    }
+    st::set_cost(cx, b, idx, cost);
+    st::wf_of(cx, b, idx, 0x28, step);
+    st::wf_of(cx, b, idx, 0x2c, held);
+    st::wf_of(cx, b, idx, 0x30, spent);
+    st::wf_of(cx, b, idx, 0x34, along);
+    st::wf_of(cx, b, idx, 0x38, total);
+    st::w8_of(cx, b, idx, 0xc, (flags >> 12 & 1) as u8);
+    st::w8_of(cx, b, idx, 0xd, u8::from(flags & 0x3c0 != 0));
+    st::w8_of(cx, b, idx, 0xe, flag_2a);
+    st::w32_of(cx, b, idx, 0x10, e[2]);
+    st::w32_of(cx, b, idx, 0x14, e[3]);
     // The path's length so far: one more step, two for the kinds that turn a corner.
-    let before = r16(cx, rec + 0x3e);
+    let before = st::r16_of(cx, b, r, 0x3e);
     let two = match i32::from(kind_word as i16) - 1 {
         0 | 4 | 5 => true,
         1 => {
@@ -603,28 +650,26 @@ async fn expand(cx: &mut AiCx<'_>, b: u32, s: &Step, e: &[u32; 12]) {
         }
         _ => false,
     };
-    w16(cx, n + 0x3e, before.wrapping_add(if two { 2 } else { 1 }));
-    let position = r16(cx, n + 0x40);
-    if position == 0xffff {
-        let open = r16(cx, b + 0x110b0);
-        if (open as i16) < 0x400 {
-            w16(cx, b + 0x110b0, open.wrapping_add(1));
-            let at = b.wrapping_add((i32::from(open as i16) * 4) as u32);
-            w16(cx, at + 0x110b2, idx);
-            w16(cx, at + 0x110b4, cost as u16);
-            xb::f271e50(cx, b, open).await;
-        }
+    st::w16_of(cx, b, idx, 0x3e, before.wrapping_add(if two { 2 } else { 1 }));
+    // Onto the open list (`271fd0`'s body, inline in retail), or up it from where the record is.
+    let position = st::open_at(cx, b, idx);
+    if position == NONE {
+        st::push(cx, b, idx, cost);
     } else {
-        w16(cx, b.wrapping_add((i32::from(position as i16) * 4) as u32) + 0x110b4, cost as u16);
-        xb::f271e50(cx, b, position).await;
+        st::set_open_key(cx, b, position as i32, cost);
+        st::sift_up(cx, b, position as i32);
     }
     if s.goal && rf(cx, b + 0x6c) > 0.0 && rf(cx, b + 0x94) > to_goal {
-        copy(cx, b + 0x9c, n + 0x18, 16);
-        w16(cx, b + 0x90, idx);
+        for k in 0..4 {
+            let v = st::r32_of(cx, b, idx, 0x18 + 4 * k);
+            w32(cx, b + 0x9c + 4 * k, v);
+        }
+        w16(cx, b + 0x90, st::word_of_index(idx));
         wf(cx, b + 0x94, to_goal);
         wf(cx, b + 0x98, total);
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -987,7 +1032,6 @@ mod tests {
     fn no_record_for_the_key_leaves_the_largest_cost() {
         let mut p = Probe::new();
         p.state();
-        p.answer = Box::new(|addr: u32, _: &mut Args| if addr == 0x272700 { Ret::eax(0xffff) } else { Ret::none() });
         let (near, dir) = (OUT + 0x10, OUT + 0x20);
         p.put32(dir, 0xdead_beef);
         let ok = run!(p, cx, f270750(&mut cx, OUT + 0x40, 0x41, STATE, OUT, near, dir).await);
@@ -1007,9 +1051,12 @@ mod tests {
         p.put16(r + 0x18 + 0xc, 0xffff);
         p.put16(OUT + 0x40 + 0xc, 0xffff);
         p.putf(OUT + 0x40, 4.0);
-        p.answer = Box::new(|addr: u32, _: &mut Args| if addr == 0x272700 { Ret::eax(0) } else { Ret::none() });
+        // Record 0 is the state's at sector 0x41: its slot is the sector's low nine bits times 8.
+        p.put32(r + 8, 0x41);
+        p.put16(STATE + 0x120b6 + 2 * (0x41 << 3), 0);
         let ok = run!(p, cx, f270750(&mut cx, OUT + 0x40, 0x41, STATE, OUT, 0, 0).await);
         assert!(ok);
         assert_eq!(p.f32(OUT), 3.5);
+        assert!(p.calls.is_empty(), "the record is found by the port");
     }
 }

@@ -192,7 +192,8 @@ guests"):
   an object that is a player's unit, multiplies the amount by damage ÷
   shield before the shield step, puts what the shield left back to the
   game's units after it, and multiplies by damage ÷ health before the
-  body step. So a hit takes damage/shield of the game's shield share and
+  body step. Both steps are typed entries (`sim_bridge::sim_damage_appliers::effect_callouts`)
+  that `d7b80` reaches as guest calls, so these hooks run around them. So a hit takes damage/shield of the game's shield share and
   damage/health of the body's, whether or not the shield took part. It
   applies wherever `Decision::vitality` says: alone, the host and a guest
   with its host's block (a guest predicts the hits too), never System

@@ -68,13 +68,15 @@ pub async fn ai_update(cx: &mut AiCx<'_>) {
     cx.ai.globals.set_ran(1);
 }
 
-/// `1c81c0`, the first system: for each of the two local player slots, drop
+/// `1c81c0`, the first system: for each player slot (retail counts its block's two, `1c81cd`: `mov [esp+0x14], 2`; here every
+/// slot of the store, after the slots of the store's own forget a player who has left), drop
 /// the object the player was near once it is 3 world units away for the timer's
 /// length, and tell a player in a vehicle when it flips (`20ba60` with `0x55`)
 /// or lands upright again (`0x57`).
 pub async fn player_slots(cx: &mut AiCx<'_>) {
-    for i in 0..crate::records::PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    crate::notices::forget_departed_players(cx);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         if s.player() == NONE {
             continue;
         }
@@ -111,7 +113,7 @@ pub async fn player_slots(cx: &mut AiCx<'_>) {
         if seat == -1 || cx.obj(parent).kind != 1 {
             s.set_seat_state(0);
             s.set_flipped_notice(0);
-            cx.ai.player_slots.set_slot(i, &s);
+            cx.ai.set_player_slot(i, &s);
             continue;
         }
         let vehicle = cx.obj(parent).clone();
@@ -122,21 +124,21 @@ pub async fn player_slots(cx: &mut AiCx<'_>) {
         if vehicle.field(foreign::VEHICLE_CARRIER) == player_unit {
             let live = vehicle.field(foreign::VEHICLE_SECOND) != 0;
             if live && i16::from(s.seat_state()) > cx.tick.rate_hz as i16 && up_z > f32::from_bits(0x3f3504f3) {
-                cx.ai.player_slots.set_slot(i, &s);
+                cx.ai.set_player_slot(i, &s);
                 x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, None).await;
-                s = cx.ai.player_slots.slot(i);
+                s = cx.ai.player_slot(i);
                 s.set_seat_state(vehicle.field(foreign::VEHICLE_FIRST) as i8);
-                cx.ai.player_slots.set_slot(i, &s);
+                cx.ai.set_player_slot(i, &s);
                 continue;
             }
             if 0.0 > up_z && s.flipped_notice() == 0 {
-                cx.ai.player_slots.set_slot(i, &s);
+                cx.ai.set_player_slot(i, &s);
                 let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, None).await;
-                s = cx.ai.player_slots.slot(i);
+                s = cx.ai.player_slot(i);
                 s.set_flipped_notice(r);
             }
         }
         s.set_seat_state(vehicle.field(foreign::VEHICLE_FIRST) as i8);
-        cx.ai.player_slots.set_slot(i, &s);
+        cx.ai.set_player_slot(i, &s);
     }
 }

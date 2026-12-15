@@ -407,6 +407,11 @@ mod anim {
     use super::*;
 
     pub const ENTRY: u32 = 0x0011_1650;
+    /// The seat vector's descriptor and bit words the `1c7380` stub names,
+    /// and the random stream's record (`[4e7408]`, its seed at `+4`).
+    const SEAT_DESCRIPTOR: u32 = 0x0060_c200;
+    const SEAT_BITS: u32 = 0x0060_c340;
+    const RANDOM_AT: u32 = 0x0060_c400;
     pub const AB: u32 = 0x350;
     pub const LIM: u32 = 0x3e0;
     const REC: u32 = 0x5c0;
@@ -414,8 +419,11 @@ mod anim {
     pub fn callees() -> Vec<Callee> {
         let c = |target, args, regs, masks, reads| Callee { target, args, regs, masks, reads };
         vec![
-            c(0x113910, 0, &[EAX], &[], &[]),
-            c(0x10eef0, 1, &[EAX, DL], &[], &[]),
+            // `113910`, `10eef0`, `10eea0`, `10ee70`, `111010`, `10ee20`,
+            // `110fc0`, `10dc70`, `10eaf0` and `1103a0` are Rust on the typed
+            // side (`sim_units::anim_leaves`) and the lifted bodies on the other:
+            // their own callees are the stubs (`1d9320`, `c7070`, `1ce180`).
+            c(0x1d9320, 0, &[ECX], &[], &[]),
             // `1daea0` (the clip's element) is the lifted body on one side and
             // Rust on the other, over the graph `dress` writes; what both
             // call is the preload under it.
@@ -431,8 +439,6 @@ mod anim {
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
             c(0xbfc90, 0, &[ECX], &[], &[]),
             c(0x1c7380, 0, &[EAX], &[], &[]),
-            c(0x10eea0, 0, &[ECX], &[], &[]),
-            c(0x10ee70, 1, &[], &[], &[]),
             c(0x13e420, 1, &[], &[], &[]),
             c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
             c(0x1c73a0, 2, &[EAX], &[], &[]),
@@ -444,19 +450,13 @@ mod anim {
             c(0x10f5f0, 0, &[EAX], &[], &[]),
             c(0xa7670, 0, &[EAX], &[], &[]),
             c(0xd6bc0, 1, &[], &[], &[]),
-            c(0x111010, 0, &[ECX], &[], &[]),
             c(0xc7070, 0, &[ECX], &[], &[]),
-            c(0x1103a0, 3, &[], &[(2, 0xff)], &[]),
             c(0x10f430, 7, &[EAX], &[], &[]),
             c(0x1ccba0, 0, &[EAX], &[], &[]),
-            c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
-            c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
-            c(0x10dc70, 0, &[EAX], &[], &[]),
-            c(0x10eaf0, 0, &[EAX], &[], &[]),
         ]
     }
 
@@ -467,11 +467,19 @@ mod anim {
             let m = mix(seed, n, s.target);
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
-                0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
+                0x10f5f0 => pool[(m as usize) % pool.len()],
                 0xb8bd0 => POSITION_BLOCK,
-                // The vector and the local vector the seat chain fills.
-                0x1c7380 | 0x1c73a0 => {
-                    let p = s.regs[if s.target == 0x1c7380 { EDI } else { ESI }];
+                // The seat vector `{base, descriptor, count}` (`10eea0` and
+                // `10ee70` read it) and the local vector the seat chain fills.
+                0x1c7380 => {
+                    let p = s.regs[EDI];
+                    ram.put(p, SEAT_BITS);
+                    ram.put(p + 4, SEAT_DESCRIPTOR);
+                    ram.put(p + 8, r.below(64));
+                    0
+                }
+                0x1c73a0 => {
+                    let p = s.regs[ESI];
                     for i in 0..3 {
                         ram.put(p + 4 * i, r.float());
                     }
@@ -485,7 +493,7 @@ mod anim {
                     }
                     0
                 }
-                0x10ee70 | 0x13e420 => 1 + m % 3,
+                0x13e420 => 1 + m % 3,
                 _ => m & 1,
             }
         }
@@ -560,6 +568,49 @@ mod anim {
         put(mem, REQUEST, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
         put(mem, REQUEST + 4, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
         put8(mem, REQUEST + 8, &[r.next() as u8, r.next() as u8]);
+        // What the callees the typed side runs as Rust read: the body's state
+        // `+14c` (`10eef0`), the limits block's blink and countdown bytes,
+        // fade, scales and weights (`10dc70`, `10eaf0`), the definitions'
+        // rate `+1e8`, the random stream, and the seat vector's descriptor
+        // and bit words.
+        put(mem, b + 0x14c, r.pick(&[0x0600_0086, 0x0600_0085, 0x0600_0084, 0x0500_00cb, 0x0700_0039, 0x55]));
+        let c = b + LIM;
+        // `1103a0`: the word `+13c`, the seat bytes `+212` and `+213` (their
+        // words are the `+218` ones above), the seated objects' word `+17c`,
+        // and the channel name `+a4` and flag `+b0`.
+        put(mem, b + 0x13c, r.pick(&[NONE, 0, 7]));
+        put8(mem, b + 0x212, &[r.pick(&[0xff, 0, 1, 3]) as u8, r.pick(&[0xff, 0, 2]) as u8]);
+        for body in [UNIT_BODY, PARENT_BODY] {
+            put8(mem, body + 0x17c, &(r.pick(&[0, 1, 0xffff]) as u16).to_le_bytes());
+        }
+        put(mem, c + 0xa4, r.pick(&[0x0a00_022d, 0x0c00_06b3, 0x0500_000a, 0x0900_0008, NONE]));
+        put8(mem, c + 0xb0, &[r.pick(&[0, 0x10]) as u8]);
+        put8(mem, c + 2, &[r.pick(&[0, 1, 9]) as u8]);
+        put8(mem, c + 3, &[r.pick(&[0, 1, 4]) as u8]);
+        put8(mem, c + 0x36, &(r.pick(&[0xffff, 0]) as u16).to_le_bytes());
+        put(mem, c + 0x38, r.pick(&[NONE, 3]));
+        put(mem, c + 0x40, r.pick(&[0.0f32, 5.0e-5, 0.5, 1.0]).to_bits());
+        for k in 0..12 {
+            put8(mem, c + 0x50 + k, &[r.next() as u8]);
+        }
+        put(mem, c + 0x60, r.pick(&[0.0f32, 0.25, 0.5]).to_bits());
+        put(mem, c + 0x64, r.pick(&[0.0f32, 1.0, 3.0]).to_bits());
+        put(mem, c + 0x68, r.pick(&[0.0f32, 1.0]).to_bits());
+        put8(mem, c + 0x6c, &(r.below(14) as u16).to_le_bytes());
+        for k in 0..13 {
+            put8(mem, c + 0x6e + k, &[r.next() as u8]);
+        }
+        for d in 0..4u32 {
+            put(mem, DEFS + d * 0x400 + 0x1e8, r.pick(&[0.0f32, 2.0]).to_bits());
+        }
+        put(mem, 0x004e_7408, RANDOM_AT);
+        put(mem, RANDOM_AT + 4, r.next());
+        put8(mem, SEAT_DESCRIPTOR, &[r.pick(&[0, 4]) as u8]);
+        put8(mem, SEAT_DESCRIPTOR + 6, &(r.pick(&[0, 8]) as u16).to_le_bytes());
+        put(mem, SEAT_DESCRIPTOR + 0xc, r.pick(&[0, 0x10]));
+        for k in 0..32u32 {
+            put(mem, SEAT_BITS - 0x40 + 4 * k, r.next());
+        }
         pool
     }
 }
@@ -1959,7 +2010,9 @@ mod creature {
         #[test]
         fn the_creature_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update(cx)) };
+            // The lifted update still calls the leaves (`119380` and the rest):
+            // both sides keep them stubs.
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update_with(cx, typed::Leaves::Guest)) };
             let callees = callees();
             for seed in 1..=500u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);

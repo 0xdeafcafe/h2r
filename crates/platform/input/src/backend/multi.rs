@@ -50,6 +50,10 @@ impl HostBackend for Multi {
         }
     }
 
+    fn look_turn(&mut self, id: HostPadId) -> crate::look::Turn {
+        self.route(id).map_or([0.0; 2], |(b, id)| b.look_turn(id))
+    }
+
     fn set_rumble(&mut self, id: HostPadId, rumble: Rumble) {
         if let Some((b, id)) = self.route(id) {
             b.set_rumble(id, rumble);

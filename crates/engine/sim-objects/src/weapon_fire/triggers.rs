@@ -136,8 +136,6 @@ pub async fn destroy<H: Callout>(h: &mut H, weapon: u32) -> u32 {
 pub use super::states::TRIGGER_NOTICE;
 /// `(eax: index; stack: object, skip) -> eax; ret 8`, the magazine total (typed, `WEAPON_AMMO_TOTAL`).
 pub const AMMO_TOTAL: u32 = 0x0010_08f0;
-/// `(stack: object, magazine); ret 8`, the magazine's change notice.
-pub const MAGAZINE_NOTICE: u32 = 0x000f_dc70;
 /// `(eax: object; stack: barrel); ret 4`, the barrel's recovery.
 pub const BARREL_RECOVER: u32 = 0x0010_3e60;
 /// `[45dbbc]`, the scale of the charge delay.
@@ -162,7 +160,9 @@ pub async fn charge<H: Callout>(h: &mut H, weapon: u32, trigger: u32) -> u32 {
 
 /// `1023d0 (eax: barrel; stack: object) -> al`: whether the barrel's
 /// magazine starts; when it does not, the triggers clear and the barrels
-/// that were firing recover (`103e60`).
+/// that were firing recover (`103e60`). A starting magazine of a weapon
+/// with a parent is told to its holder (`fdc70`, the kernel
+/// `magazine::notice`).
 pub async fn magazine_start<H: Callout>(h: &mut H, barrel: u32, object: u32) -> bool {
     let body = h.body(Datum(object));
     let def = h.definition(h.read_u32(body));
@@ -185,7 +185,7 @@ pub async fn magazine_start<H: Callout>(h: &mut H, barrel: u32, object: u32) -> 
         let now = h.read_u16(slot.wrapping_add(8)) as i16;
         if now < h.read_u16(table.wrapping_add(0xa)) as i16 {
             if (h.read_u8(body.wrapping_add(0x16e)) >> 5) & 1 == 0 && h.read_u32(body.wrapping_add(0x14)) != NONE {
-                h.call("magazine start notice fdc70", GuestCall::new(MAGAZINE_NOTICE).args([object, u32::from(magazine)])).await;
+                super::magazine::notice(h, object, u32::from(magazine)).await;
             }
             return true;
         }

@@ -83,10 +83,16 @@ impl PartialEq for PackageMap {
     }
 }
 
-/// Why a start found no `h2` binary. It begins with [`NO_H2_MARK`], which
-/// the World's status screen reads to offer **Locate h2…** in place of a
-/// retry that cannot find it either (`ui/play/recovery.rs`).
-pub const NO_H2: &str = "no h2 binary: Locate h2… picks it (the h2 field under Advanced in the Game panel), or build it beside the editor (cargo build --release -p cli --bin h2) or install it (cargo install --path crates/apps/cli)";
+/// Why a start found no `h2` binary: one plain sentence. It begins with
+/// [`NO_H2_MARK`], which the World's status screen reads to offer
+/// **Locate h2…** in place of a retry that cannot find it either, with the
+/// commands to copy under **More** ([`H2_BUILD`], [`H2_INSTALL`];
+/// `ui/play/recovery.rs`).
+pub const NO_H2: &str = "no h2 binary: Locate h2… picks one, or build h2 beside the editor";
+/// Builds `h2` beside the editor, from a checkout.
+pub const H2_BUILD: &str = "cargo build --release -p cli --bin h2";
+/// Installs `h2` where [`find_h2`] looks, from a checkout.
+pub const H2_INSTALL: &str = "cargo install --path crates/apps/cli";
 /// How [`NO_H2`] begins.
 pub const NO_H2_MARK: &str = "no h2 binary";
 

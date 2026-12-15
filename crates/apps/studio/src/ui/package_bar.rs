@@ -42,8 +42,17 @@ enum Ask {
 fn writes_label(app: &App) -> String {
     match app.edit_target() {
         None => crate::app::patch_store::SCRATCH_LABEL.to_owned(),
-        Some(_) => app.write_target_name(),
+        Some(id) => target_name(&app.local_packages(), &id).unwrap_or_else(|| app.write_target_name()),
     }
+}
+
+/// The display name of local package `id`, the bar's label: a rename shows
+/// at once, and the tooltip adds the id it keeps.
+fn target_name(locals: &[(String, String)], id: &str) -> Option<String> {
+    locals
+        .iter()
+        .find(|(local, name)| local == id && !name.is_empty())
+        .map(|(_, name)| name.clone())
 }
 
 // Leave space for command search and the game link on a laptop.
@@ -77,7 +86,11 @@ pub(super) fn draw(
     ui.same_line();
     let target_name = writes_label(app);
     let label = controls::fit_text(ui, &target_name, LABEL_LIMIT);
-    let tip = format!("{target_name}\nWhere edits are written, and the packages that are on");
+    let named = match app.edit_target().filter(|id| *id != target_name) {
+        Some(id) => format!("{target_name} (package ID {id})"),
+        None => target_name.clone(),
+    };
+    let tip = format!("{named}\nWhere edits are written, and the packages that are on");
     let picked = controls::rich_menu(ui, &label, "bar-writes", &tip, || {
         let target = app.edit_target();
         let mut rows = vec![
@@ -339,5 +352,23 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         assert_eq!(app.edit_target(), None);
         assert_eq!(writes_label(&app), crate::app::patch_store::package_label(crate::app::patch_store::SCRATCH));
+    }
+
+    #[test]
+    fn the_bar_names_the_target_by_its_display_name_after_a_rename() {
+        let t = crate::app::map_cards_tests::Temp::new("bar-named");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        let data = app.data_root();
+        crate::app::package_doc::new(&data, "ux-5", "Review").unwrap();
+        crate::app::package_doc::edit_target(&data, Some("ux-5"), false).unwrap();
+        app.packages_changed();
+        assert_eq!(writes_label(&app), "Review");
+        app.dispatch(Action::PackageCommand {
+            method: studio_proto::method::PACKAGE_SET,
+            params: serde_json::json!({"id": "ux-5", "path": "name", "value": "ReviewUX"}),
+        });
+        assert_eq!(writes_label(&app), "ReviewUX");
+        assert_eq!(target_name(&[("a".into(), String::new())], "a"), None, "an empty name falls back");
     }
 }

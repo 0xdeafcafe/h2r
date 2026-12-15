@@ -83,8 +83,8 @@ HID.
 ## Not verified
 
 - A physical pad and mouse look in a browser: the pad mapping and the
-  pointer lock are tested off the page only. The mouse's turn rate against
-  the desktop's at the same sensitivity.
+  pointer lock are tested off the page only. The mouse's turn per count
+  against the desktop's at the same sensitivity.
 - The menu keys, the ESC prompt and the title's "PRESS SPACE TO CONTINUE"
   in a browser: unit tested off the page only.
 

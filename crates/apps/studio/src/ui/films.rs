@@ -392,7 +392,10 @@ fn time_of_day(ms: u64) -> String {
 
 fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, fonts: &Fonts) {
     let (at, size) = page(ui);
-    let grid_w = size[0] - INSPECTOR_W - GAP;
+    // With nothing listed there is nothing to pick: the grid's empty state
+    // takes the whole width, and no inspector asks for a selection.
+    let listed = !app.films.items().is_empty();
+    let grid_w = if listed { size[0] - INSPECTOR_W - GAP } else { size[0] };
     // The head: title and counts at the left, search and order at the right.
     ui.set_cursor_screen_pos(at);
     theme::title(ui, fonts, TITLE);
@@ -453,7 +456,8 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     let kinds_y = (at[1] + KINDS_DY).max(group_at[1] + theme::control_h() + space.section_gap);
     ui.set_cursor_screen_pos([at[0], kinds_y]);
     let [all, f, s] = app.films.counts();
-    let labels = [format!("All  {all}"), format!("Films  {f}"), format!("Screenshots  {s}")];
+    let c = app.films.clips.len();
+    let labels = [format!("All  {all}"), format!("Films  {f}"), format!("Screenshots  {s}"), format!("Clips  {c}")];
     let options: Vec<&str> = labels.iter().map(String::as_str).collect();
     let selected = Kind::ALL.iter().position(|k| *k == app.films.kind).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &options, "films-kind", selected) {
@@ -473,6 +477,9 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     pane(ui, "##films-grid", [at[0], body_y], [grid_w, body_h], 0.0, true, || {
         grid(ui, app, gpu, pictures, fonts, &items, grid_w);
     });
+    if !listed || items.is_empty() {
+        return;
+    }
     let insp_at = [at[0] + grid_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
     ui.set_cursor_screen_pos(insp_at);
@@ -561,6 +568,8 @@ fn grid(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
             ("Reading your films", "Films and screenshots are listed from every data root.")
         } else if !app.films.search.is_empty() {
             ("No match", "Nothing matches the search: try a map, a player or a game type.")
+        } else if app.films.kind == Kind::Clips {
+            ("No clips yet", "Open a film, mark an in, play to the out, then Save clip. Theater's saved clips list here too.")
         } else {
             ("No films or screenshots yet", "Games you play are recorded into the data root's films folder; screenshots go to its screenshots folder.")
         };

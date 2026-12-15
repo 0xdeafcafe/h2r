@@ -208,7 +208,7 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
     let mut quiet = true;
     for player in players {
         if let Some(i) = crate::notices::f1c8180(cx, player.raw()) {
-            let stamp = cx.ai.player_slots.slot(i).o0c();
+            let stamp = cx.ai.player_slot(i).o0c();
             if (tick.wrapping_sub(stamp) as i32) < rate {
                 quiet = false;
             }

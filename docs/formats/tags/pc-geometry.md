@@ -1,7 +1,7 @@
 # Geometry vertex streams on Halo 2 Vista
 
-Status: Partly built. Both directions convert every stream type the owner's Vista maps and the Xbox disc use; four-node positions are refused; the decorator set's Vista type follows the numbering rule, not a Vista file.
-Code: `crates/formats/tags/src/pc_geometry.rs` (`to_pc`, `from_pc`, `pc_streams`, `PcVertexKind`, `INLINE_DESCRIPTOR`). Tests: `crates/formats/tags/src/pc_geometry_tests.rs`.
+Status: Partly built. Both directions convert every stream type the owner's Vista maps and the Xbox disc use, and the water section's quads; four-node positions are refused; the decorator set's Vista type follows the numbering rule, not a Vista file.
+Code: `crates/formats/tags/src/pc_geometry.rs` (`to_pc`, `from_pc`, `water_to_pc`, `water_from_pc`, `pc_streams`, `PcVertexKind`, `INLINE_DESCRIPTOR`). Tests: `crates/formats/tags/src/pc_geometry_tests.rs`.
 Switch: none.
 
 ```mermaid
@@ -12,10 +12,11 @@ flowchart LR
 ```
 
 Halo 2 Vista keeps the Xbox geometry block (`blkh`, section struct, `rsrc`
-resources, `blkf`) and its resource table, and changes only the vertex
-streams: every attribute is a float. `to_pc` and `from_pc` rewrite each
-vertex-buffer resource and its descriptor's `{type, stride}` and carry every
-other resource's bytes unchanged ([structure-bsp.md](structure-bsp.md) has
+resources, `blkf`) and its resource table, and changes the vertex streams
+(every attribute is a float) and the water section's indices ([water
+section](#water-section)). `to_pc` and `from_pc` rewrite each vertex-buffer
+resource and its descriptor's `{type, stride}` and carry every other
+resource's bytes unchanged ([structure-bsp.md](structure-bsp.md) has
 the block layout). A type whose counterpart is not settled is refused with
 `Error::VertexType`, naming the platform, type and stride.
 
@@ -80,6 +81,37 @@ and of the tag's vertex.
 | Vista `DECR` blocks | none to read: the 9 `DECR` the three Vista maps name are shared-map slots |
 | Vista `0x31` | inferred from Vista = Xbox float twin − 1, which holds for every pair the Vista maps show |
 
+## Water section
+
+A structure BSP's water definition (`sbsp +0x214`, `0xac` bytes, its
+geometry block info at `+0x10`) holds a section of the structure layout
+(`0x44` bytes) with no parts: u16 indices at `+0x20` and one stream at
+`+0x38`. The Xbox draws the indices as a **quad list**
+(`0x0001c8a0(8, ...)` at `0x0003c598`; `native_render::load::OceanGeometry`
+reads them so); Vista has no quads and stores each as two triangles.
+
+```
+Xbox quad          Vista triangles
+a ---- d           [a, b, d]  [d, b, c]
+|      |           (the quad's winding, diagonal b-d)
+b ---- c
+```
+
+| | Xbox | Vista |
+|---|---|---|
+| Indices a quad | 4: `a b c d` | 6: `a b d d b c` |
+| Count at `+0x20` | 4 × quads | 6 × quads |
+| Stream | `0x01` / 12 | `0x01` / 12 (copied) |
+
+`water_to_pc` and `water_from_pc` convert the stream as `to_pc` and
+`from_pc` (with `Packing::NONE`) and rewrite the index block; the encoder
+writes the new count. `water_from_pc` refuses a count that is not whole
+pairs and a pair that does not share the diagonal (`t[3] == t[2]`,
+`t[4] == t[1]`). Both directions are exact inverses. `pc_tags::raws`
+picks them for a geometry block info at `+0x10` of an `sbsp +0x214`
+element. Measurements: the
+[note](notes/2026-12-15-vista-water-quads.md).
+
 ## Compression box
 
 A render model keeps its compression on Vista. Where the section's flag is
@@ -139,12 +171,16 @@ sprite coordinates are always s16 on the Xbox.
 | Vista `0x33` decal and `0x35` sprite rows against the tag's own vertices; Xbox `0x35` and `0x37` rows against theirs | **V** 2026-12-15 note, "Decorator streams" |
 | Vista `0x3b` against Xbox `0x3d` on the main menu's particle model, row for row | **V** 2026-12-15 note, "Particle model" |
 | Vista `0x2e` byte 0 is red, as Xbox `0x2f`'s | **V** (statistical) 2026-12-15 note, "Lightmap colour" |
+| Xbox water indices are quads, Vista's the same quads as triangle pairs `a b d d b c` | **V** the [water note](notes/2026-12-15-vista-water-quads.md) |
+| Xbox water drawn as a quad list | **E** `0x0003c598`, primitive 8 |
 | Conversion and refusals on every type | **Test** `pc_geometry_tests.rs` |
 
 ## Not verified
 
 - Whether Vista draws a section converted by `to_pc`, or the Xbox game one
   converted by `from_pc`: no converted map has been loaded.
+- The water quads in a running game: the rule rests on one Vista and one
+  Xbox water section of the same grid shape.
 - The Vista type for four-node positions (Xbox `0x0a`): no Vista map here
   holds one.
 - The decorator set's Vista type `0x31`: the three Vista maps here keep
@@ -162,3 +198,4 @@ sprite coordinates are always s16 on the Xbox.
 - [notes/2026-12-14-vista-vertex-streams.md](notes/2026-12-14-vista-vertex-streams.md): the probe and its results.
 - [notes/2026-12-15-vista-inline-streams.md](notes/2026-12-15-vista-inline-streams.md): inline descriptors, decorator, particle and lightmap colour streams.
 - [notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md](notes/2026-12-15-xbox-to-vista-bump-and-decorator-sets.md): the decorator set's Xbox stream against its tag.
+- [notes/2026-12-15-vista-water-quads.md](notes/2026-12-15-vista-water-quads.md): structure parts and water indices on both sides.

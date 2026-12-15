@@ -701,7 +701,7 @@ pub fn document(
                 request = transport_bar(ui, app, (r.timeline[2] - CANVAS_MARGIN).max(120.0), actions);
             });
             pane("##cine-timeline", r.timeline, plain, &mut || {
-                timeline_pane(ui, app, lanes.as_deref(), actions)
+                timeline_pane(ui, app, lanes.as_deref(), has_room(r.outline), actions)
             });
         });
     request
@@ -1037,14 +1037,17 @@ fn no_scenes(tool: &CinematicsTool) -> bool {
 
 /// The legend, then the tracks (the document's regrouping of them), or
 /// the plain strip when the script does not read as a set piece.
-fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
+fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, outline: bool, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     let Some(row) = tool.row() else {
+        // New cinematic is the outline's, at its top: the timeline offers
+        // it only while the outline has no room to show.
         if !no_scenes(tool) {
             states::empty(ui, "Pick a scene in the outline");
         }
-
-        authored::new_button(ui, app, "cine-new-timeline", actions);
+        if !outline {
+            authored::new_button(ui, app, "cine-new-timeline", actions);
+        }
         return;
     };
     super::cinematic_timeline::pump(ui, tool, actions);

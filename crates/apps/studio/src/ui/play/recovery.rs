@@ -497,6 +497,8 @@ enum More {
     OpenReport,
     CopyLogPath,
     CopyReportPath,
+    /// A shell command to copy (how to build `h2`).
+    CopyCommand(&'static str),
 }
 
 /// An **Open log** or **Open crash report** that did not open: the file
@@ -529,6 +531,13 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End Studio's game and start the level again").off(offer_off(s, o)).row())
         .collect();
     rows.push(MenuItem::new(More::Copy, "world-recovery-copy-details", icon::COPY, "Copy details", "The phase, the reason, the run, the first failure and the log's last lines").row());
+    // No h2: the reason is one sentence; the commands that make one are
+    // here, whole and copyable.
+    if names_no_h2(s.recovery) {
+        use crate::play::launch::{H2_BUILD, H2_INSTALL};
+        rows.push(MenuItem::new(More::CopyCommand(H2_BUILD), "world-recovery-copy-build", icon::COPY, "Copy build command", H2_BUILD).row());
+        rows.push(MenuItem::new(More::CopyCommand(H2_INSTALL), "world-recovery-copy-install", icon::COPY, "Copy install command", H2_INSTALL).row());
+    }
     // Each file can be opened, and its path copied wherever it cannot.
     if let Some(log) = log {
         rows.push(MenuItem::new(More::OpenLog, "world-recovery-open-log", icon::LOG, "Open log", log.display().to_string()).off(open_off(log)).row());
@@ -577,6 +586,10 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
             if let Some(report) = report {
                 copy_path(ui, &report.path);
             }
+        }
+        Some(More::CopyCommand(command)) => {
+            crate::ui::console::copy_text(ui, command);
+            crate::ui::toast::push("Copied command");
         }
         None => {}
     }
