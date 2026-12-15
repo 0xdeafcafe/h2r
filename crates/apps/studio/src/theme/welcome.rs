@@ -375,10 +375,10 @@ const PORTRAIT_INK: [f32; 4] = rgb(155, 201, 248);
 /// Hang the portrait from the top of the banner by the neck, leaning
 /// toward the text. Keep its original leftward glance when inverted.
 fn portrait_point([x, y]: [f32; 2], w: f32, h: f32, [u, v]: [f32; 2]) -> [f32; 2] {
-    let side = (h * 1.41).min(w * 0.46);
-    let (sin, cos) = 16.0_f32.to_radians().sin_cos();
-    let (dx, dy) = (u - 0.56, 0.77 - v);
-    [x + w * 0.81 + side * (dx * cos - dy * sin), y + side * (dx * sin + dy * cos)]
+    let side = (h * 1.22).min(w * 0.46);
+    let (sin, cos) = 10.0_f32.to_radians().sin_cos();
+    let (dx, dy) = (u - 0.56, 0.815 - v);
+    [x + w * 0.78 + side * (dx * cos - dy * sin), y + side * (dx * sin + dy * cos)]
 }
 
 /// The wordmark and the kit's name share a line. Drop the description
@@ -435,7 +435,7 @@ fn portrait_banner(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], texture: Textu
     }
     let uv = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
     let [p, q, r, s] = uv.map(|point| portrait_point(a, w, h, point));
-    ui.get_window_draw_list().add_image_quad(texture, p, q, r, s, uv[0], uv[1], uv[2], uv[3], ink(IMAGE));
+    ui.get_window_draw_list().add_image_quad(texture, p, q, r, s, uv[0], uv[1], uv[2], uv[3], ink(faded(IMAGE, 0.92)));
     let (clear, shade) = (ink(black(0.0)), ink(black(0.32)));
     dl.add_gradient(a, [b[0], a[1] + 16.0], [shade, shade, clear, clear]);
 }
@@ -513,7 +513,16 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
                 dl.add_gradient(a, b, HERO_SCRIM.map(|alpha| ink(black(alpha))));
             }
             HeroArt::Portrait(texture) => portrait_banner(ui, &dl, a, b, texture),
-            HeroArt::Poster => poster(ui, &dl, a, b, look.poster, look.glyph, 0.0),
+            HeroArt::Poster => {
+                poster(ui, &dl, a, b, look.poster, look.glyph, 0.0);
+                // Narrow banners wrap the copy across the ring. Leave
+                // the glyph visible but keep the horizon behind the text dark.
+                let deep = ink(look.poster.deep);
+                let tint = ink(faded(look.poster.deep, 0.55));
+                let split = x + w * 0.58;
+                dl.add_rect(a, [split, b[1]], deep).filled(true).build();
+                dl.add_gradient([split, y], b, [deep, tint, tint, deep]);
+            }
         }
         dl.add_rect(a, [x + HERO_RAIL, b[1]], ink(accent)).filled(true).build();
     }
