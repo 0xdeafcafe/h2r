@@ -913,9 +913,10 @@ pub fn names_stars(shader: &str) -> bool {
 /// once the dome has given way to the air (`SkyTint::dome` 0, the sun well
 /// under the horizon): the air's own in-scatter is the glow round the sun,
 /// and the painted one would stay a faint halo at the tag sun's heading
-/// all night.
+/// all night. Read by the sky's planning, so by its tint
+/// ([`crate::sky_compose::plan_tint`]), not the walk's notes alone.
 pub fn painted_sun_off() -> bool {
-    crate::day_cycle::sky_3d() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome <= 0.0)
+    crate::day_cycle::sky_3d() && crate::sky_compose::plan_tint().is_some_and(|t| t.dome <= 0.0)
 }
 
 /// Each body in force's kind and source part (its shader's tag name), in
