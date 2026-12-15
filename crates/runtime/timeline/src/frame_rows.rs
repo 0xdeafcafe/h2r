@@ -90,7 +90,7 @@ pub fn step_open() {
 
 /// See [`step_open`].
 pub fn step_close() {
-    let _ = STEPS_OPEN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    let _ = STEPS_OPEN.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
 }
 
 /// A kernel call of `ns` on guest thread `tid` (the kernel's `invoke`). It

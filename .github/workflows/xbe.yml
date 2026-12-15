@@ -7,22 +7,14 @@ name: XBE
 # is cached or uploaded. Never on pull_request: a fork's run gets no
 # secrets, and this job must not run fork code with the XBE on disk.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "crates/**"
-      - "Cargo.lock"
-      - ".github/workflows/xbe.yml"
+  # Every six hours on master's head, and on demand: too long for every push
+  # (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-
-# Master moves every few minutes: a run finishes, and only the newest push
-# waits behind it (GitHub drops older pending runs), as ci.yml does.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   CARGO_BUILD_JOBS: 4

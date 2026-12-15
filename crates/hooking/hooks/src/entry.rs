@@ -119,7 +119,7 @@ struct Running {
     /// The body's frame in a tick row's nested timing (`timeline::nest`):
     /// open from its start until the body returns, its guest calls below it.
     /// A render entry has none: it can move between threads.
-    nest: Option<timeline::nest::Frame>,
+    _nest: Option<timeline::nest::Frame>,
 }
 
 fn regs(cpu: &CpuAbi) -> Regs {
@@ -213,7 +213,7 @@ pub fn start_with(
     let cx = Cx::new(RtMem(Arc::clone(ctx.runtime())), entry);
     let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
-    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, nest }, at)
+    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, _nest: nest }, at)
 }
 
 /// Like [`start_with`], for an owned render operation which may migrate
@@ -241,7 +241,7 @@ pub(crate) fn start_render_with(
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();
     let fut = with_render_memory(&mut *mem, || make(cx.clone()));
-    let mut r = Running { cx, fut, entry, render: true, setter, nest: None };
+    let mut r = Running { cx, fut, entry, render: true, setter, _nest: None };
     let step = poll_render(&mut r, cpu, &rt, &mut mem, generation);
     transfer(cpu, ctx, &mut mem, r, at, step)
 }

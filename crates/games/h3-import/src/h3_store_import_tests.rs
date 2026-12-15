@@ -83,7 +83,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
-    assert!(unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
+    assert!(unit_result(&cached, "guardian").unwrap_err().contains("level registered with 1 unresolved"));
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -106,7 +106,7 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
     let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
     let why = unit_result(&sum, "chill").unwrap_err();
-    assert!(why.contains("2 unresolved") && why.contains("errors.txt"), "{why}");
+    assert!(why.contains("level registered with 2 unresolved") && why.contains("errors.txt"), "{why}");
     assert_eq!(unit_result(&sum, "missing").unwrap_err(), "bad map");
     assert!(unit_result(&sum, "unreported").is_err());
     unit_result(&sum, "clean").unwrap();

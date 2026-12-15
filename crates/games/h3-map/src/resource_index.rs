@@ -331,6 +331,39 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
+    fn stripped_geometry_requires_the_explicit_empty_segment() {
+        use crate::resource::{ResourceEntry, ResourceType, Segment, Zone};
+        let zone = Zone {
+            types: vec![ResourceType { guid: models::GEOMETRY }, ResourceType { guid: models::ANIMATION }],
+            resources: vec![],
+            definitions: None,
+        };
+        let entry = ResourceEntry {
+            parent: crate::TagId(0x1234), salt: 3, type_index: 0, flags: 2, words: [0, 280, 0],
+            bits: 1, segment: 0, root: 0x20000000, fixups: (1, 8), definition_fixups: (0, 0),
+        };
+        let mut play = Play {
+            externals: vec![], pages: vec![], segments: vec![Segment::parse([0xff; 16])], sizes: vec![],
+        };
+        assert!(entry.stripped_geometry(&zone, &play));
+        for invalid in [
+            ResourceEntry { segment: -1, ..entry },
+            ResourceEntry { segment: 1, ..entry },
+            ResourceEntry { type_index: 1, ..entry },
+            ResourceEntry { flags: 0, ..entry },
+            ResourceEntry { bits: 0, ..entry },
+        ] {
+            assert!(!invalid.stripped_geometry(&zone, &play));
+        }
+        for byte in 0..16 {
+            let mut raw = [0xff; 16];
+            raw[byte] = 0;
+            play.segments[0] = Segment::parse(raw);
+            assert!(!entry.stripped_geometry(&zone, &play));
+        }
+    }
+
+    #[test]
     fn sound_candidates_must_agree_on_all_bytes_and_cover_the_chunks() {
         use crate::sound::{Chunk, Permutation, XMA2};
         let sound = Sound {

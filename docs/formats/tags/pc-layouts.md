@@ -220,7 +220,7 @@ The result is a `Resources`: the tag, and each resource made with the
 | Group | Resource | Xbox to Vista | Vista to Xbox | Fields written |
 |---|---|---|---|---|
 | `bitm` | each image's LODs (`+0x44` elements, pointers `+0x1c`, sizes `+0x34`) | `pc_bitmap::to_pc`, then `pack_vista` | `unpack_vista`, then `pc_bitmap::from_pc` | each LOD's size; format `+0xc`, flags `+0xe`, `mip_count` `+0x14` from LOD 0 |
-| `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | each geometry block info (raw pointer, then a table of 16-byte resources `+0x10` after it) whose bytes start `blkh` | `pc_geometry::to_pc` | `pc_geometry::from_pc`; `mode` sections (`+0x24`) give `Packing` from their flags `+0x1a`, others `Packing::NONE` | block size `+4`, section size `+8`, resource area size `+0xc`, the table and its count `+0x10` |
+| `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | each geometry block info (raw pointer, then a table of 16-byte resources `+0x10` after it) whose bytes start `blkh`: model, structure and lightmap sections, decorator cache blocks and particle models, with descriptors in a block or inline ([pc-geometry.md](pc-geometry.md#where-a-streams-descriptor-is)) | `pc_geometry::to_pc` | `pc_geometry::from_pc`; `mode` sections (`+0x24`) give `Packing` from their flags `+0x1a`, others `Packing::NONE` | block size `+4`, section size `+8`, resource area size `+0xc`, the table and its count `+0x10` |
 
 | Case | Result |
 |---|---|
@@ -250,7 +250,7 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 | `the_owners_maps_lay_out_again_as_the_same_tags` | read, `to_pc_set`, build, parse, read | every tag the same (**V**) |
 | `the_owners_tags_convert_to_the_xbox_layout_and_back` | `to_xbox` then `to_pc` on every own tag | none fails; 1911 tags of 2062 convert, 1136 come back the same, 775 lose only the bytes and fields Vista added (`bitm`, `shad`, `hudg`); 150 `spas` and `vrtx` and the `mcsr` are refused (**V**) |
 | `the_owners_maps_against_the_xbox_tag_store` | with `H2_TAGS`, the Xbox tag store: the shared tags each map names, and each own tag in the Xbox layout against the store's tag of its name | a measurement, in the note |
-| `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | a measurement: `bitm` 778 of 781 (3 with a LOD that does not inflate), `mode` 17 of 17, `sbsp` 1 of 3 and `ltmp` 1 of 3 (the main menu's; both multiplayer maps' are refused), `PRTM` 0 of 1 (**V** that test) |
+| `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | prints per group the tags converted, the resources made and the refused with the first reason; fails when an own `sbsp`, `ltmp`, `mode` or `PRTM` is refused. Counts on file: [notes/2026-12-15-vista-inline-streams.md](notes/2026-12-15-vista-inline-streams.md) |
 
 ## Left out
 

@@ -1433,6 +1433,7 @@ mod brushed_parts {
             key,
             brushed: Some(b),
             sky: None,
+            volume: None,
         };
         build_over(&mut src, &base, &p, over).unwrap().report
     }
