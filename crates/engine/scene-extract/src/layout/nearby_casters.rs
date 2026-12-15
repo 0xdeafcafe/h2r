@@ -155,14 +155,14 @@ pub fn eligibility(f: &Facts) -> Verdict {
                 // 0x0003d9fb..0x0003da42: only a level the pin leaves
                 // unchanged (`ucomiss`, `jp`) scales the fade.
                 if clamp01(f.camouflage) == f.camouflage {
-                    fade = (one - f.camouflage) * fade;
+                    fade *= one - f.camouflage;
                 }
             }
         }
     }
     // 0x0003da82..0x0003dad3: header type 0 or 1.
     if matches!(f.header_kind & 31, 0 | 1) {
-        fade = (one - clamp01(f.camouflage)) * fade;
+        fade *= one - clamp01(f.camouflage);
         if !(fade > 0.0 || fade.is_nan()) {
             eligible = false;
         }

@@ -115,6 +115,43 @@ pub fn changes() -> Vec<Change> {
     CHANGE_RING.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
 }
 
+/// The effect locations pool and a location's size and link, as
+/// `0x1773a0`'s chain free walks them.
+const POOL: u32 = 0x004e_a938;
+
+/// `0x1773a0` (an effect's unlink) as a [`Change::Freed`] caller.
+pub const UNLINK: u32 = 0x0017_73a0;
+/// `0x1776e0`'s clear (a first-person slot standing down) as a caller.
+pub const STATE_CLEAR: u32 = 0x0017_76e0;
+
+/// Notes each handle of the chain `head` names (`+4` links, as the free of
+/// `event::free_locations` follows them) as freed by `caller`. Call it
+/// before the free; a read that faults ends the note.
+pub fn note_chain_freed(m: &dyn guest_layout::memory::GuestMemory, head: u32, caller: u32) {
+    let Ok(pool) = m.u32(POOL) else { return };
+    let Ok(data) = m.u32(pool.wrapping_add(0x44)) else { return };
+    let mut at = head;
+    let mut seen = Vec::new();
+    for _ in 0..16 {
+        if seen.contains(&at) {
+            return;
+        }
+        seen.push(at);
+        // An element reused under another salt is another location's.
+        let salt = m.u16(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c))).unwrap_or(0);
+        if salt == 0 || u32::from(salt) != at >> 16 {
+            record_change(Change::Freed { handle: at, caller: caller | 0x8000_0000 });
+            return;
+        }
+        record_change(Change::Freed { handle: at, caller });
+        let Ok(next) = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c)).wrapping_add(4)) else { return };
+        if next == u32::MAX {
+            return;
+        }
+        at = next;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,42 +191,5 @@ mod tests {
         assert!(EFFECT_LOCATIONS.contains(&0x0017_84c6));
         assert!(!EFFECT_LOCATIONS.contains(&0x0017_8a00));
         assert!(FIRST_PERSON.contains(&0x0016_6390));
-    }
-}
-
-/// The effect locations pool and a location's size and link, as
-/// `0x1773a0`'s chain free walks them.
-const POOL: u32 = 0x004e_a938;
-
-/// `0x1773a0` (an effect's unlink) as a [`Change::Freed`] caller.
-pub const UNLINK: u32 = 0x0017_73a0;
-/// `0x1776e0`'s clear (a first-person slot standing down) as a caller.
-pub const STATE_CLEAR: u32 = 0x0017_76e0;
-
-/// Notes each handle of the chain `head` names (`+4` links, as the free of
-/// `event::free_locations` follows them) as freed by `caller`. Call it
-/// before the free; a read that faults ends the note.
-pub fn note_chain_freed(m: &dyn guest_layout::memory::GuestMemory, head: u32, caller: u32) {
-    let Ok(pool) = m.u32(POOL) else { return };
-    let Ok(data) = m.u32(pool.wrapping_add(0x44)) else { return };
-    let mut at = head;
-    let mut seen = Vec::new();
-    for _ in 0..16 {
-        if seen.contains(&at) {
-            return;
-        }
-        seen.push(at);
-        // An element reused under another salt is another location's.
-        let salt = m.u16(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c))).unwrap_or(0);
-        if salt == 0 || u32::from(salt) != at >> 16 {
-            record_change(Change::Freed { handle: at, caller: caller | 0x8000_0000 });
-            return;
-        }
-        record_change(Change::Freed { handle: at, caller });
-        let Ok(next) = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c)).wrapping_add(4)) else { return };
-        if next == u32::MAX {
-            return;
-        }
-        at = next;
     }
 }
