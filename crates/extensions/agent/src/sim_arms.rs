@@ -177,7 +177,7 @@ fn with_outside(mut arms: Vec<Arm>, outside: &[(&str, u64)]) -> Vec<Arm> {
 }
 
 fn physics_arms() -> Vec<Arm> {
-    physics::status()
+    let mut arms: Vec<Arm> = physics::status()
         .into_iter()
         .map(|(name, matched, mismatched, declined)| Arm {
             name: name.to_owned(),
@@ -187,7 +187,19 @@ fn physics_arms() -> Vec<Arm> {
             answered: 0,
             declined,
         })
-        .collect()
+        .collect();
+    arms.extend(commit_arms(physics::commit_counts()));
+    arms
+}
+
+/// The contact commit arm's guest calls (`answered`: the listeners and
+/// removals no port answers) and stranded calls (`declined`: a kernel
+/// decline after a guest call had run).
+fn commit_arms((guest_calls, stranded): (u64, u64)) -> Vec<Arm> {
+    vec![
+        Arm { name: "physics.contact.commit.guest_calls".to_owned(), answered: guest_calls, ..Arm::default() },
+        Arm { name: "physics.contact.commit.stranded".to_owned(), declined: stranded, ..Arm::default() },
+    ]
 }
 
 fn objects_wire(s: objects::Status) -> Arm {
@@ -335,6 +347,15 @@ mod tests {
         let effects: Vec<&str> = r.subsystems[5].arms.iter().map(|a| a.name.as_str()).collect();
         assert!(!ports.is_empty());
         assert_eq!(effects, ports);
+    }
+
+    #[test]
+    fn the_commit_arm_reports_guest_and_stranded_calls() {
+        let c = commit_arms((7, 2));
+        assert_eq!((c[0].name.as_str(), c[0].answered, c[0].declined), ("physics.contact.commit.guest_calls", 7, 0));
+        assert_eq!((c[1].name.as_str(), c[1].answered, c[1].declined), ("physics.contact.commit.stranded", 0, 2));
+        let names: Vec<String> = physics_arms().into_iter().map(|a| a.name).collect();
+        assert!(names.ends_with(&c.iter().map(|a| a.name.clone()).collect::<Vec<_>>()));
     }
 
     #[test]

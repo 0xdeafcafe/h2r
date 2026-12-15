@@ -60,6 +60,8 @@ Each arm has `name`, `checked`, `matched`,
 `mismatched`, `answered` (calls Rust answered in the guest's place) and
 `declined` (calls left to the guest unchecked, summed over reasons).
 
+The physics arms end with two for the contact commit: `physics.contact.commit.guest_calls` (`answered`: the guest calls its arm made) and `physics.contact.commit.stranded` (`declined`: calls a kernel decline stopped after a guest call had run), from `sim_physics::parity::commit_counts`.
+
 The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
 (`objects.curve`), `sim_objects::functions::arm::status` (`objects.function`,
 whose `declined` adds its `dropped` audits), `sim_objects::native_walk::stats`
