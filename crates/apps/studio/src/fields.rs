@@ -3341,7 +3341,10 @@ mod tests {
 
         /// A list of 300 elements: one line a row, so the clipper draws only
         /// what shows; the rows the panel counts stay the element's own;
-        /// the filter box is there; and the open element's fields are drawn.
+        /// the filter box heads the list, above the open element's fields,
+        /// which are drawn. The focus scrolls the window to the element, so
+        /// the filter is out of view: a clipped widget reports no label, and
+        /// `probe::want` records it by its id.
         #[test]
         fn a_large_list_draws_a_bounded_number_of_rows() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3356,14 +3359,18 @@ mod tests {
             let mut st = PanelState::default();
             let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
             st.focus_field(tag, focus);
+            let filter = format!("##filter{:x}", tag_tests::WEAP + 8);
+            crate::probe::want(vec![filter.clone()]);
             for width in [700.0, 260.0] {
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
                 assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
                 assert!(items(&h).len() < 300, "{width}: {} items for 300 elements", items(&h).len());
-                assert!(h.scene.find(&format!("##filter{:x}", tag_tests::WEAP + 8)).is_ok(), "{width}");
+                let at = rect(&h, &filter);
+                assert!(at[3] <= rect(&h, "Item##label")[1], "{width}: the filter heads the list: {at:?}");
                 inside(&h, width);
             }
+            crate::probe::want(Vec::new());
             let _ = std::fs::remove_dir_all(&dir);
         }
 
