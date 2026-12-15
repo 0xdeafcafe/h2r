@@ -16483,6 +16483,12 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "objc2-uniform-type-identifiers",
+    actual = ":objc2-uniform-type-identifiers-0.3",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "objc2-uniform-type-identifiers-0.3.2.crate",
     sha256 = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4",

@@ -200,6 +200,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSAlert", "NSResponder", "block2", "NSButton", "NSControl", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSPopUpButton", "NSRunningApplication", "NSSavePanel", "NSTextField", "NSWindow", "objc2-core-graphics", "objc2-uniform-type-identifiers"], optional = true }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFBase"], optional = true }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["bitflags", "CGDirectDisplay", "CGEventTypes", "CGFont", "CGImage"], optional = true }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["alloc", "std"], optional = true }
 
 [features]
 default = ["desktop"]
@@ -265,6 +266,7 @@ desktop = [
     "dep:objc2-app-kit",
     "dep:objc2-core-foundation",
     "dep:objc2-core-graphics",
+    "dep:objc2-uniform-type-identifiers",
     "dep:rustix",
     "dep:bytemuck",
     "dep:debug-menu",

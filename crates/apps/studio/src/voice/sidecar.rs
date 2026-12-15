@@ -410,13 +410,9 @@ impl Sidecar for Whisper {
         }
     }
 
-    #[cfg(unix)]
+    /// None: whisper-cli runs once per batch, so a cancel lands between
+    /// batches.
     fn stopper(&self) -> Option<Stopper> {
-        let pid = self.child.id() as libc::pid_t;
-        // SAFETY: a signal to the sidecar's own process; the job holds the
-        // `Process` (and so the unreaped child) until the call returns.
-        Some(Box::new(move || unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }))
+        None
     }
 }

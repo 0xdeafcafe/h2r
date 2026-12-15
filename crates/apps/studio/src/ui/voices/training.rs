@@ -621,7 +621,7 @@ fn stat_tiles(ui: &Ui, tiles: &[(&str, String)], w: f32) {
     let dl = theme::paint();
     for (i, (label, value)) in tiles.iter().enumerate() {
         let (cx, cy) = (x0 + (i % per_row) as f32 * tw, y0 + (i / per_row) as f32 * (th + 4.0));
-        dl.add_rect([cx, cy], [cx + tw - 4.0, cy + th], theme::PANEL).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([cx, cy], [cx + tw - 4.0, cy + th], theme::CANVAS).rounding(theme::CONTROL_R).filled(true).build();
         {
             let _t = theme::push_title(ui);
             dl.add_text([cx + 8.0, cy + 4.0], theme::TEXT, theme::fit(ui, value, tw - 20.0));
@@ -642,7 +642,7 @@ fn loss_curve(ui: &Ui, character: &str, losses: &[(u64, f32)], total: u64, w: f3
     let lh = ui.text_line_height();
     let [x0, y0] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    dl.add_rect([x0, y0], [x0 + w, y0 + h + lh + 8.0], theme::PANEL).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x0, y0], [x0 + w, y0 + h + lh + 8.0], theme::CANVAS).rounding(theme::CONTROL_R).filled(true).build();
     let (cx0, cy0, cx1, cy1) = (x0 + 8.0, y0 + lh + 8.0, x0 + w - 8.0, y0 + h + lh);
     let Some(&(_, last)) = losses.last() else {
         dl.add_text([cx0, y0 + 4.0], theme::FAINT, theme::fit(ui, "The loss curve draws here from the first steps", w - 16.0));

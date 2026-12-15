@@ -1,6 +1,6 @@
 # app-icon
 
-The app icons where no bundle carries one. Bare executables have no `.icns` for macOS to show, so `h2 play` gives its Dock tile the game's plated icon from the art in `content/app-icon`, and `h2studio` gives its tile ick's icon: the owner's `crates/apps/studio/assets/about/logo.png` when the checkout has one, else ick's mascot, which this crate draws from shapes. `ick.app` builds its `.icns` from the same icon.
+The app icons where no bundle carries one. Bare executables have no `.icns` for macOS to show, so `h2 play` gives its Dock tile the game's plated icon from the art in `content/app-icon`, and `h2studio` gives its tile ick's icon: the owner's `logo.png` in `crates/apps/studio/assets/about/` when the checkout has one, else ick's mascot, which this crate draws from shapes. `ick.app` builds its `.icns` from the same icon.
 
 ## Where it sits
 
