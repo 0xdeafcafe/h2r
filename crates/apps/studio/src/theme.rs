@@ -939,7 +939,11 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
 /// the controls beside it and the same as the write chip's outline. It
 /// takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
+    let [x, line_top] = ui.cursor_screen_pos();
+    // On a line of controls, centred on their text line rather than hung
+    // from the line's top.
+    let base = line_text_offset();
+    let y = if base > 0.0 { line_top + (base + ui.text_line_height() * 0.5 - BADGE_H * 0.5).round().max(0.0) } else { line_top };
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
     badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
@@ -1493,6 +1497,17 @@ fn pop_vars(n: i32) {
 
 /// An invisible button of `size` under `label` (its `##` rules hold):
 /// whether it was clicked, is hovered and is held.
+/// The current line's text baseline offset: 0 at a line's start or beside
+/// plain text, the controls' text line beside a control
+/// ([`control_baseline`], `align_text_to_frame_padding`).
+fn line_text_offset() -> f32 {
+    // SAFETY: reads the current window on the UI thread; null outside one.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if window.is_null() { 0.0 } else { (*window).DC.CurrLineTextBaseOffset }
+    }
+}
+
 /// The tallest control whose line [`control_baseline`] sets: a control,
 /// not a card or a tile.
 const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
