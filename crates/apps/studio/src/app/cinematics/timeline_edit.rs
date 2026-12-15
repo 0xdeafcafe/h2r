@@ -183,12 +183,10 @@ impl crate::app::App {
             }
             return Ok(());
         }
-        let ticks = self
-            .cinematics
-            .row()
-            .ok_or_else(|| Refusal::Refused("no cutscene is shown".into()))?
-            .timeline
-            .ticks;
+        if self.cinematics.row().is_none() {
+            return Err(Refusal::Refused("no cutscene is shown".into()));
+        }
+        let ticks = self.cinematics.length();
         // Inside the in and out range when the ruler has one.
         let from = super::timeline::play_from(self.cinematics.playhead, self.cinematics.view.range, ticks);
         self.cinematics.preview = Some((Instant::now(), from));
@@ -214,7 +212,7 @@ impl crate::app::App {
             return;
         };
         let (ticks, looping) = (
-            row.timeline.ticks.max(1),
+            self.cinematics.length().max(1),
             row.kind == "continuous" || self.cinematics.loop_play,
         );
         let elapsed = now.saturating_duration_since(started).as_secs_f64() * f64::from(hs::cinematic::TICKS_PER_SECOND);

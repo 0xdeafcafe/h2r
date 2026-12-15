@@ -914,7 +914,7 @@ impl crate::app::App {
     /// Only with **Skim the game** on (`skim_game`) does the own game seek
     /// to it, at the drag's rate, and land back on the playhead after.
     pub fn cinematic_skim(&mut self, tick: Option<u32>) {
-        let ticks = self.cinematics.row().map_or(0, |r| r.timeline.ticks).max(self.cinematics.observed_end);
+        let ticks = self.cinematics.length().max(self.cinematics.observed_end);
         let tick = tick.map(|t| t.min(ticks));
         let was = std::mem::replace(&mut self.cinematics.skim, tick);
         if was == tick {

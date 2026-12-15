@@ -57,7 +57,15 @@ pub const RULER: f32 = 44.0;
 pub const RULER_LABELS: f32 = 22.0;
 /// Where the work area's bar starts, from the ruler's top.
 pub const RULER_MARKS: f32 = 38.0;
+
+/// The ruler's height for the shown cutscene: the markers' strip only while
+/// it has markers, so no empty band sits between the times and the tracks.
+pub fn ruler_h(tool: &CinematicsTool) -> f32 {
+    if tool.markers_shown().is_empty() { RULER - (RULER_MARKS - RULER_LABELS) } else { RULER }
+}
 const TRACK: f32 = 26.0;
+/// How tall the tracks pane's foot fades while more tracks are below.
+const FOOT_FADE: f32 = 16.0;
 /// An actor's row: taller, for its badge.
 const ACTOR: f32 = 30.0;
 /// A collapsed or empty track's row.
@@ -235,6 +243,9 @@ struct PanelState {
     range_from: Option<u32>,
     /// The tick the ruler's right-click menu was opened at.
     menu_at: Option<u32>,
+    /// The pick the view last went to ([`View::reveal`]): a new pick of a
+    /// shot brings it and the playhead into view once.
+    revealed: Option<Target>,
 }
 
 thread_local! {
@@ -460,7 +471,7 @@ pub(super) fn pump(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
 /// The cutscene's length on the timeline: the script's, or the set
 /// piece's when it reads longer.
 pub(super) fn length(tool: &CinematicsTool) -> u32 {
-    tool.row().map_or(0, |r| r.timeline.ticks).max(tool.piece().map_or(0, |p| p.ticks)).max(1)
+    tool.length().max(1)
 }
 
 /// The marks the transport's key steps and a drag's snapping use: the
@@ -499,6 +510,30 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
             actions.push(Action::Cinematic(CinematicAction::View(view)));
         }
     }
+    // A shot newly picked (here, in the outline or by an agent) comes into
+    // view with the playhead: both, and its end too when the view has room.
+    let fresh = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let fresh = s.revealed != tool.picked;
+        s.revealed = tool.picked.clone();
+        fresh
+    });
+    if fresh
+        && view.ready()
+        && let Some(Target::Shot(i, _)) = &tool.picked
+        && let Some(shot) = tool.piece().and_then(|p| p.shots.get(*i))
+    {
+        let (start, end) = (shot.start, shot.start + shot.ticks);
+        let (lo, hi) = (start.min(tool.playhead), start.max(tool.playhead));
+        let room = width / view.zoom * 0.9;
+        let hi = if (end.max(hi) - lo) as f32 <= room { end.max(hi) } else { hi };
+        let mut v = view;
+        v.reveal(lo, hi, ticks, width);
+        if v != view {
+            view = v;
+            actions.push(Action::Cinematic(CinematicAction::View(view)));
+        }
+    }
     let marks = transport_marks(tool, tracks);
     let origin = ui.cursor_screen_pos();
     let open = tracks.iter().any(|t| t.items.iter().any(|i| i.open));
@@ -508,9 +543,10 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
         .any(|t| t.items.iter().any(|i| i.end > i.start && curves_ui::item_readable(app, i)));
     marks_ui::overview(ui, tool, tracks, &view, origin, width, ticks, actions);
     let ruler_at = [origin[0], origin[1] + marks_ui::OVERVIEW];
+    let rh = ruler_h(tool);
     ruler(ui, tool, &view, ruler_at, width, ticks, &marks, (open, teal), actions);
-    ui.set_cursor_screen_pos([origin[0], ruler_at[1] + RULER]);
-    let body_h = (avail[1] - RULER - marks_ui::OVERVIEW).max(SLIM);
+    ui.set_cursor_screen_pos([origin[0], ruler_at[1] + rh]);
+    let body_h = (avail[1] - rh - marks_ui::OVERVIEW).max(SLIM);
     // Ctrl or Shift and the wheel are the timeline's zoom and pan, not
     // the pane's scroll.
     let io = ui.io();
@@ -528,9 +564,16 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
             ui.set_scroll_x(0.0);
         }
         body(ui, app, tracks, &view, ticks, width, body_h, &marks, actions);
+        // More tracks below: the foot fades out, so the top of a row cut
+        // by the pane's edge (a call's chip) is not a stray sliver.
+        if ui.scroll_max_y() - ui.scroll_y() > 1.0 {
+            let (p, s) = (ui.window_pos(), ui.window_size());
+            let foot = p[1] + s[1];
+            theme::paint().add_rect_down([p[0], foot - FOOT_FADE], [p[0] + s[0] - lane, foot], theme::faded(theme::CANVAS, 0.0), theme::CANVAS);
+        }
     });
     let x0 = origin[0] + HEAD;
-    let rect = [[x0, ruler_at[1]], [x0 + width, ruler_at[1] + RULER + body_h]];
+    let rect = [[x0, ruler_at[1]], [x0 + width, ruler_at[1] + rh + body_h]];
     // A pinch over the ruler or the tracks zooms about the pointer.
     if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_hovering_rect(rect[0], rect[1]) {
         let pinch = super::interact::pinch_take();
@@ -564,8 +607,9 @@ fn ruler(
     actions: &mut Vec<Action>,
 ) {
     let x0 = at[0] + HEAD;
-    let (top, bot) = (at[1], at[1] + RULER);
-    let (labels_bot, marks_bot) = (top + RULER_LABELS, top + RULER_MARKS);
+    let rh = ruler_h(tool);
+    let (top, bot) = (at[1], at[1] + rh);
+    let (labels_bot, marks_bot) = (top + RULER_LABELS, bot - (RULER - RULER_MARKS));
     let px = |tick: f32| x0 + view.x(tick);
     let range = tool.view.range.and_then(|r| timeline::clamp_range(r, ticks));
     {
@@ -605,16 +649,22 @@ fn ruler(
         // The cutscene's end.
         let end = px(ticks as f32);
         dl.add_line([end, top + 4.0], [end, bot], theme::faded(theme::TEXT, 0.5)).build();
+        // The script's own end, when the set piece runs longer: a tick
+        // under the times, the length past it the animations'.
+        if let Some(script) = tool.script_end() {
+            let x = px(script as f32);
+            dl.add_line([x, labels_bot - 12.0], [x, bot], theme::WARN).thickness(2.0).build();
+        }
         dl.add_line([at[0], bot], [x0 + width, bot], theme::RULE_STRONG).build();
         dl.add_line([x0, top], [x0, bot], theme::RULE).build();
     }
-    legend(ui, at, open, teal);
+    legend(ui, at, rh, open, teal);
 
     // The range's ends drag first: they own the pointer over them.
     if let Some((a, z)) = range {
         for (which, tick) in [(0_usize, a), (1, z)] {
             ui.set_cursor_screen_pos([px(tick as f32) - 5.0, top]);
-            ui.invisible_button(format!("##tl-range-{which}"), [10.0, RULER]);
+            ui.invisible_button(format!("##tl-range-{which}"), [10.0, rh]);
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }
@@ -637,8 +687,18 @@ fn ruler(
 
     // The ruler: a click or a drag scrubs; with Shift it sets the range.
     ui.set_cursor_screen_pos([x0, top]);
-    ui.invisible_button("##tl-ruler", [width, RULER]);
-    let under = || view.tick(ui.io().mouse_pos()[0] - x0).round().clamp(0.0, ticks as f32) as u32;
+    ui.invisible_button("##tl-ruler", [width, rh]);
+    if let Some(script) = tool.script_end()
+        && ui.is_item_hovered()
+        && (ui.io().mouse_pos()[0] - px(script as f32)).abs() <= 4.0
+    {
+        ui.set_item_tooltip(format!(
+            "The script's end, {}: its animations run on to {}",
+            timeline::time_in(script, tool.view.time),
+            timeline::time_in(ticks, tool.view.time)
+        ));
+    }
+    let under =|| view.tick(ui.io().mouse_pos()[0] - x0).round().clamp(0.0, ticks as f32) as u32;
     if ui.is_item_activated() && ui.io().key_shift() {
         STATE.with(|s| s.borrow_mut().range_from = Some(under()));
     }
@@ -724,8 +784,8 @@ pub(super) fn range_items(ui: &Ui, tool: &CinematicsTool, ticks: u32, actions: &
 /// The corner over the headers: what the timeline's marks mean, as
 /// swatches that explain themselves on hover. Only the marks the shown
 /// cutscene has.
-fn legend(ui: &Ui, at: [f32; 2], open: bool, teal: bool) {
-    let (top, h) = (at[1] + 6.0, RULER - 12.0);
+fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
+    let (top, h) = (at[1] + 6.0, rh - 12.0);
     let mut x = at[0] + 8.0;
     if open {
         {
@@ -734,10 +794,10 @@ fn legend(ui: &Ui, at: [f32; 2], open: bool, teal: bool) {
             for (p, q) in hatch([x, top], [x + 22.0, top + h], 4.0) {
                 dl.add_line(p, q, theme::faded(INK, 0.6)).build();
             }
-            dl.add_text([x + 27.0, at[1] + (RULER - ui.text_line_height()) * 0.5], theme::DIM, "\u{2248}");
+            dl.add_text([x + 27.0, at[1] + (rh - ui.text_line_height()) * 0.5], theme::DIM, "\u{2248}");
         }
         ui.set_cursor_screen_pos([x, at[1]]);
-        ui.invisible_button("##tl-legend-open", [40.0, RULER]);
+        ui.invisible_button("##tl-legend-open", [40.0, rh]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(
                 "Hatched: approximate timing. An untimed wait or a branch comes before it, so its tick is a lower bound",
@@ -752,7 +812,7 @@ fn legend(ui: &Ui, at: [f32; 2], open: bool, teal: bool) {
             dl.add_line([x, top + h - 1.0], [x + 22.0, top + h - 1.0], TEAL).thickness(2.0).build();
         }
         ui.set_cursor_screen_pos([x, at[1]]);
-        ui.invisible_button("##tl-legend-curves", [26.0, RULER]);
+        ui.invisible_button("##tl-legend-curves", [26.0, rh]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Teal underline: a recording whose channels edit as curves (the arrow in its header opens them)");
         }
@@ -1058,7 +1118,10 @@ fn header(
     if row_hot {
         dl.add_rect(at, [at[0] + HEAD, at[1] + h], theme::faded(theme::TEXT, 0.04)).filled(true).build();
     }
-    let cy = at[1] + h * 0.5;
+    // Centred on the track while it is one row, grown or not; a track of
+    // stacked rows keeps its name by its first, so a track cut by the
+    // pane's foot still says what its chips are.
+    let cy = at[1] + h.min(TRACK * 1.75) * 0.5;
     let empty = t.items.is_empty();
     // Collapse: only a track with something to show.
     if !empty {
@@ -1267,17 +1330,24 @@ fn item_clip(
     if picked {
         dl.add_rect([c.a - 1.0, t - 1.0], [c.z + 1.0, b + 1.0], theme::TEXT).rounding(3.0).thickness(2.0).build();
     }
-    if c.label && c.z - c.a - lead - PAD >= 12.0 {
-        let text = controls::fit_text(ui, &item.label, c.z - c.a - lead - PAD);
+    // A timed clip's label keeps to the part of it on screen: one whose
+    // start is panned off the left reads from the canvas's edge, not cut.
+    let (left, right) = if c.timed {
+        ((c.a + lead).max(g.x0 + PAD), c.z.min(g.x0 + g.width))
+    } else {
+        (c.a + lead, c.z)
+    };
+    if c.label && right - left - PAD >= 12.0 {
+        let text = controls::fit_text(ui, &item.label, right - left - PAD);
         let ink = if c.timed { theme::faded(INK, dim.max(0.6)) } else { theme::faded(theme::TEXT, 0.9 * dim) };
         let line = ui.text_line_height();
         // A grown row has room for the length under the name.
         let two = c.timed && b - t >= 2.0 * line + 4.0;
         let ty = if two { t + 2.0 } else { (t + b - line) * 0.5 };
-        dl.add_text([c.a + lead, ty], ink, &text);
+        dl.add_text([left, ty], ink, &text);
         if two {
             let more = timeline::seconds(item.end - item.start);
-            dl.add_text([c.a + lead, ty + line], theme::faded(INK, 0.7 * dim), &more);
+            dl.add_text([left, ty + line], theme::faded(INK, 0.7 * dim), &more);
         }
     }
     let mut open_chip = None;
@@ -1483,7 +1553,7 @@ pub(super) fn inspector(ui: &Ui, app: &App, tool: &CinematicsTool, tracks: &[Tra
             .iter()
             .find_map(|t| t.items.iter().find(|i| &i.target == target).map(|i| (t, i)));
         match target {
-            Target::Shot(index, point) => shot_fields(ui, tool, *index, point.as_deref(), actions),
+            Target::Shot(_, point) => shot_fields(ui, tool, point.as_deref(), actions),
             Target::Actor(name) => actor_fields(ui, tool, tracks, name, actions),
             Target::Call(_) => {
                 if let Some((track, item)) = found {
@@ -1507,39 +1577,58 @@ pub(super) fn inspector(ui: &Ui, app: &App, tool: &CinematicsTool, tracks: &[Tra
     prop_fields(ui, app, actions);
 }
 
-fn shot_fields(ui: &Ui, tool: &CinematicsTool, index: usize, point: Option<&str>, actions: &mut Vec<Action>) {
+/// The rows of a picked shot's facts that edit in place
+/// ([`super::cinematics`]'s grid): its cut style when it is one of the
+/// editable three, its travel when it is a number.
+pub(super) fn shot_editable(tool: &CinematicsTool, index: usize) -> Vec<&'static str> {
+    let Some(shot) = tool.piece().and_then(|p| p.shots.get(index)) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if CutStyle::EDITABLE.contains(&CutStyle::of(shot)) {
+        rows.push("Cut style");
+    }
+    if shot.travel.is_some() {
+        rows.push("Travel");
+    }
+    rows
+}
+
+/// A shot's editable row: Cut, Ease or Travel; or the travel and its
+/// nudges, wrapping under the value's column.
+pub(super) fn shot_edit(ui: &Ui, tool: &CinematicsTool, index: usize, label: &str, actions: &mut Vec<Action>) {
     let Some(shot) = tool.piece().and_then(|p| p.shots.get(index)) else {
         return;
     };
-    theme::section(ui, format!("Shot {index} · {}", point.unwrap_or(shot.call.as_str())));
-    let style = CutStyle::of(shot);
-    let options = ["Cut", "Ease", "Travel"];
-    let selected = CutStyle::EDITABLE.iter().position(|s| *s == style).unwrap_or(usize::MAX);
-    ui.align_text_to_frame_padding();
-    ui.text_disabled("Cut style");
-    ui.same_line();
-    if let Some(i) = controls::segmented(ui, &options, "tl-shot-style", selected)
-        && let Some(&style) = CutStyle::EDITABLE.get(i)
-        && i != selected
-    {
-        actions.push(Action::Cinematic(CinematicAction::SetStyle { shot: index, style }));
-    }
-    ui.set_item_tooltip("Cut: no travel. Ease: arrives mid-shot. Travel: still moving at the next shot");
-    ui.align_text_to_frame_padding();
-    // Two short lines: the inspector may be 220 points wide.
-    ui.text_disabled(format!("Travel {}", shot.travel.map_or_else(|| "(not a number)".to_owned(), clock)));
-    ui.text_disabled(format!("Shot {}", clock(shot.ticks)));
-    if let Some(travel) = shot.travel {
-        for (i, (text, to)) in nudges(travel).into_iter().enumerate() {
-            // Each button joins the line when it fits, else starts the next.
-            if i > 0 {
-                controls::same_line_with_room(ui, controls::button_width(ui, text));
+    match label {
+        "Cut style" => {
+            let style = CutStyle::of(shot);
+            let selected = CutStyle::EDITABLE.iter().position(|s| *s == style).unwrap_or(usize::MAX);
+            if let Some(i) = controls::segmented(ui, &["Cut", "Ease", "Travel"], "tl-shot-style", selected)
+                && let Some(&style) = CutStyle::EDITABLE.get(i)
+                && i != selected
+            {
+                actions.push(Action::Cinematic(CinematicAction::SetStyle { shot: index, style }));
             }
-            if controls::ghost(ui, text, &format!("tl-shot-travel-{i}")) && to != travel {
-                actions.push(Action::Cinematic(CinematicAction::SetTravel { shot: index, travel: to }));
+            ui.set_item_tooltip("Cut: no travel. Ease: arrives mid-shot. Travel: still moving at the next shot");
+        }
+        "Travel" => {
+            let Some(travel) = shot.travel else { return };
+            ui.align_text_to_frame_padding();
+            ui.text(clock(travel));
+            for (i, (text, to)) in nudges(travel).into_iter().enumerate() {
+                controls::same_line_with_room(ui, controls::button_width(ui, text));
+                if controls::ghost(ui, text, &format!("tl-shot-travel-{i}")) && to != travel {
+                    actions.push(Action::Cinematic(CinematicAction::SetTravel { shot: index, travel: to }));
+                }
             }
         }
+        _ => {}
     }
+}
+
+/// A picked shot's verb beside its facts: its camera point's fields.
+fn shot_fields(ui: &Ui, tool: &CinematicsTool, point: Option<&str>, actions: &mut Vec<Action>) {
     if let Some(p) = point
         && let Some(i) = tool.level().and_then(|l| l.point(p))
         && tool.point != Some(i)

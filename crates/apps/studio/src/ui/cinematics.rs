@@ -720,7 +720,7 @@ pub fn shot_facts(shot: &Shot) -> Facts {
             ("Start", clock(shot.start)),
             ("Length", clock(shot.ticks)),
             ("Cut style", CutStyle::of(shot).name().to_owned()),
-            ("Travel", shot.travel.map_or_else(|| "(not a number)".to_owned(), clock)),
+            ("Travel", shot.travel.map_or_else(|| "\u{2013}".to_owned(), clock)),
             ("Timing", timing(shot.open)),
         ],
     }
@@ -940,10 +940,10 @@ fn keys(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
         return;
     }
     let tool = &app.cinematics;
-    let Some(row) = tool.row() else {
+    if tool.row().is_none() {
         return;
-    };
-    let (ticks, at, playing) = (row.timeline.ticks, tool.playhead, tool.preview.is_some());
+    }
+    let (ticks, at, playing) = (tool.length(), tool.playhead, tool.preview.is_some());
     let half = TICKS_PER_SECOND / 2;
     let once = |key| ui.is_key_pressed_with_repeat(key, false);
     if once(Key::Space) {
@@ -1134,7 +1134,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     ui.set_cursor_pos([8.0, ((BAR_H - h) * 0.5).round()]);
     let row = tool.row();
     let off = row.is_none().then_some("Pick a scene");
-    let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
+    let (ticks, at, playing) = (if row.is_some() { tool.length() } else { 0 }, tool.playhead, tool.preview.is_some());
     let span = tracks_ui::length(tool);
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
     // The stage shows a start that failed or a game that stopped, with its
@@ -1423,22 +1423,46 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, outline: bool, acti
 /// Dense rows of `facts`: a label column and a value column, 22 points
 /// a row; an inferred timing in the warning colour.
 fn facts_table(ui: &Ui, f: &Facts) {
+    facts_grid(ui, f, &[], &mut |_| {});
+}
+
+/// The facts as a grid of rows, the label in its column and the value
+/// after it. A row named in `editable` draws `edit`'s controls in place of
+/// its value (a shot's cut style and travel), wrapping under the value's
+/// column when they do not fit; the row grows to hold them. A value with
+/// nothing to say (`-`) is a faint dash.
+fn facts_grid(ui: &Ui, f: &Facts, editable: &[&str], edit: &mut dyn FnMut(&str)) {
     theme::section(ui, &f.title);
     let w = ui.content_region_avail()[0].max(60.0);
     for (label, value) in &f.rows {
         let at = ui.cursor_screen_pos();
+        let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
+        if editable.contains(label) {
+            ui.get_window_draw_list().add_text([at[0] + 8.0, ty], theme::DIM, label);
+            let pad = ((DENSE - theme::control_h()) * 0.5).max(1.0);
+            ui.set_cursor_screen_pos([at[0] + LABEL_W, at[1] + pad]);
+            ui.group(|| edit(label));
+            let bottom = (ui.item_rect_max()[1] + pad).max(at[1] + DENSE);
+            ui.get_window_draw_list().add_line([at[0], bottom], [at[0] + w, bottom], theme::RULE).build();
+            ui.set_cursor_screen_pos([at[0], bottom]);
+            ui.dummy([w, 0.0]);
+            continue;
+        }
         ui.dummy([w, DENSE]);
         let hot = ui.is_item_hovered();
         let dl = ui.get_window_draw_list();
-        let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
         dl.add_text([at[0] + 8.0, ty], theme::DIM, label);
-        let shown = controls::fit_text(ui, value, (w - LABEL_W - 12.0).max(10.0));
-        let c = if *label == "Timing" && value.starts_with("inferred") { theme::WARN } else { theme::TEXT };
-        dl.add_text([at[0] + LABEL_W, ty], c, &shown);
-        dl.add_line([at[0], at[1] + DENSE], [at[0] + w, at[1] + DENSE], theme::RULE).build();
-        if hot && shown != *value {
-            ui.set_item_tooltip(value);
+        if matches!(value.as_str(), "-" | "\u{2013}" | "") {
+            dl.add_text([at[0] + LABEL_W, ty], theme::FAINT, "\u{2013}");
+        } else {
+            let shown = controls::fit_text(ui, value, (w - LABEL_W - 12.0).max(10.0));
+            let c = if *label == "Timing" && value.starts_with("inferred") { theme::WARN } else { theme::TEXT };
+            dl.add_text([at[0] + LABEL_W, ty], c, &shown);
+            if hot && shown != *value {
+                ui.set_item_tooltip(value);
+            }
         }
+        dl.add_line([at[0], at[1] + DENSE], [at[0] + w, at[1] + DENSE], theme::RULE).build();
     }
 }
 
@@ -1454,7 +1478,15 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
         controls::note(ui, "Pick a shot, a call or a key on the timeline.", None);
     }
     if let Some(f) = &item {
-        facts_table(ui, f);
+        // A picked shot's cut style and travel edit in their rows.
+        match &tool.picked {
+            Some(Target::Shot(i, _)) => {
+                let i = *i;
+                let rows = super::cinematic_timeline::shot_editable(tool, i);
+                facts_grid(ui, f, &rows, &mut |label| super::cinematic_timeline::shot_edit(ui, tool, i, label, actions));
+            }
+            _ => facts_table(ui, f),
+        }
     }
     if let Some((recording, channel, k, count)) = &key {
         facts_table(ui, &key_facts(recording, channel, k, *count));

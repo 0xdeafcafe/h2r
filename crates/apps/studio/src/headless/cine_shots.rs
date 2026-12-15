@@ -117,13 +117,33 @@ fn shoot(h: &mut Headless, app: &mut App, scene: &str, tag: &str, shot: usize) {
     h.screenshot(app, 4, &shots.join(format!("cine-{tag}-inspector-down.png"))).unwrap();
 }
 
+
+/// The first shot of `app`'s scenes cut to a camera point (`camera_set`,
+/// a travel in ticks), picked: its cut style and travel edit in their rows
+/// of the inspector's grid. Whether the map has one.
+fn shoot_editable(h: &mut Headless, app: &mut App, tag: &str) -> bool {
+    let names = scenes(app);
+    let edit = names.iter().find_map(|n| {
+        app.cinematic_select(n).ok()?;
+        let i = app.cinematics.piece()?.shots.iter().position(|s| s.travel.is_some())?;
+        Some((n.clone(), i))
+    });
+    let Some((scene, i)) = edit else { return false };
+    let (start, point) = app.cinematics.piece().map(|p| (p.shots[i].start, p.shots[i].points.first().cloned())).unwrap();
+    call(app, "cinematic.scrub", json!({"name": scene, "tick": start}));
+    app.cinematics.picked = Some(Target::Shot(i, point));
+    h.frames(app, 6).unwrap();
+    assert!(h.scene.find("tl-shot-travel-0").is_ok(), "{scene} shot {i}: the travel nudges in its row");
+    h.screenshot(app, 4, &super::frame_shots::out_dir().join(format!("cine-{tag}-shot-edit.png"))).unwrap();
+    true
+}
 #[test]
 fn the_cinematics_page_on_the_discs_scenes_and_a_map_with_none() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(iso) = disc() else { return };
     let dir = std::env::temp_dir().join(format!("h2studio-cine-shots-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("data")).unwrap();
-    let mut maps = vec!["01b_spacestation", "08b_deltacontrol"];
+    let mut maps = vec!["01b_spacestation", "08b_deltacontrol", "mainmenu"];
     maps.extend(NO_SCENES);
     let paths = extract(&iso, &dir, &maps);
     let _ = std::fs::create_dir_all(super::frame_shots::out_dir());
@@ -141,7 +161,6 @@ fn the_cinematics_page_on_the_discs_scenes_and_a_map_with_none() {
         .expect("01b has a scene with shots")
         .clone();
     shoot(&mut h, &mut app, &intro, "01b-intro", 1);
-
     // 08b: the first scene that plays in a BSP of its caller's.
     let mut app = open(&mut h, &dir, paths[1].as_deref().expect("08b_deltacontrol on the disc"));
     let names = scenes(&app);
@@ -159,9 +178,16 @@ fn the_cinematics_page_on_the_discs_scenes_and_a_map_with_none() {
     eprintln!("08b_deltacontrol scenes: {names:?}; in another BSP: {found:?}");
     let (scene, _) = found.expect("an 08b scene plays in another BSP");
     shoot(&mut h, &mut app, &scene, "08b-bsp", 0);
+    let mut edited = shoot_editable(&mut h, &mut app, "08b");
+    // Else the main menu's flythrough, which cuts between camera points.
+    if !edited && let Some(menu) = paths[2].as_deref() {
+        let mut app = open(&mut h, &dir, menu);
+        edited = shoot_editable(&mut h, &mut app, "mainmenu");
+    }
+    assert!(edited, "no camera_set shot to show the editable rows on");
 
     // A map with no scenes: the page draws and asserts nothing.
-    let none = paths[2..].iter().flatten().next().expect("a multiplayer map on the disc");
+    let none = paths[3..].iter().flatten().next().expect("a multiplayer map on the disc");
     let mut app = open(&mut h, &dir, none);
     assert!(scenes(&app).is_empty(), "{none:?} has no scenes");
     h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("cine-no-scenes.png")).unwrap();

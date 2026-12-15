@@ -413,6 +413,24 @@ impl View {
         self.pan = if self.pan.is_finite() { self.pan.clamp(0.0, hi) } else { 0.0 };
     }
 
+    /// Pan so ticks `a` to `z` are on screen with a little room either
+    /// side; a span wider than the view shows its start. Leaves a view
+    /// that already shows them alone.
+    pub fn reveal(&mut self, a: u32, z: u32, ticks: u32, width: f32) {
+        if !self.ready() {
+            return;
+        }
+        let shown = width / self.zoom;
+        let room = shown * 0.05;
+        let (a, z) = (a.min(z) as f32, a.max(z) as f32);
+        if z - a > shown - 2.0 * room || a < self.pan + room {
+            self.pan = a - room;
+        } else if z > self.pan + shown - room {
+            self.pan = z - shown + room;
+        }
+        self.clamp_pan(ticks, width);
+    }
+
     /// This view held to the cutscene ([`Self::clamp_pan`]): a view kept
     /// from another length, or a canvas that grew, never shows past an end.
     pub fn clamped(mut self, ticks: u32, width: f32) -> View {

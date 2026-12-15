@@ -178,7 +178,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     let pan = p.get("pan").cloned();
     shown(app)?;
     let tool = &app.cinematics;
-    let ticks = tool.row().map_or(0, |r| r.timeline.ticks).max(tool.piece().map_or(0, |p| p.ticks)).max(1);
+    let ticks = tool.length().max(1);
     let pan = match pan {
         None => None,
         Some(Value::String(s)) if s == "start" => Some(0.0),
