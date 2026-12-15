@@ -437,13 +437,13 @@ pub(super) fn save_env(app: &mut App, failed: &mut Option<String>) {
     *failed = env::save_all(app).err();
 }
 
-/// The tool's header (the data-view kit's, `controls::page_header`): its
-/// name, the file the environment is kept in, the write chip (where edits
+/// The tool's header (the data-view kit's, `controls::page_header`): the
+/// file the environment is kept in, the write chip (where edits
 /// go and how many are unsaved, from the real comparison, a cloud or world
 /// draft over its source counted and named under it) and Save, Revert and
-/// Reset to game, greyed with the reason. A failed save is a Failed
-/// band under it with the reason and Save again. With no map the header
-/// names the tool alone.
+/// Reset to game, greyed with the reason. The dock's head names the tool,
+/// so the header has no title of its own. A failed save is a Failed band
+/// under it with the reason and Save again.
 pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
     let write = env_write(app);
     if write.as_ref().is_some_and(|w| w.unsaved == 0) {
@@ -460,7 +460,8 @@ pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
     let shown: &[HeadAction<'_>] = if write.is_some() { &actions } else { &[] };
     let head = PageHead {
         glyph: theme::type_glyph::level_tab(crate::app::level_tab::LevelTab::Environment),
-        title: "Environment",
+        // The dock's head over the panel names the tool.
+        title: "",
         kind: "Time, sky and light",
         path: write.as_ref().map_or("", |w| w.place.as_str()),
         write: write.as_ref().map(|w| WriteChip::To { package: &w.file, scope: "This map", unsaved: w.unsaved }),

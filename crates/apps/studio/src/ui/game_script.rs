@@ -224,7 +224,14 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     conflict_row(ui, app);
     rename_row(ui, app);
     let status = ui.frame_height_with_spacing();
-    let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
+    // A clean script shows its issues as the status row's one line: the
+    // pane keeps its tabs (Check stays a click away) and the code takes
+    // the rest.
+    let pane_h = if clean_issues(&app.rules) {
+        ui.frame_height_with_spacing() + 2.0
+    } else {
+        (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0)
+    };
     let mut notes = Vec::new();
     let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
     crate::theme::code_pane(ui, "##rules-body", body, || {
@@ -941,7 +948,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
@@ -1507,12 +1514,21 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
     if let Some(i) = controls::segmented(ui, &labels, "rules-pane", at) {
         r.pane = panes[i].0;
     }
+    if clean_issues(r) {
+        return;
+    }
     let body = (height - ui.frame_height_with_spacing() - 2.0).max(ui.text_line_height_with_spacing() * 3.0);
     theme::fixed_pane(ui, "##rules-pane", [0.0, body], || match r.pane {
         Pane::Problems => problems(ui, r),
         Pane::Check => report(ui, fonts, r),
         Pane::Settings => settings(ui, section.as_ref()),
     });
+}
+
+/// Whether the pane shows Issues and there are none: it folds to its tabs,
+/// and the status row's **No problems** says it once.
+fn clean_issues(r: &RulesEditor) -> bool {
+    r.pane == Pane::Problems && r.analysis.diagnostics.is_empty()
 }
 
 /// One row under everything: where the cursor is and in what, the problem

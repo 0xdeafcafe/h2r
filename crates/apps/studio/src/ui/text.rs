@@ -50,6 +50,8 @@ const DETAIL_H: f32 = 320.0;
 const SPLIT_W: f32 = 720.0;
 const LIST_MIN_W: f32 = 300.0;
 const LIST_MAX_W: f32 = 560.0;
+/// The widest the list grows while no row is picked.
+const LIST_IDLE_MAX_W: f32 = 820.0;
 /// The lines of the preview.
 const PREVIEW_LINES: usize = 4;
 const ICONS_POPUP: &str = "##text-icons-popup";
@@ -618,7 +620,7 @@ fn draw_list(ui: &Ui, app: &App, rows: &[Value], ctx: &ListCtx<'_>, sheet: Optio
     }
     let lang = ctx.language.code();
     let flags = theme::table_flags()
-        .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
+        .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y | TableFlags::RESIZABLE);
     let Some(_table) = ui.begin_table_with_sizing("##text-table", 2, flags, [0.0, height.max(96.0)], 0.0) else {
         return pick;
     };
@@ -650,7 +652,10 @@ fn draw_list(ui: &Ui, app: &App, rows: &[Value], ctx: &ListCtx<'_>, sheet: Optio
             .is_some();
         ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::NONE, ROW_H);
         ui.table_next_column();
-        ui.text_disabled(controls::fit_text(ui, name, name_w - 12.0));
+        // Cut before the key's last component, so keys that differ at
+        // their end stay apart; the divider moves for more.
+        let name_room = ui.content_region_avail()[0].max(1.0);
+        ui.text_disabled(theme::fit_key(ui, name, name_room));
         ui.table_next_column();
         let (pos, room) = (ui.cursor_screen_pos(), ui.content_region_avail()[0]);
         let on = ctx.selected == Some((id, tag_id));
@@ -695,6 +700,16 @@ impl TextUi {
         if reveal {
             self.annotations = true;
         }
+        // The page owns its one title, as Fonts does: the bench above it
+        // has no head of its own.
+        controls::page_header(ui, &PageHead {
+            glyph: theme::type_glyph::tag(FourCC(*b"unic")),
+            title: "Strings",
+            kind: "",
+            path: "",
+            write: None,
+            actions: &[],
+        });
         let mut view = usize::from(self.annotations);
         if crate::theme::segmented(ui, "text-view", &["Localized strings", "Map annotations"], &mut view) {
             self.annotations = view == 1;
@@ -988,7 +1003,10 @@ impl TextUi {
                 query: &self.query,
             };
             if wide {
-                let list_w = (ui.content_region_avail()[0] * 0.45).clamp(LIST_MIN_W, LIST_MAX_W).round();
+                // Before a row is picked the list has the room: its keys are what
+                // tells the rows apart.
+                let (share, most) = if self.editing.is_some() { (0.45, LIST_MAX_W) } else { (0.65, LIST_IDLE_MAX_W) };
+                let list_w = (ui.content_region_avail()[0] * share).clamp(LIST_MIN_W, most).round();
                 let mut pick = ListPick::default();
                 theme::panel_pane(ui, "##text-list", list_w, WindowFlags::empty(), || {
                     pick = draw_list(ui, &*app, rows, &ctx, sheet, ui.content_region_avail()[1]);
