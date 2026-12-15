@@ -36,6 +36,7 @@ use guest_layout::entry::{EntryFn, testing};
 use guest_layout::memory::GuestMemory;
 use guest_layout::testing::FakeGuest;
 use ir::interp::{Cpu, Memory};
+use lifted::Code;
 use lifted::code::step;
 use lifted::image::Image;
 use runtime::CpuAbi;
