@@ -13,6 +13,7 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 `theme::welcome`.
 
 ```text
+ ick  │  HALO 2 EDITING KIT
  [====------] Opening ascension (4.2 s): the structure            Cancel
  ┃ⓘ Studio did not close properly last time                  [Start safe]
  ┃  Nothing was reopened and no game started. Continue shows ...
@@ -45,12 +46,13 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 
 | Part | Does |
 |---|---|
+| Heading | The ick wordmark and, when it fits, “Halo 2 Editing Kit”. The icon’s Cortana portrait appears beside the name when the banner has a level picture or is under 640 pt wide. Otherwise she appears in the banner. The bundled still needs no disc or open level |
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
 | Safe start | After a run that did not end: a calm blue band (`controls::notice`) saying Studio did not close properly, with **Start safe** at its right. With no session left it says so and withdraws the offer |
 | Unsaved text | Strings a run that did not end left unsaved, apart from Continue: a band, then each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing. A band while the hero holds a level; the welcome hero's own words otherwise |
-| Hero | One of three, each with one primary action. **Continue** while a session is held (below). **Return to editor** (`workspace-resume`) when Home is shown over an open level: that level, and "Your tabs and edits are as you left them". Else the welcome. With a level opened before, it picks up the last one over its picture ("Pick up Beaver Creek", "Or open another level ..."): **Open <level>** (`get-started-pick-up`) opens it, **Open level** beside it. With none, it says what the install needs next over the Halo 2 poster, and **Open level** is its action |
-| Hero look | The level's picture full bleed, cropped to fill (`welcome::cover`), a step darker and softened across 16 pt so a small picture shows no pixels (`welcome::backdrop`, `HERO_BACKDROP`, `HERO_BLUR`), under a scrim dark where the words are (`HERO_SCRIM`); on a hero 720 pt or wider the picture again, framed at the right. A level with no picture, a package or a layout gets its poster instead. A 3 pt rail in the poster's ink at the left, an eyebrow of tracked capitals (`Continue · Halo 2 · Multiplayer`), the name in SemiBold 34, the game's description of the level, then the status lines and the actions. Its height is 22 % of its width between 196 and 260 pt, growing on a tall page (`welcome::tallness`, 720 to 1000 pt) to 26 % and 340 pt, or what its words need; the framed picture never makes it taller |
+| Hero | One of three, each with one primary action. **Continue** while a session is held (below). **Return to editor** (`workspace-resume`) when Home is shown over an open level: that level, and "Your tabs and edits are as you left them". Else the welcome. With a level opened before, it picks up the last one over its picture ("Pick up Beaver Creek", "Or open another level ..."): **Open <level>** (`get-started-pick-up`) opens it, **Open level** beside it. With none, it says what the install needs next alongside Cortana or over the compact Halo 2 poster, and **Open level** is its action |
+| Hero look | The level's picture full bleed, cropped to fill (`welcome::cover`), a step darker and softened across 16 pt so a small picture shows no pixels (`welcome::backdrop`, `HERO_BACKDROP`, `HERO_BLUR`), under a scrim dark where the words are (`HERO_SCRIM`); on a hero 720 pt or wider the picture again, framed at the right. Without a picture, Cortana leans down from the top of a dark blue banner at 640 pt and up. A narrower banner uses the poster. A 3 pt rail in the banner’s accent at the left, an eyebrow of tracked capitals (`Continue · Halo 2 · Multiplayer`), the name in SemiBold 34, the game's description of the level, then the status lines and the actions. Its height is 22 % of its width between 196 and 260 pt, growing on a tall page (`welcome::tallness`, 720 to 1000 pt) to 26 % and 340 pt, or what its words need; the framed picture never makes it taller |
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`). It is in the welcome hero, else the first start tile; one `get-started-open` is drawn either way |
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. The hero names the level (its game's name, else the level, package or tool), the source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why. Blockers carry a red glyph, a failed Continue an amber one |
@@ -153,7 +155,9 @@ yet stands open and says why.
 line that scrolls sideways, never wrapped, with **Copy command**. Studio
 runs the [root command](../cli/building.md) in the local checkout. Only a
 step's button starts a job. On macOS Studio uses Homebrew to install
-`just` if needed. While a job runs, its row says **Running 1:23** with a
+`just` if needed.
+
+While a job runs, its row says **Running 1:23** with a
 **Cancel** button and the footer's activity shows it
 ([activity.md](activity.md)); every other button is off with why. You can
 pick another device meanwhile.
