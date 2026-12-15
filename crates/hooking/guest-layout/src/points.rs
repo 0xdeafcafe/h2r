@@ -1591,11 +1591,13 @@ points! { ALL;
     /// A damage instance's shield step (`0xd7b80` calls it once, at
     /// `0xd80de`): stdcall `(object datum, ?, damage data, record)`. It
     /// takes the shield's share of the amount at `record+0x1c` (divided by
-    /// the object's shield vitality) and leaves what is left there.
+    /// the object's shield vitality) and leaves what is left there. A typed
+    /// entry (`sim_objects::damage::shield_damage`); the hooks run around it.
     SHIELD_DAMAGE @ 0x000d_9110: [fn(object: stack 0, record: stack 3) ret 16], Optional; "docs/extensions/game/game-options.md";
     /// A damage instance's body step (`0xd7b80` calls it once, at
     /// `0xd8184`): the record in EDI, stdcall `(object datum, ?, damage
-    /// data)`. Reads the amount at `record+0x1c` through `0xd9020`.
+    /// data)`. Reads the amount at `record+0x1c` through `0xd9020`. A typed
+    /// entry (`sim_objects::damage::body`); the hooks run around it.
     BODY_DAMAGE @ 0x000d_8cb0: [fn(record: edi, object: stack 0) ret 12], Optional; "docs/extensions/game/game-options.md";
     /// Wheel and tread controllers after the driver inputs have been read.
     VEHICLE_TREAD_UPDATE @ 0x000f_1cd0: [fn(object: ebx, contacts: stack 0) ret 4]; "docs/games/h1/objects/role-audit.md";
@@ -3354,6 +3356,10 @@ points! { ALL;
     DAMAGE_STATE_REGIONS @ 0x000d_a860: [fn(info: stack 0, entry: stack 1, word: stack 2, mask: stack 3) ret 16], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The damage scale's owner chain (`sim_objects::damage::owner_chain::owner_chain`): the object in `eax`; the `+13c` of the first live unit up its parents, all ones for none.
     DAMAGE_OWNER_CHAIN @ 0x000d_7ae0: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Pending damage applied to an object (`sim_objects::damage::effects::pending`): the object in `edi`, a vector or 0 in `esi`, three flag bytes on the stack; the record the globals name, through `d7b80`.
+    DAMAGE_PENDING @ 0x000d_bfb0: [fn(object: edi, vector: esi, a: stack 0, b: stack 1, c: stack 2) -> eax ret 12], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// An object's section effects (`sim_objects::damage::effects::section_effects`): the object, the word of levels and the word of regions on the stack; the body's level and region words, its cleared regions' objects made, `eax` from the last callee.
+    DAMAGE_SECTION_EFFECTS @ 0x000d_bc80: [fn(object: stack 0, levels: stack 1, regions: stack 2) -> eax ret 12], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A projectile's attachment handle (`sim_objects::projectile_leaves`): the object in `eax`; the handle, or all ones for none, in `eax`.
     PROJECTILE_ATTACHMENT @ 0x000f_d410: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Sets a projectile's attachment handle: the object in `eax`, the handle on the stack; `eax` the body, or the slot's index.

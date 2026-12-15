@@ -562,12 +562,25 @@ The damage callouts in `0xd7000..0xdc000` still guest calls:
 | Callee | Called from Rust | Called from lifted code |
 |---|---|---|
 | `0xd8b50` recent damage | `d5de0` | none |
-| `0xd8cb0` body damage (with `0xd9020`, `0xdb090`, `0xdb110`) | `d7b80` | none |
-| `0xd9110` shield damage | `d7b80` | none |
-| `0xdbc80` section effects | `d5de0`, `d6800`, `d7b80` | `0xd8a40`, `0xa6430` (the call at `0xa663b`) |
-| `0xdbfb0` pending damage | `d5de0`, `d6800` | `0x158090` (the call at `0x158104`) |
 | `0xd9d60` state effect | `state`, `amount`, `effect` | `0xdb760` |
-| `0xdb110` object test | `state`, `amount` | `0xd8cb0` |
+| `0xdb110` object test | `state`, `amount`, `body_damage` | none |
+
+The pending damage, the section effects and the body and shield steps are typed entries ([Damage effect callouts](#damage-effect-callouts)).
+
+## Damage effect callouts
+
+Four callouts of the damage kernels are typed entries marked `replaces_guest` (`sim-bridge/src/sim_damage_appliers/effect_callouts.rs`, on `Rt`, in the appliers' `TYPED` row), each over a kernel at the entry's `ESP`. The Rust callers still make guest calls, which the entries answer: `d8cb0` and `d9110` are the points `BODY_DAMAGE` and `SHIELD_DAMAGE`, whose game-option hooks (`game_core::variant_ext::Vitality`) run before and after the entry in one chain only on a guest call; `dbc80`'s kernel writes the entry `ecx` where retail's stack probe leaves it.
+
+| Typed entry | Kernel | Rust callers | Lifted callers | Guest callouts |
+|---|---|---|---|---|
+| `0xdbfb0` pending damage (object `edi`, vector `esi`, three flag bytes) `-> eax` | `damage::effects::pending` | `d5de0`, `d6800` | `0x158090` (the call at `0x158104`; it keeps `ebx`, which the entry leaves) | `0xd6660`, `0xd7b80` |
+| `0xdbc80` section effects (object, levels, regions) `-> eax` | `damage::effects::section_effects` | `d5de0`, `d6800`, `d7b80` | `0xd8a40`, `0xa6430` (the call at `0xa663b`) | `0xdbb40`, `0xdb810`, `0x1d1a20`, `0x1d1b60`, `0xb7930`, `0xb9dd0`, `0xba1d0`, `0xb7b40`, `0x1c3770` |
+| `0xd8cb0` body damage (frame `edi`; object, definition, record) | `damage::body::body_damage`, with `0xd9020` and `0xdb090` inline | `d7b80` | none | `0xd5d20`, `0xd5bc0`, `0xb58c0`, `0x1e9720`, `0xdb110`, `0xd6800`, `0x1e4a10`, `0x176780`; `0xdaaa0` is the Rust `section::amount` |
+| `0xd9110` shield damage (object, definition, record, frame) | `damage::shield_damage::shield_damage` | `d7b80` | none | `0xd5d80`, `0x188690`, `0xd5bc0`, `0xd6a70`, `0x176780`, `0x1e4a10`, `0xb58c0` |
+
+`dbc80` allocates `0x13e0` bytes through the probe `0x320560`; the kernel writes the two words the probe leaves (its return address at `E-4`, the entry `ecx` at `E-8`) and keeps the placement (`0xc4` bytes at `E-13cc`) and the record buffer (`E-1308`) retail hands its callees. `d8cb0` and `d9110` hand `0xd5d20` and `0xd5d80` the dword at `E-8` with its low byte set, the high bytes what the stack held, and leave the stun time's product (and `d9110` its ticks) in their argument slots as retail does. Their arithmetic runs on `sim_objects::sse::Sse` in retail's operand order; the stun ticks round by `fistp` to nearest even. `d9020` and `db090` have no other caller and leave the lift with `d8cb0`. `d8cb0`'s callees after `daaa0` are made below `daaa0`'s frame, and `d5bc0` below `d8cb0`'s (retail's `d9020` frame is `0xc` deeper), as for the other kernels that nest.
+
+The differential (`effect_callouts/tests.rs`) runs seeded worlds through each entry, every callee a stub but the probe, `d5b60`, `d9020`, `db090` and `daaa0`, which run lifted on one side and as Rust on the other; it compares the frames, the body words, the probe's words and the argument slots, `eax` whole for `dbfb0` and `dbc80`. Not reached: `dbc80` with more than 32 region bytes (their bits wrap), a region mask that leaves the found bit pending (retail loops until one clears it), `d8cb0`'s `daaa0` at level 255 with states, and an `inf` stun time.
 
 ## Area object tests
 

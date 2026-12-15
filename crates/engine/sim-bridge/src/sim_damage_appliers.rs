@@ -94,7 +94,11 @@ const ATTACH_WORD: u32 = 0xd4;
 const CHILD_WORD: u32 = 0x1fc;
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 25] = [
+pub const REPLACED: [&points::Point; 29] = [
+    &points::SHIELD_DAMAGE,
+    &points::DAMAGE_PENDING,
+    &points::DAMAGE_SECTION_EFFECTS,
+    &points::BODY_DAMAGE,
     &points::DAMAGE_OWNER_CHAIN,
     &points::DAMAGE_AREA_TEST,
     &points::DAMAGE_AREA_MARK,
@@ -156,6 +160,10 @@ pub const AREA_OBJECT_CALLS: &[u32] = sections::AREA_CALLS;
 pub const AREA_TEST_CALLS: &[u32] = section_callees::AREA_TEST_CALLS;
 pub const STATE_TAIL_CALLS: &[u32] = section_callees::STATE_TAIL_CALLS;
 pub const OWNER_CHAIN_CALLS: &[u32] = section_callees::OWNER_CHAIN_CALLS;
+/// The pending damage's, the section effects', the body step's and the shield step's callees.
+pub const EFFECTS_CALLS: &[u32] = effect_callouts::EFFECTS_CALLS;
+pub const BODY_CALLS: &[u32] = effect_callouts::BODY_CALLS;
+pub const SHIELD_CALLS: &[u32] = effect_callouts::SHIELD_CALLS;
 
 fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
     r.unwrap_or_else(|e| panic!("damage appliers: {what} {at:#x}: {e:?}"))
@@ -606,11 +614,16 @@ async fn shield_depleted(cx: Cx) -> EntryResult {
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
     entries: &[(LABEL, &REPLACED)],
-    calls: &[GUEST_CALLS, AREA_CALLS, REPORT_CALLS, INSTANCE_CALLS, CALLEE_CALLS, SECTION_CALLS, AREA_OBJECT_CALLS, AREA_TEST_CALLS, STATE_TAIL_CALLS, OWNER_CHAIN_CALLS],
+    calls: &[GUEST_CALLS, AREA_CALLS, REPORT_CALLS, INSTANCE_CALLS, CALLEE_CALLS, SECTION_CALLS, AREA_OBJECT_CALLS, AREA_TEST_CALLS, STATE_TAIL_CALLS, OWNER_CHAIN_CALLS, EFFECTS_CALLS, BODY_CALLS, SHIELD_CALLS],
     install,
 };
 
 pub(crate) fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::DAMAGE_PENDING, LABEL, |cx| -> EntryFuture { Box::pin(effect_callouts::pending_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::DAMAGE_SECTION_EFFECTS, LABEL, |cx| -> EntryFuture { Box::pin(effect_callouts::section_effects_entry(cx)) }).replaces_guest();
+    // `BODY_DAMAGE` and `SHIELD_DAMAGE` are also the game options' points: their hooks run around these entries.
+    b.raw().implement_async(&points::BODY_DAMAGE, LABEL, |cx| -> EntryFuture { Box::pin(effect_callouts::body_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::SHIELD_DAMAGE, LABEL, |cx| -> EntryFuture { Box::pin(effect_callouts::shield_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA_TEST, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::test_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA_MARK, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::mark_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_AREA_BLOCKED, LABEL, |cx| -> EntryFuture { Box::pin(section_callees::blocked_entry(cx)) }).replaces_guest();
@@ -650,6 +663,7 @@ pub(crate) fn install(b: &mut Builder) {
 
 mod area;
 pub(crate) mod callees;
+mod effect_callouts;
 mod instance;
 mod report;
 mod section_callees;

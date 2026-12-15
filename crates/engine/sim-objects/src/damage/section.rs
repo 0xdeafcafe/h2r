@@ -166,7 +166,7 @@ pub(super) fn draw<H: Callout>(h: &mut H) -> f64 {
 }
 
 /// `sx(word [[0x510c54] + 2]) * v`, rounded by `fistp`.
-fn ticks<H: Callout>(h: &H, v: f32) -> i32 {
+pub(super) fn ticks<H: Callout>(h: &H, v: f32) -> i32 {
     let rate = sx16(h.read_u16(h.read_u32(GAME_TIME).wrapping_add(2))) as i32 as f32;
     fistp(rate * v)
 }
