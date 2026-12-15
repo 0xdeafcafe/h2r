@@ -510,20 +510,36 @@ The other `director.*` methods watch a paired Firefight game, apply actions thro
 
 ### Cinematics
 
-The open map's cutscenes (`crates/apps/studio/src/api/cinematics.rs`).
+The open map's cutscenes (`crates/apps/studio/src/api/cinematics.rs`) and its
+package cinematics (`crates/apps/studio/src/api/cinematic_authored.rs`).
 Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
 
 | Method | Params | Answers |
 |---|---|---|
-| `cinematic.list` | `{}` | each cutscene's `ticks` and `open`, and the map's camera points, flags and titles |
+| `cinematic.list` | `{}` | each cutscene's `ticks` and `open`, and the map's camera points, flags and titles; `authored`: each package cinematic's `name`, `title`, `ticks`, `saved` |
 | `cinematic.read` | `{name}` | the timeline: each call's `tick`, `track`, `ticks?` and source `span`, `after_open` |
 | `cinematic.play` | `{name}` | runs it in the paired game; `REFUSED` without one |
 | `cinematic.stop` | `{name?}` | `{stopped, note}` |
 | `cinematic.scrub` | `{name?, tick?, look_through?, in_game?, pause?, step?, restore?}` | the playhead and the camera there; with `in_game`, the held game's seek |
-| `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, `live` |
-| `cinematic.undo` | `{redo?}` | `{changed}` |
-| `cine.read` | `{name?, tick?}` | the set piece: shots, actors, lines, calls, `tracks`, `studio` |
-| `cine.set` | `{name?}` and one edit | `{landed, why?, piece}` |
+| `cinematic.point.set` | `{index or name, position?, orientation?, cinematic?}` | the point, `edited`, `live`; on a package cinematic (`cinematic`, or the shown one), its point and the document |
+| `cinematic.undo` | `{redo?}` | `{changed}`; the document's last edit while a package cinematic is shown |
+| `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`: a camera point, at the World view by default |
+| `cinematic.point.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while a cut names it |
+| `cinematic.flag.add` | `{cinematic?, name?, position?, facing?}` | `{index, cinematic}`: a cutscene flag, at the World view by default |
+| `cinematic.flag.set` | `{cinematic?, index or name, position?, facing?}` | `{index, cinematic}` |
+| `cinematic.flag.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while an animation shot is anchored at it |
+| `cinematic.title.set` | `{cinematic?, index?, name?, text?, tick?, seconds?}` | `{index, cinematic}`: no `index` adds a title |
+| `cinematic.title.remove` | `{cinematic?, index}` | `{index, cinematic}` |
+| `cine.read` | `{name?, tick?}` | the set piece: shots, actors, lines, calls, `tracks`, `studio`; `authored` for a package cinematic |
+| `cine.set` | `{name?}` and one edit | `{landed, why?, piece}`; `landed: document` for a package cinematic |
+| `cine.new` | `{title, template?, map?}` | `{name, cinematic}`: a package cinematic from `empty`, `establishing`, `two-shot` or `orbit`, shown and unsaved |
+| `cine.save` | `{name?}` | `{name, package, source, saved, cinematic}`; `NO_TARGET` without an edit target |
+| `cine.shot.import` | `{name?, file, node?, marker?, anchor?, after?}` | `{shot, ticks, frames, frame_rate, node, marker, conjugated, cinematic}`: a JMA's camera as a shot |
+
+Each package cinematic edit is one undo step of the cinematic's history.
+`cinematic` (point, flag and title methods) and `name` (`cine.*`) name the
+package cinematic; without one, the shown one. See
+[cinematics.md](../cinematics.md#package-cinematics).
 
 A Halo 2 cutscene is timed from the map: a camera or actor animation lasts
 its frame count, and a sleep on `(camera_time)` or a global no script sets

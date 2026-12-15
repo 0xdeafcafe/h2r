@@ -270,7 +270,7 @@ cuts; a shot after a wait the walk cannot count is `open`. Record has three kind
 
 | API | Methods |
 |---|---|
-| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `cinematic.undo`, `cine.read`, `cine.set`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*` (with `seek`, `pause`, `step`, `restore`), `unit.possess`, `unit.capture.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
+| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `cinematic.undo`, `cine.read`, `cine.set`, `cine.new`, `cine.save`, `cine.shot.import`, `cinematic.point.add`, `cinematic.point.remove`, `cinematic.flag.*`, `cinematic.title.*`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*` (with `seek`, `pause`, `step`, `restore`), `unit.possess`, `unit.capture.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
 
 | Slice | What | Proof |
 |---|---|---|
