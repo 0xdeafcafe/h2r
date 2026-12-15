@@ -1,4 +1,4 @@
-//! The six typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The nine typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -114,6 +114,18 @@ fn visit_fn(cx: Cx) -> EntryFuture {
     Box::pin(spatial_visit_entry(cx))
 }
 
+fn cluster_objects_fn(cx: Cx) -> EntryFuture {
+    Box::pin(cluster_objects_entry(cx))
+}
+
+fn mark_object_fn(cx: Cx) -> EntryFuture {
+    Box::pin(mark_object_entry(cx))
+}
+
+fn marker_children_fn(cx: Cx) -> EntryFuture {
+    Box::pin(marker_children_entry(cx))
+}
+
 /// Each callee's `ESP` at its first instruction, as retail's pushes give
 /// it: the frame below `E`, the arguments and the return address.
 fn retail_esp(target: u32) -> u32 {
@@ -127,6 +139,9 @@ fn retail_esp(target: u32) -> u32 {
         t if MAINS.contains(&t) => COLLECT_S - 0x18 - 4,
         CLUSTER_FLOOD => VISIT_S - 0x14 - 4,
         CLUSTER_FIRST_COLLIDEABLE | CLUSTER_FIRST_OTHER => VISIT_S - 8 - 4,
+        mark_walks::MARKER_TRANSFORMS => STACK - mark_walks::MARKER_CHILDREN_FRAME - 0xc - 4,
+        mark_walks::DETACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 4,
+        mark_walks::ATTACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 0xc - 4,
         t => panic!("no retail ESP for {t:#x}"),
     }
 }
@@ -521,4 +536,168 @@ fn the_typed_spatial_visit_matches_bb050() {
     }
     assert!(reached.iter().all(|&n| n > 100), "the cases reach every cluster path ({reached:?})");
     assert!(found > 150, "the cases find objects ({found})");
+}
+
+/// The head tables and the clusters array of `bb430`'s cases.
+const HEADS_A: u32 = 0x0060_c000;
+const HEADS_B: u32 = 0x0060_c100;
+const CLUSTER_LIST: u32 = 0x0060_c200;
+/// `bb430`'s frame words: its index, `lists & 1` and the cluster.
+const CLUSTER_S: u32 = STACK - mark_walks::CLUSTER_OBJECTS_FRAME;
+
+/// One list's head table (`[heads_at]`) and reference array
+/// (`[array_at]`) over clusters 0 to 3: each cluster a chain of up to
+/// three references to slots 0 to 7 (repeats across lists and clusters),
+/// now and then a none handle.
+fn cluster_list(w: &mut Writes, r: &mut Rng, heads_at: u32, table: u32, array_at: u32, array: u32) {
+    put(w, heads_at, table);
+    put(w, array_at, array);
+    let data = array + 0x100;
+    put(w, array + 0x24, RECORD);
+    put(w, array + 0x44, data);
+    for cluster in 0..4 {
+        let len = r.pick(&[0, 1, 2, 3]);
+        let first = 4 * cluster;
+        put(w, table + 4 * cluster, if len == 0 { NONE } else { (0x7700 << 16) | first });
+        for i in 0..len {
+            let rec = data + (first + i) * RECORD;
+            let h = if r.next() % 12 == 0 { NONE } else { handle(r.next() % 8) };
+            put(w, rec + 4, h);
+            put(w, rec + 8, if i + 1 < len { (0x7700 << 16) | (first + i + 1) } else { NONE });
+        }
+    }
+}
+
+#[test]
+fn the_typed_cluster_objects_matches_bb430() {
+    let mut r = Rng::new(0x000b_b430);
+    // No cluster, a walk that ends, a walk that fills `out`.
+    let mut reached = [0usize; 3];
+    for case_no in 0..1500 {
+        let mut w = Writes::new();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+        }
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_COLLIDEABLE, HEADS_A, mark_walks::LIST_COLLIDEABLE, ARRAY_A);
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_OTHER, HEADS_B, mark_walks::LIST_OTHER, ARRAY_B);
+        for i in 0..8 {
+            put16(&mut w, CLUSTER_LIST + 2 * i, r.pick(&[0, 1, 2, 3]) as u16);
+        }
+        junk(&mut w, OUT, 0x40, &mut r);
+        junk(&mut w, CLUSTER_S + 0x10, 12, &mut r);
+        let count = r.pick(&[0, 1, 2, 3, 4, 0x8000, 0xffff, 0x0003_0002]);
+        let capacity = r.pick(&[0, 1, 2, 3, 16, 0x8000, 0x0001_0010]);
+        let stack = [r.pick(&[0, 1, 2, 3, NONE, 0x8000_0001]), count, CLUSTER_LIST, capacity, OUT];
+        let case = Case {
+            point: points::OBJECT_CLUSTER_OBJECTS.base,
+            writes: &w,
+            regs: regs(),
+            stack: &stack,
+            stubs: &[],
+            watch: &[(OUT, 0x40), (VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (STACK + 4, 20), (CLUSTER_S + 0x10, 12)],
+        };
+        let name = format!("bb430 case {case_no}");
+        let (ret, _) = typed(&name, &case, &cluster_objects_fn);
+        check_balanced(&name, &case, &cluster_objects_fn, u32::MAX);
+        let n = ret.eax & 0xffff;
+        reached[if count as i16 <= 0 {
+            0
+        } else if n as i16 >= capacity as i16 && n != 0 {
+            2
+        } else {
+            1
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
+}
+
+#[test]
+fn the_typed_mark_object_matches_bec70() {
+    let mut r = Rng::new(0x000b_ec70);
+    let mut fresh = 0;
+    for case_no in 0..800 {
+        let mut w = Writes::new();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 2 == 0 { generation } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+        }
+        let object = (r.next() & 0xffff_0000) | (r.next() % 8);
+        let case = Case {
+            point: points::OBJECT_MARK.base,
+            writes: &w,
+            regs: Regs { eax: object, ..regs() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8)],
+        };
+        let name = format!("bec70 case {case_no}");
+        let (ret, _) = typed(&name, &case, &mark_object_fn);
+        check_balanced(&name, &case, &mark_object_fn, u32::MAX);
+        fresh += usize::from(ret.eax & 0xff == 1);
+    }
+    assert!((200..600).contains(&fresh), "the cases mark and find marked ({fresh})");
+}
+
+#[test]
+fn the_typed_marker_children_matches_13c5a0() {
+    let mut r = Rng::new(0x0013_c5a0);
+    // The object none, no marker, a walk with no move, a walk that moves.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 6 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+        }
+        // Slot 1's children: distinct slots from 2 to 7, in a chain.
+        let mut kids: Vec<u32> = (2..8).filter(|_| r.next() % 2 == 0).collect();
+        if r.next() % 2 == 0 {
+            kids.reverse();
+        }
+        put(&mut w, body(1) + 0x10, kids.first().map_or(NONE, |&s| handle(s)));
+        for slot in 0..8 {
+            put8(&mut w, body(slot) + 0x18, r.pick(&[3, 3, 5, 0xfd, 0x83]) as u8);
+            put(&mut w, body(slot) + 0xc, NONE);
+        }
+        for pair in kids.windows(2) {
+            put(&mut w, body(pair[0]) + 0xc, handle(pair[1]));
+        }
+        junk(&mut w, STACK - 0x70, 0x70, &mut r);
+        let node = r.pick(&[3, 5, 0xfffd, 0xff83, 0x0001_0003]);
+        let found = r.pick(&[1, 1, 1, 0, 2, 0x0007_0001]);
+        let stubs = [
+            Stub { effect: Some((STACK - 0x70, node)), ..Stub::new(mark_walks::MARKER_TRANSFORMS, 3, 12, found) },
+            Stub::new(mark_walks::DETACH, 0, 0, r.next()),
+            Stub::new(mark_walks::ATTACH, 3, 12, r.next()),
+        ];
+        let object = r.pick(&[handle(1), handle(1), handle(1), NONE]);
+        let stack = [r.next(), r.next()];
+        let case = Case {
+            point: points::OBJECT_MARKER_CHILDREN.base,
+            writes: &w,
+            regs: Regs { eax: r.next(), esi: object, ..regs() },
+            stack: &stack,
+            stubs: &stubs,
+            watch: &[(VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (STACK + 4, 8), (STACK - 0x70, 4)],
+        };
+        let name = format!("13c5a0 case {case_no}");
+        let calls = both(&name, &case, &marker_children_fn);
+        reached[match calls.len() {
+            _ if object == NONE => 0,
+            1 if found as u16 != 1 => 1,
+            1 => 2,
+            _ => 3,
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
 }

@@ -323,6 +323,9 @@ placement:
 | view object rows | `1320f0` | `render_bridge::native_scene_lists::object_rows` |
 | AI clump marks | `263210`, `269250`..`26a740` | `sim_ai::clumps::{upkeep::mark, membership::visit}` |
 | entry J's render sample | | `engine::sim_lightmap::VisitMarks` |
+| cluster objects, mark object, marker children | `bb430`, `bec70`, `13c5a0` | `sim_objects::mark_walks` (typed entries in `sim_bridge::sim_object_callouts`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Marks readers") |
+
+Still lifted, at retail's array: the aim assist's candidate walk `1a54a0` and the players' BSP pass `14b6a0`. Until they are ported no slot at 2,048 or above may exist.
 
 `sim_collision::layout::OBJECT_MARKS` and `OBJECT_MARK_SLOTS` name
 retail's array for the kernels' tests; the kernels take the array and the
