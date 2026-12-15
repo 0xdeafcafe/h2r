@@ -1,6 +1,6 @@
 # The Havok convex agent
 
-Status: Partly built. Four answering arms: the convex agent's process call `0x002eeb40`, the separated pairs and the closest-feature path whole; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` in every way it ends; and the contact commit `0x00318c10`, which drives `commit::Commit` step by step with Halo's contact callback and the manager's removal in Rust, every effect call inside Halo's listener and every other listener or removal a guest call at retail's esp. The process call also removes a manifold's points through the manager. The add-point call's model answers every way it ends (`contact_point::answer_all`): moved, taken, refused by the manager (a full manager included) and cut back by `0x00302a10`, eax and memory as the lifted call leaves them; the arm answers all four. The manifold refresh `0x00302eb0` is ported and compared with the lifted code; the commit's array growth (`commit::grow_array`, the memory system's dispatcher and its overflow pool) and a constraint's first point of each constraint class (`commit::WorldAdd`) are answered in the commit arm. `commit::Commit` walks the whole commit and stops at each listener or removal that is guest code, and at each effect call inside Halo's listener (`commit::Step::Guest`), which the arm answers as resumable and makes as a guest call. What stays guest code: a call whose query meets a shape virtual with no port, whose manager add or removal the ports do not transcribe, or whose point removal needs the manager's registers outside the game's manager; a commit whose kernel declines before its first guest call (a constraint class outside the three, `grow`, `float` on NaN data); the listeners the commit calls that have no port (Halo's activation listener `0x00278b60`, any constraint listener) and a contact listener whose port declines before its first effect call (the CRT `pow`'s error paths in the curve types `9` and `10`, an effect call outside the `_at` chain) and a removal whose port declines (the effect code on its path), each as a guest call inside the answered commit; the effect code under the holds, each call a guest call at retail's stack.
+Status: Partly built. Four answering arms: the convex agent's process call `0x002eeb40`, the separated pairs and the closest-feature path whole; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` in every way it ends; and the contact commit `0x00318c10`, which drives `commit::Commit` step by step with Halo's contact callback and the manager's removal in Rust, every effect call inside Halo's listener, every call out inside the removal (a listener it does not transcribe, a constraint's destructor, a contact release's effect code) and every other listener or removal a guest call at retail's esp. The process call also removes a manifold's points through the manager. The add-point call's model answers every way it ends (`contact_point::answer_all`): moved, taken, refused by the manager (a full manager included) and cut back by `0x00302a10`, eax and memory as the lifted call leaves them; the arm answers all four. The manifold refresh `0x00302eb0` is ported and compared with the lifted code; the commit's array growth (`commit::grow_array`, the memory system's dispatcher and its overflow pool) and a constraint's first point of each constraint class (`commit::WorldAdd`) are answered in the commit arm. `commit::Commit` walks the whole commit and stops at each listener or removal that is guest code, and at each effect call inside Halo's listener and each call out inside the removal (`commit::Step::Guest`), both of which the arm answers as resumable and makes as guest calls. What stays guest code: a call whose query meets a shape virtual with no port, whose manager add or removal the ports do not transcribe, or whose point removal needs the manager's registers outside the game's manager; a commit whose kernel declines before its first guest call (a constraint class outside the three, `grow`, `float` on NaN data); the listeners the commit calls that have no port (Halo's activation listener `0x00278b60`, any constraint listener) and a contact listener or removal whose port declines before its first guest call (the CRT `pow`'s error paths in the curve types `9` and `10`, an effect call outside the `_at` chain), each as a guest call inside the answered commit; the effect code under the holds and the listeners and destructors the removal calls, each call a guest call at retail's stack.
 Code: `crates/engine/sim-havok/src/convex.rs` (`process`, `process_full`, `closest_path`), `crates/engine/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/engine/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/engine/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/engine/sim-havok/src/penetration.rs` (the penetration call), `crates/engine/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/engine/sim-havok/src/contact_point.rs` (the add-point arm's model), `crates/engine/sim-havok/src/commit.rs` (the contact commit); `crates/engine/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/engine/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/engine/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines), `crates/engine/engine/tests/sim_havok_point_differential.rs` (the add-point call's refusals and cuts) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
 Always installed: the physics entries have no switch.
 
@@ -278,11 +278,13 @@ activation listeners (world `+0x78` `vt[+0x04](island)`, a body's `+0x70`
 (target, `ecx`, the argument and return address stored at its `esp`); the
 next advance reads memory as the guest call left it. A contact listener
 answered in Rust may stop inside itself at a call it does not port
-(`commit::Calls::listener_resumable`): the stop is `commit::Step::Guest`
+(`commit::Calls::listener_resumable`), and so may the removal at a
+listener, destructor or effect call it does not port
+(`commit::Calls::remove_resumable`): the stop is `commit::Step::Guest`
 with a `commit::GuestCall` (target, `esp`, return address, the bytes it
 pops and the registers its convention reads, its stack stored), the arm
 hands back its eax with `commit::Commit::returned`, and the next advance
-runs the same listener again, replaying it to that call
+runs the same listener or removal again, replaying it to that call
 (`commit::Resume`, "Halo's contact callback" below). `commit::add` runs
 it on one journal, a stop being `first`. The array growth `0x002d9160`
 and `0x002d91d0` (`commit::grow_array`) runs the memory system's
@@ -332,10 +334,10 @@ equal the lifted call's.
 |---|---|
 | `Step::Call` | a guest call to the listener (an activation or constraint listener of a first point's world add, a contact listener other than Halo's `0x00277a00`): esp at retail's (`Callout::esp`), ecx the listener, the argument at `esp + 4`, the runtime's return token where retail has its return site; the callee's return resumes the kernel |
 | `Step::Remove` | the same for the manager's `vt[+0x08]` when it is not the removal `0x00318e60`; its eax goes to `Commit::removed` |
-| `Step::Guest` | an effect call inside a contact listener answered in Rust (Halo's `0x00277a00`, `halo::resume`): its return address and arguments stored at `GuestCall::esp`, esp at `esp + 4`, eax, ecx, edx, ebx, esi, edi and xmm0's low lane as `commit::GuestCall` names them, the runtime's return token where retail has its return site; the callee's eax goes to `Commit::returned` and the next advance replays the listener past the call |
+| `Step::Guest` | a call out inside a contact listener or the removal answered in Rust (Halo's `0x00277a00`, `0x00318e60`, `halo::resume`): an effect call, or a listener or destructor the removal calls (thiscall, one argument, `ret 4`): its return address and arguments stored at `GuestCall::esp`, esp at `esp + 4`, eax, ecx, edx, ebx, esi, edi and xmm0's low lane as `commit::GuestCall` names them, the runtime's return token where retail has its return site; the callee's eax goes to `Commit::returned` and the next advance replays the listener or removal past the call |
 | `Step::Done` | the return: eax (and ecx and edx where the exit sets them), ebx, ebp, esi and edi as at the entry, esp past the return and the four arguments |
 
-Halo's contact listener and the manager's removal run in Rust (`halo::calls::Halo`, "Halo's contact callback" below). A listener or removal whose port declines (a callee the ports do not transcribe, `Fallback::Virtual`) is made as a guest call instead: the advance is made again from where it began with that one handed to the guest, its journal discarded. The arm answers Halo's listener as resumable (`commit::Calls::listener_resumable`), so each effect call under its holds is a `Step::Guest`. Only a listener whose port declines before its first effect call is handed to the guest whole; once an effect call has run the listener cannot be made again, and a decline is the kernel's (a stranded call, below). `contact_commit::Drive::begin_with` takes one more Rust listener, resumable the same way; the tests' stand-in uses it.
+Halo's contact listener and the manager's removal run in Rust (`halo::calls::Halo`, "Halo's contact callback" below). A listener or removal whose port declines (a callee the ports do not transcribe, `Fallback::Virtual`) is made as a guest call instead: the advance is made again from where it began with that one handed to the guest, its journal discarded. The arm answers Halo's listener and the removal as resumable (`commit::Calls::listener_resumable`, `commit::Calls::remove_resumable`), so each effect call under their holds, and each listener or destructor the removal calls, is a `Step::Guest`. Only a listener or removal whose port declines before its first guest call is handed to the guest whole; once a guest call has run it cannot be made again, and a decline is the kernel's (a stranded call, below). The lifted `0x00318e60` runs only on such a hand-over. `contact_commit::Drive::begin_with` takes one more Rust listener, resumable the same way; the tests' stand-in uses it.
 
 ```mermaid
 flowchart LR
@@ -344,7 +346,7 @@ flowchart LR
     E -->|kernel declines first| L[lifted call]
 ```
 
-Before its first guest call the arm runs the call ahead to its end on one journal with each guest listener and removal skipped, so a decline the kernel would report later (`grow`, `motion`, `island`, `float` in the seed) is reported while the lifted body can still take the call. The run ahead stops, taking the call, at the first `Step::Guest`: it runs no guest code, and the rest of the listener reads what the effect call returns and stores, so nothing past it can be checked ahead. A decline after a guest call has run (a guest listener or an effect call changed what a later step reads, a listener's replay meets a word its recorded stretch did not read) cannot go to the lifted body: it is counted by reason and on the arm, logged once as a gap, and the call returns as a full manager's does (eax the entry's with `0xffff` in the low half), its later stores not made. `parity::commit_counts` gives the guest calls made (effect calls included) and those stranded calls (`havok.islands`'s `commit_guest_calls` and `commit_stranded`).
+Before its first guest call the arm runs the call ahead to its end on one journal with each guest listener and removal skipped, so a decline the kernel would report later (`grow`, `motion`, `island`, `float` in the seed) is reported while the lifted body can still take the call. The run ahead stops, taking the call, at the first `Step::Guest`: it runs no guest code, and the rest of the listener or removal reads what the call returns and stores, so nothing past it can be checked ahead. A decline after a guest call has run (a guest listener or an effect call changed what a later step reads, a replay meets a word its recorded stretch did not read) cannot go to the lifted body: it is counted by reason and on the arm, logged once as a gap, and the call returns as a full manager's does (eax the entry's with `0xffff` in the low half), its later stores not made. `parity::commit_counts` gives the guest calls made (effect calls included) and those stranded calls (`havok.islands`'s `commit_guest_calls` and `commit_stranded`).
 
 - The x87 stack is empty at the entry, at each guest call and at the
   return; the x87 condition codes, the sticky exception flags and the
@@ -373,9 +375,14 @@ stubs' log, the registers and memory with the lifted call's; it also runs a
 stand-in Rust listener that makes one or two effect calls through the arm
 (each a `Next::Guest` with the callee's registers and stack argument)
 against the lifted call with that listener run in place, and a listener
-that declines after its first effect call, which strands the call;
-`sim_havok_halo_callback_differential.rs` runs the callback and the
-removal against the lifted code.
+that declines after its first effect call, which strands the call; with
+the manager's removal the image's, it runs the removal in Rust through
+the arm, each stub listener it calls a `Next::Guest`, against the lifted
+`0x00318e60`, and a removal that declines after its first call out,
+which strands the call; `sim_havok_halo_callback_differential.rs` runs
+the callback and the removal against the lifted code, the resumed
+removal (`halo::resume::removal`) with stub listeners in every walk and
+the constraint's destructor among them.
 
 ## Halo's contact callback
 
@@ -402,23 +409,30 @@ down to `activity_hold::update_hold_at`) pass the guest's `esp` down the
 chain, `0x002294a0`'s frame sits at retail's address
 (`activity_hold::Frame::entered_at`), and each call out names its entry
 and return address first (`activity_hold::Calls::site`). `halo::resume`
-runs the listener toward its next call: the first new call has its frame
+runs the listener, or the removal (`halo::resume::removal`), toward its
+next call: the first new call has its frame
 locals, return address and arguments stored and ends the run
 (`commit::Step::Guest`); the next run replays from the listener's start,
 serving each finished stretch's reads as recorded, answering each
 finished call with its eax and dropping that stretch's writes, which the
 guest already holds.
 
-| Callee | Entered at | Returns to |
-|---|---|---|
-| `0x002284c0` | `B - 0x2c` | `0x0022969e`, `0x00229b9f` |
-| `0x00189650` | `B - 0x08` | `0x002296da`, `0x0022971a`, `0x00229757` |
-| `0x00175fa0` | `B - 0x08` | `0x002297f5`, `0x0022988d`, `0x00229925`, `0x00229cc2`, `0x00229d56` |
-| `0x0018a6c0` | `B - 0x08` | `0x00229bec`, `0x00229c12` |
-| `0x00177260` (in `0x0022a060`, entered at `B - 0x08`) | `B - 0x18` | `0x0022a0c1`, `0x0022a0d2` |
-| `0x00227af0` | `B - 0x24` | `0x00229e5a` |
-| `0x0017b030` | `B - 0x10` | `0x00229f86`, `0x00229fb2`, `0x0022a007`, `0x0022a046` |
-| `0x00177260` (in `0x002266a0`, entered at `R`) | `R - 0x24` | `0x00226744`, `0x0022675a` |
+| Callee | Entered at | Returns to | Reads (prologue), pops |
+|---|---|---|---|
+| `0x002284c0` | `B - 0x2c` | `0x0022969e`, `0x00229b9f` | ecx, ten arguments, `ret 0x28` |
+| `0x00189650` | `B - 0x08` | `0x002296da`, `0x0022971a`, `0x00229757` | eax, one argument, `ret 4` |
+| `0x00175fa0` | `B - 0x08` | `0x002297f5`, `0x0022988d`, `0x00229925`, `0x00229cc2`, `0x00229d56` | one argument, `ret 4` |
+| `0x0018a6c0` | `B - 0x08` | `0x00229bec`, `0x00229c12` | esi (`or eax, -1` first; the port sets eax too), one argument, `ret 4` |
+| `0x00177260` (in `0x0022a060`, entered at `B - 0x08`) | `B - 0x18` | `0x0022a0c1`, `0x0022a0d2` | edi (from its callers; its body is not in the lifted source), one argument, `ret 4` |
+| `0x00227af0` | `B - 0x24` | `0x00229e5a` | eax, edi, eight arguments, `ret 0x20` |
+| `0x0017b030` | `B - 0x10` | `0x00229f86`, `0x00229fb2`, `0x0022a007`, `0x0022a046` | ecx, eax, xmm0's low lane, three arguments, `ret 0xc` |
+| `0x00177260` (in `0x002266a0`, entered at `R`) | `R - 0x24` | `0x00226744`, `0x0022675a` | edi, one argument, `ret 4` |
+
+The last column is what the callee reads before it writes, from its
+prologue in the lifted code, and what its `ret` pops: the registers and
+stack the arm sets for a `Step::Guest` (`commit::GuestCall`, built in
+`halo::resume`). `sim_havok_commit_total.rs` makes every convention
+through the arm, xmm0 and the frame pointers included.
 
 `B` is `0x002294a0`'s frame base, its entry `esp` less 4, rounded down to
 8, less `0xd8`. It is entered from `0x002277b0` at that call's `esp -
@@ -428,20 +442,30 @@ from `0x001d06c0` at `esp - 0x14`, `0x002266a0` at `esp - 0x20` and
 `0x001d0400` at `esp - 0xb0`, `0x001d5500` at `esp - 0x80` and
 `0x002264a0` at `esp - 0x84`.
 
+The removal names retail's stack the same way (`removal::remove_with`;
+`E` the entry `esp` of `0x00318e60`): its walks and `0x0030ca30` are
+entered at `E - 0x30`, so a contact listener runs at `E - 0x44` (return
+`0x003183e3` from the world's walk, `0x00315db4` from an entity's),
+Halo's removal listener enters `0x001d05d0` at `E - 0x60`, which
+tail-jumps to `0x001d06c0` with the same `esp` (a contact's release at
+`E - 0x74`), a constraint listener runs at `E - 0x58` (return
+`0x003182d1`), and a constraint's destructor at `E - 0x64` (return
+`0x003160fb`, thiscall, argument `1`). Every call out other than Halo's
+removal listener goes through `activity_hold::Calls::object_call`.
+
 What stays a `halo::Fallback::Virtual` with its address: the effect code
-reached outside the `_at` chain (the manager's removal path,
-`removal::matching_contact` into `object_contacts::remove_contact`), the
-CRT `pow` `0x00372d48`'s error paths in the curve types `9` and `10` of
+reached outside the `_at` chain (`removal::remove` with no calls out,
+which the convex agent's removal uses), the CRT `pow` `0x00372d48`'s error paths in the curve types `9` and `10` of
 `0x0013b390` (a NaN or infinite operand, a zero base with a negative
 exponent, a negative base with a fractional exponent, a result out of the
 double's range; `object_contacts::ci_pow` ports the rest, `fyl2x` and
 `0x00327f84` on the x87 model, and type `10` remaps its input through the
 control points `0x0013bec0`), a constraint's destructor (`vt[0]` on its
-last reference), and a constraint class outside `commit::CLASS_SIZES`
+last reference) in `removal::remove`, and a constraint class outside `commit::CLASS_SIZES`
 (`removal::class_rows`: the contact constraint, the event constraint
 `0x00315720` and the scaled one `0x003155f0` give back their rows). The
 last three are named gaps, kept once each in `halo::gaps()` for the
-caller to log. The commit arm makes a listener that refuses before its first effect call, or a removal that refuses, whole as a guest call (the lifted `0x00277a00` or `0x00318e60`); a listener that refuses after an effect call strands the commit. `commit::add` on one journal counts a refusal as `first`.
+caller to log. The commit arm makes a listener or removal that refuses before its first guest call whole as a guest call (the lifted `0x00277a00` or `0x00318e60`); one that refuses after a guest call strands the commit. `commit::add` on one journal counts a refusal as `first`.
 
 The [pair pass](havok-collide.md#the-pair-passes) can suspend an impulse
 while the shell runs an island's activation listeners. A standalone
@@ -744,9 +768,12 @@ lifted call's.
 - How many guest calls a match's commits make, and whether any commit
   is stranded by a decline after one (`parity::commit_counts`, not on
   `havok.islands`).
-- That a commit whose Halo listener or removal port declines runs the
-  lifted `0x00277a00` or `0x00318e60` as a guest call: no test makes
-  such a call.
+- That a commit whose Halo listener or removal port declines before its
+  first guest call runs the lifted `0x00277a00` or `0x00318e60` as a
+  guest call: no test makes such a call.
+- That a contact release on the removal path (`0x001d06c0` under
+  `0x001d05d0`) makes its effect calls through the arm at `E - 0x74`: the
+  tests' contacts hold no activity entry.
 - How many query and add-point calls a match's shapes let answer:
   `shape` and `commit` on `havok.islands` give it. The classes the `shape`
   row names have no port.

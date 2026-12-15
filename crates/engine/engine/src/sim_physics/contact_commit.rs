@@ -7,14 +7,16 @@
 //! answers) and a `Step::Remove` (a removal the port does not answer) are
 //! made at retail's esp, with ecx the listener or manager and the argument
 //! at `esp + 4`; the guest's return comes back to [`Drive::resume`]. A
-//! `Step::Guest` (an effect call inside Halo's contact listener, which the
-//! arm answers as resumable) is made at the callee's esp with the
+//! `Step::Guest` (a call out inside Halo's contact listener or the
+//! manager's removal, both answered as resumable: an effect call, a
+//! listener the removal does not transcribe, a constraint's destructor) is
+//! made at the callee's esp with the
 //! registers its convention reads; its eax goes to `Commit::returned` and
 //! the listener replays past it on the next advance. A `Step::Done`
 //! returns the call. Halo's contact listener `0x00277a00` and the
 //! manager's removal `0x00318e60` run in Rust; one whose port declines in
 //! this call before any of its guest calls is made as a guest call
-//! instead ([`Ports`]).
+//! whole instead ([`Ports`]).
 //!
 //! [`capture`] is the differential tests' model of the call's head:
 //! `sim_havok::commit::head` on a journal up to its world listener walk
@@ -179,11 +181,12 @@ impl std::fmt::Debug for Listener {
 /// transcribes. The guest's copy of Halo's listener and of the removal is
 /// the lifted function, which retail calls in the same place.
 ///
-/// Halo's listener (and a [`Listener`] given to the arm) is answered as
-/// resumable: each effect call under its holds is a `Step::Guest`. A
-/// listener's port that declines before its first effect call is handed
-/// to the guest whole; one that declines after it is not (the effect call
-/// has run), and the decline is the kernel's.
+/// Halo's listener (and a [`Listener`] given to the arm) and the removal
+/// are answered as resumable: each effect call under their holds, and each
+/// listener or destructor the removal calls out to, is a `Step::Guest`. A
+/// port that declines before its first guest call is handed to the guest
+/// whole; one that declines after it is not (the guest call has run), and
+/// the decline is the kernel's.
 #[derive(Clone, Debug)]
 struct Ports {
     halo: Halo,
@@ -266,9 +269,22 @@ impl Calls for Ports {
         done
     }
 
+    // The commit calls `remove_resumable`; this answers the removal whole,
+    // a call out a decline.
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, Fallback> {
         let done = <Halo as Calls>::remove(&mut self.halo, j, manager, id, esp);
         if done.is_err() {
+            self.failed = Some(Failed::Removal);
+        }
+        done
+    }
+
+    fn remove_resumable(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32, state: &mut Resume) -> Result<model::Removed, Fallback> {
+        // No guest call of the removal has run yet: a decline can still
+        // hand it to the guest whole.
+        let fresh = state.answers.is_empty();
+        let done = <Halo as Calls>::remove_resumable(&mut self.halo, j, manager, id, esp, state);
+        if done.is_err() && fresh {
             self.failed = Some(Failed::Removal);
         }
         done
@@ -327,11 +343,11 @@ fn advance(c: &mut Commit, base: &dyn Words, fpu: Fpu, ports: &mut Ports) -> Res
 /// The listeners and the removal whose port declines are handed to the
 /// guest in `ports`.
 ///
-/// Ends, accepting the call, at the first effect call inside a Rust
-/// listener (`Step::Guest`): the probe runs no guest code, and the rest
-/// of that listener reads what the effect call leaves (its eax, its
-/// stores), so nothing past it can be run ahead. What the probe checked
-/// is the call up to that effect call; a kernel decline after it is a
+/// Ends, accepting the call, at the first call out inside a Rust listener
+/// or removal (`Step::Guest`): the probe runs no guest code, and the rest
+/// of that walk reads what the call out leaves (its eax, its stores), so
+/// nothing past it can be run ahead. What the probe checked is the call
+/// up to that call out; a kernel decline after it is a
 /// stranded call ([`Drive::resume`]).
 fn probe(args: Args, g: &Guest, fpu: Fpu, ports: &mut Ports) -> Result<(), Fallback> {
     let mut c = Commit::new(args);
@@ -357,12 +373,12 @@ pub enum Next {
     /// place of retail's `call.ret`), enters `call.target` and, when the
     /// callee returns, calls [`Drive::resume`].
     Call(Callout),
-    /// An effect call inside a Rust listener: its stores made (the return
+    /// A call out inside a Rust listener or removal: its stores made (the return
     /// address and arguments at `call.esp`), esp at `call.esp + 4`, eax,
     /// ecx, edx, ebx, esi, edi and xmm0's low lane as `call` names them.
     /// The caller pushes its return (in place of retail's `call.ret`),
     /// enters `call.target` and, when the callee returns, calls
-    /// [`Drive::resume`], which hands its eax to the listener.
+    /// [`Drive::resume`], which hands its eax to the listener or removal.
     Guest(GuestCall),
     /// The call returned: its stores made, eax (and ecx and edx where the
     /// exit sets them), the callee-saved registers as at the entry, esp
@@ -385,7 +401,7 @@ pub struct Drive {
     pub calls: u32,
     /// The guest call made is the manager's removal.
     removing: bool,
-    /// The guest call made is an effect call inside a Rust listener.
+    /// The guest call made is a call out inside a Rust listener or removal.
     effect: bool,
 }
 

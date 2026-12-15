@@ -21,8 +21,9 @@
 //! The contact commit (`0x318c10`, `contact_commit`, `sim_havok::commit`)
 //! drives the `Commit` kernel step by step ([`commit_begin`],
 //! [`commit_resume`]): Halo's contact callback and the manager's removal
-//! run in Rust (`sim_havok::halo`), each effect call inside Halo's listener
-//! and each listener or removal no port answers is a guest call at
+//! run in Rust (`sim_havok::halo`), each effect call inside Halo's listener,
+//! each call out inside the removal and each listener or removal no port
+//! answers is a guest call at
 //! retail's esp. Only a decline the kernel
 //! reports before its first guest call runs the lifted entry; one after a
 //! guest call is a counted gap ([`commit_counts`]). [`commit_enter`]
@@ -368,8 +369,8 @@ static COMMIT_GUEST_CALLS: AtomicU64 = AtomicU64::new(0);
 static COMMIT_STRANDED: AtomicU64 = AtomicU64::new(0);
 
 /// The contact commit's arm since start: the guest calls it made (the
-/// effect calls inside Halo's listener and the listeners and removals no
-/// port answers, run at retail's esp), and the
+/// effect calls inside Halo's listener, the calls out inside the removal
+/// and the listeners and removals no port answers, run at retail's esp), and the
 /// calls a decline stopped after a guest call had run
 /// ([`commit_resume`]).
 pub fn commit_counts() -> (u64, u64) {
@@ -396,7 +397,8 @@ fn commit_next(drive: &CommitDrive, next: contact_commit::Next) -> CommitNext {
 /// The contact commit's arm, at its entry: `sim_havok::commit::Commit`
 /// driven step by step (`contact_commit::Drive`), Halo's contact callback
 /// and the manager's removal in Rust, each effect call inside the
-/// listener and each other listener or removal a guest call. `None`: the kernel declined before any store or guest
+/// listener, each call out inside the removal and each other listener or
+/// removal a guest call. `None`: the kernel declined before any store or guest
 /// call, counted by reason and on the arm; the lifted body runs the call.
 pub fn commit_begin(cpu: &mut CpuAbi, guest: &mut Guest) -> Option<(CommitDrive, CommitNext)> {
     use sim_havok::commit as model;

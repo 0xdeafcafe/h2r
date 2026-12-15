@@ -646,6 +646,17 @@ pub trait Calls {
     fn contact_geometry(&mut self, _: &mut Journal, _: &mut Frame, _: Fpu, _out_a: u32, _out_b: u32, _args: [u32; 8]) -> Result<(), Fallback> {
         Err(Fallback::Virtual(0x0022_7af0))
     }
+
+    /// `target`, a function no port transcribes, called on `this` (`ecx`)
+    /// with one stack argument, `ret 4`; its eax. The contact manager's
+    /// removal makes these ([`super::removal::remove_with`]): a listener
+    /// its walks call other than Halo's removal listener (`vt[+4]`, or a
+    /// constraint listener's `vt[+0xc]`, the event or the constraint as
+    /// the argument) and a constraint's destructor on its last reference
+    /// (`vt[0]`, `1`).
+    fn object_call(&mut self, _: &mut Journal, target: u32, _this: u32, _arg: u32) -> Result<u32, Fallback> {
+        Err(Fallback::Virtual(target))
+    }
 }
 
 /// [`Calls`] with nothing ported: every call out is declined.

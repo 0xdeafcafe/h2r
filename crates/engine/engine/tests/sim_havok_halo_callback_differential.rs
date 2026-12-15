@@ -8,7 +8,9 @@
 //! sentinel; the model runs on a journal over the same memory. eax, edx
 //! and every byte outside the dead stack must agree, under the MXCSR and
 //! x87 rounding modes. A seed the model declines (a constraint
-//! destructor, an unported callee) is counted and not compared.
+//! destructor, an unported callee) is counted and not compared. The
+//! resumed removal makes those calls out in the guest and is compared
+//! with them answered by a stub on both sides.
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
@@ -269,4 +271,183 @@ fn the_manager_removal_matches_the_lifted_call() {
         compared += 1;
     }
     assert!(compared > 256, "{compared} compared, {declined} declined");
+}
+
+// The removal resumed across its calls out (`sim_havok::halo::resume::removal`,
+// docs/engine/sim-havok/havok-convex.md, "The commit arm"): listeners other
+// than Halo's removal listener in the world's and the entities' arrays, the
+// world's constraint listeners, and the constraint's destructor on its last
+// reference are each a guest call at retail's stack, which the test makes
+// on the model's memory before the next run.
+
+use sim_havok::commit::{Removed, Resume};
+use sim_havok::halo::resume;
+
+/// Every call out: thiscall, one argument, `ret 4`.
+const STUB: u32 = 0x0060_0fe0;
+const STUBS: u32 = 0x007c_a000;
+const STUB_VTABLE: u32 = 0x007c_a800;
+/// A copy of the contact constraint's vtable whose `vt[0]` (the
+/// destructor) is [`STUB`].
+const K_VTABLE: u32 = 0x007c_a900;
+const LOG: u32 = 0x007c_b000;
+const CONSTRAINT_LISTENERS: u32 = 0x007c_c000;
+/// The return sites of the calls out: the world walk's, an entity walk's,
+/// the constraint walk's and the island's remove after the destructor.
+const SITES: [u32; 4] = [0x0031_83e3, 0x0031_5db4, 0x0031_82d1, 0x0031_60fb];
+
+/// The stub on either memory: `(ecx, argument, esp, return address)`
+/// appended to [`LOG`]; a listener whose `+0x04` is `1` clears its own
+/// entry (its `+0x08`).
+fn stub(m: &mut FlatMemory, this: u32, esp: u32) {
+    let arg = m.read_u32(esp + 4).unwrap();
+    let ret = m.read_u32(esp).unwrap();
+    let n = m.read_u32(LOG).unwrap();
+    for (k, v) in [this, arg, esp, ret].into_iter().enumerate() {
+        word(m, LOG + 4 + 16 * n + 4 * k as u32, v);
+    }
+    word(m, LOG, n + 1);
+    if this != MGR + 0x10 && m.read_u32(this + 4).unwrap() & 1 != 0 {
+        let entry = m.read_u32(this + 8).unwrap();
+        word(m, entry, 0);
+    }
+}
+
+/// [`run`] with [`STUB`] answered in place, eax `0`.
+fn run_stubbed(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
+    for _ in 0..2_000_000 {
+        if cpu.eip == EXIT {
+            return;
+        }
+        if cpu.eip == STUB {
+            let sp = cpu.gpr[4];
+            stub(mem, cpu.gpr[1], sp);
+            cpu.gpr[0] = 0;
+            cpu.eip = mem.read_u32(sp).unwrap();
+            cpu.gpr[4] = sp + 8;
+            continue;
+        }
+        lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}"));
+    }
+    panic!("the lifted entry did not return");
+}
+
+/// A stub listener appended to the array at `array`, clearing its own
+/// entry in one seed of three; before Halo's in the walk (which runs from
+/// the top down) or, in half the seeds, after it.
+fn stub_listener(r: &mut Rng, m: &mut FlatMemory, array: u32, next: &mut u32) {
+    let data = m.read_u32(array).unwrap();
+    let count = m.read_u32(array + 4).unwrap();
+    let l = STUBS + 0x10 * *next;
+    *next += 1;
+    let entry = data + 4 * count;
+    word(m, entry, l);
+    word(m, l, STUB_VTABLE);
+    word(m, l + 4, u32::from(r.below(3) == 0));
+    word(m, l + 8, entry);
+    word(m, array + 4, count + 1);
+    if count == 1 && r.below(2) == 0 {
+        let first = m.read_u32(data).unwrap();
+        word(m, data, l);
+        word(m, entry, first);
+        word(m, l + 8, data);
+        if first != LISTENER_SUB {
+            word(m, first + 8, entry);
+        }
+    }
+}
+
+/// [`world`]'s removal with calls out: stub listeners in the world's and
+/// the entities' contact arrays and the world's constraint array, and in
+/// half the seeds the constraint's last reference (its destructor runs
+/// when its last point goes).
+fn calls_out(r: &mut Rng, m: &mut FlatMemory) {
+    word(m, LOG, 0);
+    word(m, STUB_VTABLE + 4, STUB);
+    word(m, STUB_VTABLE + 0x0c, STUB);
+    for i in 0..0x40 {
+        let v = m.read_u32(CONSTRAINT_VTABLE + 4 * i).unwrap();
+        word(m, K_VTABLE + 4 * i, v);
+    }
+    word(m, K_VTABLE, STUB);
+    word(m, MGR + 0x10, K_VTABLE);
+    if r.below(2) == 0 {
+        half(m, MGR + 0x16, 1);
+    }
+    let mut next = 0;
+    for array in [WORLD + 0xb4, ENTITY_A + 0x60, ENTITY_B + 0x60] {
+        if r.below(3) != 0 {
+            stub_listener(r, m, array, &mut next);
+        }
+    }
+    word(m, WORLD + 0x60, CONSTRAINT_LISTENERS);
+    word(m, WORLD + 0x64, 0);
+    word(m, WORLD + 0x68, 4);
+    for _ in 0..r.below(3) {
+        stub_listener(r, m, WORLD + 0x60, &mut next);
+    }
+}
+
+/// The removal with its calls out, run as the commit arm runs it: each
+/// stop a guest call at one of [`SITES`] with the stub's convention, made
+/// on the model's memory, then the removal replayed past it. eax, the
+/// stub log (each call's `ecx`, argument, `esp` and return address) and
+/// every byte outside the dead stack equal the lifted call's.
+#[test]
+fn the_resumed_removal_makes_its_calls_out_as_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for f in [0x318e60, 0x3183b0, 0x315d90, 0x31bc90, 0x30ca30, 0x3182b0, 0x316060, 0x279740, 0x315fb0, 0x278030, 0x1d05d0, 0x1d06c0] {
+        code.prime(f);
+    }
+    let (mut compared, mut declined, mut sites) = (0, 0, [0u32; 4]);
+    'seeds: for seed in 0..256u64 {
+        let mut r = Rng(0x318e_1000 + seed);
+        let mut lifted_mem = base.clone();
+        let id = world(&mut r, &mut lifted_mem, seed);
+        calls_out(&mut r, &mut lifted_mem);
+        let fpu = fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        let mut expected = lifted_mem.clone();
+        let mut state = Resume::default();
+        let eax = loop {
+            let before = expected.clone();
+            let view = Flat(&before);
+            let mut j = Journal::new(&view);
+            let got = match resume::removal(&mut j, fpu, MGR, id, STACK, &mut state) {
+                Ok(got) => got,
+                Err(Fallback::Virtual(_) | Fallback::Memory) if state.answers.is_empty() => {
+                    declined += 1;
+                    continue 'seeds;
+                }
+                Err(f) => panic!("{why}: declined {f:?} after {} calls out", state.answers.len()),
+            };
+            apply(&mut expected, j);
+            match got {
+                Removed::Done(eax) => break eax,
+                Removed::Guest(call) => {
+                    assert_eq!((call.target, call.pop), (STUB, 4), "{why}: the stub's convention");
+                    let site = SITES.iter().position(|&s| s == call.ret).unwrap_or_else(|| panic!("{why}: a site retail names: {call:x?}"));
+                    assert_eq!(expected.read_u32(call.esp), Some(call.ret), "{why}: the return address stored");
+                    stub(&mut expected, call.ecx, call.esp);
+                    state.answers.push(0);
+                    sites[site] += 1;
+                }
+            }
+        };
+        for (i, v) in [EXIT, id].into_iter().enumerate() {
+            word(&mut lifted_mem, STACK + 4 * i as u32, v);
+        }
+        let mut cpu = Cpu { gpr: [0, MGR, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: 0x318e60, ..Cpu::default() };
+        cpu.mxcsr = fpu.mxcsr;
+        cpu.x87.control = fpu.control;
+        run_stubbed(&mut code, &mut cpu, &mut lifted_mem);
+        assert_eq!(cpu.gpr[0], eax, "{why}: eax");
+        assert_eq!((cpu.gpr[3], cpu.gpr[5], cpu.gpr[6], cpu.gpr[7], cpu.gpr[4]), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 8), "{why}: kept, ret 4");
+        clear_dead_stack([&mut lifted_mem, &mut expected]);
+        assert_eq!(first_difference(&lifted_mem, &expected), None, "{why}: first different byte");
+        compared += 1;
+    }
+    assert!(compared > 128, "{compared} compared, {declined} declined");
+    assert!(sites.iter().all(|&n| n > 8), "calls out by site {sites:?}");
 }

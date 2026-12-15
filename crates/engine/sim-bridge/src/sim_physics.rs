@@ -137,7 +137,7 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32, resume: bool) -> Resul
 }
 
 /// The contact commit's arm from `next`: a guest call (a listener, a
-/// removal or an effect call inside a Rust listener) is made with the
+/// removal, or a call out inside a Rust listener or removal) is made with the
 /// arm's esp, registers and arguments already set, its return token where retail
 /// has its return site, and the kernel resumes when it returns; a return
 /// goes to the commit's caller.
@@ -300,8 +300,8 @@ fn install_physics(b: &mut Builder) {
         .after_feature("sim-submix");
     // The contact commit: the `Commit` kernel driven step by step, Halo's
     // contact callback and the manager's removal in Rust, each other
-    // listener or removal and each effect call inside Halo's listener a
-    // guest call at retail's esp whose return resumes the kernel (`commit_step`). Only a decline before any store runs the
+    // listener or removal and each call out inside Halo's listener or the
+    // removal a guest call at retail's esp whose return resumes the kernel (`commit_step`). Only a decline before any store runs the
     // lifted original. `ret 0x10`.
     let commit = &points::HAVOK_CONTACT_COMMIT;
     b.raw()
