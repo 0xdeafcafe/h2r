@@ -45,8 +45,8 @@ pub struct Collision {
     /// keys.
     pub collidables: u32,
     pub keyed: u32,
-    /// Surfaces whose breakable flag the writer cleared: a wide BSP holds
-    /// no breakable surface (`Bsp::from_wide`), so they are solid.
+    /// Surfaces with the breakable flag: panes, each with its `u8`
+    /// breakable index, kept as the source has them.
     pub breakable: u32,
     /// Surfaces whose ring does not read: in the block with no ring, keyed
     /// by no polygon.

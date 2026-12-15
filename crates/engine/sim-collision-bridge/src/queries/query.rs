@@ -196,8 +196,10 @@ impl Record {
     /// (docs/engine/wide-geometry.md) the record holds what a live hull's
     /// hit holds ([`Self::write_extra`]): the fraction, the surface's
     /// material, the crossed plane from the BSP's own planes, and no leaf,
-    /// surface or plane word (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x58`
-    /// and `+0x59` 0, `+0x5a` none). Its ids go in a [`Pending`].
+    /// surface or plane word (`+0x4c`, `+0x50` none, `+0x54` 0, `+0x5a`
+    /// none), with the surface's flags and breakable index (`+0x58`,
+    /// `+0x59`) as on a guest BSP, so a pane breaks
+    /// (docs/engine/wide-geometry.md, "Glass"). Its ids go in a [`Pending`].
     fn structure_hit(
         &mut self,
         env: &mut Env,
@@ -221,7 +223,7 @@ impl Record {
             self.put(0x4c, NONE);
             self.put(0x50, NONE);
             self.put(0x54, 0);
-            self.store(0x58, &[0, 0]);
+            self.store(0x58, &[h.flags, h.breakable]);
             self.store(0x5a, &0xffffu16.to_le_bytes());
             return Ok(());
         }
@@ -757,7 +759,9 @@ mod extra_tests {
         const MATERIALS: u32 = 0x200;
         /// A name no guest byte backs; nothing is installed under it.
         const NAME: u32 = 0x0078_0000;
-        let wall = synth::wall(0);
+        // A pane (flag 8, breakable index 0): the record says so as the
+        // guest decode's does.
+        let wall = synth::wall(8);
         let mut img = Image::new(0, AT as usize + wall.size() as usize + 0x100);
         wall.write(AT, |a, d| img.put(a, d));
         img.word(STRUCTURE + 0x10, MATERIALS);
@@ -798,9 +802,9 @@ mod extra_tests {
         want.put(0x4c, NONE);
         want.put(0x50, NONE);
         want.put(0x54, 0);
-        want.store(0x58, &[0, 0]);
         want.store(0x5a, &0xffffu16.to_le_bytes());
         assert_eq!(from_wide.0, want.0);
+        assert_eq!(&from_wide.0[0x58..0x5a], &[8, 0], "the pane's flags and index");
         assert_eq!(from_wide.half(0x24), 0x0abc);
         // The ids the record does not hold.
         assert_eq!((hit.leaf, hit.surface, hit.surface_plane), (0, 0, 0));

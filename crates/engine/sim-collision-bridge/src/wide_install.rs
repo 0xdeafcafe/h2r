@@ -22,6 +22,7 @@
 //! placement's transform, which answer Havok's type 7 keys
 //! ([`crate::mopp::wide_keys`]).
 use crate::bsp::{Read, consts};
+use sim_collision::bsp::SURFACE_BREAKABLE;
 use sim_collision::bsp::wide::GeoLimits;
 use sim_collision::bsp::wide::source::{self, WidePlacement};
 use sim_collision::wide_level::{self, Lit, StructureGeo, WideLevel, physics};
@@ -229,7 +230,8 @@ pub fn placed_geo(
             }
             _ => ring,
         };
-        geo.push(c, &ring, surface.material).map_err(|n| n.to_string())?;
+        let pane = (surface.flags & SURFACE_BREAKABLE != 0).then_some(surface.breakable);
+        geo.push_pane(c, &ring, surface.material, pane).map_err(|n| n.to_string())?;
     }
     Ok(geo)
 }

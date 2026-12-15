@@ -16,7 +16,7 @@
 use super::{SBSP, bsp_headers, for_each_tag};
 use sim_collision::bsp::wide::GeoLimits;
 use sim_collision::bsp::{
-    NONE, SURFACE_BREAKABLE, WideBsp, WideEdge, WideVertex, block, decode_collision, encode_collision,
+    NONE, WideBsp, WideEdge, WideVertex, block, decode_collision, encode_collision,
 };
 use sim_collision::bsp::boundary;
 use sim_collision::synth::{CONSTS, Image, Rng};
@@ -112,19 +112,6 @@ const TWIN_QUERIES: u32 = 96;
 /// ids. Rays and points lie in the box of the BSP's vertices. The number
 /// answered.
 fn answers_alike(name: &str, memory: &Image, bsp: &Bsp, record: &WideBsp, at: u32) -> u64 {
-    // A wide BSP holds no breakable surface: one with any is refused by
-    // name, and the twin runs on the record with the flag cleared, its
-    // hits compared less that flag (the queries pass no breakable mask).
-    let breakable = record.surfaces.iter().position(|s| s.flags & SURFACE_BREAKABLE != 0);
-    let mut record = record.clone();
-    if let Some(i) = breakable {
-        let e = Bsp::from_wide(&record, &CONSTS, Some(at)).unwrap_err();
-        assert_eq!(e.to_string(), format!("geo: surface: breakable {i}"), "{name}");
-        for s in &mut record.surfaces {
-            s.flags &= !SURFACE_BREAKABLE;
-        }
-    }
-    let record = &record;
     let wide = Bsp::from_wide(record, &CONSTS, Some(at)).unwrap_or_else(|e| panic!("{name}: {e}"));
     let none = Image::new(0, 0);
     let mut low = [f32::INFINITY; 3];
@@ -149,7 +136,6 @@ fn answers_alike(name: &str, memory: &Image, bsp: &Bsp, record: &WideBsp, at: u3
         if let Some(h) = &mut o.hit {
             assert_eq!(boundary::plane_word(h.surface_plane, h.flip), Ok(h.plane), "{name}");
             (h.plane_addr, h.plane) = (0, 0);
-            h.flags &= !SURFACE_BREAKABLE;
         }
         o
     };

@@ -8,9 +8,9 @@
 //! retail `sbsp` and a converter builds, and:
 //!
 //! - derives each BSP's record as the guest decode derives it
-//!   (`WideBsp::from_source`), with the breakable flag cleared: a wide BSP
-//!   holds no breakable surface (`Bsp::from_wide`), so a breakable surface
-//!   becomes solid and is counted;
+//!   (`WideBsp::from_source`), each breakable surface with its flag and
+//!   `u8` index as the source has them (a pane: docs/engine/wide-geometry.md,
+//!   "Glass"), counted;
 //! - encodes them as one collision block (`encode_collision`);
 //! - builds the collidables from that block exactly as the install does
 //!   ([`crate::wide_install::placed_geo`] over the block's level, with the
@@ -69,7 +69,8 @@ pub struct TwinCollision {
     /// with a polygon, which the program keys.
     pub collidables: u32,
     pub keyed: u32,
-    /// Surfaces whose breakable flag was cleared.
+    /// Surfaces with the breakable flag (panes), kept as the source has
+    /// them.
     pub breakable: u32,
     /// Surfaces whose ring the guest decode could not read: in the block
     /// with no ring and keyed by no polygon.
@@ -187,21 +188,18 @@ fn bsp_name(i: usize) -> String {
     }
 }
 
-/// The breakable flags cleared and counted, the ringless counted, the
-/// block encoded and read back, the collidables built by `geo` over it and
-/// the program compiled.
+/// The breakable surfaces and the ringless counted, the block encoded and
+/// read back, the collidables built by `geo` over it and the program
+/// compiled.
 fn finish(
-    mut wides: Vec<WideBsp>,
+    wides: Vec<WideBsp>,
     limits: &GeoLimits,
     geo: impl FnOnce(&WideLevel, u32) -> Result<StructureGeo, String>,
 ) -> Result<TwinCollision, String> {
     let (mut breakable, mut ringless) = (0u32, 0u32);
-    for wide in &mut wides {
-        for s in &mut wide.surfaces {
-            if s.flags & SURFACE_BREAKABLE != 0 {
-                s.flags &= !SURFACE_BREAKABLE;
-                breakable += 1;
-            }
+    for wide in &wides {
+        for s in &wide.surfaces {
+            breakable += u32::from(s.flags & SURFACE_BREAKABLE != 0);
             ringless += u32::from(s.ring == NONE);
         }
     }

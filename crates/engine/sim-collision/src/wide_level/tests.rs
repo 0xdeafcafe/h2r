@@ -14,6 +14,8 @@ fn hit(record: u32, tick: u32, surface: u32) -> WideHit {
         surface: SurfaceId::new(surface),
         plane: PlaneId::new(0),
         flip: false,
+        flags: 0,
+        breakable: 0,
     }
 }
 
