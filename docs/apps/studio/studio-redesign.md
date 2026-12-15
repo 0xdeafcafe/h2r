@@ -179,7 +179,7 @@ anything else. As the strip narrows (`fit::plan`):
 | 1 | the chain's links at the right end (under 640 points) |
 | 2 | the map's name, unless every tab fits beside it |
 | 3 | neighbouring documents, into `+n` |
-| 4 | the words of the switches not in front: they show their glyph, named by the tooltip |
+| 4 | the words of the switches not in front, one at a time from the right end, so the switches on the left keep their places: each shows its glyph, named by the tooltip |
 | 5 | the word of the switch in front |
 | 6 | the front tab's name is cut, down to 56 points |
 
