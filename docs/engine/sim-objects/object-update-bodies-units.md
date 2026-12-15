@@ -657,7 +657,12 @@ the live host runs in place of its `BipedHost` callouts, over the retail
 frame; their entries (`sim_bridge::sim_biped::callees`) answer the unit and
 vehicle ports' guest calls. The facing update `e01d0` is `biped::facing_update`,
 the movement input `dc5c0` is `biped::movement_input` and the movement
-step `e24f0` is `biped::movement_step`. They use the retail frame.
+step `e24f0` is `biped::movement_step`. They use the retail frame. The
+input runs the crouch gate `dfa60` and vectors `e59e0`, and the step the
+crouch walk `e0c70` and state record `e2e90`, as kernels
+(`biped::movement_callees`) at retail's `ESP` for each call, handing them
+its SSE registers; the state 3 step `e0ef0` runs the animation start
+`e16b0`, periodic `e1a80` and tick `e0e00` (`biped::state1`) the same way.
 
 The input's six movement states select five finishes, with states 4 and 5
 sharing a finish. An out-of-range state is a named gap.
