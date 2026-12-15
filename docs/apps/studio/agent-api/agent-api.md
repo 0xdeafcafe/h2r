@@ -508,6 +508,27 @@ target. See [decisions and observations](../director.md#incursion-api).
 
 The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Firefight Director's socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
 
+### Cinematics
+
+The open map's cutscenes (`crates/apps/studio/src/api/cinematics.rs`).
+Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
+
+| Method | Params | Answers |
+|---|---|---|
+| `cinematic.list` | `{}` | each cutscene's `ticks` and `open`, and the map's camera points, flags and titles |
+| `cinematic.read` | `{name}` | the timeline: each call's `tick`, `track`, `ticks?` and source `span`, `after_open` |
+| `cinematic.play` | `{name}` | runs it in the paired game; `REFUSED` without one |
+| `cinematic.stop` | `{name?}` | `{stopped, note}` |
+| `cinematic.scrub` | `{name?, tick?, look_through?, in_game?, pause?, step?, restore?}` | the playhead and the camera there; with `in_game`, the held game's seek |
+| `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, `live` |
+| `cinematic.undo` | `{redo?}` | `{changed}` |
+| `cine.read` | `{name?, tick?}` | the set piece: shots, actors, lines, calls, `tracks`, `studio` |
+| `cine.set` | `{name?}` and one edit | `{landed, why?, piece}` |
+
+A Halo 2 cutscene is timed from the map: a camera or actor animation lasts
+its frame count, and a sleep on `(camera_time)` or a global no script sets
+is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
+
 ### Reviews
 
 `review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, the Review panel's list: [agent-api-media.md](agent-api-media.md#reviews).
