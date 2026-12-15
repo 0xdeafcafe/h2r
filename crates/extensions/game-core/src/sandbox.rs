@@ -412,15 +412,15 @@ pub fn record(name: &str, built: Option<Built>) {
 }
 
 /// The game the loaded level `name` is of, as the word a sky preset routes by
-/// (`content::package::SKY_GAMES`): Halo 3's or Halo 1's by the movement and
-/// health model of the sandbox its image was built for ([`loaded`]); a level
-/// served from its own file is Halo 2's.
-pub fn game_word(name: &str) -> &'static str {
-    match loaded(name) {
-        Some(b) if b.movement == "halo3" => "h3",
-        Some(b) if b.movement == "halo1" || b.health == "halo1" => "h1",
-        _ => "h2",
-    }
+/// (`content::package::SKY_GAMES`, `game_registry::Game::level_word`): the
+/// game of the movement model of the sandbox its image was built for
+/// ([`loaded`]), else of its health model, when either is not the host's
+/// (`game_registry::of_models`); a level served from its own file is the
+/// host's. `None` with no game registered.
+pub fn game_word(name: &str) -> Option<&'static str> {
+    let built = loaded(name);
+    let (movement, health) = built.as_ref().map_or(("", ""), |b| (b.movement.as_str(), b.health.as_str()));
+    game_registry::of_models(movement, health).map(|g| g.level_word())
 }
 
 /// The folder of the imported game the map file `name` is a level of

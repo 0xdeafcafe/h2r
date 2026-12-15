@@ -655,7 +655,7 @@ fn prepare_map(
         .with_context(|| format!("opening mounted map {name}"))?;
     let ranges = source.ranges().map(Vec::from);
     let origin = if crate::sandbox::loaded(name).is_some()
-        || crate::health::HALO1_LEVELS.contains(&name)
+        || game_registry::of_campaign_level(name).is_some()
     {
         "converted_halo1"
     } else if cache_path.is_some_and(|p| p.to_ascii_lowercase().starts_with("t:"))
