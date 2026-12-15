@@ -301,7 +301,7 @@ chips whose menu inserts, copies, pastes, moves and deletes
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
 | A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
-| A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
+| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `theme::segmented`, `controls::choice`, `thumbnail_grid` |
 | A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
