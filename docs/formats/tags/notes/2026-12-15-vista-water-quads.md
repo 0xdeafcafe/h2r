@@ -4,7 +4,7 @@ Date: 2026-12-15. Commit: `518b806069` (before the water conversion).
 Files, read only: the three Halo 2 Vista maps of `disc/h2pc/`, the two
 Xbox maps of `disc/h2x/`, and one imported map built from a Vista map by
 `h2-tools cache import` at that commit. The page these results support is
-[pc-geometry.md](../pc-geometry.md#water-section).
+[vista-mcc-geometry.md](../vista-mcc-geometry.md#water-section).
 
 Method: a stand-alone Go probe (not kept) scans each file for `blkh`
 blocks whose struct is `0x44` (structure) or `0x70` (model) bytes, with

@@ -113,6 +113,65 @@ pub struct TagView {
     /// The selected row's address.
     pub selected: Option<FieldAddr>,
     pub drawn: PaneRects,
+    /// The field search's chips, scope, results and selection
+    /// (`ui/tags/search.rs`): another tab starts empty.
+    pub find: FindView,
+    /// The Changes second pane on a wide page: `None` follows the tag
+    /// (beside the form while it has changes), else the user's choice.
+    pub changes_beside: Option<bool>,
+}
+
+/// What the field search looks through (docs/apps/studio/tag-editing.md,
+/// "Finding a field"). **Changed** is the form's `changed` setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FindMode {
+    /// The schema's names, then the values.
+    #[default]
+    Names,
+    Values,
+    /// The values of references.
+    Refs,
+}
+
+/// Where the field search looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FindScope {
+    #[default]
+    Tag,
+    /// The element the form shows, its lists included.
+    Element,
+}
+
+/// What a cached schema or value walk was made for: a new tag revision,
+/// scope, query or chip makes another (and drops the older walk).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FindKey {
+    pub tag: TagId,
+    pub rev: u64,
+    /// The scope's element path (`""` the root).
+    pub root: String,
+    pub query: String,
+    pub refs: bool,
+}
+
+/// One tab's field search (`ui/tags/search.rs`).
+#[derive(Clone, Debug, Default)]
+pub struct FindView {
+    pub mode: FindMode,
+    pub scope: FindScope,
+    /// The result selected (its key): Up and Down, Cmd+G and Shift+Cmd+G
+    /// step it, and the list stays while the form goes there.
+    pub selected: Option<String>,
+    /// Escape gave the outline back; the query is kept, and a new query
+    /// shows the results again.
+    pub hidden: bool,
+    /// The query the last frame searched for.
+    pub last_query: String,
+    pub schema: Option<(FindKey, std::sync::Arc<crate::fields::find::Schema>)>,
+    pub walk: Option<(FindKey, crate::fields::find::ValueWalk)>,
+    /// Elements the value walk may reach before it waits for
+    /// **Continue**; `None` after **Search all**.
+    pub allow: Option<usize>,
 }
 
 impl Default for TagView {
@@ -133,6 +192,8 @@ impl Default for TagView {
             path_bar: Vec::new(),
             selected: None,
             drawn: PaneRects::default(),
+            find: FindView::default(),
+            changes_beside: None,
         }
     }
 }
@@ -262,6 +323,23 @@ mod tests {
         assert!(views.live.restore, "the scroll is put back on the next draw");
         assert_eq!(views.parked("tag:weap:b").unwrap().scroll.form, 12.0);
         assert!(views.parked("tag:weap:a").is_none(), "the live view is not parked");
+    }
+
+    #[test]
+    fn a_second_tab_starts_its_field_search_empty() {
+        let mut views = TagViews::default();
+        views.switch("tag:weap:a", parts("")).unwrap();
+        views.live.find.mode = FindMode::Values;
+        views.live.find.scope = FindScope::Element;
+        views.live.find.selected = Some("parts[3].weight".into());
+        views.live.find.last_query = "weight".into();
+        views.switch("tag:weap:b", parts("weight")).unwrap();
+        let fresh = &views.live.find;
+        assert_eq!((fresh.mode, fresh.scope), (FindMode::Names, FindScope::Tag));
+        assert!(fresh.selected.is_none() && fresh.last_query.is_empty() && fresh.walk.is_none());
+        views.switch("tag:weap:a", parts("")).unwrap();
+        assert_eq!(views.live.find.selected.as_deref(), Some("parts[3].weight"), "A's results come back with it");
+        assert_eq!(views.live.find.mode, FindMode::Values);
     }
 
     #[test]

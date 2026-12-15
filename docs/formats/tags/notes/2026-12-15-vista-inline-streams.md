@@ -11,8 +11,8 @@ the stated size ending `blkf`, reads the resource table, the descriptors
 (block or inline) and the streams, and names the tag that holds the info.
 One reads the stream format table `0x0043f408` from the XBE's sections. One
 inflates every Vista bitmap LOD with Go's `compress/zlib`. The pages these
-results support are [pc-geometry.md](../pc-geometry.md) and
-[pc-bitmaps.md](../pc-bitmaps.md).
+results support are [vista-mcc-geometry.md](../vista-mcc-geometry.md) and
+[vista-mcc-bitmaps.md](../vista-mcc-bitmaps.md).
 
 ## Blocks without a descriptor block
 
@@ -103,7 +103,7 @@ zero fourth byte does not tell a `D3DCOLOR` from a padded copy.
 
 Every LOD is LOD 0, one zlib stream (some LOD 0s are shared by several
 images). The inferred schema pairs no length with LOD 0 (`bitm +0x44`:
-lengths for `+0x20` and `+0x24` only), so `PcSource` read LOD 0 up to the
+lengths for `+0x20` and `+0x24` only), so `VistaMccSource` read LOD 0 up to the
 next raw start of the map. Some tags hold words that point inside LOD 0
 streams (for example `0x02000000` in shader tags, inside a main menu
 image), which would cut a stream short. Which three images the earlier run

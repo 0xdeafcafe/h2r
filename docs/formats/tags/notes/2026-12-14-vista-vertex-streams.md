@@ -7,9 +7,9 @@ Method: a stand-alone probe (not kept) scanned each map's tag data for
 0x24-byte geometry block infos whose raw pointer reaches a `blkh` block with
 a matching `blkf`, size and resource area, followed each resource table, and
 read the vertex descriptors and streams. The model part is repeated by the
-ignored test `vista_render_model_sections_read_with_the_pc_kinds`
-(`H2_PC_MAPS=disc/h2pc`). The page these results support is
-[pc-geometry.md](../pc-geometry.md).
+ignored test `vista_render_model_sections_read_with_the_vista_mcc_kinds`
+(`H2_VISTA_MAPS=disc/h2pc`). The page these results support is
+[vista-mcc-geometry.md](../vista-mcc-geometry.md).
 
 ## Block layout
 

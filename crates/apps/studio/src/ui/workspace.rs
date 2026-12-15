@@ -118,38 +118,44 @@ pub(super) fn first_start(
     if std::mem::take(&mut app.frame.home_maps) {
         st.page = Page::Maps;
     }
+    // Get Started spreads its hero and galleries across a wide column; the
+    // setup and Maps pages keep a reading column.
+    let home = matches!(st.page, Page::Home);
     let width = ui.content_region_avail()[0];
-    let column = width.min(680.0);
+    let column = if home {
+        use theme::welcome::{HOME_MARGIN, HOME_MAX_W};
+        (width - 2.0 * HOME_MARGIN).clamp(width.min(320.0), HOME_MAX_W)
+    } else {
+        width.min(680.0)
+    };
     let [x, y] = ui.cursor_pos();
     ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
-        let title = match st.page {
-            Page::Home => "Get Started",
-            Page::Extract => "Set up tag library",
-            Page::Maps => "Maps",
-        };
+        if home {
+            // The hero names the page; it opens on it.
+            exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
+            return;
+        }
+        let title = if matches!(st.page, Page::Maps) { "Maps" } else { "Set up tag library" };
         let title_h = {
             let _font = ui.push_font(fonts.title);
             ui.text(title);
             ui.item_rect_size()[1]
         };
-        if !matches!(st.page, Page::Home) {
-            // The link centred on the title's line, not hung from its top.
-            ui.same_line();
-            let [x, y] = ui.cursor_pos();
-            ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
-            if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
-                st.home();
-                return;
-            }
+        // The link centred on the title's line, not hung from its top.
+        ui.same_line();
+        let [x, y] = ui.cursor_pos();
+        ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
+        if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
+            st.home();
+            return;
         }
         ui.spacing();
         exit = match st.page {
-            Page::Home => get_started::draw(ui, app, st, fonts, actions, can_resume, pictures, gpu),
-            Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
+            Page::Home | Page::Extract => extract(ui, app, st, dialogs),
         };
     });
     exit
@@ -173,54 +179,6 @@ pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: 
         }
         st.devices.draw(ui, app, fonts, dialogs);
     });
-}
-
-/// A destination row's inset on every side, the gap between its title and
-/// its description, and the room its chevron keeps at the right.
-const DEST_PAD: f32 = 10.0;
-const DEST_GAP: f32 = 5.0;
-const DEST_CHEVRON: f32 = 24.0;
-
-/// One destination: its title and the description under it as one
-/// two-line target, equal insets above and below, a chevron at the right,
-/// then a hairline. `label` is the row's whole label (`Devices###id`).
-fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
-    let title = label.split("##").next().unwrap_or(label);
-    // No spacing between the row and its hairline, so the insets are the
-    // only space above and below the words.
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0].max(1.0);
-    let text_w = (width - 2.0 * DEST_PAD - DEST_CHEVRON).max(40.0);
-    let title_h = {
-        let _font = ui.push_font(fonts.medium);
-        ui.text_line_height()
-    };
-    let description_h = ui.calc_text_size_with_opts(description, false, text_w)[1];
-    let h = (DEST_PAD + title_h + DEST_GAP + description_h + DEST_PAD).round();
-    let clicked = {
-        // The whole row is the target; its words are drawn over it.
-        let _hidden = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.0; 4]);
-        ui.selectable_config(label).size([width, h]).build()
-    };
-    let hovered = ui.is_item_hovered();
-    let after = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + DEST_PAD, y + DEST_PAD]);
-    {
-        let _font = ui.push_font(fonts.medium);
-        ui.text(title);
-    }
-    ui.set_cursor_screen_pos([x + DEST_PAD, y + DEST_PAD + title_h + DEST_GAP]);
-    {
-        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + text_w);
-        ui.text_wrapped(description);
-    }
-    let colour = if hovered { theme::TEXT } else { theme::FAINT };
-    theme::chevron(&ui.get_window_draw_list(), [x + width - DEST_PAD - 6.0, y + h * 0.5], theme::Chevron::Right, 8.0, colour);
-    ui.set_cursor_screen_pos(after);
-    ui.separator();
-    clicked
 }
 
 /// Set up the tag store from an image, a loose map, or a folder of maps.
@@ -605,11 +563,14 @@ mod tests {
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         assert!(h.scene.find("Tag library###home-repository").is_ok());
-        assert!(h.scene.find("Game content###home-packages").is_ok());
+        assert!(h.scene.find("Packages###home-packages").is_ok());
         assert!(h.scene.find("###get-started-new").is_ok());
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
         assert!(h.scene.find("###home-maps").is_ok());
-        h.step(&mut app, &click("Game content###home-packages"))
+        // No session and nothing open: the welcome hero holds Open level,
+        // and no tile repeats it.
+        assert_eq!(drawn(&h, "###get-started-open"), 1);
+        h.step(&mut app, &click("Packages###home-packages"))
             .unwrap();
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
@@ -641,10 +602,18 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
+        // Back with a level open: the hero returns to it, Open level is a tile.
+        assert!(h.scene.find("Return to editor###workspace-resume").is_ok());
+        assert_eq!(drawn(&h, "###get-started-open"), 1);
         h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);
+    }
+
+    /// How many drawn widgets carry `id`.
+    fn drawn(h: &Headless, id: &str) -> usize {
+        h.scene.items.iter().filter(|i| i.label.contains(id)).count()
     }
 
     /// A saved session under `data`, as the last run wrote it.
@@ -677,6 +646,7 @@ mod tests {
         h.capture(&mut app, 4).unwrap();
         assert!(app.frame.home);
         assert!(h.scene.find("###get-started-continue").is_ok());
+        assert_eq!(drawn(&h, "###get-started-open"), 1, "Open level is a tile while Continue leads");
         h.step(&mut app, &click("###get-started-continue")).unwrap();
         assert_ne!(app.tool, ToolKind::Hud);
         assert!(app.continue_check().is_some_and(|plan| !plan.ok()));

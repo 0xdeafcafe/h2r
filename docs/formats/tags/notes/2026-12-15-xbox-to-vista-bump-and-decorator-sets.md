@@ -17,8 +17,8 @@ block, and compares the inline stream with the tag's vertices (`+0x20`,
 Vista map's own `bitm` of the same name, inflates the Vista LOD 0, and
 compares level 0 with the Xbox indices unswizzled and looked up in the
 scene palette. These results support
-[pc-bitmaps.md](../pc-bitmaps.md#p8-bump-on-vista) and
-[pc-geometry.md](../pc-geometry.md#decorator-set).
+[vista-mcc-bitmaps.md](../vista-mcc-bitmaps.md#p8-bump-on-vista) and
+[vista-mcc-geometry.md](../vista-mcc-geometry.md#decorator-set).
 
 ## Scene palette
 

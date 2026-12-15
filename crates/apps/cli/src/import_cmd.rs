@@ -16,9 +16,9 @@
 //! `h2 import` ([`cmd_import`]), `h2 import halo2`, and the start of
 //! `h2 play` share [`Import`]. Explicit picks bypass the freshness probe.
 //!
-//! The start of `h2 play`, `run` and `serve` leaves stale Halo 3 campaign
-//! levels for after boot ([`at_start`], `Defer::StaleCampaign`): they
-//! convert one at a time in the background ([`crate::import_later`]), each
+//! The start of `h2 play`, `run` and `serve` leaves stale Halo 3 maps
+//! (multiplayer first, then campaign) for after boot ([`at_start`],
+//! `Defer::Stale`): they convert one at a time in the background ([`crate::import_later`]), each
 //! through [`levels_later`], a picked one first (docs/games/h3/import.md,
 //! "After boot"). `H2_IMPORT_WAIT` on converts them before boot.
 
@@ -172,7 +172,7 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
     }
     let mut real = Import::from_snapshot(&snapshot, data.to_owned());
     if start_defers() {
-        real.halo3_defer = Defer::StaleCampaign;
+        real.halo3_defer = Defer::Stale;
     }
     // The screen's log rows (a `; ` list grouped, the prefix split off),
     // one per line.
@@ -188,10 +188,12 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
                 });
                 lines.iter().for_each(|line| say(line));
             }
-            let later: Vec<String> = real.deferred.iter().cloned().collect();
+            // Multiplayer maps first: they are what a quick game picks.
+            let mut later: Vec<String> = real.deferred.iter().cloned().collect();
+            later.sort_by_key(|l| crate::h3_store_import::campaign_level(l));
             if !later.is_empty() {
                 say(&format!(
-                    "halo3: {} campaign level(s) convert after boot, one at a time ({}); a level picked before then converts first",
+                    "halo3: {} map(s) convert after boot, one at a time ({}); a level picked before then converts first",
                     later.len(),
                     later.join(", ")
                 ));
@@ -341,7 +343,7 @@ mod tests {
                 src(Kind::MapPack, "disc/mappack.iso"),
                 src(Kind::Halo1Ce, "disc/h1pcce"),
                 src(Kind::Halo3Xbox, "disc/h3/halo3.iso"),
-                src(Kind::Halo2Pc, "disc/vista"),
+                src(Kind::Halo2Vista, "disc/vista"),
             ],
             unknown: Vec::new(),
         };

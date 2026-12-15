@@ -34,7 +34,7 @@ impl Part {
             Kind::MapPack => Some(Part::MapPack),
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Some(Part::Halo1),
             Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some(Part::Halo3),
-            Kind::Halo2Pc => Some(Part::Halo2Vista),
+            Kind::Halo2Vista => Some(Part::Halo2Vista),
         }
     }
 }
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(parts_of("halo3"), Some(&[Part::Halo3][..]));
         assert_eq!(parts_of("ark"), None);
         assert_eq!(Part::of(Kind::Halo1Pc), Some(Part::Halo1));
-        assert_eq!(Part::of(Kind::Halo2Pc), Some(Part::Halo2Vista));
+        assert_eq!(Part::of(Kind::Halo2Vista), Some(Part::Halo2Vista));
     }
 
     #[test]

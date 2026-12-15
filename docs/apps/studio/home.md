@@ -1,45 +1,62 @@
 # Studio Get Started
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps and Halo 2 Vista maps list and install but do not open in Studio. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
-Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
+Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 ## Get Started
 
 Every ordinary launch opens here. A first-time user reaches a level
-without knowing about tags, packages or scenarios.
+without knowing about tags, packages or scenarios. The page is one
+column, centred, as wide as the work area less 24 pt each side and at
+most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
+`theme::welcome`.
 
 ```text
- Get Started
- [====------] Opening ascension (4.2 s): the structure        Cancel
- ! Studio did not close properly last time. ...               Start safe
- 2 sources are found and not imported yet. Open level to import them.
-
- [ Open level ]  New scenario…                       Return to editor
-
- Recent levels
- Continue · ascension
- halo2.iso · Scenario · 2 level tabs · layout
- Checked: everything it reopens is there. No game starts.
- Left out: The game's own window: press Play to start the game.
- [ Continue ]  Forget
- [ Lockout ] [ Midship ] [ Zanzibar ] ...
-
- More
- Devices · Packages · Game content · Tag library · Disc and maps
+ [====------] Opening ascension (4.2 s): the structure            Cancel
+ ┃ⓘ Studio did not close properly last time                  [Start safe]
+ ┃  Nothing was reopened and no game started. Continue shows ...
+ ┃◉ 2 sources are found and not imported yet
+ ┃  Open level to import them.
+ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+ ┃ (the level's picture, full bleed, under a scrim dark at the left)    ┃
+ ┃ CONTINUE · HALO 2 · MULTIPLAYER                  ┌─────────────────┐ ┃
+ ┃ Ascension                                        │ the picture,    │ ┃
+ ┃ A sky bridge ... (its own description)           │ framed, 16:10   │ ┃
+ ┃ halo2.iso · Scenario · 2 level tabs · layout     │                 │ ┃
+ ┃ ✓ Checked: everything it reopens is there.       └─────────────────┘ ┃
+ ┃ [ Continue ]  Forget  Return to editor                               ┃
+ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ RECENT LEVELS ──────────────────────────────────────────── More levels…
+ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐
+ │ picture  │ │░poster░◇░│ │ picture  │ │░poster░◇░│ │ picture  │
+ │   2h ago │ │Hang 'Em  │ │ Open now │ │Blood     │ │yesterday │
+ │          │ │High      │ │          │ │Gulch     │ │          │
+ │Lockout   │ │Hang 'Em H│ │Ascension │ │Blood Gulc│ │Midship   │
+ │Halo 2 · …│ │Halo 1 · …│ │Halo 2 · …│ │Halo 1 · …│ │Halo 2 · …│
+ └──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘
+ START ─────────────────────────────────────────────────────────────────
+ ┌[▣] Open level   ›┐ ┌[▣] New scenario ›┐ ┌[▣] Devices      ›┐ ┌[▣] Packages  ›┐
+ │Pick a level from │ │Name a scenario,  │ │Build, install and│ │Packages, pat… │
+ └──────────────────┘ └──────────────────┘ └──────────────────┘ └───────────────┘
+ ┌[▣] Game content ›┐ ┌[▣] Tag library  ›┐ ┌[▣] Disc and maps›┐
+ └──────────────────┘ └──────────────────┘ └──────────────────┘
 ```
 
 | Part | Does |
 |---|---|
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
-| Safe start | After a run that did not end: the warning and **Start safe**. With no session left it says so, and the offer is withdrawn |
-| Unsaved text | Strings a run that did not end left unsaved, apart from Continue: each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
-| Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
-| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
+| Safe start | After a run that did not end: a calm blue band (`controls::notice`) saying Studio did not close properly, with **Start safe** at its right. With no session left it says so |
+| Unsaved text | Strings a run that did not end left unsaved, apart from Continue: a band, then each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
+| Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing. A band while the hero holds a level; the welcome hero's own words otherwise |
+| Hero | One of three, each with one primary action. **Continue** while a session is held (below). **Return to editor** (`workspace-resume`) when Home is shown over an open level: that level, and "Your tabs and edits are as you left them". Else the welcome. With a level opened before, it picks up the last one over its picture ("Pick up Beaver Creek", "Or open another level ..."): **Open <level>** (`get-started-pick-up`) opens it, **Open level** beside it. With none, it says what the install needs next over the Halo 2 poster, and **Open level** is its action |
+| Hero look | The level's picture full bleed, cropped to fill (`welcome::cover`), under a scrim dark where the words are (`HERO_SCRIM`); on a hero 720 pt or wider the picture again, framed at the right. A level with no picture, a package or a layout gets its poster instead. A 3 pt rail in the poster's ink at the left, an eyebrow of tracked capitals (`Continue · Halo 2 · Multiplayer`), the name in SemiBold 34, the game's description of the level, then the status lines and the actions. Its height is 22 % of its width between 196 and 260 pt, or what its words need; the framed picture never makes it taller |
+| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`). It is in the welcome hero, else the first start tile; one `get-started-open` is drawn either way |
 | **New scenario** | The New scenario dialog |
-| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
-| Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Disc and maps** (the Maps page below). Each is one two-line target: its title, its description 5 pt under it, equal 10 pt insets above and below, a chevron at the right, then a hairline (`ui/workspace.rs` `destination`) |
+| **Continue** | The session the last run left, held, not applied. The hero names the level (its game's name, else the level, package or tool), the source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why. Blockers carry a red glyph, a failed Continue an amber one |
+| Recent levels | The levels last opened (`app::tags_side::resolve`) as a gallery: cards at least 184 pt wide, up to six a row, 12 pt apart, in whole rows only: one row when they fill it, else at most two full rows (`welcome::whole_rows`), never a card alone. **More levels…** (`get-started-more-levels`) at the heading's end opens the level picker. A menu or shared map goes by its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`), on the card and in the picker. Each is a 16:9 picture over its name and `game · file` line, with when it was opened on a pill (**Open now**, and an accent border, for the open level); the tooltip has its description. A level with no picture gets a poster |
+| Poster | A designed stand-in, never a lone glyph: a wash from its tone's lit top to its deep foot, a sheen, a ring's arc on its horizon, the level kind's glyph faint at the top right and its name in SemiBold 20 at the foot. The tone is its game and mode (`welcome::POSTER_*`): Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, campaign and multiplayer; slate for anything else |
+| Start | Tiles, at least 184 pt wide, up to seven a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Disc and maps** (the Maps page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
 
 ### Continue
 

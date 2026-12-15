@@ -3,8 +3,9 @@
 //! beside the form, so its parts are three buttons with counts on the
 //! view row (**Preview**, **Links 67**, **Changes 2**). One opens the
 //! drawer, 320 wide and the body's height, over the form's right edge;
-//! the same button or Escape closes it. The Changes body is the seam the
-//! Changes lens fills; until it does, it holds the pending edits list.
+//! the same button or Escape closes it. Its Changes is the Changes account
+//! (`changes`) with Field, Draft and State, a row opening to its three
+//! values; its count is the write chip's.
 
 use dear_imgui_rs::Ui;
 use tags::repo::TagKey;
@@ -13,7 +14,6 @@ use crate::app::graph::Address;
 use crate::app::tag_doc::TagEntry;
 use crate::app::tag_view::DrawerPart;
 use crate::app::{Action, App};
-use crate::fields::row;
 use crate::theme;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
@@ -30,7 +30,7 @@ pub fn labels(links: Option<usize>, changes: Option<usize>) -> [String; 3] {
 /// The counts the buttons show for the tag at `address`.
 pub fn counts(app: &mut App, st: &mut super::TagsUi, address: &Address, id: Option<map::TagId>) -> [String; 3] {
     let links = super::aside::link_total(app, st, address);
-    let changes = id.and_then(|id| row::unsaved(app.shown_tags(), id));
+    let changes = id.map(|id| super::changes::unsaved(app, &mut st.changes, id));
     labels(links, changes)
 }
 
@@ -81,13 +81,10 @@ pub fn draw(
             super::more(ui, app, st, t, actions);
         }
         DrawerPart::Links => super::links(ui, app, st, &Address::tag(key), t.id, super::LINK_ROWS.1, actions),
-        DrawerPart::Changes => changes(ui, app),
+        DrawerPart::Changes => {
+            super::changes::body(ui, app, &mut st.changes, &mut st.changes_view, t.id, super::changes::Fit::Drawer, actions)
+        }
     }
-}
-
-/// The seam the Changes lens fills: today's pending edits list.
-fn changes(ui: &Ui, app: &mut App) {
-    crate::ui::patches::section(ui, app, false);
 }
 
 #[cfg(test)]
