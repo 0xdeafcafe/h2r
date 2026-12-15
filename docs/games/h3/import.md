@@ -468,7 +468,7 @@ A change that touches two parts raises both. A HUD change that alters which HUDs
 
 | File | Holds |
 |---|---|
-| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.262 level.262 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
+| `<store>/halo3/converter` | the version text, every part in table order: `h3.262 structure.263 level.263 bitmaps.1 sounds.1 hud.262 strings.262 cast.262`. The `halo3` package's stamp keys on the same text |
 | `<store>/halo3/parts` | per map, the version text its output was made under: `<stem><TAB><text>`, written as the map's receipt is |
 | `<store>/halo3/jobs` | per multiplayer map, what its packs read beyond the map set: `<stem><TAB><BSP count><TAB><render method>…`, written as the map's receipt is ([Packs alone](#packs-alone)) |
 

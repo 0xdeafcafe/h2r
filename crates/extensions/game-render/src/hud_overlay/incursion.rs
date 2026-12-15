@@ -161,6 +161,9 @@ pub(crate) fn draw(scene: &FrameScene) {
         clip: ClipRect::full(size),
     };
 
+    if let Some(total) = objective.merit {
+        label(&mut c, &format!("{total} Merit"), width / 2., 11., 18., 180.);
+    }
     let w = label(
         &mut c,
         objective.text,

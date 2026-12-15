@@ -35,9 +35,13 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
 
-Objectives can
-require a single control, a relay through both controls in the chosen
-order, or either control. Exits can require tunnels or open passes after
+In native play the waypoint tracks the nearest surviving defender first.
+Sweep requires clearing the defenders and reaching the upper deck.
+Recover picks up intel at the marked control and delivers it at the other.
+Losing the carrier resets the pickup.
+
+Extract accepts either marker after
+clearance. Director selects the task. Exits can require tunnels or open passes after
 destinations 1–3. The starting canyon and terminal remain unchanged.
 
 Studio applies these choices before comparing candidate routes and to
@@ -68,13 +72,14 @@ Native play also requires `incursion.status.native_ready`. Check
 within 42 world units horizontally of the ally or past its X coordinate
 on either fork activates the encounter.
 
-The host checks one ally on the
-ramp and one to three defenders on the upper landing against the walk
-binding, class and teams. Defenders stand three units apart.
+The host checks one ally on the ramp and one to three defenders on the
+upper landing against the walk binding, classes and teams. The first
+defender starts inside the deck control radius. Additional defenders
+cover its approach at five and eight world units from the control.
 
-Vehicle
-travel at reveal and clearing the last group with the ally alive each
-add one defender. A player death resets the next group to one.
+The Director starts with two defenders. Driving at reveal or clearing
+the previous group with the ally alive raises the count to three.
+A player death takes precedence and reduces the next group to one.
 
 An ally can transfer squads when boarding. The host verifies the seat
 and actor identity, then leaves the receiving squad intact on retirement.
@@ -86,8 +91,12 @@ between the posts at 0.6 world units above each floor must clear the
 solid hulls. This checks geometry only. Placement failure ends the run.
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
-The encounter's `native.actors` list identifies the roster and `mobile: false`
-indicates that no travel orders are issued. The [Rush pilot](director.md#incursion-pilot)
+The encounter's `native.actors` list identifies the roster. Studio requires
+`area_orders: true` on activation.
+
+The Marine holds the crest and defenders
+contest the landing on the checked strip. `mobile: false` excludes patrols
+between sites. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 
 Both neural modes use local inference without Rush or a language model.
@@ -126,7 +135,22 @@ foot or a qualified return, just like a deck.
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on the sum of distance and affinity. Affinity rewards road choice, driving, exploration, visits and returns. Neutral evidence adds zero. Both scores are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage response. Distance and affinity are null without a previous shaped design. |
+| `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. It is zero on the first proposal. |
+
+A scale change adds 0.32 to the score, or 0.95 after two consecutive
+destinations of one scale. Repeating the last published task costs 0.65.
+A forced task applies to all candidates.
+
+Compact forks bring the outer bank
+up against the high road. Wide forks lower it to open the view. Both keep
+the same running surface and gate locations.
+
+After an open pass, the Director favours a compact approach. After a
+projecting tunnel rib, it favours a wider approach. On a wide approach,
+exploring on foot increases the preference for a low tunnel at the exit.
+Driving favours headroom and longer openings, while revisiting favours
+daylight farther around the turn.
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values
@@ -165,9 +189,15 @@ changes the five bays between the mouth and the sealed end.
 
 | Section entry | Geometry | Training preference |
 |---|---|---|
-| 1 | Shoulder projects up to one extra world unit inward | Exploration on foot favours a deeper overhang |
-| 2 | Skylights in bays 1 and 4, 2 and 4, or 2 and 5, with breaks at 85 and 170 | A return favours light farther along the bend |
+| 1 | Shoulder projects up to one extra world unit inward. Values above 128 also lower and narrow the ribs between openings. | Exploration on foot favours a deeper overhang |
+| 2 | Skylights in bays 1 and 4, 2 and 4, or 2 and 5, with breaks at 85 and 170. The entry curve shifts up to 3 world units toward the first opening. | A return favours light farther along the bend |
 | 3 | Opening length along the road grows from 3.2 to 5.2 world units | Driving and lookout interest favour wider openings |
+
+The third bay lies between the two openings. At maximum projection its
+central clearance falls to 3.8 world units and the two feet stand 8.4
+units apart. The solver sweeps a vehicle envelope of radius 1.5 and
+height 2.5 along every four-unit road segment through the five bays.
+The last 32 units of the centre line keep the same bend and gate sightline.
 
 The network can also choose a pass. A section
 requires a shape and a nonterminal tunnel. A shaped tunnel without a
@@ -227,7 +257,9 @@ and the open drive on the permanent ground.
 | Clear the passage | After the gameplay check, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
 | Paint the destination in | When the renderer sees the first web gone, the destination forms from the join outward in 2.5 to 4.5 seconds. Wire outlines lead, a band of hard-light panels fills them, and the panels cool into the material. Ground rises into place behind the fill. The order follows the structure, from the floor up the walls to the roof. Until the first cut, the destination draws whole behind the webs. |
 
-The paint-in changes drawing only. Every piece and its collision arrive with the staged upload, and each cut removes its web and collision together. The fill starts at the join while two webs still stand, so it leads the player into the destination. The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
+The paint-in changes drawing only. Every piece and its collision arrive with the staged upload, and each cut removes its web and collision together. The fill starts at the join while two webs still stand, so it leads the player into the destination.
+
+The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
 
 `report.webs` lists the release order. The `reveal` trace records the
 destination once, before the frame wait. Each acknowledged removal adds a

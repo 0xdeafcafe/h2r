@@ -22,6 +22,7 @@ pub mod ground;
 pub mod commands;
 pub mod edit_owner;
 pub mod content_sources;
+pub mod content_library;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
@@ -72,6 +73,7 @@ pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
 pub mod bsp_edit;
+pub mod bsp_surface;
 pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;
@@ -1212,9 +1214,14 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The selected tag's shared-map line, for the tag and revision.
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
-    /// Another map of the source shown read-only in the Tags tool (a
-    /// shared cache), beside the open map's document ([`Self::tags`]).
+    /// Another map of the source shown and edited in the Tags tool (a
+    /// shared cache, another level), beside the open map's document
+    /// ([`Self::tags`]).
     pub(crate) tag_browse: Option<tag_browse::Browse>,
+    /// Browses left with unsaved edits, kept until Save files them, their
+    /// map is browsed again or the edits are discarded
+    /// (`App::keep_browse`).
+    pub(crate) browse_kept: Vec<tag_browse::Browse>,
     /// The clipboard (`app::interact`).
     pub(crate) interact: interact::Interact,
     nav: NavHistory,
@@ -1432,6 +1439,7 @@ impl App {
             tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
+            browse_kept: Vec::new(),
             interact: Default::default(),
             nav: NavHistory::default(),
             doc_trail: Default::default(),
@@ -1554,9 +1562,11 @@ impl App {
             // Our screens' edits are files of the checkout; a retail
             // screen's are the map's, as the tag editor's are.
             ToolKind::UiScreens => self.ui_screens.edit.dirty(),
-            // The tag editor's edits are the map's: the scenario session
-            // saves them and its dirty mark counts them.
-            ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => false,
+            // The tag editor's edits of the open map are the map's: the
+            // scenario session saves them and its dirty mark counts them.
+            // A browsed map's are the Tags tool's own until Save files them.
+            ToolKind::Tags => !self.browse_unsaved().is_empty(),
+            ToolKind::Scripts | ToolKind::Package => false,
             // Bitmap edits reach the map's save when it runs
             // (`push_bitmap_changes`): unsaved until then, and while the
             // map holds changes it has not written.
@@ -1838,7 +1848,9 @@ impl App {
                 // The map no longer holds what they would have written.
                 self.push_bitmap_changes();
             }
-            ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
+            // The browsed maps' drafts: the open map's are its session's.
+            ToolKind::Tags => self.discard_browsed(),
+            ToolKind::Scripts | ToolKind::Package => {}
         }
     }
 
@@ -1929,7 +1941,19 @@ impl App {
             }
             Action::Save => {
                 self.push_bitmap_changes();
-                self.save_map();
+                // A browsed map's edits save with the open map's, to the
+                // edit target: with no map open, or none edited, they are
+                // all Save writes.
+                let browsed = !self.browse_unsaved().is_empty();
+                if browsed {
+                    match self.save_browsed() {
+                        Ok(said) => self.info(said),
+                        Err(e) => self.error(e),
+                    }
+                }
+                if !browsed || self.session.is_dirty() {
+                    self.save_map();
+                }
             }
             Action::SaveMapAs(path) => {
                 self.push_bitmap_changes();
@@ -2526,12 +2550,14 @@ impl App {
             ToolKind::Hud => self.hud_undo_redo(undo),
             ToolKind::Tags => {
                 self.sync_tags();
-                let r = if undo {
-                    self.tags.undo()
-                } else {
-                    self.tags.redo()
-                };
-                self.push_tag_patches();
+                // The document the Tags tool shows: a browsed map's steps
+                // are its own draft's.
+                let of = self.shown_of();
+                let doc = self.tags_of_mut(of);
+                let r = if undo { doc.undo() } else { doc.redo() };
+                if of == edit_target::TagsOf::Open {
+                    self.push_tag_patches();
+                }
                 if let Some(label) = &r {
                     let msg = format!("{} {label}", if undo { "undid" } else { "redid" });
                     self.info(msg);
@@ -2633,20 +2659,19 @@ impl App {
     fn run_tag(&mut self, action: TagAction) {
         self.sync_tags();
         if let Some(b) = self.tag_browse.as_mut() {
-            // A browsed map's tags are shown, not edited.
-            let r = match action {
+            // A browsed map's tags are edited as the open map's are, into
+            // their own draft (`TagsOf::Browsed`).
+            match action {
                 TagAction::Select(id) if b.doc.tag(id).is_some() => {
                     b.doc.selected = Some(id);
                     self.disc.browse_field = None;
                     self.remember_tag(id, true);
-                    Ok(())
                 }
-                TagAction::Select(id) => Err(format!("no tag {:#010x} in {}", id.0, b.map)),
-                TagAction::Seal => Ok(()),
-                _ => Err(tag_browse::BROWSING.to_owned()),
-            };
-            if let Err(e) = r {
-                self.error(e);
+                TagAction::Select(id) => {
+                    let e = format!("no tag {:#010x} in {}", id.0, b.map);
+                    self.error(e);
+                }
+                action => self.run_tag_on(edit_target::TagsOf::Browsed, action),
             }
             return;
         }
@@ -2654,9 +2679,17 @@ impl App {
     }
 
     pub(crate) fn run_map_tag(&mut self, action: TagAction) {
+        self.run_tag_on(edit_target::TagsOf::Open, action);
+    }
+
+    /// Run a tag command on document `of`: the open map's tags hand their
+    /// changed runs to the session; a browsed map's stay its draft until
+    /// Save (`App::save_browsed`).
+    pub(crate) fn run_tag_on(&mut self, of: edit_target::TagsOf, action: TagAction) {
         let Some(action) = self.gate_tag_action(action) else {
             return;
         };
+        let open = of == edit_target::TagsOf::Open || self.tag_browse.is_none();
         // Held for the tab's Edit both when it meets shared data.
         let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
         let named = tag_shared::action_tag(&action);
@@ -2670,45 +2703,25 @@ impl App {
                     Err(format!("no tag {:#010x} in this scenario", id.0))
                 }
             }
-            TagAction::Write(w) => self.tags.write(w),
+            // The shape tool reads and draws the open level's physics.
+            TagAction::SetPhysicsShape { .. } if !open => Err(
+                "a physics shape is edited on the level the World shows: open the map in the Scenario tool".to_owned(),
+            ),
             TagAction::SetPhysicsShape { tag, kind, index, edit } => {
                 self.edit_physics_shape(tag, kind, index, &edit)
             }
-            TagAction::Block {
-                tag,
-                pair,
-                layout,
-                op,
-            } => self.tags.block_op(tag, pair, &layout, &op),
-            TagAction::SetString {
-                tag,
-                address,
-                text,
-                label,
-            } => self.tags.set_string(tag, address, &text, &label),
-            TagAction::ResizeData {
-                tag,
-                element,
-                layout,
-                field,
-                bytes,
-                label,
-            } => self
-                .tags
-                .resize_data(tag, element, &layout, field, &bytes, &label),
-            TagAction::Seal => {
-                self.tags.seal();
-                Ok(())
-            }
+            action => edit_target::run_on(self.tags_of_mut(of), action),
         };
         match r {
             Ok(()) => {
                 self.note_tag_edit(named, None);
-                self.push_tag_patches()
+                if open {
+                    self.push_tag_patches()
+                }
             }
             Err(e) => {
                 if let Some(a) = &held {
-                    self.hold_shared(a, &e);
+                    self.hold_shared(of, a, &e);
                 }
                 self.note_tag_edit(named, Some(&e));
                 self.error(e)
@@ -2866,9 +2879,6 @@ impl App {
             self.set_content_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path }.to_owned());
             self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
             self.imports_show(true, Some(::campaign_evolved_import::game()));
-            if self.frame.widths.drawer.is_none() {
-                self.frame.widths.drawer = Some(360.0);
-            }
             self.imports.picked = None;
             self.imports.log = None;
             self.info(format!("scanning Campaign Evolved source {}", path.display()));
@@ -2925,7 +2935,10 @@ impl App {
                 self.source = Some(source);
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
+                // Another source: its maps are not the browsed ones, whose
+                // unsaved edits the unsaved-edits list asked about.
                 self.tag_browse = None;
+                self.browse_kept.clear();
                 self.read_halo2_cards(path.to_owned());
                 self.session.close();
                 self.loaded = None;
@@ -3088,7 +3101,7 @@ impl App {
                 missed.push("the tag changes (edits do not go to a package here)".to_owned());
             }
         } else {
-            match self.save_tags(id, None, None) {
+            match self.save_tags(edit_target::TagsOf::Open, id, None, None) {
                 Ok(r) => {
                     if r.applied > 0 {
                         held.push(edit_target::tag_edits(r.applied));
@@ -3208,6 +3221,8 @@ mod audition_tests;
 mod sound_mouth_tests;
 #[cfg(test)]
 pub(crate) mod map_cards_tests;
+#[cfg(test)]
+pub(crate) mod content_library_tests;
 #[cfg(test)]
 mod map_pack_tests;
 #[cfg(test)]

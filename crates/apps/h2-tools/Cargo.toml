@@ -19,6 +19,7 @@ game-registry.workspace = true
 h1-game.workspace = true
 h2-game.workspace = true
 h3-game.workspace = true
+campaign-evolved-game.workspace = true
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
 cli-common = { path = "../cli-common" }

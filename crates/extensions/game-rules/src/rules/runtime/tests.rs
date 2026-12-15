@@ -190,6 +190,26 @@ fn a_record_naming_the_builtin_slayer_starts_it_and_sets_the_record() {
 }
 
 #[test]
+fn merit_only_scores_in_incursion_and_kills_do_not_score_twice() {
+    let store = Local::default();
+    let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+    let blob = ir.encode();
+    let s = shared(&store, Box::new(move |_| Ok(blob.clone())));
+    let (m, _) = guest(block(prefix(&ir.id()), 0), SLAYER);
+    let mut rt = s.lock();
+    let line = rt.start(&m, false);
+    assert!(line.contains("Incursion"), "{line}");
+    rt.kill(&m, 0, Some(1));
+    rt.bank_merit(1, 350);
+    let work = rt.pre_tick(&m).unwrap();
+    assert_eq!(work.calls, [Call::Score { player: 1, delta: 350 }]);
+    let (m, _) = guest(block(prefix(&slayer().id), 0), SLAYER);
+    rt.start(&m, false);
+    rt.bank_merit(1, 350);
+    assert!(rt.running().unwrap().pending().is_empty());
+}
+
+#[test]
 fn a_kill_scores_through_score_add_at_the_next_tick_boundary() {
     let store = Local::default();
     let s = shared(&store, Box::new(no_fetch));

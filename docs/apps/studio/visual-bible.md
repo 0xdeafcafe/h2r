@@ -203,7 +203,7 @@ and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 
 | Need | Method (built) | Use |
 |---|---|---|
-| Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read another map's tags read-only |
+| Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read (and edit) another map's tags |
 | Find the tags | `disc.search`, `tag.list {query}`, `tag.uses {tag}`, `tag.refs` | resolve a `local` evidence entry to exact tags; where a shader is used |
 | Context frame | `view.camera`, `view.lighting {mode: "game"}`, `view.snapshot {out, size, camera}` | the thing in its level |
 | Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | the game renderer's `flat` view: base colour alone; `lightmap` shows the lightmap term alone; the Draft and the game's picture both draw them |

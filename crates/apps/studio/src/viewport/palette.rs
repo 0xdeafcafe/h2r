@@ -92,7 +92,7 @@ impl Palette {
         let down = ui.is_mouse_down(MouseButton::Left);
         let dl = theme::paint();
         let mut answer = Answer { over: inside(mouse, a, b) || self.grab.is_some(), ..Answer::default() };
-        dl.add_rect(a, b, theme::faded(theme::PANEL, 0.94)).rounding(8.0).filled(true).build();
+        dl.add_rect(a, b, theme::faded(theme::CANVAS, 0.94)).rounding(8.0).filled(true).build();
         dl.add_rect(a, b, theme::CONTROL_BORDER).rounding(8.0).build();
 
         // The title: the mode's name, and the handle to drag by.

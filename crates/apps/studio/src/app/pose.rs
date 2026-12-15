@@ -310,7 +310,7 @@ impl Backdrop {
     pub fn colour(self) -> [f64; 3] {
         let c = match self {
             Backdrop::Dark => crate::theme::STAGE,
-            Backdrop::Mid => crate::theme::PANEL,
+            Backdrop::Mid => crate::theme::CANVAS,
             Backdrop::Light => crate::theme::FAINT,
         };
         [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]

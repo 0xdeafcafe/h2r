@@ -1242,10 +1242,11 @@ fn a_closed_menu_page_gives_the_front_back() {
         assert!(!strip(&app).0.contains(&key), "{id} left the strip");
     }
 
-    // No level, no game: the Engine pages and Devices still open and close.
+    // No level, no game: the Engine pages, Devices and Imports still open
+    // and close.
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
-    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Pose] {
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose] {
         bare.open_page(link.key()).unwrap();
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));

@@ -1230,6 +1230,7 @@ fn a_take_from_a_converted_level_builds_the_level_copy() {
             },
         )]),
         donors: BTreeMap::from([("halo3_camp".to_owned(), BTreeSet::from([only.clone()]))]),
+        forks: BTreeMap::new(),
     };
     let take = |from: &str| {
         Patch::take("p-0001", "scen:halo3\\camp\\only", from, None, Maps::Names(vec!["p".into()])).unwrap()

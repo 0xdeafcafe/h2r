@@ -410,6 +410,24 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
     return vec4f(c + ice * (wire * 1.6 * exp(-age * 2.2) + 0.2 * exp(-age * 4.0)), 1.0);
 }
 
+// Use the same image at a second orientation and scale. The broad bands
+// follow mesh coordinates so they meet across patches and stay fixed when
+// the ground rises. Keep one sample dominant outside the transition bands.
+fn ground_turn(uv: vec2f) -> vec2f {
+    return vec2f(0.57 * uv.x - 0.39 * uv.y, 0.39 * uv.x + 0.57 * uv.y);
+}
+
+fn ground_blend(p: vec3f) -> f32 {
+    let field = sin(dot(p, vec3f(0.72, 0.31, -0.65)))
+              + sin(dot(p, vec3f(-0.43, 0.83, 0.26)))
+              + 0.6 * sin(dot(p, vec3f(1.09, -0.57, 0.92)));
+    return mix(0.10, 0.90, smoothstep(-1.0, 1.0, field));
+}
+
+fn ground_sample(uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+    return textureSampleGrad(base_map, linear, ground_turn(uv) + vec2f(0.37, 0.61), ground_turn(dx), ground_turn(dy));
+}
+
 @fragment
 fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     var base = textureSample(base_map, linear, v.uv.xy);
@@ -435,16 +453,29 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     }
     // A heightfield's horizontal axes are (+X, -Y). As it turns up a
     // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
-    // used on upright wall faces. Low grades keep a single texture read.
+    // used on upright wall faces. Low grades need only the top projection.
     // Take derivatives before the slope branch so each side can filter
     // by its own projected texel footprint even at a change of slope.
     let dx = dpdx(v.uv);
     let dy = dpdy(v.uv);
+    let varied = frame.ambient.w > 0.0 && channel == 11u;
+    var blend = 0.0;
+    if (varied) {
+        blend = ground_blend(v.uv);
+        base = mix(base, ground_sample(v.uv.xy, dx.xy, dy.xy), blend);
+    }
     if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
         let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
         let weights = a * a;
-        let side_x = textureSampleGrad(base_map, linear, vec2f(-v.uv.y, v.uv.z), vec2f(-dx.y, dx.z), vec2f(-dy.y, dy.z));
-        let side_y = textureSampleGrad(base_map, linear, v.uv.xz, dx.xz, dy.xz);
+        let u = vec2f(-v.uv.y, v.uv.z);
+        let ux = vec2f(-dx.y, dx.z);
+        let uy = vec2f(-dy.y, dy.z);
+        var side_x = textureSampleGrad(base_map, linear, u, ux, uy);
+        var side_y = textureSampleGrad(base_map, linear, v.uv.xz, dx.xz, dy.xz);
+        if (varied) {
+            side_x = mix(side_x, ground_sample(u, ux, uy), blend);
+            side_y = mix(side_y, ground_sample(v.uv.xz, dx.xz, dy.xz), blend);
+        }
         base = (side_x * weights.x + side_y * weights.y + base * weights.z)
              / (weights.x + weights.y + weights.z);
     }

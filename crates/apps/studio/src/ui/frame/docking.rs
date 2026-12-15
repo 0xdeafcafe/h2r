@@ -49,7 +49,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
         Panel::Library => !home_parked(app),
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => true,
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -298,7 +298,7 @@ impl Studio {
                 let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
                 ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
                 if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
-                    ui.open_popup(RAIL_MORE_LIST);
+                    crate::ui::controls::open_popup_below(ui, RAIL_MORE_LIST);
                 }
                 ui.set_item_tooltip(format!("Out of view: {}. Scroll the rail or pick one here.", names.join(", ")));
                 let rows: Vec<controls::MenuRow<Panel>> = hidden
@@ -309,7 +309,7 @@ impl Studio {
                         Some(controls::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
                     })
                     .collect();
-                ui.begin_popup(RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
+                crate::ui::controls::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
             })
             .flatten()
     }
@@ -335,7 +335,7 @@ impl Studio {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
             }
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => {
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => {
                 if let Some(d) = panel.drawer() {
                     self.drawer_body(ui, app, gpu, d, r, actions);
                 }

@@ -127,6 +127,35 @@ struct Entry {
     model: Arc<BodyModel>,
 }
 
+// Both triangles of a cell start at i00. The shader reads the channel
+// flat from this first vertex, so a paving slab sharing the other three
+// corners with grass still keeps its exact UVs.
+type SurfaceSpan = (usize, std::ops::Range<usize>, u8);
+
+fn ground_spans(spans: &mut Vec<SurfaceSpan>, index: usize, model: &Model, materials: &[String]) {
+    for draw in &model.draws {
+        match materials[usize::from(draw.material)].as_str() {
+            r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
+            | r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks"
+            | "starter/covenant_rock" => {}
+            _ => continue,
+        }
+        let start = draw.first_index as usize;
+        for cell in model.indices[start..start + draw.index_count as usize].chunks_exact(6) {
+            debug_assert_eq!(cell[0], cell[3]);
+            let first = cell[0] as usize;
+            if let Some((i, range, _)) = spans.last_mut()
+                && *i == index
+                && range.end == first
+            {
+                range.end += 1;
+            } else {
+                spans.push((index, first..first + 1, 11));
+            }
+        }
+    }
+}
+
 /// The models of the set as of the mesh change count and the base map
 /// loads' count.
 #[derive(Default)]
@@ -134,6 +163,7 @@ pub struct Meshes {
     at: Option<(u64, u64)>,
     materials: Vec<String>,
     entries: Vec<Entry>,
+    ground: Arc<[SurfaceSpan]>,
 }
 
 impl Meshes {
@@ -147,6 +177,7 @@ impl Meshes {
         self.at = Some((mesh_rev, loads));
         let mut materials: Vec<String> = Vec::new();
         let mut entries = Vec::new();
+        let mut ground = Vec::new();
         let grids: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p.grid.as_ref())).collect();
         for p in all {
             let [x, y] = p.grid.at;
@@ -164,6 +195,9 @@ impl Meshes {
                 continue;
             }
             let model = Model::build(&input);
+            if instance_draw::incursion_ground(&p.id).is_some() {
+                ground_spans(&mut ground, entries.len(), &model, &materials);
+            }
             let used: std::collections::BTreeSet<u16> = model.draws.iter().map(|d| d.material).collect();
             let bases = used
                 .into_iter()
@@ -174,6 +208,7 @@ impl Meshes {
         }
         self.materials = materials;
         self.entries = entries;
+        self.ground = ground.into();
         true
     }
 
@@ -245,7 +280,10 @@ pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup
         instance_draw::request(&names, running);
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
-    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    let (mut group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    if agent::hot::region::is_incursion(running) {
+        group.formation.spans = Arc::clone(&meshes.ground);
+    }
     if group.set.bodies.is_empty() {
         return (None, Vec::new(), grids);
     }
@@ -377,6 +415,41 @@ mod tests {
         let (_, model) = built(&p);
         let by: Vec<_> = model.draws.iter().map(|d| (d.material, d.index_count)).collect();
         assert_eq!(by, [(0, 32 * 64 * 6), (1, 32 * 64 * 6)]);
+    }
+
+    #[test]
+    fn natural_ground_tags_both_triangles_without_spilling_into_shared_paving() {
+        let mut p = flat();
+        p.id = "live.0.ground.-1.0".into();
+        p.materials = vec![
+            r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground".into(),
+            r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks".into(),
+            "starter/covenant_rock".into(),
+            "starter/forerunner_floor".into(),
+        ];
+        let mut w = vec![0u8; CELLS * CELLS * 4];
+        for (i, cell) in w.chunks_exact_mut(4).enumerate() {
+            cell[i % 4] = 255;
+        }
+        p.weights = Some(Arc::new(w));
+        let mut other = p.clone();
+        other.id = "hand-painted".into();
+        let mut meshes = Meshes::default();
+        meshes.refresh(1, 0, &[p, other], &|_| None);
+        let mut tags = vec![0; SAMPLES * SAMPLES];
+        for (index, range, channel) in meshes.ground.iter() {
+            assert_eq!(*index, 0);
+            tags[range.clone()].fill(*channel);
+        }
+        let model = &meshes.entries[0].model.model;
+        for draw in &model.draws {
+            let first = draw.first_index as usize;
+            let paving = meshes.materials[usize::from(draw.material)] == "starter/forerunner_floor";
+            for triangle in model.indices[first..first + draw.index_count as usize].chunks_exact(3) {
+                assert_eq!(tags[triangle[0] as usize], if paving { 0 } else { 11 });
+            }
+        }
+        assert_eq!(tags.iter().filter(|&&c| c == 11).count(), CELLS * CELLS * 3 / 4);
     }
 
     #[test]

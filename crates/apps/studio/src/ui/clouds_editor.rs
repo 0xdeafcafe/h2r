@@ -478,7 +478,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
     }
     let popup = format!("##{id}-exact");
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     st.end(ui, &id);
     let dl = ui.get_window_draw_list();
@@ -501,7 +501,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
         None => dl.add_text([origin[0] + 6.0, text_y], theme::TEXT, labels),
     }
     drop(dl);
-    if let Some(_open) = ui.begin_popup(&popup) {
+    if let Some(_open) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let mut x = v;
         ui.set_next_item_width(96.0);
         if ui.is_window_appearing() {
@@ -532,12 +532,12 @@ fn swatch(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, fi
     let shown = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0];
     ui.group(|| {
         if ui.color_button_config(format!("##{id}"), shown).size([BAR_H + 4.0, BAR_H + 4.0]).build() {
-            ui.open_popup(&popup);
+            crate::ui::controls::open_popup_below(ui, &popup);
         }
         controls::readout(ui, label, None);
     });
     ui.set_item_tooltip(about);
-    if let Some(_open) = ui.begin_popup(&popup) {
+    if let Some(_open) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let mut rgb = [c[0], c[1], c[2]];
         if ui.color_picker3("##picker", &mut rgb) {
             let begin = st.begin(&id);

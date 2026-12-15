@@ -1976,19 +1976,19 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        // The head says where edits go and holds Tag actions; the fold of
-        // the preview and Links is on its view row, under them.
+        // The head says where edits go and holds Tag actions; the side
+        // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
         assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
-        if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
+        if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
-            h.step(&mut app, &click("##tag-aside-hide")).unwrap();
+            h.step(&mut app, &click("##tag-aside-fold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(app.frame.widths.links_hidden);
-            h.step(&mut app, &click("##tag-aside-show")).unwrap();
+            assert!(app.frame.aside_folded);
+            h.step(&mut app, &click("##tag-aside-unfold")).unwrap();
             h.frames(&mut app, 2).unwrap();
-            assert!(!app.frame.widths.links_hidden);
+            assert!(!app.frame.aside_folded);
         }
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
@@ -3139,9 +3139,11 @@ mod tests {
     }
 
     /// The tag tree holds the invented tree's tags on the Repository (one
-    /// for a shared tag, one for a tag the maps hold differently), the
-    /// search lists ranked hits. A click opens the result as fields, and
-    /// Reveal in tree opens the result's folders and selects it.
+    /// for a shared tag, one for a tag the maps hold differently). Words in
+    /// folder order keep the tree to the matches with their folders open,
+    /// and clearing them gives back the folders; by type they list ranked
+    /// hits. A click opens the result as fields, and Reveal in tree opens
+    /// the result's folders in the tree by folder and selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
         use crate::script::{Button, Step};
@@ -3164,11 +3166,25 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // Type a partial name to get a result without opening folders.
+        // In folder order a partial name keeps the tree to its match, the
+        // match's folders open; clearing it gives back the closed folders.
         let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
         let result = "###library-result-tag:weap:objects\\weapons\\rifle";
         assert!(!h.studio.library.is_open("objects"));
         assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
+        h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("rif".into())).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
+        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the match is drawn in the tree");
+        assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-scenarios")), "no match under it");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(shown(&h).len(), 4);
+        assert!(!h.studio.library.is_open("objects"), "the user's folders come back");
+        // View by Type lists the ranked results instead.
+        app.frame.tags_home.by_type = true;
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Type("rif".into())).unwrap();
         h.frames(&mut app, 3).unwrap();
@@ -3184,6 +3200,7 @@ mod tests {
         assert_eq!(link.lens, "primary");
         h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
+        assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
         assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
         h.scene.find("win:bench-head").unwrap();

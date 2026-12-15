@@ -51,30 +51,37 @@ a window-drawn dialog, so a headless Studio refuses it
 (`app::dialogs::DIALOGS`).
 
 ```text
-+--------------------------------------------------------------+
-| About ick                                                  x |
-|  ick   the Halo 2 editing kit, again: h2studio, ...   [ OK ] |
-|        H2EK and the .ASS Error! homage             +--------+ |
-|        commit, branch, build time                  | photo  | |
-|        credits                                     |240x480 | |
-|                                                    |.ASS Err| |
-+--------------------------------------------------------------+
++----------------------------------------------------------------------+
+| About ick                                                          x |
+| +------+  ick                                         +-----------+  |
+| | mark |  The Halo 2 editing kit, again.              |           |  |
+| +------+  Version, Commit, Built, Platform            |   photo   |  |
+|           After H2EK -----------------------------    |  240x480  |  |
+|           the homage, wrapped to the column           |           |  |
+|           Where things are -----------------------    |           |  |
+|           [Cmd+K] Command bar  [Cmd+P] Quick open     +-----------+  |
+|           Credits, the source link                    |  caption  |  |
+|                                                       +-----------+  |
+| [Copy version info]                                           [ OK ] |
++----------------------------------------------------------------------+
 ```
 
-| Column | Holds |
+| Part | Holds |
 |---|---|
-| Left | the wordmark (`theme::wordmark`) |
-| Middle | what ick is, the H2EK lineage and the homage, the build (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`), the credits |
-| Right | OK at the top right, then the photo frame |
+| Left | ick's icon at 96 pt, a texture of `app_icon::ick::icon`: the [logo slot](#the-logo-slot) when it is filled, else the drawn [mark](#icks-mark) |
+| Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command bar, Quick open, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
+| Right | the photo card (`ui::about::ass_error`) |
+| Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
 
-The photo frame is an homage to the Halo 2 Editing Kit's Error Report,
+The photo card is an homage to the Halo 2 Editing Kit's Error Report,
 which showed a photo captioned ".ASS Error!" (`.ass` was its export
 format). `ui::about::ass_error` draws it:
 
 | | |
 |---|---|
-| Frame | 240 x 480 pt (1:2 portrait) |
-| Caption strip | ".ASS Error!", white on dark, SemiBold, over the bottom 56 pt inside the frame |
+| Photo | fills a 240 x 480 pt frame (1:2 portrait) edge to edge |
+| Caption band | 36 pt below the photo, Studio's `BG`, a 1 pt rule between them: "Not this .ASS again" in white, SemiBold 18, centred; smaller where it would cross the card's edges (`caption_size`) |
+| Border | 1 pt `CONTROL_BORDER` round the card, inside it |
 | Image | `crates/apps/studio/assets/about/ass.jpg`, compiled in (`include_bytes!`), decoded once |
 | Expected size | 480 x 960 px (2x for Retina), under 200 KB |
 | Other sizes | scaled to cover the frame, centred, overflow cropped, never stretched |
@@ -83,9 +90,57 @@ format). `ui::about::ass_error` draws it:
 so `include_bytes!` reads the picture, not a pointer. To swap it, save a
 JPEG at that path (`sips -Z 960 in.jpg --out ass.jpg` on macOS: the longest edge at 960 px; ick crops the rest).
 
-The Problems drawer draws the same widget, scaled to the drawer's height,
-in its corner when the checks finish with no errors and some warnings, as
-H2EK's Error Report did.
+The Problems drawer draws the same card, scaled to the drawer's height
+(`ui::about::card`: the photo kept 1:2 in whole points, the band at least
+16 pt), in its corner when the checks finish with no errors and some
+warnings, as H2EK's Error Report did.
+
+### The logo slot
+
+`logo.png` in `crates/apps/studio/assets/about/` is the owner's override for
+ick's icon. None is committed; with none there, ick draws its
+[mark](#icks-mark).
+
+| | |
+|---|---|
+| File | any PNG (colour or grey, with or without alpha), square; a wider or taller one is centre-cropped to a square |
+| Read | at run time from the checkout ick was built from (`app_icon::ick::LOGO_PATH`), once per process: no rebuild, but a running Studio keeps the icon it started with |
+| Used by | the About window's left column, the unbundled `h2studio` Dock tile and `ick.app`'s `AppIcon.icns`, which `h2 update` and `just mac-studio-dock` write. All take `app_icon::ick::icon`, which scales the logo to each size (each pixel the alpha-weighted mean of the pixels under it) |
+| Size | 1024 x 1024 px covers every iconset size; draw it on Apple's grid (an 824 px plate) to match other Dock icons |
+| Git | `.gitattributes` keeps `assets/about/*.png` out of LFS, so a committed logo is the picture, not a pointer. An unreadable file falls back to the drawn mark |
+
+### ick's mark
+
+`app_icon::ick` (`crates/apps/app-icon/src/ick.rs`) draws ick's mascot
+from shapes at any pixel size: an original holographic head pulling the
+"got the ick" face. It is no one's likeness. Nothing generated is
+committed.
+
+```text
++--------------------------+
+|   .--------.             |  the head: accent violet #9B8AFF, scanlined,
+|  /  ^   --  \  ,||,      |  plasma-cyan #2DD4E8 rim, leaning back from
+| |  (o_ )(o_) | |  |      |  a palm raised at it; one brow up, the other
+| |   ~~~~~~   | '--'      |  flat; half-lidded eyes sliding right; a wavy
+|  '----------'            |  grimace
+|         i c k            |  the wordmark, bold and round, a light tint
++--------------------------+  of the accent; all on Studio's dark plate
+```
+
+| Size | Shows |
+|---|---|
+| Above 32 px | the head and its hand above the wordmark "ick" (`FACE_WITH_WORD`, `word`) |
+| 32 px and below | the head alone, larger, without the hand, scanlines or word; rounder, lidless eyes (`FACE_ALONE`) |
+| 16 px | also without the brows: the eyes and the mouth |
+
+Strokes keep a minimum width in pixels, so a line survives small sizes.
+The scanlines fade out where a line would be under 3 px.
+
+| Where | How |
+|---|---|
+| About window | a 256 px `icon`, uploaded once, drawn at 96 pt |
+| Unbundled `h2studio` Dock tile | `app_icon::set_dock_icon_png` with a 512 px `ick::png` (`src/main.rs`); from `ick.app` the bundle's icon stays |
+| `ick.app` | `AppIcon.icns` from `ick::png` at the ten iconset sizes, `iconutil` ([building.md](../cli/building.md#ick-in-the-dock)) |
 
 ## Frame protocol
 

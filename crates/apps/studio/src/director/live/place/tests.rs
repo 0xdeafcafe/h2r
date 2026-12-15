@@ -261,9 +261,9 @@ fn native_corridor_crosses_a_patch_and_returns_above_a_separate_floor() {
         assert!(start[0] < p.deck[0] - 52.);
         assert_eq!(deck[..2], below[..2]);
         let (crew, defender) = (point("crew"), point("defender"));
-        assert_eq!(crew[..2], [p.deck[0] - 21., p.deck[1]]);
-        assert!((crew[2] - 6.625).abs() < 0.002);
-        assert_eq!(defender, [p.deck[0] - 10., p.deck[1], DECK]);
+        assert_eq!(crew[..2], [p.deck[0] - 16.5, p.deck[1]]);
+        assert!((crew[2] - 7.0625).abs() < 0.002);
+        assert_eq!(defender, [p.deck[0] - 2., p.deck[1], DECK]);
         let blocked = |posts| {
             p.instances
                 .iter()
@@ -271,8 +271,10 @@ fn native_corridor_crosses_a_patch_and_returns_above_a_separate_floor() {
                 .any(|h| pathfind::incursion::obscures_posts(&h.planes, posts))
         };
         assert!(blocked([start, deck]));
-        assert!(!blocked([crew, defender]));
-        assert!(!blocked([defender, crew]));
+        for post in pathfind::incursion::defenders(defender) {
+            assert!(!blocked([crew, post]));
+            assert!(!blocked([post, crew]));
+        }
         assert!(deck[2] >= DECK && deck[2] < DECK + 0.12);
         assert!((below[2] - (BED + 0.03)).abs() < 0.002);
     }
@@ -504,4 +506,32 @@ fn link_bit_cuts_real_rock_and_a_broken_tread_refuses_the_place() {
     patch.heights[44 * 65 + 40] += 256;
     let err = check::verify(&place, &place.alternative).unwrap_err();
     assert!(err.contains("crosslink to wash: route grade"), "{err}");
+}
+
+#[test]
+fn compact_forks_close_the_outer_bank_without_moving_wheel_tracks() {
+    for side in [Side::North, Side::South] {
+        let layout = |scale| {
+            Layout::destination(
+                1,
+                Design {
+                    side,
+                    scale,
+                    shape: Some([128; 8]),
+                    ..Design::default()
+                },
+            )
+        };
+        let (tight, open) = (layout(Scale::Compact), layout(Scale::Wide));
+        let rim = tight.line(48., true)[1];
+        let outside = rim - tight.side() * 15.;
+        assert!(tight.ground_height(48., outside) > open.ground_height(48., outside) + 8.);
+        for alt in [true, false] {
+            let y = tight.line(48., alt)[1];
+            for dy in [-1., 0., 1.] {
+                let delta = tight.ground_height(48., y + dy) - open.ground_height(48., y + dy);
+                assert!(delta.abs() < 1e-4);
+            }
+        }
+    }
 }

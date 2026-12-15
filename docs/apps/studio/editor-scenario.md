@@ -455,7 +455,7 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 | `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
 | `empty` | a floor plate under the sky; every retail mode starts |
 | `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
-| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 14 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps the Elite biped for native crews, a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
+| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 14 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps the base kit’s Elite biped for the parked class, a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
 
 | Step | What it makes | Code |
 |---|---|---|
@@ -483,8 +483,22 @@ template and disc. A matching stamp skips the build. A pre-existing
 Default private play and `--endless` serve
 `<data>/incursion-native-map/coagulation.map` through `H2_MAP_DIR`.
 `crates/apps/cli/src/starter_serve/native.rs` adds the local Open kit to
-the starter and packs navigation. One player joins a private loopback
-Team Slayer host with unlimited lives, no time or score limit and friendly
+the starter and packs navigation. The kit resolves the installed Outskirts
+campaign Marine, Elite and Grunt classes and checks each class's biped
+after packing and on cache hits. Missing classes or an over-budget kit
+stop launch.
+
+The Marine joins the player's team. The first defender is
+a campaign Elite and the remaining defenders are Grunts. The generic
+kit's multiplayer Elite stays parked.
+
+The desktop menu prepares the map and checks Ick before handing off to
+the private process. Start queues the selected options during preparation.
+Leaving the lobby, opening a dialog or changing the variant cancels that
+request. The private process reopens the game window for loopback networking.
+
+One player joins a private loopback
+Incursion host with unlimited lives, no time or score limit and friendly
 fire off. The matching `h2studio` beside `h2` or on PATH runs the neural
 Director headlessly over the game's own local agent socket. Both binaries
 must carry the same known Git revision from `app::BuildInfo`. Direct play

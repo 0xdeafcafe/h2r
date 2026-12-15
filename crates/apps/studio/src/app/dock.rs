@@ -8,7 +8,7 @@
 //! |                             ||| or a tool    |
 //! +-----------------------------+-+--------------+
 //! | drawer: Console, Problems, Jobs, Pending     |
-//! | edits, Imports or Review                     |
+//! | edits or Review                              |
 //! +----------------------------------------------+
 //! ```
 //!
@@ -49,14 +49,12 @@ pub enum Panel {
     Problems,
     Jobs,
     Patches,
-    /// The Halo 1 and Halo 3 conversions.
-    Imports,
     /// The work agents left for the owner's verdict.
     Review,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 20] = [
+    pub const ALL: [Panel; 19] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
@@ -75,7 +73,6 @@ impl Panel {
         Panel::Problems,
         Panel::Jobs,
         Panel::Patches,
-        Panel::Imports,
         Panel::Review,
     ];
 
@@ -89,7 +86,6 @@ impl Panel {
             Panel::Problems => "problems",
             Panel::Jobs => "jobs",
             Panel::Patches => "patches",
-            Panel::Imports => "imports",
             Panel::Review => "review",
             other => other.tool().map_or("", LevelTab::id),
         }
@@ -104,7 +100,6 @@ impl Panel {
             Panel::Problems => "Problems",
             Panel::Jobs => "Jobs",
             Panel::Patches => "Pending edits",
-            Panel::Imports => "Imports",
             Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }
@@ -143,7 +138,7 @@ impl Panel {
     pub fn region(self) -> Region {
         match self {
             Panel::World | Panel::Library => Region::Main,
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => Region::Drawer,
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => Region::Drawer,
             _ => Region::Side,
         }
     }
@@ -167,7 +162,6 @@ impl Panel {
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
             Panel::Patches => Some(Drawer::Patches),
-            Panel::Imports => Some(Drawer::Imports),
             Panel::Review => Some(Drawer::Review),
             _ => None,
         }
@@ -179,7 +173,6 @@ impl Panel {
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
             Drawer::Patches => Panel::Patches,
-            Drawer::Imports => Panel::Imports,
             Drawer::Review => Panel::Review,
         }
     }
@@ -211,7 +204,7 @@ const SIDE: [Panel; 12] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 6] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Imports, Panel::Review];
+const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Review];
 
 impl Region {
     pub const ALL: [Region; 3] = [Region::Main, Region::Side, Region::Drawer];
@@ -510,10 +503,12 @@ impl super::App {
     }
 
     /// Both workspaces back to the default layout, the widths back to what
-    /// the window gives them (View → Layout → Reset layout). The lock stays.
+    /// the window gives them and the tag page's side panel open (View →
+    /// Layout → Reset layout). The lock stays.
     pub fn reset_layout(&mut self) {
         self.frame.docks = Default::default();
         self.frame.widths = Default::default();
+        self.frame.aside_folded = false;
         self.frame.world_beside = None;
         super::bench_share::reset(self);
     }

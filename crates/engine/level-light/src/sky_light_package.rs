@@ -176,6 +176,21 @@ pub fn ensure_for_match(map: &str, generation: u64, package: PathBuf, cycle: imp
     ensure_for_level(map, generation, package, cycle, &Level::default());
 }
 
+/// How a match uses a level's saved environment. A mode can supply a
+/// faster day for maps without a configured sun, leaving edits in force.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MatchClock {
+    Map,
+    Animate,
+    Fallback { start_hour: f32, period_minutes: f32 },
+}
+
+impl From<bool> for MatchClock {
+    fn from(enabled: bool) -> Self {
+        if enabled { Self::Animate } else { Self::Map }
+    }
+}
+
 /// What a map load knows of the level beyond its name: the game its preset
 /// routes by (`sky_preset_package::At`) and whether its sky preset is bound to
 /// the load (`native_render::sky_paint::Pending::generation`).
@@ -191,7 +206,7 @@ pub struct Level {
 }
 
 /// [`ensure_for_match`] for a level whose [`Level`] is known.
-pub fn ensure_for_level(map: &str, generation: u64, package: PathBuf, cycle: impl FnOnce() -> bool, level: &Level) {
+pub fn ensure_for_level<C: Into<MatchClock>>(map: &str, generation: u64, package: PathBuf, cycle: impl FnOnce() -> C, level: &Level) {
     {
         let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
         if installed.as_ref().is_some_and(|i| i.map == map && i.generation == generation) {
@@ -200,7 +215,7 @@ pub fn ensure_for_level(map: &str, generation: u64, package: PathBuf, cycle: imp
     }
     let loaded = install(&package, map);
     let environment = start_for_level(
-        &content::store::default_data_root(), map, Some(package.as_path()), cycle(), level, level.bound.then_some(generation),
+        &content::store::default_data_root(), map, Some(package.as_path()), cycle().into(), level, level.bound.then_some(generation),
     );
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
@@ -304,7 +319,7 @@ fn held_over(map: &str, start: Start) -> Start {
 pub fn reapply(level: &Level) -> bool {
     let Some(i) = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
     let environment = start_for_level(
-        &content::store::default_data_root(), &i.map, Some(i.package.as_path()), false, level, level.bound.then_some(i.generation),
+        &content::store::default_data_root(), &i.map, Some(i.package.as_path()), MatchClock::Map, level, level.bound.then_some(i.generation),
     );
     if let Some(now) = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         now.environment = environment;
@@ -361,18 +376,30 @@ pub fn start_environment_in(data_root: &Path, map: &str, package: Option<&Path>)
     start_for_match(data_root, map, package, false)
 }
 
-/// The variant can animate a static sky for this match. The author owns
-/// the hour and period. An authored cycle or a script keeps its clock.
-fn match_start(doc: Option<&EnvDoc>, cycle: bool) -> Start {
+/// An authored cycle or a script always keeps its clock.
+fn match_start(doc: Option<&EnvDoc>, cycle: MatchClock) -> Start {
     use sky_light::environment::CycleKind;
     let mut start = doc.map(EnvDoc::start).unwrap_or_default();
-    if cycle && doc.is_none_or(|d| d.kind == CycleKind::Static) {
-        let defaults = EnvDoc::default();
-        let d = doc.unwrap_or(&defaults);
-        start.angles = None;
-        start.time = Some(d.hour.unwrap_or(d.start_hour));
-        start.speed = Some(sky_light::environment::speed_of(d.period_minutes) as f32);
+    if doc.is_some_and(|d| d.kind != CycleKind::Static) {
+        return start;
     }
+    let (hour, minutes) = match cycle {
+        MatchClock::Map => return start,
+        MatchClock::Animate => {
+            let defaults = EnvDoc::default();
+            let d = doc.unwrap_or(&defaults);
+            (d.hour.unwrap_or(d.start_hour), d.period_minutes)
+        }
+        MatchClock::Fallback { start_hour, period_minutes } => {
+            if start.time.is_some() || start.angles.is_some() {
+                return start;
+            }
+            (start_hour, period_minutes)
+        }
+    };
+    start.angles = None;
+    start.time = Some(hour);
+    start.speed = Some(sky_light::environment::speed_of(minutes) as f32);
     start
 }
 
@@ -382,7 +409,7 @@ fn start_for_match(
     package: Option<&Path>,
     cycle: bool,
 ) -> Result<Option<EnvDoc>, String> {
-    start_for_level(data_root, map, package, cycle, &Level::default(), None)
+    start_for_level(data_root, map, package, cycle.into(), &Level::default(), None)
 }
 
 /// [`start_for_match`] for `level`; `generation` binds the map's sky preset
@@ -391,7 +418,7 @@ fn start_for_level(
     data_root: &Path,
     map: &str,
     package: Option<&Path>,
-    cycle: bool,
+    cycle: MatchClock,
     level: &Level,
     generation: Option<u64>,
 ) -> Result<Option<EnvDoc>, String> {
@@ -635,19 +662,38 @@ mod tests {
             strength: 0.7,
             ..EnvDoc::default()
         };
-        assert_eq!(match_start(None, false), Start::default());
-        assert_eq!(match_start(None, true).time, Some(6.0));
-        assert_eq!(match_start(None, true).speed, Some(speed_of(24.0) as f32));
-        let running = match_start(Some(&doc), true);
+        assert_eq!(match_start(None, MatchClock::Map), Start::default());
+        assert_eq!(match_start(None, MatchClock::Animate).time, Some(6.0));
+        assert_eq!(match_start(None, MatchClock::Animate).speed, Some(speed_of(24.0) as f32));
+        let running = match_start(Some(&doc), MatchClock::Animate);
         assert_eq!(running.time, Some(17.5));
         assert_eq!(running.speed, Some(speed_of(8.0) as f32));
         assert_eq!(running.scale, Some(0.7));
         assert_eq!(running.sky, doc.sky);
         assert_eq!(running.preset, doc.preset);
-        assert_eq!(match_start(Some(&doc), false), doc.start());
+        assert_eq!(match_start(Some(&doc), MatchClock::Map), doc.start());
         for kind in [CycleKind::Cycle, CycleKind::Scripted] {
             let authored = EnvDoc { kind, ..doc.clone() };
-            assert_eq!(match_start(Some(&authored), true), authored.start());
+            assert_eq!(match_start(Some(&authored), MatchClock::Animate), authored.start());
+        }
+    }
+
+    #[test]
+    fn a_mode_can_supply_a_day_without_replacing_an_explicit_sun_or_schedule() {
+        use sky_light::environment::{CycleKind, speed_of};
+        let fallback = MatchClock::Fallback { start_hour: 14.0, period_minutes: 12.0 };
+        let start = match_start(None, fallback);
+        assert_eq!(start.time, Some(14.0));
+        assert_eq!(start.speed, Some(speed_of(12.0) as f32));
+        let doc = EnvDoc { strength: 0.7, ..EnvDoc::default() };
+        assert_eq!(match_start(Some(&doc), fallback), Start { scale: Some(0.7), ..start });
+        for saved in [
+            EnvDoc { hour: Some(7.5), ..doc.clone() },
+            EnvDoc { sun: Some([25.0, 30.0]), ..doc.clone() },
+            EnvDoc { kind: CycleKind::Cycle, period_minutes: 45.0, ..doc.clone() },
+            EnvDoc { kind: CycleKind::Scripted, ..doc },
+        ] {
+            assert_eq!(match_start(Some(&saved), fallback), saved.start());
         }
     }
 

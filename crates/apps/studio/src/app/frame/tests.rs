@@ -311,3 +311,14 @@ fn the_drawer_height_round_trips_with_the_widths() {
     assert_eq!(Widths::restore(&w.snapshot()).drawer, Some(240.0));
     assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
 }
+
+/// The side panel's fold is the user's: it round-trips through the
+/// layout's file in its own section, and a file without it leaves the
+/// panel open.
+#[test]
+fn the_side_panels_fold_round_trips_through_the_ini() {
+    assert!(aside_from_ini(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", aside_ini(true))));
+    assert!(!aside_from_ini(&aside_ini(false)));
+    assert!(!aside_from_ini(""));
+    assert!(!aside_from_ini("[Studio][Tags]\nAsideFolded=1\n"), "only its own section counts");
+}

@@ -31,6 +31,7 @@ fn trial(seed: u32, canyon: &place::Place) -> Result<Vec<Value>, String> {
         for (profile, signals) in PROFILES {
             let mut history = Vec::new();
             let mut previous = None;
+            let mut last_task = None;
             let mut counts = Counts::default().including(canyon)?;
             for slot in 1..=MAX_INDEX {
                 let mut rejections = Vec::new();
@@ -46,13 +47,17 @@ fn trial(seed: u32, canyon: &place::Place) -> Result<Vec<Value>, String> {
                             &history,
                             attempt,
                             MenuOptions::default(),
+                            last_task,
                             strategy,
                         )
                         .0
                     };
                     let prior = previous.as_ref().unwrap_or(canyon);
                     match counts.checked(prior, slot, &plan) {
-                        Ok((next, total)) => break (plan.design, next, total),
+                        Ok((next, total)) => {
+                            last_task = Some(plan.sequence);
+                            break (plan.design, next, total);
+                        }
                         Err(error) if attempt < ATTEMPTS => rejections.push(error),
                         Err(error) => {
                             return Err(format!(
@@ -147,6 +152,7 @@ fn gameplay_uses_responsive_selection_after_the_first_reveal() {
             &history,
             0,
             MenuOptions::default(),
+            None,
             strategy,
         )
     };

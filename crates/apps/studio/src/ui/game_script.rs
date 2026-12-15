@@ -2,8 +2,10 @@
 //! scripts"): a `.rules` file in a text widget coloured by the language's
 //! semantic tokens, with completion as you type, hover, signature help,
 //! underlined problems and their quick fixes, rename, go to definition,
-//! the uses of the name at the cursor, the check report, and the reload
-//! into the paired game. **Symbols** (Cmd+Shift+O) searches the outline and
+//! the uses of the name at the cursor, the hints and lenses after a line
+//! (parameter names, settings values read out, Check and Run in game on
+//! the header, each handler's worst-case ops), the check report, and the
+//! reload into the paired game. **Symbols** (Cmd+Shift+O) searches the outline and
 //! jumps, **Back** returns from a jump, F8 and Shift+F8 step through the
 //! problems, and the line under the toolbar says what is saved and
 //! reloaded where. "Open in VS Code", "Open in Zed" and "Open in
@@ -233,10 +235,18 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0)
     };
     let mut notes = Vec::new();
+    let mut clicked = None;
     let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
     crate::theme::code_pane(ui, "##rules-body", body, || {
-        notes.extend(editor(ui, &mut app.rules, fonts));
+        let (said, lens) = editor(ui, &mut app.rules, fonts);
+        notes.extend(said);
+        clicked = lens;
     });
+    match clicked {
+        Some(rules_edit::LensAction::Check) => app.rules.pane = Pane::Check,
+        Some(rules_edit::LensAction::Run) => reload(app),
+        None => {}
+    }
     pane(ui, app, fonts, pane_h);
     status_row(ui, app);
     for note in notes {
@@ -512,9 +522,9 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
         SYMBOL_PICK.with_borrow_mut(|p| {
             *p = SymbolPick { focus: true, ..SymbolPick::default() };
         });
-        ui.open_popup(SYMBOLS);
+        crate::ui::controls::open_popup_below(ui, SYMBOLS);
     }
-    let Some(_popup) = ui.begin_popup(SYMBOLS) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, SYMBOLS) else {
         return;
     };
     let items = &app.rules.analysis.outline;
@@ -954,8 +964,8 @@ fn save_dialog(dialogs: bool, r: &RulesEditor) -> Option<PathBuf> {
 
 /// The text widget, what is drawn under it, its shortcuts, its hover and
 /// the list at the caret. Returns notes for the status line (no quick
-/// fix here, no declaration found).
-fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
+/// fix here, no declaration found) and the lens link clicked.
+fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<rules_edit::LensAction>) {
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
@@ -963,11 +973,16 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
-    let widest = r
-        .text
-        .split('\n')
-        .map(|l| ui.calc_text_size(l)[0])
-        .fold(0.0f32, f32::max);
+    // The widest line, with its note after it (last frame's analysis: the
+    // width is wanted before the text is read again).
+    let widest = {
+        let rows: Vec<&str> = r.text.split('\n').collect();
+        let noted = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses)
+            .iter()
+            .filter_map(|n| Some(ui.calc_text_size(rows.get(n.line)?)[0] + note_width(ui, n)))
+            .fold(0.0f32, f32::max);
+        rows.iter().map(|l| ui.calc_text_size(l)[0]).fold(noted, f32::max)
+    };
     let gutter = gutter_width(ui, lines, pad[0]);
     let width = code_width(ui, gutter, widest, pad[0]);
     // At least the panel's height, and one line more than the text, so the
@@ -1114,6 +1129,8 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         })
         .collect();
     underline(ui, &r.text, &under_lines, origin, lh);
+    let notes_now = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
+    let lens = draw_notes(ui, &r.text, &notes_now, origin, lh, hovered);
 
     // Keep the cursor in view when it moves (the panel scrolls, not the
     // widget).
@@ -1141,7 +1158,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     } else if let Some(byte) = under {
         hover(ui, r, fonts, byte);
     }
-    notes
+    (notes, lens)
 }
 
 /// The width of the line numbers' column: the last line's digits (two at
@@ -1332,6 +1349,66 @@ pub(super) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], 
         let y = origin[1] + (line + 1.0) * lh - 1.0;
         list.add_line([x0, y], [x1, y], theme::severity_colour(severity)).thickness(1.5).build();
     }
+}
+
+/// The room between a line's text and its note, and between a note's parts.
+const NOTE_GAP: &str = "  ";
+const LINK_GAP: &str = "  \u{b7}  ";
+
+/// How wide a line's note is, its gap before it included.
+fn note_width(ui: &Ui, note: &rules_edit::LineNote) -> f32 {
+    let w = |s: &str| ui.calc_text_size(s)[0];
+    let mut width = w(NOTE_GAP) + w(&note.text);
+    for (i, (title, _)) in note.links.iter().enumerate() {
+        if i > 0 || !note.text.is_empty() {
+            width += w(LINK_GAP);
+        }
+        width += w(title);
+    }
+    width
+}
+
+/// Each line's note after its text (`rules_edit::line_notes`): the hints
+/// and facts faint, then the lens links in the accent, brighter under the
+/// pointer while the text widget (`hovered`) is. Only the lines in view are
+/// drawn. The link clicked.
+fn draw_notes(ui: &Ui, text: &str, notes: &[rules_edit::LineNote], origin: [f32; 2], lh: f32, hovered: bool) -> Option<rules_edit::LensAction> {
+    let list = ui.get_window_draw_list();
+    let rows: Vec<&str> = text.split('\n').collect();
+    let top = ui.window_pos()[1];
+    let bottom = top + ui.window_size()[1];
+    let mouse = ui.io().mouse_pos();
+    let over_window = hovered;
+    let mut clicked = None;
+    for note in notes {
+        let Some(row) = rows.get(note.line) else { continue };
+        let y = origin[1] + note.line as f32 * lh;
+        if y + lh < top || y > bottom {
+            continue;
+        }
+        let mut x = origin[0] + ui.calc_text_size(row)[0] + ui.calc_text_size(NOTE_GAP)[0];
+        if !note.text.is_empty() {
+            list.add_text([x, y], theme::FAINT, &note.text);
+            x += ui.calc_text_size(&note.text)[0];
+        }
+        for (i, (title, action)) in note.links.iter().enumerate() {
+            if i > 0 || !note.text.is_empty() {
+                list.add_text([x, y], theme::FAINT, LINK_GAP);
+                x += ui.calc_text_size(LINK_GAP)[0];
+            }
+            let w = ui.calc_text_size(title)[0];
+            let over = over_window && mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + lh;
+            list.add_text([x, y], if over { theme::TEXT } else { theme::ACCENT }, title);
+            if over {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+                if ui.is_mouse_clicked(MouseButton::Left) {
+                    clicked = Some(*action);
+                }
+            }
+            x += w;
+        }
+    }
+    clicked
 }
 
 /// The byte of the text under a screen point.

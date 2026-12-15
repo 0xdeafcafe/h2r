@@ -38,7 +38,7 @@ flowchart LR
 | Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload. At map build, `tag_writers::sounds::payload::SamplePool::place` keeps each chunk row and shares storage for byte-identical chunks within the map |
 | Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |
 | Store an environment | `environment_to_store` | the `snde`, words swapped |
-| Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's; an extra cluster its spill parent's |
+| Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's |
 
 ### Sound fields
 

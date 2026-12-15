@@ -21,12 +21,23 @@ import (
 
 // readme-art builds the README's 1600x500 and 3200x1000 headers and its
 // 1280x720 looping gameplay WebP from captured clips and fallback JPEGs
-// (scripts/readme-art.sh). WebP encoding goes through cwebp and img2webp
+// (scripts/readme-art.sh). Each mix-* clip becomes its own 640x360 looping
+// mix-*.webp and the daynight clip the 1280x720 daynight.webp; --clips-only
+// writes just those. WebP encoding goes through cwebp and img2webp
 // (brew install webp); --master also needs ffmpeg with libx265.
 
 const (
 	raFPS    = 30
 	raBudget = 8_000_000
+
+	// A mix-* clip (readme-video.sh's mix scenes) is its own 640x360 loop for
+	// the README's "Mix and match" section; the daynight clip the 1280x720
+	// day at the README's top.
+	raMixW, raMixH   = 640, 360
+	raMixBudget      = 2_500_000
+	raMixPrefix      = "mix-"
+	raDaynight       = "daynight"
+	raDaynightBudget = 9_000_000
 )
 
 var (
@@ -58,6 +69,7 @@ func runReadmeArt(args []string) int {
 	destFlag := fs.String("dest", "", "output folder (default: <src>)")
 	header := fs.Int("header", 3, "number of header panels")
 	master := fs.String("master", "", "also write individual and joined HEVC MP4s to `DIR` outside git")
+	clipsOnly := fs.Bool("clips-only", false, "write only the mix-*.webp clips and daynight.webp")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -128,12 +140,32 @@ func runReadmeArt(args []string) int {
 		}
 	}
 
-	// The WebPs run at 30 fps: take every (fps/30)th frame.
-	sub := make([][]string, len(clips))
-	for i, c := range clips {
+	// The WebPs run at 30 fps: take every (fps/30)th frame. A mix-* clip
+	// is its own looping WebP, and the daynight clip one too; the rest make
+	// the headers and the montage.
+	type named struct {
+		name   string
+		frames []string
+	}
+	var mixes, daynight []named
+	var sub [][]string
+	for _, c := range clips {
+		var frames []string
 		step := c.fps / raFPS
 		for j := 0; j < len(c.frames); j += step {
-			sub[i] = append(sub[i], c.frames[j])
+			frames = append(frames, c.frames[j])
+		}
+		switch {
+		case strings.HasPrefix(c.name, raMixPrefix):
+			if len(c.frames) > 1 {
+				mixes = append(mixes, named{c.name, frames})
+			}
+		case c.name == raDaynight:
+			if len(c.frames) > 1 {
+				daynight = append(daynight, named{c.name, frames})
+			}
+		default:
+			sub = append(sub, frames)
 		}
 	}
 	scratch, err := os.MkdirTemp(os.Getenv("TMPDIR"), "readme-art.")
@@ -141,20 +173,43 @@ func runReadmeArt(args []string) int {
 		return raFail("%v", err)
 	}
 	defer os.RemoveAll(scratch)
-	n := *header
-	if n > len(sub) {
-		n = len(sub)
+	var outputs []string
+	if !*clipsOnly {
+		if len(sub) == 0 {
+			return usageErr("no level clips for the headers in %s or %s", framesDir, *src)
+		}
+		n := *header
+		if n > len(sub) {
+			n = len(sub)
+		}
+		if err := raMakeHeaders(sub[:n], scratch); err != nil {
+			return raFail("%v", err)
+		}
+		if err := raMakeGameplay(sub, scratch); err != nil {
+			return raFail("%v", err)
+		}
+		outputs = []string{"header.webp", "header@2x.webp", "gameplay.webp"}
+	} else if len(mixes) == 0 && len(daynight) == 0 {
+		return usageErr("--clips-only found no mix-* or daynight frame folders in %s", framesDir)
 	}
-	if err := raMakeHeaders(sub[:n], scratch); err != nil {
-		return raFail("%v", err)
+	for _, m := range mixes {
+		if err := raMakeMix(m.name, m.frames, scratch); err != nil {
+			return raFail("%v", err)
+		}
 	}
-	if err := raMakeGameplay(sub, scratch); err != nil {
-		return raFail("%v", err)
+	for _, d := range daynight {
+		if err := raMakeDaynight(d.frames, scratch); err != nil {
+			return raFail("%v", err)
+		}
+		outputs = append(outputs, raDaynight+".webp")
+	}
+	for _, m := range mixes {
+		outputs = append(outputs, m.name+".webp")
 	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return raFail("%v", err)
 	}
-	for _, name := range []string{"header.webp", "header@2x.webp", "gameplay.webp"} {
+	for _, name := range outputs {
 		out := filepath.Join(dest, name)
 		if err := raMove(filepath.Join(scratch, name), out); err != nil {
 			return raFail("%v", err)
@@ -795,6 +850,199 @@ func raMakeGameplay(clips [][]string, scratch string) error {
 		return fmt.Errorf("gameplay.webp has an alpha channel")
 	}
 	return nil
+}
+
+// raWriteWebP encodes frames (each held count 30 Hz ticks) as a looping,
+// lossy WebP under budget. A fixed or slow camera changes little from frame
+// to frame, so these clips keep img2webp's delta frames (a day at 1280x720
+// and 30 fps is about 7 MB with them and 18 MB with every frame a
+// keyframe). A delta frame can carry alpha, so the file is checked to
+// composite opaque at every frame (raCheckOpaque).
+func raWriteWebP(next func(emit func(raster, int) error) error, output string, budget int64) error {
+	scratch, stem := filepath.Dir(output), strings.TrimSuffix(filepath.Base(output), ".webp")
+	var frameArgs []string
+	ticks, i := 0, 0
+	err := next(func(f raster, count int) error {
+		name := fmt.Sprintf("%s-%06d.png", stem, i)
+		i++
+		if err := raWritePNG(f, filepath.Join(scratch, name), png.BestSpeed); err != nil {
+			return err
+		}
+		duration := raRound(float64(ticks+count)*1000/raFPS) - raRound(float64(ticks)*1000/raFPS)
+		frameArgs = append(frameArgs, "-d", strconv.Itoa(duration), name)
+		ticks += count
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	argsName := stem + "-args.txt"
+	qualities := []int{78, 70, 62, 54, 46}
+	for _, quality := range qualities {
+		opts := []string{"-loop", "0", "-lossy", "-q", strconv.Itoa(quality), "-m", "4"}
+		line := strings.Join(append(append(opts, frameArgs...), "-o", filepath.Base(output)), " ") + "\n"
+		if err := os.WriteFile(filepath.Join(scratch, argsName), []byte(line), 0o644); err != nil {
+			return err
+		}
+		cmd := exec.Command("img2webp", argsName)
+		cmd.Dir = scratch
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("img2webp: %v", err)
+		}
+		st, err := os.Stat(output)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s quality %d: %s bytes\n", filepath.Base(output), quality, raComma(st.Size()))
+		if st.Size() < budget {
+			break
+		}
+		if quality == qualities[len(qualities)-1] {
+			fmt.Fprintf(os.Stderr, "%s exceeds the %s-byte target at quality %d\n", filepath.Base(output), raComma(budget), quality)
+		}
+	}
+	return raCheckOpaque(output)
+}
+
+// raCheckOpaque reads an animated WebP's frames (RIFF ANMF chunks) and
+// refuses one that can composite with a see-through pixel: a first frame
+// that does not cover the canvas or carries alpha, a later frame with
+// alpha drawn without blending over the canvas, or a frame before the last
+// disposed to the background. The source frames are opaque, so a frame
+// whose alpha blends over the opaque canvas keeps it opaque.
+func raCheckOpaque(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WEBP" {
+		return fmt.Errorf("%s: not a WebP", name)
+	}
+	u24 := func(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 }
+	u32 := func(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 | int(b[3])<<24 }
+	type chunk struct {
+		id   string
+		body []byte
+	}
+	chunks := func(b []byte) []chunk {
+		var out []chunk
+		for len(b) >= 8 {
+			n := u32(b[4:8])
+			if 8+n > len(b) {
+				break
+			}
+			out = append(out, chunk{string(b[0:4]), b[8 : 8+n]})
+			b = b[8+n+n%2:]
+		}
+		return out
+	}
+	canvasW, canvasH := 0, 0
+	var frames []chunk
+	for _, c := range chunks(data[12:]) {
+		switch c.id {
+		case "VP8X":
+			if len(c.body) >= 10 {
+				canvasW, canvasH = u24(c.body[4:7])+1, u24(c.body[7:10])+1
+			}
+		case "ANMF":
+			frames = append(frames, c)
+		}
+	}
+	if len(frames) == 0 {
+		return nil // a still: img2webp wrote no animation
+	}
+	for i, f := range frames {
+		if len(f.body) < 16 {
+			return fmt.Errorf("%s: frame %d is truncated", name, i)
+		}
+		x, y := 2*u24(f.body[0:3]), 2*u24(f.body[3:6])
+		w, h := u24(f.body[6:9])+1, u24(f.body[9:12])+1
+		noBlend, dispose := f.body[15]&2 != 0, f.body[15]&1 != 0
+		alpha := false
+		for _, s := range chunks(f.body[16:]) {
+			switch s.id {
+			case "ALPH":
+				alpha = true
+			case "VP8L":
+				// The alpha_is_used bit of the lossless header.
+				if len(s.body) >= 5 && s.body[4]&0x10 != 0 {
+					alpha = true
+				}
+			}
+		}
+		switch {
+		case i == 0 && (x != 0 || y != 0 || w != canvasW || h != canvasH):
+			return fmt.Errorf("%s: frame 0 does not cover the canvas", name)
+		case i == 0 && alpha:
+			return fmt.Errorf("%s: frame 0 is not opaque", name)
+		case alpha && noBlend:
+			return fmt.Errorf("%s: frame %d is not opaque", name, i)
+		case dispose && i < len(frames)-1:
+			return fmt.Errorf("%s: frame %d is disposed to the background", name, i)
+		}
+	}
+	return nil
+}
+
+// raMakeMix writes one mix clip as its own loop: the last second dissolves
+// into the first.
+func raMakeMix(name string, clip []string, scratch string) error {
+	if len(clip) < 3*raFPS {
+		return fmt.Errorf("%s: a mix clip needs at least three seconds of frames", name)
+	}
+	frame := func(path string) (raster, error) {
+		img, err := raLoad(path)
+		if err != nil {
+			return raster{}, err
+		}
+		return raFit(img, raMixW, raMixH), nil
+	}
+	frames := func(emit func(raster, int) error) error {
+		for _, path := range clip[raFPS : len(clip)-raFPS] {
+			f, err := frame(path)
+			if err != nil {
+				return err
+			}
+			if err := emit(f, 1); err != nil {
+				return err
+			}
+		}
+		for off := 0; off < raFPS; off++ {
+			a, err := frame(clip[len(clip)-raFPS+off])
+			if err != nil {
+				return err
+			}
+			b, err := frame(clip[off])
+			if err != nil {
+				return err
+			}
+			if err := emit(raBlend(a, b, float64(off+1)/float64(raFPS+1)), 1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return raWriteWebP(frames, filepath.Join(scratch, name+".webp"), raMixBudget)
+}
+
+// raMakeDaynight writes the daynight clip: the clock runs a whole day
+// through it, so it loops with no blend.
+func raMakeDaynight(clip []string, scratch string) error {
+	frames := func(emit func(raster, int) error) error {
+		for _, path := range clip {
+			f, err := raVideoFrame(path)
+			if err != nil {
+				return err
+			}
+			if err := emit(f, 1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return raWriteWebP(frames, filepath.Join(scratch, raDaynight+".webp"), raDaynightBudget)
 }
 
 func raMakeMasters(clips []raClip, dest string) error {

@@ -1727,9 +1727,11 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
                 }
                 return Ok(Vec::new());
             }
-            let slots = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
-            for (i, slot) in slots.iter().enumerate() {
+            let mut slots = compose_opening(r.data, &source.stem, &mut set, &campaign, members)?;
+            for (i, slot) in slots.iter_mut().enumerate() {
                 let index = i + usize::from(campaign.direct_opening());
+                // The scenario structure slot a wide slot's `wgeo` tag names.
+                slot.geometry.structure.structure_slot = index as u32;
                 let geometry = &slot.geometry;
                 let c = &geometry.structure;
                 // Member losses are already recorded by structures(). These arise
@@ -2338,7 +2340,7 @@ fn structures(
         }
     };
     type Reader = h3_map::resource::MapSet<SourceReader>;
-    type Prepared = std::result::Result<(structure::Converted, [Built; 2]), String>;
+    type Prepared = std::result::Result<(structure::Converted, Vec<Built>), String>;
     // Freeze the successful sound keys before the writer appends acoustic notes.
     let stored = report.sounds.stored.clone();
     let prepare = |set: &mut Reader, n: usize| -> Prepared {
@@ -2440,7 +2442,8 @@ fn structures(
     (refs, materials)
 }
 
-/// Puts a structure's `sbsp` and `ltmp` through `put` (the store's
+/// Puts a structure's `sbsp` and `ltmp`, and a wide level's `wgeo`,
+/// through `put` (the store's
 /// `put_built`). Each tag that does not store is a named error; `Err`
 /// names them all with the store's error (its file and the OS error), so
 /// a later step that needs the BSP says why it is missing.

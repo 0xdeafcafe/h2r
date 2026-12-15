@@ -300,7 +300,10 @@ Notes on some:
   read), `read_only` and the bindings that did not read (`refusals`).
   `shader.set {tag, slot: {kind, index}, value}` writes one slot: the
   `tag.set` at the slot's path with the same value, one undo step,
-  refused as `tag.set` refuses; a slot past the shader's is
+  refused as `tag.set` refuses. Both methods return `REFUSED` when the
+  slot's bytes lie outside the shader's own payload. Use
+  [`asset.fork`](agent-api-workspace.md) with the slot's `path` to give the
+  shader an independent, map-scoped edit. A slot past the shader's is
   `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, rig?, tile?, size?, time?, out?}`
   draws the shader alone on a sphere (the default), a flat square
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
@@ -443,7 +446,7 @@ Notes on some:
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
 - **The field panel.** `tag.view {tag?, path?, field?, search?,
-  changed?, unnamed?, show_as?}` drives the Tags tool's panel and
+  changed?, unnamed?, show_as?, tab?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
   element as the whole panel, as its **Open alone** does; empty shows
@@ -456,9 +459,14 @@ Notes on some:
   **Show unnamed fields**. `show_as: {path, as}` sets how an unnamed
   value is shown (`decimal`, `whole_number`, `hex`, or null for the
   guess from its bits), kept for that field of every tag of the group
-  and saved with the layout. With no params it only reads. The result
+  and saved with the layout. `aside_folded` folds the tag page's side
+  panel to its 28 pt rail, the body taking its width, or opens it: the
+  user's setting for every tag, saved with the layout, as the panel's
+  fold, its rail and Alt+Cmd+0 set it
+  ([design-standards.md](../design-standards.md#the-tag-document-grid)).
+  With no params it only reads. The result
   is `{tag, tabs, tab, path, breadcrumbs, field, search, changed,
-  unnamed, rows, unnamed_hidden, header}`: `tabs` is `[{id, label}]`,
+  unnamed, rows, unnamed_hidden, header, aside_folded, location}`: `tabs` is `[{id, label}]`,
   **Fields** first then the tag views of its group
   (`fields::rich::TAG_VIEWS`), and `tab` the one shown; the `tab` param
   shows one (`fields`, or a view of the group), refused by name when the
@@ -483,7 +491,8 @@ Notes on some:
   bar's crumbs as drawn and `top_row` the path of the form's topmost
   visible row they name, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
-  `panes` each pane's rectangle as last drawn
+  `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
+  `form`, `aside`, `rail` while folded, `second`, `drawer`)
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
@@ -823,10 +832,14 @@ Notes on some:
   known incoming links. `disc.favourite` pins or unpins a tag, and
   `disc.saved` lists favourites and recent visits. [Tag browsing](../editor-tags.md)
 - **Other maps and tag bundles.** `tag.browse {"map": "shared"}` shows
-  another map of the source in the Tags tool, read-only (`shared`,
+  another map of the source in the Tags tool (`shared`,
   `single_player_shared`, `mainmenu`, any level); `tag.browse {}` goes
-  back to the open map. `tag.list`, `tag.read`, `tag.set` (refused),
-  `tag.resources` and `tag.export` then work on the browsed map;
+  back to the open map. `tag.list`, `tag.read`, `tag.set`, `tag.reset`,
+  `tag.block.*`, `tag.reference {clear}`, `tag.changes`, `tag.save`,
+  `tag.resources` and `tag.export` then work on the browsed map: its
+  edits are a draft of its own, and `doc.save` (File > Save) files them
+  in the edit target (else `scratch`) as patches over that map alone,
+  never into its file ([editor-tags.md](../editor-tags.md#browsing-other-maps-and-where-tags-live));
   `tag.tree`, `tag.refs` and `tag.read {"raw": true}` use the open map.
   `tag.list` searches the inspected map (`query`: words each in
   `group:name`; `path`: a folder) and marks each tag with `elsewhere`

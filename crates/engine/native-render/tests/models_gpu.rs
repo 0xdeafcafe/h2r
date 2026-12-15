@@ -325,6 +325,37 @@ fn shelter_mesh_leaves_depth_open_and_converges_to_opaque_at_distance() {
 }
 
 #[test]
+fn ground_variation_uses_each_triangles_first_vertex_and_leaves_depth_unchanged() {
+    let Ok(ctx) = gfx::GfxContext::headless() else { return };
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    gpu.terrain_frequency = Some(0.25);
+    let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| {
+        Some(Image::from_rgba(1, 2, vec![255, 0, 0, 255, 0, 0, 255, 255], Vec::new()))
+    });
+    let mut sample = |channels: [u8; 4]| {
+        let light = channels.map(|c| [255, 255, c, 255]);
+        assert!(gpu.set_vertex_light(&ctx.device, m, &light));
+        let (color, depth) = posed_targets(&ctx, &mut gpu, m);
+        (read(&ctx, &color, wgpu::TextureAspect::All), read(&ctx, &depth, wgpu::TextureAspect::DepthOnly))
+    };
+    let plain = sample([0; 4]);
+    let natural = sample([11; 4]);
+    let mixed = sample([0, 11, 0, 0]);
+    assert_eq!(plain.1, natural.1);
+    assert_eq!(plain.1, mixed.1);
+    let mut changed = [0; 2];
+    for ((a, b), c) in plain.0.chunks_exact(4).zip(natural.0.chunks_exact(4)).zip(mixed.0.chunks_exact(4)) {
+        if a != b {
+            assert!(c == a || c == b);
+            changed[usize::from(c == b)] += 1;
+        }
+    }
+    assert!(changed.iter().all(|&count| count > 100), "{changed:?}");
+}
+
+#[test]
 fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no wgpu adapter; skipping");

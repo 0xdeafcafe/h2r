@@ -248,7 +248,7 @@ h2 studio asset.new.keep '{"package":"mine"}'
 | `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
-| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
+| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
 | `make.code.keep {id, package, tag, replace?}` | Owner's. The output item, and the script, params and provenance in the asset's own recipe folder (`generators/bitmaps/<name>/`), both or neither. A recipe already there needs `replace`; a script edited since the run is refused. |
 
 ```sh
@@ -256,7 +256,7 @@ h2 studio make.kinds
 h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
 h2 studio make.like.result '{"scale":2}'
 h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'
-h2 studio make.code.run '{"script":"content/mine/generators/radar.py","values":{"size":24}}'
+h2 studio make.code.run '{"script":"content/mine/generators/radar.go","values":{"size":24}}'
 h2 studio make.code.result
 ```
 
@@ -793,7 +793,8 @@ way round.
 | Method | Step |
 |---|---|
 | `voice.newline.voices {tag?}` | Each character with its state: `not trained`, `training` (its setup runs; `detail` and `setup.line` read `Step 3 of 4: ...`) or `ready`; `suggested` is the voice a `tag` maps to. Read-only |
-| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends |
+| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
+| `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
 | `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
 | `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
@@ -806,7 +807,7 @@ way round.
 | `voice.newline.discard {draft}` | Drops a draft |
 
 ```text
-voices -> setup (once) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+voices -> setup (once; cancel stops it) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
 ```
 
 ## Look

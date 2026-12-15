@@ -1,4 +1,4 @@
-# The frame: Content, Chain, Bench
+| Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).# The frame: Content, Chain, Bench
 
 Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the view row and search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)), Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window
 
@@ -44,7 +44,7 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | Wind y ▬▬▬▬▬▬▬○▬▬                   |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Console   Problems   Jobs   Pending edits   Imports   Review                                        |
+ | Console   Problems   Jobs   Pending edits   Review                                                  |
  +---------------------------------------------------------------------------+
 ```
 
@@ -65,7 +65,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Menus (Content, Engine, Tools, Live, Package, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
 | Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button. The button stays at rest while the page is open: the strip's tab is the one mark of the open page (`ui::bar`) |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
-| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
 | A Map home tool | its icon on the side panel's rail ([Docking](#docking)) |
@@ -145,6 +145,7 @@ toggle.
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
+| Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
@@ -156,14 +157,15 @@ toggle.
 
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
-`game:objects`, `devices:builds`, `films:`/`film:`/`shot:`, `pkg:`,
-`text:`, `font:`, and `pose:`, which the Tools menu, `pose.open` and `shell.open` open. A face of the game (`game:face/...`) is no page: it is
+`game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
+`pkg:`, `text:`, `font:`, and `pose:`, which the Tools menu, `pose.open` and
+`shell.open` open. A face of the game (`game:face/...`) is no page: it is
 the inspector's, on the Bench of the page in front. A link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
 link back; a middle-click or **Close page** takes it off the strip. None
-draws in the dock, whose Bench can be hidden: the Engine pages, Devices and Pose
-draw their own page, the others the full-width Bench.
+draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
+Imports and Pose draw their own page, the others the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
 (`App::open_page`, run as `Action::OpenPage`): the Content, Engine and Tools menu
@@ -176,6 +178,7 @@ of each page; opening one that is open brings it forward.
 | Engine > VR | `vr` | no headset: the VR page's own state |
 | Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
+| Content > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose_page`) |
 | Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
@@ -296,10 +299,9 @@ presets.
 | Tags (the tag tree)         ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
-| drawer: Console, Problems, Jobs, Pending edits, Imports,|
-|         Review                                          |
+| drawer: Console, Problems, Jobs, Pending edits, Review  |
 +---------------------------------------------------------+
-| drawer row: the six tabs, the status                    |
+| drawer row: the five tabs, the status                   |
 +---------------------------------------------------------+
 ```
 
@@ -307,7 +309,7 @@ presets.
 |---|---|---|
 | Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
-| Drawer | one of Console, Problems, Jobs, Pending edits, Imports and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
+| Drawer | one of Console, Problems, Jobs, Pending edits and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
 No region draws a tab strip of its own: no `##dock-strip-*` window exists,
 over the World or over the Tags home. A region with nothing to show now (no
@@ -394,7 +396,7 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"patches"|"imports"|"", tags?: {types?, text?, uses?}}`
+`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"patches"|"review"|"", tags?: {types?, text?, uses?}}`
 sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
@@ -611,7 +613,7 @@ each level in the session.
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the layout and whether the tag sheet's aside is folded (`Frame::widths`, `app/restore.rs`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Tool | In the column |
 |---|---|

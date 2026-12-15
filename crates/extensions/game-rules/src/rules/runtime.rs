@@ -1007,6 +1007,15 @@ impl Runtime {
         self.errors.push_back(row);
     }
 
+    pub(super) fn bank_merit(&mut self, player: u8, delta: i32) {
+        if let Status::Running(r) = &mut self.status
+            && r.game_type == Type::Incursion
+            && delta > 0 && player < 16 && !self.film
+        {
+            r.pending.push(Call::Score { player, delta });
+        }
+    }
+
     pub fn running(&self) -> Option<&Running> {
         match &self.status {
             Status::Running(r) => Some(r),

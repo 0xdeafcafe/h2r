@@ -1260,7 +1260,7 @@ pub(crate) fn run_with_theater(
         boot::incursion_menu::unavailable(reason);
         None
     } else {
-        Some(replay.install(closer.clone(), opts.data_root.clone()))
+        Some(replay.install(closer.clone(), opts.disc.clone(), opts.data_root.clone()))
     };
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {

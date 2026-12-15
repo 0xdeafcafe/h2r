@@ -3,7 +3,7 @@ use crate::screen::Pad;
 use input_hands::headset::{Headset, PadSample};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 #[link(name = "log")]
 unsafe extern "C" {

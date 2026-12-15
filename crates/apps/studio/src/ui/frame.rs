@@ -593,7 +593,6 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         app.sync_bench();
-        self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
         app.sync_pages();
@@ -693,7 +692,7 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Devices and Pose
+    /// the dock holds or hides: the Engine pages, Devices, Imports and Pose
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
     /// nothing to show (no game paired, no character) and says what to do.
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
@@ -706,6 +705,7 @@ impl Studio {
             LinkPage::Rendering => super::engine_rendering::draw(ui, app),
             LinkPage::Objects => super::engine_objects::draw(ui, app),
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
+            LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
             LinkPage::Pose => super::pose_page::draw(ui, app, gpu, pose),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
@@ -1536,7 +1536,6 @@ impl Studio {
                 next(r);
                 self.review_window(ui, app, actions, gpu);
             }
-            Drawer::Imports => super::imports_panel::pane(ui, app, r),
             Drawer::Console => {
                 let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
                 next(log);
@@ -1686,9 +1685,9 @@ mod page_tests {
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
         agrees(&app, "dock");
 
-        // The Engine pages and Devices draw their own page, whatever the
+        // The Engine pages, Devices and Imports draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Pose] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

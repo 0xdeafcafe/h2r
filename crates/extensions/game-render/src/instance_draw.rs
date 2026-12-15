@@ -32,6 +32,7 @@ use native_render::model_gpu::{BuiltLight, Lighting};
 use crate::built_light::{self, Item, Key};
 
 mod formation;
+pub(crate) use formation::ground as incursion_ground;
 
 // The blue byte of the existing vertex light stream. Channels 1..=8
 // belong to the gate. These two select procedural surfaces in models.wgsl.

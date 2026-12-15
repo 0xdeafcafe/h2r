@@ -207,8 +207,10 @@ fn variant_key(model: TagId, taken: impl Fn(u32) -> bool) -> u32 {
 #[derive(Default)]
 struct Models {
     marker_variants: HashMap<u32, Vec<tags::object::RegionChoice>>,
-    tinted: Mutex<Tinted>,
-    skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
+    /// Shared by the load's two publications, so a tint built against the
+    /// first stays in force for the second.
+    tinted: Arc<Mutex<Tinted>>,
+    skies: Arc<HashMap<TagId, Result<Vec<sky::Section>, String>>>,
     /// The render models of the Halo 1 skies, drawn after the
     /// atmosphere's fog ([`sky::unfogged_model_ids`]).
     unfogged_skies: HashSet<TagId>,
@@ -217,7 +219,9 @@ struct Models {
     far: Vec<far::FarModel>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
-    lit: Mutex<Option<LitObjects>>,
+    /// The draw set, shared by the load's two publications: the loader keeps
+    /// uploading into the one the first published ([`Loaded`]).
+    lit: Arc<Mutex<Option<LitObjects>>>,
     /// The parts whose material is a Halo 1 group, drawn by the family's
     /// object pass (`h1_render::objects`, `frame.rs`).
     h1: h1_render::objects::Shared,
@@ -230,7 +234,7 @@ struct Models {
     dev_models: HashMap<u16, u32>,
     /// Per render model, what the walk checks a part against; a live
     /// edit's refresh replaces a model's ([`refresh_models`]).
-    coverage: RwLock<HashMap<TagId, ModelCoverage>>,
+    coverage: Arc<RwLock<HashMap<TagId, ModelCoverage>>>,
     palettes: StagePalettes,
     /// A game claimed the level for live cubes (`Opened::live_cubes`).
     live_cubes: bool,
@@ -272,6 +276,33 @@ struct MapState {
     _palette: Arc<palette::Palette>,
     /// The frame during which the worker finished, and its resident models.
     published: Option<(u64, Arc<Models>)>,
+    /// The definitions (by index, `definition as u16`) the published models
+    /// have resolved as a model, no model or a failure: the scenario's
+    /// palettes, once the first publication is out. `None` once the second
+    /// is, which covers every definition ([`covers`]).
+    covered: Option<HashSet<u32>>,
+}
+
+/// Whether every live object's definition (its datum, `live`) is one the
+/// published models have resolved: the map load waits for it before the
+/// game's first frame. An object whose definition is not covered would draw
+/// from the guest until the rest of the tag index uploads. `None` covers
+/// every definition.
+fn covers(covered: Option<&HashSet<u32>>, live: impl IntoIterator<Item = u32>) -> bool {
+    covered.is_none_or(|covered| live.into_iter().all(|definition| covered.contains(&(definition as u16 as u32))))
+}
+
+/// The memory the sim's objects are read from ([`covers`]'s live set).
+struct SimRo<'a>(&'a dyn GuestMemory);
+
+impl scene_extract::GuestRead for SimRo<'_> {
+    fn read_u32(&self, addr: u32) -> Option<u32> {
+        self.0.u32(addr).ok()
+    }
+
+    fn with_sim_objects(&self, f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
+        render_bridge::sim_view::with_objects_of(self.0, f)
+    }
 }
 
 impl MapState {
@@ -476,6 +507,7 @@ impl Glue {
             job: Arc::clone(&job),
             _palette: Arc::clone(&palette),
             published: None,
+            covered: None,
         });
         drop(state);
         let state = Arc::clone(&self.state);
@@ -1521,23 +1553,41 @@ impl render_bridge::map_load::Set for Glue {
 
     fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
         use render_bridge::map_load::Poll;
-        if self.load(mem).is_some() {
-            return Poll::Resident;
-        }
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        // No load of this map: its name does not read.
-        let Some(s) = state
-            .as_ref()
-            .filter(|s| s.generation == native_map_work::generation())
-        else {
-            return Poll::Idle;
+        let _ = self.load(mem);
+        let (published, ended, covered, name) = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            // No load of this map: its name does not read.
+            let Some(s) = state
+                .as_ref()
+                .filter(|s| s.generation == native_map_work::generation())
+            else {
+                return Poll::Idle;
+            };
+            (
+                s.published.is_some(),
+                Arc::strong_count(&s.job) == 1,
+                s.covered.clone(),
+                s.name.clone(),
+            )
         };
-        load_poll(
-            s.published.is_some(),
-            Arc::strong_count(&s.job) == 1,
+        let poll = load_poll(
+            published,
+            ended,
             native_map_work::Stage::Objects.standing_down(),
-            &s.name,
-        )
+            &name,
+        );
+        // The first frame waits for the models of the objects it draws, not
+        // for the whole tag index: the objects are read after the state's
+        // lock is released (the sim's pool has its own).
+        let live = if covered.is_some() && matches!(poll, Poll::Resident) {
+            scene_extract::layout::objects::live_definitions(&SimRo(mem))
+        } else {
+            Vec::new()
+        };
+        match poll {
+            Poll::Resident if !covers(covered.as_ref(), live) => Poll::Loading,
+            poll => poll,
+        }
     }
 }
 
@@ -1804,9 +1854,11 @@ fn load_objects(
     };
     // The model readers and this loader decode each bitmap once between
     // them (`native_render::stage_images::SharedDecodes`).
-    let shared = Arc::new(native_render::stage_images::SharedDecodes::default());
-    opened.decoder.share(Arc::clone(&shared));
-    let definitions = definition_order(name, &opened, Some(palette));
+    let decodes = Arc::new(native_render::stage_images::SharedDecodes::default());
+    opened.decoder.share(Arc::clone(&decodes));
+    // The scenario's palettes load first, including entries without
+    // placements; the rest of the tag index follows.
+    let (definitions, palette_len) = definition_order(name, &opened, Some(palette));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
     // In one order for the reader and the loader ([`LoadAhead`]).
     let sky_models: Vec<TagId> = sky::model_ids(&opened).into_iter().collect();
@@ -1843,78 +1895,114 @@ fn load_objects(
     };
     let mut refused = 0;
     let mut marker_variants = HashMap::new();
+    // What the two publications share besides the draw set ([`phase_models`]).
+    let mut shared = PhaseShared {
+        skies: Arc::default(),
+        unfogged_skies,
+        tinted: Arc::default(),
+        live_cubes: opened.live_cubes,
+    };
+    // The render models whose assets the palette has been told are drawable.
+    let mut finished = HashSet::new();
     // The models are read ahead on a reader thread while this one
     // uploads, and their program sources parsed on the prewarm's workers
     // meanwhile (docs/engine/native-render/objects/native-objects.md,
-    // "Shared program resources"). Uploads keep the definitions' order.
+    // "Shared program resources"). Uploads keep the reader's order: the
+    // scenario's palettes, the skies, then the rest of the tag index. The
+    // definitions a Studio preparation built (`ready`) are not read again:
+    // the reader starts after them.
     let skipped = ready.len();
-    let mut ahead = LoadAhead::start(name, &opened, &definitions[skipped..], &sky_models, Some(generation), &device);
-    for (n, &definition) in definitions.iter().enumerate() {
-        if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
-            return;
-        }
-        let made = ready.next().unwrap_or_else(|| {
-            let resolved = ahead.wait_for(n - skipped).unwrap_or_else(|| resolve_definition(&opened, definition));
-            load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode))
-        });
-        let result = made.and_then(|made| {
-            let Some((mode, regions)) = made else { return Ok(None) };
-            marker_variants.insert(definition.0, regions);
-            let cover = loaded.coverage.get(&mode).and_then(|c| c.as_ref().ok()).ok_or("the render model did not load")?;
-            Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
-        });
-        match result {
-            Ok(None) => {
-                palette.resolve(definition, palette::Definition::NoModel);
+    let ahead_palette = palette_len.saturating_sub(skipped);
+    let mut ahead = LoadAhead::start(
+        name, &opened, &definitions[skipped..], ahead_palette, &sky_models, Some(generation), (&device, &queue),
+    );
+    for (phase, range) in [0..palette_len, palette_len..definitions.len()].into_iter().enumerate() {
+        for n in range {
+            let definition = definitions[n];
+            if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
+                return;
             }
-            Ok(Some((mode, gpu, all_parts))) => {
-                palette.resolve(definition, palette::Definition::Model { gpu, all_parts });
-                index.insert(definition.0 as u16, mode.0);
-                let twin = opened.map.tag(definition).ok()
-                    .and_then(|tag| tag.name.as_deref())
-                    .and_then(crate::forge_view::dev_model_path)
-                    .and_then(|path| blockout_modes.get(&path).copied())
-                    .filter(|twin| *twin != mode);
-                if let Some(twin) = twin {
-                    let Loaded { coverage, lit, h1, h3, .. } = &mut loaded;
-                    let result = coverage.entry(twin).or_insert_with(|| {
-                        preload_model(&mut opened, (lit, h1, h3), &device, &queue, twin, ahead.take(twin))
-                            .map(|(cover, _)| cover)
-                    });
-                    if result.is_ok() {
+            let made = ready.next().unwrap_or_else(|| {
+                let item = LoadAhead::definition_item(n - skipped, ahead_palette, sky_models.len());
+                let resolved = ahead.wait_for(item).unwrap_or_else(|| resolve_definition(&opened, definition));
+                load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode))
+            });
+            let result = made.and_then(|made| {
+                let Some((mode, regions)) = made else { return Ok(None) };
+                marker_variants.insert(definition.0, regions);
+                let coverage = loaded.coverage.read().unwrap_or_else(|e| e.into_inner());
+                let cover = coverage.get(&mode).ok_or("the render model did not load")?;
+                Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
+            });
+            match result {
+                Ok(None) => {
+                    palette.resolve(definition, palette::Definition::NoModel);
+                }
+                Ok(Some((mode, gpu, all_parts))) => {
+                    palette.resolve(definition, palette::Definition::Model { gpu, all_parts });
+                    index.insert(definition.0 as u16, mode.0);
+                    let twin = opened.map.tag(definition).ok()
+                        .and_then(|tag| tag.name.as_deref())
+                        .and_then(crate::forge_view::dev_model_path)
+                        .and_then(|path| blockout_modes.get(&path).copied())
+                        .filter(|twin| *twin != mode);
+                    if let Some(twin) = twin
+                        && preload_into(&mut opened, &mut loaded, (&device, &queue), twin, || ahead.take(twin)).is_ok()
+                    {
                         dev_models.insert(definition.0 as u16, twin.0);
                     }
                 }
+                Err(why) => {
+                    palette.resolve(definition, palette::Definition::Failed);
+                    refused += 1;
+                    // Each failure is named, once per load: the count below
+                    // alone does not say which objects will not draw.
+                    logging::warn!(target: "native_objects", "{name}: definition {:#010x} failed to preload ({why})", definition.0);
+                }
             }
-            Err(why) => {
-                palette.resolve(definition, palette::Definition::Failed);
-                refused += 1;
-                // Each failure is named, once per load: the count below
-                // alone does not say which objects will not draw.
-                logging::warn!(target: "native_objects", "{name}: definition {:#010x} failed to preload ({why})", definition.0);
+        }
+        if phase != 0 {
+            continue;
+        }
+        // The sky models follow the palette in the reader's order.
+        let donors = sky::donor_models(&opened);
+        shared.skies = Arc::new(sky_models.iter().copied().enumerate().map(|(n, mode)| {
+            let _ = ahead.wait_for(LoadAhead::sky_item(n, ahead_palette));
+            let read = ahead.take(mode);
+            let sky = {
+                let mut lit = loaded.lit.lock().unwrap_or_else(|e| e.into_inner());
+                let mut h3 = loaded.h3.lock().unwrap_or_else(|e| e.into_inner());
+                sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation))
+            };
+            // The sky's whole paint is put in force at once, only while this
+            // map load still owns it: a sky that failed, or a load that was
+            // replaced meanwhile, leaves none of its parts in force. A sky the
+            // preset reads its art from (a donor) is marked with it: its parts
+            // are the survey's and the bodies' art after the camera's own.
+            match &sky {
+                Ok(_) => {
+                    native_render::sky_paint::commit_model_in(generation, mode.0, donors.contains(&mode));
+                }
+                Err(_) => native_render::sky_paint::abort_model_in(generation, mode.0),
             }
+            (mode, sky)
+        }).collect());
+        // The first publication: the scenario's palettes and the skies, which
+        // the map load's first frame draws ([`covers`]). The rest of the tag
+        // index uploads into the same draw set after it.
+        flush(&loaded, &queue);
+        // The palettes so far: this loader's decodes and a Studio
+        // preparation's.
+        let mut first = opened.decoder.used().clone();
+        merge_used_palettes(&mut first, used.clone());
+        let models = phase_models(
+            &loaded, (&index, &dev_models, &marker_variants), &shared, Vec::new(), first, retire.clone(),
+        );
+        let covered = definitions[..palette_len].iter().map(|d| u32::from(d.0 as u16)).collect();
+        if !publish(state, job, generation, palette, models, Some(covered), &mut finished) {
+            return;
         }
     }
-    let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
-    // The sky models follow the definitions in the reader's order.
-    let donors = sky::donor_models(&opened);
-    let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
-        let _ = ahead.wait_for(definitions.len() - skipped + n);
-        let read = ahead.take(mode);
-        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation));
-        // The sky's whole paint is put in force at once, only while this
-        // map load still owns it: a sky that failed, or a load that was
-        // replaced meanwhile, leaves none of its parts in force. A sky the
-        // preset reads its art from (a donor) is marked with it: its parts
-        // are the survey's and the bodies' art after the camera's own.
-        match &loaded {
-            Ok(_) => {
-                native_render::sky_paint::commit_model_in(generation, mode.0, donors.contains(&mode));
-            }
-            Err(_) => native_render::sky_paint::abort_model_in(generation, mode.0),
-        }
-        (mode, loaded)
-    }).collect();
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed. The reader's decodes add their palettes.
     let mut palettes = opened.decoder.used().clone();
@@ -1930,51 +2018,28 @@ fn load_objects(
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
     opened.release_decoded();
-    shared.clear();
-    let loaded = index.len();
-    if lit.is_some() {
-        // Flush queued texture writes before offering the models for draws.
-        queue.submit([]);
+    decodes.clear();
+    let indexed = index.len();
+    flush(&loaded, &queue);
+    // The second publication: every definition, which the first's models
+    // already show. It keeps the first's frame, so nothing leaves residency.
+    let models = phase_models(&loaded, (&index, &dev_models, &marker_variants), &shared, far, palettes, retire);
+    if !publish(state, job, generation, palette, models, None, &mut finished) {
+        return;
     }
-    let models = Arc::new(Models {
-        marker_variants,
-        skies,
-        unfogged_skies,
-        far,
-        retire: Some(retire),
-        lit: Mutex::new(lit),
-        h1: Arc::new(Mutex::new(h1)),
-        h3: Arc::new(Mutex::new(h3)),
-        coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
-        index,
-        dev_models,
-        palettes,
-        sun_models: Some(Arc::new(casters.finish())),
-        tinted: Mutex::default(),
-        live_cubes: opened.live_cubes,
-    });
-    {
-        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(s) = state.as_mut().filter(|s| owns(s)) else { return };
-        native_render::sun_casters::set_models(generation, models.sun_models.as_ref());
-        s.published = Some((timeline::frames(), Arc::clone(&models)));
-    }
-    // The palette counts a model resident once the walk can draw it.
-    for cover in models.coverage.read().unwrap_or_else(|e| e.into_inner()).values() {
-        cover.assets.finish(true);
-    }
-    palette.refresh();
     // WARN only when a definition failed (each failure is named above).
     if refused != 0 {
-        logging::warn!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+        logging::warn!(target: "native_objects", "{name}: {indexed} definitions indexed, {refused} failed to preload");
     } else {
-        logging::debug!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
+        logging::debug!(target: "native_objects", "{name}: {indexed} definitions indexed, {refused} failed to preload");
     }
 }
 
-/// Build in exactly the order the activated level will consume. Nothing
-/// from the speculative pass is registered with the scene or the palette.
-fn definition_order(name: &str, opened: &Opened, palette: Option<&palette::Palette>) -> Vec<TagId> {
+/// Build in exactly the order the activated level will consume: the
+/// scenario's palettes (their count is the second value), then the rest of
+/// the tag index. Nothing from the speculative pass is registered with the
+/// scene or the palette.
+fn definition_order(name: &str, opened: &Opened, palette: Option<&palette::Palette>) -> (Vec<TagId>, usize) {
     let manifest = (|| -> Result<Vec<TagId>, load::Error> {
         let root = opened.map.scenario().and_then(|tag| tag.location).ok_or("scenario has no local root")?;
         let bytes = opened.ctx.meta.slice(root.address, u64::from(root.size))?;
@@ -1992,11 +2057,12 @@ fn definition_order(name: &str, opened: &Opened, palette: Option<&palette::Palet
             Vec::new()
         }
     };
+    let palette_len = definitions.len();
     let prioritized: HashSet<_> = definitions.iter().copied().collect();
     definitions.extend(opened.map.tags().iter()
         .filter(|tag| tags::object::is_object_group(tag.group) && !prioritized.contains(&tag.id))
         .map(|tag| tag.id));
-    definitions
+    (definitions, palette_len)
 }
 
 type BuiltDefinition = Result<Option<(TagId, Vec<tags::object::RegionChoice>)>, String>;
@@ -2084,15 +2150,16 @@ pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
         let Ok(mut opened) = open(&name, palettes, Some(formats), live_cubes) else { return };
         native_render::object_program::clear_pass_memo();
         let _memo = MemoGuard;
-        let definitions = definition_order(&name, &opened, None);
+        let (definitions, palette_len) = definition_order(&name, &opened, None);
         let mut loaded = Loaded::default();
-        let mut ahead = LoadAhead::start(&name, &opened, &definitions, &[], None, &device);
+        let mut ahead = LoadAhead::start(&name, &opened, &definitions, palette_len, &[], None, (&device, &queue));
         let mut results = Vec::with_capacity(definitions.len());
         for (n, &definition) in definitions.iter().enumerate() {
             if !active() {
                 return;
             }
-            let resolved = ahead.wait_for(n).unwrap_or_else(|| resolve_definition(&opened, definition));
+            let item = LoadAhead::definition_item(n, palette_len, 0);
+            let resolved = ahead.wait_for(item).unwrap_or_else(|| resolve_definition(&opened, definition));
             let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode));
             // Let the activated loader retry with the final scene inputs.
             if result.is_err() {
@@ -2111,16 +2178,105 @@ pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
     });
 }
 
+/// What the load's two publications share besides the draw set and the
+/// coverage ([`Loaded`]).
+struct PhaseShared {
+    skies: Arc<HashMap<TagId, Result<Vec<sky::Section>, String>>>,
+    unfogged_skies: HashSet<TagId>,
+    tinted: Arc<Mutex<Tinted>>,
+    live_cubes: bool,
+}
+
+/// The models of one publication: the load's shared sets with the tables
+/// and sun casters as they stand. The second's tables hold the first's.
+fn phase_models(
+    loaded: &Loaded,
+    (index, dev_models, marker_variants): (
+        &HashMap<u16, u32>,
+        &HashMap<u16, u32>,
+        &HashMap<u32, Vec<tags::object::RegionChoice>>,
+    ),
+    shared: &PhaseShared,
+    far: Vec<far::FarModel>,
+    palettes: StagePalettes,
+    retire: native_map::RetireQueue,
+) -> Arc<Models> {
+    Arc::new(Models {
+        marker_variants: marker_variants.clone(),
+        skies: Arc::clone(&shared.skies),
+        unfogged_skies: shared.unfogged_skies.clone(),
+        far,
+        retire: Some(retire),
+        lit: Arc::clone(&loaded.lit),
+        h1: Arc::clone(&loaded.h1),
+        h3: Arc::clone(&loaded.h3),
+        coverage: Arc::clone(&loaded.coverage),
+        index: index.clone(),
+        dev_models: dev_models.clone(),
+        palettes,
+        sun_models: Some(Arc::new(loaded.casters.snapshot())),
+        tinted: Arc::clone(&shared.tinted),
+        live_cubes: shared.live_cubes,
+    })
+}
+
+/// Flushes the queued texture writes before the models are offered for
+/// draws.
+fn flush(loaded: &Loaded, queue: &wgpu::Queue) {
+    if loaded.lit.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        queue.submit([]);
+    }
+}
+
+/// Offers `models` for draws, while map load `job` of `generation` still
+/// owns the state; `false` when it does not (a replaced load publishes
+/// nothing). `covered` is what the map load's gate takes the models to have
+/// resolved ([`MapState::covered`]). The second publication keeps the
+/// first's frame, so the models stay resident across it. The palette counts
+/// a model resident once the walk can draw it: each render model's assets
+/// are finished once, by the first publication that holds it.
+fn publish(
+    state: &Mutex<Option<MapState>>,
+    job: &Arc<()>,
+    generation: u64,
+    palette: &palette::Palette,
+    models: Arc<Models>,
+    covered: Option<HashSet<u32>>,
+    finished: &mut HashSet<TagId>,
+) -> bool {
+    {
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = state.as_mut().filter(|s| s.owns(job, native_map_work::generation())) else {
+            return false;
+        };
+        native_render::sun_casters::set_models(generation, models.sun_models.as_ref());
+        let at = s.published.as_ref().map_or_else(timeline::frames, |(frame, _)| *frame);
+        s.published = Some((at, Arc::clone(&models)));
+        s.covered = covered;
+    }
+    for (&mode, cover) in models.coverage.read().unwrap_or_else(|e| e.into_inner()).iter() {
+        if finished.insert(mode) {
+            cover.assets.finish(true);
+        }
+    }
+    palette.refresh();
+    true
+}
+
 /// What a load of object definitions has made so far: each render
-/// model's coverage (or why it was refused), the programs and textures
-/// its parts draw with, the Halo 1 and Halo 3 families' parts, and the
-/// sun's caster models ([`CasterSet`]).
+/// model's coverage, the programs and textures its parts draw with, the
+/// Halo 1 and Halo 3 families' parts, and the sun's caster models
+/// ([`CasterSet`]). The coverage and the sets are the published models'
+/// own ([`phase_models`]), so the loader keeps uploading into what the
+/// first publication offered.
 #[derive(Default)]
 struct Loaded {
-    coverage: HashMap<TagId, Result<ModelCoverage, String>>,
-    lit: Option<LitObjects>,
-    h1: Option<H1Objects>,
-    h3: Option<h3_render::objects::H3Objects>,
+    coverage: Arc<RwLock<HashMap<TagId, ModelCoverage>>>,
+    /// Each render model the load has tried, and why it was refused.
+    tried: HashMap<TagId, Result<(), String>>,
+    lit: Arc<Mutex<Option<LitObjects>>>,
+    h1: h1_render::objects::Shared,
+    h3: h3_render::objects::Shared,
     casters: CasterSet,
 }
 
@@ -2165,21 +2321,47 @@ fn load_definition(
     let Some(resolved) = resolved? else { return Ok(None) };
     let ResolvedDefinition { mode, model, cutouts } = *resolved;
     // The geometry read for the first definition of a render model.
-    let mut fresh = None;
-    let Loaded { coverage, lit, h1, h3, casters } = loaded;
-    let cover = coverage.entry(mode).or_insert_with(|| {
-        let (cover, geo) = preload_model(o, (lit, h1, h3), device, queue, mode, read(mode))?;
-        fresh = Some(geo);
-        Ok(cover)
-    }).as_ref().map_err(Clone::clone)?;
-    if model.node_count as usize != cover.nodes {
+    let fresh = preload_into(o, loaded, (device, queue), mode, || read(mode))?;
+    let nodes = loaded.coverage.read().unwrap_or_else(|e| e.into_inner()).get(&mode).map(|c| c.nodes);
+    let nodes = nodes.ok_or("the render model did not load")?;
+    if model.node_count as usize != nodes {
         return Err("model and render model disagree on the node count".into());
     }
+    let casters = &mut loaded.casters;
     if let Some(cutouts) = cutouts {
         casters.cutouts.entry(mode).or_insert_with(|| Arc::new(cutouts));
     }
-    casters.add(definition, mode, &model, fresh.take(), o);
+    casters.add(definition, mode, &model, fresh, o);
     Ok(Some((mode, model.regions)))
+}
+
+/// Uploads render model `mode` into `loaded` once ([`preload_model`],
+/// `read` when it was read ahead): the geometry it read for the first
+/// definition of the model, `None` for a model already tried and loaded.
+/// A model that was refused is refused again with its reason.
+fn preload_into(
+    o: &mut Opened,
+    loaded: &mut Loaded,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    mode: TagId,
+    read: impl FnOnce() -> Option<ReadModel>,
+) -> Result<Option<RenderModelGeometry>, String> {
+    match loaded.tried.get(&mode) {
+        Some(Ok(())) => return Ok(None),
+        Some(Err(why)) => return Err(why.clone()),
+        None => {}
+    }
+    match preload_model(o, (&loaded.lit, &loaded.h1, &loaded.h3), device, queue, mode, read()) {
+        Ok((cover, geometry)) => {
+            loaded.coverage.write().unwrap_or_else(|e| e.into_inner()).insert(mode, cover);
+            loaded.tried.insert(mode, Ok(()));
+            Ok(Some(geometry))
+        }
+        Err(why) => {
+            loaded.tried.insert(mode, Err(why.clone()));
+            Err(why)
+        }
+    }
 }
 
 /// Each definition's model for Vibey's sun tiles
@@ -2251,6 +2433,14 @@ impl CasterSet {
         static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
         let bytes = sun_model_bytes(self.by_definition.values());
         SunModels(self.by_definition, CASTERS.track(bytes), self.cutouts_by_definition)
+    }
+
+    /// The models built so far, as [`Self::finish`] makes them, while the
+    /// load goes on adding to the set: a publication's.
+    fn snapshot(&self) -> SunModels {
+        static CASTERS: mem_watch::Counter = mem_watch::Counter::new("native.sun_caster_model_bytes");
+        let bytes = sun_model_bytes(self.by_definition.values());
+        SunModels(self.by_definition.clone(), CASTERS.track(bytes), self.cutouts_by_definition.clone())
     }
 }
 
@@ -2687,10 +2877,13 @@ struct LoadAhead {
 }
 
 impl LoadAhead {
-    /// Starts the reader over `definitions` and then `skies` of the map
-    /// `opened` is open on, under `name`, for map load `generation`.
+    /// Starts the reader over `definitions` (the first `palette_len` the
+    /// scenario's palettes), the `skies` after them and then the rest of the
+    /// definitions ([`Self::items`]), of the map `opened` is open on, under
+    /// `name`, for map load `generation`.
     fn start(
-        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: Option<u64>, device: &wgpu::Device,
+        name: &str, opened: &Opened, definitions: &[TagId], palette_len: usize, skies: &[TagId],
+        generation: Option<u64>, (device, queue): (&wgpu::Device, &wgpu::Queue),
     ) -> Self {
         let threads = native_render::shader_cache::threads();
         if threads == 0 {
@@ -2708,20 +2901,20 @@ impl LoadAhead {
             reader_count(cpus, definitions.len())
         };
         let (slots, receive) = mpsc::sync_channel(queue_depth(count));
-        let items = definitions.iter().copied().map(ReadItem::Definition)
-            .chain(skies.iter().copied().map(ReadItem::Model)).collect::<Vec<_>>();
+        let items = Self::items(definitions, palette_len, skies);
         let plan = Arc::new(Mutex::new(ReadPlan {
             items: items.into_iter(), seen: HashSet::new(), slots,
         }));
         let prewarm = Arc::new(Mutex::new(native_render::shader_cache::Prewarm::start(
             device, "native object program", threads,
         )));
+        let textures = Arc::new(native_render::object_program_gpu::StageTextures::default());
         let mut readers = Vec::new();
         for _ in 0..count {
             let reader = Reader {
                 name: name.to_owned(), ctx: opened.ctx.clone(),
                 palettes: opened.decoder.palettes().clone(), formats: opened.formats.clone(),
-                live_cubes: opened.live_cubes, generation, device: device.clone(),
+                live_cubes: opened.live_cubes, generation, device: device.clone(), queue: queue.clone(), textures: Arc::clone(&textures),
                 plan: Arc::clone(&plan), prewarm: Arc::clone(&prewarm),
                 shared: opened.decoder.shared().cloned(),
             };
@@ -2731,6 +2924,30 @@ impl LoadAhead {
             }
         }
         Self { receive: Some(receive), readers, prewarm: Some(prewarm), received: 0, models: HashMap::new() }
+    }
+
+    /// What the reader reads, in the order the loader uploads: the
+    /// scenario's palettes (the first `palette_len` of `definitions`), the
+    /// skies, then the rest of the definitions.
+    fn items(definitions: &[TagId], palette_len: usize, skies: &[TagId]) -> Vec<ReadItem> {
+        let (palette, tail) = definitions.split_at(palette_len.min(definitions.len()));
+        palette.iter().copied().map(ReadItem::Definition)
+            .chain(skies.iter().copied().map(ReadItem::Model))
+            .chain(tail.iter().copied().map(ReadItem::Definition))
+            .collect()
+    }
+
+    /// The reader's item for definition `n` of the loader's order, with
+    /// `skies` skies between the first `palette_len` definitions and the
+    /// rest ([`Self::items`]).
+    fn definition_item(n: usize, palette_len: usize, skies: usize) -> usize {
+        if n < palette_len { n } else { n + skies }
+    }
+
+    /// The reader's item for sky `n`, after the first `palette_len`
+    /// definitions ([`Self::items`]).
+    fn sky_item(n: usize, palette_len: usize) -> usize {
+        palette_len + n
     }
 
     /// No read-ahead: each model is read at its upload.
@@ -2795,7 +3012,7 @@ impl Drop for LoadAhead {
 
 /// What the reader reads: a definition's render model (once per model, as
 /// the upload asks for it) or a model by tag (a sky, read each time).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum ReadItem {
     Definition(TagId),
     Model(TagId),
@@ -2811,6 +3028,10 @@ struct Reader {
     plan: Arc<Mutex<ReadPlan>>,
     generation: Option<u64>,
     device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// The stage textures the readers make once between them
+    /// ([`native_render::object_program_gpu::StageTextures`]).
+    textures: Arc<native_render::object_program_gpu::StageTextures>,
     prewarm: Arc<Mutex<native_render::shader_cache::Prewarm>>,
     shared: Option<Arc<native_render::stage_images::SharedDecodes>>,
 }
@@ -2856,9 +3077,12 @@ impl Reader {
                 break;
             }
             let read = mode.map(|mode| {
-                let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
-                if let Ok((cpu, _, geo)) = &read {
+                let mut read = load_model(&mut opened, mode).map_err(|error| error.to_string());
+                if let Ok((cpu, _, geo)) = &mut read {
                     cpu.lit.prewarm(&self.device, &mut self.prewarm.lock().unwrap_or_else(|e| e.into_inner()));
+                    // The stage textures are made here, beside the parsing the
+                    // prewarm's workers do, not on the loader thread.
+                    cpu.lit.upload_textures(&self.device, &self.queue, &self.textures);
                     if let Some(Ok(Some(resolved))) = &mut definition {
                         resolved.cutouts = Some(caster_cutouts(&mut opened, geo));
                     }
@@ -2891,7 +3115,7 @@ fn merge_used_palettes(into: &mut StagePalettes, from: StagePalettes) {
 /// else read here.
 fn preload_model(
     opened: &mut Opened,
-    (lit, h1, h3): (&mut Option<LitObjects>, &mut Option<H1Objects>, &mut Option<h3_render::objects::H3Objects>),
+    (lit, h1, h3): (&Mutex<Option<LitObjects>>, &h1_render::objects::Shared, &h3_render::objects::Shared),
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
@@ -2902,20 +3126,26 @@ fn preload_model(
         None => load_model(opened, mode).map_err(|error| error.to_string())?,
     };
     let _upload = timeline::setup::Stage::ObjectUpload.worker();
-    let lit = lit.get_or_insert_with(|| LitObjects::new(device));
-    if let Some(texture) = &cpu.normalization {
-        lit.set_normalization(device, queue, texture);
-    }
+    // Each set is held for its own upload alone, and never two at once: the
+    // frame draws from the sets the first publication offered while this
+    // goes on.
     // A model of Halo 1 or Halo 3 parts alone has no object programs to add.
     let programs = (cpu.h1.is_empty() && cpu.h3.is_empty()) || !cpu.lit.is_empty();
-    if programs && (!lit.add_model(device, queue, mode.0, cpu.lit) || !lit.has(mode.0)) {
-        return Err("GPU refused the model's programs or textures".into());
+    {
+        let mut lit = lit.lock().unwrap_or_else(|e| e.into_inner());
+        let lit = lit.get_or_insert_with(|| LitObjects::new(device));
+        if let Some(texture) = &cpu.normalization {
+            lit.set_normalization(device, queue, texture);
+        }
+        if programs && (!lit.add_model(device, queue, mode.0, cpu.lit) || !lit.has(mode.0)) {
+            return Err("GPU refused the model's programs or textures".into());
+        }
     }
     // Each part that did not upload is named; a model with nothing else
     // to draw is refused.
     let (had_h1, had_h3) = (!cpu.h1.is_empty(), !cpu.h3.is_empty());
-    let h1_uploaded = upload_h1(opened, h1, device, queue, mode, cpu.h1);
-    let h3_uploaded = upload_h3(h3, device, queue, mode, cpu.h3);
+    let h1_uploaded = upload_h1(opened, &mut h1.lock().unwrap_or_else(|e| e.into_inner()), device, queue, mode, cpu.h1);
+    let h3_uploaded = upload_h3(&mut h3.lock().unwrap_or_else(|e| e.into_inner()), device, queue, mode, cpu.h3);
     if !programs && !((had_h1 && h1_uploaded.is_ok()) || (had_h3 && h3_uploaded.is_ok())) {
         let whys: Vec<String> = [h1_uploaded.err(), h3_uploaded.err()].into_iter().flatten().collect();
         return Err(whys.join("; "));
@@ -4125,6 +4355,31 @@ mod tests {
         assert_eq!(ahead.received, 2);
         assert!(ahead.wait_for(2).is_none());
         assert!(ahead.take(TagId(0xb)).is_some());
+        // The reader's order puts the skies between the scenario's palettes
+        // and the rest of the tag index, and the loader's indices follow it.
+        let definitions: Vec<TagId> = (0..5u32).map(TagId).collect();
+        let skies = [TagId(0x50), TagId(0x51)];
+        let items = LoadAhead::items(&definitions, 2, &skies);
+        assert_eq!(
+            items,
+            [
+                ReadItem::Definition(TagId(0)),
+                ReadItem::Definition(TagId(1)),
+                ReadItem::Model(TagId(0x50)),
+                ReadItem::Model(TagId(0x51)),
+                ReadItem::Definition(TagId(2)),
+                ReadItem::Definition(TagId(3)),
+                ReadItem::Definition(TagId(4)),
+            ]
+        );
+        for (n, &definition) in definitions.iter().enumerate() {
+            assert_eq!(items[LoadAhead::definition_item(n, 2, skies.len())], ReadItem::Definition(definition));
+        }
+        for (n, &sky) in skies.iter().enumerate() {
+            assert_eq!(items[LoadAhead::sky_item(n, 2)], ReadItem::Model(sky));
+        }
+        assert_eq!(LoadAhead::items(&definitions, 0, &skies)[0], ReadItem::Model(TagId(0x50)), "no palette");
+        assert_eq!(LoadAhead::items(&definitions, 5, &skies).last(), Some(&ReadItem::Model(TagId(0x51))), "no tail");
     }
 
     /// A reader that ends early (the map moved on, its open failed) ends
@@ -4268,6 +4523,81 @@ mod tests {
             why.downcast_ref::<String>()
                 .is_some_and(|w| w.contains("object loader for zanzibar"))
         );
+    }
+
+    /// The first frame waits for the models of the objects it draws: every
+    /// live object's definition among the first publication's resolved ones
+    /// is resident; one from the rest of the tag index is loading until the
+    /// second publication, after which every definition is covered.
+    #[test]
+    fn the_first_frame_waits_only_for_the_objects_it_draws() {
+        let palette = HashSet::from([1, 2, 3]);
+        assert!(covers(Some(&palette), [1, 2, 3, 2]));
+        assert!(covers(Some(&palette), []), "no object, nothing to wait for");
+        assert!(!covers(Some(&palette), [1, 9]), "a definition of the tail");
+        assert!(covers(Some(&palette), [0xe1c0_0001]), "a definition is its index, whatever its salt");
+        assert!(covers(None, [1, 9, 0xffff_ffff]), "the second publication covers every definition");
+    }
+
+    /// The second publication's tables hold the first's and the two share
+    /// the draw set, the coverage and the tint the loader keeps filling.
+    #[test]
+    fn the_second_publication_holds_the_first_ones_models() {
+        let loaded = Loaded::default();
+        let shared = PhaseShared {
+            skies: Arc::default(), unfogged_skies: HashSet::new(), tinted: Arc::default(), live_cubes: false,
+        };
+        let (send, _receive) = mpsc::channel();
+        let (mut index, mut dev_models, mut variants) = (HashMap::new(), HashMap::new(), HashMap::new());
+        index.insert(1u16, 0x10u32);
+        dev_models.insert(1u16, 0x11u32);
+        variants.insert(1u32, Vec::new());
+        let first = phase_models(
+            &loaded, (&index, &dev_models, &variants), &shared, Vec::new(), StagePalettes::default(), send.clone(),
+        );
+        index.insert(2, 0x20);
+        variants.insert(2, Vec::new());
+        let second = phase_models(&loaded, (&index, &dev_models, &variants), &shared, Vec::new(), StagePalettes::default(), send);
+        assert!(first.index.iter().all(|(definition, model)| second.index.get(definition) == Some(model)));
+        assert!(first.dev_models.iter().all(|(definition, model)| second.dev_models.get(definition) == Some(model)));
+        assert!(first.marker_variants.keys().all(|definition| second.marker_variants.contains_key(definition)));
+        assert!(second.supports_model(2, 0x20) && !first.supports_model(2, 0x20));
+        assert!(Arc::ptr_eq(&first.lit, &second.lit) && Arc::ptr_eq(&first.lit, &loaded.lit));
+        assert!(Arc::ptr_eq(&first.coverage, &second.coverage) && Arc::ptr_eq(&first.coverage, &loaded.coverage));
+        assert!(Arc::ptr_eq(&first.h1, &second.h1) && Arc::ptr_eq(&first.h3, &second.h3));
+        assert!(Arc::ptr_eq(&first.tinted, &second.tinted));
+    }
+
+    /// Both publications go to the load that owns the state, the second in
+    /// the first's frame; a load that was replaced publishes neither.
+    #[test]
+    fn a_replaced_load_publishes_neither_phase() {
+        let job = Arc::new(());
+        let generation = native_map_work::generation();
+        let state = Mutex::new(Some(MapState {
+            name: "arena".into(), generation, job: Arc::clone(&job), _palette: Arc::default(), published: None, covered: None,
+        }));
+        let palette = palette::Palette::default();
+        let mut finished = HashSet::new();
+        let (first, second) = (Arc::new(Models::default()), Arc::new(Models::default()));
+        assert!(publish(&state, &job, generation, &palette, Arc::clone(&first), Some(HashSet::from([1])), &mut finished));
+        let frame = {
+            let state = state.lock().unwrap();
+            let s = state.as_ref().unwrap();
+            assert_eq!(s.covered, Some(HashSet::from([1])));
+            let (frame, published) = s.published.as_ref().unwrap();
+            assert!(Arc::ptr_eq(published, &first));
+            *frame
+        };
+        assert!(publish(&state, &job, generation, &palette, Arc::clone(&second), None, &mut finished));
+        let other = Arc::new(());
+        assert!(!publish(&state, &other, generation, &palette, Arc::new(Models::default()), Some(HashSet::new()), &mut finished));
+        let state = state.lock().unwrap();
+        let s = state.as_ref().unwrap();
+        assert_eq!(s.covered, None);
+        let (at, published) = s.published.as_ref().unwrap();
+        assert!(Arc::ptr_eq(published, &second), "the replaced load's models are not published");
+        assert_eq!(*at, frame, "the second publication keeps the first's frame");
     }
 
     /// Every `Swap` ticks the frame clock, so it is never behind the
@@ -4488,7 +4818,7 @@ mod tests {
     #[test]
     fn a_completed_upload_is_visible_only_after_a_swap() {
         let mut state = MapState {
-            name: "arena".into(), generation: 3, job: Arc::new(()), _palette: Arc::default(), published: None,
+            name: "arena".into(), generation: 3, job: Arc::new(()), _palette: Arc::default(), published: None, covered: None,
         };
         assert!(state.resident(10).is_none());
         let models = Arc::new(Models::default());
@@ -4502,7 +4832,7 @@ mod tests {
         let first = Arc::new(());
         let second = Arc::new(());
         let state = MapState {
-            name: "arena".into(), generation: 3, job: Arc::clone(&second), _palette: Arc::default(), published: None,
+            name: "arena".into(), generation: 3, job: Arc::clone(&second), _palette: Arc::default(), published: None, covered: None,
         };
         assert!(!state.owns(&first, 3), "the same name, another load");
         assert!(!state.owns(&second, 4), "a snapshot reset");

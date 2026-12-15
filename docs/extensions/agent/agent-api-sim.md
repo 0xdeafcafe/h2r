@@ -192,30 +192,64 @@ the dispatch window three units west and six toward the road at deck height.
 The host checks both legs and holds the patrol at that window. Routes
 ending at the control retain the centre post. Capture stays at the control.
 
-| `sequence` | What earns the exit |
-|---|---|
-| `single` (default) | Hold `objective`. |
-| `relay` | Hold `objective`, then the opposite control. The HUD marks the current step. |
-| `either` | Hold either control. The HUD marks both. `objective` gives the initial preference. |
+**Merit** is banked once when the objective completes. Sweep pays 200,
+Extract 250 and Recover 300. Add 25 per verified defender and 50 times
+the number of consecutive sites finished with the Marine alive. A lost
+Marine or skipped site breaks the streak. A pickup alone pays nothing.
 
-For `relay` and `either` the capture volumes must be disjoint. Hold each
-required control for 60 consecutive living ticks within 3 units horizontally
-and 1.5 vertically. A rider uses the vehicle position.
+Native status exposes `merit.total`, `merit.last` and `merit.marine_streak`.
+The host carries the total across native destinations in the same edit
+epoch and queues the award for the Incursion scoreboard.
 
-Leaving, switching controls or dying resets only the unfinished hold.
-The host keeps earned controls, grants one overshield on final capture
-and marks the exit for Studio to open. The HUD and capture continue
-between calls. The solo HUD keeps the instruction at the top of the
+Native status also exposes the latest `adviser` cue or null. Deduplicate
+by epoch, index and simulation tick. Each cue gives the objective zone,
+sequence and event (`roster_ready`, `area_clear`, `intel_taken`, `intel_lost`,
+`site_complete` or `expedition_complete`). Completion takes priority over
+clearance on the same tick.
+
+**Native objectives** require the host to verify every defender's death.
+The HUD tracks the nearest living defender until the squad is clear.
+After clearance, a living player completes the following task without a timer.
+
+| `sequence` | Native crew | Traversal or bot pilot |
+|---|---|---|
+| `single` (default) | Sweep the upper deck within 15 horizontal units and 1.5 vertically. Being there when the last defender falls counts. | Hold `objective`. |
+| `relay` | Pick up intel at `objective` and deliver it to the opposite control with the same living unit. | Hold `objective`, then the opposite control. |
+| `either` | Reach either marked extraction point. | Hold either control. |
+
+Intel pickup and delivery occur on entering the marked area. A lost or
+replaced carrier resets `secured` and returns the intel to its origin.
+Native `progress` is zero until completion and one after it. Use `secured`
+for the relay stage and `native.actors` for defender positions and deaths.
+
+For `relay` and `either` the control volumes must be disjoint. Each control
+has a horizontal radius of 3 units and a vertical tolerance of 1.5. A rider
+uses the vehicle position.
+
+Traversal and the bot pilot require 60 consecutive
+living ticks per control. Leaving, switching controls or dying resets only
+the unfinished hold in those modes.
+
+The host grants one overshield on completion and marks the exit for Studio
+to open. The HUD and objective checks continue between calls.
+
+The solo HUD keeps the instruction at the top of the
 screen and fills the line beneath it while the player holds a control.
-Each active marker names the yard, upper deck or exit and shows metres
+Each active marker names the target and shows metres
 from the living player. A target outside the view gets a directional
 arrow at the edge. The native overlay projects the encounter points
 through the game camera in `game-render/src/hud_overlay/incursion.rs`.
 
-With game audio enabled, an active native crew or bot patrol starts a
-music cue. The first relay capture selects the alternate segment and
-the final capture selects the ending. Each segment plays once. The
-game streams the `10retro` track from the local `05a_deltaapproach` map
+With game audio enabled, the approach stays quiet until the player comes
+within 20 world units of a live defender or the bot patrol's target.
+Combat music continues out to 30 units. A drop in defender count with
+survivors also cues combat for 150 ticks, even at range. These are
+proximity and roster cues. They do not measure actual gunfire.
+Clearing the site silences combat. Recovering intel or securing the
+first relay control starts a quieter alternate segment. Losing the intel
+stops that segment. Objective completion plays the ending once.
+
+The game streams the `10retro` track from the local `05a_deltaapproach` map
 through the music class fader and master volume. A missing track leaves
 the encounter playable. Stopping the encounter or changing maps releases
 its stream (`game-core/src/sound_feed/incursion.rs`).
@@ -231,17 +265,21 @@ the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
 Use the commit of the last acknowledged portal removal. From the destination's
 original `walk` receipt copy `generation`, `crew` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
+
 The host checks the live binding, open kit, local player, empty phantom roster
 and idle wave runtime. One ally faces the defenders across the ramp crest.
 The ally uses slot `4 * (index - 1)`. The defenders use the next slots
-in order, starting at `native.deck` and spaced 3 world units apart along
-+X on the checked landing. The host checks each post's floor and refuses
+in order, starting at `native.deck` two world units before the control
+and spaced three units apart toward the ramp along negative X.
+The host checks each post's floor and refuses
 placement into a unit or crate.
 
 Start acknowledges the complete verified roster. Stop requires its original
 `commit` even after the next region publishes. It erases only owned squads
 and waits for cleanup. If the reply is lost, check `native.retired` for the
-same epoch, index and commit. A failed cleanup blocks the next start. Retry
+same epoch, index and commit.
+
+A failed cleanup blocks the next start. Retry
 Stop with that same identity after correcting the failure. Each attempt
 checks host authority, slot mapping and salted actor and unit identities.
 An unresolved identity prevents erasure and leaves retirement unconfirmed.
@@ -253,7 +291,14 @@ posts and each identity to the current roster.
 
 `native.actors` lists each role, slot, scenario squad,
 palette row, character index, salted actor and unit IDs, team, opposition
-to the local player, position and living state. `native.mobile` stays false.
+to the local player, position and living state. `native.area_orders` becomes
+true after the ramp order step succeeds. The host skips dead actors and
+transferred passengers.
+
+Order submission does not prove travel. Compare
+the current positions against `native.placement` for that. `native.mobile`
+stays false because these squads cannot patrol between sites.
+
 During play the host verifies every squad against the actor and object
 pools. A death requires a depleted unit with the original salted ID.
 After that observation its body may disappear. Missing pools, broken

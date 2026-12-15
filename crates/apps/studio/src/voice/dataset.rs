@@ -305,6 +305,16 @@ pub trait LineSource {
         sound: &DialogueSound,
         permutation: usize,
     ) -> Result<Decoded, String>;
+    /// Cancel was asked: the build stops before its next map. A source
+    /// that cannot be cancelled says no.
+    fn cancelled(&self) -> bool {
+        false
+    }
+    /// Where the build is: `done` of `maps` maps read, `clips` kept so
+    /// far, `map` the one it reads next (empty at the end).
+    fn reading(&mut self, done: usize, maps: usize, clips: usize, map: &str) {
+        let _ = (done, maps, clips, map);
+    }
 }
 
 /// The subtitles of a map: every `unic` tag's English entries, by string
@@ -883,7 +893,15 @@ pub fn build(
         None => src.maps(),
     };
     let mut seen: HashSet<String> = HashSet::new();
-    'maps: for map in maps {
+    let count = maps.len();
+    'maps: for (done, map) in maps.into_iter().enumerate() {
+        if src.cancelled() {
+            // The clips were cleared for this build: the old manifest
+            // names clips that are gone.
+            let _ = std::fs::remove_file(dir.join(MANIFEST));
+            return Err(VoiceError::Model("cancelled".into()));
+        }
+        src.reading(done, count, r.lines.len(), &map);
         let sounds = match src.dialogue(&map) {
             Ok(s) => s,
             Err(e) => {
@@ -1006,6 +1024,7 @@ pub fn build(
             }
         }
     }
+    src.reading(count, count, r.lines.len(), "");
     write_manifest(&dir.join(MANIFEST), &r.lines)?;
     let summary = json!({
         "character": character,

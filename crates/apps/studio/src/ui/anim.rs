@@ -691,9 +691,9 @@ fn create_clip(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimI
     drop(disabled);
     ui.same_line();
     if controls::action(ui, "Retarget from…", "anim-retarget") {
-        ui.open_popup("##anim-retarget-from");
+        crate::ui::controls::open_popup_below(ui, "##anim-retarget-from");
     }
-    if let Some(_popup) = ui.begin_popup("##anim-retarget-from") {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##anim-retarget-from") {
         made = retarget_picker(ui, app, st, tag, info).or(made);
     }
     match made {

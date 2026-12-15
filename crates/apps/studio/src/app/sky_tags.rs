@@ -159,7 +159,8 @@ pub fn write_root(app: &mut App, tag: TagId, group: Group, bytes: Vec<u8>, label
 /// block's count and address).
 pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, Vec<u8>)], label: &str, begin: bool) -> Result<(), String> {
     if app.browsing().is_some() {
-        return Err(crate::app::tag_browse::BROWSING.to_owned());
+        // The sky is the open level's: the World and a paired game draw it.
+        return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
     }
     let address = app.tags.tag(tag).ok_or("the tag left the document")?.address;
     if begin {

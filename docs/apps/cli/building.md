@@ -244,7 +244,7 @@ then stops with "Studio is missing beside". The offline tools install on
 their own:
 
 ```sh
-cargo h2 update               # the first time; then h2 update
+just update                   # the first time; then h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
 
@@ -286,7 +286,7 @@ to run and installed, doing only what changed
 `cargo install --path crates/apps/cli`: it builds in the checkout's own
 target folder, so only what changed recompiles, and installs `h2studio`
 beside `h2`. Run it from the `h2` you already have; the first time, run
-`cargo h2 update` in the checkout.
+`just update` in the checkout (or `cargo build --profile play -p cli -p studio --bin h2 --bin h2studio`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
 
 ```sh
 h2 update --pull              # pull, build what changed, update the image
@@ -313,6 +313,13 @@ image     0.2s  image up to date (clang tier in /tmp/h2boot, H2_OPT=2)
 install   0.4s  copied h2 and h2studio into /Users/you/.cargo/bin
 app       0.9s  wrote /Users/you/Applications/ick.app to run /Users/you/.cargo/bin/h2 studio
 ```
+
+`h2` alone (`cargo h2 …`) and `h2` with `h2studio` (the update's `rust`
+step, `cargo h2-all`, `just update`) resolve one feature set on macOS,
+so they share every compiled crate: after a `cargo h2` build the update
+compiles only Studio's own crates, and the other way round. `cargo xtask
+features-match` fails when the two drift, and CI runs it on every push
+([build-speed.md](../../dev/build-speed.md#one-feature-set)).
 
 The image check runs in the new `h2` because only it carries the new
 generator hash (`crates/runtime/recomp/build.rs`). A rebuild reuses the
@@ -344,14 +351,14 @@ h2 update --app-dir /Applications   # put the app somewhere else
 ick.app/Contents/
   Info.plist          red.forbes.h2recomp.ick, named ick, developer tools
   MacOS/ick           sh: exec <install dir>/h2 studio
-  Resources/AppIcon.icns   the ick wordmark, Inter SemiBold, drawn at install
+  Resources/AppIcon.icns   ick's icon (app_icon::ick), made at install
 ```
 
 | Part | What it does |
 | --- | --- |
 | Launcher | Runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
 | One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
-| Icon | The `ick` wordmark on Studio's dark plate, rendered at the ten iconset sizes with `ab_glyph`, then `iconutil`. It comes from the font, so nothing generated is committed. |
+| Icon | `app_icon::ick::png` at the ten iconset sizes, then `iconutil`: the owner's `logo.png` in `crates/apps/studio/assets/about/` when the checkout has one ([the logo slot](../studio/native-menu.md#the-logo-slot)), else ick's drawn mascot ([native-menu.md](../studio/native-menu.md#icks-mark)), the same icon the About window and the unbundled editor's Dock tile show. Drop in a logo and rerun `just mac-studio-dock` to use it; nothing generated is committed. |
 | Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
 | `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
 

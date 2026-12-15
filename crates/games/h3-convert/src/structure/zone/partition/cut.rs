@@ -124,7 +124,7 @@ fn corridor(c: &Converted, keep: &[bool], removed: &[bool], margin: f64) -> Resu
 }
 
 // Keep the original order, especially the 3D root, the navigation surface
-// IDs, contiguous leaf reference runs, and the six final spill planes.
+// IDs and contiguous leaf reference runs.
 fn numbering(used: &[bool]) -> Vec<Option<usize>> {
     let mut next = 0..;
     used.iter()

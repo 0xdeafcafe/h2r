@@ -916,6 +916,9 @@ fn incursion_options_fit_the_private_launch_word() {
     let (ir, _) = rules::load(&compile(builtin::INCURSION).unwrap().encode()).unwrap();
     assert_eq!(ir.header.game_type, Type::Incursion);
     assert_eq!(ir.header.game_type.code(), 10);
+    assert_eq!(ir.header.points, "Merit");
+    let day = rules::settings::named("day_night").unwrap().0;
+    assert!(ir.settings.iter().any(|s| s.index == day && s.value == 1));
     assert_eq!(ir.pack_options(&[]).unwrap(), 0);
     assert_eq!(ir.options.len(), 2);
     let setting = |name| Quick::Setting(rules::settings::named(name).unwrap().0);
@@ -929,7 +932,7 @@ fn incursion_options_fit_the_private_launch_word() {
             setting("shields"),
         ]
     );
-    for (i, objective) in ["Director", "Single", "Relay", "Either"].iter().enumerate() {
+    for (i, objective) in ["Director", "Sweep", "Recover", "Extract"].iter().enumerate() {
         for (j, exit) in ["Director", "Tunnels", "Passes"].iter().enumerate() {
             let bits = ir.pack_options(&[
                 ("objectives".into(), OptionValue::Name((*objective).into())),
@@ -970,6 +973,13 @@ fn each_listed_script_sets_what_the_table_set() {
         let mut got: Vec<(u32, i32)> = ir
             .settings
             .iter()
+            .filter(|s| {
+                if want.name == "Incursion" && rules::settings::row_at(s.index).unwrap().name == "day_night" {
+                    assert_eq!(s.value, 1);
+                    return false;
+                }
+                true
+            })
             .map(|s| {
                 let row = rules::settings::row_at(s.index).unwrap();
                 let number = row

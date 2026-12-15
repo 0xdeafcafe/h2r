@@ -218,11 +218,14 @@ impl W {
     }
 
     /// `f75e5`: `11d580` writes the part of body `+88` across body `+70`
-    /// at `E-18`; its length over the pushed limit (`f75fb`, `f7607`),
+    /// at `E-18` (`esi`), and the part along it at `E-c` (`eax`, retail's
+    /// `[esp+1c]`: with `eax` 0 it would use its own frame, with any other
+    /// it writes there); its length over the pushed limit (`f75fb`, `f7607`),
     /// squared (`f7610`), clamped.
     pub(super) async fn f75e5<H: Callout>(&mut self, h: &mut H) -> Step<Out> {
         let out = self.esp.wrapping_sub(0x18);
         let c = GuestCall::new(call::ACROSS)
+            .eax(self.esp.wrapping_sub(0xc))
             .esi(out)
             .edx(self.body.wrapping_add(0x88))
             .ecx(self.body.wrapping_add(0x70));

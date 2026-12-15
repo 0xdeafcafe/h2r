@@ -73,6 +73,17 @@ fn names(v: &[&str]) -> Maps {
 }
 
 #[test]
+fn explicitly_scoped_patches_resolve_against_the_forks_retail_base() {
+    let mut world = world();
+    world.forks.insert("orphaned".into(), "lockout".into());
+    let p = patch("p-0001", names(&["Orphaned"]));
+    let (built, receipt) = lower(&[p], &world, &mut guard).unwrap();
+    assert_eq!(built.items[0].maps, names(&["orphaned"]));
+    assert_eq!(receipt.maps.keys().collect::<Vec<_>>(), ["orphaned"]);
+    assert!(!world.in_scope(&Maps::default()).contains(&"orphaned".into()));
+}
+
+#[test]
 fn a_patch_file_reads_back_to_the_same_patches() {
     let mut a = patch("p-0001", Maps::Scope(MapScope::Multiplayer));
     a.label = Some("BR fires faster".into());

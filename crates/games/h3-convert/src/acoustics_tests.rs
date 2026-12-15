@@ -36,9 +36,9 @@ fn outdoor_indoor() -> Vec<Entry> {
 }
 
 #[test]
-fn each_cluster_names_its_entry_s_background_and_environment_and_a_spill_its_parent_s() {
-    let a = convert(&outdoor_indoor(), &[0, 1, -1, 0], &[1], "halo3\\").unwrap();
-    assert_eq!(a.clusters, [[0, 0], [1, 1], [-1, -1], [0, 0], [1, 1]]);
+fn each_cluster_names_its_entry_s_background_and_environment() {
+    let a = convert(&outdoor_indoor(), &[0, 1, -1, 0], "halo3\\").unwrap();
+    assert_eq!(a.clusters, [[0, 0], [1, 1], [-1, -1], [0, 0]]);
     assert_eq!(
         a.census,
         [("outside".to_owned(), 2), ("inside".to_owned(), 1)]
@@ -67,7 +67,7 @@ fn each_cluster_names_its_entry_s_background_and_environment_and_a_spill_its_par
 fn an_entry_without_a_background_names_only_its_environment() {
     let mut entries = outdoor_indoor();
     entries[0].background = None;
-    let a = convert(&entries, &[0, 1], &[], "halo3\\").unwrap();
+    let a = convert(&entries, &[0, 1], "halo3\\").unwrap();
     assert_eq!(a.backgrounds.len(), 1);
     assert_eq!(a.clusters, [[-1, 0], [0, 1]]);
 }
@@ -79,7 +79,7 @@ fn an_inside_sound_is_the_background_s_second_reference() {
     entries[0].background = None;
     entries[0].inside = Some("sound\\levels\\x\\birds".into());
     entries[0].interpolation_time = 0.0;
-    let a = convert(&entries, &[0, 1], &[], "halo3\\").unwrap();
+    let a = convert(&entries, &[0, 1], "halo3\\").unwrap();
     assert!(a.lost.is_empty(), "{:?}", a.lost);
     let lsnd = |p: &str| Some(TagKey::new(FourCC(*b"lsnd"), format!("halo3\\sound\\levels\\x\\{p}")));
     // An entry with only an inside sound still has a background element.
@@ -106,7 +106,7 @@ fn an_inside_sound_is_the_background_s_second_reference() {
 fn unknown_scale_flags_are_named() {
     let mut entries = outdoor_indoor();
     entries[1].scale_flags = 0x13;
-    let a = convert(&entries, &[1], &[], "halo3\\").unwrap();
+    let a = convert(&entries, &[1], "halo3\\").unwrap();
     assert!(
         a.lost.iter().any(|w| w.contains("scale flags 0x10")),
         "{:?}",
@@ -122,12 +122,12 @@ fn unknown_scale_flags_are_named() {
 fn too_many_entries_or_an_index_past_the_palette_is_refused() {
     let many = vec![outdoor_indoor()[0].clone(); MAX_PALETTE + 1];
     assert!(
-        convert(&many, &[0], &[], "halo3\\")
+        convert(&many, &[0], "halo3\\")
             .unwrap_err()
             .to_string()
             .contains("at most 64")
     );
-    let e = convert(&outdoor_indoor(), &[2], &[], "halo3\\")
+    let e = convert(&outdoor_indoor(), &[2], "halo3\\")
         .unwrap_err()
         .to_string();
     assert!(e.contains("cluster 0 names acoustics entry 2"), "{e}");
@@ -135,7 +135,7 @@ fn too_many_entries_or_an_index_past_the_palette_is_refused() {
 
 #[test]
 fn an_element_the_store_lacks_is_left_out_and_its_clusters_name_none() {
-    let a = convert(&outdoor_indoor(), &[0, 1, 0], &[], "halo3\\").unwrap();
+    let a = convert(&outdoor_indoor(), &[0, 1, 0], "halo3\\").unwrap();
     let k = a.backgrounds[0].key.clone().unwrap();
     let kept = a.keeping(|key| *key != k);
     assert_eq!(kept.backgrounds.len(), 1);
@@ -146,7 +146,7 @@ fn an_element_the_store_lacks_is_left_out_and_its_clusters_name_none() {
 #[test]
 fn the_written_structure_holds_the_palettes_and_each_cluster_s_entries() {
     let mut c = invented(above_origin());
-    c.acoustics = convert(&outdoor_indoor(), &[1], &[], "halo3\\").unwrap();
+    c.acoustics = convert(&outdoor_indoor(), &[1], "halo3\\").unwrap();
     let w = c.written(&halo2_globals()).unwrap();
     for (at, len, n) in [(0xd4, BACKGROUND_SOUND, 2u32), (0xdc, SOUND_ENVIRONMENT, 2)] {
         let f = w
@@ -180,14 +180,14 @@ fn the_written_structure_holds_the_palettes_and_each_cluster_s_entries() {
         "sound environment: the inside entry"
     );
     // The keys are the written tag's references.
-    let [sbsp, _] = c.to_store(&halo2_globals()).unwrap();
+    let sbsp = &c.to_store(&halo2_globals()).unwrap()[0];
     for k in c.acoustics.keys() {
         assert!(sbsp.tag.references().contains(k), "{k}");
     }
 }
 
 /// Guardian's 26 clusters: 11 outdoor (the `gaurdian` entry) and 15 inside
-/// (`gaurdian_inside`); its extra clusters take their parents'.
+/// (`gaurdian_inside`).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_s_clusters_are_outdoor_or_inside() {
@@ -213,9 +213,6 @@ fn disc_guardian_s_clusters_are_outdoor_or_inside() {
     );
     assert!(a.environments[1].key.as_ref().unwrap().path.ends_with("jay_hallway"));
     assert_eq!(a.clusters.len(), c.sections.len());
-    for (k, &p) in c.spill_parents.iter().enumerate() {
-        assert_eq!(a.clusters[c.source_clusters + k], a.clusters[p as usize]);
-    }
     assert!(
         a.clusters
             .iter()

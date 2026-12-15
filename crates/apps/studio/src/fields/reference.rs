@@ -363,7 +363,7 @@ impl Cx<'_, '_> {
         if has_more {
             ui.same_line_with_spacing(0.0, gap);
             if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
-                ui.open_popup("ref-more-list");
+                crate::ui::controls::open_popup_below(ui, "ref-more-list");
             }
         } else if more_slot && inline {
             ui.same_line_with_spacing(0.0, gap);
@@ -381,7 +381,7 @@ impl Cx<'_, '_> {
         if !has_more {
             return;
         }
-        let Some(_menu) = ui.begin_popup("ref-more-list") else {
+        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "ref-more-list") else {
             return;
         };
         if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag: search by name, path or kind") {

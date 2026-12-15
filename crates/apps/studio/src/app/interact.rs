@@ -25,7 +25,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::{Action, App, ToolKind, tag_api, tag_browse, tag_tree};
+use super::{Action, App, ToolKind, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -320,6 +320,13 @@ pub enum Payload {
     Placements(Vec<(BlockKind, usize)>),
 }
 
+impl Payload {
+    /// A tag of the shader group (`tag:shad:<path>`).
+    pub fn is_shader(&self) -> bool {
+        matches!(self, Payload::Tag(a) if a.strip_prefix("tag:").unwrap_or(a).starts_with("shad:"))
+    }
+}
+
 /// What it is dropped on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
@@ -327,6 +334,10 @@ pub enum Target {
     Field { tag: TagId, path: String },
     /// The viewport, where the cursor met the level.
     Viewport { at: [f32; 3] },
+    /// The level's surface under the pointer's ray: a shader dropped
+    /// there changes the material of faces (`app::bsp_surface`). `narrow`
+    /// (Alt held) reaches the flat area under the pointer only.
+    Surface { origin: [f32; 3], dir: [f32; 3], narrow: bool },
     /// A list (a palette is one): the drop becomes a new element.
     List { tag: TagId, path: String },
     /// A list element: the dragged element takes its place.
@@ -582,7 +593,7 @@ pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry
 }
 
 /// The list field at `path`: its pair's address and its element's layout.
-fn list_at(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>), String> {
+pub(super) fn list_at(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>), String> {
     let (at, _, f) = tag_api::resolve(doc, tag, path)?;
     match &f.kind {
         Kind::Block(child) => Ok((at + f.offset, child.clone())),
@@ -605,8 +616,8 @@ fn list_reference(doc: &TagDoc, child: &Layout, t: &TagEntry) -> Option<Field> {
 /// What a drop inside one tag document would do, or why it is refused: a
 /// tag on a reference field or on a list of references, a list element
 /// on another of its list. The field panel checks its own document (the
-/// open map's, or a browsed map's, which refuses); [`App::drop_check`]
-/// checks the open map's.
+/// open map's, or a browsed map's); [`App::drop_check`] checks the one
+/// the Tags tool shows.
 pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Result<String, String> {
     match (payload, target) {
         (Payload::Tag(asset), Target::Field { tag, path }) => {
@@ -696,13 +707,10 @@ impl App {
         self.interact.take_outgoing()
     }
 
-    /// Before an edit of the open map's tags: the document is the map's,
-    /// and there is somewhere for the edit to go.
+    /// Before an edit of the tags the Tags tool shows (the open map's or a
+    /// browsed map's): there is somewhere for the edit to go.
     fn tag_gate(&mut self) -> Result<(), String> {
         self.sync_tags();
-        if self.tag_browse.is_some() {
-            return Err(tag_browse::BROWSING.to_owned());
-        }
         if let Some(why) = self.edit_refusal() {
             self.edits.open_picker();
             return Err(why.to_owned());
@@ -717,26 +725,28 @@ impl App {
         edit: impl FnOnce(&mut Self) -> Result<(), String>,
     ) -> Result<(), String> {
         self.tag_gate()?;
-        let mark = self.tags.undo_len();
-        self.tags.seal();
+        let mark = self.shown_tags().undo_len();
+        self.shown_tags_mut().seal();
         if let Err(e) = edit(self) {
-            self.tags.rollback(mark);
+            self.shown_tags_mut().rollback(mark);
             return Err(e);
         }
-        if self.tags.undo_len() > mark + 1 {
-            self.tags.squash(mark, label);
+        if self.shown_tags().undo_len() > mark + 1 {
+            self.shown_tags_mut().squash(mark, label);
         }
-        self.tags.seal();
-        self.push_tag_patches();
+        self.shown_tags_mut().seal();
+        if self.tag_browse.is_none() {
+            self.push_tag_patches();
+        }
         Ok(())
     }
 
     pub(crate) fn tag_edit(&mut self, action: TagAction) -> Result<(), String> {
         match action {
-            TagAction::Write(w) => self.tags.write(w),
-            TagAction::Block { tag, pair, layout, op } => self.tags.block_op(tag, pair, &layout, &op),
+            TagAction::Write(w) => self.shown_tags_mut().write(w),
+            TagAction::Block { tag, pair, layout, op } => self.shown_tags_mut().block_op(tag, pair, &layout, &op),
             TagAction::SetString { tag, address, text, label } => {
-                self.tags.set_string(tag, address, &text, &label)
+                self.shown_tags_mut().set_string(tag, address, &text, &label)
             }
             _ => Err("not an edit of a field or a list".into()),
         }
@@ -764,16 +774,16 @@ impl App {
     }
 
     fn copy_field(&self, tag: TagId, path: &str) -> Result<Clip, String> {
-        let (at, _, f) = tag_api::resolve(&self.tags, tag, path)?;
+        let (at, _, f) = tag_api::resolve(self.shown_tags(), tag, path)?;
         if let Kind::Block(child) = &f.kind {
             let (n, first) = self
-                .tags
+                .shown_tags()
                 .block(tag, at + f.offset, child)
                 .ok_or("the list is outside the tag's address space")?;
             let mut elements = Vec::new();
             for i in 0..n {
                 elements.push(
-                    self.tags
+                    self.shown_tags()
                         .read(tag, first + i * child.size, child.size)
                         .ok_or("the list is outside the tag's address space")?,
                 );
@@ -784,14 +794,14 @@ impl App {
                 elements,
             }));
         }
-        Ok(Clip::Field { name: f.name.clone(), value: tag_api::value(&self.tags, tag, at, &f) })
+        Ok(Clip::Field { name: f.name.clone(), value: tag_api::value(self.shown_tags(), tag, at, &f) })
     }
 
     fn copy_element(&self, tag: TagId, path: &str) -> Result<Clip, String> {
         split_element(path)?;
-        let (at, layout) = tag_api::field_element(&self.tags, tag, path)?;
+        let (at, layout) = tag_api::field_element(self.shown_tags(), tag, path)?;
         let bytes = self
-            .tags
+            .shown_tags()
             .read(tag, at, layout.size)
             .ok_or("the element is outside the tag's address space")?;
         Ok(Clip::Element(ElementClip { layout: layout.name.clone(), size: layout.size, bytes }))
@@ -800,16 +810,16 @@ impl App {
     /// The elements at `indices` of the list at `list`, in the list's
     /// order, as a copied list.
     fn copy_elements(&self, tag: TagId, list: &str, indices: &[u32]) -> Result<Clip, String> {
-        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
         let (n, first) = self
-            .tags
+            .shown_tags()
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
         let order = element_order(list, indices, n)?;
         let mut elements = Vec::new();
         for i in order {
             elements.push(
-                self.tags
+                self.shown_tags()
                     .read(tag, first + i * child.size, child.size)
                     .ok_or("the list is outside the tag's address space")?,
             );
@@ -821,19 +831,19 @@ impl App {
     /// first, as one undo step.
     fn remove_elements(&mut self, tag: TagId, list: &str, indices: &[u32], verb: &str) -> Result<String, String> {
         self.sync_tags();
-        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
         let (n, _) = self
-            .tags
+            .shown_tags()
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
         let order = element_order(list, indices, n)?;
-        if let Some(why) = self.tags.block_refusal(tag, pair, &child, &BlockOp::Remove(order[0])) {
+        if let Some(why) = self.shown_tags().block_refusal(tag, pair, &child, &BlockOp::Remove(order[0])) {
             return Err(why.to_owned());
         }
         let count = order.len();
         self.tag_step(format!("{verb} {count} {}", child.name), |app| {
             for &i in order.iter().rev() {
-                app.tags.block_op(tag, pair, &child, &BlockOp::Remove(i))?;
+                app.shown_tags_mut().block_op(tag, pair, &child, &BlockOp::Remove(i))?;
             }
             Ok(())
         })?;
@@ -865,7 +875,7 @@ impl App {
             }
             Source::Fields { tag, element, names } => {
                 self.sync_tags();
-                field_clip::copy(&self.tags, *tag, element, names).map(Clip::Fields)
+                field_clip::copy(self.shown_tags(), *tag, element, names).map(Clip::Fields)
             }
             Source::Tag(asset) => {
                 super::assets::AssetId::parse(asset)?;
@@ -916,7 +926,7 @@ impl App {
             Source::Element { tag, path } => {
                 let clip = self.clip_of(source)?;
                 let (list, index) = split_element(path)?;
-                let remove = tag_api::block(&self.tags, *tag, list, BlockOp::Remove(index))?;
+                let remove = tag_api::block(self.shown_tags(), *tag, list, BlockOp::Remove(index))?;
                 self.tag_step(format!("cut {path}"), |app| app.tag_edit(remove))?;
                 self.interact.set(clip);
                 Ok(format!("cut {path}"))
@@ -1028,7 +1038,7 @@ impl App {
         elements: &[Vec<u8>],
     ) -> Result<String, String> {
         self.sync_tags();
-        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
         if child.name != layout || child.size != size {
             return Err(format!(
                 "a {layout} element does not fit a list of {}",
@@ -1039,14 +1049,14 @@ impl App {
             return Err("the copied list has no elements".into());
         }
         let (n, _) = self
-            .tags
+            .shown_tags()
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
         let first = at.unwrap_or(n);
         if first > n {
             return Err(format!("{list} has {n} elements: nothing is before {first}"));
         }
-        if let Some(why) = self.tags.block_refusal(tag, pair, &child, &BlockOp::Insert(first)) {
+        if let Some(why) = self.shown_tags().block_refusal(tag, pair, &child, &BlockOp::Insert(first)) {
             return Err(why.to_owned());
         }
         let mut cleared = 0;
@@ -1056,15 +1066,15 @@ impl App {
         self.tag_step(label, |app| {
             for (k, bytes) in elements.iter().enumerate() {
                 let index = first + k as u32;
-                app.tags.block_op(tag, pair, &child, &BlockOp::Insert(index))?;
+                app.shown_tags_mut().block_op(tag, pair, &child, &BlockOp::Insert(index))?;
                 // The list may have moved to grown room: read where it is.
                 let (_, start) = app
-                    .tags
+                    .shown_tags()
                     .block(tag, pair, &child)
                     .ok_or("the list is outside the tag's address space")?;
                 let mut bytes = bytes.clone();
                 *cleared_in += without_children(&child, &mut bytes);
-                app.tags.write(TagWrite {
+                app.shown_tags_mut().write(TagWrite {
                     tag,
                     address: start + index * child.size,
                     bytes,
@@ -1100,7 +1110,7 @@ impl App {
         elements: &[Vec<u8>],
     ) -> Result<String, String> {
         self.sync_tags();
-        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
         if child.name != layout || child.size != size {
             return Err(format!(
                 "a {layout} element does not fit a list of {}",
@@ -1111,7 +1121,7 @@ impl App {
             return Err("the copied list has no elements".into());
         }
         let (n, first) = self
-            .tags
+            .shown_tags()
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
         let count = elements.len() as u32;
@@ -1120,19 +1130,19 @@ impl App {
                 "{list} has {n} elements: {count} do not fit over it from {at}"
             ));
         }
-        if let Some(why) = self.tags.refusal(tag) {
+        if let Some(why) = self.shown_tags().refusal(tag) {
             return Err(why.to_owned());
         }
         self.tag_step(format!("paste over {count} {layout}"), |app| {
             for (k, bytes) in elements.iter().enumerate() {
                 let address = first + (at + k as u32) * child.size;
                 let now = app
-                    .tags
+                    .shown_tags()
                     .read(tag, address, child.size)
                     .ok_or("the list is outside the tag's address space")?;
                 let mut bytes = bytes.clone();
                 keep_children(&child, &mut bytes, &now);
-                app.tags.write(TagWrite {
+                app.shown_tags_mut().write(TagWrite {
                     tag,
                     address,
                     bytes,
@@ -1161,7 +1171,7 @@ impl App {
         }
         self.sync_tags();
         match self.interact.clip() {
-            Some(Clip::Fields(f)) => field_clip::plan(&self.tags, tag, element, f),
+            Some(Clip::Fields(f)) => field_clip::plan(self.shown_tags(), tag, element, f),
             Some(other) => Err(format!("the clipboard holds {}, not copied fields", describe(other))),
             None => Err("the clipboard is empty".into()),
         }
@@ -1171,13 +1181,13 @@ impl App {
     /// plan changes, as one undo step.
     fn paste_fields(&mut self, tag: TagId, element: &str, clip: &FieldsClip) -> Result<String, String> {
         self.sync_tags();
-        let plan = field_clip::plan(&self.tags, tag, element, clip)?;
+        let plan = field_clip::plan(self.shown_tags(), tag, element, clip)?;
         if plan.changes.is_empty() {
             return Err(plan.nothing());
         }
         let mut edits = Vec::new();
         for c in &plan.changes {
-            edits.push(tag_api::set_field(&self.tags, tag, &c.to, &c.new)?);
+            edits.push(tag_api::set_field(self.shown_tags(), tag, &c.to, &c.new)?);
         }
         let n = edits.len();
         let at = if element.is_empty() { "the tag" } else { element };
@@ -1194,7 +1204,7 @@ impl App {
 
     fn paste_value(&mut self, tag: TagId, path: &str, value: &Value) -> Result<String, String> {
         self.sync_tags();
-        let set = tag_api::set_field(&self.tags, tag, path, value)?;
+        let set = tag_api::set_field(self.shown_tags(), tag, path, value)?;
         self.tag_step(format!("paste {path}"), |app| app.tag_edit(set))?;
         Ok(format!("pasted {value} onto {path}"))
     }
@@ -1235,7 +1245,7 @@ impl App {
             }
             (PasteTo::Field { tag, path }, Clip::TagPath(asset)) => {
                 self.sync_tags();
-                let t = asset_tag(&self.tags, asset)?;
+                let t = asset_tag(self.shown_tags(), asset)?;
                 let value = json!(format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
                 self.paste_value(*tag, path, &value)
             }
@@ -1321,7 +1331,7 @@ impl App {
             Source::Element { tag, path } => {
                 self.sync_tags();
                 let (list, index) = split_element(path)?;
-                let copy = tag_api::block(&self.tags, *tag, list, BlockOp::Duplicate(index))?;
+                let copy = tag_api::block(self.shown_tags(), *tag, list, BlockOp::Duplicate(index))?;
                 self.tag_step(format!("duplicate {path}"), |app| app.tag_edit(copy))?;
                 Ok(format!("duplicated {path}"))
             }
@@ -1454,9 +1464,9 @@ impl App {
     /// origins (`TagDoc::move_element`), so a Save says it as a `move` line.
     fn move_element(&mut self, tag: TagId, list: &str, from: u32, to: u32) -> Result<String, String> {
         self.sync_tags();
-        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (pair, child) = list_at(self.shown_tags(), tag, list)?;
         let (n, _) = self
-            .tags
+            .shown_tags()
             .block(tag, pair, &child)
             .ok_or("the list is outside the tag's address space")?;
         if from >= n || to >= n {
@@ -1466,7 +1476,7 @@ impl App {
             return Err("it is already there".into());
         }
         self.tag_step(format!("move {list} {from} to {to}"), |app| {
-            app.tags.move_element(tag, pair, &child, from, to, list)
+            app.shown_tags_mut().move_element(tag, pair, &child, from, to, list)
         })?;
         Ok(format!("moved {list}[{from}] to {to}"))
     }
@@ -1567,11 +1577,11 @@ impl App {
                 ))
             }
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. }) => {
-                let does = doc_drop_check(&self.tags, payload, target)?;
+                let does = doc_drop_check(self.shown_tags(), payload, target)?;
                 Ok(self.with_sharing(does, asset))
             }
             (Payload::Element { .. }, Target::Element { .. }) => {
-                doc_drop_check(&self.tags, payload, target)
+                doc_drop_check(self.shown_tags(), payload, target)
             }
             (Payload::Tag(asset), Target::Viewport { at }) => {
                 if !at.iter().all(|x| x.is_finite()) {
@@ -1588,6 +1598,9 @@ impl App {
                     scenario_edit::layout::block(kind).label
                 );
                 Ok(self.with_sharing(does, asset))
+            }
+            (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
+                self.surface_plan(asset, *origin, *dir, *narrow).map(|p| p.says)
             }
             (Payload::Tag(_), _) => Err(
                 "a tag drops on a reference field, on a list of references or on the viewport"
@@ -1655,9 +1668,9 @@ impl App {
                 Ok(String::new())
             }
             (Payload::Tag(asset), Target::Field { tag, path }) => {
-                let t = asset_tag(&self.tags, asset)?;
+                let t = asset_tag(self.shown_tags(), asset)?;
                 let value = json!(format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
-                let set = tag_api::set_field(&self.tags, *tag, path, &value)?;
+                let set = tag_api::set_field(self.shown_tags(), *tag, path, &value)?;
                 self.tag_step(format!("drop onto {path}"), |app| app.tag_edit(set))?;
                 Ok(format!("set {path} to {value}"))
             }
@@ -1692,23 +1705,26 @@ impl App {
                     at[0], at[1], at[2]
                 ))
             }
+            (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
+                self.surface_apply(asset, *origin, *dir, *narrow)
+            }
             (Payload::Tag(asset), Target::List { tag, path }) => {
-                let t = asset_tag(&self.tags, asset)?;
+                let t = asset_tag(self.shown_tags(), asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
-                let (pair, child) = list_at(&self.tags, *tag, path)?;
-                let field = list_reference(&self.tags, &child, t)
+                let (pair, child) = list_at(self.shown_tags(), *tag, path)?;
+                let field = list_reference(self.shown_tags(), &child, t)
                     .ok_or("the list's elements take no such reference")?;
                 let tag = *tag;
                 self.tag_step(format!("add {name} to {path}"), |app| {
-                    app.tags.block_op(tag, pair, &child, &BlockOp::Add)?;
+                    app.shown_tags_mut().block_op(tag, pair, &child, &BlockOp::Add)?;
                     let (n, start) = app
-                        .tags
+                        .shown_tags()
                         .block(tag, pair, &child)
                         .ok_or("the list is outside the tag's address space")?;
                     let mut bytes = group.as_u32().to_le_bytes().to_vec();
                     bytes.extend_from_slice(&id.0.to_le_bytes());
-                    app.tags.write(TagWrite {
+                    app.shown_tags_mut().write(TagWrite {
                         tag,
                         address: start + (n - 1) * child.size + field.offset,
                         bytes,

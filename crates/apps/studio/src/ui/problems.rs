@@ -252,7 +252,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
     }
     let avail = ui.content_region_avail();
     let height = (avail[1] - 2.0).clamp(60.0, 160.0);
-    let width = (height * super::about::FRAME_W / super::about::FRAME_H).round();
+    let width = super::about::card(height).0;
     theme::fixed_pane(ui, "##problems-list", [(avail[0] - width - 12.0).max(1.0), avail[1]], rows);
     ui.same_line_with_spacing(0.0, 12.0);
     super::about::ass_error(ui, height);

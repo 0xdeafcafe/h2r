@@ -340,12 +340,13 @@ fn main() -> Result<()> {
         app.set_data_root(d.clone());
     }
     app.scripts.doc_path = args.hs_doc.clone();
-    // The field panel's and the workspace's settings live in the layout's
+    // The field panel's, the workspace's and the frame's settings live in the layout's
     // file (`shutdown`).
     let ini = std::fs::read_to_string(ini_path()).unwrap_or_default();
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
+    app.frame.aside_folded = studio::app::frame::aside_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -800,11 +801,14 @@ impl Win {
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             studio::play::picture::set_display_hz(mhz.div_ceil(1000));
         }
-        // Unbundled, the editor gives its Dock tile the app icon. Run from
-        // ick.app (its launcher sets H2_STUDIO_APP), the bundle's icon stays
+        // Unbundled, the editor gives its Dock tile ick's mark, the icon
+        // ick.app carries. Run from ick.app (its launcher sets
+        // H2_STUDIO_APP), the bundle's icon stays
         // (crates/apps/cli/src/studio_app.rs).
-        if std::env::var_os("H2_STUDIO_APP").is_none() {
-            app_icon::set_dock_icon();
+        if std::env::var_os("H2_STUDIO_APP").is_none()
+            && let Ok(png) = app_icon::ick::png(512)
+        {
+            app_icon::set_dock_icon_png(&png);
         }
         let instance = gfx::instance();
         let surface = instance.create_surface(window.clone())?;
@@ -1171,6 +1175,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
+        ini.push_str(&studio::app::frame::aside_ini(app.frame.aside_folded));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }

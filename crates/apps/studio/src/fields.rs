@@ -648,9 +648,9 @@ const EMPTY_FOLD: usize = 3;
 const RUN_GAP: f32 = 4.0;
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
-/// is S; a choice, a name, a colour, a range and a vector of up to three
-/// are M; a reference, switches, a longer run and internal words fill the
-/// column (L).
+/// is S; a choice, switches, a name, a colour, a range and a vector of up
+/// to three are M (S and M are one width, [`sheet::VALUE`]); a reference,
+/// a longer run and internal words are L ([`sheet::WIDE`]).
 fn size_of(f: &Field) -> sheet::Size {
     use sheet::Size;
     if colour::form(f).is_some() {
@@ -658,18 +658,9 @@ fn size_of(f: &Field) -> sheet::Size {
     }
     match &f.kind {
         Kind::Int { count: 0 | 1, .. } | Kind::Float { count: 0 | 1, .. } | Kind::Word | Kind::Unknown { .. } => Size::S,
-        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::StringId => Size::M,
+        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId => Size::M,
         _ => Size::L,
     }
-}
-
-/// The width a run of `count` boxes takes out of `room`: a box of
-/// [`sheet::COMPONENT`] each, so three are an M; one box the whole room.
-fn run_width(count: usize, room: f32) -> f32 {
-    if count <= 1 {
-        return room;
-    }
-    (count as f32 * sheet::COMPONENT + RUN_GAP * (count - 1) as f32).min(room)
 }
 
 /// Whether the row is a list with no elements.
@@ -866,6 +857,7 @@ fn panel_inner(
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
         column: 0.0,
+        label_need: 0.0,
         ops_right: 0.0,
         scope: Vec::new(),
         form,
@@ -926,6 +918,9 @@ struct Cx<'a, 'm> {
     /// The label column the rows drawn now share ([`Cx::column_of`]): the
     /// section's, measured from the label's start past the change bar.
     column: f32,
+    /// What the section's widest label needs, its `?` slot included: the
+    /// rows' label column is as wide as this ([`sheet::Grid::fitted`]).
+    label_need: f32,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
@@ -1202,7 +1197,7 @@ impl Cx<'_, '_> {
         let mut section = String::new();
         // Each section's rows share one label column; a nested element
         // measures its own and gives this one back.
-        let outer_column = self.column;
+        let outer_column = (self.column, self.label_need);
         let in_section = |s: &str| named.iter().filter(|row| row.field.section == s).copied().collect::<Vec<_>>();
         self.column = self.column_of(&in_section(""));
         // Lists and folds read as labels: dim, under the section titles.
@@ -1233,9 +1228,9 @@ impl Cx<'_, '_> {
                         .collect();
                     let _id = ui.push_id(r.field.offset as usize);
                     if sheet::section_head(ui, "##section-more", &label, rows) {
-                        ui.open_popup("##section-menu");
+                        crate::ui::controls::open_popup_below(ui, "##section-menu");
                     }
-                    if let Some(_menu) = ui.begin_popup("##section-menu") {
+                    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
                         let copy = {
                             let _off = ui.begin_disabled_with_cond(names.is_empty());
                             ui.menu_item("Copy section")
@@ -1267,16 +1262,23 @@ impl Cx<'_, '_> {
             self.column = self.column_of(&unnamed);
             self.unnamed(at, layout, &unnamed, no_names);
         }
-        self.column = outer_column;
+        (self.column, self.label_need) = outer_column;
     }
 
-    /// The label column the rows drawn now share: the Sheet grid's
-    /// ([`sheet::Grid`]), from the label's start past the change bar to
-    /// where every control starts, so a list's or data's summary starts at
-    /// the controls' x. The same for every section of a width.
-    fn column_of(&self, _rows: &[&Row]) -> f32 {
+    /// The label column `rows` share: the Sheet grid's ([`sheet::Grid`]),
+    /// only as wide as their widest label needs (a list's with its arrow),
+    /// from the label's start past the change bar to where every control
+    /// starts, so a list's or data's summary starts at the controls' x.
+    /// Keeps the need for the rows' own grids ([`Cx::label`]).
+    fn column_of(&mut self, rows: &[&Row]) -> f32 {
         let ui = self.ui;
-        let grid = sheet::Grid::of(ui.content_region_avail()[0], ui.io().display_size()[0]);
+        let arrow = ui.frame_height();
+        let widest = rows
+            .iter()
+            .map(|r| ui.calc_text_size(&r.label)[0] + if matches!(r.field.kind, Kind::Block(_) | Kind::Data) { arrow } else { 0.0 })
+            .fold(0.0, f32::max);
+        self.label_need = widest + sheet::HELP + 4.0;
+        let grid = sheet::Grid::fitted(ui.content_region_avail()[0], ui.io().display_size()[0], self.label_need);
         grid.control_x - grid.label_x
     }
 
@@ -1414,7 +1416,9 @@ impl Cx<'_, '_> {
         let [x, top] = ui.cursor_screen_pos();
         let wx = ui.cursor_pos()[0];
         let avail = ui.content_region_avail()[0];
-        let grid = sheet::Grid::of(avail, ui.io().display_size()[0]);
+        // A row drawn outside a measured section takes the widest column.
+        let page = ui.io().display_size()[0];
+        let grid = if self.label_need > 0.0 { sheet::Grid::fitted(avail, page, self.label_need) } else { sheet::Grid::of(avail, page) };
         let size = size_of(r.field);
         let mut place = grid.place(size);
         // A game's chip keeps its room after a control that fills the row.
@@ -1487,20 +1491,20 @@ impl Cx<'_, '_> {
         if help_clicked {
             self.st.help_pinned = if pinned { None } else { Some(key) };
             if !pinned {
-                ui.open_popup("##row-help");
+                crate::ui::controls::open_popup_below(ui, "##row-help");
             }
         }
         if help_hovered && !pinned && !help_clicked {
             ui.tooltip(|| self.help_body(at, r));
         }
-        if let Some(_help) = ui.begin_popup("##row-help") {
+        if let Some(_help) = crate::ui::controls::begin_popup_below(ui, "##row-help") {
             self.help_body(at, r);
         } else if self.st.help_pinned == Some(key) && !help_clicked {
             // Closed by a click outside it.
             self.st.help_pinned = None;
         }
         if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot && !block) {
-            ui.open_popup("##row-menu");
+            crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
         let control_y = if place.under { below } else { top };
@@ -1724,7 +1728,7 @@ impl Cx<'_, '_> {
             return;
         }
         let ui = self.ui;
-        let Some(_menu) = ui.begin_popup("##row-menu") else {
+        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##row-menu") else {
             return;
         };
         let f = r.field;
@@ -2085,7 +2089,7 @@ impl Cx<'_, '_> {
             })
             .collect();
         let k = v.len().max(1);
-        let each = ((run_width(k, width) - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+        let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
         let mut out = v.clone();
         let (mut changed, mut seal, mut refused) = (false, false, None);
         for (i, x) in v.iter().enumerate() {
@@ -2141,7 +2145,7 @@ impl Cx<'_, '_> {
             let degrees = hint == Hint::Angle;
             let (speed, precision) = if degrees { (0.5, 2) } else { (0.01, 4) };
             let k = v.len().max(1);
-            let each = ((run_width(k, width) - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+            let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
             for (i, value) in v.iter_mut().enumerate() {
                 if i > 0 {
                     ui.same_line_with_spacing(0.0, RUN_GAP);
@@ -2409,9 +2413,9 @@ impl Cx<'_, '_> {
         ui.set_cursor_screen_pos([self.ops_right - dots, y]);
         let id = format!("el-more-{pair:x}-{i}");
         if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
-            ui.open_popup(&id);
+            crate::ui::controls::open_popup_below(ui, &id);
         }
-        let Some(_menu) = ui.begin_popup(&id) else {
+        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, &id) else {
             return;
         };
         if self.st.open_alone && self.trail.is_none() && ui.menu_item("Open alone") {

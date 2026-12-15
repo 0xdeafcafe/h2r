@@ -27,6 +27,45 @@ pub mod set {
     ];
 }
 
+/// The marker hues as Studio's UI reads them, on its glyphs, kind chips
+/// and kind tiles (docs/apps/studio/design-standards.md, "Type glyphs"):
+/// each [`set`] hue lifted only where it is under 4.5:1 on a card
+/// (display sRGB `#272F3B`), and its soft fill, the hue at 18 % on the
+/// canvas (`#1D232D`), pre-mixed. The viewport keeps [`set`] as it is.
+/// A hue is a glyph's, never a surface's or a line of text's; only
+/// [`BLUE`](ui::BLUE) stays under 4.5:1 on a card (4.4:1), and a glyph
+/// needs 3:1.
+pub mod ui {
+    /// Sound, collision, physics, decals.
+    pub const PINK: [f32; 3] = rgb(217, 136, 180);
+    pub const PINK_SOFT: [f32; 3] = rgb(63, 53, 69);
+    /// Bitmaps and lights.
+    pub const YELLOW: [f32; 3] = super::set::YELLOW;
+    pub const YELLOW_SOFT: [f32; 3] = rgb(67, 70, 49);
+    /// Models, skies, HUD, UI, globals, cinematics.
+    pub const SKY: [f32; 3] = super::set::SKY_BLUE;
+    pub const SKY_SOFT: [f32; 3] = rgb(39, 61, 79);
+    /// Shaders, scenarios, BSPs, devices.
+    pub const GREEN: [f32; 3] = rgb(29, 184, 138);
+    pub const GREEN_SOFT: [f32; 3] = rgb(29, 62, 62);
+    /// Weapons, equipment, animations, game types.
+    pub const ORANGE: [f32; 3] = super::set::ORANGE;
+    pub const ORANGE_SOFT: [f32; 3] = rgb(65, 57, 37);
+    /// Vehicles.
+    pub const BLUE: [f32; 3] = rgb(61, 155, 219);
+    pub const BLUE_SOFT: [f32; 3] = rgb(35, 57, 76);
+    /// Bipeds, characters, effects.
+    pub const VERMILION: [f32; 3] = rgb(240, 122, 43);
+    pub const VERMILION_SOFT: [f32; 3] = rgb(67, 51, 45);
+    /// Scenery, crates, strings, anything unclassified.
+    pub const STEEL: [f32; 3] = rgb(201, 209, 220);
+    pub const STEEL_SOFT: [f32; 3] = rgb(60, 66, 77);
+
+    const fn rgb(r: u8, g: u8, b: u8) -> [f32; 3] {
+        [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+    }
+}
+
 /// A display sRGB colour in linear light, for a drawer that blends in
 /// linear light.
 pub fn to_linear(c: [f32; 3]) -> [f32; 3] {

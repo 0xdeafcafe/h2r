@@ -686,10 +686,10 @@ fn inspector(
             }
             let popup = format!("enc-order-add-{label}");
             if controls::action(ui, &format!("{} {label} area…", icon::PLUS), &format!("enc-order-add-btn-{label}")) {
-                ui.open_popup(&popup);
+                crate::ui::controls::open_popup_below(ui, &popup);
             }
             ui.set_item_tooltip("Send the order's squads to one more area");
-            if let Some(_open) = ui.begin_popup(&popup) {
+            if let Some(_open) = crate::ui::controls::begin_popup_below(ui, &popup) {
                 for (z, zone) in e.zones.iter().enumerate() {
                     for a in 0..zone.areas.len() {
                         let named = refs.iter().any(|r| r.zone as i64 == z as i64 && r.area as i64 == a as i64);

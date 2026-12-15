@@ -190,13 +190,16 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let stores = bind(4, below)?;
     let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
     bind(2, crew)?;
-    bind(3, defender)?;
-    if let Some(item) = place.instances.iter().find(|i| {
-        i.hulls
-            .iter()
-            .any(|h| incursion::obscures_posts(&h.planes, [crew, defender]))
-    }) {
-        return Err(format!("{} obscures native posts", item.id));
+    for post in incursion::defenders(defender) {
+        let at = floor(place, post);
+        bind(3, at)?;
+        if let Some(item) = place.instances.iter().find(|i| {
+            i.hulls
+                .iter()
+                .any(|h| incursion::obscures_posts(&h.planes, [crew, at]))
+        }) {
+            return Err(format!("{} obscures native posts", item.id));
+        }
     }
     if islands[launch.index] != islands[dispatch.index]
         || islands[dispatch.index] == islands[stores.index]

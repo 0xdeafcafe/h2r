@@ -354,10 +354,13 @@ fn activity(ui: &Ui, app: &mut App, room: Cell, work: &Work) -> f32 {
         }
     }
     theme::nav_ring(ui);
+    let imports = app.imports_task(lead);
     if hover {
-        work_tip(ui, work);
+        work_tip(ui, work, imports);
     }
-    if clicked {
+    if clicked && imports {
+        app.imports_show(true, None);
+    } else if clicked {
         app.frame.drawer = Some(Drawer::Jobs);
         app.jobs.focus = Some(lead.key.clone());
     }
@@ -365,7 +368,7 @@ fn activity(ui: &Ui, app: &mut App, room: Cell, work: &Work) -> f32 {
 }
 
 /// Every running task with its own bar, and where a click goes.
-fn work_tip(ui: &Ui, work: &Work) {
+fn work_tip(ui: &Ui, work: &Work, imports: bool) {
     ui.tooltip(|| {
         for task in &work.tasks {
             ui.text(&task.name);
@@ -384,7 +387,7 @@ fn work_tip(ui: &Ui, work: &Work) {
             }
             ui.dummy([TIP_W, ui.text_line_height() + 4.0]);
         }
-        ui.text_colored(theme::FAINT, "Click to open Jobs");
+        ui.text_colored(theme::FAINT, if imports { "Click to open Imports" } else { "Click to open Jobs" });
     });
 }
 

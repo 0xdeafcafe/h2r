@@ -92,7 +92,7 @@ pub fn is_current(name: &str, dir: &Path, level: &str, want: &str) -> bool {
         && std::fs::read_to_string(dir.join(stamp_file(name))).is_ok_and(|have| have == want)
 }
 
-/// The played variant: Slayer with no time limit (setting 10) and no score
+/// The range variant: Slayer with no time limit (setting 10) and no score
 /// to win (setting 2), so the round never ends and the game never drops to
 /// the main menu.
 pub fn variant() -> Result<GameVariant> {
@@ -104,25 +104,24 @@ pub fn variant() -> Result<GameVariant> {
     Ok(v)
 }
 
-/// Writes the variant ([`variant`]) as a portable `.h2variant` file in `dir`
+/// Incursion shares its script and settings with the lobby. Carry the IR
+/// through the private host's script store, including on direct launches.
+pub(crate) fn incursion_variant() -> Result<String> {
+    let ir = rules::compile(rules::builtin::INCURSION)?;
+    Ok(variants::portable::from_script(&ir, None, &[])?.canonical())
+}
+
+/// Writes the starter's portable `.h2variant` file in `dir`
 /// and returns its path.
 pub fn write_variant(name: &str, dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = dir.join(variant_file(name));
-    let mut v = variant()?;
-    if name == INCURSION {
-        // Defenders join the opposite team in play. No friendly fire,
-        // unlimited lives for the driver and no automatic match end.
-        // The pad pickup in incursion.yaml is not a starting loadout.
-        // Set the same primary for every spawn, including late joins.
-        let primary = rules::settings::named("starting_weapon")
-            .and_then(|(_, row)| row.choice("battle_rifle"))
-            .context("Incursion's starting loadout is missing from the variant settings")?;
-        for (setting, value) in [(91, 1), (24, 0), (16, 0), (89, primary)] {
-            v.set(SettingId(setting), value).map_err(|e| anyhow!("Incursion setting {setting}: {e}"))?;
-        }
-    }
-    std::fs::write(&file, variants::portable::export(&v))
+    let text = if name == INCURSION {
+        incursion_variant()?
+    } else {
+        variants::portable::export(&variant()?)
+    };
+    std::fs::write(&file, text)
         .with_context(|| format!("writing {}", file.display()))?;
     Ok(file)
 }
@@ -302,12 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn the_variant_is_slayer_with_no_time_limit_and_no_score_to_win() {
+    fn direct_incursion_carries_its_own_rules_and_the_range_stays_solo() {
         let dir = scratch("variant");
         let file = write_variant(INCURSION, &dir).unwrap();
         assert_eq!(file, dir.join("incursion.h2variant"));
-        let (v, problems) = variants::portable::import(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        assert!(problems.is_empty(), "{problems:?}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let bundle = variants::portable::read(&text).unwrap();
+        let v = bundle.check().unwrap().variant;
+        let ir = rules::compile(rules::builtin::INCURSION).unwrap();
+        assert_eq!(bundle.ir().unwrap(), Some(ir.encode()));
+        assert_eq!(v.name(), "Incursion");
+        assert_eq!(v.ext().script.mode, variants::ext::Mode::Rules);
+        assert_eq!(v.ext().script.prefix, ir.id().0[..8]);
+        assert_eq!(v.ext().script.options, ir.default_options());
+        // The guest needs the team-capable carrier for the pregame lobby.
         assert_eq!(v.game_type(), GameType::Slayer);
         assert_eq!(v.get(SettingId(TIME_LIMIT)), Some(0), "no time limit");
         assert_eq!(v.get(GameType::Slayer.score_setting().unwrap()), Some(0), "no score to win");
