@@ -693,6 +693,8 @@ impl App {
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
+            // Edited screens of ours with no checkout to save into.
+            Page::Doc(Doc::Ui) if self.ui_save_off().is_some() => Err(self.ui_save_off().expect("checked")),
             _ => self
                 .visible_doc()
                 .and_then(|doc| self.doc_save_action(doc))

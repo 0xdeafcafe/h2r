@@ -621,3 +621,27 @@ fn closing_ui_screens_asks_about_each_edited_file() {
     assert!(!app.tool_dirty(ToolKind::UiScreens));
     assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
 }
+
+/// File > Save (Cmd+S) on UI Screens is the inspector's Save: on while a
+/// screen of ours is edited or typed into, off once saved, and off with
+/// why when there is no checkout to write into (finding 12).
+#[test]
+fn file_save_saves_the_edited_screens() {
+    use crate::app::Doc;
+    let t = Temp::new("file-save");
+    let path = shipped(&t, SCREEN);
+    let mut app = app(&t);
+    assert!(app.doc_save_action(Doc::Ui).is_none(), "nothing to save yet");
+    edit(&mut app, EditAction::Select(Some("title".into()))).unwrap();
+    type_into(&mut app, "title", "Example Saved");
+    let save = app.doc_save_action(Doc::Ui).expect("an edited screen saves");
+    assert!(matches!(save, Action::UiEdit(EditAction::Save)), "{save:?}");
+    assert_eq!(app.ui_save_off(), None);
+    app.dispatch(save);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Example Saved"));
+    assert!(app.doc_save_action(Doc::Ui).is_none());
+
+    app.ui_screens.edit.ours.set_checkout(None);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Kept".into() }).unwrap();
+    assert!(app.ui_save_off().is_some_and(|why| why.contains("checkout")));
+}
