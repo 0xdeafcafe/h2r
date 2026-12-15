@@ -605,6 +605,23 @@ mod tests {
         package_doc::item_file(&app.data_root(), "ux", Kind::Data, path).unwrap().expect("saved")
     }
 
+    /// Blind-5 ux #31: an item with no editor of its own (here a skull
+    /// set's data item) opens its package and names its file, never the
+    /// item's internal key, rather than failing on Open.
+    #[test]
+    fn an_item_with_no_editor_opens_its_package() {
+        let (mut app, dir) = with_package("no-editor");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Floaty".into())));
+        let path = app.skulls_save("ux").unwrap();
+        app.dispatch(crate::app::Action::OpenAsset { asset: "item:ux:0".into(), map: None });
+        assert_eq!(app.package_document.id(), Some("ux"));
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::Package));
+        let line = format!("{:?}", app.status());
+        assert!(line.contains(&path) && !line.contains("item:ux"), "{line}");
+        assert!(!app.status().unwrap().is_error(), "{line}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// Review #1: Winter tour saved under `tour`, then New, Summer tour
     /// under the same key: Save refuses and names Winter tour, which stays;
     /// Save as a copy writes beside it; Replace only when chosen. Two

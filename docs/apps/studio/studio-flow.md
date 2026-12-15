@@ -39,8 +39,9 @@ A package item is the same document as the tag it builds. A `sound` item
 and the `snd!` it builds are one tab; the header says which package the
 tab writes to. A `rules`, `variant`, `sound` and `edits` item opens
 (with the other tag-building items), as a tab of its `item:` id; a
-`playlist` item's fragment, and the screens' and HUDs' items, name why
-they do not open yet.
+`playlist` item's fragment, a wave set, and the screens' and HUDs'
+items open their package, where they are listed, and the log names the
+file and why it has no editor of its own (`App::open_item_package`).
 
 ### One way in
 
