@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # The utoc's `Oodle` blocks are Kraken-family streams; lztans decodes them
 # without the native library (MIT OR Apache-2.0).
 lztans = "0.1"

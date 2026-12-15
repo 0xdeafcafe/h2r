@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod definition;
 pub mod directory;
 pub mod finder;
 mod package;
@@ -51,6 +52,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use definition::{ArrayDefinition, BlockDefinition, Definition, DefinitionError, EnumDefinition, FieldDefinition, StructDefinition};
 pub use package::{ExportEntry, ObjectIndex, ObjectRef, ZenPackage};
 pub use pak::{Pak, PakEntry};
 pub use tag::TagFraming;
