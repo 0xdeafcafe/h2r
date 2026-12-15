@@ -17,7 +17,7 @@ use super::{
 
 /// Home's column: the work area less [`HOME_MARGIN`] each side, at most
 /// [`HOME_MAX_W`], centred.
-pub const HOME_MAX_W: f32 = 1160.0;
+pub const HOME_MAX_W: f32 = 1400.0;
 pub const HOME_MARGIN: f32 = 24.0;
 /// The room between Home's blocks: the notices, the hero and each section.
 pub const HOME_GAP: f32 = 28.0;
@@ -49,6 +49,8 @@ pub const HERO_SCRIM: [f32; 4] = [0.90, 0.40, 0.58, 0.94];
 /// between cards and the inset of its words. Its picture is 16:9.
 pub const CARD_MIN_W: f32 = 184.0;
 pub const CARD_MAX_COLUMNS: usize = 6;
+/// The most rows of recent levels; the rest are in the level picker.
+pub const CARD_MAX_ROWS: usize = 2;
 pub const CARD_GAP: f32 = 12.0;
 pub const CARD_PAD: f32 = 10.0;
 /// A card's picture at rest; under the pointer it is drawn as it is.
@@ -58,8 +60,8 @@ pub const POSTER_NAME_SIZE: f32 = 20.0;
 
 /// A start tile: its least width, the most to a row, its inset, its icon
 /// badge (side, corner) and the icon in it.
-pub const TILE_MIN_W: f32 = 190.0;
-pub const TILE_MAX_COLUMNS: usize = 4;
+pub const TILE_MIN_W: f32 = 184.0;
+pub const TILE_MAX_COLUMNS: usize = 7;
 pub const TILE_PAD: f32 = 14.0;
 pub const TILE_BADGE: f32 = 34.0;
 pub const TILE_BADGE_R: f32 = 6.0;
@@ -121,6 +123,13 @@ pub fn balanced(n: usize, fit: usize) -> usize {
     n.div_ceil(n.div_ceil(fit))
 }
 
+/// How many of `n` cards to show `cols` to a row: all of one row, else
+/// whole rows only, at most `max_rows` of them, so no card sits alone.
+pub fn whole_rows(n: usize, cols: usize, max_rows: usize) -> usize {
+    let cols = cols.max(1);
+    if n <= cols { n } else { cols * (n / cols).min(max_rows.max(1)) }
+}
+
 /// The width of each of `cols` columns `gap` apart across `width`.
 pub fn column_w(width: f32, cols: usize, gap: f32) -> f32 {
     let cols = cols.max(1);
@@ -154,24 +163,46 @@ fn tracked(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
 }
 
 /// A section heading: its words in tracked faint capitals, then a hairline
-/// to the column's right edge.
-pub fn heading(ui: &Ui, text: &str) {
+/// to the column's right edge, or to `link` at its end: a caption command
+/// in the accent, underlined under the pointer. `link` is its whole label
+/// (`More levels…###id`). Whether the link was clicked.
+pub fn heading(ui: &Ui, text: &str, link: Option<&str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let line = caption_line(ui);
     let upper = text.to_uppercase();
     let dl = paint();
-    let text_w = {
-        let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
-        tracked(ui, &dl, [x, y], ink(FAINT), &upper);
-        tracked_width(ui, &upper)
-    };
-    let from = x + text_w + 12.0;
-    if from < x + w {
-        let mid = (y + line * 0.5).round() + 0.5;
-        dl.add_line([from, mid], [x + w, mid], ink(RULE)).build();
+    let shown = link.map(|label| label.split("##").next().unwrap_or(label));
+    // The target is as wide as its words in the body font, as the layout
+    // check measures them; they are drawn in the caption font at its right.
+    let hit_w = shown.map_or(0.0, |s| ui.calc_text_size(s)[0]);
+    let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    tracked(ui, &dl, [x, y], ink(FAINT), &upper);
+    let text_w = tracked_width(ui, &upper);
+    let mut end = x + w;
+    let mut clicked = false;
+    if let (Some(label), Some(shown)) = (link, shown) {
+        let link_w = ui.calc_text_size(shown)[0];
+        let hit_w = hit_w.max(link_w);
+        end = x + w - hit_w - 12.0;
+        ui.set_cursor_screen_pos([x + w - hit_w, y]);
+        let (pressed, hovered, _) = press_box(ui, label, [hit_w, line]);
+        clicked = pressed;
+        let at = [x + w - link_w, y];
+        dl.add_text(at, ink(if hovered { TEXT } else { ACCENT }), shown);
+        if hovered {
+            dl.add_line([at[0], y + line - 0.5], [at[0] + link_w, y + line - 0.5], ink(TEXT)).build();
+        }
+        nav_ring(ui);
     }
+    let from = x + text_w + 12.0;
+    if from < end {
+        let mid = (y + line * 0.5).round() + 0.5;
+        dl.add_line([from, mid], [end, mid], ink(RULE)).build();
+    }
+    ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, line + 4.0]);
+    clicked
 }
 
 /// A designed poster over `a`..`b`: its tone's wash from lit at the top to
@@ -534,6 +565,20 @@ mod tests {
         assert_eq!(columns(40.0, CARD_MIN_W, CARD_GAP, CARD_MAX_COLUMNS), 1);
         assert_eq!(column_w(852.0, 4, 12.0), 204.0);
         assert_eq!(column_w(100.0, 0, 12.0), 100.0);
+    }
+
+    #[test]
+    fn recent_levels_show_whole_rows_only() {
+        // Six at five across: one row of five, not five and one.
+        assert_eq!(whole_rows(6, 5, CARD_MAX_ROWS), 5);
+        assert_eq!(whole_rows(6, 6, CARD_MAX_ROWS), 6);
+        assert_eq!(whole_rows(6, 4, CARD_MAX_ROWS), 4);
+        assert_eq!(whole_rows(6, 3, CARD_MAX_ROWS), 6);
+        assert_eq!(whole_rows(7, 2, CARD_MAX_ROWS), 4);
+        // Fewer than a row show as they are.
+        assert_eq!(whole_rows(2, 5, CARD_MAX_ROWS), 2);
+        assert_eq!(whole_rows(0, 5, CARD_MAX_ROWS), 0);
+        assert_eq!(whole_rows(3, 0, CARD_MAX_ROWS), 2);
     }
 
     #[test]

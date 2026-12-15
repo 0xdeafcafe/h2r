@@ -162,12 +162,14 @@ pub(super) fn draw(
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
     let held = app.continue_check().is_some();
-    // The welcome hero says where the install stands itself.
     let greeting = !held && !can_resume;
+    // The welcome picks up the level last opened, when there is one.
+    let latest = if greeting { latest_level(app) } else { None };
     opening(ui, app);
     interrupted(ui, app);
     recovered_text(ui, app);
-    if !greeting {
+    // A welcome with no level to pick up says where the install stands itself.
+    if !greeting || latest.is_some() {
         install_state(ui, app);
     }
     let exit = if held {
@@ -175,8 +177,7 @@ pub(super) fn draw(
     } else if can_resume {
         return_hero(ui, app, pictures, gpu)
     } else {
-        welcome_hero(ui, app);
-        None
+        welcome_hero(ui, app, latest.as_ref(), actions, pictures, gpu)
     };
     if exit.is_some() {
         return exit;
@@ -360,27 +361,66 @@ fn install_state(ui: &Ui, app: &App) {
     controls::notice(ui, icon::DISC, &title, &detail, None);
 }
 
-/// No session held and nothing open: the welcome, with **Open level** as
-/// its one action.
-fn welcome_hero(ui: &Ui, app: &mut App) {
-    let (title, about) = install_words(app);
+/// The level last opened that the catalog still has, for the welcome.
+fn latest_level(app: &mut App) -> Option<Level> {
+    let list = app.recent_levels();
+    let catalog = app.level_catalog("");
+    let shown = recents::resolve(&list, &catalog);
+    shown.first().map(|s| Level::of(s.entry, &s.with))
+}
+
+/// No session held and nothing open: the welcome. With a level opened
+/// before, it picks that one up, over its picture: **Open <level>** first,
+/// **Open level** beside it. Else it says what the install needs next and
+/// **Open level** is its one action.
+fn welcome_hero(
+    ui: &Ui,
+    app: &mut App,
+    latest: Option<&Level>,
+    actions: &mut Vec<Action>,
+    pictures: &mut MapListUi,
+    gpu: &mut Gpu<'_>,
+) -> Option<HomeExit> {
+    let (title, about, eyebrow) = match latest {
+        Some(l) => (
+            format!("Pick up {}", l.title),
+            "Or open another level from your discs, maps and packages.".to_owned(),
+            format!("Get Started \u{b7} {}", l.kind()),
+        ),
+        None => {
+            let (title, about) = install_words(app);
+            (title.to_owned(), about, "Get Started".to_owned())
+        }
+    };
     let room = welcome::hero(
         ui,
         &HeroLook {
-            picture: None,
-            poster: welcome::POSTER_H2_CAMPAIGN,
-            glyph: icon::MAP,
-            eyebrow: "Get Started",
-            title,
+            picture: latest.and_then(|l| texture(l, pictures, gpu)),
+            poster: latest.map_or(welcome::POSTER_H2_CAMPAIGN, Level::poster),
+            glyph: latest.map_or(icon::MAP, |l| l.glyph),
+            eyebrow: &eyebrow,
+            title: &title,
             about: &about,
             lines: &[],
         },
     );
     ui.set_cursor_screen_pos(room.actions);
-    if controls::primary_action_off(ui, "Open level", "get-started-open", None) {
+    let mut exit = None;
+    if let Some(l) = latest {
+        if controls::primary_action_off(ui, &format!("Open {}", l.title), "get-started-pick-up", None) {
+            app.frame.chain.restore(None);
+            actions.push(open_action(l.open.clone()));
+            exit = Some(HomeExit::Editor);
+        }
+        ui.same_line();
+        if controls::action(ui, "Open level", "get-started-open") {
+            open_picker(app);
+        }
+    } else if controls::primary_action_off(ui, "Open level", "get-started-open", None) {
         open_picker(app);
     }
     welcome::hero_end(ui, &room);
+    exit
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
@@ -518,13 +558,15 @@ fn recent(
     };
     if cards.is_empty() {
         if app.continue_check().is_none() {
-            welcome::heading(ui, "Recent levels");
+            welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
             gap(ui);
         }
         return None;
     }
-    welcome::heading(ui, "Recent levels");
+    if welcome::heading(ui, "Recent levels", Some("More levels\u{2026}###get-started-more-levels")) {
+        open_picker(app);
+    }
     let now = recents::now();
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
@@ -532,6 +574,8 @@ fn recent(
     let cols = welcome::columns(w, welcome::CARD_MIN_W, step, welcome::CARD_MAX_COLUMNS);
     let cw = welcome::column_w(w, cols, step);
     let ch = welcome::card_h(ui, cw);
+    // Whole rows only: no card alone on a row; the rest are in the picker.
+    let cards = &cards[..welcome::whole_rows(cards.len(), cols, welcome::CARD_MAX_ROWS)];
     let mut open = None;
     for (i, (card, at)) in cards.iter().enumerate() {
         let (col, row) = ((i % cols) as f32, (i / cols) as f32);
@@ -666,7 +710,7 @@ fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) ->
             about: "The disc folder by game, its imports, and a path to open.",
         },
     ]);
-    welcome::heading(ui, "Start");
+    welcome::heading(ui, "Start", None);
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let step = welcome::CARD_GAP;
