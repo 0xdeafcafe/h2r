@@ -1091,10 +1091,9 @@ fn a_bot_that_gets_free_walks_on() {
     );
 }
 
-#[test]
-fn with_a_nav_mesh_a_path_goes_around_where_it_got_stuck() {
-    // The ring of four squares: from the first to the far corner, by the
-    // east square unless that way is blacklisted.
+/// The ring of four squares: from the first to the far corner, by the
+/// east square unless that way is blacklisted.
+fn ring_map() -> MapData {
     let sq = |x: f32, y: f32| {
         Poly::new(vec![
             [x, y, 0.0],
@@ -1120,14 +1119,19 @@ fn with_a_nav_mesh_a_path_goes_around_where_it_got_stuck() {
             });
         }
     }
-    let map = MapData {
+    MapData {
         places: Default::default(),
         nav: NavMesh::new(
             vec![sq(0.0, 0.0), sq(2.0, 0.0), sq(0.0, 2.0), sq(2.0, 2.0)],
             edges,
         ),
         walls: Walls::default(),
-    };
+    }
+}
+
+#[test]
+fn with_a_nav_mesh_a_path_goes_around_where_it_got_stuck() {
+    let map = ring_map();
     let mut m = Mind::new(Skill::Normal, 1);
     // Stuck east of the start: the portal into the east square is out.
     m.stuck.blacklist([2.0, 1.0, 0.0], 0);
@@ -1152,6 +1156,40 @@ fn with_a_nav_mesh_a_path_goes_around_where_it_got_stuck() {
     );
     // North first.
     assert!(wp.face[1] > wp.face[0].abs(), "{wp:?}");
+}
+
+#[test]
+fn a_bot_pinned_on_its_way_plans_round_where_it_could_not_pass() {
+    // Pinned short of the east portal, walking straight at the goal: the
+    // waypoint is the goal itself, so blacklisting it alone leaves the
+    // same way open. The point just ahead of the bot closes the portal.
+    let map = ring_map();
+    let mut m = Mind::new(Skill::Normal, 1);
+    let (at, goal) = ([1.6, 0.4, 0.0], [3.5, 3.5, 0.0]);
+    let east = |p: &[crate::nav::Waypoint]| {
+        p.iter()
+            .any(|w| w.at[0] > 2.0 + 1e-4 && w.at[1] < 2.0 - 1e-4)
+    };
+    let mut before = None;
+    let mut after = None;
+    for t in 1..=(crate::stuck::PEN_TICKS - 1) {
+        let mut pad = HostPadState::default();
+        let _ = m.go(at, goal, t, Some(&map), &mut pad, &[]);
+        let Some(f) = m.follower.as_ref() else {
+            continue;
+        };
+        if m.stuck.repaths == 0 {
+            before.get_or_insert_with(|| (f.path.clone(), f.waypoint()));
+        } else if after.is_none() {
+            after = Some(f.path.clone());
+        }
+    }
+    let (path, waypoint) = before.expect("a first way");
+    assert!(east(&path) || path.len() == 1, "{path:?}");
+    assert_eq!(waypoint, Some(goal), "straight at the goal: {path:?}");
+    assert_eq!(m.stuck.repaths, 1);
+    let path = after.expect("a new way after the repath");
+    assert!(!east(&path) && path.len() > 1, "round by the north: {path:?}");
 }
 
 // ---- movement (section 3.2: corners, footing, roaming) ----
