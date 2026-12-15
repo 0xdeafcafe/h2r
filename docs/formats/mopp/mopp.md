@@ -299,6 +299,12 @@ the bytes as the block's elements and the length as its count; nothing
 else in the `sbsp` refers to the program. `mopp::build` takes any keyed
 polygons, for callers that need more.
 
+`mopp::build::build_structure_in` also accepts a play volume. Its union
+with the surface bounds determines the origin and scale. This keeps
+queries over distant live terrain inside the box interpreter's coordinate
+range even when the only permanent surface is a small pad. Only the
+permanent surfaces contribute keys.
+
 ## Open questions
 
 - `+0x10` (always `0xff`): Havok's meaning is not established; nothing

@@ -67,7 +67,7 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-pub const CONVERTER: u32 = 256;
+pub const CONVERTER: u32 = 257;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
@@ -410,7 +410,10 @@ pub fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
     }
     let count = map.rejection_count();
     if count != 0 {
-        return Err(format!("{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
+        // A cache hit for a requested map also requires a level entry.
+        // Keep the failure receipt so an incomplete conversion is visible.
+        let status = if map.level.entered || map.skipped { "level registered with " } else { "" };
+        return Err(format!("{status}{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
     }
     Ok(())
 }

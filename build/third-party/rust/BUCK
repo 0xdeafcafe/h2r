@@ -7153,30 +7153,30 @@ cargo.rust_library(
 )
 
 http_archive(
-    name = "ecdsa-0.17.0.crate",
-    sha256 = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0",
-    strip_prefix = "ecdsa-0.17.0",
-    urls = ["https://static.crates.io/crates/ecdsa/0.17.0/download"],
+    name = "ecdsa-0.17.1.crate",
+    sha256 = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53",
+    strip_prefix = "ecdsa-0.17.1",
+    urls = ["https://static.crates.io/crates/ecdsa/0.17.1/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "ecdsa-0.17",
-    srcs = [":ecdsa-0.17.0.crate"],
+    srcs = [":ecdsa-0.17.1.crate"],
     crate = "ecdsa",
-    crate_root = "ecdsa-0.17.0.crate/src/lib.rs",
+    crate_root = "ecdsa-0.17.1.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "ecdsa",
-        "CARGO_MANIFEST_DIR": "ecdsa-0.17.0.crate",
+        "CARGO_MANIFEST_DIR": "ecdsa-0.17.1.crate",
         "CARGO_PKG_AUTHORS": "RustCrypto Developers",
         "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the Elliptic Curve Digital Signature Algorithm (ECDSA) as specified in FIPS 186-4 (Digital Signature Standard), implemented generically over elliptic curves, providing RFC6979 deterministic signing support as well as randomized signatures and signature verification ",
         "CARGO_PKG_NAME": "ecdsa",
         "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/signatures",
-        "CARGO_PKG_VERSION": "0.17.0",
+        "CARGO_PKG_VERSION": "0.17.1",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "17",
-        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -16874,30 +16874,30 @@ cargo.rust_library(
 )
 
 http_archive(
-    name = "owned_ttf_parser-0.25.1.crate",
-    sha256 = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b",
-    strip_prefix = "owned_ttf_parser-0.25.1",
-    urls = ["https://static.crates.io/crates/owned_ttf_parser/0.25.1/download"],
+    name = "owned_ttf_parser-0.25.3.crate",
+    sha256 = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f",
+    strip_prefix = "owned_ttf_parser-0.25.3",
+    urls = ["https://static.crates.io/crates/owned_ttf_parser/0.25.3/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "owned_ttf_parser-0.25",
-    srcs = [":owned_ttf_parser-0.25.1.crate"],
+    srcs = [":owned_ttf_parser-0.25.3.crate"],
     crate = "owned_ttf_parser",
-    crate_root = "owned_ttf_parser-0.25.1.crate/src/lib.rs",
+    crate_root = "owned_ttf_parser-0.25.3.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_CRATE_NAME": "owned_ttf_parser",
-        "CARGO_MANIFEST_DIR": "owned_ttf_parser-0.25.1.crate",
+        "CARGO_MANIFEST_DIR": "owned_ttf_parser-0.25.3.crate",
         "CARGO_PKG_AUTHORS": "Alex Butler <alexheretic@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "ttf-parser plus support for owned data",
         "CARGO_PKG_NAME": "owned_ttf_parser",
         "CARGO_PKG_REPOSITORY": "https://github.com/alexheretic/owned-ttf-parser",
-        "CARGO_PKG_VERSION": "0.25.1",
+        "CARGO_PKG_VERSION": "0.25.3",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "25",
-        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PATCH": "3",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -21550,21 +21550,21 @@ alias(
 )
 
 http_archive(
-    name = "serde-1.0.229.crate",
-    sha256 = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
-    strip_prefix = "serde-1.0.229",
-    urls = ["https://static.crates.io/crates/serde/1.0.229/download"],
+    name = "serde-1.0.230.crate",
+    sha256 = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
+    strip_prefix = "serde-1.0.230",
+    urls = ["https://static.crates.io/crates/serde/1.0.230/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "serde-1",
-    srcs = [":serde-1.0.229.crate"],
+    srcs = [":serde-1.0.230.crate"],
     crate = "serde",
-    crate_root = "serde-1.0.229.crate/src/lib.rs",
+    crate_root = "serde-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "OUT_DIR": "$(location :serde-1-build-script-run[out_dir])",
     },
     features = [
@@ -21585,12 +21585,12 @@ cargo.rust_library(
 
 cargo.rust_binary(
     name = "serde-1-build-script-build",
-    srcs = [":serde-1.0.229.crate"],
+    srcs = [":serde-1.0.230.crate"],
     crate = "build_script_build",
-    crate_root = "serde-1.0.229.crate/build.rs",
+    crate_root = "serde-1.0.230.crate/build.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -21608,7 +21608,7 @@ buildscript_run(
     package_name = "serde",
     buildscript_rule = ":serde-1-build-script-build",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -21618,25 +21618,25 @@ buildscript_run(
         "serde_derive",
         "std",
     ],
-    version = "1.0.229",
+    version = "1.0.230",
 )
 
 http_archive(
-    name = "serde_core-1.0.229.crate",
-    sha256 = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
-    strip_prefix = "serde_core-1.0.229",
-    urls = ["https://static.crates.io/crates/serde_core/1.0.229/download"],
+    name = "serde_core-1.0.230.crate",
+    sha256 = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+    strip_prefix = "serde_core-1.0.230",
+    urls = ["https://static.crates.io/crates/serde_core/1.0.230/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "serde_core-1",
-    srcs = [":serde_core-1.0.229.crate"],
+    srcs = [":serde_core-1.0.230.crate"],
     crate = "serde_core",
-    crate_root = "serde_core-1.0.229.crate/src/lib.rs",
+    crate_root = "serde_core-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "OUT_DIR": "$(location :serde_core-1-build-script-run[out_dir])",
     },
     features = [
@@ -21652,12 +21652,12 @@ cargo.rust_library(
 
 cargo.rust_binary(
     name = "serde_core-1-build-script-build",
-    srcs = [":serde_core-1.0.229.crate"],
+    srcs = [":serde_core-1.0.230.crate"],
     crate = "build_script_build",
-    crate_root = "serde_core-1.0.229.crate/build.rs",
+    crate_root = "serde_core-1.0.230.crate/build.rs",
     edition = "2021",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -21674,7 +21674,7 @@ buildscript_run(
     package_name = "serde_core",
     buildscript_rule = ":serde_core-1-build-script-build",
     env = {
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
     },
     features = [
         "alloc",
@@ -21683,34 +21683,34 @@ buildscript_run(
         "result",
         "std",
     ],
-    version = "1.0.229",
+    version = "1.0.230",
 )
 
 http_archive(
-    name = "serde_derive-1.0.229.crate",
-    sha256 = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
-    strip_prefix = "serde_derive-1.0.229",
-    urls = ["https://static.crates.io/crates/serde_derive/1.0.229/download"],
+    name = "serde_derive-1.0.230.crate",
+    sha256 = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
+    strip_prefix = "serde_derive-1.0.230",
+    urls = ["https://static.crates.io/crates/serde_derive/1.0.230/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "serde_derive-1",
-    srcs = [":serde_derive-1.0.229.crate"],
+    srcs = [":serde_derive-1.0.230.crate"],
     crate = "serde_derive",
-    crate_root = "serde_derive-1.0.229.crate/src/lib.rs",
+    crate_root = "serde_derive-1.0.230.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_CRATE_NAME": "serde_derive",
-        "CARGO_MANIFEST_DIR": "serde_derive-1.0.229.crate",
+        "CARGO_MANIFEST_DIR": "serde_derive-1.0.230.crate",
         "CARGO_PKG_AUTHORS": "Erick Tryzelaar <erick.tryzelaar@gmail.com>:David Tolnay <dtolnay@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Macros 1.1 implementation of #[derive(Serialize, Deserialize)]",
         "CARGO_PKG_NAME": "serde_derive",
         "CARGO_PKG_REPOSITORY": "https://github.com/serde-rs/serde",
-        "CARGO_PKG_VERSION": "1.0.229",
+        "CARGO_PKG_VERSION": "1.0.230",
         "CARGO_PKG_VERSION_MAJOR": "1",
         "CARGO_PKG_VERSION_MINOR": "0",
-        "CARGO_PKG_VERSION_PATCH": "229",
+        "CARGO_PKG_VERSION_PATCH": "230",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["default"],
@@ -24295,7 +24295,7 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":fastrand-2",
-        ":getrandom-0.4",
+        ":getrandom-0.3",
         ":once_cell-1",
     ],
 )

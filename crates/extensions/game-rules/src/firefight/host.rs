@@ -772,6 +772,7 @@ impl Host {
             count: f.count,
             zone: f.zone,
             weapon_tier: f.weapon_tier,
+            at: None,
         }));
         if !self.finished {
             commands.extend(self.renew_hunts(tick, game));
@@ -993,6 +994,7 @@ impl Host {
             zone,
             team: self.team,
             weapon_tier,
+            at: None,
         })
     }
 
@@ -1025,8 +1027,15 @@ impl Host {
                 count,
                 zone,
                 weapon_tier,
+                at,
             } => {
-                let placement = self.placement(*slot, class, *count, *zone, *weapon_tier)?;
+                let placement = Placement {
+                    at: *at,
+                    ..self.placement(*slot, class, *count, *zone, *weapon_tier)?
+                };
+                if let Some(spot) = at {
+                    spot.check_count(*count)?;
+                }
                 self.placed_now = true;
                 self.place_and_hunt(game, placement)
             }

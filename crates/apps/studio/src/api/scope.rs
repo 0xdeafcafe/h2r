@@ -26,8 +26,8 @@
 //! this applies: the owner's tokenless clients keep the ordinary API.
 //!
 //! The Chat's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
-//! the whole API as the owner has it, but [`OWNER_ONLY`] refused
-//! ([`chat_refusal`], docs/apps/studio/studio-chat.md).
+//! the whole API except [`OWNER_ONLY`] and writes to the expedition
+//! ([`chat_call_refusal`], docs/apps/studio/studio-chat.md).
 //!
 //! The Director's listener (`server::Listener::director`) carries
 //! [`Actor::Director`]: the Director's Rush session, which calls
@@ -106,6 +106,25 @@ pub enum Actor {
     /// A connection of the Director's listener: the Director's Rush
     /// session. It calls [`DIRECTOR_ADMITTED`] and nothing else.
     Director,
+    /// A match-specific Director socket. The transport supplies the run id.
+    Incursion(String),
+}
+
+/// Reject old connections as well as requests naming a different run.
+/// Only the two Incursion tools are exposed, never the Firefight tools.
+pub fn incursion_refusal(request: &Request, bound: &str, active: Option<&str>) -> Option<RpcError> {
+    let why = if !matches!(request.method.as_str(), m::INCURSION_OBS | m::INCURSION_ACT) {
+        "not_admitted"
+    } else if request.id.is_none() {
+        "notification"
+    } else if active != Some(bound) || request.params["run"].as_str() != Some(bound) {
+        "wrong_run"
+    } else {
+        return None;
+    };
+    let mut e = err(code::REFUSED, format!("Incursion Director refused {} ({why})", request.method));
+    e.data = Some(json!({"scope":"incursion","why":why,"method":request.method}));
+    Some(e)
 }
 
 /// The methods the Director's session may call: its acts, its terrain and its reads of
@@ -116,6 +135,7 @@ pub const DIRECTOR_ADMITTED: &[&str] = &[
     m::DIRECTOR_TERRAIN,
     m::DIRECTOR_SITE,
     m::DIRECTOR_PLACES,
+    m::DIRECTOR_TEMPLATES,
 ];
 
 /// The Director's refusal of a method it is not admitted to: `REFUSED`
@@ -127,7 +147,7 @@ pub fn director_refusal(method: &str) -> Option<RpcError> {
     }
     let mut e = err(
         code::REFUSED,
-        format!("{method} is not one of the Director's: its session calls director.act, director.obs, director.terrain and director.places only"),
+        format!("{method} is not one of the Director's: its session calls director.act, director.obs, director.terrain, director.site, director.places and director.templates only"),
     );
     e.data = Some(json!({"scope": "director", "why": "not_admitted", "method": method}));
     Some(e)
@@ -152,11 +172,27 @@ pub const OWNER_ONLY: &[&str] = &[
     m::PACKAGE_ENABLE,
     m::PACKAGE_EXPORT,
     m::DIRECTOR_START,
+    m::INCURSION_ACT,
     m::DIRECTOR_ACT,
     m::DIRECTOR_TERRAIN,
     m::DIRECTOR_SITE,
+    m::DIRECTOR_TEMPLATE,
     m::DIRECTOR_RATE,
 ];
+
+/// Expedition reads and writes share a method. Only status and offline
+/// checks are open to Chat, including status with omitted params.
+pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
+    let method = request.method.as_str();
+    if matches!(method, m::DIRECTOR_INCURSION | m::DIRECTOR_EXPEDITION)
+        && request.params.get("action").is_some_and(|a| a != "status" && a != "check")
+    {
+        let mut e = err(code::REFUSED, "Only the owner can start or stop this run in the Director tab");
+        e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
+        return Some(e);
+    }
+    chat_refusal(method)
+}
 
 /// The Chat's refusal of an owner's verdict: `REFUSED` with
 /// `data: {scope: "chat", why: "owner_only", method}`; `None` for any

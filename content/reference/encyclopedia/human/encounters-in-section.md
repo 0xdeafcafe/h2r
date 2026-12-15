@@ -1,0 +1,48 @@
+---
+title: "Encounters in section"
+faction: human
+kind: aesthetic
+summary: "3D encounters in a human outpost, with visible approaches, optional responses and a way back."
+see_also: [human-expeditions, unsc-architecture, unsc-lighting, valley-landmarks]
+cards: []
+sources:
+  - {title: "H2 25 · Midship draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H2_Midship_Layout_2.jpg"}
+  - {title: "H3 59 · The Pit draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H3_ThePit_EarlySideView.jpg"}
+  - {title: "H3 25 · Goal volumes draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H3_GameMode_Editor_DesignDoc_3.png"}
+  - {title: "The Art of Halo, mobile 158", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/158.webp"}
+  - {title: "H2 21 · Lockout draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H2_Lockout_DesignDoc.jpg"}
+  - {title: "H3 49 · Outskirts draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H3_OutskirtsDesignDoc.jpeg"}
+  - {title: "The Art of Halo, mobile 157", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/157.webp"}
+  - {title: "The Art of Halo, mobile 167", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/167.webp"}
+  - {title: "H2 28 · Multiplayer cooperation draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H2_Multiplayer_DesignDoc_2.png"}
+  - {title: "H3 48 · Multiplayer interaction draft", author: "Bungie", date: "", url: "https://www.halopedia.org/File:H3_Multiplayer_InitialThoughts.png"}
+  - {title: "The Art of Halo, mobile 168", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/168.webp"}
+---
+
+# Encounters in section
+
+At the [[human-expeditions|freight yard]], dispatch sits over a service lane. From its window you can see a patrol cross the bay and start up the front ramp. Behind you an open stair leads back to the parked vehicle. Both paths matter even on a quiet visit.
+
+H2 and H3 numbers follow the Halo 2 and Halo 3 draft galleries. Mobile numbers index *The Art of Halo* image files and differ from printed folios. The timing and crew behaviour are Incursion proposals. The drafts establish no shipped behaviour.
+
+## Draw through the floor
+
+The Midship plan marks path heights (H2 25). The Pit section shows the volume between tiers (H3 59). Compare the room and side sketches in *The Art of Halo* (mobile 158). Draw a section through the ramp, office and back stair. Keep the stair in an open cut clear of the tunnel roof.
+
+With both onward gates shut, walk back to the vehicle. Check headroom through each turn and follow the same native crew upstairs and down. Test the goal bounds suggested by H3 25. Passing directly under the desk must give no credit. Entering dispatch should count once.
+
+## Give the approach an end
+
+The Lockout draft proposes short glimpses between paths (H2 21). A group joins from the hillside in H3 49. Pair the annotated route in mobile 157 with the gap between towers in mobile 167 upper right. Draw the patrol's whole walk from its post. Frame just the bay crossing in the window.
+
+Compare three visits under the same conditions. Drive straight through, watch by choice, then wait at a blockage. The Director can leave any visit quiet. A blocked wait alone should draw nobody. If the patrol spots the watcher and approaches, allow at least two seconds of visible warning before the patrol reaches the office. With sound off, take the back stair and reverse unseen. The wall must break sight and the patrol must lose track until it gets fresh evidence.
+
+## Leave the result in view
+
+Shared controls in H2 28 and interactive crossings in H3 48 suggest optional help. Mobile 168 lower left shows room to disperse beyond an exit. Let a worker lower a short freight bridge beside the main road. Keep its far landing clear. Finish alone with the bridge raised. On another visit, look away during the lowering, return from the far bank and cross back. The open span itself tells you what changed.
+
+## Look
+
+- Stack dispatch above the lane. Give the front ramp and open back stair separate landings.
+- Frame the patrol crossing in the window. Keep a way out behind a solid wall.
+- Let a worker lower a bridge in view of dispatch. Keep the main road open without help.

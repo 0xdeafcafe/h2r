@@ -628,6 +628,14 @@ impl pad_source::PadSource for Brain {
         true
     }
 
+    fn direct(&mut self, order: brain::Order, engage: bool) -> bool {
+        self.held = None;
+        self.set_engage(engage);
+        self.mind.invalidate_routes();
+        self.set_order(Some(order));
+        true
+    }
+
     fn replan(&mut self) -> bool {
         self.mind.invalidate_routes();
         true

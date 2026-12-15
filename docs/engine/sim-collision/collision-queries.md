@@ -409,7 +409,9 @@ for a crossing nearer than everything before it. `extra_nearest` joins the
 two answers through `nearest`: the lower fraction, the hull on a tie.
 `Record::write_extra` writes the winner once, as a hull's hit is written
 above: type 1, the fraction, the default material, the plane, `+0x4c` and
-`+0x50` of -1, material word `0xffff`. A patch hit therefore has no leaf
+`+0x50` of -1, material word `0xffff`, and no liquid, instance or object
+(`+0x38`, `+0x3c` and `+0x40` of -1, whatever an object farther along the
+segment left there). A patch hit therefore has no leaf
 run, the lighting's structure hit resolves nothing for it, and the
 relocation nudge is skipped. Only a crossing from above hits, so a patch
 that appears under a body does not catch it from below. With no hulls and
@@ -418,6 +420,22 @@ atomic load each and the query is untouched. Not retail and not bit-exact.
 `sim_native::install_collision` calls `sim_collision::patches::register`
 beside `hulls::register`; the patch methods read `registered()` for
 `collides`. Tests: `query::extra_tests`.
+
+A live hit of a pathfinding cast carries the level's sector keys. When the
+query's flags have bit 18 (`query::PATHFINDING`, the AI's place casts:
+`0x84000d` at `0xdf880`, `0xf1182` and `0x26d18c`), `query::beneath` asks
+the level once more after the extra hit is written: from 1/64 world unit
+above the hit straight down for 128 (`beneath_ray`), with the query's
+flags less the liquids, the objects and the relocation, and this arm off.
+A hit gives its instance placement and surface (`+0x3c`, `+0x50`) to the
+record (`Record::carry_keys`); a miss or a declined cast leaves them -1.
+
+The position, the plane and `+0x4c` stay the live hit's, so the lighting's
+structure hit below still resolves nothing. The sector lookup `0x1fa3a0`
+then names the sector under the live ground
+([actors-on-live-ground.md](../sim-ai/actors-on-live-ground.md)). A cast
+without the bit is as above. Tests: `query::extra_tests`
+(`a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath`).
 
 The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
 

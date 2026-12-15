@@ -80,6 +80,21 @@ uploads only when `generation` moved). At night the caller feeds the moon's
 light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 `cluster_light::night_now` is the hook for the night light).
 
+## Built ground
+
+Ground built on the level in a running match (the live terrain patches
+and instances) is no cluster's and has no lightmap, so the bodies' stage
+lights it with the outdoor record (`OUTDOOR`, `ClusterSet::outdoor`) under
+every Lighting value: `game-render` `built_light::sky` reads the record's
+hemisphere, bounce and sun each frame, and a vertex takes them by its
+baked shares of the sky and the sun
+([terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw").
+
+| Lighting | The record | The sun's shadow on built ground |
+|---|---|---|
+| Dynamic | followed through the day (`ClusterSet::follow`), the sun scaled by the sun block's tint, strength and exposure as the stage's is | the live sun's maps where the moving map covers it (built ground casts into that map too), the baked share past it |
+| Retail and the others | the authored day's, as the load made it | the baked share |
+
 ## Indoor daylight
 
 `level_world::wall_light::install` estimates the diffuse colour once for

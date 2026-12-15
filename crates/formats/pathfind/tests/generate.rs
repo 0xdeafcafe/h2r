@@ -582,3 +582,60 @@ fn cutting_a_two_sided_link_makes_two_one_sided_links_and_keeps_both_rings() {
         assert_eq!(all.sector_polygon(s), pf.sector_polygon(s), "sector {s}");
     }
 }
+
+#[test]
+fn corridor_keeps_a_native_round_trip_and_separates_stacked_floors() {
+    use pathfind::corridor::{from_quads, walk};
+    use pathfind::trim::cut_links;
+
+    let quad = |x: f32, a, b| [[x, -1., a], [x + 4., -1., b], [x + 4., 1., b], [x, 1., a]];
+    let surfaces = [
+        quad(28., 0., 0.),
+        quad(32., 0., 0.),
+        quad(36., 0., 2.),
+        quad(40., 2., 2.),
+        quad(40., 0., 0.),
+    ];
+    let pf = from_quads(&surfaces).unwrap();
+    assert_eq!(round_trip(&pf), pf);
+    assert_eq!(pf.links.len(), 17);
+    assert_eq!(pf.sector_for_surface(3, 42., 0.), Some(3));
+    assert_eq!(pf.sector_for_surface(4, 42., 0.), Some(4));
+    assert_eq!(walk(&pf, &[0, 1, 2, 3], 1.1).unwrap(), [0, 1, 2, 3]);
+    assert_eq!(walk(&pf, &[3, 2, 1, 0], 1.1).unwrap(), [3, 2, 1, 0]);
+    assert!(walk(&pf, &[3, 4], 1.1).is_err());
+    assert!(walk(&pf, &[0, 1], 2.1).is_err());
+
+    // A cleanly cut portal leaves every ring valid. Connectivity must
+    // actually be checked, even when the table passes validation.
+    let cut: Vec<_> = pf
+        .links
+        .iter()
+        .map(|l| l.left_sector == 1 && l.right_sector == 2)
+        .collect();
+    let split = cut_links(&pf, &cut);
+    assert!(split.validate(Some(5)).is_empty());
+    assert!(walk(&split, &[0, 1, 2, 3], 1.1).is_err());
+    assert!(walk(&split, &[3, 2, 1, 0], 1.1).is_err());
+
+    let mut missing = pf;
+    missing.refs[2] = Ref::NONE;
+    assert!(walk(&missing, &[0, 1, 2, 3], 1.1).is_err());
+}
+
+#[test]
+fn corridor_rejects_bad_support_and_never_welds_a_gap() {
+    use pathfind::corridor::{from_quads, walk};
+
+    let a = [[0., 0., 0.], [2., 0., 0.], [2., 2., 0.], [0., 2., 0.]];
+    let b = a.map(|[x, y, z]| [x + 2., y, z + 0.001]);
+    let separated = from_quads(&[a, b]).unwrap();
+    assert!(walk(&separated, &[0, 1], 1.).is_err());
+    assert!(from_quads(&[a, a]).is_err());
+    let mut bad = a;
+    bad[3][2] = 0.25;
+    assert!(from_quads(&[bad]).is_err());
+    bad[3][2] = f32::NAN;
+    assert!(from_quads(&[bad]).is_err());
+    assert!(from_quads(&[a.map(|[x, y, _]| [x, y, 2. * x])]).is_err());
+}

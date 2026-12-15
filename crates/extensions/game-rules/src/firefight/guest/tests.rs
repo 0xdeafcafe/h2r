@@ -210,6 +210,7 @@ fn placement(slot: u8, character: u16, zone: u8) -> Placement {
         zone,
         team: 5,
         weapon_tier: 0,
+        at: None,
     }
 }
 
@@ -894,4 +895,194 @@ fn the_game_reads_pods_and_falls() {
     // A set missing a point is no fall.
     let kit = read_kit(&with_pods(&["top", "hover"])).unwrap().unwrap();
     assert_eq!((kit.falls, kit.player_falls), (vec![None], vec![]));
+}
+
+/// A squad's point on a plateau, as the log holds it.
+fn plateau_spot(radius: f32, facing: Option<f32>) -> ::firefight::Spot {
+    ::firefight::Spot::from_world([100.0, 200.0, 6.25], Some(radius), facing).unwrap()
+}
+
+fn placement_at(spot: ::firefight::Spot) -> Placement {
+    Placement { at: Some(spot), ..placement(0, 0, 0) }
+}
+
+/// The cells `spot` gives slot 0, in the order they are cast.
+fn cells(spot: &::firefight::Spot) -> Vec<[f32; 2]> {
+    spot.offsets(::firefight::spot::seed(0, spot)).collect()
+}
+
+/// A callee that answers each ground cast from `ground` (the height under
+/// an `[x, y]`, none for no ground), writing the hit's position into the
+/// record as the collision query does, and otherwise answers 0, putting
+/// the idle actor in squad 1 on the placement.
+fn on_ground(
+    actor: guest_layout::actor::Actor,
+    ground: impl Fn([f32; 2]) -> Option<f32>,
+) -> impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs {
+    move |c, m| {
+        if c.target == points::AI_SQUAD_PLACE.base {
+            actor.set_squad(&mut *m, 1).unwrap();
+        }
+        if c.target != points::SIM_COLLISION_QUERY.base {
+            return Regs::default();
+        }
+        let [flags, start, vector, ignore_a, ignore_b, record] = c.args[..] else {
+            panic!("the query takes six stack arguments: {c:?}");
+        };
+        assert_eq!((flags, ignore_a, ignore_b), (GROUND_FLAGS, u32::MAX, u32::MAX));
+        assert_eq!((start, vector, record), (SCRATCH, SCRATCH + 0x10, SCRATCH + 0x20));
+        let [x, y, top] = m.vec3(start).unwrap();
+        // From a world unit above the point to six below it, straight down.
+        assert_eq!((top, m.vec3(vector).unwrap()), (7.25, [0.0, 0.0, -7.0]));
+        assert_eq!(m.u32(record + 0x24).unwrap(), 0xffff);
+        let Some(z) = ground([x, y]).filter(|z| (0.25..=7.25).contains(z)) else {
+            return Regs::default();
+        };
+        for (k, v) in [x, y, z].into_iter().enumerate() {
+            m.set_f32(record + 8 + 4 * k as u32, v).unwrap();
+        }
+        Regs { eax: 1, ..Default::default() }
+    }
+}
+
+fn place_at(
+    spot: ::firefight::Spot,
+    ground: impl Fn([f32; 2]) -> Option<f32>,
+) -> (anyhow::Result<()>, Vec<GuestCall>, FakeGuest) {
+    let kit = layout();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+        },
+        on_ground(actor, ground),
+    )
+}
+
+fn casts(calls: &[GuestCall]) -> usize {
+    calls.iter().filter(|c| c.target == points::SIM_COLLISION_QUERY.base).count()
+}
+
+#[test]
+fn a_squad_at_a_point_starts_on_the_ground_around_it() {
+    let spot = plateau_spot(1.0, Some(std::f32::consts::FRAC_PI_2));
+    let cells = cells(&spot);
+    assert_eq!(cells[0], [100.0, 200.0]);
+    // A plateau the point stands on, and lower ground past its edge.
+    let ground = |[x, _]: [f32; 2]| Some(if x <= 100.25 { 6.25 } else { 5.0 });
+    let (result, calls, m) = place_at(spot, ground);
+    result.unwrap();
+    // One cast a start, as many as the squad has actors (three, over its
+    // two start records), then the placement and the team.
+    assert_eq!(casts(&calls), 3);
+    assert_eq!(
+        calls[3..],
+        [
+            GuestCall::new(points::AI_SQUAD_PLACE.base).eax(3).args([1, u32::MAX, 0, 1]),
+            GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5),
+        ]
+    );
+    // The zone is still the squad's.
+    let squad = SQUADS + 0x74;
+    assert_eq!((m.u16(squad + 0x36).unwrap(), m.u16(squad + 0x38).unwrap()), (0, 1));
+    // Each start record is a cell at its ground's height, in world space,
+    // facing the yaw with no pitch.
+    for (i, cell) in cells.iter().take(2).enumerate() {
+        let start = STARTS + 0x64 * i as u32;
+        let z = ground(*cell).unwrap();
+        assert_eq!(m.vec3(start + 4).unwrap(), [cell[0], cell[1], z], "start {i}");
+        assert_eq!(m.u16(start + 0x10).unwrap(), 0xffff);
+        assert_eq!(m.f32(start + 0x14).unwrap(), spot.facing().unwrap());
+        assert_eq!(m.f32(start + 0x18).unwrap(), 0.0);
+    }
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.25]);
+}
+
+#[test]
+fn a_squad_at_a_point_keeps_the_kits_facing_when_it_names_none() {
+    let kit = layout();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    guest.put_f32(STARTS + 0x14, 1.5);
+    let spot = plateau_spot(1.0, None);
+    let (result, _, m) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.0)),
+    );
+    result.unwrap();
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.0]);
+    assert_eq!(m.f32(STARTS + 0x14).unwrap(), 1.5);
+}
+
+#[test]
+fn a_point_with_no_ground_under_it_is_refused_before_the_engine() {
+    // No ground at all, and ground farther below than the reach.
+    for ground in [None, Some(0.0)] {
+        let (result, calls, m) = place_at(plateau_spot(3.0, None), move |_| ground);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "no ground within 6 world units below [100, 200, 6.25] for slot 0"
+        );
+        // The point's own cast alone: no other cell, no placement.
+        assert_eq!((casts(&calls), calls.len()), (1, 1));
+        assert_eq!(m.u16(SQUADS + 0x74 + 0x36).unwrap(), 0xffff);
+        assert_eq!(m.vec3(STARTS + 4).unwrap(), [0.0; 3]);
+    }
+}
+
+#[test]
+fn a_cell_with_no_ground_is_passed_over_and_too_few_is_refused() {
+    let spot = plateau_spot(1.0, None);
+    let cells = cells(&spot);
+    // The second cell hangs over a drop: the starts are the first, the
+    // third and the fourth.
+    let gap = cells[1];
+    let (result, calls, m) = place_at(spot, move |c| (c != gap).then_some(6.25));
+    result.unwrap();
+    assert_eq!(casts(&calls), 4);
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.25]);
+    assert_eq!(m.vec3(STARTS + 0x64 + 4).unwrap(), [cells[2][0], cells[2][1], 6.25]);
+
+    // Ground under the point alone: every cell is cast, and three actors
+    // do not fit on one start.
+    let (result, calls, m) = place_at(spot, |c| (c == [100.0, 200.0]).then_some(6.25));
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "only 1 of the 3 actors of slot 0 have ground within 1 world units of [100, 200, 6.25]"
+    );
+    assert_eq!((casts(&calls), calls.len()), (7, 7));
+    assert_eq!(m.u16(SQUADS + 0x74 + 0x36).unwrap(), 0xffff);
+}
+
+#[test]
+fn a_squad_at_a_point_the_kit_or_the_radius_cannot_hold_casts_nothing() {
+    // A slot the kit lacks, a zone with no firing positions, and a radius
+    // that holds one start for three actors.
+    let narrow = plateau_spot(0.5, None);
+    for (p, spot) in [
+        (Placement { slot: 2, ..placement_at(plateau_spot(3.0, None)) }, plateau_spot(3.0, None)),
+        (Placement { zone: 1, ..placement_at(plateau_spot(3.0, None)) }, plateau_spot(3.0, None)),
+        (placement_at(narrow), narrow),
+    ] {
+        let kit = layout();
+        let mut guest = scenario();
+        guest.map(SCRATCH, GROUND_SCRATCH);
+        let (result, calls, _) = drive(
+            guest,
+            move |cx| {
+                let kit = kit.clone();
+                Box::pin(async move { place_squad_around(&cx, &kit, p, spot, SCRATCH).await })
+            },
+            returns(1),
+        );
+        assert!(result.is_err(), "{p:?}");
+        assert!(calls.is_empty(), "{p:?}");
+    }
 }

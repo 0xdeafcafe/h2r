@@ -378,7 +378,7 @@ the methods, tested there).
 | `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies}` |
 | `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
 | `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
-| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
+| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes, lit}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
 
 `id` is 1 to 64 printable ASCII characters; the same id replaces. `light`
 is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
@@ -452,7 +452,7 @@ and the methods, tested there). The methods follow
 | `world.patch.state` | act | `{ids, solid?, reveal?, epoch?, confirm_peers?}` | `{changed, live, drawn, collides, bodies}` |
 | `world.patch.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
 | `world.patch.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
-| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot}], drawn, collides, bodies, body}` |
+| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot, light}], drawn, collides, bodies, body}` |
 | `world.patch.at` | read | `{at: [x, y]}` | `{id, cell: [c, r], z, normal, hole, solid}`, or `{id: null}` |
 | `world.ground` | read | `{at: [x, y], step, size: [nx, ny], top?, depth?, live?}` | `{at, step, size, z, material, hits, live}` |
 
@@ -520,6 +520,31 @@ a patch's far edge belongs to the next patch. `body` is as in
 `world.instances`, with `patch_keys` (the keys of patch triangles among
 `keys`) and `clipped` (patch keys a query left out at its cap).
 
+`light` is the light the renderer draws the patch with
+([terrain-patches.md](../../engine/sim-collision/terrain-patches.md),
+"Draw"), `null` until the patch has been drawn. Built ground is lit by the
+sun and the sky, each vertex at its baked share of them; `world.instances`
+gives the same object as `lit` for each `quick` instance (its light
+model's instances are baked as one), `null` for `draft`.
+
+| Field | Holds |
+|---|---|
+| `source` | `rebake`: the shares are baked against the ground as it stands. `pending`: the first bake has not come back and the patch draws open to the whole sky and sun |
+| `sun` | the unit vector towards the sun (the light that casts) the shares were baked for |
+| `sun_colour` | the sun's colour times power, `[r, g, b]` in the lightmap page's units (0.5 draws the picture whole), before the live sun's tint and strength |
+| `sky` | the open sky's upper colour, the same units |
+| `vertices` | the vertices lit: 4,225 for a patch |
+| `sky_seen`, `sun_seen` | the mean share of the sky and of the sun the vertices see, 0 to 1: 1 and 1 on open flat ground |
+| `ms` | how long the last bake took, on its background thread |
+| `relit` | how many patches and instance groups the change that last relit it relit |
+| `live` | `true` under Lighting Dynamic while the sun's maps are drawn: the patch casts into them and reads them, so moving things shadow it |
+
+The colours are in the units of an object's lighting record, so they
+compare with `render.object`'s `lighting` stage
+([agent-api-render-checks.md](agent-api-render-checks.md)) for an object
+standing on the patch in the open: its `primary_colour` is `sun_colour`
+and its `primary_direction` the negative of `sun`.
+
 `world.ground` samples the level's ground on a grid, for a builder that
 blends a patch into it. Sample `(c, r)` is at `(x + c * step, y + r * step)`;
 a ray runs straight down from `top` (default 100) over `depth` (default 200)
@@ -560,6 +585,40 @@ h2 agent world.patch.at '{"at":[76,-116]}'
 h2 agent world.ground '{"at":[70,-120],"step":1,"size":[9,9]}'
 h2 agent world.patch.remove '{"ids":["hill"]}'
 ```
+
+### Incursion regions
+
+`world.region.set` (act) changes [terrain](#live-terrain-patches) and
+[instances](#live-instances) at one tick boundary. It requires the current
+`edit.map` epoch and a writable local `incursion` game. The host must
+be the only human. Phantom peers may join for [Incursion encounters](agent-api-sim.md#incursion-encounters).
+
+`edit.map.incursion_local` reports this check. External Live sessions,
+unclassified remote peers and requests during loading are refused.
+
+| Params | Meaning |
+|---|---|
+| `{epoch, patches?, instances?, remove_patches?, remove_instances?}` | Inline region |
+| `{epoch, stage}` | Staged region on the same connection |
+
+Each omitted array is empty. The two removal arrays take IDs. Missing IDs
+do nothing. Removals run before replacements, which take the same entries
+as `world.patch.set` and `world.instance.set`.
+
+Each patch array and the resulting set may hold up to 256 entries.
+The limit for instances is 1,024. Duplicate replacement IDs, two patches in one cell, a cell
+held by an unrelated patch or any invalid entry leave both sets unchanged.
+
+For a region over the 1 MiB request limit, send the four arrays together
+as a UTF-8 JSON object without `epoch`. Split the bytes into 512 KiB
+chunks, base64 each chunk and append them with [`edit.stage.put`](#raw-edits).
+Pass the returned stage ID alongside `epoch`. A successful call consumes
+the stage, publishes collision for both sets and queues a wake around the
+old and new solids that changed.
+
+The result gives counts in `patches`, `instances`, `removed_patches`,
+`removed_instances`, `live_patches` and `live_instances`. The implementation
+is in `crates/extensions/agent/src/hot/region.rs`.
 
 ### Collision edits
 

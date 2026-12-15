@@ -153,7 +153,9 @@ reading them.
 | `0c` u32 | Offset in the resource area; `0xffffffff` skips the entry | E `0x00223ca8`..`0x00223cb1` |
 
 The engine also accepts vertex data with index `0xffff` (the field is itself a
-descriptor). No disc block uses it, so the decoder rejects it.
+descriptor). No structure, lightmap or model block uses it, so the section
+decoder rejects it; decorator cache blocks and particle models use it for
+every stream ([pc-geometry.md](pc-geometry.md#where-a-streams-descriptor-is)).
 
 ### Decoder rules
 

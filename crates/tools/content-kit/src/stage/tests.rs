@@ -171,6 +171,25 @@ fn every_camera_sees_its_subject_pad() {
 }
 
 #[test]
+fn the_level_shape_covers_live_ground_without_adding_a_surface() {
+    use crate::stage::kit::extend_level_shape;
+    use h1_convert::convert::structure_mopp;
+
+    let mut bsp = Mesh::build(&layout()).collision().unwrap().bsp;
+    let before = bsp.clone();
+    let bounds = [-32.0, 1312.0, -224.0, 224.0, -32.0, 160.0];
+    extend_level_shape(&mut bsp, bounds).unwrap();
+    assert!(bsp.validate(Surface::ALL.len()).is_empty());
+    assert_eq!(structure_mopp(&bsp).unwrap(), structure_mopp(&before).unwrap());
+    let points = bsp.vertices.split_off(before.vertices.len());
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].point, [-32.0, -224.0, -32.0]);
+    assert_eq!(points[1].point, [1312.0, 224.0, 160.0]);
+    assert_eq!(bsp, before);
+    assert!(extend_level_shape(&mut Default::default(), bounds).is_err());
+}
+
+#[test]
 fn the_collision_compiles() {
     let l = layout();
     let mesh = Mesh::build(&l);
@@ -575,6 +594,44 @@ fn a_base_already_holding_the_stage_is_refused() {
 fn the_package_is_refused_inside_a_git_checkout() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(crate::stage::map::git_checkout(here).is_some());
+}
+
+/// The structure's world box is the faces' box grown by a unit, and a play
+/// volume widens it: Havok's world is built from it, so it bounds where a
+/// body lives (docs/games/h3/geometry.md, "World bounds").
+#[test]
+fn the_world_box_is_the_faces_box_and_a_play_volume_widens_it() {
+    use crate::stage::kit::{WORLD_MARGIN, world_box};
+    // A 12 x 12 pad a quarter unit thick, its top at the origin plane.
+    let pad = [-6.0, 6.0, -6.0, 6.0, -0.25, 0.0];
+    let alone = world_box(pad, None).unwrap();
+    assert_eq!(alone, [-7.0, 7.0, -7.0, 7.0, -1.25, 1.0]);
+    assert_eq!(alone[1] - pad[1], WORLD_MARGIN);
+
+    // A volume far wider than the pad is the box.
+    let volume = [-672.0, 672.0, -224.0, 224.0, -32.0, 160.0];
+    assert_eq!(world_box(pad, Some(volume)).unwrap(), volume);
+
+    // A volume the faces stand out of is joined with them, never cut to it.
+    let low = [-672.0, 672.0, -224.0, 224.0, 0.5, 160.0];
+    let joined = world_box(pad, Some(low)).unwrap();
+    assert_eq!(joined, [-672.0, 672.0, -224.0, 224.0, -1.25, 160.0]);
+    let small = [-1.0, 1.0, -1.0, 1.0, -0.5, 0.5];
+    assert_eq!(world_box(pad, Some(small)).unwrap(), alone);
+
+    // Not a box: inverted, flat on an axis, or not finite.
+    for bad in [
+        [10.0, -10.0, -1.0, 1.0, -1.0, 1.0],
+        [-10.0, 10.0, 3.0, 3.0, -1.0, 1.0],
+        [-10.0, 10.0, -1.0, 1.0, f32::NAN, 1.0],
+        [-10.0, f32::INFINITY, -1.0, 1.0, -1.0, 1.0],
+        [-f32::MAX, f32::MAX, -1.0, 1.0, -1.0, f32::INFINITY],
+    ] {
+        match world_box(pad, Some(bad)) {
+            Err(Error::Build(why)) => assert!(why.contains("play volume"), "{why}"),
+            other => panic!("{bad:?}: {other:?}"),
+        }
+    }
 }
 
 #[test]
@@ -1376,6 +1433,7 @@ mod brushed_parts {
             key,
             brushed: Some(b),
             sky: None,
+            volume: None,
         };
         build_over(&mut src, &base, &p, over).unwrap().report
     }

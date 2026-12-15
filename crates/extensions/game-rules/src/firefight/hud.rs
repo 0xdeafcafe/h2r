@@ -20,13 +20,14 @@
 //! so the host and a client agree by construction, and a test can show it.
 //!
 //! **The layout.** [`layout`] places the elements of the Firefight block
-//! in a viewer's viewport from the blob alone: two lines of words at the
-//! bottom right over Halo 2's score plate (the enemies and the lives, and
-//! above them the round and the wave), with the seven fixed skull slots
-//! over them. [`layout::check`] holds them off the weapon, the grenades,
-//! the tracker and every widget of the plate, as measured
-//! (`hud_kit_core::plate`). [`banners`] reads what began between two blobs
-//! (set, round, skull, wave, the ends) and queues it, three seconds each.
+//! in a viewer's viewport from the blob alone, at the bottom right over
+//! Halo 2's score plate: the enemies and the lives beside their mark,
+//! above them the round and the wave as pips, and over those the skulls
+//! on as a packed row of badges. [`layout::check`] holds them off the
+//! weapon, the grenades, the tracker and every widget of the plate, as
+//! measured (`hud_kit_core::plate`). [`banners`] reads what began between
+//! two blobs (set, round, skull, wave, the ends) and queues it, three
+//! seconds each.
 //!
 //! **The HUD.** The HUD kit's `firefight` HUD
 //! (`hud_kit_core::views::firefight`, `content/modes/huds/firefight.hud.yaml`)
@@ -617,28 +618,41 @@ fn lives_of(m: &Mode, local: u8) -> Option<u16> {
     }
 }
 
-/// The kit's state for the elements [`layout::layout`] made: each
-/// readout's words, the lives' look, the skulls on and the banner's words.
+/// The kit's state for the elements [`layout::layout`] made: each line's
+/// words, the lives' look, the pips, the skulls on and the banner's words.
+/// A place of the skull row names the slot it shows, and the kit packs
+/// the slots on again (`kit::packed`), into the same places.
 pub fn state_of(elements: &[layout::Element]) -> State {
     let mut out = State::default();
+    let place = |ids: &[&str], id: &str| ids.iter().position(|i| *i == id);
     for e in elements.iter().filter(|e| e.shown) {
         let words = || Some(e.text.clone());
         match e.id {
             layout::LIVES => {
-                let look = match (e.look, e.text.as_str()) {
-                    (layout::Look::Warning, _) => LivesLook::Out,
-                    (_, layout::LAST_LIFE) => LivesLook::Last,
-                    _ => LivesLook::Normal,
+                let look = match e.look {
+                    layout::Look::Normal => LivesLook::Normal,
+                    layout::Look::Last => LivesLook::Last,
+                    layout::Look::Warning => LivesLook::Out,
                 };
                 out.lives = Some((e.text.clone(), look));
             }
+            // The mark is the lives': the kit draws it from their look.
+            layout::LIVES_ICON => {}
             layout::ENEMIES => out.enemies = words(),
             layout::WAVE => out.wave = words(),
             layout::ROUND => out.round = words(),
+            layout::SET => out.set = words(),
             layout::BANNER => out.banner = words(),
             id => {
-                if let Some(i) = layout::SKULL_IDS.iter().position(|s| *s == id) {
-                    out.skulls[i] = true;
+                if let Some(j) = place(&layout::ROUND_PIP_IDS, id) {
+                    out.rounds[j] = kit::Step::from_code(e.step);
+                } else if let Some(j) = place(&layout::WAVE_PIP_IDS, id) {
+                    out.waves[j] = kit::Step::from_code(e.step);
+                } else if place(&layout::SKULL_IDS, id).is_some() {
+                    let slot = usize::from(e.step).checked_sub(1);
+                    if let Some(on) = slot.and_then(|s| out.skulls.get_mut(s)) {
+                        *on = true;
+                    }
                 }
             }
         }

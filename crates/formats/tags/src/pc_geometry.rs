@@ -5,6 +5,11 @@
 //! `{type, stride}` change. The type table and each row's evidence are in
 //! docs/formats/tags/pc-geometry.md.
 //!
+//! A stream's descriptor is either an element of the descriptor block its
+//! resource names (descriptor index in the resource's `secondary`) or, with
+//! `secondary` `0xffff`, the `0x20` bytes of the section field the resource
+//! patches (decorator cache blocks and particle models).
+//!
 //! Vista stores every attribute as floats, but a render model keeps its
 //! compression: where the owner's compression flag is set
 //! (`ModeSection +0x1a`), Vista's float positions and texture coordinates
@@ -21,13 +26,18 @@ use crate::geometry::{
     GeometryBlockInfo, LoadedBlock, ResourceKind, SectionLayout, unpack_normpacked3,
 };
 use crate::geometry_write::{
-    EncodedSection, SectionData, encode_section, pack_normpacked3, quantize,
+    EncodedSection, ResourceData, SectionData, encode_section, pack_normpacked3, quantize,
 };
 use crate::{Error, Result};
 use map::TagId;
 
 /// Bytes per vertex-buffer descriptor, on both sides (E `0x00223ced`).
 const DESCRIPTOR_STRIDE: u16 = 0x20;
+
+/// A vertex resource's `secondary` when its descriptor is the field it
+/// patches, not an element of a descriptor block (V: every decorator cache
+/// block and particle model block, on both sides).
+pub const INLINE_DESCRIPTOR: u16 = 0xffff;
 
 /// Which attributes of a section are in its owner's compression box: the
 /// render model section's flags (`ModeSection +0x1a`, bit 0 positions, bit 1
@@ -77,7 +87,22 @@ pub enum PcVertexKind {
     /// 0x2f, stride 12: f32×3 vector of length at most 1, beside lightmap
     /// coordinates and in lightmap buckets. Xbox 0x30.
     LightmapVector,
-    /// Any other type (0x2e stride 4 occurs in lightmap buckets).
+    /// 0x2e, stride 4: a lightmap bucket's vertex colour, the Xbox's three
+    /// bytes in their order and a zero byte. Xbox 0x2f (stride 3).
+    LightmapColour,
+    /// 0x33, stride 32: a decorator decal vertex: f32×3 position, f32×2
+    /// texture coordinate, the same coordinate again, 4 colour bytes. Xbox
+    /// 0x35 (stride 20).
+    DecalVertex,
+    /// 0x35, stride 48: a decorator sprite vertex: f32×3 position, two f32×3
+    /// vectors, f32×2 texture coordinate, 4 colour bytes. Xbox 0x37 (stride
+    /// 28).
+    SpriteVertex,
+    /// 0x3b, stride 56: a particle model vertex: f32×3 position, three f32×3
+    /// vectors (normal, tangent, binormal), f32×2 texture coordinate. Xbox
+    /// 0x3d (stride 32).
+    ParticleVertex,
+    /// Any other type.
     Unknown(u8),
 }
 
@@ -93,6 +118,10 @@ impl PcVertexKind {
             0x19 => Self::TangentFrame,
             0x1d => Self::LightmapTexcoord,
             0x2f => Self::LightmapVector,
+            0x2e => Self::LightmapColour,
+            0x33 => Self::DecalVertex,
+            0x35 => Self::SpriteVertex,
+            0x3b => Self::ParticleVertex,
             v => Self::Unknown(v),
         }
     }
@@ -107,6 +136,10 @@ impl PcVertexKind {
             Self::TangentFrame => 0x19,
             Self::LightmapTexcoord => 0x1d,
             Self::LightmapVector => 0x2f,
+            Self::LightmapColour => 0x2e,
+            Self::DecalVertex => 0x33,
+            Self::SpriteVertex => 0x35,
+            Self::ParticleVertex => 0x3b,
             Self::Unknown(v) => v,
         }
     }
@@ -118,6 +151,10 @@ impl PcVertexKind {
             Self::TwoNodes | Self::ThreeNodes => 20,
             Self::Texcoord | Self::LightmapTexcoord => 8,
             Self::TangentFrame => 36,
+            Self::LightmapColour => 4,
+            Self::DecalVertex => 32,
+            Self::SpriteVertex => 48,
+            Self::ParticleVertex => 56,
             Self::Unknown(_) => return None,
         })
     }
@@ -126,8 +163,11 @@ impl PcVertexKind {
 /// One Vista vertex stream of a section, as [`pc_streams`] reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PcStream {
-    /// Descriptor index.
-    pub slot: usize,
+    /// The section field the vertex resource patches.
+    pub field: u16,
+    /// Descriptor index in the descriptor block at `field`; `None` when the
+    /// field itself is the descriptor ([`INLINE_DESCRIPTOR`]).
+    pub slot: Option<usize>,
     pub kind: PcVertexKind,
     pub stride: u8,
     /// Vertices: the resource's length over the stride.
@@ -147,38 +187,56 @@ pub fn from_pc(block: &EncodedSection, packing: Packing) -> Result<EncodedSectio
 }
 
 /// Read a Vista section's vertex streams: every kind settled, every stride
-/// the kind's, every resource whole vertices, every count the same.
+/// the kind's, every resource whole vertices, and every stream of the
+/// descriptor block the same count (an inline stream counts its own).
 pub fn pc_streams(block: &EncodedSection) -> Result<Vec<PcStream>> {
     let data = open(block)?;
-    let Some((field, descriptors)) = descriptors(&data)? else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    for (slot, d) in descriptors
-        .chunks_exact(usize::from(DESCRIPTOR_STRIDE))
-        .enumerate()
-    {
-        let Some(bytes) = vertex_bytes(&data, field, slot, [d[0], d[1]])? else {
-            continue;
-        };
+    let pc_kind = |d: &[u8]| -> Result<(PcVertexKind, u8)> {
         let kind = PcVertexKind::from_type(d[0]);
-        let stride = d[1];
-        if kind.stride() != Some(stride) {
+        if kind.stride() != Some(d[1]) {
             return Err(Error::VertexType {
                 platform: "Vista",
                 type_id: d[0],
-                stride,
+                stride: d[1],
             });
         }
-        let count = whole_vertices(bytes, stride)?;
-        if out.first().is_some_and(|s: &PcStream| s.count != count) {
-            return Err(Error::Invalid("vertex streams disagree on vertex count"));
+        Ok((kind, d[1]))
+    };
+    let mut out = Vec::new();
+    if let Some((field, descriptors)) = descriptors(&data)? {
+        for (slot, d) in descriptors
+            .chunks_exact(usize::from(DESCRIPTOR_STRIDE))
+            .enumerate()
+        {
+            let Some(bytes) = vertex_bytes(&data, field, slot, [d[0], d[1]])? else {
+                continue;
+            };
+            let (kind, stride) = pc_kind(d)?;
+            let count = whole_vertices(bytes, stride)?;
+            if out.first().is_some_and(|s: &PcStream| s.count != count) {
+                return Err(Error::Invalid("vertex streams disagree on vertex count"));
+            }
+            out.push(PcStream {
+                field,
+                slot: Some(slot),
+                kind,
+                stride,
+                count,
+            });
         }
+    }
+    for field in inline_fields(&data)? {
+        let at = usize::from(field);
+        let (kind, stride) = pc_kind(&data.section[at..at + 2])?;
+        let bytes = data
+            .resource(ResourceKind::VertexBuffer, field, INLINE_DESCRIPTOR)
+            .expect("inline_fields found it");
         out.push(PcStream {
-            slot,
+            field,
+            slot: None,
             kind,
             stride,
-            count,
+            count: whole_vertices(bytes, stride)?,
         });
     }
     Ok(out)
@@ -194,27 +252,49 @@ fn convert(
     f: impl Fn(u8, u8, &[u8]) -> Result<Stream>,
 ) -> Result<EncodedSection> {
     let mut data = open(block)?;
-    let Some((field, mut descriptors)) = descriptors(&data)? else {
+    let table = descriptors(&data)?;
+    let inline = inline_fields(&data)?;
+    if table.is_none() && inline.is_empty() {
         return Ok(block.clone());
-    };
-    let stride = usize::from(DESCRIPTOR_STRIDE);
-    for slot in 0..descriptors.len() / stride {
-        let d = &mut descriptors[slot * stride..][..stride];
-        let Some(bytes) = vertex_bytes(&data, field, slot, [d[0], d[1]])? else {
-            continue;
-        };
-        whole_vertices(bytes, d[1])?;
-        let (t, s, new) = f(d[0], d[1], bytes)?;
-        d[0] = t;
-        d[1] = s;
-        let index = slot as u16;
-        *data
-            .resource_mut(ResourceKind::VertexBuffer, field, index)
-            .expect("vertex_bytes found it") = new;
     }
-    *data
-        .resource_mut(ResourceKind::Block, field, 0)
-        .expect("descriptors found it") = descriptors;
+    let mut field = 0;
+    if let Some((at, mut descriptors)) = table {
+        field = at;
+        let stride = usize::from(DESCRIPTOR_STRIDE);
+        for slot in 0..descriptors.len() / stride {
+            let d = &mut descriptors[slot * stride..][..stride];
+            let Some(bytes) = vertex_bytes(&data, field, slot, [d[0], d[1]])? else {
+                continue;
+            };
+            whole_vertices(bytes, d[1])?;
+            let (t, s, new) = f(d[0], d[1], bytes)?;
+            d[0] = t;
+            d[1] = s;
+            let index = slot as u16;
+            *data
+                .resource_mut(ResourceKind::VertexBuffer, field, index)
+                .expect("vertex_bytes found it") = new;
+        }
+        *data
+            .resource_mut(ResourceKind::Block, field, 0)
+            .expect("descriptors found it") = descriptors;
+    }
+    for at in inline {
+        let d = usize::from(at);
+        let (t, s, new) = {
+            let bytes = data
+                .resource(ResourceKind::VertexBuffer, at, INLINE_DESCRIPTOR)
+                .expect("inline_fields found it");
+            let (t, s) = (data.section[d], data.section[d + 1]);
+            whole_vertices(bytes, s)?;
+            f(t, s, bytes)?
+        };
+        data.section[d] = t;
+        data.section[d + 1] = s;
+        *data
+            .resource_mut(ResourceKind::VertexBuffer, at, INLINE_DESCRIPTOR)
+            .expect("inline_fields found it") = new;
+    }
     let layout = SectionLayout {
         section_size: block.section_size,
         parts: None,
@@ -247,13 +327,36 @@ fn open(block: &EncodedSection) -> Result<SectionData> {
     Ok(SectionData::from_block(&loaded))
 }
 
-/// The field every vertex resource patches and the descriptor block there.
-/// `None` when the section has no vertex resource.
+/// Whether `r` is present vertex data whose descriptor is in a descriptor
+/// block (not [`INLINE_DESCRIPTOR`]).
+fn in_table(r: &ResourceData) -> bool {
+    r.kind == ResourceKind::VertexBuffer && r.bytes.is_some() && r.secondary != INLINE_DESCRIPTOR
+}
+
+/// The fields of the present vertex resources that are their own
+/// descriptor ([`INLINE_DESCRIPTOR`]), in table order. Each field's `0x20`
+/// bytes must lie in the section struct.
+fn inline_fields(data: &SectionData) -> Result<Vec<u16>> {
+    let mut out = Vec::new();
+    for r in &data.resources {
+        if r.kind != ResourceKind::VertexBuffer || r.bytes.is_none() || r.secondary != INLINE_DESCRIPTOR {
+            continue;
+        }
+        if usize::from(r.field) + usize::from(DESCRIPTOR_STRIDE) > data.section.len() {
+            return Err(Error::Invalid("inline vertex descriptor runs past the section"));
+        }
+        out.push(r.field);
+    }
+    Ok(out)
+}
+
+/// The field every vertex resource with a descriptor index patches and the
+/// descriptor block there. `None` when the section has no such resource.
 fn descriptors(data: &SectionData) -> Result<Option<(u16, Vec<u8>)>> {
     let mut fields = data
         .resources
         .iter()
-        .filter(|r| r.kind == ResourceKind::VertexBuffer && r.bytes.is_some())
+        .filter(|r| in_table(r))
         .map(|r| r.field);
     let Some(field) = fields.next() else {
         return Ok(None);
@@ -274,11 +377,10 @@ fn descriptors(data: &SectionData) -> Result<Option<(u16, Vec<u8>)>> {
         .clone()
         .ok_or(Error::Invalid("vertex descriptor block is skipped"))?;
     let slots = bytes.len() / usize::from(DESCRIPTOR_STRIDE);
-    let orphan = data.resources.iter().any(|r| {
-        r.kind == ResourceKind::VertexBuffer
-            && r.bytes.is_some()
-            && usize::from(r.secondary) >= slots
-    });
+    let orphan = data
+        .resources
+        .iter()
+        .any(|r| in_table(r) && usize::from(r.secondary) >= slots);
     if orphan {
         return Err(Error::Invalid("vertex resource has no descriptor"));
     }
@@ -319,6 +421,16 @@ fn to_snorm(v: f32, what: &'static str) -> Result<[u8; 2]> {
     quantize(v, -1.0, 1.0)
         .map(i16::to_le_bytes)
         .ok_or(Error::Invalid(what))
+}
+
+/// Three floats in `[-1, 1]` as an 11:11:10 word; refused outside by more
+/// than the 10-bit field's step (1/511).
+fn to_packed(v: [f32; 3], what: &'static str) -> Result<[u8; 4]> {
+    let step = 1.0 / 511.0;
+    if v.iter().any(|x| !x.is_finite() || x.abs() > 1.0 + step) {
+        return Err(Error::Invalid(what));
+    }
+    Ok(pack_normpacked3(v).to_le_bytes())
 }
 
 fn floats(out: &mut Vec<u8>, v: &[f32]) {
@@ -403,6 +515,44 @@ fn xbox_to_pc(t: u8, s: u8, bytes: &[u8]) -> Result<Stream> {
             out.reserve(n * 12);
             rows.for_each(|r| floats(&mut out, &unpack_normpacked3(u32_at(r, 0))));
             (0x2f, 12)
+        }
+        (0x2f, 3) => {
+            out.reserve(n * 4);
+            rows.for_each(|r| out.extend_from_slice(&[r[0], r[1], r[2], 0]));
+            (0x2e, 4)
+        }
+        (0x35, 20) => {
+            out.reserve(n * 32);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                let uv = [snorm(r, 12), snorm(r, 14)];
+                floats(&mut out, &uv);
+                floats(&mut out, &uv);
+                out.extend_from_slice(&r[16..20]);
+            }
+            (0x33, 32)
+        }
+        (0x37, 28) => {
+            out.reserve(n * 48);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                floats(&mut out, &unpack_normpacked3(u32_at(r, 12)));
+                floats(&mut out, &unpack_normpacked3(u32_at(r, 16)));
+                floats(&mut out, &[snorm(r, 20), snorm(r, 22)]);
+                out.extend_from_slice(&r[24..28]);
+            }
+            (0x35, 48)
+        }
+        (0x3d, 32) => {
+            out.reserve(n * 56);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                for k in 0..3 {
+                    floats(&mut out, &unpack_normpacked3(u32_at(r, 12 + 4 * k)));
+                }
+                out.extend_from_slice(&r[24..32]);
+            }
+            (0x3b, 56)
         }
         _ => return Err(refuse()),
     };
@@ -524,6 +674,66 @@ fn pc_to_xbox(t: u8, s: u8, bytes: &[u8], packing: Packing) -> Result<Stream> {
             out.reserve(n * 4);
             rows.for_each(|r| out.extend_from_slice(&pack_normpacked3(vec3(r, 0)).to_le_bytes()));
             (0x30, 4)
+        }
+        PcVertexKind::LightmapColour => {
+            out.reserve(n * 3);
+            for r in rows {
+                if r[3] != 0 {
+                    return Err(Error::Invalid("lightmap colour has a nonzero fourth byte"));
+                }
+                out.extend_from_slice(&r[0..3]);
+            }
+            (0x2f, 3)
+        }
+        PcVertexKind::DecalVertex => {
+            out.reserve(n * 20);
+            for r in rows {
+                if r[20..28] != r[12..20] {
+                    return Err(Error::Invalid(
+                        "decal vertex's second texture coordinate is not its first",
+                    ));
+                }
+                out.extend_from_slice(&r[0..12]);
+                for at in [12, 16] {
+                    out.extend_from_slice(&to_snorm(
+                        f32_at(r, at),
+                        "decal texture coordinate outside [-1, 1]",
+                    )?);
+                }
+                out.extend_from_slice(&r[28..32]);
+            }
+            (0x35, 20)
+        }
+        PcVertexKind::SpriteVertex => {
+            out.reserve(n * 28);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                for at in [12, 24] {
+                    out.extend_from_slice(&to_packed(vec3(r, at), "sprite vector outside [-1, 1]")?);
+                }
+                for at in [36, 40] {
+                    out.extend_from_slice(&to_snorm(
+                        f32_at(r, at),
+                        "sprite texture coordinate outside [-1, 1]",
+                    )?);
+                }
+                out.extend_from_slice(&r[44..48]);
+            }
+            (0x37, 28)
+        }
+        PcVertexKind::ParticleVertex => {
+            out.reserve(n * 32);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                for at in [12, 24, 36] {
+                    out.extend_from_slice(&to_packed(
+                        vec3(r, at),
+                        "particle model vector outside [-1, 1]",
+                    )?);
+                }
+                out.extend_from_slice(&r[48..56]);
+            }
+            (0x3d, 32)
         }
         PcVertexKind::Unknown(_) => unreachable!("an unknown kind has no stride"),
     };

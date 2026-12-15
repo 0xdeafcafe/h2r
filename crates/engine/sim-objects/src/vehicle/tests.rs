@@ -179,6 +179,8 @@ fn the_drag_below_the_bottom_blends_toward_it() {
 #[derive(Default)]
 struct Fake {
     calls: Vec<String>,
+    /// The times the step's contacts were ended.
+    contacts_ended: u32,
     definition: Definition,
     structure: Structure,
     matg: Matg,
@@ -382,6 +384,7 @@ impl VehicleHost for Fake {
         &mut self,
         _: &mut ObjectRecord,
         _: u32,
+        point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
@@ -389,7 +392,10 @@ impl VehicleHost for Fake {
         metal: bool,
         rolling: bool,
     ) {
-        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal} {rolling}"));
+        self.log(format!("step_material_effect {point} {material:?} {position:?} {direction:?} {scale} {metal} {rolling}"));
+    }
+    async fn step_contacts_end(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.contacts_ended += 1;
     }
     async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
         self.log(format!("step_effect {position:?} {forward:?} {normal:?} {scale}"));
@@ -927,6 +933,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
         StepEvent::Sound { sound: StepSound::Crash, scale: 1.0 },
         StepEvent::CollisionDamage { scale: 0.5 },
         StepEvent::MaterialEffect {
+            point: 2,
             material: Some("dirt"),
             position: [1.0, 2.0, 3.0],
             direction: [0.0, 0.0, 1.0],
@@ -943,11 +950,12 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Suspension 0.25",
             "step_sound Crash 1",
             "step_collision_damage 0.5",
-            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false true",
+            "step_material_effect 2 Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false true",
             "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"
     );
+    assert_eq!(host.contacts_ended, 1, "the contacts end once, after the events");
 }
 
 #[test]

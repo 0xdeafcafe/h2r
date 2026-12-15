@@ -580,12 +580,15 @@ pub enum StepEvent {
     RiderDamage,
     /// The globals' vehicle collision damage to the object, at `scale`.
     CollisionDamage { scale: f32 },
-    /// A surface effect where a mass point moves along the ground: the
+    /// A surface contact where a mass point moves along the ground, each
+    /// tick it does: the mass point's index (a host keeps one contact per
+    /// point and ends it the first tick the point asks for none), the
     /// material's name (`None` for none), the point, the direction, the
     /// scale, whether the point is a metal one (a tread's or a hull's, not
     /// a tyre's), and whether it rolls (a tyre moving along its forward,
     /// not sliding across it).
     MaterialEffect {
+        point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],

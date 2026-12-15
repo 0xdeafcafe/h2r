@@ -141,15 +141,17 @@ fn a_retail_map_exports_unchanged_and_clean() {
 }
 
 #[test]
-fn the_port_target_gives_the_source_back_and_mcc_is_refused() {
+fn the_port_target_gives_the_source_back_and_the_pc_targets_are_refused() {
     let base = with_live_tail(&retail_like(3));
     let (port, _) = extended(&base).0.build().unwrap();
     // Records after the map's end stay with a map for this engine.
     let out = export_map(&port, CacheTarget::Port).unwrap();
     assert!(out.bytes == port && out.layout.is_none() && out.report.is_clean());
-    match export_map(&port, CacheTarget::Mcc) {
-        Err(Error::Unsupported(why)) => assert!(why.contains("MCC"), "{why}"),
-        other => panic!("{other:?}"),
+    for pc in [CacheTarget::Vista, CacheTarget::Mcc] {
+        match export_map(&port, pc) {
+            Err(Error::Unsupported(why)) => assert!(why.contains("pc_tags::export"), "{why}"),
+            other => panic!("{other:?}"),
+        }
     }
     let mut damaged = port.clone();
     let last = damaged.len() - 1;

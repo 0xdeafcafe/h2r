@@ -282,6 +282,14 @@ fn points(tris: &[([[f32; 3]; 3], [f32; 3])]) -> Vec<[f32; 3]> {
     out
 }
 
+/// The level's opaque drawn triangles as occluders, for rays cast after
+/// the load: the light of ground built on the level (`game::built_light`).
+/// `None` for a level that draws no opaque triangle.
+pub fn occluders(world: &World) -> Option<Occluders> {
+    let all = triangles(world).0;
+    (!all.is_empty()).then(|| Occluders::new(all))
+}
+
 /// Each cluster's share of rays that reach the sky, 0 (shut) to 1 (open),
 /// for clusters `0..count`; `None` for one with no drawn triangle.
 pub fn measure(world: &World, count: usize) -> Vec<Option<f32>> {

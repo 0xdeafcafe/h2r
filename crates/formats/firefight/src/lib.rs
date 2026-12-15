@@ -13,6 +13,7 @@ mod def;
 pub mod director;
 pub mod scoring;
 pub mod script;
+pub mod spot;
 mod validate;
 mod wire;
 
@@ -21,6 +22,7 @@ pub use def::*;
 pub use director::{Command, Outcome, PlayerKill, Settings};
 pub use scoring::ScoreReason;
 pub use script::ScriptRefusal;
+pub use spot::{Spot, SpotRefusal};
 pub use validate::{HOST_ACTOR_CAPS, Limits, validate};
 
 /// The Firefight map kit's version (`firefight_kit` writes it into the map

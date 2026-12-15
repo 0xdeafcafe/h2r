@@ -1,0 +1,262 @@
+//! `h2 cache export|check --target vista|mcc`: an Xbox map's tags written as
+//! a Halo 2 Vista or MCC cache (docs/formats/map/cache-targets.md, "Vista
+//! and MCC"). The Xbox map is read as tags with its shared caches beside
+//! it; shader templates, passes and the cursor come from the PC maps of
+//! `--pc-maps`.
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result, anyhow, bail};
+use map::{CacheTarget, FourCC, Map, ResourceFile, TagId};
+use map_pc::{PcKind, PcMap};
+use pc_tags::export::{ExportOptions, ExportReport, to_pc_map};
+use serde_json::{Value, json};
+use tag_repo_build::{MapSource, SharedFiles};
+use tags::repo::TagKey;
+use tags::schema::Schema;
+
+use crate::cache_cmd::Args;
+use crate::safe_out::OutDir;
+
+/// The Xbox shared caches a map's raw pointers name, by file name.
+const CACHES: [(&str, ResourceFile); 3] = [
+    ("mainmenu.map", ResourceFile::MainMenu),
+    ("shared.map", ResourceFile::Shared),
+    ("single_player_shared.map", ResourceFile::SinglePlayerShared),
+];
+
+/// How many keys a report line lists.
+const LISTED: usize = 12;
+
+/// What every PC export says after its report: the parts no conversion
+/// covers, which the output carries as the Xbox map had them.
+pub(crate) const CARRIED: [&str; 3] = [
+    "shaders keep the part compiled for the Xbox templates (a shader the PC template differs for draws wrong)",
+    "script opcodes are the Xbox game's",
+    "WMA sounds keep their Xbox framing",
+];
+
+fn kind_of(target: CacheTarget) -> PcKind {
+    match target {
+        CacheTarget::Mcc => PcKind::Mcc,
+        _ => PcKind::Vista,
+    }
+}
+
+/// Seconds since 1970 as a FILETIME (100 ns ticks since 1601).
+fn filetime(now: SystemTime) -> u64 {
+    let secs = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    (secs + 11_644_473_600) * 10_000_000
+}
+
+/// Every map of `dir` that is a `kind` cache, by path.
+fn donors(dir: &Path, kind: PcKind) -> Result<Vec<(PathBuf, PcMap)>> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("reading {}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")))
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        // Another game's map in the folder is not a donor, and not an error.
+        if let Ok(map) = PcMap::open(&path)
+            && map.kind() == kind
+        {
+            out.push((path, map));
+        }
+    }
+    if out.is_empty() {
+        bail!("no {kind} map in {}", dir.display());
+    }
+    Ok(out)
+}
+
+/// The shared map's tags as the donors list them: key and datum. Two
+/// donors that give one key two datums were built against two shared maps.
+fn shared_slots(donors: &[(PathBuf, PcMap)]) -> Result<Vec<(TagKey, TagId)>> {
+    let mut seen: BTreeMap<TagKey, (TagId, &Path)> = BTreeMap::new();
+    for (path, map) in donors {
+        for tag in map.tags().filter(|t| map.is_shared(t)) {
+            let Some(name) = map.name(tag.id.index()) else { continue };
+            let key = TagKey::new(tag.group, name);
+            match seen.get(&key) {
+                Some((id, first)) if *id != tag.id => bail!(
+                    "{key} is shared slot {:#010x} in {} and {:#010x} in {}: the donors were built against two shared maps",
+                    id.0,
+                    first.display(),
+                    tag.id.0,
+                    path.display()
+                ),
+                Some(_) => {}
+                None => {
+                    seen.insert(key, (tag.id, path));
+                }
+            }
+        }
+    }
+    Ok(seen.into_iter().map(|(k, (id, _))| (k, id)).collect())
+}
+
+/// The export of `args.map`, and its report; nothing is written.
+fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
+    let kind = kind_of(args.target);
+    let donors = match &args.pc_maps {
+        Some(dir) => donors(dir, kind)?,
+        None => Vec::new(),
+    };
+    let shared = if args.shared { shared_slots(&donors)? } else { Vec::new() };
+    if args.shared && shared.is_empty() {
+        bail!("--shared needs a {kind} map in --pc-maps that names the shared map's tags (a multiplayer or campaign map)");
+    }
+
+    let schema = Schema::builtin();
+    let open = |path: &Path| -> Result<Map<BufReader<File>>> {
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        Map::from_reader(BufReader::new(file)).with_context(|| format!("reading {}", path.display()))
+    };
+    let map = open(&args.map)?;
+    let header = map.header().clone();
+    let key = |t: &map::Tag| TagKey::new(t.group, t.name.clone().unwrap_or_default());
+    let scenario = map.scenario().map(key).context("the map names no scenario")?;
+    let globals = map.globals().map(key).context("the map names no globals")?;
+    let gestalts = map.tags().iter().filter(|t| t.group == FourCC(*b"ugh!")).map(key);
+    let roots: Vec<TagKey> = [globals.clone(), scenario.clone()].into_iter().chain(gestalts).collect();
+    // A PC map's string ids start with its game's own; a donor that names
+    // the shared map carries that table whole.
+    let strings = donors
+        .iter()
+        .find(|(_, d)| d.tags().any(|t| d.is_shared(t)))
+        .or(donors.first())
+        .map(|(_, d)| (0..d.string_count()).map(|i| d.string(i).map(str::to_owned)).collect())
+        .unwrap_or_else(|| map.strings().to_vec());
+
+    let caches = args.caches.as_deref().or(args.map.parent()).unwrap_or(Path::new("."));
+    let mut files = SharedFiles::default();
+    for (name, file) in CACHES {
+        let path = caches.join(name);
+        if path.is_file() {
+            files.set(schema, file, open(&path)?)?;
+        }
+    }
+    let mut src = MapSource::new(schema, map, &mut files)?;
+    let maps: Vec<&PcMap> = donors.iter().map(|(_, m)| m).collect();
+    let opts = ExportOptions {
+        kind,
+        cache_type: header.cache_type,
+        name: header.name.clone(),
+        scenario,
+        globals,
+        created: filetime(SystemTime::now()),
+        strings,
+        donors: &maps,
+        shared,
+    };
+    to_pc_map(&mut src, &roots, &opts).map_err(|e| anyhow!("{e}"))
+}
+
+fn listed(out: &mut String, what: &str, keys: &[TagKey]) {
+    if keys.is_empty() {
+        return;
+    }
+    out.push_str(&format!("  {what}: {}\n", keys.len()));
+    for k in keys.iter().take(LISTED) {
+        out.push_str(&format!("    {k}\n"));
+    }
+    if keys.len() > LISTED {
+        out.push_str(&format!("    and {} more\n", keys.len() - LISTED));
+    }
+}
+
+pub(crate) fn report_text(r: &ExportReport) -> String {
+    let mut out = format!("  converted {} tags\n", r.converted);
+    listed(&mut out, "taken from the PC maps", &r.from_donor);
+    listed(&mut out, "left to the shared map", &r.shared);
+    listed(&mut out, "removed (this engine's groups)", &r.removed);
+    out.push_str("  carried as the Xbox map had them (no conversion yet):\n");
+    for line in CARRIED {
+        out.push_str(&format!("    {line}\n"));
+    }
+    out
+}
+
+pub(crate) fn report_json(r: &ExportReport) -> Value {
+    let keys = |k: &[TagKey]| k.iter().map(ToString::to_string).collect::<Vec<_>>();
+    json!({
+        "converted": r.converted,
+        "from_donor": keys(&r.from_donor),
+        "shared": keys(&r.shared),
+        "removed": keys(&r.removed),
+        "carried": CARRIED,
+    })
+}
+
+/// Run `export` or `check` for a PC target.
+pub(crate) fn run(args: &Args) -> Result<()> {
+    let label = args.target.label();
+    let (bytes, report) = build(args).with_context(|| format!("exporting {} for {label}", args.map.display()))?;
+    let mut v = report_json(&report);
+    v["target"] = json!(args.target.word());
+    v["bytes"] = json!(bytes.len());
+    if !args.export {
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&v)?);
+        } else {
+            println!("{}: for {label}, {} bytes", args.map.display(), bytes.len());
+            print!("{}", report_text(&report));
+        }
+        return Ok(());
+    }
+    let out = args.out.as_deref().expect("parse requires --out for export");
+    let name = out.file_name().context("--out names a file")?.to_string_lossy().into_owned();
+    let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let path = OutDir::new(dir, args.force)?.protecting(&args.map).write(&[name], &bytes)?;
+    if args.json {
+        v["out"] = json!(path.display().to_string());
+        println!("{}", serde_json::to_string_pretty(&v)?);
+    } else {
+        println!("{}: for {label}, {} bytes", path.display(), bytes.len());
+        print!("{}", report_text(&report));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_filetime_counts_from_1601() {
+        assert_eq!(filetime(UNIX_EPOCH), 116_444_736_000_000_000);
+    }
+
+    #[test]
+    fn the_report_lists_what_it_did_and_what_it_carried() {
+        let key = |g: &[u8; 4], p: &str| TagKey::new(FourCC(*g), p);
+        let r = ExportReport {
+            converted: 7,
+            from_donor: vec![key(b"stem", "invented\\template")],
+            shared: Vec::new(),
+            removed: (0..14).map(|i| key(b"clds", &format!("invented\\sky {i}"))).collect(),
+            refused: Vec::new(),
+        };
+        let t = report_text(&r);
+        assert!(t.starts_with("  converted 7 tags\n  taken from the PC maps: 1\n"), "{t}");
+        assert!(!t.contains("left to the shared map"), "{t}");
+        assert!(t.contains("removed (this engine's groups): 14") && t.contains("and 2 more"), "{t}");
+        for line in CARRIED {
+            assert!(t.contains(line), "{t}");
+        }
+        let v = report_json(&r);
+        assert_eq!((v["converted"].clone(), v["removed"].as_array().unwrap().len()), (json!(7), 14));
+    }
+
+    #[test]
+    fn mcc_and_vista_pick_their_layouts() {
+        assert_eq!(kind_of(CacheTarget::Vista), PcKind::Vista);
+        assert_eq!(kind_of(CacheTarget::Mcc), PcKind::Mcc);
+    }
+}

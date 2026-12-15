@@ -44,7 +44,7 @@
         "relief_wu": 22
       },
       "sketch": [
-        "y160 ^^^^^^^^^^^^^^^^^ rim road ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "y128 ^^^^^^^^^^^^^^^^^ rim road ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
         "     ^^ start    ____----~~~~----____      gap    ____  pass ^^^ ",
         "y 80  outpost ==<                    >==jump==== >    >=====> E ",
         "     ^^          ----____riverbed____----- ford ---/         ^^^ ",
@@ -66,11 +66,11 @@
             "kind": "ridge",
             "from": [
               0,
-              150
+              128
             ],
             "to": [
               192,
-              150
+              128
             ],
             "width": 44,
             "height": 20
@@ -249,7 +249,7 @@
           "note": "the start: a human listening post on the terrace, the Warthog parked in its yard",
           "at": [
             22,
-            84
+            95
           ],
           "yaw_deg": 0,
           "materials": {
@@ -1160,6 +1160,12 @@
             "floor": 14
           },
           {
+            "kind": "pad",
+            "at": [120, 55],
+            "radius": 7,
+            "z": 4
+          },
+          {
             "kind": "road",
             "points": [
               [
@@ -1419,10 +1425,10 @@
         },
         {
           "id": "camp",
-          "note": "a covenant camp in the low road's basin: curved barricades and a shade roof, the tank depot's guard",
+          "note": "a covenant camp on the north turnout in the low road's basin, with curved barricades and a shade roof",
           "at": [
             120,
-            44
+            55
           ],
           "yaw_deg": 0,
           "materials": {
@@ -2287,10 +2293,10 @@
         },
         {
           "id": "last_line",
-          "note": "a covenant camp across both trails where they meet: barricades, a shade, a watch platform",
+          "note": "a covenant camp between the trails where they meet: barricades, a shade, a watch platform",
           "at": [
-            150,
-            98
+            140,
+            95
           ],
           "yaw_deg": 0,
           "materials": {
@@ -2379,11 +2385,11 @@
               "kind": "wall",
               "from": [
                 -1.6,
-                2.4
+                4.4
               ],
               "to": [
                 -1.6,
-                2.8
+                4.8
               ],
               "height": 2.4,
               "thick": 0.24
@@ -2392,11 +2398,11 @@
               "kind": "wall",
               "from": [
                 1.6,
-                2.4
+                4.4
               ],
               "to": [
                 1.6,
-                2.8
+                4.8
               ],
               "height": 2.4,
               "thick": 0.24
@@ -2534,7 +2540,7 @@
     {
       "id": "island>raised_coast",
       "kind": "road",
-      "length_wu": 30,
+      "length_wu": 40,
       "note": "the causeway rises from the sea, seen from the island before it can be reached"
     },
     {

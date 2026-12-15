@@ -299,6 +299,22 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .ok_or_else(|| help.error("no disc: give DISC or set H2_DISC"))?;
+    // A starter template named as the level (H2_LEVEL=incursion) is built
+    // from the disc, served through H2_MAP_DIR and booted as its base's
+    // level. Neither command takes a game variant: the map's own plays.
+    if cmd != "build"
+        && let Some(level) = std::env::var("H2_LEVEL").ok().filter(|l| !l.trim().is_empty())
+    {
+        #[cfg(feature = "desktop")]
+        if let Some(p) = crate::starter_serve::prepare_level(&format!("h2 {cmd}"), &level, &disc, &data, false)? {
+            // SAFETY: before the run starts any thread of its own.
+            unsafe { std::env::set_var("H2_LEVEL", p.level) };
+        }
+        #[cfg(not(feature = "desktop"))]
+        if level.trim().eq_ignore_ascii_case("incursion") {
+            bail!("H2_LEVEL=incursion builds its map from the disc: it needs the desktop build of h2");
+        }
+    }
     let xbe = boot::read_xbe(&disc)?;
     use boot::tier::{Choice, Tier};
     let choice = match tier {

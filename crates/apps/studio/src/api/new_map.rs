@@ -24,16 +24,16 @@ impl Provider for NewMap {
             ),
             def(
                 m::MAP_TEMPLATES,
-                "The starters `map.new {template}` and File > New scenario take: each one's name, title, what it is, and what a map made from it holds for each kind: multiplayer (`spawns`, the `modes` it claims to start, flags and equipment spawners) and campaign (the start, the squad and its firing positions). Every starter already holds its spawns, so a new map is playable at once: Play (F5, `game.play`). `map.new` answers `next`, the steps from there to a block-out",
+                "The starters `map.new {template}` and File > New scenario take: each one's name, title, what it is, and what a map made from it holds for each kind: multiplayer (`spawns`, the `modes` it claims to start, flags and equipment spawners, the base tags it keeps beside them as `keep`, and `roles`, each ground role with the base shader it draws with) and campaign (the start, the squad and its firing positions). `volume` is the play volume in world units of a starter whose ground is laid live outside its built faces (`incursion`), null for the others. Every starter already holds its spawns, so a new map is playable at once: Play (F5, `game.play`). `map.new` answers `next`, the steps from there to a block-out",
                 r#"{}"#,
-                r#"{"templates":"[{name,title,description,multiplayer:{spawns,modes,flags,items},campaign:{start,squad,firing_positions}}]"}"#,
+                r#"{"templates":"[{name,title,description,volume:{min:[x,y,z],max:[x,y,z]}|null,multiplayer:{spawns,modes,flags,items,keep,roles},campaign:{start,squad,firing_positions}}]"}"#,
                 r#"{}"#,
             ),
             def(
                 m::MAP_NEW,
-                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
-                r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range (default courtyard)","replace?":"boolean"}"#,
-                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items}|{start,squad,firing_positions}","next":"[string]"}"#,
+                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 14 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
+                r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range|incursion (default courtyard)","replace?":"boolean"}"#,
+                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}","next":"[string]"}"#,
                 r#"{"name":"Courtyard","kind":"multiplayer"}"#,
             ),
         ]
@@ -58,6 +58,8 @@ pub(crate) fn holds(t: &starter_map::Template, kind: starter_map::Kind) -> Value
             "modes": t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>(),
             "flags": t.multiplayer.flags.len(),
             "items": t.multiplayer.items.len(),
+            "keep": t.multiplayer.keep,
+            "roles": t.multiplayer.roles,
         }),
         starter_map::Kind::Campaign => json!({
             "start": 1,
@@ -95,6 +97,7 @@ fn templates() -> Reply {
             "name": name,
             "title": t.title,
             "description": t.description,
+            "volume": t.volume,
             "multiplayer": holds(&t, starter_map::Kind::Multiplayer),
             "campaign": holds(&t, starter_map::Kind::Campaign),
         }));
