@@ -27,6 +27,8 @@ render-bridge = { path = "../../engine/render-bridge", default-features = false 
 ui-prim = { path = "../../engine/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 sim-bridge = { path = "../../engine/sim-bridge" }
+# Installs the loaded structure's wide collision BSPs (wide_collision.rs).
+sim-collision-bridge.workspace = true
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
 film = { path = "../../live/film" }

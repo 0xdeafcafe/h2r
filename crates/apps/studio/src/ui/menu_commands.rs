@@ -23,7 +23,9 @@ impl Studio {
             | ImportMesh | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open a Studio window to choose files"),
             OpenSource | OpenFolder => None,
-            ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            // Local packages open with no scenario; its own are listed when one is.
+            OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),

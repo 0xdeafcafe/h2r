@@ -2,6 +2,11 @@
 //! bodies"): `bab40` OBJECT_FUNCTION_VALUE, the export evaluator `ba8c0`
 //! and the import dispatcher `108d90` OBJECT_FUNCTION_IMPORT.
 //!
+//! In play `ba8c0` and `108d90` are typed entries
+//! (`sim_bridge::sim_function_values`, over `sim_objects::functions::values`)
+//! and the body table leaves these two bodies out; they stay in `BODIES` for
+//! the fused transcripts of `tests/sim_objects_differential.rs`.
+//!
 //! `bab40 (object, name, value out) -> al` answers a named function of an
 //! object: a scripted override (`10aac0`, when body `+c0` bit 9 is set),
 //! the two built-in names (one and zero), an import through the type

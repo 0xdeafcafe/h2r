@@ -211,7 +211,7 @@ fn active_drawer(app: &App) -> Option<Drawer> {
 #[derive(Clone, Copy)]
 enum EmptyBench {
     OpenScenario,
-    /// Home's Set up Tags page: no tags tree to list.
+    /// Home's Set up tag library page: no tags tree to list.
     SetUpTags,
 }
 
@@ -1040,23 +1040,28 @@ impl Studio {
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {
-                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            // An empty list says why here, once; a pick is asked for
+                            // only while there is a row to pick.
+                            match self.library.bible_empty().map(super::states::split_what) {
+                                Some((title, hint)) => theme::empty_state(ui, theme::icon::SEARCH, title, &hint),
+                                None => theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it."),
+                            }
                             None
                         } else if missing == Some(true) {
-                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            theme::empty_state(ui, theme::type_glyph::tags_home().0, "Building the tag index", "Tags open here once it is read.");
                             None
                         } else if missing == Some(false) {
                             theme::empty_state_action(
                                 ui,
                                 theme::icon::FILE,
-                                "No tags yet",
-                                "Extract the tags from a Halo 2 source to browse them here.",
-                                "Set up Tags\u{2026}",
+                                "No tag library yet",
+                                "Set up the tag library to browse every map's tags here: it extracts them from a Halo 2 source. New tag works without it.",
+                                "Set up tag library\u{2026}",
                             )
                             .then_some(EmptyBench::SetUpTags)
                         } else {
                             // With no index there is nothing to select: the
-                            // list beside says why and offers Set up Tags.
+                            // list beside says why and offers Set up tag library.
                             let hint = if !repository(app) || app.index_now().is_some() {
                                 "Select a folder to browse its contents or a tag to inspect it."
                             } else if app.index_status()["state"] == "building" {

@@ -117,9 +117,12 @@ fn tag_name<R: Read + Seek>(map: &Map<R>, id: TagId) -> String {
 }
 
 /// Every cluster and instanced geometry definition with a raw block, of
-/// every `sbsp` in the map, and every collision BSP of every `coll`, from the block infos alone (no raw data is
-/// read). A BSP that does not decode is skipped.
-pub fn list<R: Read + Seek>(map: &mut Map<R>) -> Vec<TargetInfo> {
+/// every `sbsp` in the map, and every collision BSP of every `coll`. A
+/// section's counts are its block info's (no raw data is read), or on a
+/// wide twin its `wgeo` render block's, read through `raw`
+/// (docs/engine/wide-geometry.md, "What the guest keeps"). A BSP that does
+/// not decode is skipped.
+pub fn list<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> Vec<TargetInfo> {
     let bsps: Vec<TagId> = map
         .tags()
         .iter()
@@ -129,6 +132,9 @@ pub fn list<R: Read + Seek>(map: &mut Map<R>) -> Vec<TargetInfo> {
     let mut out = Vec::new();
     for bsp in bsps {
         let Ok(render) = StructureRender::read(map, bsp) else {
+            continue;
+        };
+        let Ok(wide) = level_geo::store::structure_geo(map, raw, bsp) else {
             continue;
         };
         let name = tag_name(map, bsp);
@@ -148,12 +154,26 @@ pub fn list<R: Read + Seek>(map: &mut Map<R>) -> Vec<TargetInfo> {
             let Some(pointer) = g.block.block else {
                 continue;
             };
+            // Section `n` of the store: clusters, then definitions.
+            let n = match kind {
+                TargetKind::Cluster => i,
+                _ => render.clusters.len() + i,
+            };
+            let (vertices, triangles, parts) = match wide.as_ref().map(|w| w.sections.get(n)) {
+                None => (
+                    usize::from(g.info.total_vertex_count),
+                    usize::from(g.info.total_triangle_count),
+                    usize::from(g.info.total_part_count),
+                ),
+                Some(None) => continue,
+                Some(Some(s)) => (s.vertex_count as usize, s.indices.len() / 3, s.parts.len()),
+            };
             out.push(TargetInfo {
                 target: Target::new(kind, bsp, i as u32),
                 tag_name: name.clone(),
-                vertices: usize::from(g.info.total_vertex_count),
-                triangles: usize::from(g.info.total_triangle_count),
-                parts: usize::from(g.info.total_part_count),
+                vertices,
+                triangles,
+                parts,
                 local: pointer.file == ResourceFile::Local,
             });
         }

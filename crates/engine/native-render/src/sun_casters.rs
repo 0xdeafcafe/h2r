@@ -338,7 +338,7 @@ pub trait WorldReceivers {
     }
 
     /// Part `part` of `owner`'s section in world space, when held.
-    fn part(&self, owner: Owner, part: u8) -> Option<WorldPart>;
+    fn part(&self, owner: Owner, part: u32) -> Option<WorldPart>;
 }
 
 /// One structure part a tile may fall on.
@@ -387,7 +387,7 @@ pub fn world_for(map_epoch: u64) -> Option<SharedWorld> {
 #[derive(Clone, Debug)]
 struct HeldPart {
     owner: Owner,
-    part: u8,
+    part: u32,
     indices: Range<u32>,
     bounds: Aabb,
 }
@@ -402,7 +402,7 @@ pub struct SunWorld {
     indices: Vec<u32>,
     /// Sorted by (owner, part).
     parts: Vec<HeldPart>,
-    meshes: Mutex<HashMap<(Owner, u8), Arc<CasterMesh>>>,
+    meshes: Mutex<HashMap<(Owner, u32), Arc<CasterMesh>>>,
     current: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
@@ -517,7 +517,7 @@ impl WorldReceivers for SunWorld {
         )
     }
 
-    fn part(&self, owner: Owner, part: u8) -> Option<WorldPart> {
+    fn part(&self, owner: Owner, part: u32) -> Option<WorldPart> {
         let at = self
             .parts
             .binary_search_by_key(&(owner, part), |p| (p.owner, p.part))
@@ -587,7 +587,7 @@ pub enum ReceiverKey {
     /// An object, by its handle.
     Object(InstanceKey),
     /// A structure cluster's or placement's part.
-    World(Owner, u8),
+    World(Owner, u32),
 }
 
 /// One receiver of an object shadow's tile, in world space.
@@ -634,7 +634,7 @@ pub fn receivers(
     let instances = scene.instances_of(v);
     let mut out: Vec<ReceiverMesh> = Vec::new();
     for entry in entries {
-        let part = entry.stream.part;
+        let part = u32::from(entry.stream.part);
         let receiver = match entry.owner {
             LayerOwner::Object(key) => ReceiverKey::Object(key),
             LayerOwner::Cluster(c) => ReceiverKey::World(Owner::Cluster(u32::from(c)), part),

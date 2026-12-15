@@ -44,7 +44,9 @@ pub struct LateMaterial {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct LatePart {
     pub owner: Owner,
-    pub part: u8,
+    /// The part's index in its section (a wide section has parts past
+    /// 255).
+    pub part: u32,
 }
 
 /// A late layer of a view: layer 16 (the fog, [`FogState`]) or layer 6
@@ -404,7 +406,7 @@ pub(crate) fn summary_words(scene: &FrameScene, v: &View, word: &mut dyn FnMut(u
                 Owner::Cluster(c) => word(c & 0x7fff_ffff),
                 Owner::Instance(i) => word(0x8000_0000 | i),
             }
-            word(u32::from(p.part));
+            word(p.part);
         }
         word(u32::from(l.drawn));
     }

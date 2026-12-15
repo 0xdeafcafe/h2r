@@ -1,0 +1,435 @@
+//! The builder's traits over guest memory: [`GuestWorld`] reads the level,
+//! the tags and the clock as retail's island does and answers the shade
+//! and the flood; [`GuestPool`] is the vertex pool's allocator at
+//! `[0x509448]` as the store reaches it.
+//!
+//! Neither can call guest code: one host thread drives the guest, so a
+//! guest call is an `await` of the entry (docs/hooking/hooks/feature-engine.md
+//! "Calling code that is still recompiled"). The entry makes the guest
+//! calls around the Rust steps instead:
+//!
+//! | Trait call | Retail | Here |
+//! |---|---|---|
+//! | `image_resident` | `0x12ccf0`, `0x12ce00` from setup | answered yes and noted; the entry asks the texture cache after setup and refuses as retail does |
+//! | `allocate` | `0x13d370` from emit | the allocation the entry made before emit, for the bytes emit asks |
+//! | `release` | `0x13d830` | queued; the entry calls `0x13d830` after the step, whose owner callback finds the owner already cleared |
+//! | `next_stamp` | `0x43990` | the stamp and the draw words written here; the wrap's renumber `0x13d230` called before |
+//! | `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body, run on the guest's frame |
+//! | `shade` | `0x0d47d0` from emit | `engine::sim_lightmap::decal::surface_shade` |
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use guest_layout::memory::{GuestMemory, MemFault};
+use sim_effects::decal_build::emit::{DecalShade, Shade};
+use sim_effects::decal_build::{
+    Bitmap, CallerWords, ClusterId, DecalTag, DecalWorld, EdgeId, EdgeInfo, GameTime, Image, PlaneId, Placement, Sequence,
+    Sprite, SurfaceId, SurfaceInfo, VertexId,
+};
+use sim_effects::decals::{Allocator, NONE};
+
+use super::{FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TAGS, TIME};
+
+/// The guest's memory for one step, shared by the world and the pool.
+pub(crate) type Shared<'c, 'm> = &'c RefCell<&'m mut dyn GuestMemory>;
+
+/// `0xffff` is none, any other word its index.
+pub(crate) fn widen(v: u16) -> u32 {
+    if v == u16::MAX { u32::MAX } else { u32::from(v) }
+}
+
+/// A tag's data: `[[0x4e3b44] + (datum & 0xffff) * 16 + 8]`.
+pub(crate) fn tag_data(m: &dyn GuestMemory, datum: u32) -> Result<u32, MemFault> {
+    let table = m.u32(TAGS)?;
+    m.u32(table.wrapping_add((datum & 0xffff) * 16 + 8))
+}
+
+/// The `deca` fields the builder reads, from the tag's data.
+pub(crate) fn read_decal_tag(m: &dyn GuestMemory, datum: u32) -> Result<Option<DecalTag>, MemFault> {
+    if datum == NONE {
+        return Ok(None);
+    }
+    let d = tag_data(m, datum)?;
+    if d == 0 {
+        return Ok(None);
+    }
+    let w = |o: u32| m.u32(d + o);
+    Ok(Some(DecalTag {
+        flags: m.u16(d)?,
+        kind: m.u16(d + 2)?,
+        layer: m.u16(d + 4)?,
+        max_overlapping: m.u16(d + 6)?,
+        next: w(0xc)?,
+        radius: [w(0x10)?, w(0x14)?],
+        overlap_scale: w(0x18)?,
+        colour: [[w(0x1c)?, w(0x20)?, w(0x24)?], [w(0x28)?, w(0x2c)?, w(0x30)?]],
+        lifetime: [w(0x34)?, w(0x38)?],
+        decay: [w(0x3c)?, w(0x40)?],
+        bitmap: w(0x8c)?,
+        maximum_sprite_extent: w(0xa4)?,
+    }))
+}
+
+/// A tag block's elements: `(count, first)`, a negative count none.
+fn block(m: &dyn GuestMemory, at: u32) -> Result<(u32, u32), MemFault> {
+    let count = m.i32(at)?.max(0) as u32;
+    Ok((count, m.u32(at + 4)?))
+}
+
+/// The `bitm` fields setup reads, from the tag's data.
+pub(crate) fn read_bitmap(m: &dyn GuestMemory, datum: u32) -> Result<Option<Bitmap>, MemFault> {
+    if datum == NONE {
+        return Ok(None);
+    }
+    let d = tag_data(m, datum)?;
+    if d == 0 {
+        return Ok(None);
+    }
+    let (n, first) = block(m, d + 0x3c)?;
+    let mut sequences = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        let s = first + i * 0x3c;
+        let (k, sprites_at) = block(m, s + 0x34)?;
+        let mut sprites = Vec::with_capacity(k as usize);
+        for j in 0..k {
+            let p = sprites_at + j * 0x20;
+            sprites.push(Sprite {
+                image: m.u16(p)? as i16,
+                rect: [m.u32(p + 8)?, m.u32(p + 0xc)?, m.u32(p + 0x10)?, m.u32(p + 0x14)?],
+                registration: [m.u32(p + 0x18)?, m.u32(p + 0x1c)?],
+            });
+        }
+        sequences.push(Sequence { sprites });
+    }
+    let (n, first) = block(m, d + 0x44)?;
+    let mut images = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        let p = first + i * 0x74;
+        images.push(Image { width: m.u16(p + 4)? as i16, height: m.u16(p + 6)? as i16 });
+    }
+    Ok(Some(Bitmap { layout: m.u16(d)?, sequences, images }))
+}
+
+/// `[0x510c54]`, `None` when the pointer is null.
+pub(crate) fn read_time(m: &dyn GuestMemory) -> Result<Option<GameTime>, MemFault> {
+    let t = m.u32(TIME)?;
+    if t == 0 {
+        return Ok(None);
+    }
+    Ok(Some(GameTime { valid: m.u8(t)? != 0, seconds_per_tick: m.u32(t + 4)?, tick: m.i32(t + 8)? }))
+}
+
+/// The flood's call as the spread (`0x180b60`) makes it: the callee's ESP
+/// at entry (the return address `0x180bbd` there) and its five arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloodCall {
+    pub esp: u32,
+    /// The home cluster's word (the low half of `ecx`), the centre's
+    /// pointer (`placement + 8`), the radius, the capacity `0x200` and the
+    /// out list (`u16` clusters in the spread's frame).
+    pub args: [u32; 5],
+    /// The entry's MXCSR and x87 control word, which the kernel reads.
+    pub mxcsr: u32,
+    pub x87_control: u16,
+}
+
+/// Answers the flood with its arguments and return address written on
+/// the guest stack: the clusters reached, in the flood's order, or `None`
+/// when it declined (a gap, logged by the answer).
+pub type FloodFn = fn(&mut dyn GuestMemory, &FloodCall) -> Option<Vec<ClusterId>>;
+
+/// Answers the shade (`0x0d47d0`) for a placement at its guest address,
+/// with the shade's ESP at entry.
+pub type ShadeFn = fn(&mut dyn GuestMemory, &ShadeCall) -> Shade;
+
+/// What the shade is asked: retail's call at `0x180fca`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShadeCall {
+    pub esp: u32,
+    pub placement: u32,
+    pub mxcsr: u32,
+    pub x87_control: u16,
+}
+
+/// How the bridge answers the two callouts it runs in Rust: the game's
+/// kernels, or a test's.
+#[derive(Clone, Copy)]
+pub struct Services {
+    pub flood: FloodFn,
+    pub shade: ShadeFn,
+}
+
+/// The level, the tags and the clock as the island reads them, for one
+/// link of one call.
+pub(crate) struct GuestWorld<'c, 'm> {
+    pub mem: Shared<'c, 'm>,
+    /// The BSP the call names (stack 0): blocks of `(count, first)`.
+    pub bsp: u32,
+    pub bitmaps: HashMap<u32, Bitmap>,
+    /// The image setup asked about, for the entry's residency call.
+    pub asked: Cell<Option<(u32, i16)>>,
+    pub services: Services,
+    /// Retail's ESP at the spread's flood call and the placement's
+    /// address.
+    pub flood_esp: u32,
+    pub shade_esp: u32,
+    pub placement_at: u32,
+    pub mxcsr: u32,
+    pub x87_control: u16,
+    /// The flood declined: the decal is dropped after emit.
+    pub flood_declined: Cell<bool>,
+}
+
+impl GuestWorld<'_, '_> {
+    /// Element `index` of the BSP block at `+off`, `stride` bytes each.
+    fn element(&self, off: u32, stride: u32, index: u32) -> Option<u32> {
+        let m = self.mem.borrow();
+        let (count, first) = block(&**m, self.bsp + off).ok()?;
+        (index < count).then(|| first + index * stride)
+    }
+
+    fn words<const N: usize>(&self, at: u32) -> Option<[u32; N]> {
+        let m = self.mem.borrow();
+        let mut out = [0; N];
+        for (i, w) in out.iter_mut().enumerate() {
+            *w = m.u32(at + 4 * i as u32).ok()?;
+        }
+        Some(out)
+    }
+}
+
+/// The BSP's blocks the builder reads.
+const PLANES: u32 = 0x08;
+const SURFACES: u32 = 0x28;
+const EDGES: u32 = 0x30;
+const VERTICES: u32 = 0x38;
+
+impl DecalWorld for GuestWorld<'_, '_> {
+    fn surface(&self, surface: SurfaceId) -> Option<SurfaceInfo> {
+        let at = self.element(SURFACES, 8, surface.get())?;
+        let m = self.mem.borrow();
+        let plane = m.u16(at).ok()?;
+        Some(SurfaceInfo {
+            plane: PlaneId::new(u32::from(plane & 0x7fff)),
+            flipped: plane & 0x8000 != 0,
+            first_edge: EdgeId::new(widen(m.u16(at + 2).ok()?)),
+            flags: m.u8(at + 4).ok()?,
+            material: u32::from(m.u16(at + 6).ok()?),
+            cluster: ClusterId::NONE,
+        })
+    }
+
+    fn edge(&self, edge: EdgeId) -> Option<EdgeInfo> {
+        let at = self.element(EDGES, 12, edge.get())?;
+        let m = self.mem.borrow();
+        let h = |o: u32| m.u16(at + o).ok().map(widen);
+        Some(EdgeInfo {
+            start: VertexId::new(h(0)?),
+            end: VertexId::new(h(2)?),
+            forward: EdgeId::new(h(4)?),
+            reverse: EdgeId::new(h(6)?),
+            left: SurfaceId::new(h(8)?),
+            right: SurfaceId::new(h(10)?),
+        })
+    }
+
+    fn vertex(&self, vertex: VertexId) -> Option<[u32; 3]> {
+        let at = self.element(VERTICES, 16, vertex.get())?;
+        self.words(at)
+    }
+
+    fn plane(&self, plane: PlaneId) -> Option<[u32; 4]> {
+        let at = self.element(PLANES, 16, plane.get())?;
+        self.words(at)
+    }
+
+    fn edge_count(&self) -> usize {
+        let m = self.mem.borrow();
+        block(&**m, self.bsp + EDGES).map_or(0, |(n, _)| n as usize)
+    }
+
+    fn flood_clusters(&self, home: ClusterId, _centre: [u32; 3], radius: u32, limit: usize, out: &mut Vec<ClusterId>) {
+        let mut m = self.mem.borrow_mut();
+        let m: &mut dyn GuestMemory = &mut **m;
+        // `0x180b97..0x180bb8`: the epoch stepped, the five pushes, the
+        // active byte set; cleared after the call.
+        let frame = self.flood_esp;
+        let list = frame + 0x1c;
+        let call = FloodCall {
+            esp: frame,
+            args: [home.get() & 0xffff, self.placement_at + 8, radius, limit as u32, list],
+            mxcsr: self.mxcsr,
+            x87_control: self.x87_control,
+        };
+        let wrote = (|| -> Result<(), MemFault> {
+            let epoch = m.u32(FLOOD_EPOCH)?;
+            m.set_u32(FLOOD_EPOCH, epoch.wrapping_add(1))?;
+            m.set_u32(frame, FLOOD_RETURN)?;
+            for (i, a) in call.args.iter().enumerate() {
+                m.set_u32(frame + 4 + 4 * i as u32, *a)?;
+            }
+            m.set_u8(FLOOD_ACTIVE, 1)
+        })();
+        let answer = match wrote {
+            Ok(()) => (self.services.flood)(m, &call),
+            Err(f) => logging::gap!(None, "decal spread: the flood's frame at {frame:#x} is unwritable ({f:?})"),
+        };
+        let _ = m.set_u8(FLOOD_ACTIVE, 0);
+        match answer {
+            Some(list) => out.extend(list.into_iter().take(limit)),
+            None => self.flood_declined.set(true),
+        }
+    }
+
+    fn decal_tag(&self, tag: u32) -> Option<DecalTag> {
+        let m = self.mem.borrow();
+        read_decal_tag(&**m, tag).ok().flatten()
+    }
+
+    fn bitmap(&self, tag: u32) -> Option<&Bitmap> {
+        self.bitmaps.get(&tag)
+    }
+
+    fn image_resident(&self, bitmap: u32, image: i16) -> bool {
+        self.asked.set(Some((bitmap, image)));
+        true
+    }
+
+    fn time(&self) -> Option<GameTime> {
+        let m = self.mem.borrow();
+        read_time(&**m).ok().flatten()
+    }
+
+    fn caller_words(&self) -> CallerWords {
+        let m = self.mem.borrow();
+        let w = |a: u32| m.u32(a).unwrap_or_else(|f| logging::gap!(0, "decal setup: the caller word at {a:#x} is unreadable ({f:?})"));
+        CallerWords { hit: [w(HIT_WORDS), w(HIT_WORDS + 4), w(HIT_WORDS + 8)], site: w(SITE), stamp: w(STAMP) }
+    }
+}
+
+impl DecalShade for GuestWorld<'_, '_> {
+    fn shade(&self, _: &Placement) -> Shade {
+        let mut m = self.mem.borrow_mut();
+        let call = ShadeCall { esp: self.shade_esp, placement: self.placement_at, mxcsr: self.mxcsr, x87_control: self.x87_control };
+        (self.services.shade)(&mut **m, &call)
+    }
+}
+
+/// The vertex pool's allocator at `[0x509448]` for one step.
+pub(crate) struct GuestPool<'c, 'm> {
+    pub mem: Shared<'c, 'm>,
+    /// The allocation the entry made with `0x13d370`, and its bytes.
+    pub made: Option<(u32, u32)>,
+    /// Allocations to give back with `0x13d830` after the step, in order.
+    pub released: Vec<u32>,
+    /// The entry called the renumber `0x13d230` for a stamp at its wrap.
+    pub renumbered: bool,
+}
+
+impl GuestPool<'_, '_> {
+    fn record(m: &dyn GuestMemory, allocation: u32) -> Result<(u32, u32), MemFault> {
+        let g = m.u32(GEOMETRY)?;
+        let records = m.u32(m.u32(g + 0x64)? + 0x44)?;
+        Ok((g, records.wrapping_add((allocation & 0xffff) * 24)))
+    }
+}
+
+/// The offset of an allocation's vertices, `+8` shifted by `[g+0x34]`
+/// (`shl` takes the count modulo 32), with nothing written.
+pub(crate) fn offset_of(m: &dyn GuestMemory, allocation: u32) -> Result<Option<usize>, MemFault> {
+    if m.u32(GEOMETRY)? == 0 || super::arena::pool_base(m)?.is_none() {
+        return Ok(None);
+    }
+    let (g, rec) = GuestPool::record(m, allocation)?;
+    Ok(Some((m.u32(rec + 8)? << (m.u32(g + 0x34)? & 0x1f)) as usize))
+}
+
+impl Allocator for GuestPool<'_, '_> {
+    fn allocate(&mut self, bytes: u32) -> u32 {
+        match self.made.take() {
+            Some((allocation, made)) if made == bytes => allocation,
+            Some((allocation, made)) => {
+                self.released.push(allocation);
+                logging::gap!(NONE, "decal emit: asked {bytes:#x} bytes of the pool, and the entry allocated {made:#x}; the decal is dropped")
+            }
+            None => logging::gap!(NONE, "decal emit: asked {bytes:#x} bytes of the pool the entry did not allocate; the decal is dropped"),
+        }
+    }
+
+    fn vertex_space(&mut self, allocation: u32) -> Option<usize> {
+        let mut m = self.mem.borrow_mut();
+        let m: &mut dyn GuestMemory = &mut **m;
+        let r = (|| -> Result<Option<usize>, MemFault> {
+            let Some(offset) = offset_of(m, allocation)? else { return Ok(None) };
+            let (g, rec) = Self::record(m, allocation)?;
+            let stamp = m.u32(g + 0x38)?;
+            m.set_u32(rec + 0x14, stamp)?;
+            Ok(Some(offset))
+        })();
+        r.unwrap_or_else(|f| logging::gap!(None, "decal emit: allocation {allocation:#x}'s record is unreadable ({f:?})"))
+    }
+
+    fn offset(&self, allocation: u32) -> Option<usize> {
+        let m = self.mem.borrow();
+        offset_of(&**m, allocation).unwrap_or_else(|f| logging::gap!(None, "decals: allocation {allocation:#x}'s record is unreadable ({f:?})"))
+    }
+
+    fn release(&mut self, allocation: u32) {
+        self.released.push(allocation);
+    }
+
+    fn allocations(&self) -> Vec<u32> {
+        // The map's end calls `0x13d2b0` itself (`hooks::dispose_map`).
+        logging::gap!(Vec::new(), "decals: the pool's allocations are the allocator's to walk (0x13d2b0)")
+    }
+
+    fn next_stamp(&mut self) {
+        let mut m = self.mem.borrow_mut();
+        let m: &mut dyn GuestMemory = &mut **m;
+        let renumbered = self.renumbered;
+        let r = (|| -> Result<(), MemFault> {
+            let g = m.u32(GEOMETRY)?;
+            if !renumbered {
+                let stamp = m.u32(g + 0x38)?;
+                m.set_u32(g + 0x38, stamp.wrapping_add(1))?;
+            }
+            for k in 0..8 {
+                m.set_u32(g + 0x44 + 4 * k, STAMP_WRAP)?;
+            }
+            Ok(())
+        })();
+        if let Err(f) = r {
+            logging::gap!((), "decals: the pool's stamp is unwritable ({f:?})");
+        }
+    }
+}
+
+/// The stamp at which `0x43990` renumbers instead of stepping, and the
+/// value it writes into the eight draw words.
+pub(crate) const STAMP_WRAP: u32 = 0x7fff_ffff;
+
+/// The draw's allocator: each live record's allocation placed where the
+/// last step found it.
+pub(crate) struct Placed(pub Arc<HashMap<u32, usize>>);
+
+impl Allocator for Placed {
+    fn allocate(&mut self, _: u32) -> u32 {
+        logging::gap!(NONE, "decal draw: the draw allocates nothing")
+    }
+    fn vertex_space(&mut self, _: u32) -> Option<usize> {
+        logging::gap!(None, "decal draw: the draw stamps nothing")
+    }
+    fn offset(&self, allocation: u32) -> Option<usize> {
+        self.0.get(&(allocation & 0xffff)).copied()
+    }
+    fn release(&mut self, _: u32) {
+        logging::gap!((), "decal draw: the draw releases nothing")
+    }
+    fn allocations(&self) -> Vec<u32> {
+        self.0.keys().copied().collect()
+    }
+    fn next_stamp(&mut self) {
+        logging::gap!((), "decal draw: the draw stamps nothing")
+    }
+}

@@ -34,6 +34,18 @@ impl App {
             },
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Playlists => Action::SaveHopper,
+            // UI Screens saves as its inspector's Save does: our screens'
+            // files (typed text too), or the map for a retail screen.
+            Doc::Ui => {
+                let edited = match self.ui_screens.pick.as_ref()? {
+                    super::Pick::Native { .. } => self.ui_screens.edit.dirty(),
+                    super::Pick::Retail { .. } => self.session.is_dirty(),
+                };
+                if !edited {
+                    return None;
+                }
+                Action::UiEdit(super::ui_screens::edit::EditAction::Save)
+            }
             Doc::Map => Action::Save,
             Doc::Tag(id) => {
                 if let Some((tag, doc, placement)) = &self.anim.save_selection

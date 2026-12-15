@@ -341,8 +341,8 @@ stick_deadzone = 0.08
 trigger_deadzone = 0.03
 
 [mouse]
-look = true          # mouse motion drives the right stick
-sensitivity = 0.04   # stick deflection per mouse count per 1/60 s
+look = true          # mouse motion turns the player
+sensitivity = 0.04   # 0.12 degrees a count ("Mouse look")
 invert_y = false
 
 [bind]
@@ -367,36 +367,85 @@ arrow keys d-pad.
 
 Behaviour: keys are digital (buttons 255, triggers 1.0, stick keys full
 deflection, opposing keys cancel, diagonals normalised to the unit circle).
-Mouse look: motion stays on the right stick until the game has read a
-state carrying it (`state_read`), however many syncs pass first. The
-deflection is the mouse's speed over the game's read interval:
-`delta * sensitivity * (1/60 s) / interval`, with the interval counted as
-at least 1/60 s, then scaled back onto the unit circle if it is longer than
-1 (direction is kept). At a 60 Hz read rate that is
-`delta * sensitivity`: deflection per mouse count moved per 1/60 s. Halo
-treats the stick as a turn rate, so turning per mouse count does not depend
-on the game's frame rate or on how often the host syncs. Motion the game leaves unread for more than
-a second (`STALE_MOTION`) is dropped rather than delivered late as a flick.
+There is no "walk" modifier for half stick deflection.
+
+#### Mouse look
+
+Mouse counts turn the player's facing by an angle, 1:1. The right stick
+stays for gamepads (and for keys bound to it).
+
+```
+mouse counts ──> KeyboardMouse::state: LookMotion::sample, look::direct_turn
+                  │  radians [right, up]; zoom divided out; none under a menu
+                  v
+HostBackend::look_turn ──> Device: published with the state (replaced, never added)
+                  │
+XInputGetState ── InputManager::take_look: the first read of the state takes it
+                  │
+input taps ────── InputTap::look: logged, replayed, zeroed or passed on with the packet
+                  │
+Xapi look sink ── game_core::mouse_look::apply: the user on that port,
+                  │  in that read, before the frame's player control 0x1870a0
+                  v
+player-control record yaw/pitch  ──>  the action (+0x04, +0x08)  ──>  film, netcode
+```
+
+| Step | What it does | Code |
+|---|---|---|
+| Angle | `sensitivity * 3` degrees a count (0.12 at the default 0.04): `sensitivity * STICK_RATE_DEG / 60`, the stick's meaning of sensitivity (deflection per count per 1/60 s) at 180 degrees a second. No deadzone, curve, turn-rate ceiling or acceleration | `input::look::direct_turn`, `radians_per_count` |
+| Held until read | motion stays pending until the game has read a state carrying it (`state_read`), however many syncs pass; the first `XInputGetState` of that state takes the turn, a second read of it gets none, and the next sync spends it. Motion unread for over a second (`STALE_MOTION`) is dropped | `LookMotion`, `InputManager::take_look` |
+| Carried by the read | the turn is part of the read: the input taps see it beside the packet (`InputTap::look`) | `xapi` `input_get_state` |
+| Applied | the look sink finds the local user whose player is on the read's controller (player `+0x24`) and adds the turn to that user's yaw and pitch in the player-control record, in the read, before the frame's player control integrates the stick and builds the action | `game_core::mouse_look::apply`, `touch_glue::turn` |
+
+What the game applies on top of look input:
+
+| | Mouse look |
+|---|---|
+| Pitch limits | the record's live limits (`+0x80`, `+0x84`; the engine's 85.5 degrees when unreadable), so a seat's narrower limits hold |
+| Inverted look | the profile's Look Inversion, read where the remap `0x217c40` reads it (look-rate record `0x51ea18 + 0x1c * port`, `+0x1a`), negates pitch; `mouse.invert_y` inverts on top, as it does on the stick path |
+| Zoom | the turn is divided by player one's zoom magnification (`touch_look::zoom`, from the camera's field of view) before the read takes it, so a count moves a scoped view as far on screen as an unzoomed one |
+| Vehicles and turrets | the turn sets the aim; a seat or turret that follows its aim at its own rate (the tank's turret) keeps that rate |
+| Aim slowdown (friction) | not applied: the game's `slowdown` scales the stick's rate in `0x185be0`, and the mouse turn does not pass through the stick |
+| Aim follow and bullet magnetism | the game's own: `0x185be0` still runs its follow and the target search (`0x1a4900`) with a centred stick, and the shot is bent in the simulation (`0x1a4c00`) as for any input |
+| No turn | while a menu owns the pad, scripted control holds look (`0x4e8c99 + 0x140 * user`), unit input is disabled (players globals `+6`), a cinematic blocks input (`cinematic_barrier`), or the user has no unit |
+
+Mouse look goes direct when a look sink is installed: the game's
+registration installs one on XAPI (`mouse_look::install_sink`, which also
+sets `input::look::set_direct`). With none (a host that does not run the
+game's features), motion stays on the right stick:
+`delta * sensitivity * (1/60 s) / interval`, the interval counted as at least
+1/60 s, scaled back onto the unit circle (direction kept); Halo treats the
+stick as a turn rate. `KeyboardMouse::set_direct_look` forces either path for
+one pad. There is no setting: the direct path is on whenever a sink is.
+
+**Replay.** A read's turn is recorded and replayed with the read, so every
+system that reproduces a game reproduces the look:
+
+| Record | What reproduces the turn |
+|---|---|
+| Input film, Theater, the netcode | the action's yaw and pitch, built after the sink wrote the facing ([input-film.md](../../live/film/input-film.md)) |
+| Pad logs (`H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, the agent's, lockstep's) | `xapi::tap::Read::look`, ` look=` in the text log; a replay hands the logged bits to the sink on the same read |
+| The machine tape (a client's film) | `film::tape::PadRead::look` (tape version 2) |
+| Theater playback | `NeutralPads` gives no turn; the film's actions turn the player |
+| Co-op's pad schedule (`crates/live/coop`) | carries pads only, so no machine applies a turn |
 
 Motion is not spent by `sync`: `h2 play` syncs after every guest slice,
-far more often than the game polls, and a per-sync spend would leave almost
-every `XInputGetState` a centred right stick. `crates/platform/input/tests/mouse_look.rs` and `crates/platform/xapi/tests/mouse_look.rs`
-cover this at slice-rate syncs and game-rate reads.
+far more often than the game polls, and a per-sync spend would lose most
+of it. `crates/platform/input/tests/mouse_look.rs` and
+`crates/platform/xapi/tests/mouse_look.rs` cover the stick path at
+slice-rate syncs and game-rate reads; `xapi/tests/mouse_look.rs`
+(`a_direct_turn_reaches_the_sink_once_with_its_read_and_replays_from_the_log`),
+`input::look`, `input::device` and `game_core::mouse_look`'s tests cover the
+direct path, its record and its replay.
 
 Nothing builds a backlog. A read carries only the motion since the read
 before, whatever the event, sync or present rate, so once a read has
-followed the last motion every later read sees a centred right stick, even
-after flicks that saturate it. A controller's stick is a position, so the
-read after it is let go sees it centred, however many syncs ran in between
+followed the last motion every later read sees no turn and, on the stick
+path, a centred right stick, even after flicks that saturate it. A
+controller's stick is a position, so the read after it is let go sees it
+centred, however many syncs ran in between
 (`no_turn_is_left_once_the_mouse_stops_at_any_event_and_sync_rate`,
 `a_released_stick_reads_centred_however_many_syncs_ran`).
-
-The virtual pad applies no deadzone, but Halo applies its own after reading
-XInput. Very slow mouse movement can fall inside it; raise `sensitivity` if
-small movements do not turn. Mouse look still feels different from a real
-aim-by-position scheme. Gentler options if it feels bad: smoothing across
-frames, or an acceleration curve. Neither is implemented. There is also no "walk" modifier for half stick
-deflection yet.
 
 #### Menu keys
 
@@ -504,7 +553,11 @@ change masks, stale handles, port limit, packet numbering, manual poll,
 rumble) and the binding table including TOML errors. `tests/mouse_look.rs`
 syncs at host rate and reads at game rate, checking that every read after
 motion sees it, that deflection is proportional to mouse speed at 60, 30 and
-5 reads per second, and that a read spends the motion. `cargo run -p input
+5 reads per second, and that a read spends the motion (the stick path).
+`look::tests`, `backend::keyboard::tests` (`direct_look_*`) and
+`device::tests` (`a_direct_turn_is_given_to_the_first_read_once_*`) cover
+the direct path: an angle per count with no deadzone, curve or ceiling,
+inversion and zoom, and a turn given once and spent once. `cargo run -p input
 --example pads` prints live state for every connected pad, one line per port,
 whenever it changes (`-- --rumble` attempts one rumble on the first pad;
 gilrs on macOS rejects it as unsupported).

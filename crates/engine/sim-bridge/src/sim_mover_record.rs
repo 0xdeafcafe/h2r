@@ -236,6 +236,13 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_EARLY_MOVER_RECORD];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list").

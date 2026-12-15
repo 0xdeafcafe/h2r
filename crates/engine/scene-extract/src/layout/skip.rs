@@ -159,7 +159,7 @@ pub fn is_structure_item(mem: &dyn GuestRead, item: u32) -> Option<bool> {
 /// The BSP geometry a structure item ([`is_structure_item`]) draws: its
 /// cluster or placement and the part index in that section, as the build
 /// reads them.
-pub fn structure_part(mem: &dyn GuestRead, item: u32) -> Option<(Owner, u8)> {
+pub fn structure_part(mem: &dyn GuestRead, item: u32) -> Option<(Owner, u32)> {
     let arg = mem.read_u32(item + 0xc)?;
     let record = (arg >> 8) as u16 as i16;
     if record < 0 {
@@ -172,7 +172,7 @@ pub fn structure_part(mem: &dyn GuestRead, item: u32) -> Option<(Owner, u8)> {
     } else {
         Owner::Instance((packed >> 18) & 0x7ff)
     };
-    Some((owner, arg as u8))
+    Some((owner, u32::from(arg as u8)))
 }
 
 /// A placement the current list draws in `layer`, with the render record
@@ -233,7 +233,7 @@ pub fn placement_records(mem: &dyn GuestRead, layer: u32) -> Option<Vec<Placemen
 /// `+8`) `native` accepts, when the current layer is `layer`: the items of
 /// parts the native pass does not draw keep their D3D draws, whatever
 /// their shader. `None` and the rest as [`clear_structure`].
-pub fn clear_parts(mem: &mut dyn GuestWrite, layer: u32, native: &dyn Fn(Owner, u8, u32) -> bool) -> Option<Cleared> {
+pub fn clear_parts(mem: &mut dyn GuestWrite, layer: u32, native: &dyn Fn(Owner, u32, u32) -> bool) -> Option<Cleared> {
     clear_items(mem, layer, &|mem, item, shader| {
         Some(structure_part(mem, item).is_some_and(|(owner, part)| native(owner, part, shader)))
     })
@@ -626,7 +626,7 @@ mod tests {
         m.w(second + 8, 0xe000_0010);
         m.w(second + 0xc, 2 << 8 | 5);
         m.w(second + 0x10, 0b1010);
-        let native = |o: Owner, part: u8, shader: u32| o == Owner::Cluster(37) && part == 4 && shader == 0xe000_0010;
+        let native = |o: Owner, part: u32, shader: u32| o == Owner::Cluster(37) && part == 4 && shader == 0xe000_0010;
         let c = clear_parts(&mut m, LIGHTMAP_LAYER, &native).unwrap();
         assert_eq!(c.items, vec![ITEMS]);
         assert_eq!(mask(&m, 0), 0b0010);

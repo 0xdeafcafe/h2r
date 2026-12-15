@@ -264,12 +264,13 @@ word that is none of these is a named panic. `f2360` is a typed kernel
 (`sim_objects::vehicle_physics::f2360`, nine blocks over named values on
 `sim_objects::sse::Sse` and `Fpu`, the frame in guest memory for the
 callees; `Xmm` only across the root velocity call; the slide `2053c0` as `vehicle_leaves::slide`, the
-orientation leaves `141590`, `142a60`, `141f60` and `11d790` and the
-solver `2056e0` as callouts, checked by `sim_vehicle::physics_tests`).
+orientation leaves `141590`, `142a60`, `141f60` and `11d790` as callouts,
+the solver called as its kernel; checked by `sim_vehicle::physics_tests`).
 `f3010` is a typed kernel too (`sim_objects::vehicle_physics::f3010`, the
 integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
 `a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
-`30bf0` and the solver stay callouts; checked by `sim_vehicle::type_tests`).
+`30bf0` stay callouts and the solver is called as its kernel; checked by
+`sim_vehicle::type_tests`).
 `f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
 guest callees; `sim_vehicle::type_tests`). Its first sixteen blocks (the attach
 counter and timer, the heading and tilt, the unit scale, the root velocity, the
@@ -278,19 +279,46 @@ push, the cell flips, the attach ramp, the speed blend; `0xf4800` to `0xf51ad`) 
 named values on `sim_objects::sse::Sse` and `Fpu` like `f2360`, with `Xmm` only
 across the calls that leave `xmm3..xmm7` live. From `0xf51ad` (the lean forces
 and the contact solver's push) the body is still one arm per basic block over the
-registers. `f1cd0`, `f1f80` and `2056e0` stay
-callouts, so the Halo 1 drive model's hooks on them run as before.
+registers.
 
-**Not ported.** The rest of the tree stays guest: the type physics
-`f1cd0`, `f1f80`,
-`2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
+`f1cd0`, `f1f80` and `2056e0` are typed kernels too
+(`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, named values on `Sse`
+and `Fpu` in retail's operand order, each frame at retail's address because
+the callees take pointers into it) and typed entries marked `replaces_guest`
+(`sim_bridge::sim_vehicle`: `tread_entry`, `wheel_entry`, `solve_entry`). The
+host and every type kernel call the solver kernel directly at the `ESP`
+retail's call gives it (`a - 0x18` in `f1cd0`, `f1f80` and `f2360`, the entry
+less `0x9c` in `f3010` and `0x100` in `f4800`), so no guest call to the three
+is left. Their guest callees: `f1740`, `f1950` (the engine), `f14f0` (the gear
+power), `f5e00` (the fraction), `f1c80`, `f5ee0` and the CRT `fmod` `373b6a`
+(an x87 call: `sim-objects` has no `fmod` of its own) in both types; `f5bf0`,
+the steering matrix `141e10` and `142a60` in the wheels; the root velocity
+`ba1d0`, the rigid body's transform virtual (`[vtable + 34h]`), `142eb0`,
+`142b80` and the impulse `b77d0` in the solver.
+
+The solver's head, the contact forces `206090`, is a typed kernel as well
+(`sim_objects::vehicle_physics::forces`, split by phase into `antigravity`,
+`friction` and `hold`; typed entry `sim_bridge::sim_vehicle_forces`), entered
+by the solver at the `ESP` retail's call gives it. Its contact setup `207ab0`
+is a Rust leaf. Its guest callees: the root velocity `ba1d0`, the ripple
+noise `17c900`, the anti-gravity probe `182800`, the contact records `1821d0`,
+the rigid body's motion type virtual (`[vtable + 18h]`), the push `1d1010`,
+and the holds: feed `2078f0`, release `2079f0`, lookup `227990`, run `2294a0`
+and end `22a4b0`.
+
+`sim_vehicle::solve_tests` and `sim_vehicle::forces_tests` check each against
+its lifted body under `lifted_diff::check_balanced` (the x87 stack and `MXCSR`
+come back as they went in).
+
+The contact gather `205be0` (`vehicle_gather`), the contact
 effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`
 (`vehicle_contact_sound`, over the `1dceb0` iterator, `b8d30`, `11f470`,
 `189060`, `182800`, `168f40`) are typed kernels over the retail frames, each
-checked against the lifted body by a differential in `sim_vehicle`. Also guest:
-`d7b80` (the child
-damage apply, 530 instructions). `VEHICLE_UPDATE` stays an entry whose
-`replaces_guest` holds, but those callees are still guest code.
+checked against the lifted body by a differential in `sim_vehicle`.
+
+**Not ported.** `d7b80` (the child damage apply, 530 instructions) stays
+guest. `VEHICLE_UPDATE` stays an entry whose `replaces_guest` holds, but that
+callee is still guest code.
 
 ### Vehicle contact effects
 
@@ -581,8 +609,8 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
-`10f340` (8); `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+the bytes `ret` pops: `30bf0` (0); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+`10f340` (8); `e4d90` (`c`); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
@@ -622,10 +650,19 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Movement.** The seat updates `e3380` and `e3700` and seat aim `df380`
-remain guest calls. The facing update `e01d0` is `biped::facing_update`,
+**Movement.** The seat aim `df380` remains a guest call. The seat update
+`e3380`, the fall test `e3700` (`biped::seat`), the state 3 turn `e3910`
+(`biped::turn`) and the post state `113e40` (`biped::queries`) are kernels
+the live host runs in place of its `BipedHost` callouts, over the retail
+frame; their entries (`sim_bridge::sim_biped::callees`) answer the unit and
+vehicle ports' guest calls. The facing update `e01d0` is `biped::facing_update`,
 the movement input `dc5c0` is `biped::movement_input` and the movement
-step `e24f0` is `biped::movement_step`. They use the retail frame.
+step `e24f0` is `biped::movement_step`. They use the retail frame. The
+input runs the crouch gate `dfa60` and vectors `e59e0`, and the step the
+crouch walk `e0c70` and state record `e2e90`, as kernels
+(`biped::movement_callees`) at retail's `ESP` for each call, handing them
+its SSE registers; the state 3 step `e0ef0` runs the animation start
+`e16b0`, periodic `e1a80` and tick `e0e00` (`biped::state1`) the same way.
 
 The input's six movement states select five finishes, with states 4 and 5
 sharing a finish. An out-of-range state is a named gap.

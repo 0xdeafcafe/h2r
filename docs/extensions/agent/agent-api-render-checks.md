@@ -204,8 +204,8 @@ h2 agent render.parity '{"arm": true}'
   game next draws one: `host.step` for one tick, or a resume. The setup is
   pause, fly, `host.step`, `render.capture`.
 
-  Mouse look over a held game reads as unspent motion and keeps turning
-  the camera until the input layer drops it (a second at most).
+  Mouse motion over a held game is unread: it lands as one turn on the
+  game's next pad read, or is dropped once it has waited a second.
 
   Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto-render/src/render.rs`; the
   method in `crates/extensions/game-render/src/agent_spawn_view.rs`, the

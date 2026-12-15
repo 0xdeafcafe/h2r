@@ -100,7 +100,7 @@ fn the_tutorials_exterior_window_panel_is_culled_from_the_armour_room() {
     let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
     let w = &loaded.world;
     let name = |map: &Map<_>, m: u16| map.tag(loaded.shaders[usize::from(m)]).ok().and_then(|t| t.name.clone()).unwrap_or_default();
-    let panel = |part: u8| w.draws.iter().find(|d| d.owner == Owner::Cluster(23) && d.part == part).unwrap();
+    let panel = |part: u32| w.draws.iter().find(|d| d.owner == Owner::Cluster(23) && d.part == part).unwrap();
     for part in [2, 3] {
         assert!(name(&map, panel(part).material).ends_with("panel_mech_ext_window"), "cluster 23 part {part}");
     }

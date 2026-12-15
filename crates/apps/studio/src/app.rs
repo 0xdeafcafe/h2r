@@ -581,6 +581,8 @@ pub enum Action {
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// Content > Clips: the browser showing the films with saved clips.
+    OpenClips,
     /// A Content or Engine menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
@@ -1002,6 +1004,10 @@ pub struct App {
     /// Where a source with no `default.xbe` or shared maps of its own finds
     /// Halo 2's (`set_halo2_fallback`; a Halo 1 level card's built map).
     halo2_fallback: Option<PathBuf>,
+    /// How the last [`Action::OpenSource`] went, for the level picker that
+    /// asked: it keeps its path and says why when the source did not open
+    /// (`App::take_source_outcome`).
+    source_outcome: Option<Result<(), String>>,
     pkg_cards: map_cards::CardSet,
     /// The open Halo 1 source and its maps.
     h1: Option<h1_view::view::H1Source>,
@@ -1314,6 +1320,7 @@ impl App {
             h2_cards: Default::default(),
             h1_cards: Default::default(),
             halo2_fallback: None,
+            source_outcome: None,
             pkg_cards: Default::default(),
             h1: None,
             h1_maps: Vec::new(),
@@ -1501,7 +1508,7 @@ impl App {
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
             // screen's are the map's, as the tag editor's are.
-            ToolKind::UiScreens => self.ui_screens.edit.ours.dirty(),
+            ToolKind::UiScreens => self.ui_screens.edit.dirty(),
             // The tag editor's edits are the map's: the scenario session
             // saves them and its dirty mark counts them.
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => false,
@@ -1754,7 +1761,7 @@ impl App {
                 ToolKind::Playlists => self.run(Action::SaveHopper),
                 ToolKind::Hud => self.error("save the HUD edits with Save as..."),
                 ToolKind::UiScreens => {
-                    if let Err(e) = self.ui_screens.edit.ours.save() {
+                    if let Err(e) = self.ui_save_ours() {
                         self.error(e);
                     }
                 }
@@ -1790,6 +1797,7 @@ impl App {
             ToolKind::Hud => self.hud = HudTool::default(),
             ToolKind::UiScreens => {
                 self.ui_screens.edit.ours.discard();
+                self.ui_screens.edit.drop_text();
                 self.ui_screens.redraw_edits();
             }
             ToolKind::Textures => {
@@ -1849,7 +1857,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2227,6 +2235,10 @@ impl App {
                 }
             }
             Action::OpenFilms => self.open_films(),
+            Action::OpenClips => {
+                self.open_films();
+                self.films.kind = films::Kind::Clips;
+            }
             Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
@@ -2267,6 +2279,13 @@ impl App {
             }
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
+                // The text typed into the field is the screen's it was
+                // typed on, made an edit there before another shows; the
+                // last refusal was about that screen too.
+                if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.ui_settle_text();
+                    self.ui_screens.edit.last_error = None;
+                }
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
@@ -2755,14 +2774,29 @@ impl App {
     }
 
     fn open_source(&mut self, path: &Path) {
+        let opened = self.open_source_checked(path);
+        if let Err(e) = &opened {
+            self.error(e.clone());
+        }
+        self.source_outcome = Some(opened);
+    }
+
+    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
+    /// since (the unsaved-changes prompt holds it).
+    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
+        self.source_outcome.take()
+    }
+
+    /// [`Action::OpenSource`], answering why the source did not open.
+    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {
-            return;
+            return Ok(());
         }
         if self.try_open_halo1(path) {
-            return;
+            return Ok(());
         }
         match MapSource::open(path) {
             Ok(source) => {
@@ -2809,8 +2843,9 @@ impl App {
                     ToolKind::Scripts => self.sync_scripts(),
                     ToolKind::Textures => self.sync_textures(),
                 }
+                Ok(())
             }
-            Err(e) => self.error(format!("{}: {e:#}", path.display())),
+            Err(e) => Err(format!("{}: {e:#}", path.display())),
         }
     }
 

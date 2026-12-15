@@ -176,7 +176,7 @@ fn invented_bake(ambient: [f32; 3]) -> Baked {
 /// graph's attachments, under the graph's Lighting.
 struct GameStage {
     gpu: GpuWorld,
-    parts: Vec<(Owner, u8)>,
+    parts: Vec<(Owner, u32)>,
 }
 
 impl LevelLayer for GameStage {

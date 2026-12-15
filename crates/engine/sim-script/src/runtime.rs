@@ -12,20 +12,24 @@ pub struct ScriptRuntime<'a> {
 }
 
 impl<'a> ScriptRuntime<'a> {
-    /// A runtime over `shared`. A state the section already holds (a
-    /// restored save) is loaded; a state for another scenario is refused.
+    /// A runtime over `shared`, under the scenario's own limits
+    /// ([`VmLimits::for_scenario`]: retail's for a retail map). A state the
+    /// section already holds (a restored save) is loaded; a state for
+    /// another scenario is refused.
     pub fn new(
         scenario: &'a Scenario,
         catalog: &'a Catalog,
         image: &'a VmImage,
         shared: Shared,
     ) -> Result<Self, hs::vm::StateError> {
-        Self::with_limits(scenario, catalog, image, shared, VmLimits::RETAIL)
+        Self::with_limits(scenario, catalog, image, shared, VmLimits::for_scenario(scenario))
     }
 
-    /// [`Self::new`] under `limits` (thread slots, stack, step bound):
-    /// retail's are [`VmLimits::RETAIL`]. A state the section holds that
-    /// needs more slots than `limits` allows is refused.
+    /// [`Self::new`] under `limits` (threads, global cells, syntax nodes,
+    /// stack, step bound): retail's are [`VmLimits::RETAIL`]. A scenario
+    /// the limits do not hold is refused by name
+    /// ([`hs::vm::StateError::Limits`]), and so is a state the section
+    /// holds that needs more slots than `limits` allows.
     pub fn with_limits(
         scenario: &'a Scenario,
         catalog: &'a Catalog,
@@ -33,7 +37,7 @@ impl<'a> ScriptRuntime<'a> {
         shared: Shared,
         limits: VmLimits,
     ) -> Result<Self, hs::vm::StateError> {
-        let mut rt = Self { vm: Vm::with_limits(scenario, catalog, image, limits), shared, seen: 0 };
+        let mut rt = Self { vm: Vm::with_limits(scenario, catalog, image, limits)?, shared, seen: 0 };
         rt.pull()?;
         Ok(rt)
     }

@@ -415,7 +415,7 @@ below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover
 shows the kinds the field takes and why it cannot be changed.
 
 Click the value to choose a tag. **Open** and **Clear** wrap together
-in a narrow pane. **More** holds **Import...** in the Tags tool.
+in a narrow pane. **More** holds **Import...** in the Tags tool; an empty reference keeps its slot blank, so **Open** and **Clear** stay in one column down the form.
 See `fields/reference.rs`.
 
 | Button | What it does | Off when |

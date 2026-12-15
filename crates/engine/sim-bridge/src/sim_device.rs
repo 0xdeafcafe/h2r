@@ -146,7 +146,7 @@ impl DeviceCalls {
                     .ebx(trigger)
                     .edx(object)
                     .args([object, NONE, 1.0f32.to_bits()]);
-                call(&self.cx, "device trigger sound 189060", g).await.eax
+                call(&self.cx, "device trigger sound 189060", g.reserve(depth)).await.eax
             }
             device::TriggerKind::Nothing => body,
         }
@@ -378,8 +378,14 @@ pub const GUEST_CALLS: &[u32] = &[
     MACHINE_WAKE_PATH,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::DEVICE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
 }
 

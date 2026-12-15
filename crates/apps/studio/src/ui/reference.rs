@@ -165,6 +165,10 @@ fn open_row(app: &mut App, id: &str) {
 pub struct BibleUi {
     closed: HashSet<String>,
     selected: Option<String>,
+    /// Why the list showed no row last frame, or None when it showed one:
+    /// on the Repository the page beside says it in place of asking for
+    /// a pick, and the list stays quiet.
+    pub empty: Option<&'static str>,
 }
 
 /// Whether there is an art bible to list: a card, an article or a note.
@@ -188,13 +192,19 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();
     let mut rows = lines(&entries, &notes, text.trim(), &st.closed);
     rows.extend(article_lines(app.reference.articles(), text.trim(), &st.closed));
+    st.empty = None;
     if rows.is_empty() {
         let what = if text.trim().is_empty() {
             "No reference cards or articles. Cards are content/reference/<faction>/*.card.json, articles content/reference/encyclopedia/<faction>/*.md"
         } else {
-            "Nothing matches. Try fewer words"
+            "Nothing matches. Try fewer words, or clear the search"
         };
-        states::empty(ui, what);
+        st.empty = Some(what);
+        if repo {
+            states::draw(ui, &crate::app::panel_state::State::empty(what).quiet(), false);
+        } else {
+            states::empty(ui, what);
+        }
         return;
     }
     let footer = ui.frame_height_with_spacing();

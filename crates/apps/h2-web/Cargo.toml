@@ -23,7 +23,7 @@ default = ["module", "boot", "movie"]
 module = []
 # The boot load (src/boot.rs, docs/apps/h2-web/web-play.md "The boot load"):
 # the game's asset loads and the font parser over the page's files.
-boot = ["dep:assets", "dep:font"]
+boot = ["dep:assets", "dep:font", "dep:level-geo"]
 # The intro movie (src/movie.rs, docs/apps/h2-web/web-play.md "The intro movie"):
 # the disc's Bink file decoded a frame at a time for the room's TV.
 movie = ["dep:infinitier_bik_decoder"]
@@ -41,6 +41,8 @@ serde_json.workspace = true
 # The boot load's resource reads and bitmap decode, and the fonts.
 assets = { workspace = true, optional = true }
 font = { path = "../../formats/font", optional = true }
+# A structure's sections, a wide twin's from its `wgeo` tag (src/boot.rs, docs/engine/wide-geometry.md).
+level-geo = { path = "../../engine/level-geo", optional = true }
 # The intro movie's Bink v1 video and audio decoder: a pure-Rust port of
 # FFmpeg's. Licence GPL-3.0-or-later (as is its infinitier_datasource);
 # the owner has accepted it for the site's module. The same version as

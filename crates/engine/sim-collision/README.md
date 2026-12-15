@@ -8,7 +8,7 @@ The kernels read through `GuestRead` and return plain results. They depend on `s
 
 ## Layout
 
-- `src/bsp/` holds the decoded BSP and its tree walks.
+- `src/bsp/` holds the decoded BSP and its tree walks; `src/bsp/wide.rs` writes and reads it as a `wgeo` collision block.
 - `src/mopp/` decodes the programs into flat trees and runs box and ray queries.
 - `src/queries/` contains object model rays, placement transforms and ordered visit batches.
 - `src/clusters/` holds the portal graph, sphere cluster flood, object visit and leaf table.
