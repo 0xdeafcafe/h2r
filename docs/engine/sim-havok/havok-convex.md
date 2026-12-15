@@ -409,16 +409,22 @@ serving each finished stretch's reads as recorded, answering each
 finished call with its eax and dropping that stretch's writes, which the
 guest already holds.
 
-| Callee | Entered at | Returns to |
-|---|---|---|
-| `0x002284c0` | `B - 0x2c` | `0x0022969e`, `0x00229b9f` |
-| `0x00189650` | `B - 0x08` | `0x002296da`, `0x0022971a`, `0x00229757` |
-| `0x00175fa0` | `B - 0x08` | `0x002297f5`, `0x0022988d`, `0x00229925`, `0x00229cc2`, `0x00229d56` |
-| `0x0018a6c0` | `B - 0x08` | `0x00229bec`, `0x00229c12` |
-| `0x00177260` (in `0x0022a060`, entered at `B - 0x08`) | `B - 0x18` | `0x0022a0c1`, `0x0022a0d2` |
-| `0x00227af0` | `B - 0x24` | `0x00229e5a` |
-| `0x0017b030` | `B - 0x10` | `0x00229f86`, `0x00229fb2`, `0x0022a007`, `0x0022a046` |
-| `0x00177260` (in `0x002266a0`, entered at `R`) | `R - 0x24` | `0x00226744`, `0x0022675a` |
+| Callee | Entered at | Returns to | Reads (prologue), pops |
+|---|---|---|---|
+| `0x002284c0` | `B - 0x2c` | `0x0022969e`, `0x00229b9f` | ecx, ten arguments, `ret 0x28` |
+| `0x00189650` | `B - 0x08` | `0x002296da`, `0x0022971a`, `0x00229757` | eax, one argument, `ret 4` |
+| `0x00175fa0` | `B - 0x08` | `0x002297f5`, `0x0022988d`, `0x00229925`, `0x00229cc2`, `0x00229d56` | one argument, `ret 4` |
+| `0x0018a6c0` | `B - 0x08` | `0x00229bec`, `0x00229c12` | esi (`or eax, -1` first; the port sets eax too), one argument, `ret 4` |
+| `0x00177260` (in `0x0022a060`, entered at `B - 0x08`) | `B - 0x18` | `0x0022a0c1`, `0x0022a0d2` | edi (from its callers; its body is not in the lifted source), one argument, `ret 4` |
+| `0x00227af0` | `B - 0x24` | `0x00229e5a` | eax, edi, eight arguments, `ret 0x20` |
+| `0x0017b030` | `B - 0x10` | `0x00229f86`, `0x00229fb2`, `0x0022a007`, `0x0022a046` | ecx, eax, xmm0's low lane, three arguments, `ret 0xc` |
+| `0x00177260` (in `0x002266a0`, entered at `R`) | `R - 0x24` | `0x00226744`, `0x0022675a` | edi, one argument, `ret 4` |
+
+The last column is what the callee reads before it writes, from its
+prologue in the lifted code, and what its `ret` pops: the registers and
+stack the arm sets for a `Step::Guest` (`commit::GuestCall`, built in
+`halo::resume`). `sim_havok_commit_total.rs` makes every convention
+through the arm, xmm0 and the frame pointers included.
 
 `B` is `0x002294a0`'s frame base, its entry `esp` less 4, rounded down to
 8, less `0xd8`. It is entered from `0x002277b0` at that call's `esp -

@@ -649,8 +649,10 @@ fn a_decline_before_any_guest_call_leaves_the_call_to_the_lifted_body() {
 // A contact listener answered in Rust that makes effect calls
 // (`commit::Step::Guest`), as Halo's `0x00277a00` does under its holds: the
 // stand-in [`fx_walk`] reads the listener and the event, calls the
-// effect code once or twice (`0x0018a6c0`'s convention, then
-// `0x00177260`'s) and reads back what each call stored. On the lifted
+// effect code once or twice in one of the seven callees' conventions
+// ([`convention`], checked against each prologue in the lifted code) and
+// reads back what each call returned and stored, the frame-pointer
+// callees through its frame. On the lifted
 // side the listener's slot is [`FX_ENTRY`], run in place with each effect
 // call made at once ([`Direct`]); in the arm it is a resumable listener
 // ([`Listener`]) whose effect calls the test makes as the runtime would
@@ -661,7 +663,7 @@ use engine::sim_physics::contact_commit::Listener;
 use engine::sim_physics::parity::CommitNext;
 use sim_havok::commit::GuestCall;
 use sim_havok::halo::Fallback as HaloFallback;
-use sim_havok::halo::activity_hold::Calls as HoldCalls;
+use sim_havok::halo::activity_hold::{Calls as HoldCalls, Frame};
 
 /// The stand-in listener's `vt[+0x00]`, its vtable and the listener.
 const FX_ENTRY: u32 = 0x0060_0fc0;
@@ -669,33 +671,57 @@ const FX_VTABLE: u32 = 0x0075_5b00;
 const FX_LISTENER: u32 = 0x0075_5c00;
 /// The return address of the listener's effect call `n` is `FX_RET + n`.
 const FX_RET: u32 = 0x0060_0f00;
-/// The effect stub's log (count, then kind, handle, argument) and the word
-/// it stores for the listener to read back.
+/// The effect stub's log (count, then one entry of [`LOG_WORDS`] words a
+/// call) and the word it stores for the listener to read back.
 const FX_LOG: u32 = 0x0075_e000;
 const FX_OUT: u32 = 0x0075_dff0;
-/// The two effect callees the stand-in calls.
+const LOG_WORDS: u32 = 16;
+/// The effect callees the stand-in calls.
 const ADOPT: u32 = 0x0018_a6c0;
 const DESTROY: u32 = 0x0017_7260;
+const UPDATE: u32 = 0x0017_b030;
+const SPAWN: u32 = 0x0017_5fa0;
+const ATTACH: u32 = 0x0018_9650;
+const CONTACT: u32 = 0x0022_84c0;
+const GEOMETRY: u32 = 0x0022_7af0;
 /// The listener's `+0x04`: the effect calls (1 or 2) in the low bits; it
 /// rejects the contact; it reads a word past guest memory after its first
-/// effect call.
+/// effect call; which callees it calls (`mode << MODE`, [`fx_walk`]).
 const REJECTS: u32 = 0x100;
 const STRANDS: u32 = 0x200;
+const MODE: u32 = 12;
 const PAST_RAM: u32 = 0x0100_0000;
+
+/// What each effect callee reads, from its prologue in the lifted code:
+/// the registers (in this order) and the stack arguments its `ret` pops.
+/// `0x0017b030` reads xmm0's low lane (`0x0017b0c9`) besides ecx and eax;
+/// `0x00177260`'s body is not in the lifted source, and its callers set edi.
+fn convention(target: u32) -> (Vec<&'static str>, u32) {
+    match target {
+        // `or eax, -1` first: the handle is esi.
+        ADOPT => (vec!["esi"], 1),
+        DESTROY => (vec!["edi"], 1),
+        UPDATE => (vec!["ecx", "eax", "xmm0"], 3),
+        SPAWN => (vec![], 1),
+        ATTACH => (vec!["eax"], 1),
+        CONTACT => (vec!["ecx"], 10),
+        GEOMETRY => (vec!["eax", "edi"], 8),
+        t => panic!("an effect call to {t:#x}"),
+    }
+}
+
+/// One effect call as its callee sees it: the target, its registers in
+/// [`convention`] order, its stack arguments.
+struct Effect {
+    target: u32,
+    regs: Vec<u32>,
+    args: Vec<u32>,
+}
 
 /// Guest memory as the effect stub sees it.
 trait Bus {
     fn rd(&self, a: u32) -> u32;
     fn wr(&mut self, a: u32, v: u32);
-}
-
-impl Bus for Journal<'_> {
-    fn rd(&self, a: u32) -> u32 {
-        self.get(a).unwrap()
-    }
-    fn wr(&mut self, a: u32, v: u32) {
-        self.put(a, v).unwrap();
-    }
 }
 
 impl Bus for runtime::Guest {
@@ -707,15 +733,81 @@ impl Bus for runtime::Guest {
     }
 }
 
-/// The effect callee on either side: logs `(kind, handle, argument)`,
-/// stores a word the listener reads back, returns the entry's number.
-fn fx(bus: &mut dyn Bus, kind: u32, handle: u32, arg: u32) -> u32 {
+/// The lifted side's memory: the journal, with the hold's frame over it
+/// when the call takes pointers into it.
+struct Model<'a, 'b> {
+    j: &'a mut Journal<'b>,
+    f: Option<&'a mut Frame>,
+}
+
+impl Bus for Model<'_, '_> {
+    fn rd(&self, a: u32) -> u32 {
+        match &self.f {
+            Some(f) => f.read(&*self.j, a).unwrap(),
+            None => self.j.get(a).unwrap(),
+        }
+    }
+    fn wr(&mut self, a: u32, v: u32) {
+        match &mut self.f {
+            Some(f) => f.write(self.j, a, v).unwrap(),
+            None => self.j.put(a, v).unwrap(),
+        }
+    }
+}
+
+/// `words` words at `at` folded into `fold`.
+fn fold_in(fold: &mut u32, bus: &dyn Bus, at: u32, words: u32) {
+    for k in 0..words {
+        *fold = fold.rotate_left(3) ^ bus.rd(at + 4 * k);
+    }
+}
+
+/// The effect callee on either side: logs the target, its registers and
+/// its stack arguments; reads and writes through the pointers it is given
+/// as the callee's kind does; stores [`FX_OUT`]; returns the entry's
+/// number (al alternating for `0x0017b030`'s bool).
+fn fx(bus: &mut dyn Bus, e: &Effect) -> u32 {
     let n = bus.rd(FX_LOG);
-    for (k, v) in [kind, handle, arg].into_iter().enumerate() {
-        bus.wr(FX_LOG + 4 + 12 * n + 4 * k as u32, v);
+    let mut fold = 0u32;
+    let out = |n: u32, k: u32| 0x0100_0193u32.wrapping_mul(n + 1) ^ k.wrapping_mul(0x9e37_79b1);
+    match e.target {
+        UPDATE => {
+            fold_in(&mut fold, bus, e.regs[1], 3);
+            fold_in(&mut fold, bus, e.args[1], 2);
+            bus.wr(e.args[2], out(n, 1));
+        }
+        SPAWN => {
+            fold_in(&mut fold, bus, e.args[0], 4);
+            bus.wr(e.args[0] + 0x10, out(n, 2));
+        }
+        ATTACH => {
+            fold_in(&mut fold, bus, e.regs[0], 3);
+            fold_in(&mut fold, bus, e.args[0], 2);
+            bus.wr(e.args[0] + 0x0c, out(n, 3));
+        }
+        CONTACT => {
+            fold_in(&mut fold, bus, e.args[0], 3);
+            for (k, &p) in e.args[4..6].iter().enumerate() {
+                if p != 0 {
+                    bus.wr(p, out(n, 4 + k as u32));
+                }
+            }
+        }
+        GEOMETRY => {
+            for (k, p) in [e.regs[0], e.regs[1], e.args[3]].into_iter().enumerate() {
+                bus.wr(p, out(n, 6 + k as u32));
+            }
+        }
+        _ => {}
+    }
+    let at = FX_LOG + 4 + 4 * LOG_WORDS * n;
+    let words: Vec<u32> = [e.target, fold].into_iter().chain(e.regs.iter().copied()).chain(e.args.iter().copied()).collect();
+    assert!(words.len() as u32 <= LOG_WORDS);
+    for (k, v) in words.into_iter().enumerate() {
+        bus.wr(at + 4 * k as u32, v);
     }
     bus.wr(FX_LOG, n + 1);
-    bus.wr(FX_OUT, handle.rotate_left(7) ^ 0x0100_0193u32.wrapping_mul(n + 1));
+    bus.wr(FX_OUT, fold ^ out(n, 0));
     0x5500_0000 | n
 }
 
@@ -729,25 +821,62 @@ fn wr(j: &mut Journal, a: u32, v: u32) -> Result<(), HaloFallback> {
 
 /// The stand-in contact listener, thiscall `(event)`: a word of the
 /// listener and the event's ID to `+0x0c`; then each effect call, its
-/// site named first, the word it stored folded in and kept at `+0x10 +
-/// 4 n`; then the reject.
+/// site named first, what it returned and stored folded in and kept at
+/// `+0x10 + 4 n`; then the reject. Its frame (`activity_hold::Frame`,
+/// below its entry) holds what the frame-pointer callees read and write.
+///
+/// | Mode | First call | Second call |
+/// |---|---|---|
+/// | 0 | `0x0018a6c0` (esi) | `0x00177260` (edi) |
+/// | 1 | `0x0017b030` (ecx, eax, xmm0, three arguments) | the same |
+/// | 2 | `0x00175fa0` (a frame pointer) | `0x00189650` (eax and a frame pointer) |
+/// | 3 | `0x002284c0` (ecx, ten arguments) | `0x00227af0` (eax, edi, eight arguments) |
 fn fx_walk(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, this: u32, event: u32, esp: u32) -> Result<(), HaloFallback> {
     let does = rd(j, this + 4)?;
+    let mode = does >> MODE & 3;
     let mut acc = rd(j, this + 8)? ^ (rd(j, event)? & 0xffff);
     wr(j, this + 0x0c, acc)?;
+    let mut f = Frame::at(esp - 0x200);
+    let base = f.base();
+    for off in (0x10..0xd0).step_by(4) {
+        f.put(base + off, acc.rotate_left(off) ^ off)?;
+    }
     for n in 0..does & 3 {
-        // `sub esp, 0xc` and the argument, then the return address.
-        calls.site(esp - 0x14, FX_RET + n);
-        if n == 0 {
-            let eax = calls.adopt_effect(j, fpu, acc | 1, this)?;
-            acc = acc.wrapping_add(eax);
-        } else {
-            calls.destroy_effect(j, fpu, acc, 1)?;
-        }
+        // Ten arguments at most, then the return address, below the frame.
+        calls.site(base - 0x30, FX_RET + n);
+        let (eax, back) = match (mode, n) {
+            (0, 0) => (calls.adopt_effect(j, fpu, acc | 1, this)?, None),
+            (0, _) => {
+                calls.destroy_effect(j, fpu, acc, 1)?;
+                (0, None)
+            }
+            (1, _) => {
+                let alive = calls.update_effect(j, &mut f, fpu, acc, base + 0x20, acc ^ 0x3f80_0000, [acc, base + 0x30, base + 0x40])?;
+                (u32::from(alive), Some(base + 0x40))
+            }
+            (2, 0) => (calls.spawn_effect(j, &mut f, fpu, base + 0x10)?, Some(base + 0x20)),
+            (2, _) => {
+                calls.attach_effect(j, &mut f, fpu, base + 0x60, base + 0x90)?;
+                (0, Some(base + 0x9c))
+            }
+            (_, 0) => {
+                let args = [base + 0x20, acc & 0xffff, 7, acc, base + 0x50, base + 0x54, 0, 0, 0, 0];
+                calls.contact_effects(j, &mut f, fpu, acc, args)?;
+                (0, Some(base + 0x54))
+            }
+            (_, _) => {
+                let args = [acc, 1, 2, base + 0x80, base + 0x90, base + 0xa0, base + 0xb0, 3];
+                calls.contact_geometry(j, &mut f, fpu, base + 0x60, base + 0x70, args)?;
+                (0, Some(base + 0x80))
+            }
+        };
         if does & STRANDS != 0 {
             rd(j, PAST_RAM)?;
         }
-        acc = acc.rotate_left(5) ^ rd(j, FX_OUT)?;
+        acc = acc.wrapping_add(eax).rotate_left(5) ^ rd(j, FX_OUT)?;
+        if let Some(at) = back {
+            acc ^= f.get(at)?;
+        }
         wr(j, this + 0x10 + 4 * n, acc)?;
     }
     if does & REJECTS != 0 {
@@ -760,15 +889,38 @@ fn fx() -> Listener {
     Listener { entry: FX_ENTRY, walk: fx_walk }
 }
 
-/// The lifted side's effect calls: each made at once on the journal.
+/// The lifted side's effect calls: each made at once on the journal (and
+/// the frame), its inputs where its convention puts them.
 struct Direct;
+
+fn direct(j: &mut Journal, f: Option<&mut Frame>, target: u32, regs: &[u32], args: &[u32]) -> u32 {
+    fx(&mut Model { j, f }, &Effect { target, regs: regs.to_vec(), args: args.to_vec() })
+}
 
 impl HoldCalls for Direct {
     fn adopt_effect(&mut self, j: &mut Journal, _: Fpu, handle: u32, owner: u32) -> Result<u32, HaloFallback> {
-        Ok(fx(j, 1, handle, owner))
+        Ok(direct(j, None, ADOPT, &[handle], &[owner]))
     }
     fn destroy_effect(&mut self, j: &mut Journal, _: Fpu, handle: u32, arg: u32) -> Result<(), HaloFallback> {
-        fx(j, 2, handle, arg);
+        direct(j, None, DESTROY, &[handle], &[arg]);
+        Ok(())
+    }
+    fn update_effect(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, effect: u32, vector: u32, level: u32, args: [u32; 3]) -> Result<bool, HaloFallback> {
+        Ok(direct(j, Some(f), UPDATE, &[effect, vector, level], &args) & 0xff != 0)
+    }
+    fn spawn_effect(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, request: u32) -> Result<u32, HaloFallback> {
+        Ok(direct(j, Some(f), SPAWN, &[], &[request]))
+    }
+    fn attach_effect(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, block: u32, record: u32) -> Result<(), HaloFallback> {
+        direct(j, Some(f), ATTACH, &[block], &[record]);
+        Ok(())
+    }
+    fn contact_effects(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, entry: u32, args: [u32; 10]) -> Result<(), HaloFallback> {
+        direct(j, Some(f), CONTACT, &[entry], &args);
+        Ok(())
+    }
+    fn contact_geometry(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, out_a: u32, out_b: u32, args: [u32; 8]) -> Result<(), HaloFallback> {
+        direct(j, Some(f), GEOMETRY, &[out_a, out_b], &args);
         Ok(())
     }
 }
@@ -784,27 +936,29 @@ fn fx_lifted(m: &mut FlatMemory, this: u32, esp: u32) {
 }
 
 /// An effect call the arm left at `call`, made as the runtime would: the
-/// return token where retail's return address is, the callee reading its
-/// registers and stack argument, popping it, eax its result, ecx and edx
-/// scratched.
+/// return token where retail's return address is; the callee reading the
+/// registers its prologue reads ([`convention`]) and the stack arguments
+/// its `ret` pops; eax its result, ecx and edx scratched.
 fn fx_guest(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, call: GuestCall, why: &str) {
     assert_eq!(cpu.esp, call.esp + 4, "{why}: esp at the effect call");
     assert_eq!(g.u32(call.esp).unwrap(), call.ret, "{why}: the effect call's return address");
     assert!(call.ret == FX_RET || call.ret == FX_RET + 1, "{why}: the site named: {call:x?}");
-    assert_eq!(call.pop, 4, "{why}: one stack argument");
+    let (names, argc) = convention(call.target);
+    assert_eq!(call.pop, 4 * argc, "{why}: {:#x} pops {argc} arguments", call.target);
+    let regs = names
+        .iter()
+        .map(|&r| match r {
+            "eax" => cpu.eax,
+            "ecx" => cpu.ecx,
+            "edi" => cpu.edi,
+            "esi" => cpu.esi,
+            "xmm0" => u32::from_le_bytes(cpu.xmm[0][..4].try_into().unwrap()),
+            _ => unreachable!(),
+        })
+        .collect();
     cpu.esp = call.esp;
-    let arg = g.u32(call.esp + 4).unwrap();
-    cpu.eax = match call.target {
-        ADOPT => {
-            assert_eq!(cpu.esi, cpu.eax, "{why}: 0x0018a6c0 takes the handle in eax and esi");
-            fx(g, 1, cpu.eax, arg)
-        }
-        DESTROY => {
-            fx(g, 2, cpu.edi, arg);
-            0xdead_0003
-        }
-        t => panic!("{why}: an effect call to {t:#x}"),
-    };
+    let args = (0..argc).map(|k| g.u32(call.esp + 4 + 4 * k).unwrap()).collect();
+    cpu.eax = fx(g, &Effect { target: call.target, regs, args });
     cpu.ecx = 0xdead_0001;
     cpu.edx = 0xdead_0002;
     cpu.esp = call.esp + 4 + call.pop;
@@ -825,10 +979,12 @@ fn fx_listener(r: &mut Rng, m: &mut FlatMemory, does: u32) {
 }
 
 /// A first point of each class whose world contact walk meets the
-/// stand-in listener making one or two effect calls (and sometimes
-/// rejecting the contact, so the removal follows them), among stub
+/// stand-in listener making one or two effect calls in each of its four
+/// modes (every effect callee's convention: xmm0 for `0x0017b030`, frame
+/// pointers for `0x00175fa0`, `0x00189650`, `0x002284c0` and `0x00227af0`),
+/// sometimes rejecting the contact so the removal follows them, among stub
 /// listeners: through the arm every effect call is a `Next::Guest` with
-/// the callee's registers and stack argument, its eax and stores reach the
+/// the registers and stack arguments its callee's prologue reads, its eax and stores reach the
 /// listener's replay, and the registers and every byte outside the dead
 /// stack (the effect log, the words the listener kept) equal the lifted
 /// call's with the listener run in place.
@@ -836,17 +992,18 @@ fn fx_listener(r: &mut Rng, m: &mut FlatMemory, does: u32) {
 fn the_arm_runs_the_effect_calls_inside_a_rust_listener_as_the_lifted_call() {
     let Some((image, base)) = ram() else { return };
     let mut code = code(image);
-    let (mut made, mut rejected) = ([0u32; 2], 0);
+    let (mut made, mut rejected) = ([[0u32; 2]; 4], 0);
     for seed in 0..96u64 {
         let mut r = Rng(0x318c_5000 + seed);
         let mut mem = base.clone();
         first_world(&mut r, &mut mem, CLASSES[(seed % 3) as usize]);
         let effects = 1 + ((seed / 3) % 2) as u32;
+        let mode = ((seed / 6) % 4) as u32;
         let rejects = if r.below(4) == 0 { REJECTS } else { 0 };
-        fx_listener(&mut r, &mut mem, effects | rejects);
+        fx_listener(&mut r, &mut mem, effects | rejects | mode << MODE);
         stack(&mut mem);
         let fpu = fpu(seed);
-        let why = format!("seed {seed} {effects} effect calls {fpu:x?}");
+        let why = format!("seed {seed} mode {mode} {effects} effect calls {fpu:x?}");
         let mut g = guest(&mem);
         let mut regs = entry_cpu(fpu);
         let (done, calls) = drive_arm(&mut g, &mut regs, &why);
@@ -868,9 +1025,9 @@ fn the_arm_runs_the_effect_calls_inside_a_rust_listener_as_the_lifted_call() {
         let mut model = flat(&g, &base);
         clear_frame([&mut mem, &mut model]);
         assert_eq!(first_difference(&mem, &model), None, "{why}: first different byte");
-        made[effects as usize - 1] += 1;
+        made[mode as usize][effects as usize - 1] += 1;
     }
-    assert!(made.iter().all(|&n| n == 48) && rejected > 8, "made {made:?} rejected {rejected}");
+    assert!(made.iter().flatten().all(|&n| n == 12) && rejected > 8, "made {made:?} rejected {rejected}");
 }
 
 /// The stand-in listener declining after its first effect call has run (a
