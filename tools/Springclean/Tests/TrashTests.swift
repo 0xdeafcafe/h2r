@@ -16,7 +16,7 @@ func testTrash(_ root: URL) throws {
     func reject(_ action: () throws -> Void) {
         do {
             try action()
-            preconditionFailure("Expected Slone to refuse this operation")
+            preconditionFailure("Expected Springclean to refuse this operation")
         } catch { }
     }
     func candidate(_ url: URL) throws -> DiskItem {
@@ -91,7 +91,7 @@ func testTrash(_ root: URL) throws {
     precondition(!fm.fileExists(atPath: file.path) && fm.fileExists(atPath: keeper.path))
     try saved.restore(saved.history[0])
 
-    for path in ["Library/Application Support/Slone", "Library/Application Support",
+    for path in ["Library/Application Support/local.springclean.mac", "Library/Application Support/Springclean", "Library/Application Support",
                  "Library/Keychains", ".config/test", ".rustup/toolchains/example",
                  ".cargo/credentials.toml", ".cargo/config.toml", ".ssh"] {
         let url = home.appendingPathComponent(path)

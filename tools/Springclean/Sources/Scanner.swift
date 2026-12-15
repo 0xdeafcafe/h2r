@@ -21,6 +21,9 @@ final class Scanner {
     private let fm = FileManager.default
     private var visited = Set<String>()
     private var measured = Set<Identity>()
+    private var thresholds: Rules.Thresholds?
+    private var signals: Rules.Signals?
+    private var covered = Set<String>()
 
     init(progress: @escaping (ScanStatus) -> Void = { _ in }) {
         self.progress = progress
@@ -37,7 +40,7 @@ final class Scanner {
     // Reading only metadata here keeps the main scan independent of file contents.
     private func walk(_ url: URL, namesOnly: Bool = false,
                       visit: (UnsafeMutablePointer<FTSENT>) throws -> Bool) throws {
-        guard let tree = slone_open(url.path, namesOnly ? 1 : 0) else { scan.issues += 1; return }
+        guard let tree = springclean_open(url.path, namesOnly ? 1 : 0) else { scan.issues += 1; return }
         defer { fts_close(tree) }
         var entries = 0
         while true {
@@ -51,8 +54,13 @@ final class Scanner {
             switch Int32(node.pointee.fts_info) {
             case FTS_DNR, FTS_ERR, FTS_NS, FTS_DC: scan.issues += 1
             case FTS_D, FTS_F, FTS_SL, FTS_SLNONE:
+                if !namesOnly {
+                    if node.pointee.fts_info == FTS_D { node.pointee.fts_number = 0 }
+                    if node.pointee.fts_level > 0 { node.pointee.fts_parent.pointee.fts_number += 1 }
+                }
                 if namesOnly && node.pointee.fts_info != FTS_D { continue }
                 if try !visit(node) { fts_set(tree, node, FTS_SKIP) }
+            case FTS_DP where !namesOnly: _ = try visit(node)
             default: break
             }
         }
@@ -65,11 +73,31 @@ final class Scanner {
         if item.stamp.isDirectory && !measured.insert(Identity(device: item.stamp.device, inode: item.stamp.inode)).inserted {
             return
         }
+        if item.stamp.isDirectory { covered.insert(url.path) }
         item.kind = kind
         item.area = area
         item.label = label
         let before = scan.issues
+        // Track the largest recognizable nested store without opening its contents.
+        let hints = [.support, .library, .hidden, .personal].contains(area) ? signals : nil
+        var starts: [Int: (String, Int64)] = [:]
+        func record(_ node: UnsafeMutablePointer<FTSENT>, _ label: String, _ bytes: Int64) {
+            guard let thresholds, bytes >= thresholds.staleBytes, bytes > (item.signal?.bytes ?? 0),
+                  let path = String(validatingUTF8: node.pointee.fts_path) else { return }
+            item.signal = (URL(fileURLWithPath: path), label, bytes)
+        }
         try walk(url) { node in
+            if node.pointee.fts_info == FTS_DP {
+                let count = Int(node.pointee.fts_number)
+                if !starts.isEmpty, let (label, start) = starts.removeValue(forKey: Int(node.pointee.fts_level)) {
+                    record(node, label, item.bytes - start)
+                }
+                if let thresholds, count >= thresholds.entries, count > (item.crowded?.count ?? 0),
+                   let path = String(validatingUTF8: node.pointee.fts_path) {
+                    item.crowded = (URL(fileURLWithPath: path, isDirectory: true), count)
+                }
+                return true
+            }
             let info = node.pointee.fts_statp.pointee
             if node.pointee.fts_level > 0, info.st_mode & S_IFMT == S_IFDIR,
                measured.contains(Identity(device: info.st_dev, inode: info.st_ino)) {
@@ -89,6 +117,10 @@ final class Scanner {
                 item.treeSignature &+= UInt64(truncatingIfNeeded: fingerprint.finalize())
             }
             item.latest = max(item.latest, info.st_mtimespec.tv_sec)
+            if let hints, info.st_mode & S_IFMT == S_IFDIR,
+               let label = hints.directories[String(cString: springclean_name(node)).lowercased()] {
+                starts[Int(node.pointee.fts_level)] = (label, item.bytes)
+            }
             if info.st_mode & S_IFMT == S_IFREG {
                 item.count += 1
                 scan.files += 1
@@ -98,12 +130,17 @@ final class Scanner {
                     if !seen.insert(Identity(device: info.st_dev, inode: info.st_ino)).inserted { return true }
                 }
                 item.bytes += size
+                if let hints, size >= (thresholds?.staleBytes ?? .max),
+                   let label = hints.files[String(cString: springclean_name(node))] {
+                    record(node, label, size)
+                }
                 total += size
             }
             return true
         }
         item.issues = scan.issues - before
         if item.issues > 0 { item.kind = .locked }
+        if let thresholds { item.assess(thresholds) }
         scan.items.append(item)
     }
 
@@ -124,12 +161,8 @@ final class Scanner {
     }
 
     func folder(_ url: URL, kind: Kind = .locked) throws -> Scan {
-        for child in children(url) {
-            let cache = ["cache", "caches", "code cache", "gpucache", "cacheddata", "dawncache",
-                         "cachedextensions", "cachedvsixs"].contains(child.lastPathComponent.lowercased())
-            let appData = url.path.contains("/Library/Application Support/")
-            try measure(child, .folder, cache && appData ? .cache : kind)
-        }
+        thresholds = try Rules.bundled.get().thresholds
+        for child in children(url) { try measure(child, .folder, kind) }
         scan.finish()
         return scan
     }
@@ -137,10 +170,11 @@ final class Scanner {
     func duplicates(_ folder: URL) throws -> Scan {
         var files: [DiskItem] = []
         try walk(folder) { node in
+            if node.pointee.fts_info == FTS_DP { return true }
             let info = node.pointee.fts_statp.pointee
             if info.st_mode & S_IFMT == S_IFLNK { return true }
             if info.st_mode & S_IFMT == S_IFDIR {
-                let name = String(cString: slone_name(node))
+                let name = String(cString: springclean_name(node))
                 return !name.hasPrefix(".") && !["app", "photoslibrary", "bundle"].contains((name as NSString).pathExtension.lowercased())
             }
             scan.files += 1
@@ -169,37 +203,46 @@ final class Scanner {
         return scan
     }
 
-    private func projects(_ root: URL) throws {
+    // Handle overlapping user-selected workspaces and configured roots without counting twice.
+    private func alreadyCovered(_ url: URL) -> Bool {
+        var path = url.path
+        while path.count > 1 {
+            if covered.contains(path) { return true }
+            guard let slash = path.lastIndex(of: "/") else { break }
+            path.removeSubrange(slash...)
+        }
+        return false
+    }
+
+    private func projects(_ root: URL, catalog: Catalog) throws {
+        let rules = catalog.rules
+        let outputs = Dictionary(rules.outputs.flatMap { rule in rule.names.map { ($0, rule) } },
+                                 uniquingKeysWith: { first, _ in first })
+        let excluded = Set(rules.skip)
         try tick(root.path)
         try walk(root, namesOnly: true) { node in
             guard node.pointee.fts_level > 0 else { return true }
-            let name = String(cString: slone_name(node))
-            switch name {
-            case ".cargo":
+            let name = String(cString: springclean_name(node))
+            if excluded.contains(name) { return false }
+            if name == rules.outputConfig?.directory {
                 let url = URL(fileURLWithPath: String(cString: node.pointee.fts_path), isDirectory: true)
-                if let target = Catalog.cargoTarget(url) {
-                    try measure(target, .rust, .build, url.deletingLastPathComponent().lastPathComponent + " · " + target.lastPathComponent)
+                if let target = catalog.configuredOutput(url), !alreadyCovered(target) {
+                    try measure(target, .projects, .build, url.deletingLastPathComponent().lastPathComponent + " · " + target.lastPathComponent)
                 }
                 return false
-            case ".git", ".svn", ".hg", ".Trash", ".idea", "vendor", ".venv": return false
-            case "target", "node_modules", ".build", ".next", ".turbo", ".gradle",
-                 ".parcel-cache", "dist", "build", "worktrees", "go-build":
-                let url = URL(fileURLWithPath: String(cString: node.pointee.fts_path), isDirectory: true)
-                let parent = url.deletingLastPathComponent()
-                if name == "worktrees" && [".claude", ".codex", ".cursor"].contains(parent.lastPathComponent) {
-                    for tree in children(url) { try measure(tree, .projects, .locked, "Worktree · " + tree.lastPathComponent) }
-                } else if name == "target" {
-                    guard fm.fileExists(atPath: parent.appendingPathComponent("Cargo.toml").path) ||
-                          fm.fileExists(atPath: url.appendingPathComponent(".rustc_info.json").path) else { return true }
-                    try measure(url, .rust, .build, parent.lastPathComponent + " · target")
-                } else if name == "worktrees" { return true }
-                else {
-                    let kind: Kind = ["dist", "build", ".gradle"].contains(name) ? .locked : .build
-                    try measure(url, name == "go-build" ? .go : .projects, kind, parent.lastPathComponent + " · " + name)
-                }
-                return false
-            default: return true
             }
+            guard let rule = outputs[name] else { return true }
+            let url = URL(fileURLWithPath: String(cString: node.pointee.fts_path), isDirectory: true)
+            let parent = url.deletingLastPathComponent().lastPathComponent
+            if let parents = rule.parents, !parents.contains(parent) { return true }
+            if let markers = rule.markers, !catalog.hasMarker(url, markers) { return true }
+            if alreadyCovered(url) { return false }
+            if rule.split == true {
+                for tree in children(url) { try measure(tree, .projects, rule.kind) }
+            } else {
+                try measure(url, .projects, rule.kind, parent + " · " + name)
+            }
+            return false
         }
     }
 
@@ -207,37 +250,48 @@ final class Scanner {
                   builds: URL = URL(fileURLWithPath: "/Volumes/Builds"),
                   temp: URL = FileManager.default.temporaryDirectory,
                   environment env: [String: String] = ProcessInfo.processInfo.environment,
-                  extra: [URL] = []) throws -> Scan {
-        let catalog = Catalog(home: home, builds: builds, temp: temp, env: env)
-        for location in catalog.locations() {
-            try tick(location.url.path)
-            guard (try? FileStamp.read(location.url)) != nil else { continue }
-            if location.split {
-                for child in children(location.url) {
-                    if let entry = catalog.classify(child, in: location) {
-                        try measure(child, entry.area, entry.kind, entry.label)
-                    }
-                }
-            } else {
-                try measure(location.url, location.area, location.kind, location.label)
+                  extra: [URL] = [], rules override: Rules? = nil) throws -> Scan {
+        let rules = try override ?? Rules.bundled.get()
+        thresholds = rules.thresholds
+        signals = rules.signals
+        let catalog = Catalog(home: home, builds: builds, temp: temp, env: env, rules: rules)
+        let roots = rules.roots.flatMap { rule in
+            rule.paths.compactMap { path -> (URL, Rules.Root)? in
+                guard let url = catalog.resolve(path), url.path == url.physical.path,
+                      path == "~" || url.path != home.path,
+                      let stamp = try? FileStamp.read(url), stamp.isDirectory || (rule.mode == nil && stamp.isFile)
+                else { return nil }
+                return (url, rule)
             }
         }
-        for project in children(builds.appendingPathComponent("targets")) where
-            (try? FileStamp.read(project).isDirectory) == true {
-            for target in children(project) {
-                let known = [".rustc_info.json", "CACHEDIR.TAG"].contains {
-                    fm.fileExists(atPath: target.appendingPathComponent($0).path)
-                }
-                try measure(target, .rust, known ? .build : .locked, project.lastPathComponent + " · " + target.lastPathComponent)
-            }
+        let workspaces = rules.workspaceRoots.map { home.appendingPathComponent($0) } + extra
+        let reserved = Set(roots.map { $0.0.path } + workspaces.map(\.path))
+        if let config = rules.outputConfig, let directory = catalog.resolve(config.home),
+           let target = catalog.configuredOutput(directory) {
+            try measure(target, .projects, .build)
         }
-        let roots = ["Source", "Sources", "Projects", "Developer", "Code", "Workspace", "Workspaces",
-                     "Repos", "src", "dev", "go/src", "Documents/GitHub"].map { home.appendingPathComponent($0) } + extra
         var rootIDs = Set<Identity>()
-        for root in roots {
-            guard let stamp = try? FileStamp.read(root), stamp.isDirectory,
+        for workspace in workspaces {
+            guard let stamp = try? FileStamp.read(workspace), stamp.isDirectory,
+                  workspace.path == workspace.physical.path,
                   rootIDs.insert(Identity(device: stamp.device, inode: stamp.inode)).inserted else { continue }
-            try projects(root)
+            try projects(workspace, catalog: catalog)
+        }
+        for (root, rule) in roots {
+            try tick(root.path)
+            func include(_ url: URL) throws {
+                guard !alreadyCovered(url), let entry = catalog.classify(url, in: rule) else { return }
+                try measure(url, entry.area, entry.kind, entry.label)
+            }
+            switch rule.mode {
+            case .none: try include(root)
+            case .children:
+                for child in children(root) where !reserved.contains(child.path) { try include(child) }
+            case .buckets:
+                for bucket in children(root) where (try? FileStamp.read(bucket).isDirectory) == true {
+                    for child in children(bucket) { try include(child) }
+                }
+            }
         }
         scan.finish()
         return scan

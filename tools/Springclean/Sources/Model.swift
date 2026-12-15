@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum Page: Hashable {
-    case overview, group(Area), cleanup, growth, duplicates, history, settings
+    case overview, group(Area), cleanup, findings, growth, duplicates, history, settings
     var title: String {
         switch self {
         case .overview: "Overview"
         case .cleanup: "Cleanup"
+        case .findings: "Worth a look"
         case .group(let area): area.rawValue
         case .growth: "What's growing"
         case .duplicates: "Duplicates"
@@ -29,6 +30,9 @@ extension Scan {
                 items[parent].bytes = max(0, items[parent].bytes - item.bytes)
                 // Remeasure the modified parent before offering it for removal.
                 items[parent].kind = .locked
+                items[parent].finding = nil
+                items[parent].crowded = nil
+                items[parent].signal = nil
             }
         }
     }
@@ -70,13 +74,18 @@ final class Model: ObservableObject {
     }
     var groups: [(area: Area, size: Int64)] {
         let totals = Dictionary(grouping: items, by: \.area).mapValues { $0.reduce(0) { $0 + $1.bytes } }
-        return Area.allCases.filter { $0 != .folder }.map { ($0, totals[$0] ?? 0) }.sorted { $0.1 > $1.1 }
+        return totals.map { ($0.key, $0.value) }.sorted { $0.1 == $1.1 ? $0.0.rawValue < $1.0.rawValue : $0.1 > $1.1 }
     }
     func delta(_ item: DiskItem) -> Int64 { item.bytes - (previous[item.id] ?? item.bytes) }
     var rows: [DiskItem] {
         if let drill = path.last { return drill.scan.items }
         switch page {
         case .cleanup: return candidates
+        case .findings: return items.filter { $0.finding != nil }.map { item in
+            var copy = item
+            copy.kind = .locked
+            return copy
+        }
         case .group(let area): return items.filter { $0.area == area }
         case .growth: return items.filter { delta($0) > 0 }.sorted { delta($0) > delta($1) }
         case .duplicates: return duplicateReport?.items ?? []

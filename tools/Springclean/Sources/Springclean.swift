@@ -5,7 +5,7 @@ import ServiceManagement
 #if !TESTING
 
 @main
-struct Slone: App {
+struct Springclean: App {
     @StateObject private var model = Model()
     @AppStorage("showFree") private var showFree = true
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
@@ -21,10 +21,10 @@ struct Slone: App {
                     Text("\(model.space.free / 1_000_000_000) GB").monospacedDigit()
                 }
             }
-            .accessibilityLabel("Slone · \(sizeText(model.space.free)) free")
+            .accessibilityLabel("Springclean · \(sizeText(model.space.free)) free")
             .onReceive(clock) { _ in model.space = DiskSpace() }
         }.menuBarExtraStyle(.window)
-        Window("Slone", id: "dashboard") {
+        Window("Springclean", id: "dashboard") {
             Dashboard(model: model)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
@@ -64,29 +64,29 @@ struct MenuPanel: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Brand()
+                Text("Springclean").font(.headline)
                 Spacer()
                 Menu {
                     Button("Settings…") { open(.settings) }.keyboardShortcut(",")
                     Divider()
-                    Button("Quit Slone") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                    Button("Quit Springclean") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Slone menu")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Springclean menu")
             }.font(.title3).buttonStyle(.plain)
             Capacity(space: model.space, compact: true)
+            Divider()
             if let progress = model.progress {
                 Activity(progress: progress, cancel: model.cancel)
             } else if let report = model.report {
                 VStack(spacing: 12) {
                     HStack {
-                        Text("Largest categories").kicker()
+                        Text("Largest categories").font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         Text("Scanned \(report.date, style: .time)").font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(model.groups.filter { $0.size > 0 }.prefix(4), id: \.area) { area, size in
                         Button { open(.group(area)) } label: {
                             HStack {
-                                Image(systemName: area.symbol).foregroundStyle(area.tint).frame(width: 20)
                                 Text(area.rawValue)
                                 Spacer()
                                 Text(sizeText(size)).monospacedDigit()
@@ -96,15 +96,15 @@ struct MenuPanel: View {
                     }
                 }
             } else {
-                Text("Find caches, build output and agent data across your Mac. Nothing moves without your review.")
+                Text("Scan to see which folders use the most space.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Open Slone") { open(.overview) }.controlSize(.large).buttonBorderShape(.capsule)
+                Button("Open Springclean") { open(.overview) }
                 Spacer()
                 ScanButton(model: model)
             }
-        }.padding(18).frame(width: 355).background(.regularMaterial)
+        }.padding(16).frame(width: 340)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: model.progress != nil)
     }
 }
@@ -119,7 +119,6 @@ struct Dashboard: View {
                 .navigationSplitViewColumnWidth(min: 186, ideal: 214, max: 285)
         } detail: {
             ZStack {
-                Atmosphere()
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.horizontal, 24).padding(.vertical, 16)
@@ -160,14 +159,14 @@ struct Dashboard: View {
                             .disabled(model.progress != nil)
                         Button { model.undoBatch = [] } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("Dismiss")
-                    }.padding(12).glass().padding(.bottom, 12).transition(.opacity)
+                    }.padding(12).floatingStatus().padding(.bottom, 12).transition(.opacity)
                 }
             }
         }
         .frame(minWidth: 920, minHeight: 650)
         .disabled(model.busy)
-        .overlay { if model.busy { ProgressView("Updating Trash…").padding(24).glass() } }
-        .alert("Slone needs attention", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+        .overlay { if model.busy { ProgressView("Updating Trash…").padding(24).floatingStatus() } }
+        .alert("Springclean needs attention", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
     }
@@ -209,13 +208,13 @@ private struct Sidebar: View {
         List(selection: Binding<Page?>(get: { model.page }, set: { if let page = $0 { model.navigate(page) } })) {
             row(.overview)
             row(.cleanup)
+            row(.findings)
             row(.growth)
             row(.duplicates)
-            Section("On this Mac") {
-                ForEach([Area.caches, .support, .library, .hidden]) { row(.group($0)) }
-            }
-            Section("Developer") {
-                ForEach([Area.rust, .go, .rush, .ai, .projects]) { row(.group($0)) }
+            if model.report != nil {
+                Section("On this Mac") {
+                    ForEach(model.groups, id: \.area) { group in row(.group(group.area)) }
+                }
             }
             Section {
                 row(.history)
@@ -227,96 +226,120 @@ private struct Sidebar: View {
 
 struct Overview: View {
     @ObservedObject var model: Model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Capacity(space: model.space, reviewBytes: model.report == nil ? nil : model.reviewBytes) { model.navigate(.cleanup) }
-                if let report = model.report {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Storage breakdown").font(.title2.bold())
-                        Spacer()
-                        Text("\(sizeText(report.bytes)) scanned").foregroundStyle(.secondary)
-                    }
-                    let groups = model.groups
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 195), spacing: 10)], spacing: 10) {
-                        ForEach(groups, id: \.area) { area, bytes in
-                            CategoryCard(area: area, bytes: bytes, total: report.bytes) {
-                                model.navigate(.group(area))
-                            }
+                HStack(alignment: .center, spacing: 28) {
+                    Capacity(space: model.space)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let progress = model.progress {
+                            Activity(progress: progress, cancel: model.cancel)
+                        } else if model.report != nil {
+                            Text("Caches and build output").font(.headline)
+                            Text(sizeText(model.reviewBytes))
+                                .font(.system(size: 28, weight: .medium, design: .serif))
+                            Button("Review Files") { model.navigate(.cleanup) }
+                                .disabled(model.candidates.isEmpty)
+                        } else {
+                            Text("Find large folders").font(.headline)
+                            Text("Scan your Mac, then choose what to move to Trash.")
+                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            ScanButton(model: model)
                         }
-                    }
-                    if report.issues > 0 {
-                        Label("\(report.issues) entries couldn’t be read. Totals are partial. Check Privacy & Security in System Settings if needed.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                    }
-                    Text("Percentages show each category’s share of the scan. Shared files may free less space.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(minHeight: 116).padding(.vertical, 4)
+                if let report = model.report {
+                    breakdown(report)
                 } else {
-                    HStack { Text("What Slone checks").font(.title2.bold()); Spacer(); ScanButton(model: model) }
-                    VStack(spacing: 0) {
-                        intro(.caches, "Apps and Library", "Caches, Application Support, logs and hidden settings")
-                        Divider().padding(.leading, 68)
-                        intro(.rust, "Developer tools", "Rust targets, Go modules, compiler caches and workspaces")
-                        Divider().padding(.leading, 68)
-                        intro(.ai, "AI and Rush", "Local models, agent worktrees, saved sessions and scratch files")
-                    }.tile()
-                    Label("Scans stay on your Mac. macOS may ask for folder access. You review every move to Trash.", systemImage: "lock")
-                        .foregroundStyle(.secondary)
+                    scanScope
                 }
-            }.padding(.bottom, 10).animation(.easeInOut(duration: 0.18), value: model.report != nil)
-        }.scrollIndicators(.hidden)
+            }
+            .padding(.bottom, 12)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: model.report != nil)
+        }
     }
 
-    private func intro(_ area: Area, _ title: String, _ detail: String) -> some View {
-        HStack(spacing: 15) {
-            Badge(area: area)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).foregroundStyle(.secondary)
+    private func breakdown(_ report: Scan) -> some View {
+        let groups = model.groups
+        let largest = Dictionary(grouping: report.items, by: \.area)
+            .compactMapValues { $0.max { $0.bytes < $1.bytes } }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Storage by category").font(.title3.weight(.semibold))
+                Spacer()
+                Text("\(sizeText(report.bytes)) scanned").foregroundStyle(.secondary)
+            }.padding(.bottom, 16)
+            HStack(spacing: 12) {
+                Text("Category").frame(width: 154, alignment: .leading)
+                Text("Largest item").frame(maxWidth: .infinity, alignment: .leading)
+                Text("On disk").frame(width: 100, alignment: .trailing)
+                Spacer().frame(width: 12)
+            }.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 6)
+            Divider()
+            ForEach(groups, id: \.area) { area, bytes in
+                CategoryRow(area: area, largest: largest[area], bytes: bytes) {
+                    model.navigate(.group(area))
+                }
+                Divider()
             }
-            Spacer()
-        }.padding(18)
+            if report.issues > 0 {
+                Text("\(report.issues) entries couldn’t be read. Totals are partial. Check Privacy & Security in System Settings.")
+                    .foregroundStyle(.secondary).padding(.top, 12)
+            }
+        }
+    }
+
+    private var scanScope: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Included in this scan").font(.title3.weight(.semibold)).padding(.bottom, 12)
+            Divider()
+            scope("Library", "Caches, Application Support, logs and app containers")
+            scope("Temporary files", "Scratch folders and files left behind by apps")
+            scope("Hidden files", "Settings, tool data and local caches")
+            scope("Home folders", "Large folders and folders with many items")
+            scope("Workspaces", "Dependencies and build output")
+            scope("Trash", "Items still taking up space on this Mac")
+            Text("Scans stay on your Mac. macOS may ask for access to some folders.")
+                .font(.callout).foregroundStyle(.secondary).padding(.top, 16)
+        }
+    }
+
+    private func scope(_ name: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            Text(name).fontWeight(.medium).frame(width: 124, alignment: .leading)
+            Text(detail).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 12).frame(minHeight: 42)
+            .overlay(alignment: .bottom) { Divider() }
     }
 }
 
-private struct CategoryCard: View {
+private struct CategoryRow: View {
     let area: Area
-    let bytes, total: Int64
+    let largest: DiskItem?
+    let bytes: Int64
     let action: () -> Void
     @State private var hovered = false
-    @State private var visible = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let fraction = Double(bytes) / Double(max(total, 1))
         Button(action: action) {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: area.symbol).foregroundStyle(area.tint).frame(width: 18)
-                    Text(area.rawValue).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.85)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-                HStack(alignment: .firstTextBaseline) {
-                    Text(sizeText(bytes)).font(.system(size: 21, weight: .semibold, design: .rounded))
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(bytes)))
-                    Spacer()
-                    Text(fraction.formatted(.percent.precision(.fractionLength(0)))).foregroundStyle(.secondary)
-                }
-                GeometryReader { geo in
-                    Capsule().fill(area.tint.opacity(0.12)).overlay(alignment: .leading) {
-                        Capsule().fill(area.tint.gradient).frame(width: geo.size.width * (visible || reduceMotion ? fraction : 0))
-                    }
-                }.frame(height: 4)
+            HStack(spacing: 12) {
+                Text(area.rawValue).fontWeight(.medium).frame(width: 154, alignment: .leading)
+                Text(largest?.name ?? "—")
+                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(largest.map { shortPath($0.id) } ?? "No items found")
+                Text(sizeText(bytes)).monospacedDigit().frame(width: 100, alignment: .trailing)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).frame(width: 12)
             }
-            .padding(14)
-            .tile()
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(area.tint.opacity(hovered ? 0.6 : 0)))
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(hovered ? Color.primary.opacity(0.05) : .clear)
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hovered = $0 }
-            .onAppear { visible = true }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: visible)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: bytes)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
     }
 }
 
@@ -328,7 +351,7 @@ private struct Preferences: View {
         Form {
             Section("Menu bar") {
                 Toggle("Show free space beside the icon", isOn: $showFree)
-                Toggle("Open Slone at login", isOn: Binding(get: { login }, set: { enabled in
+                Toggle("Open Springclean at login", isOn: Binding(get: { login }, set: { enabled in
                     do {
                         if enabled { try SMAppService.mainApp.register() }
                         else { try SMAppService.mainApp.unregister() }
@@ -353,13 +376,13 @@ private struct Preferences: View {
             } header: {
                 Text("Workspace folders")
             } footer: {
-                Text("Slone looks for build output in common project folders including ~/Source, ~/Developer and ~/Projects. Add other locations to the next scan.")
+                Text("Springclean looks for build output in common project folders including ~/Source, ~/Developer and ~/Projects. Add other locations to the next scan.")
             }
             Section {
                 HStack {
-                    Text("Slone  ·  0.1.0").foregroundStyle(.secondary)
+                    Text("Springclean  ·  0.1.0").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Quit Slone") { NSApp.terminate(nil) }
+                    Button("Quit Springclean") { NSApp.terminate(nil) }
                 }
             }
         }.formStyle(.grouped).scrollContentBackground(.hidden)

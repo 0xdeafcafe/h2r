@@ -30,15 +30,14 @@ struct FileStamp: Codable, Equatable, Sendable {
     }
 }
 
-enum Area: String, CaseIterable, Identifiable, Sendable {
+enum Area: String, Decodable, CaseIterable, Identifiable, Sendable {
     case caches = "Caches"
     case support = "Application Support"
-    case rust = "Rust"
-    case go = "Go"
-    case rush = "Rush"
-    case ai = "AI tools"
+    case temporary = "Temporary files"
+    case trash = "Trash"
+    case personal = "Home folders"
     case projects = "Workspaces"
-    case hidden = "Dotfiles"
+    case hidden = "Hidden files"
     case library = "Library"
     case folder = "Folder"
     var id: Self { self }
@@ -46,11 +45,10 @@ enum Area: String, CaseIterable, Identifiable, Sendable {
     var detail: String {
         switch self {
         case .caches: "App caches, local package stores and logs. Quit the owning app before clearing its cache."
-        case .support: "Apps keep databases, settings and personal documents here. Inspect the contents before moving anything."
-        case .rust: "Cargo downloads, project targets, compiler caches and rustup. Toolchains and settings are inspection only."
-        case .go: "Go build artifacts, downloaded modules and temporary builds. Modules may need network access to rebuild."
-        case .rush: "Session folders, scratch space, kept results and logs. Active work and saved sessions are protected."
-        case .ai: "Local models, agent sessions, editor state and AI caches. History and model stores are inspection only."
+        case .support: "Apps keep databases, settings and personal documents here. Review their contents in Finder."
+        case .temporary: "Temporary files can belong to running apps. Review them in Finder."
+        case .trash: "Items in your Trash still take up space. Use Finder to put them back or empty Trash."
+        case .personal: "Review your local folders by size. Personal files are protected."
         case .projects: "Workspace dependencies, build output and agent worktrees. Source trees stay protected."
         case .hidden: "Hidden files and settings in your home folder. Inspect these in Finder."
         case .library: "Developer tools, device backups and other Library data. Some locations may require additional access."
@@ -59,19 +57,17 @@ enum Area: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum Kind: String, Sendable {
+enum Kind: String, Decodable, Sendable {
     case cache = "Cache"
     case build = "Build output"
-    case support = "App data"
     case locked = "Inspect only"
     case copy = "Duplicate"
     var warning: String {
         switch self {
         case .cache: "Rebuilding may take time and require downloads."
         case .build: "Stop builds and close the workspace first. The next build will be slower."
-        case .support: "May contain documents, databases and account settings. Removing it can reset the app."
-        case .locked: "Protected from removal in Slone."
-        case .copy: "Slone will verify the remaining copy before moving this file."
+        case .locked: "Protected from removal in Springclean."
+        case .copy: "Springclean will verify the remaining copy before moving this file."
         }
     }
 }
@@ -90,6 +86,9 @@ struct DiskItem: Identifiable, Sendable {
     // Order-independent digest of descendant metadata for the final recheck.
     var treeSignature: UInt64 = 0
     var keeper: URL?
+    var crowded: (url: URL, count: Int)?
+    var finding: String?
+    var signal: (url: URL, label: String, bytes: Int64)?
     var id: String { url.path }
     var name: String { label ?? url.lastPathComponent }
     var date: Date { Date(timeIntervalSince1970: Double(latest)) }
@@ -109,7 +108,7 @@ struct DiskItem: Identifiable, Sendable {
         stamp = FileStamp(fixture)
         self.bytes = bytes
         self.kind = kind
-        area = .rust
+        area = .projects
         latest = Int(Date().timeIntervalSince1970) - days * 86400
     }
     #endif
@@ -146,5 +145,21 @@ extension URL {
         guard let resolved = realpath(path, nil) else { return self }
         defer { free(resolved) }
         return URL(fileURLWithPath: String(cString: resolved))
+    }
+}
+
+extension DiskItem {
+    mutating func assess(_ limits: Rules.Thresholds, now: Date = Date()) {
+        finding = nil
+        if let crowded {
+            finding = "\(crowded.count.formatted()) items in \(crowded.url.lastPathComponent)"
+        } else if let signal, signal.bytes >= limits.staleBytes {
+            finding = signal.label + " · " + sizeText(signal.bytes)
+        } else if kind == .cache, bytes >= limits.staleBytes,
+                  now.timeIntervalSince(date) >= Double(limits.staleDays) * 86400 {
+            finding = "Cache unchanged for at least \(limits.staleDays) days"
+        } else if bytes >= limits.bytes {
+            finding = area == .trash ? "Still in Trash" : stamp.isFile ? "Large file" : "\(count.formatted()) files on disk"
+        }
     }
 }

@@ -37,7 +37,7 @@ final class TrashStore {
     init(home: URL, trash: @escaping (URL) throws -> URL) throws {
         self.home = home
         self.trash = trash
-        let directory = home.appendingPathComponent("Library/Application Support/Slone")
+        let directory = home.appendingPathComponent("Library/Application Support/local.springclean.mac")
         journal = directory.appendingPathComponent("Trash.json")
         do {
             history = try JSONDecoder().decode([TrashRecord].self, from: Data(contentsOf: journal))
@@ -66,14 +66,18 @@ final class TrashStore {
             let local = String(path.dropFirst(prefix.count))
             func within(_ root: String) -> Bool { local == root || local.hasPrefix(root + "/") }
             if within("library") {
-                if within("library/application support/slone") || within("library/application support/mobilesync") ||
+                if within("library/application support/local.springclean.mac") ||
+                    within("library/application support/springclean") ||
+                    within("library/application support/mobilesync") ||
                     within("library/application support/clouddocs") { return false }
                 let roots = ["caches", "logs", "developer/xcode/deriveddata",
                              "application support", "developer/xcode/archives"]
                 return roots.contains { local.hasPrefix("library/" + $0 + "/") }
             }
-            if within(".cargo") { return within(".cargo/registry") || within(".cargo/git") }
-            if within(".rustup") { return within(".rustup/downloads") || within(".rustup/tmp") }
+            guard let rules = try? Rules.bundled.get() else { return false }
+            for (root, exceptions) in rules.protectedTrees where within(root) {
+                return exceptions.contains { within(root + "/" + $0) }
+            }
             if [".config", ".ssh", ".gnupg", ".aws", ".netrc", ".git-credentials"].contains(where: within) {
                 return false
             }
@@ -97,7 +101,7 @@ final class TrashStore {
 
     func move(_ item: DiskItem, openPaths: Set<String> = []) throws {
         guard item.kind != .locked, item.issues == 0, Self.allows(item.url, home: home) else {
-            throw TrashError("Slone protects this location.")
+            throw TrashError("Springclean protects this location.")
         }
         try FileManager.default.createDirectory(at: journal.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true,
@@ -140,14 +144,14 @@ final class TrashStore {
             return String(bytes: value.dropFirst(), encoding: .utf8)
         })
         guard task.terminationStatus == 0, !paths.isEmpty else {
-            throw TrashError("Slone couldn't check for open files. No items were moved.")
+            throw TrashError("Springclean couldn't check for open files. No items were moved.")
         }
         return paths
     }
 
     func restore(_ record: TrashRecord) throws {
         guard let index = history.firstIndex(where: { $0.id == record.id }) else {
-            throw TrashError("This item is no longer in Slone’s history.")
+            throw TrashError("This item is no longer in Springclean’s history.")
         }
         let entry = history[index]
         let parent = entry.trashed.deletingLastPathComponent()
