@@ -339,7 +339,8 @@ rest. What it shows follows what the tree has selected
 | a tag (a click on its row, a double-click on a gallery card) | the tag's editor; with Alt, its fields |
 
 A folder's gallery gives way once another tag is in front, or a tag is
-clicked. Search results have no folders and so no gallery.
+clicked. Ranked search results (View by Type) have no folders and so no
+gallery; a filtered tree by folder keeps its folders and their galleries.
 
 **Levels.** `RecentLevels` keeps the last 12 levels opened, newest first and
 once each, in `<data root>/studio/recent-levels.json`. `App::run_action`

@@ -157,14 +157,15 @@ reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
-Search ranks matches (`ui/library.rs` `ranked`): exact names, then exact paths
-and name prefixes, then the named type, then where in the path the words are,
-then tags the open level holds. It reads group codes, type words, pasted paths
-(`path.vehicle`, `tag:vehi:path`) and ignores `halo 2`/`h2`.
+Search words match a tag's name, its full path or its type (`ui/library.rs`
+`ranked`). It reads group codes, type words, pasted paths (`path.vehicle`,
+`tag:vehi:path`) and ignores `halo 2`/`h2`. What the matches look like
+follows **View by**:
 
-The line above the results counts matches against the tags
-searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and
-Reveal in tree opens its folders.
+| View by | While words are typed |
+|---|---|
+| Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
+| Type | A ranked list: exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;
