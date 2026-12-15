@@ -656,3 +656,15 @@ fn the_preview_feeds_on_an_objects_model_and_a_models_render_model() {
     let speed = field(0, Kind::Float { count: 1, hint: Hint::Plain });
     assert!(!fed_by(Some(FourCC(*b"weap")), &speed));
 }
+
+/// `tag.set` refuses a fraction on a whole number field, as the row's box
+/// does (`sheet::integer`): `2.75` is never stored as `2`.
+#[test]
+fn a_fraction_is_refused_on_a_whole_number_field() {
+    let t = crate::play::testing::Temp::new("whole-number");
+    let (app, _, _) = tag_tests::app(&t.0);
+    let weap = tag_tests::weap_id();
+    let refused = set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(2.75));
+    assert!(refused.is_err_and(|e| e.contains("2.75 is not a whole number")));
+    assert!(set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(3.0)).is_ok());
+}
