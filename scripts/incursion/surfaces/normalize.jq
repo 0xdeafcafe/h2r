@@ -23,6 +23,11 @@ def h3_local_context($owner; $family):
   # Keep the borrowed 020_base shaders out of the latter's local evidence.
   elif $owner=="solo/010_jungle" and ($family|test("^(concrete/concrete_spillway(_side)?|metal/metal_floodgate)$")) then "human"
   elif $owner=="solo/030_outskirts" and ($family|test("^(hb_concrete_floor_smooth_out|out_metal_floorplate_cavern|out_tether_dark_girder_metal)$")) then "human"
+  # Installed fittings, Voi factory cladding and the Ark's lift and
+  # activation-room finishes. Do not extend these to reused shader paths.
+  elif $owner=="solo/020_base" and ($family|test("^hb_(drain_metal_2|metal_grate(_trim)?_01)$")) then "human"
+  elif $owner=="solo/040_voi" and ($family|test("^metals/(voi_industrial_grating|metal_factory_outerpanel_([a-g]|[eg]_crudcorner|i(_nostripe)?))$")) then "human"
+  elif $owner=="solo/100_citadel" and ($family|test("^panel_((column|floor|wall)_activation|wall_control_floor_2|elevator|floor_ele(_corner)?)$")) then "forerunner"
   elif ($structural|not) then null
   elif $owner|test("^(dlc/(armory|bunkerworld|docks|ghosttown|lockout|spacecamp|warehouse)|multi/(cyberdyne|deadlock|zanzibar)|solo/020_base)$") then "human"
   elif $owner|test("^(multi/(chill|construct|isolation|salvation|shrine)|dlc/(fortress|sandbox|sidewinder))$") then "forerunner"
