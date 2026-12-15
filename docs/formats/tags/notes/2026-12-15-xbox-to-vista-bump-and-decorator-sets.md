@@ -8,7 +8,9 @@ pointers, and `disc/default.xbe`.
 
 Method: stand-alone Go probes (not kept). One reads the XBE's sections for
 the stream format table `0x0043f408` and the scene palette `0x00468848`
-(`tags::lighting::scene_palette`). One reads each map's tag index and
+(`tags::lighting::scene_palette`).
+
+One reads each map's tag index and
 names, follows each `DECR`'s geometry block info (`+0x38`) to its `blkh`
 block, and compares the inline stream with the tag's vertices (`+0x20`,
 `0x38` bytes). One pairs every Xbox `bitm` holding a P8 bump image with a

@@ -1,6 +1,6 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
-Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back; no imported map has been loaded by the game. Shaders no rule fits are approximated, and tags only Vista's shared map holds are left out.
+Status: Partly built. The owner's two Vista multiplayer maps import whole and build as Xbox-layout maps that read back. One loads in the game and reaches gameplay with its HUD, weapons and objects; the level's own geometry does not draw yet ([In the game](#in-the-game)). Shaders no rule fits are approximated, and tags only Vista's shared map holds are left out.
 Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
@@ -275,13 +275,28 @@ store's shader of the same name, where it has one:
 No re-slotted shader equals the store's shader of its name; why is not
 known.
 
+## In the game
+
+**V** 2026-12-15, a debug `h2 serve` on the clang tier over a data root
+holding both imported levels, driven with `game.load` and
+`session.when` ([agent-api-host.md](../../extensions/agent/agent-api-host.md#loading-a-level)):
+
+| Step | Multiplayer 1 |
+|---|---|
+| `game.load` resolves the stem | yes, as a multiplayer level |
+| The structure BSP loads as a region | yes |
+| Phase `gameplay`, 90 ticks | yes; no panic, no unmapped read |
+| HUD, first-person weapon, objects | draw; the objects are dark |
+| The level's own geometry | 2 of 183 materials draw: the renderer does not decode a 32-bit lightmap page that has a palette |
+| The one world part that draws | every second triangle is missing |
+| The sky | does not draw |
+
 ## Not verified
 
-- Whether a built map loads and plays in the game.
+- Whether the second multiplayer map loads: not tried since its scenario was made to check.
 - Why a re-slotted `shad` differs from the store's of the same name, and whether it draws the same.
 - Whether a refitted or approximated `shad` renders right on the Xbox engine.
 - Whether a settled own sound plays in the game.
-- Whether `h2 import` converts a real Vista folder end to end: the converter has not been run on the owner's maps.
 
 ## Related
 
