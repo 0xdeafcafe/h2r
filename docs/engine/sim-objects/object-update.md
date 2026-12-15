@@ -342,6 +342,11 @@ pick no mode, the gate's no answers that end a run, and the passes'
 `CACHE_TAGS_LOAD` observer). The agent API reads them with the pool's
 fill in [`sim.pools`](../../extensions/agent/agent-api-world.md#simpools).
 
+The register-level `bf380` of the native walk table
+(`engine::sim_objects::callouts::collect`) takes its probe size
+(`collect_frame() - 0x10`), scratch size and mode thresholds from `LIMITS`
+as well.
+
 The pool's storage is sized from `LIMITS` too ("Object storage").
 
 ## Object storage
@@ -423,7 +428,11 @@ placement:
 | entry J's render sample | | `engine::sim_lightmap::VisitMarks` |
 | cluster objects, mark object, marker children, aim candidates, players' BSP pass | `bb430`, `bec70`, `13c5a0`, `1a54a0`, `14b6a0` | `sim_objects::mark_walks` (typed entries in `sim_bridge::sim_object_callouts`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Marks readers") |
 
-No lifted code reads or writes the marks array.
+No lifted code reads or writes the marks array. The aim candidates' object list (`1a54a0`, `push 0x800` at `0x1a5595`)
+holds `mark_walks::aim_object_capacity(marks)` handles: retail's `0x800`,
+or one per slot of a larger pool, in a frame of `0x410 + 4 * capacity`
+(`aim_frame`), so `bb430` lists every object a cone reaches and the
+players' roots fit after them.
 
 `sim_collision::layout::OBJECT_MARKS` and `OBJECT_MARK_SLOTS` name
 retail's array for the kernels' tests; the kernels take the array and the
