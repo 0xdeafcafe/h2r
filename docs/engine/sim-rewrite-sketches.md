@@ -105,15 +105,10 @@ What each phase of [sim-rewrite.md](sim-rewrite.md) takes over: its data, its en
   the parent. It declines, by reason, an override (body `+c0` bit 9), an
   import a type level or a base callout answers, curve kinds 9 and 10, an
   operand off the exact path, a fault and a recursion past 16.
-  `engine::sim_objects::functions::arm` answers at each
-  `bab40` entry the objects driver runs:
-
-  ```
-  entry -> evaluate -> declined?  -> guest answers                  (declined[reason])
-                    -> else       -> Rust answers: out, al, ecx, xmm0  (answered)
-  ```
-
-  `sim.arms` reports it as `objects.function`.
+  It answers the native draws (`engine::sim_objects::functions::library`),
+  the every-tick exports and the native exports the typed `bab40`
+  (`sim_objects::functions::values::value`) asks it for; `bab40` itself
+  runs as that typed kernel, its evaluations guest calls of `ba8c0`.
 - *Parallelism.* Pose and matrix passes run per object in hierarchy waves.
 
 **Sound sim (phase 4).**

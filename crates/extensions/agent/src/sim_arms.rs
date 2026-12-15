@@ -23,7 +23,6 @@ use agent_proto::sim_arms::{Arm, SimArms, Subsystem, method};
 use engine::sim_anim::graph_walk as walk;
 use engine::sim_anim::manager::arm as manager;
 use sim_collision as world;
-use engine::sim_objects::functions::arm as function;
 use engine::sim_objects::functions::parity as objects;
 use engine::sim_objects::native_walk;
 use engine::sim_physics::parity as physics;
@@ -50,7 +49,7 @@ fn read(switches: &Switches) -> SimArms {
         subsystems: vec![
             checked_native("physics", physics_arms()),
             subsystem(switches, "objects", {
-                let mut arms = vec![objects_wire(objects::status()), function_wire(function::status())];
+                let mut arms = vec![objects_wire(objects::status())];
                 arms.extend(walk_wire(native_walk::stats()));
                 arms
             }),
@@ -227,18 +226,6 @@ fn leaf_wire(l: leaf::Leaf, s: leaf::Status) -> Arm {
     Arm { name: format!("seats.leaf.{}", l.name()), answered: s.answered, ..Arm::default() }
 }
 
-/// The function value's arm; `dropped` audits count as declined.
-fn function_wire(s: function::Status) -> Arm {
-    Arm {
-        name: "objects.function".to_owned(),
-        checked: s.checked,
-        matched: s.matched,
-        mismatched: s.mismatched,
-        answered: s.answered,
-        declined: s.declined_total() + s.dropped,
-    }
-}
-
 /// The walks in Rust, one arm per body (`objects.walk.<entry>`): its
 /// segments answered, and its refused calls (every reason) declined.
 /// Nothing is compared.
@@ -379,15 +366,6 @@ mod tests {
     fn sources_map_onto_the_arm_fields() {
         let o = objects_wire(objects::Status { answered: 7, ported_kind: 2, ported_float: 1 });
         assert_eq!((o.checked, o.answered, o.declined), (0, 10, 0));
-        let f = function_wire(function::Status {
-            checked: 8,
-            matched: 8,
-            mismatched: 0,
-            answered: 5,
-            declined: [1, 2, 3, 0, 0, 1],
-            dropped: 2,
-        });
-        assert_eq!((f.name.as_str(), f.checked, f.answered, f.declined), ("objects.function", 8, 5, 9));
         let body = walk::Stats {
             native: 3,
             ..Default::default()

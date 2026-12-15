@@ -409,6 +409,13 @@ with the port's per-node loop as the fallback when it declines
 ([skeleton-walk.md](../engine/skeleton-walk.md)). The frame and the callouts here
 are the same either way.
 
+In play the body is not installed: the typed entry
+`sim_bridge::sim_post_pose::node_matrices_entry` (kernel
+`sim_objects::post_pose::node_matrices`) replaces it, with the same three
+leaves and the same skeleton walk in Rust and the six
+[pose callees](../engine/pose-callees.md) where they answer. The body stays
+in `BODIES` as the oracle of the native-walk differentials.
+
 **Attachment refresh `bef30`** (`post.rs`). Loops over siblings by
 storing the next sibling over its own object argument (`[esp+14]`) and
 jumping back, and recurses into the first child through its own entry
