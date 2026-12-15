@@ -1257,10 +1257,14 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
             _ => game_setup::variants_list(ui, app, gs, actions),
         });
-        // Game variants' inspector has nothing until a variant is open: the
-        // form takes its rail meanwhile, and draws the page's dialogs.
-        let variants = !matches!(doc, Doc::GameContent | Doc::Skulls | Doc::Campaigns);
-        let rail = !variants || game_setup::variant_open(app);
+        // Game variants' inspector has nothing until a variant is open, and
+        // Campaigns' until there is a mission: the centre takes the rail
+        // meanwhile (the variants' form draws the page's dialogs).
+        let rail = match doc {
+            Doc::GameContent | Doc::Skulls => true,
+            Doc::Campaigns => !app.game_setup.campaign.missions.is_empty(),
+            _ => game_setup::variant_open(app),
+        };
         let centre = if rail {
             r[1]
         } else {

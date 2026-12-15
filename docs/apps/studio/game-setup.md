@@ -191,8 +191,8 @@ mission...** picks one, grouped by game. Drag a row to reorder.
 
 With no mission the centre is the page's one prompt: pick a level under
 **Add mission**, or, with no campaign level installed, **Open a disc or
-scenario...**; the inspector waits quietly until there is a mission to
-select (`State::quiet`).
+scenario...**; the inspector is away and the centre takes its rail until
+there is a mission to select (`Studio::game_setup_windows`).
 
 The inspector sets the mission's difficulty, co-op seats, skulls, starting
 location and end trigger volume. **Open level** opens the mission's
