@@ -579,12 +579,14 @@ async fn shield_depleted(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS, AREA_CALLS, REPORT_CALLS, INSTANCE_CALLS, CALLEE_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
-    b.calls_guest_slice(AREA_CALLS);
-    b.calls_guest_slice(REPORT_CALLS);
-    b.calls_guest_slice(INSTANCE_CALLS);
-    b.calls_guest_slice(CALLEE_CALLS);
     b.raw().implement_async(&points::DAMAGE_SCALE, LABEL, |cx| -> EntryFuture { Box::pin(callees::scale_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_CHAIN_WEIGHT, LABEL, |cx| -> EntryFuture { Box::pin(callees::weight_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_REPORT_BUILD, LABEL, |cx| -> EntryFuture { Box::pin(callees::build_entry(cx)) }).replaces_guest();

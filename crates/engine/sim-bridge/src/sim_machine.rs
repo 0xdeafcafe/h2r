@@ -449,10 +449,16 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::MACHINE_UPDATE];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list").
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::MACHINE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

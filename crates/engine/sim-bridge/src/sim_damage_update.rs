@@ -530,11 +530,17 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_DAMAGE_UPDATE];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list"). Another feature's `before` and `after` on the
     // point (the Halo 1 health model's) run around it in the point's chain.
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::OBJECT_DAMAGE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

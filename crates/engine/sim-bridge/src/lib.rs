@@ -59,6 +59,22 @@ pub mod sim_damage_update;
 pub mod sim_damage_leaves;
 pub mod sim_damage_appliers;
 pub mod sim_object_writers;
+pub mod typed_entries;
+// The typed object entries the port's lanes fill, one module each
+// (`typed_entries::ALL`).
+pub mod sim_object_callouts;
+pub mod sim_wake_getters;
+pub mod sim_transforms;
+pub mod sim_object_new;
+pub mod sim_object_delete;
+pub mod sim_function_values;
+pub mod sim_object_update;
+pub mod sim_post_pose;
+pub mod sim_type_imports_a;
+pub mod sim_poses_crate;
+pub mod sim_vehicle_import;
+pub mod sim_type_imports_b;
+pub mod sim_vehicle_forces;
 pub mod sim_sound;
 pub mod sim_ext;
 pub mod tag_names;

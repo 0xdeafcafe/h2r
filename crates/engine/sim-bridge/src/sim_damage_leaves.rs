@@ -242,6 +242,13 @@ macro_rules! boxed {
     };
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::DAMAGE_INFO, LABEL, boxed!(info)).replaces_guest();
     b.raw().implement_async(&points::DAMAGE_BLOCK_ELEMENT, LABEL, boxed!(block_element)).replaces_guest();

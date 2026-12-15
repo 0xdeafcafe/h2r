@@ -260,11 +260,16 @@ async fn run_tags_only(cx: Cx, addr: u32, sig: Sig, body: sim_ai::entry::TagsThu
     })
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[],
+    // The functions the ports call that stay the guest's.
+    calls: &[engine::ai_update::callees::ADDRESSES, sim_ai::lifecycle::GUEST_CALLS],
+    install,
+};
+
 /// Installs every entry of `sim-ai` the guest calls from outside the AI.
 pub(crate) fn install(b: &mut Builder) {
-    // The functions the ports call that stay the guest's.
-    b.calls_guest_slice(engine::ai_update::callees::ADDRESSES);
-    b.calls_guest_slice(sim_ai::lifecycle::GUEST_CALLS);
     for (_, entries) in sim_ai::all_entries() {
         for e in entries {
             if NOT_INSTALLED.contains(&e.addr) {

@@ -354,8 +354,14 @@ const CALLS: &[u32] = &[
     AI_POST_OUT,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(CALLS);
     // The opt-in creature probe's `before` (`game::actor_net::creature`)
     // answers a replica and otherwise continues into these; it never
     // transfers to the guest body, so they replace it.

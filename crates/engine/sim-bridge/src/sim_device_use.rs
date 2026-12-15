@@ -280,8 +280,14 @@ pub const REPLACED: [&points::Point; 10] = [
     &points::CONTROL_PROMPT,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::DEVICE_ROUND_RESET, LABEL, |cx| -> EntryFuture { Box::pin(round_reset_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::CONTROL_PRESS, LABEL, |cx| -> EntryFuture { Box::pin(control_press_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::CONTROL_TOUCH, LABEL, |cx| -> EntryFuture { Box::pin(control_touch_entry(cx)) }).replaces_guest();
