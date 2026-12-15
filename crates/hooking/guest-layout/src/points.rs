@@ -3736,6 +3736,17 @@ points! { ALL;
     OBJECT_CLUSTER_FIRST_COLLIDEABLE @ 0x000b_8940: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// The same for the cluster's other list.
     OBJECT_CLUSTER_FIRST_OTHER @ 0x000b_8a10: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    // The lifted readers of the object visit marks, typed (docs/engine/sim-objects/object-update.md, "Visit marks").
+    /// Every object referenced in `count` clusters (an `i16` array), once, into `out` up to `capacity`: the collideable list under `lists` bit 0, the other under bit 1.
+    OBJECT_CLUSTER_OBJECTS @ 0x000b_b430: [fn(lists: stack 0, count: stack 1, clusters: stack 2, capacity: stack 3, out: stack 4) -> ax ret 20]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Marks an object with the current visit generation; 1 when it was not marked.
+    OBJECT_MARK @ 0x000b_ec70: [fn(object: eax) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The children of an object whose `+18` node is the marker `name`'s: each leaves the object and attaches again (`OBJECT_UNPARENT`, `OBJECT_ATTACH`).
+    OBJECT_MARKER_CHILDREN @ 0x0013_c5a0: [fn(object: esi, name: eax, a: stack 0, b: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// An attached object leaves its parent: the script's `objects_detach`, the grenade release and the delete tree call it.
+    OBJECT_UNPARENT @ 0x000b_9a90: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A child attaches to a parent (`eax` and `a` as `13c5a0` passes them).
+    OBJECT_ATTACH @ 0x000b_8ee0: [fn(marker: eax, parent: stack 0, a: stack 1, child: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
 }
 
 /// The point at `base`, if the table names one.

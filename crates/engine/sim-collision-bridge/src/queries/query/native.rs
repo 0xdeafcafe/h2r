@@ -147,8 +147,11 @@ impl Prediction {
         let flags = p.flags;
         // Compare untouched slots too. The cluster table ends at the
         // instance active byte. The instance table ends at PLAYERS_GLOBALS.
-        // The visit kernel bounds the object table at 0x800 slots.
-        let mut globals = Vec::with_capacity(3);
+        // The object marks are the in-use byte and generation, then the
+        // installed array (`sim_objects::marks`), retail's 0x800 slots or
+        // a larger pool's.
+        let marks = sim_objects::marks::current();
+        let mut globals = Vec::with_capacity(4);
         for (mask, base, end) in [
             (
                 14,
@@ -160,11 +163,8 @@ impl Prediction {
                 clusters::INSTANCE_ACTIVE,
                 clusters::INSTANCE_MARKS + 4 * super::super::instance::MARK_SLOTS,
             ),
-            (
-                8,
-                layout::VISIT_ACTIVE,
-                layout::OBJECT_MARKS + 4 * layout::OBJECT_MARK_SLOTS,
-            ),
+            (8, layout::VISIT_ACTIVE, layout::VISIT_GENERATION + 4),
+            (8, marks.base, marks.end()),
         ] {
             if flags & mask == 0 {
                 continue;

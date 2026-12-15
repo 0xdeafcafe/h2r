@@ -100,7 +100,7 @@ fn past_the_bound_the_oldest_hit_goes_and_is_counted() {
 
 #[test]
 fn past_their_own_bound_the_oldest_held_hit_goes_and_is_counted() {
-    assert_eq!(MAX_HELD_HITS, 2048);
+    assert_eq!(MAX_HELD_HITS, 0x7fff);
     let mut hits = WideHits::new();
     hits.insert(hit(0x100, 9, 5));
     let n = MAX_HELD_HITS as u32;
