@@ -1471,9 +1471,10 @@ impl App {
 
     /// Drafts can outlive their tabs. Ask about all of them, including
     /// documents outside the current map or the selected editor: the
-    /// unsaved-edits list's draft rows and the map layouts, by name.
+    /// unsaved-edits list's draft rows, the map layouts and the cutscene
+    /// drafts, by name.
     fn unsaved_drafts(&self) -> Vec<String> {
-        let rows = self.draft_rows().into_iter().chain(self.map_mode_rows(None));
+        let rows = self.draft_rows().into_iter().chain(self.map_mode_rows(None)).chain(self.cinematic_draft_rows());
         rows.map(|row| row.label(self)).collect()
     }
     /// The agent API socket the status bar names in a tooltip.

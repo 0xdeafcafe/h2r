@@ -16,8 +16,9 @@
 //! orientation. The points as edited are diffed against the source's and
 //! handed to the scenario session
 //! ([`scenario_edit::Session::set_cinematic_changes`]), which writes them
-//! with the map and counts them as unsaved. The undo stack is the
-//! [`Level`]'s: the points before each edit, one step for a whole drag.
+//! with the map and counts them as unsaved. The points' undo stack is the
+//! shared camera keys' ([`KeyHistory`]): the points before each edit, one
+//! step for a whole drag.
 //!
 //! Playing is the paired game's (`cinematic.play`, `cinematic.stop`,
 //! `crate::api::cinematics::game_call`). Scrubbing is Studio's own: the
@@ -28,12 +29,18 @@
 //! actors, lines and calls. A shot retimed or added is a source edit of
 //! the script, compiled into the map through the Scripts tool's compiler
 //! ([`super::App::script_compile`]); a map whose scripts do not compile
-//! here keeps the edit as the cutscene's pending source
-//! ([`CinematicsTool::pending`]), shown on its timeline and named by
-//! `cine.read`, until the compile goes through.
+//! here keeps the edit as the cutscene's draft
+//! ([`CinematicsTool::pending`]) with why, shown on its timeline, named by
+//! `cine.read` and listed with the unsaved edits until the compile goes
+//! through. A shot's undo takes back its own compile, never a later one
+//! made in the Scripts tool ([`ShotStep::compile`]).
+//!
+//! One history orders the point, shot and curve edits ([`history`]): the
+//! page's Undo and Redo and Cmd-Z while the page is in front step it.
 
 pub mod curves;
 pub mod curves_edit;
+pub mod history;
 pub mod seek;
 pub mod set_piece;
 pub mod take;
@@ -47,6 +54,7 @@ use hs::cinematic::{self, Form, Timeline};
 use scenario_edit::geometry::{self, Camera, Exact, Vec3};
 use serde_json::json;
 
+use super::camera_keys::KeyHistory;
 use crate::play::camera::{Mode, Pose};
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
@@ -80,10 +88,9 @@ pub struct Level {
     pub points: Vec<CameraPoint>,
     pub flags: Vec<Flag>,
     pub titles: Vec<Title>,
-    undo: Vec<Vec<CameraPoint>>,
-    redo: Vec<Vec<CameraPoint>>,
-    /// The points before the drag in progress.
-    gesture: Option<Vec<CameraPoint>>,
+    /// The points before each edit and before the drag in progress: the
+    /// shared camera keys' history ([`KeyHistory`]).
+    keys: KeyHistory<CameraPoint>,
 }
 
 impl Level {
@@ -116,10 +123,10 @@ impl Level {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.keys.can().0
     }
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.keys.can().1
     }
 
     /// The writes that turn the source's points into these: each changed
@@ -218,6 +225,10 @@ pub enum CinematicAction {
     },
     /// Undo the last shot edit.
     ShotUndo,
+    /// Undo (or redo) the cinematic's last edit, a point, a shot or a
+    /// curve's keys ([`history`]): the page's Undo and Redo, and Cmd-Z
+    /// while the page is in front.
+    Undo { redo: bool },
     /// Give shot `shot` of the shown cutscene `travel` ticks of travel.
     SetTravel { shot: usize, travel: u32 },
     /// Give shot `shot` a cut style (cut, ease, travel).
@@ -308,17 +319,22 @@ pub struct Pending {
     pub why: String,
 }
 
-/// One shot edit, for its undo.
+/// One shot edit of cutscene `name`, for its undo and redo: the source the
+/// map's scripts held for it and its draft, before and after.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ShotStep {
-    /// Compiled into the map: the Scripts tool's undo takes it back.
-    Compiled,
-    /// Held as pending source: what cutscene `name` held before (`None`:
-    /// no pending source, the map's own).
-    Pending {
-        name: String,
-        before: Option<Pending>,
-    },
+pub struct ShotStep {
+    pub name: String,
+    /// The map's source of the cutscene before and after, when the edit
+    /// compiled into the map; none when the map was not touched.
+    pub compiled: Option<(String, String)>,
+    /// The Scripts compile that put the source the map holds for it now
+    /// (the edit's, or its undo's). While that compile is the one on top
+    /// of the Scripts tool's stack it is the step taken back (or put
+    /// again); else the source is compiled anew, so a later compile made
+    /// in the Scripts tool is never the one undone.
+    pub compile: Option<u64>,
+    /// The draft (a source that did not compile) before and after.
+    pub draft: (Option<Pending>, Option<Pending>),
 }
 
 /// How a shot edit went.
@@ -375,8 +391,12 @@ pub struct CinematicsTool {
     pub piece: Option<Result<set_piece::SetPiece, String>>,
     /// Source edits that did not compile, by cutscene name (lower case).
     pub pending: BTreeMap<String, Pending>,
-    /// Shot edits, latest last.
+    /// Shot edits, latest last, and the undone ones, the next redo last.
     pub shot_undo: Vec<ShotStep>,
+    pub shot_redo: Vec<ShotStep>,
+    /// The order of the edits across the points, the shots and the curves:
+    /// what the page's Undo and Cmd-Z step ([`history`]).
+    pub history: history::History,
     /// The world revision the tool was read at: a re-read at the same one
     /// (a compile) keeps the selection, the playhead and the shot edits.
     read_rev: Option<u64>,
@@ -766,7 +786,8 @@ impl super::App {
             return;
         }
         // A re-read at the revision already read is a compile's: the
-        // shown cutscene, its playhead and the shot edits stay.
+        // shown cutscene, its playhead, the camera points as edited and
+        // the history stay.
         let same = rev.is_some() && self.cinematics.read_rev == rev;
         let previous_scene = self.cinematics.selected.clone();
         let kept = same.then(|| {
@@ -777,6 +798,7 @@ impl super::App {
                 std::mem::take(&mut t.pending),
                 std::mem::take(&mut t.shot_undo),
                 (t.view, t.picked.take(), std::mem::take(&mut t.props), t.preview.take()),
+                (std::mem::take(&mut t.shot_redo), std::mem::take(&mut t.history), t.level.take()),
             )
         });
         // The game's state and the open request outlive any map.
@@ -875,9 +897,18 @@ impl super::App {
         self.cinematics.unread = unread;
         self.cinematics.facts = facts;
         self.cinematics.level = Some(level);
-        if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview))) = kept {
+        if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview), (shot_redo, history, level))) =
+            kept
+        {
             self.cinematics.pending = pending;
             self.cinematics.shot_undo = shot_undo;
+            self.cinematics.shot_redo = shot_redo;
+            self.cinematics.history = history;
+            // The map's points have not changed: the edited ones and their
+            // history stay.
+            if let Some(Ok(level)) = level {
+                self.cinematics.level = Some(Ok(level));
+            }
             self.cinematics.view = view;
             self.cinematics.picked = picked;
             self.cinematics.props = props;
@@ -965,10 +996,11 @@ impl super::App {
         let before = self.cinematic_apply(points)?;
         let level = self.cinematic_level()?;
         if gesture {
-            level.gesture.get_or_insert(before);
+            level.keys.drag(&before);
         } else {
-            level.undo.push(level.gesture.take().unwrap_or(before));
-            level.redo.clear();
+            let before = level.keys.take_drag().unwrap_or(before);
+            level.keys.record(before);
+            self.cinematic_record(history::Kind::Point);
         }
         self.cinematic_show();
         Ok(())
@@ -980,19 +1012,19 @@ impl super::App {
         let Some(Ok(level)) = self.cinematics.level.as_mut() else {
             return false;
         };
-        let Some(before) = level.gesture.take() else {
+        let points = level.points.clone();
+        let Some(moved) = level.keys.end(&points) else {
             return false;
         };
-        if before != level.points {
-            level.undo.push(before);
-            level.redo.clear();
+        if moved {
+            self.cinematic_record(history::Kind::Point);
         }
         true
     }
 
     /// Whether a drag on a camera point is in progress.
     pub fn cinematic_in_gesture(&self) -> bool {
-        self.cinematics.level().is_some_and(|l| l.gesture.is_some())
+        self.cinematics.level().is_some_and(|l| l.keys.dragging())
     }
 
     /// Undo (or, with `redo`, redo) the last camera point edit; `false`
@@ -1000,36 +1032,15 @@ impl super::App {
     pub fn cinematic_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.cinematic_gesture_end();
         let level = self.cinematic_level()?;
-        let Some(target) = (if redo {
-            level.redo.pop()
-        } else {
-            level.undo.pop()
-        }) else {
+        let Some(target) = level.keys.peek(redo).cloned() else {
             return Ok(false);
         };
-        match self.cinematic_apply(target.clone()) {
-            Ok(now) => {
-                let level = self.cinematic_level()?;
-                let stack = if redo {
-                    &mut level.undo
-                } else {
-                    &mut level.redo
-                };
-                stack.push(now);
-                self.cinematic_show();
-                Ok(true)
-            }
-            Err(e) => {
-                let level = self.cinematic_level()?;
-                let stack = if redo {
-                    &mut level.redo
-                } else {
-                    &mut level.undo
-                };
-                stack.push(target);
-                Err(e)
-            }
-        }
+        // The step leaves its stack only once the session takes it.
+        let now = self.cinematic_apply(target)?;
+        self.cinematic_level()?.keys.stepped(redo, now);
+        self.cinematics.history.stepped(history::Kind::Point, redo);
+        self.cinematic_show();
+        Ok(true)
     }
 
     /// Show cutscene `name` with the playhead at its first tick.
@@ -1239,6 +1250,11 @@ impl super::App {
                 .and_then(|name| self.cinematic_add_shot(&name, after, &point, ticks, travel))
                 .map(|landed| self.cinematic_landed(landed)),
             CinematicAction::ShotUndo => self.cinematic_shot_undo().map(|_| ()),
+            CinematicAction::Undo { redo } => self.cinematic_history_step(redo).map(|stepped| {
+                if !stepped {
+                    self.info(format!("Cinematics: nothing to {}", if redo { "redo" } else { "undo" }));
+                }
+            }),
             CinematicAction::SetTravel { shot, travel } => self
                 .cinematic_selected_name()
                 .and_then(|name| self.cinematic_set_travel(&name, shot, travel))
@@ -1324,7 +1340,7 @@ impl super::App {
                 self.cinematic_curve_cue(&actor, cue);
                 Ok(())
             }
-            CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),
+            CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo).map(|_| ()),
             CinematicAction::Stop if self.cinematics.scrubbing => {
                 // The put back runs on the seek thread: the frame is not
                 // held for a slow snapshot, and its answer comes through
@@ -1384,6 +1400,11 @@ impl super::App {
         if let Some(p) = self.cinematics.pending_of(name) {
             return Ok(p.source.clone());
         }
+        self.cinematic_map_source(name)
+    }
+
+    /// Cutscene `name`'s source as the map's scripts hold it, decompiled.
+    fn cinematic_map_source(&self, name: &str) -> Result<String, Refusal> {
         let l = self.scripts_loaded().map_err(Refusal::Refused)?;
         l.entries
             .iter()
@@ -1470,36 +1491,35 @@ impl super::App {
     }
 
     /// Give cutscene `name` the source `new`: compiled into the map when
-    /// the compiler takes it, else held as pending source. One undo step.
+    /// the compiler takes it, else kept as its draft with why. One undo
+    /// step of the shots and of the cinematic's history.
     fn cinematic_source_edit(&mut self, name: &str, new: String) -> Result<Landed, Refusal> {
         let key = name.to_ascii_lowercase();
-        let before = self.cinematics.pending.get(&key).cloned();
+        let map_before = self.cinematic_map_source(name).ok();
+        // The draft goes before the compile re-reads the rows, so the
+        // row's timeline is the map's again once it compiles.
+        let draft_before = self.cinematics.pending.remove(&key);
         let landed = match self.script_compile(&new, Some(name), true) {
             Ok(_) => Landed::Compiled,
             Err(e) => Landed::Pending(e.line()),
         };
         // A compile re-reads the tool (same revision: the edits stay).
         self.sync_cinematics();
+        let mut step = ShotStep { name: name.to_owned(), compiled: None, compile: None, draft: (draft_before, None) };
         match &landed {
             Landed::Compiled => {
-                self.cinematics.pending.remove(&key);
-                self.cinematics.shot_undo.push(ShotStep::Compiled);
+                step.compiled = map_before.map(|before| (before, new));
+                step.compile = self.scripts.edit.as_ref().and_then(|d| d.top(false));
             }
             Landed::Pending(why) => {
-                self.cinematics.pending.insert(
-                    key,
-                    Pending {
-                        source: new,
-                        why: why.clone(),
-                    },
-                );
-                self.cinematics.shot_undo.push(ShotStep::Pending {
-                    name: name.to_owned(),
-                    before,
-                });
+                let draft = Pending { source: new, why: why.clone() };
+                self.cinematics.pending.insert(key, draft.clone());
+                step.draft.1 = Some(draft);
                 self.cinematic_pending_timeline(name);
             }
         }
+        self.cinematics.shot_undo.push(step);
+        self.cinematic_record(history::Kind::Shot);
         self.cinematic_hold_playhead();
         self.cinematic_read_piece();
         Ok(landed)
@@ -1554,37 +1574,137 @@ impl super::App {
 
     /// Undo the last shot edit; `false` when there is none.
     pub fn cinematic_shot_undo(&mut self) -> Result<bool, Refusal> {
+        self.cinematic_shot_step(false)
+    }
+
+    /// Undo (or, with `redo`, redo) the last shot edit; `false` when there
+    /// is none. The step leaves its stack only once it is taken.
+    pub fn cinematic_shot_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.sync_cinematics();
-        let Some(step) = self.cinematics.shot_undo.pop() else {
+        let t = &mut self.cinematics;
+        let Some(mut step) = (if redo { t.shot_redo.pop() } else { t.shot_undo.pop() }) else {
             return Ok(false);
         };
-        match step {
-            ShotStep::Compiled => {
-                if let Err(e) = self.script_step(false) {
-                    self.cinematics.shot_undo.push(ShotStep::Compiled);
-                    return Err(Refusal::Refused(e.line()));
-                }
-                self.sync_cinematics();
-            }
-            ShotStep::Pending { name, before } => {
-                let key = name.to_ascii_lowercase();
-                match before {
-                    Some(p) => {
-                        self.cinematics.pending.insert(key, p);
-                        self.cinematic_pending_timeline(&name);
-                    }
-                    None => {
-                        self.cinematics.pending.remove(&key);
-                        // The row's timeline goes back to the map's.
-                        self.cinematics.for_rev = None;
-                        self.sync_cinematics();
-                    }
-                }
-            }
-        }
+        let done = self.cinematic_shot_put(&mut step, redo);
+        let t = &mut self.cinematics;
+        let stack = if done.is_ok() == redo { &mut t.shot_undo } else { &mut t.shot_redo };
+        stack.push(step);
+        done?;
+        self.cinematics.history.stepped(history::Kind::Shot, redo);
         self.cinematic_hold_playhead();
         self.cinematic_read_piece();
         Ok(true)
+    }
+
+    /// Put cutscene `step.name` as it was before `step` (`redo`: after):
+    /// the map's source, then the draft. The map's source comes back by
+    /// taking back (or putting again) the step's own compile while it is
+    /// the one on top of the Scripts tool's stack, else by compiling it
+    /// anew: a later compile made in the Scripts tool stays.
+    fn cinematic_shot_put(&mut self, step: &mut ShotStep, redo: bool) -> Result<(), Refusal> {
+        if let Some((before, after)) = &step.compiled {
+            let top = self.scripts.edit.as_ref().and_then(|d| d.top(redo));
+            if step.compile.is_some() && top == step.compile {
+                self.script_step(redo).map_err(|e| Refusal::Refused(e.line()))?;
+            } else {
+                let source = if redo { after } else { before };
+                self.script_compile(source, Some(&step.name), true).map_err(|e| {
+                    Refusal::Refused(format!("{} did not compile back: {}", step.name, e.line()))
+                })?;
+                step.compile = self.scripts.edit.as_ref().and_then(|d| d.top(false));
+            }
+        }
+        let key = step.name.to_ascii_lowercase();
+        match if redo { &step.draft.1 } else { &step.draft.0 } {
+            Some(draft) => self.cinematics.pending.insert(key, draft.clone()),
+            None => self.cinematics.pending.remove(&key),
+        };
+        // The rows again: the map's scripts, each draft's timeline over its
+        // row.
+        self.cinematics.for_rev = None;
+        self.sync_cinematics();
+        Ok(())
+    }
+
+    /// An edit landed on `kind`'s stack: the cinematic's history takes it,
+    /// and the undone shot and point edits no longer redo.
+    pub(crate) fn cinematic_record(&mut self, kind: history::Kind) {
+        self.cinematics.history.push(kind);
+        self.cinematics.shot_redo.clear();
+        if let Some(Ok(level)) = self.cinematics.level.as_mut() {
+            level.keys.forget_redo();
+        }
+    }
+
+    /// Undo (or, with `redo`, redo) the cinematic's last edit, whichever
+    /// stack holds it ([`history`]): a camera point's (then written to the
+    /// paired game), a shot's or a recording's keys. The page's Undo and
+    /// Redo and the Edit menu's (Cmd-Z, `EditOwner::Cinematic`) run this.
+    /// `false` when there is none.
+    pub fn cinematic_history_step(&mut self, redo: bool) -> Result<bool, Refusal> {
+        self.sync_cinematics();
+        while let Some(kind) = self.cinematics.history.next(redo) {
+            let stepped = match kind {
+                history::Kind::Point => {
+                    let stepped = self.cinematic_step(redo)?;
+                    if stepped && let Some(i) = self.cinematics.point {
+                        self.cinematic_push_live(i);
+                    }
+                    stepped
+                }
+                history::Kind::Shot => self.cinematic_shot_step(redo)?,
+                history::Kind::Curve => self.cinematic_curve_step(redo)?,
+            };
+            if stepped {
+                return Ok(true);
+            }
+            // Its stack had no step left: another tool took it back.
+            self.cinematics.history.forget(redo);
+        }
+        Ok(false)
+    }
+
+    /// Whether the cinematic's history can undo, and redo. None for a map
+    /// the page has not read yet.
+    pub fn cinematic_can(&self) -> (bool, bool) {
+        if !self.cinematic_read_current() {
+            return (false, false);
+        }
+        self.cinematics.history.can()
+    }
+
+    /// The tool was last read for the map open now (or for none, with none
+    /// open): its history and drafts are this map's.
+    fn cinematic_read_current(&self) -> bool {
+        let rev = self.session.is_open().then(|| self.session.world_rev());
+        self.cinematics.read_rev == rev
+    }
+
+    /// The cutscenes that hold a draft (a shot edit whose recompile
+    /// failed), by name, each with why: the unsaved-edits list's rows
+    /// (`App::cinematic_draft_rows`). None for a map the page has not read.
+    pub fn cinematic_drafts(&self) -> Vec<(String, String)> {
+        if !self.cinematic_read_current() {
+            return Vec::new();
+        }
+        let named = |key: &str| match &self.cinematics.rows {
+            Some(Ok(rows)) => rows.iter().find(|r| r.name.eq_ignore_ascii_case(key)).map(|r| r.name.clone()),
+            _ => None,
+        };
+        self.cinematics
+            .pending
+            .iter()
+            .map(|(key, p)| (named(key).unwrap_or_else(|| key.clone()), p.why.clone()))
+            .collect()
+    }
+
+    /// Drop cutscene `name`'s draft: its row is the map's source again.
+    pub fn cinematic_drop_draft(&mut self, name: &str) {
+        if self.cinematics.pending.remove(&name.to_ascii_lowercase()).is_some() {
+            self.cinematics.for_rev = None;
+            self.sync_cinematics();
+            self.cinematic_read_piece();
+        }
     }
 
     /// The panel's line for a shot edit.

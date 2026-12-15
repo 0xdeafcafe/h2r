@@ -11,6 +11,8 @@
 //! ([`App::edit_fallback`]). The Fonts page with a font open is the one
 //! link page with a stack of its own: the font is the whole chain, and a
 //! step it lacks is off rather than taken from an editor behind the page.
+//! The Cinematics page is the cinematic's history alone
+//! ([`EditOwner::Cinematic`]).
 //! Whether a direction can run, what runs and
 //! what the menu says are all this one lookup, so they cannot disagree. A
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
@@ -32,6 +34,11 @@ pub enum EditOwner {
     /// header's Undo and Redo and the keys take the same step
     /// (`App::font_step`).
     Font,
+    /// The cinematic's history, while the Cinematics page is in front: its
+    /// points, shots and curves in the order they were edited. The page's
+    /// Undo and Redo and the keys run the same call
+    /// (`App::cinematic_history_step`).
+    Cinematic,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -50,6 +57,12 @@ impl App {
         // from it reveals it first ([`Self::edit_run`]).
         if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_)) {
             return Vec::new();
+        }
+        // The Cinematics page claims the keys for the cinematic: a step it
+        // lacks falls to the stacks the map's unsaved mark counts, brought
+        // forward and named, never silently to the session behind the page.
+        if matches!(self.front_page(), super::shell::Page::Cinematics) {
+            return vec![EditOwner::Cinematic];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -98,6 +111,7 @@ impl App {
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
+            EditOwner::Cinematic => self.cinematic_can(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -166,6 +180,7 @@ impl App {
             EditOwner::Water => "Water".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
@@ -190,6 +205,7 @@ impl App {
                 self.environment_undo_redo(undo);
             }
             Some(EditOwner::Font) => self.font_step(!undo),
+            Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -208,6 +224,11 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
+            EditOwner::Cinematic => {
+                if let Err(why) = self.open_page("cinematics") {
+                    self.error(why);
+                }
+            }
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

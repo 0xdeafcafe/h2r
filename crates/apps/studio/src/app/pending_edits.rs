@@ -36,6 +36,10 @@ use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
 /// is a renderer override pushed to a paired game, not a file.
 const SHADER_SAVE: &str = "a shader override is pushed, not saved: Review opens the tag, where Override (WGSL) pushes it to the paired game; the exit drops the draft";
 
+/// Why the list cannot save a cutscene's draft, and what does: the draft
+/// is source the map's scripts did not take.
+const CINEMATIC_SAVE: &str = "its recompile failed, so the map's scripts do not hold it: Review opens it on the Cinematics page, with why; the exit drops the draft";
+
 /// What an action would drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -115,6 +119,9 @@ pub enum Item {
     /// A shader override's WGSL draft, by its pass of a shader tag and the
     /// tag's name when the row was made: reviewed on the tag's page.
     Shader { key: ShaderKey, name: String },
+    /// A cutscene's draft, a shot edit whose recompile failed, by its map
+    /// and the cutscene's name: reviewed on the map's Cinematics page.
+    Cinematic { map: String, name: String },
 }
 
 impl PendingEdit {
@@ -168,6 +175,7 @@ impl PendingEdit {
                 Item::Tab(Doc::Forge) => Some("Saved on the Forge variant's tab: Review opens it"),
                 Item::Tab(Doc::SourceAsset(_)) => Some("Saved on the pose's tab: Review opens it"),
                 Item::Shader { .. } => Some(SHADER_SAVE),
+                Item::Cinematic { .. } => Some(CINEMATIC_SAVE),
                 _ => None,
             },
             _ => None,
@@ -295,6 +303,8 @@ impl App {
         // session's map): another map's tool state starts afresh.
         let leaving = if scope == Scope::Map { self.session.map_name() } else { None };
         out.extend(self.map_mode_rows(leaving));
+        // The open map's cutscene drafts: they go with the map.
+        out.extend(self.cinematic_draft_rows());
         let env = &self.pairing.environment;
         if let Some(map) = &env.map
             && env.dirty()
@@ -398,6 +408,26 @@ impl App {
             out.push(row("Campaign".into(), Some(self.doc_key(Doc::Campaigns)), Item::Tab(Doc::Campaigns)));
         }
         out
+    }
+
+    /// The open map's cutscene drafts: each shot edit whose recompile
+    /// failed, kept with why until it compiles
+    /// ([`super::cinematics::CinematicsTool::pending`]). Each is a row with
+    /// the reason; Review opens the Cinematics page on it.
+    pub(super) fn cinematic_draft_rows(&self) -> Vec<PendingEdit> {
+        let Some(map) = self.loaded_map().or_else(|| self.session.map_name()) else {
+            return Vec::new();
+        };
+        self.cinematic_drafts()
+            .into_iter()
+            .map(|(name, why)| {
+                PendingEdit::Draft(Draft {
+                    label: format!("Cinematic draft · {name} · {map} (did not compile: {why})"),
+                    page: Some("cinematics".into()),
+                    item: Item::Cinematic { map: map.to_owned(), name },
+                })
+            })
+            .collect()
     }
 
     /// The Firefight and Siege layouts that differ from their saved map
@@ -593,6 +623,7 @@ impl App {
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
+            Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),
             Item::Tab(_) | Item::Animation { .. } => Err("its own editor saves it: Review opens it".into()),
         }
     }
@@ -652,6 +683,9 @@ impl App {
                 if self.game_setup.variants.dirty() {
                     self.variants_editor().revert();
                 }
+            }
+            PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
+                self.cinematic_drop_draft(name);
             }
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
@@ -786,6 +820,15 @@ impl App {
                     format!("{why}: open the map that has {tag} to see it, or Save writes the draft to {target} as a patch")
                 })?;
                 return self.pixels_open(tag, None);
+            }
+            // The open map's Cinematics page, the cutscene shown with its
+            // draft and why.
+            Item::Cinematic { map, name } => {
+                if self.loaded_map().or_else(|| self.session.map_name()) != Some(map.as_str()) {
+                    return Err(format!("{map} is not open: open it to review {name}'s draft"));
+                }
+                self.open_page("cinematics")?;
+                return self.cinematic_select(name).map_err(|e| e.message().to_owned());
             }
             // The shader tag's page, while the open map holds that tag
             // under the same name (a draft is keyed by the map's tag id).
