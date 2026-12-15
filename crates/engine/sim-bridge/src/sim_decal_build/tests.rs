@@ -1120,3 +1120,142 @@ fn init_asks_for_retails_bytes() {
     assert_eq!(super::init::RECORDS.arena_bytes(), 0x100cc);
     assert_eq!(DecalLimits::RETAIL.groups_bytes(), 0x3c2c);
 }
+
+// The builder's world on a wide map: the two-square floor of `bsp_writes`
+// as a wide level (decoded from its guest records, widened, encoded as a
+// `wgeo` collision block and added as the loader adds one), so every read
+// can be held against the guest BSP it came from.
+
+/// The pointer of the wide BSP's empty header: unmapped, so a guest read of
+/// it faults.
+const BSP_WIDE: u32 = 0x0077_0000;
+
+/// The floor as a level of one wide BSP named [`BSP_WIDE`].
+fn wide_floor() -> sim_collision::wide_level::WideLevel {
+    use sim_collision::Bsp;
+    use sim_collision::synth::{CONSTS, Image};
+    let mut w = Writes::new();
+    bsp_writes(&mut w);
+    let mut img = Image::new(BSP, 0x5000);
+    for (at, b) in &w {
+        img.put(*at, b);
+    }
+    let header = Bsp::read_header(&img, BSP).expect("the floor's header");
+    let bsp = Bsp::decode(&img, BSP, header, &CONSTS).expect("the floor decodes");
+    let wide = bsp.wide(&img).expect("the floor widens");
+    let block = sim_collision::bsp::encode_collision(&[wide]);
+    let mut level = sim_collision::wide_level::WideLevel::new();
+    let limits = sim_collision::bsp::wide::past_caps::LIMITS;
+    level.add_block(&block, &limits, &CONSTS, &[BSP_WIDE]).expect("the block adds");
+    level
+}
+
+fn world_over<'c, 'm>(mem: &'c std::cell::RefCell<&'m mut dyn GuestMemory>, wide: Option<world::Wide>) -> world::GuestWorld<'c, 'm> {
+    world::GuestWorld {
+        mem,
+        bsp: BSP,
+        bitmaps: HashMap::new(),
+        asked: std::cell::Cell::new(None),
+        services: TEST,
+        flood_esp: 0,
+        shade_esp: 0,
+        placement_at: PLACE,
+        mxcsr: ENV.mxcsr,
+        x87_control: ENV.x87_control,
+        flood_declined: std::cell::Cell::new(false),
+        wide,
+    }
+}
+
+/// Every surface, edge, vertex and plane the builder reads, and each
+/// surface's ring, are the same from the wide BSP as from the guest's.
+#[test]
+fn the_wide_world_reads_what_the_guest_bsp_holds() {
+    use sim_effects::decal_build::{DecalWorld, EdgeId, PlaneId, SurfaceId, VertexId};
+    let level = wide_floor();
+    let wide = world::Wide { id: 0, bsp: level.bsp(0).unwrap().clone(), edges: level.edges(0).unwrap().clone() };
+    let mut w = Writes::new();
+    bsp_writes(&mut w);
+    let mut g = fake(&w);
+    let mut empty = FakeGuest::new();
+    let guest_mem = std::cell::RefCell::new(&mut g as &mut dyn GuestMemory);
+    let wide_mem = std::cell::RefCell::new(&mut empty as &mut dyn GuestMemory);
+    let guest = world_over(&guest_mem, None);
+    let wide = world_over(&wide_mem, Some(wide));
+    assert_eq!((guest.edge_count(), wide.edge_count()), (7, 7));
+    for i in 0..3 {
+        assert_eq!(wide.surface(SurfaceId::new(i)), guest.surface(SurfaceId::new(i)), "surface {i}");
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        assert_eq!(wide.surface_vertices(SurfaceId::new(i), &mut a), guest.surface_vertices(SurfaceId::new(i), &mut b));
+        assert_eq!(a, b, "surface {i}'s ring");
+    }
+    for i in 0..8 {
+        assert_eq!(wide.edge(EdgeId::new(i)), guest.edge(EdgeId::new(i)), "edge {i}");
+    }
+    for i in 0..7 {
+        assert_eq!(wide.vertex(VertexId::new(i)), guest.vertex(VertexId::new(i)), "vertex {i}");
+    }
+    for i in 0..2 {
+        assert_eq!(wide.plane(PlaneId::new(i)), guest.plane(PlaneId::new(i)), "plane {i}");
+    }
+    assert!(wide.surface(SurfaceId::new(1)).is_some());
+    assert!(wide.surface(SurfaceId::new(2)).is_none(), "past the BSP");
+}
+
+/// The whole call twice from one memory: over the guest BSP, and on a wide
+/// map, where the call names the wide BSP's empty header, the placement
+/// holds no surface word, and its seed is the hit J kept for the record.
+/// Both build the same decal: the arena, the owners, the pool's blocks and
+/// vertices match. With no hit kept, the wide call builds nothing.
+#[test]
+fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
+    use sim_collision::wide_level::{self, WideHit, WideLevel};
+    let s = Seeded { layer: 2, scenario: false, allocates: true, max_overlapping: 0, flags: 0, ..Seeded::new(7) };
+    let mut w = Writes::new();
+    world_writes(&mut w, &s);
+    let run = |bsp: u32, surface: u32| {
+        let mut g = fake(&w);
+        g.put_u32(PLACE + 0x50, surface);
+        for (i, a) in stack_args(&s).iter().enumerate() {
+            g.put_u32(STACK + 4 + 4 * i as u32, if i == 0 { bsp } else { *a });
+        }
+        let before = g.clone();
+        let r = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
+        (before, r)
+    };
+    let guest = run(BSP, 0).1;
+
+    let _one = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    wide_level::install(wide_floor());
+    let (before_missing, missing) = run(BSP_WIDE, NONE);
+    let hit = sim_collision::Hit {
+        fraction: 0.5f32.to_bits(),
+        plane_addr: 0,
+        crossed: 0,
+        leaf: 0,
+        surface: 0,
+        plane: 0,
+        surface_plane: 0,
+        flip: false,
+        flags: 0,
+        breakable: 0,
+        material: 0,
+    };
+    wide_level::hits().insert(WideHit::new(0, &hit, PLACE, 600));
+    let wide = run(BSP_WIDE, NONE).1;
+    wide_level::install(WideLevel::new());
+
+    let (a, b) = (guest.result.expect("the guest call returns"), wide.result.expect("the wide call returns"));
+    assert_eq!((b.eax & 0xff, b.pop), (a.eax & 0xff, a.pop));
+    assert!(wide.calls.is_empty());
+    for (at, len) in [(HEADER, 0x4c), (BITS, 0x80), (DATA, 0x10000), (GROUP_BLOCK, 0x3c2c), (OWNERS, 0x1000), (ALLOCS, 6 * 24), (POOL_BITS, 4)] {
+        assert_eq!(wide.guest.bytes(at, len).unwrap(), guest.guest.bytes(at, len).unwrap(), "{at:#x}");
+    }
+    assert_eq!(wide.guest.bytes(POOL_ALIAS, 0x14000).unwrap(), guest.guest.bytes(POOL_ALIAS, 0x14000).unwrap(), "the vertices");
+
+    let m = missing.result.expect("the call returns");
+    assert_eq!((m.eax & 0xff, m.pop), (0, 0x1c), "no hit kept: no decal");
+    for (at, len) in [(HEADER, 0x4c), (DATA, 0x10000), (GROUP_BLOCK, 0x3c2c), (ALLOCS, 6 * 24)] {
+        assert_eq!(missing.guest.bytes(at, len).unwrap(), before_missing.bytes(at, len).unwrap(), "{at:#x}");
+    }
+}

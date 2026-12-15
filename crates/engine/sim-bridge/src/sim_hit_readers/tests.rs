@@ -13,7 +13,6 @@ use guest_layout::testing::FakeGuest;
 use sim_collision::bsp::wide::past_caps;
 use sim_collision::synth::CONSTS;
 use sim_collision::wide_level::{WideHit, WideLevel};
-use std::sync::Mutex;
 
 /// The frame `0x10cf80` keeps below its entry `ESP`.
 const F: u32 = STACK - 0xb0;
@@ -50,8 +49,8 @@ const OBJECT: u32 = 0xe203_0003;
 const TAG: u32 = 0x0005_0002;
 
 /// Tests that install a wide level, one at a time: the level is
-/// process-wide.
-static LEVEL: Mutex<()> = Mutex::new(());
+/// process-wide, and the decal tests install one too.
+use crate::lifted_diff::WIDE_LEVEL as LEVEL;
 
 fn impulse(cx: Cx) -> EntryFuture {
     Box::pin(impulse_entry(cx))

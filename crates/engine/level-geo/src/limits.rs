@@ -117,6 +117,8 @@ impl GeoCaps {
         // disc polygon sweep has run and a wide twin's program keys type 7
         // and stands a body in a game (docs/engine/wide-geometry.md, W4).
         physics: false,
+        // Built (`sim_bridge::sim_decal_build::world::Wide`), off until its
+        // tests have run and a decal lands on a wide twin in a game.
         decals: false,
     };
 }

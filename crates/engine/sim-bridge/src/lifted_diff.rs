@@ -27,6 +27,9 @@ use runtime::exec::HARNESS_EXIT;
 
 /// Where the entry's stack starts (the return address), on both sides.
 pub const STACK: u32 = 0x0070_0800;
+/// Held by every test that installs a wide level
+/// (`sim_collision::wide_level::install`): the level is process-wide.
+pub static WIDE_LEVEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const STEPS: u32 = 400_000;
 
 /// A guest callee both sides see as a call: its address, how many stack

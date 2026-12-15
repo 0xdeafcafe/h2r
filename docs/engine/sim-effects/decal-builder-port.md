@@ -395,6 +395,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 - That the `0x5938`, `0x21dc`, `0x4040` and `0x1014` frames fit the reserve on every guest thread that reaches `DECAL_CREATE`; retail's stack held them.
 - That `cyclotron` has surfaces of a wrap kind and a `next_decal` chain on the battle rifle's impact effect.
 - That the two scenarios reach `record_clone` and the object matrix path.
+- That `DECAL_CREATE`'s placement is J's result record at the address J wrote it, on a wide map: the seed is the `WideHit` keyed by that address and the tick, and a copy holds none (no decal, a gap).
 
 ## Related
 

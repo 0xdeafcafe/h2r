@@ -26,7 +26,7 @@ use sim_effects::decals::{DecalLimits, Decals, NONE};
 use sim_effects::page_pool;
 
 use super::arena::{self, Arena};
-use super::world::{GuestPool, GuestWorld, Services, read_bitmap, read_decal_tag, read_time, tag_data, widen};
+use super::world::{GuestPool, GuestWorld, Services, Wide, read_bitmap, read_decal_tag, read_time, tag_data, widen};
 use super::{
     BSP_INDEX, GEOMETRY, NATIVES, POINT_LEAF, RNG, SCENARIO_CLUSTERS, STRUCTURE, STRUCTURE_BSP, TEXTURE_GET,
     TEXTURE_REQUEST, TEXTURE_STAMP, publish,
@@ -117,6 +117,8 @@ struct Call {
     skip_overlap: bool,
     a: u32,
     entry: u32,
+    /// On a wide map, the wide BSP `bsp` names.
+    wide: Option<Wide>,
 }
 
 /// One link's setup, with the store: the history, the draws, and the image
@@ -157,6 +159,7 @@ impl Call {
             mxcsr: env.mxcsr,
             x87_control: env.x87_control,
             flood_declined: Cell::new(false),
+            wide: self.wide.clone(),
         }
     }
 }
@@ -190,6 +193,7 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
         skip_overlap: args[6] != 0,
         a: aligned(e.esp),
         entry: e.esp,
+        wide: Wide::named(args[0]),
     };
     let limits = DecalLimits::RETAIL;
     let mut fpu = env.fpu();
@@ -197,9 +201,16 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
     let mut built = false;
     let mut tag = call.tag;
     loop {
-        let placement = cx.read(|m: &dyn GuestMemory| read_placement(m, call.placement_at))?;
+        let mut placement = cx.read(|m: &dyn GuestMemory| read_placement(m, call.placement_at))?;
         if placement.cluster.is_none() {
             break;
+        }
+        if let Some(w) = &call.wide {
+            // The record holds no surface word: the seed is the hit J kept
+            // for it, keyed by the game tick as J keys it.
+            let tick = cx.read(|m: &dyn GuestMemory| read_time(m))?.map_or(0, |t| t.tick as u32);
+            let Some(seed) = w.seed(call.placement_at, tick) else { break };
+            placement.surface = seed;
         }
         let mut frame = Frame::default();
 
