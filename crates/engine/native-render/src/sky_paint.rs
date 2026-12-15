@@ -723,7 +723,7 @@ impl Store {
             .enumerate()
             .filter(|(_, s)| Some(s.origin.model) != active && self.donors.contains(&s.origin.model) && s.name == want && ring.is_none_or(|r| s.ring == r))
             .map(|(i, _)| i)
-            .last()
+            .next_back()
     }
 
     /// The slot `source` names among the active sky's parts, of ring-ness
@@ -734,7 +734,7 @@ impl Store {
         let model = self.active()?;
         let want = normal(source);
         let of_model = move || self.slots.iter().enumerate().filter(move |(_, s)| s.origin.model == model && ring.is_none_or(|r| s.ring == r));
-        if let Some((i, _)) = of_model().filter(|(_, s)| s.name == want).last() {
+        if let Some((i, _)) = of_model().rfind(|(_, s)| s.name == want) {
             return Some(i);
         }
         if !want.contains('\\') {
@@ -1726,7 +1726,7 @@ mod tests {
         let _one = alone();
         begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
-        assert_eq!(surveyed(), [planet.survey.clone()], "the sky being loaded's survey holds each part offered");
+        assert_eq!(surveyed(), std::slice::from_ref(&planet.survey), "the sky being loaded's survey holds each part offered");
         assert_eq!(part_of("SKIES/x/shaders/wear_test_planet").as_deref(), Some(&planet), "by the whole name, case and slash aside");
         assert!(part_of("skies/other/wear_test_planet").is_none(), "another directory's part of the same leaf is another part");
         assert_eq!(part_of("wear_test_planet").as_deref(), Some(&planet), "a name with no path, by its one part");
@@ -1870,7 +1870,7 @@ mod tests {
         begin_map(40);
         set_preset(Some(moon_preset(a)));
         let own = sky3d::Body::of(BodyKind::Planet);
-        sky_bodies::set_bodies(&[own.clone()]);
+        sky_bodies::set_bodies(std::slice::from_ref(&own));
         assert!(begin_model_in(40, 1) && offer_prepared_in(40, origin(1, 0), a, read(a, dir(100.0, 20.0))) && commit_model_in(40, 1, false));
         assert_eq!(sky_bodies::wanted(), [own], "the late offer did not resolve the preset over the edit");
         assert!(donor_seed().is_none(), "the preset is gone");

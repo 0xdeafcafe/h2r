@@ -112,7 +112,7 @@ fn with_slots(table: &[String], files: Vec<(String, u64)>) -> Vec<Listed> {
             bytes,
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -151,7 +151,7 @@ pub fn list(origin: &Origin) -> Result<Vec<Listed>, String> {
             let under = |e: &xiso::Entry| !e.is_dir && e.path.to_ascii_lowercase().starts_with(DISC_FONTS);
             let mut table = Vec::new();
             let mut files = Vec::new();
-            for e in entries.iter().filter(|e| under(*e)) {
+            for e in entries.iter().filter(|e| under(e)) {
                 let name = e.path[DISC_FONTS.len()..].to_owned();
                 if name.eq_ignore_ascii_case("font_table.txt") {
                     table = x.read(e).map(|b| table_lines(&b)).unwrap_or_default();

@@ -1473,9 +1473,9 @@ impl Films {
 
 fn sort_items(items: &mut [Item<'_>], sort: Sort) {
     match sort {
-        Sort::Newest => items.sort_by(|a, b| b.time_ms().cmp(&a.time_ms())),
-        Sort::Oldest => items.sort_by(|a, b| a.time_ms().cmp(&b.time_ms())),
-        Sort::Largest => items.sort_by(|a, b| b.bytes().cmp(&a.bytes())),
+        Sort::Newest => items.sort_by_key(|i| std::cmp::Reverse(i.time_ms())),
+        Sort::Oldest => items.sort_by_key(|i| i.time_ms()),
+        Sort::Largest => items.sort_by_key(|i| std::cmp::Reverse(i.bytes())),
         Sort::Longest => items.sort_by(|a, b| b.seconds().total_cmp(&a.seconds()).then(b.time_ms().cmp(&a.time_ms()))),
         Sort::Map => items.sort_by(|a, b| a.map().cmp(b.map()).then(b.time_ms().cmp(&a.time_ms()))),
     }

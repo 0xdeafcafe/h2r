@@ -298,7 +298,7 @@ impl Flock {
             })
             .collect();
         let boids = match s.get("boid_count") {
-            Some(h3_map::tag::Value::Ints(r)) if r.len() >= 2 => [r[0] as i16, r[1] as i16],
+            Some(h3_map::tag::Value::Ints(r)) if r.len() >= 2 => [r[0], r[1]],
             _ => [0, 0],
         };
         Self {

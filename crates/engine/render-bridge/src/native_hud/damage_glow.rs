@@ -3,26 +3,34 @@
 //! for a HUD whose walked definitions hold the glow's marker
 //! (`hud_kit_core::damage_glow::SPECIAL`), the user's recent hits
 //! (`sim_objects::recent_hits`), each with its damage effect's directional
-//! flash (the `jpt!` extension), placed by the side each came from in the
-//! view's camera and faded by the game's transition tables, are summed
-//! into one overlay of flat cells over the view (`damage_glow::mesh`),
-//! which the host places on the HUD pass ([`super::Host::hud_piece`]). The
-//! engine names no game: a HUD without the marker draws none.
+//! flash (the `jpt!` extension) or, for an effect with none, the default
+//! the HUD's game registered (`damage_glow::default_for`), placed by the
+//! side each came from in the view's camera and faded by the game's
+//! transition tables, are summed into one overlay of flat cells over the
+//! view (`damage_glow::mesh`), which the host places on the HUD pass
+//! ([`super::Host::hud_piece`]). The engine names no game: a HUD without
+//! the marker draws none.
+//!
+//! What each frame drew is kept per user ([`drawn`]) for the agent read
+//! `hud.damage`, beside the live hits ([`lit`]).
+
+use std::sync::Mutex;
 
 use frame_scene::{ClipRect, Overlay, OverlayBlend, OverlayMaterial, OverlayVertex};
 use guest_layout::Datum;
 use guest_layout::memory::GuestMemory;
 use scene_extract::hud::{self, damage_glow, walk};
 use scene_extract::hud::damage_glow::{Flash, Glow};
+use sim_objects::recent_hits::Hit;
 use sim_tags::generated::Jpt;
 
 /// The UI's guest frame, as the HUD's quads are drawn on.
 const FRAME: [u32; 2] = [640, 480];
 /// The render camera record: forward `+0xc`, up `+0x18`.
 const CAMERA: u32 = 0x004b_9da0;
-/// The transition tables, 1024 bytes per function
-/// (`engine::function_eval`, `0x0017ca10`).
-const SHAPES: u32 = 0x0046_bd48;
+/// The transition tables (`engine::sim_objects::damage_flash::SHAPES`).
+#[cfg(test)]
+const SHAPES: u32 = engine::sim_objects::damage_flash::SHAPES;
 /// The longest a hit is looked for, seconds: past every flash's duration.
 const LONGEST: f32 = 4.0;
 /// A bitmap widget's special type.
@@ -38,27 +46,23 @@ pub fn marked(mem: &dyn GuestMemory, walks: &[walk::DefinitionWalk]) -> bool {
 }
 
 /// The game's transition function `fade` at `t` (0 to 1), from its table
-/// as `0x0017ca10` reads it, linear between bytes; linear for function 0,
-/// one past the eight, or a table that does not read.
+/// as `0x0017ca10` reads it (`engine::sim_objects::damage_flash::shape`).
 pub fn shape(mem: &dyn GuestMemory, fade: u16, t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if fade == 0 || fade > 7 {
-        return t;
-    }
-    let table = SHAPES + (u32::from(fade) << 10);
-    let scaled = t * 1023.0;
-    let i = (scaled.floor() as u32).min(1023);
-    let frac = scaled - i as f32;
-    let byte = |k: u32| mem.u8(table + k.min(1023)).ok().map(|b| f32::from(b) / 255.0);
-    match (byte(i), byte(i + 1)) {
-        (Some(a), Some(b)) => (a * (1.0 - frac) + b * frac).clamp(0.0, 1.0),
-        _ => t,
-    }
+    engine::sim_objects::damage_flash::shape(mem, fade, t)
 }
 
-/// A damage effect's flash for a shielded or an unshielded hit; `None`
-/// when the effect does not read or has none.
-fn flash(mem: &dyn GuestMemory, effect: Datum, shielded: bool) -> Option<Flash> {
+/// Where a hit's flash came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The damage effect's own directional flash (its `jpt!` extension).
+    Effect,
+    /// The default the HUD's game registered, by its name.
+    Default(&'static str),
+}
+
+/// A damage effect's own flash for a shielded or an unshielded hit;
+/// `None` when the effect does not read or has none.
+fn effect_flash(mem: &dyn GuestMemory, effect: Datum, shielded: bool) -> Option<Flash> {
     let j = sim_bridge::tag_store::record_in::<Jpt>(mem, effect)?;
     let k = usize::from(!shielded);
     let f = Flash {
@@ -70,6 +74,16 @@ fn flash(mem: &dyn GuestMemory, effect: Datum, shielded: bool) -> Option<Flash> 
         colour: if shielded { j.h3_directional_flash_shielded_color } else { j.h3_directional_flash_unshielded_color },
     };
     (f.duration > 0.0).then_some(f)
+}
+
+/// The flash a hit by `effect` draws: the effect's own, else the HUD's
+/// game's default (`damage_glow::default_for` the marker); `None` when
+/// neither answers.
+pub fn flash_of(mem: &dyn GuestMemory, effect: Datum, shielded: bool) -> Option<(Source, Flash)> {
+    if let Some(f) = effect_flash(mem, effect, shielded) {
+        return Some((Source::Effect, f));
+    }
+    damage_glow::default_for(damage_glow::SPECIAL, shielded).map(|(name, f)| (Source::Default(name), f))
 }
 
 fn v3(mem: &dyn GuestMemory, at: u32) -> Option<[f32; 3]> {
@@ -86,9 +100,27 @@ fn in_view(from: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> [f32; 3] {
     [dot(from, right), dot(from, up), dot(from, forward)]
 }
 
-/// The glows of local user `user`'s live hits, newest first, at most
-/// [`damage_glow::SLOTS`], in a view `aspect` wide and 1 high.
-pub fn glows(mem: &dyn GuestMemory, user: u32, aspect: f32) -> Vec<Glow> {
+/// One live hit as the glow takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lit {
+    pub hit: Hit,
+    /// Seconds since it landed.
+    pub age: f32,
+    /// Where it came from in the camera's axes (right, up, forward).
+    pub view: [f32; 3],
+    /// Its flash and where that came from; `None`: no flash and no
+    /// default.
+    pub flash: Option<(Source, Flash)>,
+    /// [`damage_glow::strength`] now.
+    pub strength: f32,
+    /// Its slot; `None` once spent or with no flash.
+    pub glow: Option<Glow>,
+}
+
+/// Local user `user`'s hits of the last few seconds, newest first, each
+/// as the glow takes it in a view `aspect` wide and 1 high. Empty with no
+/// player, no game time or no camera.
+pub fn lit(mem: &dyn GuestMemory, user: u32, aspect: f32) -> Vec<Lit> {
     let read = crate::sim_view::with_sim_owned(mem, |m| {
         let players = m.u32(guest_layout::points::PLAYER_GLOBALS.base).ok().filter(|&p| p != 0)?;
         let index = m.u32(players.checked_add(0xc + 4 * user)?).ok().filter(|&i| i != u32::MAX)?;
@@ -104,36 +136,86 @@ pub fn glows(mem: &dyn GuestMemory, user: u32, aspect: f32) -> Vec<Glow> {
         return Vec::new();
     };
     let within = (LONGEST / tick_seconds).ceil() as u32;
-    let mut out = Vec::new();
-    for hit in sim_objects::recent_hits::recent(index, now, within).iter().rev() {
-        let Some(f) = flash(mem, hit.effect, hit.shielded) else { continue };
-        let age = (now - hit.tick) as f32 * tick_seconds;
-        let s = damage_glow::strength(&f, age, |fade, t| shape(mem, fade, t));
-        if let Some(g) = Glow::of(&f, s, in_view(hit.from, forward, up), aspect) {
-            out.push(g);
-        }
-        if out.len() == damage_glow::SLOTS {
-            break;
-        }
+    sim_objects::recent_hits::recent(index, now, within)
+        .iter()
+        .rev()
+        .map(|hit| {
+            let age = (now - hit.tick) as f32 * tick_seconds;
+            let view = in_view(hit.from, forward, up);
+            let flash = flash_of(mem, hit.effect, hit.shielded);
+            let strength = flash.map_or(0.0, |(_, f)| damage_glow::strength(&f, age, |fade, t| shape(mem, fade, t)));
+            let glow = flash.and_then(|(_, f)| Glow::of(&f, strength, view, aspect));
+            Lit { hit: *hit, age, view, flash, strength, glow }
+        })
+        .collect()
+}
+
+/// The glows of local user `user`'s live hits, newest first, at most
+/// [`damage_glow::SLOTS`], in a view `aspect` wide and 1 high.
+pub fn glows(mem: &dyn GuestMemory, user: u32, aspect: f32) -> Vec<Glow> {
+    lit(mem, user, aspect).into_iter().filter_map(|l| l.glow).take(damage_glow::SLOTS).collect()
+}
+
+/// What the HUD draw did for a user's glow on its last frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drawn {
+    /// The game tick of the frame.
+    pub tick: u32,
+    /// A walked definition held the marker.
+    pub marked: bool,
+    /// The view, guest pixels: left, top, right, bottom.
+    pub window: [f32; 4],
+    /// The slots drawn, newest first.
+    pub glows: Vec<Glow>,
+    /// The overlay's cells.
+    pub cells: usize,
+    /// The host placed the overlay on the HUD pass.
+    pub placed: bool,
+}
+
+static DRAWN: Mutex<[Option<Drawn>; 4]> = Mutex::new([None, None, None, None]);
+
+fn keep(user: u32, f: impl FnOnce(&mut Drawn)) {
+    let mut all = DRAWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = all.get_mut(user as usize) {
+        f(slot.get_or_insert_with(Drawn::default));
     }
-    out
+}
+
+/// What the HUD draw did for local user `user`'s glow on its last frame;
+/// `None` before the first HUD frame.
+pub fn drawn(user: u32) -> Option<Drawn> {
+    DRAWN.lock().unwrap_or_else(|e| e.into_inner()).get(user as usize).cloned().flatten()
+}
+
+/// The host's answer for the overlay [`overlay`] made this frame.
+pub fn placed(user: u32, placed: bool) {
+    keep(user, |d| d.placed = placed);
 }
 
 /// The glow for local user `user` over its view as one overlay on the
 /// HUD's frame: `None` when no walked definition holds the marker, or no
-/// hit glows.
+/// hit glows. What it made is kept ([`drawn`]).
 pub fn overlay(mem: &dyn GuestMemory, user: u32, walks: &[walk::DefinitionWalk]) -> Option<Overlay> {
-    if !marked(mem, walks) {
+    let tick = mem.u32(guest_layout::points::GAME_TIME.base).ok().and_then(|c| mem.u32(c.checked_add(8)?).ok()).unwrap_or(0);
+    let marked = marked(mem, walks);
+    keep(user, |d| *d = Drawn { tick, marked, ..Drawn::default() });
+    if !marked {
         return None;
     }
     let screen = hud::screen(mem)?;
     let [top, left, bottom, right] = screen.window.map(f32::from);
     let (w, h) = (right - left, bottom - top);
+    keep(user, |d| d.window = [left, top, right, bottom]);
     if !(w > 0.0 && h > 0.0) {
         return None;
     }
     let glows = glows(mem, user, w / h);
     let cells = damage_glow::mesh([left, top, right, bottom], &glows);
+    keep(user, |d| {
+        d.glows = glows.clone();
+        d.cells = cells.len();
+    });
     if cells.is_empty() {
         return None;
     }
@@ -144,6 +226,17 @@ pub fn overlay(mem: &dyn GuestMemory, user: u32, walks: &[walk::DefinitionWalk])
         overlay.push_quad(material, ClipRect::full(FRAME), corners).ok()?;
     }
     Some(overlay)
+}
+
+/// A slot's square around its centre in a view `rect` (left, top, right,
+/// bottom, pixels), cut to the view: left, top, right, bottom. The glow's
+/// peak is at the centre and it reaches the wash at the radius.
+pub fn rect(glow: &Glow, rect: [f32; 4]) -> [f32; 4] {
+    let [left, top, right, bottom] = rect;
+    let h = bottom - top;
+    let (cx, cy) = (left + (right - left) * 0.5 + glow.centre[0] * h, top + h * 0.5 + glow.centre[1] * h);
+    let r = glow.radius * h;
+    [(cx - r).max(left), (cy - r).max(top), (cx + r).min(right), (cy + r).min(bottom)]
 }
 
 #[cfg(test)]
@@ -170,5 +263,13 @@ mod tests {
         let v = shape(&m, 3, 511.5 / 1023.0);
         assert!((v - 0.6).abs() < 1e-3, "{v}: halfway between 0.4 and 0.8");
         assert_eq!(shape(&m, 9, 0.5), 0.5, "past the eight: linear");
+    }
+
+    #[test]
+    fn a_glow_from_the_right_at_1280_by_720_is_a_square_on_the_right_edge() {
+        let g = Glow { centre: [16.0 / 9.0 / 2.0, 0.0], radius: 0.35, peak: 0.2, wash: 0.025, rgb: [0.9, 0.0, 0.0] };
+        let r = rect(&g, [0.0, 0.0, 1280.0, 720.0]);
+        assert!((r[0] - 1028.0).abs() < 1e-3 && (r[1] - 108.0).abs() < 1e-3, "{r:?}");
+        assert!((r[2] - 1280.0).abs() < 1e-3 && (r[3] - 612.0).abs() < 1e-3, "{r:?}");
     }
 }

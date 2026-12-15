@@ -26,10 +26,15 @@ boot = { path = "../boot", default-features = false, features = ["rules"] }
 workspace = { path = "../../tools/workspace" }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
+# The Halo 2 Vista converter (`vista`): the Vista maps, their import over
+# the Xbox tag store, and the store's disc levels it leaves alone.
+map.workspace = true
+map-pc.workspace = true
+pc-tags.workspace = true
+tags.workspace = true
 
 [dev-dependencies]
 h1-map = { path = "../../games/h1-map" }
-map.workspace = true
 tempfile = "3"
 
 [lints]

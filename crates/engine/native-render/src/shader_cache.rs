@@ -103,8 +103,8 @@ mod gpu {
         /// The label the module is (re)made with.
         label: &'static str,
         /// The kept source's bytes, under `native.shader_module_source_bytes`:
-        /// what the cache costs between settles.
-        source_bytes: mem_watch::Gauge,
+        /// what the cache costs between settles. Held for its drop, never read.
+        _source_bytes: mem_watch::Gauge,
         /// The live module generation, or `None` once [`settle`] took it
         /// and before the next ask replaces it.
         pub(super) module: Mutex<Option<Generation>>,
@@ -123,7 +123,7 @@ mod gpu {
             Self {
                 source,
                 label,
-                source_bytes,
+                _source_bytes: source_bytes,
                 module: Mutex::new(None),
                 unasked: AtomicBool::new(false),
                 parses: AtomicU64::new(0),
@@ -250,7 +250,7 @@ mod gpu {
         let mut released = 0;
         let guard = MODULES.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(map) = guard.as_ref() {
-            for (_, (owner, slot)) in map {
+            for (owner, slot) in map.values() {
                 if owner != device {
                     continue;
                 }
@@ -295,7 +295,7 @@ mod gpu {
             .as_ref()
             .and_then(|map| map.get(&key(source)))
             .map_or(0, |(owner, slot)| {
-                (owner == device).then(|| slot.parses.load(Ordering::Relaxed)).unwrap_or(0)
+                if owner == device { slot.parses.load(Ordering::Relaxed) } else { 0 }
             })
     }
 

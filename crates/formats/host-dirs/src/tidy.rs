@@ -261,7 +261,7 @@ fn lightmaps(dir: &Path, now: SystemTime, r: &mut Report) {
             entry.1.push((f.path(), meta));
         }
         let mut states: Vec<_> = states.into_values().collect();
-        states.sort_by(|a, b| b.0.cmp(&a.0));
+        states.sort_by_key(|b| std::cmp::Reverse(b.0));
         for (newest, files) in states.into_iter().skip(LIGHTMAP_STATES) {
             if now.duration_since(newest).unwrap_or_default() < LIGHTMAP_AGE {
                 continue;
@@ -387,7 +387,7 @@ fn old_data_cache(dir: &Path, now: SystemTime, r: &mut Report) {
             remove_file(&path, &meta, r);
         }
     }
-    census.sort_by(|a, b| b.0.cmp(&a.0));
+    census.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (_, path, meta) in census.into_iter().skip(1) {
         remove_file(&path, &meta, r);
     }
@@ -406,7 +406,7 @@ fn newest_only(dir: &Path, r: &mut Report) {
             Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), e.path(), meta))
         })
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (_, path, meta) in files.into_iter().skip(1) {
         remove_file(&path, &meta, r);
     }

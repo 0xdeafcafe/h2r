@@ -2,49 +2,49 @@
 title: "Flood infestation"
 faction: flood
 kind: aesthetic
-summary: "How a space looks once the Flood has overgrown it: growth, slime and broken lines."
-see_also: [flood, forerunner-architecture, high-charity, cairo-station, delta-halo, flood-forms]
+summary: "Where to break a surface, how to light the join and which parts of an occupied room still need to guide the eye."
+see_also: [flood, covenant-architecture, high-charity, forerunner-architecture, unsc-architecture]
 cards: []
 sources:
-  - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}
-  - {title: "Halo 2 (Xbox)", author: "Bungie", date: "2004-11-09", url: ""}
-  - {title: "Halo 3 (Xbox 360), incl. in-game terminals", author: "Bungie", date: "2007-09-25", url: ""}
-  - {title: "Halo: The Flood (novel)", author: "William C. Dietz", date: "2003-10-28", url: ""}
-  - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann", date: "2004-11-09", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
+  - {title: "Halo: Combat Evolved (Xbox) — Keyes (d20), bridge and approach", author: "Bungie", date: "2001-11-15", url: ""}
+  - {title: "Halo 2 (Xbox) — High Charity (07b_forerunnership), city interiors", author: "Bungie", date: "2004-11-09", url: ""}
+  - {title: "Halo 3 (Xbox 360) — Floodgate (050_floodvoi), wreck entry, and Cortana (110_hc), reactor room and return", author: "Bungie", date: "2007-09-25", url: ""}
+  - {title: "Halo 3 — early Cortana plan, H3 sheet 8", author: "Bungie", date: "undated", url: "https://www.halopedia.org/File:H3_Cortana_DesignDoc_1.jpg"}
+  - {title: "Halo 3 — 7.1 High Charity, H3 sheet 35", author: "Rob Stokes, Bungie", date: "undated", url: "https://www.halopedia.org/File:H3_HighCharityDesignDoc.jpeg"}
 ---
 
 # Flood infestation
 
-When the Flood takes over a place it does not tear it down. It grows over it. The original architecture is still there, with its straight lines and clean edges, and above and around it the tissue forms a second skin. The visual contrast between built and grown is the infestation's whole effect.
+Read [[flood|The Flood]] for when to reveal a takeover. Here the question is what happens at the point of contact. The strongest evidence is a contour the original builder could never have laid out. Follow it across a panel joint, over a lip and into the space beyond.
 
-## Layers
+## What survives in the originals
 
-1. **The original structure.** A [[forerunner-architecture|Forerunner]], Covenant or human space with its normal materials and light.
-2. **Staining.** Slime, wetness and dark patches on floors and walls, concentrated at joints and low points.
-3. **Growth.** Ribbed, fibrous masses on ceilings and in corners; clusters of pods; hanging tendrils.
-4. **Core.** A central mass or an egg-like swelling, often where the original function of the room was.
+- **Halo CE, Keyes.** The bridge concentrates the change at the head of the ramp. The surrounding violet deck and manufactured edges make the irregular mass easy to locate. A whole deck can feel compromised while much of its finish remains intact.
+- **Halo 2, High Charity.** The city loses light and depth. Pale particles catch what light remains against the dark interior. At a distance this veil can join separate recesses into one obscured area. Close up, a surviving luminous rim still gives the scale of the [[covenant-architecture|Covenant shell]].
+- **Halo 3, Floodgate.** Compare the hard openings of the Voi warehouses with the folds inside the wreck. In the latter the soft material has enough depth to form the passage itself. The silhouette changes before the surface detail becomes visible.
+- **Halo 3, Cortana.** Irregular tunnels give way to a reactor chamber with a central control position and distinct pylons. Returning to that centre makes the machinery a navigational reference as well as a destination.
 
-## Where it has been seen
+**Design studies.** H3 sheet 8 brings winding paths to a circular core. On sheet 35 a ring and four main connections remain traceable between irregular pockets. These are planning alternatives. The four connections describe the drawing, with no implied exit count for the shipped chamber.
 
-- Inside a Forerunner ring, in vaults and quarantine areas (see [[delta-halo]]).
-- Inside the Covenant home city, which it takes over from within (see [[high-charity]]).
-- Inside a human station and city in the later games (see [[cairo-station]] and [[new-mombasa]] for how human places look under attack).
-- In the third game, on a ship and in a crashed carrier.
+## Incursion decisions by surface
 
-## Light and sound
+| Existing space | Intervention | What it tells the eye |
+|---|---|---|
+| Human freight hall | Carry a sagging fold across a straight overhead track. Leave the far run in view. | The track once continued through the bay. |
+| Covenant transfer deck | Cross several nested shell seams at an angle. Give the fold a dull flank and a narrow wet crest. | A second material interrupts the pearly reflections. |
+| Forerunner gallery | Fill one deep reveal and turn the mass out over its lip. Preserve the adjacent empty reveal. | The matching recess gives a measure of the new depth. |
 
-Lighting is dimmer and warmer in a dark way: sulphur yellow and olive in place of the original cool light. Sound is wet, close, and rhythmic: dripping, clicking, low moans.
+### Worked read at eye level
 
-## Level design use
+**Agent scenario — pass under the freight track.** From the loading door the hanging silhouette cuts across the bright upper windows. Halfway in, light skims its lip and a shadow falls across the support behind it. At the turn, the far length of track reappears above a clear exit. The shadow establishes separation. The returning straight line ties both halves of the room together.
 
-Infestation is a pacing tool. A clean space leads to a stained space, then to a grown one. A corridor can narrow as growth closes in, and the player's path becomes organic and winding. Always leave a visible line of the underlying architecture so the player knows where they are.
+**Failure and correction.** Gloss following every seam looks like ornate original trim. Break the rhythm at one corner, widen the contact there and let the highlight die before the next panel. An even green wash also erases the difference between deck and intrusion. Recover the local work light first.
+
+**Exception and checks.** A deep passage may hide every trace of the builder for a short stretch. Recover a hard reference where a choice is required. Check the outline in flat light, the junction from the side and the walkable opening from both directions. A dark gap that looks passable needs real clearance or a visible closure.
 
 ## Look
 
-- Growth colour: olive #6B6A47, tan #8A7F63, bruise-brown #4E3F36, with pale veins #B7A98C.
-- Slime: dark wet specular, with near-black pools #1E1A14.
-- Pods: yellow-green #B7C264 with a thin skin; some with a dim glow.
-- Tendrils: 5-20 cm thick, hanging 1-4 m, with fine hairs.
-- Coverage: 20 percent of surface in light infestation, 60 percent in heavy; never 100.
-- Light: sulphur #D4C84A accents and a dull green #7DA05A fill; dim the original lights by a half.
-- Avoid: red blood, bright green slime, symmetric patterns, infestation drawn as even noise over the whole surface.
+- Carry one irregular fold across the builder's seams.
+- Cast a shadow beneath the lip.
+- Catch light on a wet crest above dull flanks.
+- Recover a hard edge at the next route choice.

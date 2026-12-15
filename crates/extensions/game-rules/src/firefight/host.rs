@@ -21,8 +21,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::firefight::director::{Kill, Phase, SQUAD_SLOTS, State, firefight_team};
+use ::firefight::spot::hover_height;
 use ::firefight::{
-    Arrival, Command, Def, Limits, MAX_TEAMS, Outcome, PlayerKill, ScoreReason, Settings, Skull,
+    Arrival, Command, Def, Limits, MAX_TEAMS, NO_ZONE, Outcome, PlayerKill, Route, ScoreReason,
+    Settings, Skull, Spot,
 };
 use host_log::{Entry, Log, LogHead, Sha256};
 
@@ -33,7 +35,7 @@ use crate::rules::firefight::{
     FirefightHost, GameState, KindSeen, PlayerSeen, PodsSeen, ShipSeen, ZoneSeen,
 };
 use crate::rules::runtime::Runtime as RulesRuntime;
-use super::ship::{Boarding, FLY_TICKS, Launch, Ship, ShipPath};
+use super::ship::{Boarding, FLY_TICKS, Launch, Ship, ShipPath, UNLOAD_TICKS};
 use super::squad_pods::{Fallback, Falling, Kind, SquadPods};
 use crate::actor_net::squads::{Placement, SquadEntry, SquadOp};
 
@@ -204,6 +206,26 @@ pub trait Game: SquadEntry {
     fn park_pod(&mut self, _pod: u32) -> anyhow::Result<()> {
         anyhow::bail!("this game has no pods to park")
     }
+    /// The play volume's least and greatest corner (the loaded structure's
+    /// world box): a ship flies to a point inside it from one of its
+    /// sides. None when it cannot be read.
+    fn world_box(&self) -> Option<[[f32; 3]; 2]> {
+        None
+    }
+    /// `fall_at`: fly the pod down to the ground under `at`, live ground
+    /// included, once that ground is found. A point with no ground under
+    /// it refuses the entry, and [`Host::no_ground`] is told.
+    fn fall_at(&mut self, _pod: u32, _at: Spot) -> anyhow::Result<()> {
+        anyhow::bail!("this game has no pods to fall")
+    }
+    /// `drop_squad_at`: once there is ground under the placement's point,
+    /// put the ship at the head of `fly_in` with its hover hold on, place
+    /// the squad in it (the rest on foot around the point) and fly it in.
+    /// A point with no ground refuses the entry and moves no ship, and
+    /// [`Host::no_ground`] is told.
+    fn drop_squad_at(&mut self, _boarding: Boarding, _fly_in: Vec<[f32; 3]>) -> anyhow::Result<()> {
+        anyhow::bail!("this game has no ships to fly to a point")
+    }
 }
 
 /// Why the mode does not start on this map.
@@ -211,8 +233,6 @@ pub trait Game: SquadEntry {
 pub enum Refusal {
     /// The loaded map does not carry the Firefight kit.
     NoKit,
-    /// The kit has no drop zones.
-    NoZones,
     /// The definition is invalid or names a class the kit lacks.
     Def(::firefight::Refusal),
     /// The definition's rules script did not build or verify.
@@ -228,7 +248,6 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refusal::NoKit => f.write_str("the map does not carry the Firefight kit"),
-            Refusal::NoZones => f.write_str("the map's Firefight kit has no drop zones"),
             Refusal::Def(refusal) => write!(f, "the Firefight definition: {refusal}"),
             Refusal::Script(refusal) => write!(f, "the director script: {refusal}"),
             Refusal::NoFreeTeam => f.write_str("every team is held by a player"),
@@ -386,6 +405,38 @@ pub struct Host {
     erased: [bool; SQUAD_SLOTS],
     /// Hunt orders the host renewed for squads gone idle.
     hunt_renewals: u32,
+    /// Each ship kind's route to the point it last flew to
+    /// (`DropSquadAt`): a `ShipLeave` with [`NO_ZONE`] flies out along it.
+    routes: [Option<Route>; ShipKind::ALL.len()],
+    /// Each ship kind's errand to a point, from the `DropSquadAt` that sent
+    /// it to the `ShipHover` off that ends it.
+    errands: [Option<Errand>; ShipKind::ALL.len()],
+    /// Each ship kind's hover hold as the applied entries leave it: on
+    /// while the ship is out.
+    aloft: [bool; ShipKind::ALL.len()],
+    /// What the entry being applied began that a point with no ground
+    /// takes back.
+    undo: Option<Undo>,
+    /// The same for this tick's applied entries, by sequence number.
+    undos: BTreeMap<u32, Undo>,
+}
+
+/// A ship's errand to a point: the tick it was sent, and how many of its
+/// three later entries (the unload, the leaving, the hold's end) the host
+/// has logged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Errand {
+    sent: u32,
+    logged: u8,
+}
+
+/// What an arrival at a point began before its ground was looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Undo {
+    /// The squad of this slot took a pod.
+    Pod { slot: u8 },
+    /// The ship of this kind was sent.
+    Ship { kind: ShipKind },
 }
 
 /// The placements of the wave under way: the sequence numbers of the
@@ -424,10 +475,9 @@ impl Host {
         settings: Settings,
         game: &impl Game,
     ) -> Result<Self, Refusal> {
+        // A kit with no drop zone (the open kit) starts: its squads are
+        // placed at points.
         let kit = game.kit().ok_or(Refusal::NoKit)?;
-        if kit.zones.is_empty() {
-            return Err(Refusal::NoZones);
-        }
         ::firefight::validate(&def, &Limits::new(kit.classes.keys().cloned()))
             .map_err(Refusal::Def)?;
         if def.teams > 1 && kit.bases.len() < usize::from(def.teams) {
@@ -489,6 +539,11 @@ impl Host {
             allied: [false; SQUAD_SLOTS],
             erased: [false; SQUAD_SLOTS],
             hunt_renewals: 0,
+            routes: [None; ShipKind::ALL.len()],
+            errands: [None; ShipKind::ALL.len()],
+            aloft: [false; ShipKind::ALL.len()],
+            undo: None,
+            undos: BTreeMap::new(),
         })
     }
 
@@ -645,11 +700,17 @@ impl Host {
             .take_while(|entry| entry.tick <= tick)
             .cloned()
             .collect();
+        // The last tick's arrivals had their ground looked for by now.
+        self.undos.clear();
         for entry in due {
             self.applied = entry.seq;
             game.begin_entry(entry.seq);
             self.placed_now = false;
+            self.undo = None;
             let applied = self.apply(&entry.op, entry.tick, game);
+            if let (Some(undo), true) = (self.undo.take(), applied.is_ok()) {
+                self.undos.insert(entry.seq, undo);
+            }
             if self.placed_now {
                 self.wave.placed.insert(entry.seq);
             }
@@ -660,7 +721,7 @@ impl Host {
                         self.pods.landed(*slot, entry.tick);
                         self.note_placed(*slot, entry.tick);
                     }
-                    Command::DropSquad { slot, .. } => {
+                    Command::DropSquad { slot, .. } | Command::DropSquadAt { slot, .. } => {
                         // A pod's fall places nothing yet: its landing is a
                         // later `PlaceSquad`.
                         if self.placed_now {
@@ -724,20 +785,20 @@ impl Host {
             return Ok(0);
         }
         if self.held {
-            // A held director issues nothing, but a squad it sent still
-            // goes idle.
-            let renewals = if self.finished {
-                Vec::new()
-            } else {
-                self.renew_hunts(tick, game)
-            };
-            return self.append_commands(tick.saturating_add(1), renewals);
+            // A held director issues nothing, but an arrival under way
+            // still lands and a squad it sent still goes idle.
+            let at = tick.saturating_add(1);
+            let mut owed = self.arrivals(at);
+            if !self.finished {
+                owed.extend(self.renew_hunts(tick, game));
+            }
+            return self.append_commands(at, owed);
         }
         if self.wave_refused(tick) {
             return Ok(0);
         }
         let teams = self.director.as_ref().map_or(1, |d| d.def().teams);
-        let seen = observe(&self.kit, &self.by_character, teams, &self.pods, game);
+        let seen = observe(&self.kit, &self.by_character, teams, &self.pods, &self.errands, game);
         self.check_unseen(tick, &seen.actors_alive_by_squad);
         let Some(director) = self.director.as_mut() else {
             return Ok(0);
@@ -764,20 +825,67 @@ impl Host {
             self.ended = Some(ended);
         }
         let at = tick.saturating_add(1);
-        // Squads whose pod lands by the next tick are placed there.
         let mut commands = commands;
-        commands.extend(self.pods.due(at).into_iter().map(|f| Command::PlaceSquad {
-            slot: f.slot,
-            class: f.class,
-            count: f.count,
-            zone: f.zone,
-            weapon_tier: f.weapon_tier,
-            at: None,
-        }));
+        commands.extend(self.arrivals(at));
         if !self.finished {
             commands.extend(self.renew_hunts(tick, game));
         }
         self.append_commands(at, commands)
+    }
+
+    /// The entries the host owes at tick `at` for the arrivals under way,
+    /// the director's and the operator's: the placement of each squad whose
+    /// pod lands by then (around the fall's point when it fell to one), and
+    /// the next step of each ship's errand to a point. The ship unloads
+    /// [`FLY_TICKS`] after it was sent, leaves [`UNLOAD_TICKS`] later along
+    /// its route, and its hover hold ends when that flight is over.
+    fn arrivals(&mut self, at: u32) -> Vec<Command> {
+        let mut out: Vec<Command> = self
+            .pods
+            .due(at)
+            .into_iter()
+            .map(|f| Command::PlaceSquad {
+                slot: f.slot,
+                class: f.class,
+                count: f.count,
+                zone: f.zone,
+                weapon_tier: f.weapon_tier,
+                at: f.at,
+            })
+            .collect();
+        for ship in ShipKind::ALL {
+            let Some(errand) = self.errands[ship.index()].as_mut() else {
+                continue;
+            };
+            let (after, op) = match errand.logged {
+                0 => (FLY_TICKS, Command::ShipUnload { ship }),
+                1 => (FLY_TICKS + UNLOAD_TICKS, Command::ShipLeave { ship, zone: NO_ZONE }),
+                2 => (2 * FLY_TICKS + UNLOAD_TICKS, Command::ShipHover { ship, on: false }),
+                _ => continue,
+            };
+            if at >= errand.sent.saturating_add(after) {
+                errand.logged += 1;
+                out.push(op);
+            }
+        }
+        out
+    }
+
+    /// The arrival of entry `seq` found no ground under its point (the
+    /// runtime looks after [`Host::pre_tick`]): the pod it took is free
+    /// again and no landing is logged, or the ship it sent stays parked
+    /// with no errand.
+    pub fn no_ground(&mut self, seq: u32) {
+        match self.undos.remove(&seq) {
+            Some(Undo::Pod { slot }) => self.pods.refused(slot),
+            Some(Undo::Ship { kind }) => {
+                let i = kind.index();
+                self.errands[i] = None;
+                self.routes[i] = None;
+                self.aloft[i] = false;
+            }
+            None => {}
+        }
     }
 
     /// Append the director's commands at tick `at`, as no operator's.
@@ -969,7 +1077,9 @@ impl Host {
         squad(game, SquadOp::Hunt { slot, base })
     }
 
-    /// The placement of a squad of `class` at kit zone `zone`.
+    /// The placement of a squad of `class` at kit zone `zone`, around `at`
+    /// when it is given. A squad at a point may name no zone ([`NO_ZONE`]);
+    /// any other names one of the kit's.
     fn placement(
         &self,
         slot: u8,
@@ -977,16 +1087,24 @@ impl Host {
         count: u16,
         zone: u8,
         weapon_tier: u8,
+        at: Option<Spot>,
     ) -> anyhow::Result<Placement> {
         let character = *self
             .kit
             .classes
             .get(class)
             .ok_or_else(|| anyhow::anyhow!("the kit has no class {class}"))?;
-        anyhow::ensure!(
-            usize::from(zone) < self.kit.zones.len(),
-            "the kit has no zone {zone}"
-        );
+        if zone == NO_ZONE {
+            anyhow::ensure!(at.is_some(), "a squad with no zone is placed at a point");
+        } else {
+            anyhow::ensure!(
+                usize::from(zone) < self.kit.zones.len(),
+                "the kit has no zone {zone}"
+            );
+        }
+        if let Some(spot) = at {
+            spot.check_count(count)?;
+        }
         Ok(Placement {
             slot,
             character,
@@ -994,7 +1112,7 @@ impl Host {
             zone,
             team: self.team,
             weapon_tier,
-            at: None,
+            at,
         })
     }
 
@@ -1029,13 +1147,7 @@ impl Host {
                 weapon_tier,
                 at,
             } => {
-                let placement = Placement {
-                    at: *at,
-                    ..self.placement(*slot, class, *count, *zone, *weapon_tier)?
-                };
-                if let Some(spot) = at {
-                    spot.check_count(*count)?;
-                }
+                let placement = self.placement(*slot, class, *count, *zone, *weapon_tier, *at)?;
                 self.placed_now = true;
                 self.place_and_hunt(game, placement)
             }
@@ -1050,7 +1162,7 @@ impl Host {
                 arrival,
                 ship: kind,
             } => {
-                let placement = self.placement(*slot, class, *count, *zone, *weapon_tier)?;
+                let placement = self.placement(*slot, class, *count, *zone, *weapon_tier, None)?;
                 // Every way below places the squad now but a pod's fall,
                 // whose landing is a later `PlaceSquad`.
                 self.placed_now = true;
@@ -1076,6 +1188,7 @@ impl Host {
                         count: *count,
                         zone: *zone,
                         weapon_tier: *weapon_tier,
+                        at: None,
                         started: tick,
                         landed: false,
                     };
@@ -1106,7 +1219,89 @@ impl Host {
                 })?;
                 self.hunt_placed(game, placement.slot)
             }
+            // To a point: on foot around it, by a pod that falls to the
+            // ground under it, or by a ship that flies a straight route to
+            // hover over it. The ground is looked for at the tick boundary,
+            // so a point with none refuses the entry after this
+            // ([`Host::no_ground`]).
+            Command::DropSquadAt {
+                slot,
+                class,
+                count,
+                zone,
+                weapon_tier,
+                arrival,
+                ship: kind,
+                at,
+            } => {
+                let placement =
+                    self.placement(*slot, class, *count, *zone, *weapon_tier, Some(*at))?;
+                self.placed_now = true;
+                if *arrival == Arrival::Foot {
+                    return self.place_and_hunt(game, placement);
+                }
+                // `auto` is the class's faction's way, as the director's
+                // own choice is: every class that is not Covenant falls.
+                let falls = match arrival {
+                    Arrival::Pod => true,
+                    Arrival::Auto => self.kit.pod_classes.contains(class),
+                    _ => false,
+                };
+                if falls {
+                    let pods = if self.kit.flood_classes.contains(class) {
+                        Kind::Flood
+                    } else {
+                        Kind::Human
+                    };
+                    let falling = Falling {
+                        slot: *slot,
+                        class: class.clone(),
+                        count: *count,
+                        zone: *zone,
+                        weapon_tier: *weapon_tier,
+                        at: Some(*at),
+                        started: tick,
+                        landed: false,
+                    };
+                    // No free pod is on foot, around the point.
+                    return match self.pods.start_at(&game.squad_pods(), pods, tick, falling) {
+                        Some(pod) => {
+                            self.placed_now = false;
+                            self.undo = Some(Undo::Pod { slot: *slot });
+                            game.fall_at(pod, *at)
+                        }
+                        None => self.place_and_hunt(game, placement),
+                    };
+                }
+                // No ship of the kind, a ship already out, or a point
+                // outside the play volume's sides is on foot too.
+                let i = kind.index();
+                let route = game
+                    .world_box()
+                    .and_then(|bounds| Route::to(at.point(), hover_height(*kind), bounds));
+                let (Some(ship), Some(route), false) = (game.ship(*kind), route, self.aloft[i]) else {
+                    return self.place_and_hunt(game, placement);
+                };
+                game.drop_squad_at(
+                    Boarding {
+                        placement,
+                        ship: ship.object,
+                        capacity: ship.capacity,
+                    },
+                    route.fly_in(),
+                )?;
+                self.routes[i] = Some(route);
+                self.errands[i] = Some(Errand { sent: tick, logged: 0 });
+                self.aloft[i] = true;
+                self.undo = Some(Undo::Ship { kind: *kind });
+                self.hunt_placed(game, placement.slot)
+            }
             Command::ShipHover { ship: kind, on } => {
+                // The hold's end is the end of a ship's errand to a point.
+                self.aloft[kind.index()] = *on;
+                if !*on {
+                    self.errands[kind.index()] = None;
+                }
                 let ship = Self::ship_of(&*game, *kind)?;
                 game.hover(ship.object, *on)
             }
@@ -1116,15 +1311,20 @@ impl Host {
             }
             Command::ShipLeave { ship: kind, zone } => {
                 let ship = Self::ship_of(&*game, *kind)?;
-                let flight = game
-                    .paths()
-                    .get(usize::from(*zone))
-                    .copied()
-                    .flatten()
-                    .and_then(|path| path.fly_out(*kind))
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("the kit has no {} path for zone {zone}", kind.name())
-                    })?;
+                let flight = if *zone == NO_ZONE {
+                    self.routes[kind.index()].map(|route| route.fly_out()).ok_or_else(|| {
+                        anyhow::anyhow!("the {} has flown to no point to leave from", kind.name())
+                    })?
+                } else {
+                    game.paths()
+                        .get(usize::from(*zone))
+                        .copied()
+                        .flatten()
+                        .and_then(|path| path.fly_out(*kind))
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("the kit has no {} path for zone {zone}", kind.name())
+                        })?
+                };
                 game.fly(Launch {
                     ship: ship.object,
                     path: flight,
@@ -1397,6 +1597,7 @@ fn observe(
     by_character: &BTreeMap<u16, String>,
     teams: u8,
     pods: &SquadPods,
+    errands: &[Option<Errand>; ShipKind::ALL.len()],
     game: &impl Game,
 ) -> GameState {
     let players = game.players();
@@ -1462,7 +1663,9 @@ fn observe(
                 kinds: ShipKind::ALL
                     .into_iter()
                     .map(|kind| KindSeen {
-                        ready: game.ship(kind).is_some(),
+                        // A ship on an errand to a point is not the
+                        // director's to send.
+                        ready: game.ship(kind).is_some() && errands[kind.index()].is_none(),
                         paths: (0..kit.zones.len())
                             .map(|zone| {
                                 paths

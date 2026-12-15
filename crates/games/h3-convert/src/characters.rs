@@ -894,7 +894,7 @@ pub fn convert_character<R: Read + Seek>(
     let root = set.main.read_typed(bipd)?.root;
     match crate::arsenal::reference(&root, "material_effects", "foot") {
         Ok(Some(f)) => {
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_mut().map(|s| &mut **s), &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)], particles);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_deref_mut(), &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)], particles);
             losses.extend(c.losses);
             materials.extend(c.materials);
             tags.extend(c.tags);
@@ -1085,7 +1085,7 @@ pub fn convert_character<R: Read + Seek>(
             .collect();
         for id in first_person {
             let k = h3_key(&set.main, id, prefix)?;
-            match graph_out(set, id, prefix, sounds.as_mut().map(|s| &mut **s)) {
+            match graph_out(set, id, prefix, sounds.as_deref_mut()) {
                 Ok((out, lost)) => {
                     losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                     tags.push(out);
@@ -1183,10 +1183,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         }
     }
     for (path, key) in &src.melee {
-        put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+        put(&mut r, path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
     }
     for path in &src.melee_empty {
-        put(&mut r, *path, Val::Ref { group: u32::MAX, target: Target::Null })?;
+        put(&mut r, path, Val::Ref { group: u32::MAX, target: Target::Null })?;
         losses.push(format!("{path}: Halo 3 names none, so it is empty (the template's would melee for Halo 2's damage)"));
     }
     if let Some(w) = &src.water {

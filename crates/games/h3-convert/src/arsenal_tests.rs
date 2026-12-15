@@ -1741,6 +1741,35 @@ fn a_damage_response_s_directional_flash_is_carried_per_slot() {
     assert_eq!(h2_float(&r, "h3_directional_flash_size"), 0.0);
 }
 
+/// An effect that names a damage response: the response's classes come
+/// first, so Halo 2's pick of the first response of a hit's class takes
+/// theirs, and the effect's own keep their rumble but lose their flash.
+#[test]
+fn a_damage_responses_classes_come_before_the_effects_own_flashless_responses() {
+    let rd = child(h2(b"jpt!"), "player_responses");
+    let mut own = defs::default_record(rd);
+    put(&mut own, "response_type", Num::Int(1)).unwrap();
+    put(&mut own, "type", Num::Int(1)).unwrap();
+    put(&mut own, "duration", Num::Float(0.75)).unwrap();
+    put(&mut own, "maximum_intensity", Num::Float(0.5)).unwrap();
+    put(&mut own, "low_frequency_vibration_duration", Num::Float(0.1)).unwrap();
+    let mut class = defs::default_record(rd);
+    put(&mut class, "response_type", Num::Int(2)).unwrap();
+    put(&mut class, "duration", Num::Float(0.6)).unwrap();
+    let mut responses = vec![own];
+    assert!(responses_with_classes(&mut responses, vec![class]).unwrap());
+    assert_eq!(responses.len(), 2);
+    assert_eq!(responses[0].at("response_type"), Some(&Val::Enum(2)), "the class first");
+    assert_eq!(h2_float(&responses[0], "maximum_intensity"), 0.0, "Halo 3's own flash intensity");
+    assert_eq!(responses[1].at("type"), Some(&Val::Enum(0)));
+    assert_eq!(h2_float(&responses[1], "duration"), 0.0);
+    assert_eq!(h2_float(&responses[1], "maximum_intensity"), 0.0);
+    assert_eq!(h2_float(&responses[1], "low_frequency_vibration_duration"), 0.1, "the rumble stays");
+
+    let mut quiet = vec![defs::default_record(rd)];
+    assert!(!responses_with_classes(&mut quiet, Vec::new()).unwrap(), "nothing to clear");
+}
+
 /// A weapon's firing damage names a damage response: it becomes a Halo 2 damage effect of no
 /// damage that holds the shot's shake, rumble and flash.
 #[test]

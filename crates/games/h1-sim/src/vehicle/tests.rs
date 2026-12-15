@@ -290,13 +290,12 @@ fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
 
 #[test]
 fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
-    for (kind, gap) in [(Type::Boat, BOAT)] {
-        let mut o = object(0, 1.0);
-        let before = o.clone();
-        let input = Input { control: Control { jump: true, ..Control::default() }, ..Input::default() };
-        assert_eq!(step(&mut o, &words(kind), &bare(), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
-        assert_eq!(o, before);
-    }
+    let (kind, gap) = (Type::Boat, BOAT);
+    let mut o = object(0, 1.0);
+    let before = o.clone();
+    let input = Input { control: Control { jump: true, ..Control::default() }, ..Input::default() };
+    assert_eq!(step(&mut o, &words(kind), &bare(), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
+    assert_eq!(o, before);
 }
 
 #[test]

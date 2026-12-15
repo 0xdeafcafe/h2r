@@ -14,6 +14,60 @@ use tags::pathfinding::PathfindingData;
 /// the key into the returned refs. Disjoint floors are allowed. The rings
 /// are input to the ordinary generator, not a queryable collision BSP.
 pub fn from_quads(quads: &[[V3; 4]]) -> Result<PathfindingData, String> {
+    let bsp = rings(quads)?;
+    let pf = generate(&bsp, 0, 0, &Options::default()).map_err(|e| e.to_string())?;
+    if pf.sectors.len() != quads.len() {
+        return Err("corridor includes an unwalkable surface".into());
+    }
+    let errors = pf.validate(Some(quads.len()));
+    if !errors.is_empty() {
+        return Err(errors.join(", "));
+    }
+    Ok(pf)
+}
+
+/// Append physical surface records without adding any leaf, spatial
+/// reference or collision primitive. Only a verified live hit can use them.
+/// No mutation on malformed input or overflow of a guest index.
+pub fn append_quads(
+    bsp: &mut Bsp,
+    quads: &[[V3; 4]],
+    material: u16,
+) -> Result<std::ops::Range<usize>, String> {
+    let mut extra = rings(quads)?;
+    let first = bsp.surfaces.len();
+    let (p, s, e, v) = (bsp.planes.len(), first, bsp.edges.len(), bsp.vertices.len());
+    if p + extra.planes.len() > 0x8000 || s + extra.surfaces.len() > 0x7fff {
+        return Err("corridor exceeds guest plane or surface range".into());
+    }
+    index(e + extra.edges.len() - 1)?;
+    index(v + extra.vertices.len() - 1)?;
+    for surface in &mut extra.surfaces {
+        surface.plane += p as u16;
+        surface.first_edge += e as u16;
+        surface.material = material;
+    }
+    for edge in &mut extra.edges {
+        edge.start_vertex += v as u16;
+        edge.end_vertex += v as u16;
+        edge.forward_edge += e as u16;
+        edge.reverse_edge += e as u16;
+        edge.left_surface += s as u16;
+        if edge.right_surface != NONE {
+            edge.right_surface += s as u16;
+        }
+    }
+    for vertex in &mut extra.vertices {
+        vertex.edge += e as u32;
+    }
+    bsp.planes.extend(extra.planes);
+    bsp.surfaces.extend(extra.surfaces);
+    bsp.edges.extend(extra.edges);
+    bsp.vertices.extend(extra.vertices);
+    Ok(first..bsp.surfaces.len())
+}
+
+fn rings(quads: &[[V3; 4]]) -> Result<Bsp, String> {
     // Bit 15 flips the plane. Each surface gets its own plane.
     if quads.is_empty() || quads.len() > 0x8000 {
         return Err("corridor needs 1..=32768 surfaces".into());
@@ -93,15 +147,7 @@ pub fn from_quads(quads: &[[V3; 4]]) -> Result<PathfindingData, String> {
             material: 0,
         });
     }
-    let pf = generate(&bsp, 0, 0, &Options::default()).map_err(|e| e.to_string())?;
-    if pf.sectors.len() != quads.len() {
-        return Err("corridor includes an unwalkable surface".into());
-    }
-    let errors = pf.validate(Some(quads.len()));
-    if !errors.is_empty() {
-        return Err(errors.join(", "));
-    }
-    Ok(pf)
+    Ok(bsp)
 }
 
 fn index(n: usize) -> Result<u16, String> {

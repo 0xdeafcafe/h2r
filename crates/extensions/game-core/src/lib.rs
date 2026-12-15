@@ -136,6 +136,7 @@ pub mod host_mem;
 pub mod host_perf;
 pub mod hot_glue;
 pub mod hud;
+pub mod hud_damage;
 pub mod hud_inputs_set;
 pub mod hud_kit;
 pub mod hud_kit_world;

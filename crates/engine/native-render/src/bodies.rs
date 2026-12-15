@@ -138,6 +138,32 @@ mod published {
         PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Surface tags are fixed for the group's mesh revision. Only the
+    /// gate uses the jamb X and remaining lifetime.
+    #[derive(Clone, Default)]
+    pub struct Formation {
+        /// Model index, vertex range, channel (1..=4 for jambs, 5..=8
+        /// for their removable faces, 9 for canvas, 10 for shade mesh).
+        pub spans: Arc<[(usize, std::ops::Range<usize>, u8)]>,
+        pub front: [f32; 4],
+        pub strength: [f32; 4],
+    }
+
+    impl Formation {
+        /// Tag the upload only. Several models can share the same open sky bake.
+        pub(crate) fn tagged(&self, light: &ModelLight) -> Arc<Vec<[u8; 4]>> {
+            let mut data = Arc::clone(&light.light);
+            for (model, range, channel) in self.spans.iter() {
+                if *model == light.model && range.end <= data.len() && !range.is_empty() {
+                    for pixel in &mut Arc::make_mut(&mut data)[range.clone()] {
+                        pixel[2] = *channel;
+                    }
+                }
+            }
+            data
+        }
+    }
+
     /// One light model's live instances (`instance_models`): one model of
     /// every instance of the light model, its one body at the origin,
     /// lit as `lighting` says. `rev` is the instances' change count; a
@@ -160,6 +186,7 @@ mod published {
         /// device uploads a model's light again when its count moves, and
         /// nothing else.
         pub lights: Vec<ModelLight>,
+        pub formation: Formation,
         /// The polygon offset the group's draws take, so a face coplanar
         /// with the structure wins its depth test
         /// ([`crate::instance_models::DEPTH_OFFSET`]).
@@ -211,6 +238,27 @@ mod published {
 mod tests {
     use super::*;
     use crate::model::{ModelInput, ModelPartInput, ModelSectionInput};
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn formation_marks_only_its_vertices_and_never_mutates_a_shared_bake() {
+        use std::sync::Arc;
+        let open = Arc::new(vec![[172, 208, 0, 255]; 4]);
+        let mut light = ModelLight { model: 0, rev: 1, light: Arc::clone(&open) };
+        let formation = Formation {
+            spans: Arc::from([(0, 1..3, 5), (1, 0..4, 1)]),
+            ..Default::default()
+        };
+        let tagged = formation.tagged(&light);
+        assert_eq!(tagged[0], open[0]);
+        assert_eq!(tagged[1..3], [[172, 208, 5, 255]; 2]);
+        assert_eq!(tagged[3], open[3]);
+        light.model = 1;
+        assert_eq!(formation.tagged(&light)[..], [[172, 208, 1, 255]; 4]);
+        light.model = 2;
+        assert!(Arc::ptr_eq(&formation.tagged(&light), &open));
+        assert_eq!(open[..], [[172, 208, 0, 255]; 4]);
+    }
 
     fn body(yaw: f32, pitch: f32, position: [f32; 3]) -> Body {
         Body {

@@ -266,6 +266,7 @@ fn specular_sun_shader() -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::approx_constant)] // 0.318310 is the literal terrain_specular.wgsl uses, kept to match it
 #[test]
 fn terrain_lobes_use_the_blended_mask_and_replace_the_baked_sun() {
     use h3_tags::shader::{Family, Halo3Shader, Layer, TerrainEnv, TerrainSpecular};

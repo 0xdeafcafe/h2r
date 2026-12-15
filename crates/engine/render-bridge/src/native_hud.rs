@@ -587,10 +587,12 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
     let weapon = host().and_then(|host| host.weapon_hud(user));
     // The damage glow, under the widgets, for a HUD whose definitions hold
     // its marker.
-    if let Some(piece) = damage_glow::overlay(&*mem, user, &walks)
-        && !host().is_some_and(|host| host.hud_piece(&mut *mem, piece))
-    {
-        crate::gap::once("hud: the damage glow has no host");
+    if let Some(piece) = damage_glow::overlay(&*mem, user, &walks) {
+        let placed = host().is_some_and(|host| host.hud_piece(&mut *mem, piece));
+        damage_glow::placed(user, placed);
+        if !placed {
+            crate::gap::once("hud: the damage glow has no host");
+        }
     }
     for w in &walks {
         let binding = weapon.filter(|hud| hud.matches(w.datum, w.slot));

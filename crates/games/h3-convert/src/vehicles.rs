@@ -609,9 +609,10 @@ pub const SCOUT_HOVERCRAFT: i64 = 4;
 
 /// The scout update's drag on a speed `v` (`0x823714e8`, after the thrust):
 /// the velocity is normalised (`0x8209b308` returns the length and scales
-/// the vector to one) and its opposite scaled by `(drag v)^2 + clamp(constant
-/// - (drag v)^2, 0, ticks v)`: an acceleration, the same for every mass, whose
-/// clamp is the speed one tick would take off whole.
+/// the vector to one) and its opposite scaled by
+/// `(drag v)^2 + clamp(constant - (drag v)^2, 0, ticks v)`: an acceleration,
+/// the same for every mass, whose clamp is the speed one tick would take off
+/// whole.
 pub fn scout_drag(v: f32, drag: f32, constant: f32) -> f32 {
     let quad = (drag * v) * (drag * v);
     quad + (constant - quad).clamp(0.0, H3_TICK_RATE * v)
@@ -1567,7 +1568,8 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     }
     set(&mut r, "anti_gravity_points", Val::Block(hover))?;
 
-    for (path, name) in [("unit.camera_marker_name", "camera_marker_name")] {
+    {
+        let (path, name) = ("unit.camera_marker_name", "camera_marker_name");
         let m = text(&src.root, name);
         if !m.is_empty() && !src.markers.iter().any(|x| x == m) {
             losses.push(format!("{path}: the model has no marker {m}"));
@@ -2198,7 +2200,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
 
     /// [`arsenal::convert_refs`] of `refs`, its tags and losses taken in.
     fn convert(&mut self, owner: &TagKey, refs: &[(FourCc, H3Id)]) -> Vec<Option<TagKey>> {
-        let sounds = self.sounds.as_mut().map(|s| &mut **s);
+        let sounds = self.sounds.as_deref_mut();
         let c = arsenal::convert_refs(self.set, self.prefix, self.halo2, sounds, owner, refs, self.particles);
         for t in c.tags {
             if !self.tags.iter().any(|x| x.key == t.key) {
@@ -2387,7 +2389,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut graph_modes = Vec::new();
         let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
-            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_mut().map(|s| &mut **s)) {
+            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_deref_mut()) {
                 Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
                     overlay_functions = functions;
@@ -2444,7 +2446,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                     let converted = match self.state_effects.get(&effect.0) {
                         Some(k) => k.clone(),
                         None => {
-                            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                            let sounds = self.sounds.as_deref_mut();
                             let group = h3_map::FourCc::new("effe").expect("fourcc");
                             let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &hlmt_key, &[(group, effect)], self.particles);
                             for t in c.tags {
@@ -2509,7 +2511,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 weapons.push(None);
                 continue;
             };
-            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+            let sounds = self.sounds.as_deref_mut();
             match arsenal::convert_item_with_particles(self.set, *w, prefix, self.halo2, ItemKind::UnitWeapon, sounds, self.particles) {
                 Ok(o) => {
                     weapons.push(Some(o.key.clone()));
@@ -2547,7 +2549,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut foot = None;
         match arsenal::reference(s, "material_effects", "foot") {
             Ok(Some(f)) => {
-                let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                let sounds = self.sounds.as_deref_mut();
                 let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)], self.particles);
                 for t in c.tags {
                     if !self.tags.iter().any(|x| x.key == t.key) {

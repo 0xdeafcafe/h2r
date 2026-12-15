@@ -1,6 +1,6 @@
 //! The launch apron and the landmarks seen on leaving each passage.
 
-use super::{BED, EDGE, FORK, Kit, Layout, MASS, PANEL, SLOT, Section};
+use super::{BED, FORK, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 mod spire;
 
@@ -81,7 +81,7 @@ impl Layout {
                 ],
             );
             frame.cut(
-                EDGE,
+                SLOT,
                 [0., 2.7],
                 s,
                 &[
@@ -138,7 +138,7 @@ impl Layout {
             );
             if s > 0. {
                 ribs.cut(
-                    EDGE,
+                    MASS,
                     [0.12, 3.15],
                     s,
                     &[[4., 5.3], [6.8, 3.68], [8.6, 6.8], [7.7, 7.32], [4., 6.1]],
@@ -201,13 +201,7 @@ mod tests {
             .flat_map(|i| &i.hulls)
             .collect::<Vec<_>>();
         assert!(stones.len() <= 12);
-        assert_eq!(
-            stones
-                .iter()
-                .filter(|h| h.faces[0].material == super::super::LIGHT)
-                .count(),
-            1
-        );
+        super::super::assert_inert(stones.iter().copied());
         let count = |x: f32, y: f32, z: f32| {
             stones
                 .iter()
@@ -294,6 +288,7 @@ mod tests {
                     items: vec![],
                 };
                 layout.monuments(&mut kit).unwrap();
+                super::super::assert_inert(kit.items.iter().flat_map(|i| &i.hulls));
                 assert!(!kit.items.iter().any(|i| i.id.starts_with("pilot.fork:")));
                 let pieces: Vec<_> = kit
                     .items

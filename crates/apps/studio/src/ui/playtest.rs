@@ -826,7 +826,6 @@ fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec
             .filled(true)
             .build();
         dl.add_text([x + 6.0, y + (pill[1] - ui.text_line_height()) * 0.5], colour, label);
-        drop(dl);
         {
             let _wrap = ui.push_text_wrap_pos(left + width - CARD_PAD);
             if let Some(note) = note {

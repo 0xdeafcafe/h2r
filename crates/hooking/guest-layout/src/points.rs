@@ -1426,6 +1426,12 @@ points! { ALL;
     /// contact and the destruction (`sim_objects::damage::report`); `eax`
     /// from the last callee.
     DAMAGE_REPORT @ 0x000d_9640: [fn(report: edi, victim: stack 0) -> eax ret 4], Optional; "docs/retail/live-gamestate.md";
+    /// A local user's feedback from a damage effect (the unit contact
+    /// `0xca0b0` calls it at `0xca2e0`): the screen flash from the
+    /// effect's player responses, the rumble, the camera impulse and
+    /// shake. Stdcall, seven words: the local user, the `jpt!` datum, two
+    /// pointers, the scale (a float), one more word and a flag byte.
+    DAMAGE_FLASH @ 0x0015_3d10: [fn(user: stack 0, effect: stack 1, scale: stack 4) ret 28], Optional; "docs/engine/sim-objects/damage-flash.md";
     /// A damage instance's shield step (`0xd7b80` calls it once, at
     /// `0xd80de`): stdcall `(object datum, ?, damage data, record)`. It
     /// takes the shield's share of the amount at `record+0x1c` (divided by

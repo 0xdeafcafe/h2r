@@ -931,8 +931,8 @@ pub mod light {
 
     /// The density over an eroded cloud `c`: full from the item's
     /// `softness` in (`smoothstep(0, softness, c)`). Low (0.3) is a body
-    /// solid to its eroded edge whose strands stand out crisp; high (0.8 to
-    /// 1) a soft shell whose optical depth rises over the whole cloud, the
+    /// solid to its eroded edge whose strands stand out crisp; high (0.8 to 1)
+    /// a soft shell whose optical depth rises over the whole cloud, the
     /// blurred rim of a painted veil.
     pub fn soften(c: f32, softness: f32) -> f32 {
         smoothstep(0.0, softness.max(1e-3), c)

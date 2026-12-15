@@ -160,10 +160,10 @@ impl PcSet {
                 (PcPayload::Built(_) | PcPayload::Alias(_), true) => {
                     return Err(Error::Invalid("a tag of this map in the shared map's slots"));
                 }
-                (PcPayload::Alias(owner), false) => {
-                    if !matches!(self.slot(*owner), Some(PcSlot { payload: PcPayload::Built(_), .. })) {
-                        return Err(Error::Invalid("an alias names no built tag of this map"));
-                    }
+                (PcPayload::Alias(owner), false)
+                    if !matches!(self.slot(*owner), Some(PcSlot { payload: PcPayload::Built(_), .. })) =>
+                {
+                    return Err(Error::Invalid("an alias names no built tag of this map"));
                 }
                 _ => {}
             }

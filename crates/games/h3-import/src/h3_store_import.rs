@@ -67,9 +67,10 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-/// Damage effects carry their response's directional flash (the HUD's damage glow).
 /// A vehicle's phantom carries all four of Halo 3's sphere sets.
-pub const CONVERTER: u32 = 260;
+/// Damage effects carry their response's directional flash (the HUD's damage glow); a
+/// damage response's classes come before the effect's own player responses.
+pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
@@ -1304,7 +1305,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         (Some(campaign), menu)
     } else {
         glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
-        (None, crate::h3_store_info::read(&open_image, &source.stem))
+        (None, crate::h3_store_info::read(open_image, &source.stem))
     };
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
@@ -1335,7 +1336,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // stores them as the sheet a build appends).
     let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
         .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
-    let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
+    let map_globals = h3_convert::materials::globals(globals, &halo3_materials);
     let t = Instant::now();
     let mut members = BTreeMap::new();
     let (bsps, mut materials) = structures(

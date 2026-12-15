@@ -2,12 +2,18 @@
 title: UNSC materials and surface finish
 faction: human
 kind: material
-summary: The paints, metals, plastics and wear states that make human gear read as industrial, in Halo 2 style.
-see_also: [unsc-architecture, unsc-signage, unsc-weapons, unsc-vehicles, unsc-ships, unsc-lighting]
+summary: "Choose surfaces by what the site can supply, what crews can replace and where people touch them."
+see_also: [unsc-architecture, unsc-signage, unsc-weapons, unsc-vehicles, unsc-ships, unsc-lighting, human-expeditions]
 cards: []
 sources:
+  - {title: "Halo Editing Kit, General Level Design Information", author: "Halo Editing Kit", date: "", url: "https://nikon.bungie.org/misc/hek_tutorial/references/general/general_ld_info.html"}
   - {title: "The Halo Effect (shader pipeline with Shi Kai Wang)", author: "Martin McEachern, Computer Graphics World", date: "2005-01", url: "https://www.cgw.com/Publications/CGW/2005/Volume-28-Issue-1-Jan-2005-/The-Halo-Effect.aspx"}
   - {title: "Halo 2 and Halo 3 in-game assets", author: "Bungie", date: "2004-2007", url: ""}
+  - {title: "The Art of Halo, mobile 90", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/90.webp"}
+  - {title: "The Art of Halo, mobile 104", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/104.webp"}
+  - {title: "The Art of Halo, mobile 107", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/107.webp"}
+  - {title: "The Art of Halo, mobile 108", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/108.webp"}
+  - {title: "The Art of Halo, mobile 135", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/135.webp"}
 ---
 # UNSC materials and surface finish
 
@@ -25,6 +31,16 @@ Human gear uses *ordinary materials in uncommon quantities*. The Bungie-era look
 | Canvas and fabric | Marine uniforms, tarps | Olive or khaki with a visible weave. |
 | Safety paint | Hazard stripes, stencils | Yellow and black, white, red. |
 
+## What wears first
+
+The Halo Editing Kit's multiplayer guidance pairs familiar near-future military equipment with olive greens, dark metals and browns. Use it for issued kit. The fabric, fastenings and field repairs below are Incursion choices. A civic building takes its finish from local construction and use.
+
+In *The Art of Halo*, mobile 104 shows tan civic blocks and mobile 107 shows stained plaster. On [[earth-2552|Earth]], follow water down a wall from a leaking sill. Let years of queues polish one side of a stone step. A newly occupied hall still carries its old traffic pattern.
+
+The green-grey ship passage on mobile 90 and the khaki plating and warning paint on mobile 108 belong to serviced spaces. Leave access around a removable cover. An older frame carries chips where the cover comes off. A replacement plate has unworn paint and a slightly different sheen.
+
+For [[human-expeditions|ring expeditions]], mobile 135 gives a vehicle colour reference. Matte olive drab #5B5F45 on field canvas is an Incursion choice. A rolled tent travels through a narrow cut. A rigid wall needs transport and a place to set it down. Show opaque folds pulling towards reinforced ties and sky through the separate mesh roof. A patch follows a torn seam. Dust belongs on the hem that touched this ground.
+
 ## Surface behaviour
 
 - Normal-mapped detail does bolts, seams and rivets; large forms stay simple.
@@ -33,12 +49,6 @@ Human gear uses *ordinary materials in uncommon quantities*. The Bungie-era look
 
 ## Look
 
-**Original suggestions**, based on the games' finishes.
-
-- **Palette**: olive drab #5B5F45, tan #A89B7A, gunmetal #3A3F44, steel #6B737A, bone white #D8D4C6, warning yellow #E0B31C, signal red #B3262B, hazard black #1A1B1D.
-- **Gloss**: paint is satin (roughness about 0.5), bare metal about 0.3, rubber about 0.7.
-- **Wear**: chipping at edges and corners, rust streaks below fasteners, soot near exhausts, handprints around hatches, faded stencils.
-- **Layering**: base paint, then stencils, then dirt, then edge wear, in that order.
-- **Avoid**: chrome, pure black, mirror gloss, neon trim and any iridescence, which belong to the [[covenant-overview|Covenant]] or [[forerunner-overview|Forerunner]] looks.
-
-See [[unsc-signage]] for the markings placed on these finishes and [[unsc-architecture]] for where they are used.
+- Let years of queues polish civic steps. Chip ship paint at removable covers.
+- On a ring, pull olive canvas taut at ties. Show sky through shade mesh.
+- Show old scuffs on case grips and fresh mud at the flap.

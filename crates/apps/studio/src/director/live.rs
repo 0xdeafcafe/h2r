@@ -95,7 +95,8 @@ impl State {
         let path = config.dir.join("incursion.jsonl");
         let trace = File::create_new(&path).map_err(|e| e.to_string())?;
         let mut info = json!({"run":config.run_id, "trace":path, "observe_only":config.observe_only,
-            "mode":config.mode(), "traversal":config.traversal,
+            "mode":config.mode(), "traversal":config.traversal && !config.native,
+            "native":config.native,
             "source":config.source()});
         if let Some(seed) = config.neural_seed {
             info["seed"] = json!(seed);
@@ -166,6 +167,18 @@ impl State {
         )
     }
 
+    fn finish(&mut self, result: Result<(), String>) {
+        self.phase = match result {
+            Ok(()) if self.phase == "stopping" => "stopped",
+            Ok(()) => "completed",
+            Err(error) => {
+                self.info["error"] = json!(error);
+                "failed"
+            }
+        };
+        self.record(json!({"kind":"end","state":self.phase,"error":self.info["error"]}));
+    }
+
     fn status(&self) -> Value {
         let mut status = self.info.clone();
         if let Some(obs) = self.observation.as_object() {
@@ -196,6 +209,14 @@ impl Handle {
     }
 
     pub fn start(&mut self, endpoint: Endpoint, config: Config) -> Result<Value, String> {
+        if config.native
+            && (config.neural_seed.is_none()
+                || !config.traversal
+                || config.observe_only
+                || config.scripted)
+        {
+            return Err("Native Incursion needs a seeded neural run without the bot pilot".into());
+        }
         if self.running() {
             return Err("An Incursion run is still active".into());
         }
@@ -223,17 +244,7 @@ impl Handle {
                     let _ = worker.join();
                     result
                 });
-                let mut state = task.lock().unwrap();
-                state.phase = match result {
-                    _ if state.phase == "stopping" => "stopped",
-                    Ok(()) => "completed",
-                    Err(error) => {
-                        state.info["error"] = json!(error);
-                        "failed"
-                    }
-                };
-                let last = json!({"kind":"end","state":state.phase,"error":state.info["error"]});
-                state.record(last);
+                task.lock().unwrap().finish(result);
             })
             .map_err(|e| e.to_string())?;
         self.worker = Some(worker);

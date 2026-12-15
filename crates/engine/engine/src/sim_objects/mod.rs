@@ -19,6 +19,7 @@
 //! runtime, so its hooks run around it as around the original.
 
 pub mod damage;
+pub mod damage_flash;
 pub mod frame;
 mod object;
 // The after-root slot `+70` callees.

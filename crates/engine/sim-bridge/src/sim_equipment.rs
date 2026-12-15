@@ -432,14 +432,14 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
             Action::Heal { unit, shield, health } => {
                 with_unit(host, unit, |r| {
                     let (s, h) = equipment_use::healed(r.field(ObjectCore::SHIELD), r.field(ObjectCore::HEALTH), shield, health);
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, s);
-                    m.set_f32(r.body_addr + ObjectCore::HEALTH.offset as u32, h);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, s);
+                    m.set_f32(r.body_addr + ObjectCore::HEALTH.offset, h);
                 });
             }
             Action::DrainShield { unit, fraction } => {
                 with_unit(host, unit, |r| {
                     let s = equipment_use::drained(r.field(ObjectCore::SHIELD), fraction);
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, s);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, s);
                 });
             }
             Action::ScaleRecharge { unit, delay, rate, ceiling } => {
@@ -454,14 +454,14 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                         [delay, rate, ceiling],
                         1.0 / TICKS_PER_SECOND,
                     );
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, shield);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, shield);
                     m.set_u16(stun_at, stun);
                 });
             }
             Action::Impulse { unit, velocity } => {
                 with_unit(host, unit, |r| {
                     let v = equipment_use::bumped(r.field(ObjectCore::VELOCITY), velocity);
-                    m.set_vec(r.body_addr + ObjectCore::VELOCITY.offset as u32, v);
+                    m.set_vec(r.body_addr + ObjectCore::VELOCITY.offset, v);
                 });
             }
             Action::Stop { projectile, .. } => {
@@ -558,7 +558,7 @@ async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u3
     };
     if velocity != 0.0 {
         if let Some(body) = body_of(host, made) {
-            Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset as u32, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
+            Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
         }
     }
     Some(made)

@@ -786,7 +786,7 @@ mod tests {
             let v = at(phi);
             // No pinch: never under the art's held width at the run's ends,
             // nor over the law.
-            assert!(v >= 0.2 - 1e-6 && v <= 1.0 + 1e-6, "{phi}: {v}");
+            assert!((0.2 - 1e-6..=1.0 + 1e-6).contains(&v), "{phi}: {v}");
             worst = worst.max((v - last).abs());
             last = v;
             phi += 0.002;

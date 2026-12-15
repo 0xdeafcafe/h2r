@@ -472,6 +472,14 @@ impl App {
 }
 
 #[cfg(test)]
+impl App {
+    /// Show `name` as the open package, as opening it does.
+    pub(crate) fn open_package_for_test(&mut self, name: &str) {
+        self.opened_package = Some(name.to_owned());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -559,13 +567,5 @@ mod tests {
             Err(Invalid(_))
         ));
         assert!(matches!(app.export_structure(Path::new("level.glb"), 0, &ExportOptions::default()), Err(NoDocument(_))));
-    }
-}
-
-#[cfg(test)]
-impl App {
-    /// Show `name` as the open package, as opening it does.
-    pub(crate) fn open_package_for_test(&mut self, name: &str) {
-        self.opened_package = Some(name.to_owned());
     }
 }

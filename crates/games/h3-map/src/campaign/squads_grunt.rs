@@ -44,7 +44,7 @@ fn count(e: &Expr, name: &str, group: u32, threshold: i16) -> bool {
         && e.args[1].short() == Some(threshold)
 }
 
-fn reinforcement<'a>(p: &'a Program, index: usize) -> Result<[&'a Expr; 3]> {
+fn reinforcement(p: &Program, index: usize) -> Result<[&Expr; 3]> {
     let [wait, _, infantry, jackals] = p.scripts[index].root.args.as_slice() else {
         return Err(bad());
     };
@@ -120,7 +120,7 @@ pub(super) fn jackal_helper(p: &Program, prefix: &str, spawn: usize) -> Result<u
 // Inline the single-argument static helper only after checking its counter,
 // the four distinct arguments and all difficulty branches, including Easy's
 // unchanged zero limit.
-fn jackals<'a>(p: &'a Program, index: usize) -> Result<Vec<&'a Expr>> {
+fn jackals(p: &Program, index: usize) -> Result<Vec<&Expr>> {
     for (i, label, value) in [
         (113, "g_gc_obj_control", 0xffff),
         (123, "g_gc_jackal_spawn", 0x01ff_ffff),

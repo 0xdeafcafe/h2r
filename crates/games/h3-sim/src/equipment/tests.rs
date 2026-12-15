@@ -324,7 +324,7 @@ impl Host {
 
 impl EquipmentStepHost for Host {
     fn store(&mut self, kind: u16) -> Option<&mut dyn Store> {
-        (kind == crate::store::KIND).then(|| &mut self.h3 as &mut dyn Store)
+        (kind == crate::store::KIND).then_some(&mut self.h3 as &mut dyn Store)
     }
     fn near(&mut self, owner: u32, center: [f32; 3], radius: f32) -> Vec<Near> {
         self.asked.push((owner, center, radius));

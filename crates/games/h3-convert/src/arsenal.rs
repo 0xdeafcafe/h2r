@@ -851,6 +851,31 @@ pub fn damage_response_effect(classes: &[Struct]) -> Result<(Record, Vec<String>
     Ok((r, lines))
 }
 
+/// What a damage effect that names a damage response tells of its own
+/// player responses' screen flash ([`responses_with_classes`]).
+pub const OWN_FLASH_SUPERSEDED: &str = "player responses: the effect's own screen flash is left out (by design: the damage response it names is its hit feedback; its classes' flash, whose intensity is 0 on the retail maps, is the one written)";
+
+/// A damage effect's own player responses (`own`) with the classes of the
+/// damage response it names (`classes`, [`damage_response_classes`]): the
+/// classes first, so Halo 2's pick of the first response of a hit's class
+/// (`0x00153dc3`, docs/engine/sim-objects/damage-flash.md) takes the
+/// damage response's, then the effect's own with their screen flash
+/// cleared (type none, duration and intensity 0; the vibration kept).
+/// Answers whether one of the effect's own had a flash to clear.
+pub fn responses_with_classes(own: &mut Vec<Record>, classes: Vec<Record>) -> Result<bool> {
+    let mut flashed = false;
+    for x in own.iter_mut() {
+        let lit = |n: &str| matches!(x.at(n), Some(Val::Float(v)) if *v != 0.0);
+        flashed |= lit("duration") && lit("maximum_intensity");
+        put(x, "type", Num::Int(0))?;
+        put(x, "duration", Num::Float(0.0))?;
+        put(x, "maximum_intensity", Num::Float(0.0))?;
+    }
+    let rest = std::mem::replace(own, classes);
+    own.extend(rest);
+    Ok(flashed)
+}
+
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
 pub const DAMAGE_FLAGS_KEPT: u32 = 0xffff & !(1 << 11);
@@ -2010,7 +2035,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         // leaves the world model unanimated, named.
         let graph = match refs3.animation {
             Some(a) if self.done.contains(&self.key(a)?) => Some(self.key(a)?),
-            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix, self.sounds.as_mut().map(|s| &mut **s)) {
+            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix, self.sounds.as_deref_mut()) {
                 Ok((out, lost)) => {
                     let k = out.key.clone();
                     for l in lost {
@@ -2145,7 +2170,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             responses.push(x);
         }
         // The damage response (`drdf`) the effect names: its classes are more player responses
-        // and, when the effect has no camera impulse or shake of its own, its camera.
+        // and, when the effect has no camera impulse or shake of its own, its camera. They go
+        // first and the effect's own lose their screen flash ([`responses_with_classes`]).
         match reference(s, "damage_response", "drdf") {
             Ok(None) => {}
             Ok(Some(id)) => match self.set.main.read_typed(id) {
@@ -2153,9 +2179,12 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     let own = float(s, "impulse_duration")? != 0.0 || float(s, "shake_duration")? != 0.0;
                     let classes = t.root.block("classes").unwrap_or_default();
                     let (more, lines) = damage_response_classes(&mut r, rd, classes, own)?;
-                    responses.extend(more);
+                    let flashed = responses_with_classes(&mut responses, more)?;
                     for why in lines {
                         self.loss(&key, why);
+                    }
+                    if flashed {
+                        self.loss(&key, OWN_FLASH_SUPERSEDED.to_owned());
                     }
                 }
                 Err(e) => self.loss(&key, format!("damage_response: did not read, left out: {e}")),

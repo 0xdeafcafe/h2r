@@ -323,7 +323,7 @@ mod tests {
             assert!((r.floater.max[0] - r.floater.min[0] - 2.0 * half).abs() < 1e-5, "{name}");
             // At rest: under a billionth of a tick's gravity. Moving: untouched.
             let gain = tick(&r.floater, [0.0; 3])[2];
-            assert!(gain >= 0.0 && gain < 1.0e-6, "{name} {gain}");
+            assert!((0.0..1.0e-6).contains(&gain), "{name} {gain}");
             assert_eq!(tick(&r.floater, [4.0, 0.0, -2.0])[0], 4.0, "{name}");
         }
     }

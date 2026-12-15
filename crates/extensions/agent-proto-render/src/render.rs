@@ -83,9 +83,11 @@ impl ViewParams {
         if let Some(fov) = self.fov
             && !(fov.is_finite() && Self::FOV_DEGREES.contains(&fov))
         {
-            let radians = (fov.is_finite() && fov > 0.0 && fov < std::f32::consts::PI)
-                .then(|| format!(" ({fov} looks like radians: {:.0} degrees?)", fov.to_degrees()))
-                .unwrap_or_default();
+            let radians = if fov.is_finite() && fov > 0.0 && fov < std::f32::consts::PI {
+                format!(" ({fov} looks like radians: {:.0} degrees?)", fov.to_degrees())
+            } else {
+                String::new()
+            };
             return Err(format!(
                 "fov must be {}..={} horizontal degrees{radians}",
                 Self::FOV_DEGREES.start(),

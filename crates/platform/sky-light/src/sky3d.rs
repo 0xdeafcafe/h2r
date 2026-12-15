@@ -1081,7 +1081,7 @@ mod tests {
         let rgba: Vec<u8> = (0..8).flat_map(|row| [if (2..6).contains(&row) { [90u8, 110, 200, 255] } else { [255, 255, 255, 0] }; 4]).flatten().collect();
         let drawn = drawn_directions(&corners, &rgba, 4, 8);
         let card = SurveyPart { shader: r"x\shaders\coag_ring".into(), directions: corners.iter().map(|c| c.0).collect(), colour: [0.3; 3], coverage: 0.5, drawn, bitmap: None };
-        let (bodies, _) = bodies_from_survey(&[card.clone()]);
+        let (bodies, _) = bodies_from_survey(std::slice::from_ref(&card));
         let ring = &bodies[0];
         assert!((ring.yaw.rem_euclid(180.0) - 30.0).abs() < 1.0 && ring.tilt.abs() < 1.0, "the spin axis: {ring:?}");
         let half = 2.0 * (RING_WIDTH / 4.0).atan().to_degrees();
@@ -1399,7 +1399,7 @@ mod tests {
         for (i, p) in px.chunks_exact_mut(4).enumerate() {
             if i < 6000 {
                 p.copy_from_slice(&[200, 180, 100, 126]);
-            } else if i >= 60_000 && i < 60_007 {
+            } else if (60_000..60_007).contains(&i) {
                 p.copy_from_slice(&[255, 255, 255, 135]);
             }
         }

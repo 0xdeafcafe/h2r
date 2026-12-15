@@ -1937,9 +1937,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
             } else {
                 if let FrameOp::Stage { stage, .. } = &mut ops[i] {
                     stage.set_model_rows(&scene.rows);
-                    stage.set_casters(&**scene, self.walk.options.shadows);
+                    stage.set_casters(scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
-                    stage.set_bounds(&**scene);
+                    stage.set_bounds(scene);
                 }
                 self.walk.op(&mut ops[i], &view);
             }

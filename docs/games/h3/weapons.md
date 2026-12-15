@@ -185,16 +185,17 @@ A `jpt!` names a damage response (`damage_response`, a `drdf` tag) of classes, e
 
 | `drdf` class | Halo 2 `jpt!` |
 |---|---|
-| a class with a screen flash or a rumble | one more `player_responses` element after the effect's own: response type, flash blend mode (`flash_type`), priority, duration, fade function, maximum intensity, flash colour, the two vibration durations and functions (`vehicle_functions::blob`) |
+| a class with a screen flash or a rumble | one more `player_responses` element, before the effect's own (`arsenal::responses_with_classes`): response type, flash blend mode (`flash_type`), priority, duration, fade function, maximum intensity, flash colour, the two vibration durations and functions (`vehicle_functions::blob`) |
 | screen flash blend add, multiply, alpha blend, max | lighten, darken, tint, max |
 | double multiply, multiply add, inverse alpha blend | darken, lighten, invert, Halo 2's nearest (named) |
 | camera impulse and shake of one class (all, then unshielded, then shielded) | the effect's `duration`, `rotation`, `pushback`, `jitter` and the shake fields, when the effect has no impulse or shake of its own; a second class's numbers and a response's when the effect has its own are named |
 | directional flash (duration, fade, size, inner and outer scale, colour) | the effect's Halo 3 extension, the shielded and unshielded slots (`arsenal::directional_flash`; an `all` class fills both); the HUD's damage glow reads it ([hud.md](hud.md), "Damage glow"); a second class's different shape is named |
 | motion blur, flag `ignore_on_no_damage` | none: named |
+| the effect's own player responses, when it names a damage response | after the classes, their screen flash cleared (type none, duration and intensity 0) and their rumble kept, named (`arsenal::OWN_FLASH_SUPERSEDED`): Halo 2 takes the first response of a hit's class ([damage-flash.md](../../engine/sim-objects/damage-flash.md)), so the damage response's, whose full-screen intensity is 0 on the disc's maps, is the one shown, and no Halo 2 preset flash fires |
 
 A weapon's `firing_damage`, `misfire_damage` and `empty_damage` name a `drdf` directly (the shake, rumble and flash of the shot; Halo 3 has no damage there). `Cx::damage_slot` converts such a slot to a Halo 2 `jpt!` of the `drdf`'s path through `arsenal::damage_response_effect`: a damage effect of no damage (radius and bounds zero) whose `player_responses` and camera impulse and shake are the classes' (same table as above, the camera of the first class landing in the effect's own fields), referenced from the firing effect's slot. Test: `a_damage_response_is_a_damage_effect_of_no_damage` (`arsenal_tests.rs`).
 
-The layout is Assembly's retail Halo 3 plugin (`h3-map` `defs/drdf.txt`), not yet proven on a retail tag beyond the group round trip in `tag_tests`; the blend mode mapping is by the meaning of the modes, not read from a Halo 2 consumer. Tests: `a_damage_response_becomes_player_responses_and_the_effects_camera`, `a_damage_response_s_directional_flash_is_carried_per_slot` and `a_flash_blend_maps_to_halo_2_s_nearest_type` (`arsenal_tests.rs`).
+The layout is Assembly's retail Halo 3 plugin (`h3-map` `defs/drdf.txt`), not yet proven on a retail tag beyond the group round trip in `tag_tests`; the blend mode mapping is by the meaning of the modes, not read from a Halo 2 consumer. Tests: `a_damage_response_becomes_player_responses_and_the_effects_camera`, `a_damage_response_s_directional_flash_is_carried_per_slot`, `a_damage_responses_classes_come_before_the_effects_own_flashless_responses` and `a_flash_blend_maps_to_halo_2_s_nearest_type` (`arsenal_tests.rs`).
 
 ### Area screen effects
 

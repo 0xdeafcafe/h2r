@@ -2,7 +2,7 @@
 //! The checks run while a place is still a proposal. A rejection leaves the
 //! previous choice and its gate alone.
 
-use super::{Patch, Place, Point, neural};
+use super::{Patch, Place, Point, WEB_OFFSETS, neural};
 use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -259,6 +259,65 @@ fn east_return(place: &Place) -> [Point; 10] {
     ]
 }
 
+// A single convex backing must contain all eight corners, so there is no
+// unsampled crack between panels. Never count either leaf or another web
+// towards the proof. Keep every removable face inside its own narrow slice.
+fn check_webs(place: &Place, world: &World<'_>) -> Result<(), String> {
+    if place.webs.len() != WEB_OFFSETS.len() {
+        return Err("incomplete portal webs".into());
+    }
+    let [end, _, z] = place.exit;
+    let center = |x: f32| {
+        place
+            .waypoints
+            .iter()
+            .find(|p| p[0] == x)
+            .map(|p| p[1])
+            .ok_or("missing portal station")
+    };
+    for (id, offset) in place.webs.iter().zip(WEB_OFFSETS) {
+        let x = end - offset;
+        let bay = end - (offset / 8.).ceil() * 8.;
+        let y = center(bay)?;
+        let slope = (center(bay + 8.)? - y) / 8.;
+        let web = place
+            .instances
+            .iter()
+            .find(|i| i.id == *id)
+            .ok_or("missing portal web")?;
+        if web
+            .hulls
+            .iter()
+            .flat_map(|h| &h.faces)
+            .flat_map(|f| &f.ring)
+            .any(|p| (p[0] - x).abs() > 0.6)
+            || !web.hulls.iter().any(|h| {
+                h.planes.len() == 6
+                    && h.faces.len() == 6
+                    && [x - 0.15, x + 0.15].into_iter().all(|u| {
+                        let mid = y + slope * (u - bay);
+                        [mid - 8.3, mid + 8.3].into_iter().all(|v| {
+                            [z - 0.1, z + 10.]
+                                .into_iter()
+                                .all(|w| intersects(h, [u, v, w], 0., 0.))
+                        })
+                    })
+            })
+        {
+            return Err(format!("invalid portal web {id}"));
+        }
+    }
+    // The trigger must have a sightline through the permanent structure
+    // to the last web, even on the mirrored side of the bend.
+    let start = place.reveal_x;
+    world.sweep_clear(
+        [start, center(start)?, z + 1.],
+        [end, 0., z + 1.],
+        0.25,
+        0.5,
+    )
+}
+
 pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, String> {
     let mut world = World {
         cells: BTreeMap::new(),
@@ -317,7 +376,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
                 }
             }
         }
-        if place.gate.contains(&i.id) {
+        if place.gate.contains(&i.id) || place.webs.contains(&i.id) {
             world.gate.extend(&i.hulls);
         } else {
             world.solids.extend(&i.hulls);
@@ -326,6 +385,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     let main = world.path(&place.waypoints, true)?;
     let alternate = world.path(alternative, true)?;
     if !place.gate.is_empty() {
+        check_webs(place, &world)?;
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
         for s in [-1., 1.] {
@@ -364,6 +424,8 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
                 return Err(format!("gap in approach gate at {x},{y}"));
             }
         }
+    } else if !place.webs.is_empty() {
+        return Err("unexpected portal webs at extraction".into());
     }
     // All walks must work before the exit opens.
     world.solids.extend_from_slice(&world.gate);
@@ -401,6 +463,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "crown_walk": crown,
         "east_return": escape,
         "exit_sealed": !world.gate.is_empty(),
+        "portal_webs": place.webs.len(),
     });
     if let Some(shape) = place.shape
         && let Some(walk) = world.fork(place, alternative, shape[6] >= 128)?
@@ -572,6 +635,70 @@ pub(in crate::director::live) fn sweep(
 mod tests {
     use super::super::{Design, MAX_INDEX, Scale, Side, build, canyon};
     use super::*;
+
+    #[test]
+    fn every_web_seals_the_bore_independently_of_the_other_layers() {
+        let mut place = canyon().unwrap();
+        assert_eq!(place.reveal_x, 200.);
+        assert_eq!(place.report["checks"]["portal_webs"], 3);
+        for i in 0..3 {
+            let id = format!("live.0.web.{i}:0");
+            assert_eq!(place.webs[i], id);
+            assert!(!place.gate.contains(&id));
+            let n = place.instances.iter().position(|v| v.id == id).unwrap();
+            let backing = place.instances[n].hulls.remove(0);
+            let err = verify(&place, &place.alternative).unwrap_err();
+            assert!(err.contains(&id), "{err}");
+            place.instances[n].hulls.insert(0, backing);
+        }
+        place.webs.swap(0, 1);
+        assert!(
+            verify(&place, &place.alternative)
+                .unwrap_err()
+                .contains("portal web")
+        );
+    }
+
+    #[test]
+    fn open_passage_keeps_the_same_ground_and_a_clear_return_through_both_bends() {
+        for side in [Side::North, Side::South] {
+            let place = build(
+                3,
+                &Design {
+                    side,
+                    ..Design::default()
+                },
+            )
+            .unwrap();
+            let mut world = World {
+                cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+                solids: place
+                    .instances
+                    .iter()
+                    .filter(|i| !place.gate.contains(&i.id) && !place.webs.contains(&i.id))
+                    .flat_map(|i| &i.hulls)
+                    .collect(),
+                gate: vec![],
+            };
+            let return_path: Vec<_> = place.waypoints.iter().rev().take(7).copied().collect();
+            assert_eq!(return_path.last().unwrap()[0], place.reveal_x);
+            world.path(&return_path, true).unwrap();
+            for id in place.webs.iter().rev() {
+                let web = place.instances.iter().find(|i| &i.id == id).unwrap();
+                world.solids.extend(&web.hulls);
+                assert!(
+                    world
+                        .path(&return_path, true)
+                        .unwrap_err()
+                        .contains("blocked route")
+                );
+                world.solids.truncate(world.solids.len() - web.hulls.len());
+            }
+        }
+        let terminal = build(MAX_INDEX, &Design::default()).unwrap();
+        assert!(terminal.gate.is_empty() && terminal.webs.is_empty());
+        assert!(!terminal.instances.iter().any(|i| i.id.contains(".web.")));
+    }
 
     #[test]
     fn crown_walk_follows_the_mesh_from_ridge_to_wash() {

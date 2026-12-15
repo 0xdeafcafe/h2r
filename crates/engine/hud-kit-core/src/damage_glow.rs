@@ -66,13 +66,49 @@ pub struct Glow {
     pub rgb: [f32; 3],
 }
 
-/// How strong a flash is `age` seconds in: 1 less its fade's transition
-/// of `age / duration` (`shape(fade, t)`, 0 to 1), 0 once it is over.
+/// How strong a flash is `age` seconds in: its fade's transition of the
+/// part of its duration left (`shape(fade, x)`, 0 to 1), as Halo 2 fades
+/// its screen flash (`0x00154481`: the transition of the ticks left over
+/// the duration), 0 once it is over.
 pub fn strength(flash: &Flash, age: f32, shape: impl Fn(u16, f32) -> f32) -> f32 {
     if !(flash.duration > 0.0) || !(age >= 0.0) || age >= flash.duration {
         return 0.0;
     }
-    (1.0 - shape(flash.fade, age / flash.duration)).clamp(0.0, 1.0)
+    shape(flash.fade, 1.0 - age / flash.duration).clamp(0.0, 1.0)
+}
+
+/// A HUD's default glow: what a hit draws on a HUD holding the marker
+/// when its damage effect carries no directional flash of its own (a
+/// weapon of another game, or one whose effect names no damage response).
+/// The game whose HUD writes the marker registers it at startup
+/// ([`register_default`]; docs/dev/multi-game.md, "Seams"), so the HUD's
+/// own game supplies the default for every other game's weapons.
+pub trait DefaultGlow: Send + Sync {
+    /// Its name, for the agent read (`hud.damage`).
+    fn name(&self) -> &'static str;
+    /// Whether it answers for a HUD whose marker has special type `special`.
+    fn claims(&self, special: u16) -> bool;
+    /// The flash for a shielded or an unshielded hit.
+    fn flash(&self, shielded: bool) -> Flash;
+}
+
+static DEFAULTS: std::sync::RwLock<Vec<Box<dyn DefaultGlow>>> = std::sync::RwLock::new(Vec::new());
+
+/// Registers a HUD game's default glow (the app's startup).
+pub fn register_default(glow: Box<dyn DefaultGlow>) {
+    DEFAULTS.write().unwrap_or_else(|e| e.into_inner()).push(glow);
+}
+
+/// The default flash for a hit on a HUD whose marker has special type
+/// `special`, with the name of the default that gave it; `None` when no
+/// registered default claims the marker.
+pub fn default_for(special: u16, shielded: bool) -> Option<(&'static str, Flash)> {
+    DEFAULTS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|d| d.claims(special))
+        .map(|d| (d.name(), d.flash(shielded)))
 }
 
 /// Where a hit's glow sits: the point on the view's edge in the direction
@@ -191,6 +227,27 @@ mod tests {
         assert_eq!(strength(&BULLET, 0.5, linear), 0.0, "over at its duration");
         assert_eq!(strength(&BULLET, -0.1, linear), 0.0);
         assert_eq!(strength(&Flash { duration: 0.0, ..BULLET }, 0.0, linear), 0.0, "no duration, no glow");
+    }
+
+    struct Claims(u16);
+    impl DefaultGlow for Claims {
+        fn name(&self) -> &'static str {
+            "test"
+        }
+        fn claims(&self, special: u16) -> bool {
+            special == self.0
+        }
+        fn flash(&self, shielded: bool) -> Flash {
+            if shielded { BULLET } else { EXPLOSION }
+        }
+    }
+
+    #[test]
+    fn a_hit_with_no_flash_of_its_own_takes_the_default_its_huds_marker_claims() {
+        register_default(Box::new(Claims(0x7777)));
+        assert_eq!(default_for(0x7777, true), Some(("test", BULLET)));
+        assert_eq!(default_for(0x7777, false).map(|d| d.1), Some(EXPLOSION));
+        assert!(default_for(0x7778, true).is_none(), "a marker nothing claims has no default");
     }
 
     #[test]
