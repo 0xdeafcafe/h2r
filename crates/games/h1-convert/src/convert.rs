@@ -127,8 +127,12 @@ pub struct Prepared {
     pub collision: tags::collision::Bsp,
     /// Collision materials written.
     pub collision_materials: usize,
-    /// Render sections, one cluster each.
+    /// Render sections, one cluster each: on the wide render path, each
+    /// cluster's part table.
     pub sections: Vec<Section>,
+    /// On the wide render path, each cluster's run and why the level took
+    /// it ([`crate::structure::wide::pack`]); `None` on the retail path.
+    pub wide: Option<(Vec<crate::structure::wide::WideRun>, String)>,
     /// Halo 1 shader name of each structure material.
     pub materials: Vec<String>,
     /// Source material index and Halo 1 shader path, in geometry order.
@@ -438,6 +442,7 @@ fn prepare_with(
         .collect();
     let laid = crate::clusters::lay_out(h1, &src, &mut meshes, &material, col.planes.len())?;
     let sections = laid.sections;
+    let wide = laid.wide;
 
     let written = [ambience.backgrounds.len(), ambience.environments.len()];
     let (sound_clusters, sound_leaves) =
@@ -451,6 +456,11 @@ fn prepare_with(
     textures
         .notes
         .extend(no_draw.iter().map(|n| crate::textures::no_draw_note(n)));
+    // The render path the level takes, and why, either way.
+    textures.notes.push(match &wide {
+        None => "render: retail sections in the sbsp (every cluster fits one section's u16 indices)".to_owned(),
+        Some((_, why)) => format!("render: wide sections in a wgeo render block, the sbsp keeping each cluster's part table ({why})"),
+    });
 
     let lightmap = match (
         crate::clusters::lightmap_bitmap(h1, &src, &laid.pages)?,
@@ -484,6 +494,7 @@ fn prepare_with(
         collision,
         collision_materials,
         sections,
+        wide,
         materials,
         material_shaders,
         textures,
@@ -524,6 +535,15 @@ fn fnv(bytes: &[u8]) -> u32 {
 }
 
 impl Prepared {
+    /// Each cluster's bounds: its section's, or on the wide render path its
+    /// run's.
+    pub fn cluster_bounds(&self) -> Vec<[f32; 6]> {
+        match &self.wide {
+            Some((runs, _)) => runs.iter().map(|r| r.bounds()).collect(),
+            None => self.sections.iter().map(Section::bounds).collect(),
+        }
+    }
+
     /// Each structure material's base material and Halo 1 shader name.
     pub fn texture_picks(&self) -> Vec<(usize, String)> {
         self.material_shaders
@@ -549,14 +569,17 @@ impl Prepared {
         })
     }
 
-    /// Write the BSP and lightmap trees, returning their section and checksum.
-    fn write_structure(
+    /// Write the BSP and lightmap trees, returning their section and
+    /// checksum, and on the wide render path the `wgeo` tag that holds the
+    /// clusters' sections (written through `level_geo::entry`; the caller
+    /// keeps it, as nothing names it).
+    pub(crate) fn write_structure(
         &self,
         set: &mut TagSet,
         mopp: &[u8],
         ambience: &crate::ambience::Installed,
         room: [usize; 2],
-    ) -> Result<(usize, u32)> {
+    ) -> Result<(usize, u32, Option<TagId>)> {
         let lightmap_bitmap = match &self.lightmap {
             Some(l) => l.bitmap.clone().install_at(
                 set,
@@ -573,6 +596,10 @@ impl Prepared {
                     .iter()
                     .for_each(|f| geometry.extend(f.to_le_bytes()))
             });
+        }
+        // A wide cluster's vertices are its run's.
+        for r in self.wide.iter().flat_map(|(runs, _)| runs) {
+            r.vertices.iter().for_each(|v| v.position.iter().for_each(|f| geometry.extend(f.to_le_bytes())));
         }
         // Halo 1's own textures: new bitmaps and shader copies, and the
         // material heads naming them.
@@ -602,8 +629,24 @@ impl Prepared {
             // Every multiplayer cluster takes its sky's fog.
             atmosphere: &[],
         };
-        let section = structure.write(set, self.sbsp, self.ltmp)?;
-        Ok((section, structure.checksum))
+        let Some((runs, _)) = &self.wide else {
+            let section = structure.write(set, self.sbsp, self.ltmp)?;
+            return Ok((section, structure.checksum, None));
+        };
+        let (section, sections) = structure.write_wide(set, self.sbsp, self.ltmp, runs)?;
+        let level = level_geo::entry::Level {
+            limits: structure::wide::limits(&sections),
+            slot: 0,
+            sections,
+            collision: None,
+        };
+        let wgeo = level_geo::entry::write(&level, None)
+            .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
+        set.add_group(map::FourCC(level_geo::wgeo::GROUP), None, None);
+        let id = wgeo
+            .add_to(set, &scenario_path(&self.h1_name))
+            .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
+        Ok((section, structure.checksum, Some(id)))
     }
 
     /// The pinned map: the set it was built from (the base decomposed,
@@ -706,7 +749,7 @@ impl Prepared {
             };
             crate::ambience::room(bytes)?
         };
-        let (section, _) = self.write_structure(&mut set, mopp, &ambience, room)?;
+        let (section, _, wgeo) = self.write_structure(&mut set, mopp, &ambience, room)?;
 
         // The scenario's own edits (none depends on the layout), before
         // the pruning below, so the base's sky, decorators and ambience
@@ -732,6 +775,8 @@ impl Prepared {
         // (`boot::hud_swap`).
         let mut keep: Vec<TagId> = self.hud_swaps().iter().map(|h| h[2]).collect();
         keep.extend(self.fixtures.palette.iter().copied());
+        // The wide render path's wgeo tag, which no tag names.
+        keep.extend(wgeo);
         let pruned = crate::fresh::prune_pinned(
             &mut set,
             base.index_slots() as usize,
