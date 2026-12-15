@@ -76,6 +76,43 @@ mac-install *args:
     h2_iso
     ship/platform/macos/install.sh "$iso"
 
+# Build h2 (release) and install it, in place of `cargo install` [dir=~/.cargo/bin]
+[group('install')]
+install *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . scripts/just.sh
+    dir="$HOME/.cargo/bin"
+    h2_args "dir" "$@"
+    cargo build --release --locked -p cli --bin h2
+    h2_install_bins "$dir" h2
+
+# Build h2 and Halo 2 Studio 2 (h2studio) in one go and install both [dir=~/.cargo/bin]
+[group('install')]
+install-studio *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . scripts/just.sh
+    dir="$HOME/.cargo/bin"
+    h2_args "dir" "$@"
+    cargo h2-all --release
+    h2_install_bins "$dir" h2 h2studio
+
+# Fast update: rebuild and install only what changed (h2 update) [pull=1 dry=1 image=0 dir=]
+[group('install')]
+update *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . scripts/just.sh
+    pull= dry= image= dir=
+    h2_args "pull dry image dir" "$@"
+    flags=()
+    [ -n "$pull" ] && flags+=(--pull)
+    [ -n "$dry" ] && flags+=(--dry-run)
+    [ "$image" = 0 ] && flags+=(--no-image)
+    [ -n "$dir" ] && flags+=(--install "$dir")
+    exec cargo h2 update "${flags[@]}"
+
 # Prepare Xcode and Rust for Apple TV
 [group('apple')]
 tvos-setup:
