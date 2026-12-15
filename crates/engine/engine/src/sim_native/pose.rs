@@ -62,9 +62,8 @@ pub fn compose(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     ret(g, c, 4)
 }
 
-pub const POSE_INIT_FLAGS: u32 = 0x0055_ebb4;
-pub const POSE_NORM_THRESHOLD: u32 = 0x0055_ebb0;
-const SIGNS: u32 = 0x0045_3750;
+pub use crate::tick_poses::{POSE_INIT_FLAGS, POSE_NORM_THRESHOLD};
+use crate::tick_poses::SIGNS;
 use crate::function_eval::constant::{ONE, SMALL};
 
 /// Expand a quaternion, translation and uniform scale to an affine matrix.
