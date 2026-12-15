@@ -154,8 +154,15 @@ fn the_installed_level_answers_the_readers() {
         .unwrap();
     let bsp = level.bsp(id).unwrap().clone();
     assert!(!installed() && named(NAME).is_none());
+    assert!(structure_geo().is_none());
+    let mut geo = StructureGeo::new();
+    let wall = physics::order(1, &[]).next().unwrap();
+    let key = geo.push(wall, &[[0; 3], [1, 0, 0], [0, 1, 0]], 3).unwrap();
+    level.set_physics(geo);
     install(level);
     assert!(installed());
+    let installed_geo = structure_geo().expect("installed with its collidables");
+    assert_eq!(installed_geo.polygon(key).map(|(ring, m)| (ring.len(), m)), Some((3, 3)));
     assert_eq!(named(NAME).map(|(i, b)| (i, Arc::ptr_eq(&b, &bsp))), Some((id, true)));
     assert!(named(0).is_none() && named(AT).is_none());
 
@@ -196,6 +203,7 @@ fn the_installed_level_answers_the_readers() {
     hits().insert(WideHit::new(id, &h, RECORD, 6));
     install(WideLevel::new());
     assert!(super::level().is_none() && !installed());
+    assert!(structure_geo().is_none(), "the collidables go with their level");
     assert!(named(NAME).is_none());
     assert_eq!(surface_of(RECORD, 6), None, "the hits go with their level");
     assert_eq!(held_surface_of(REST), None, "and the held ones");

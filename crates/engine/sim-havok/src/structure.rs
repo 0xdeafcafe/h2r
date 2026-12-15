@@ -276,8 +276,22 @@ pub const LIVE_TAIL: u32 = 0;
 /// Writes `0x20 + 16 * ring.len()` bytes and bounds nothing, as [`build`].
 /// Returns the vertex count.
 pub fn build_live(j: &mut Journal, shape: u32, key: u32, ring: &[[f32; 3]], material: u16) -> Result<u32, Fallback> {
+    build_live_bits(j, shape, key, ring.iter().map(|p| p.map(f32::to_bits)), material)
+}
+
+/// [`build_live`] over a ring held as `x, y, z` bit patterns, written as
+/// they are: a wide structure's collidable (`level_geo::StructureGeo`),
+/// whose ring is the builder's, keeps every bit of it.
+pub fn build_live_bits(
+    j: &mut Journal,
+    shape: u32,
+    key: u32,
+    ring: impl ExactSizeIterator<Item = [u32; 3]>,
+    material: u16,
+) -> Result<u32, Fallback> {
     use field::*;
-    if ring.is_empty() || ring.len() as u32 > MAX_RING {
+    let len = ring.len();
+    if len == 0 || len as u64 > u64::from(MAX_RING) {
         return Err(Fallback::Ring);
     }
     let at = |off: u32| shape.wrapping_add(off);
@@ -291,15 +305,15 @@ pub fn build_live(j: &mut Journal, shape: u32, key: u32, ring: &[[f32; 3]], mate
     put(j, at(RADIUS), radius)?;
     put(j, at(VTABLE), POLYGON_VTABLE)?;
     put(j, at(SURFACE), key)?;
-    for (i, p) in ring.iter().enumerate() {
+    for (i, p) in ring.enumerate() {
         let slot = at(VERTICES).wrapping_add(16 * i as u32);
-        for (k, x) in p.iter().enumerate() {
-            put(j, slot.wrapping_add(4 * k as u32), x.to_bits())?;
+        for (k, x) in p.into_iter().enumerate() {
+            put(j, slot.wrapping_add(4 * k as u32), x)?;
         }
         put(j, slot.wrapping_add(12), FEATURE_BITS | i as u32)?;
         put(j, at(COUNT), i as u32 + 1)?;
     }
-    Ok(ring.len() as u32)
+    Ok(len as u32)
 }
 
 /// Source ring in the surface's winding, with the selected endpoint first.
@@ -433,6 +447,36 @@ mod tests {
         let mut j = Journal::new(&h);
         assert_eq!(build_live(&mut j, SHAPE, key, &[], 0), Err(Fallback::Ring));
         assert_eq!(build_live(&mut j, SHAPE + 2, key, &ring, 0), Err(Fallback::Memory));
+    }
+
+    #[test]
+    fn a_ring_of_bits_is_written_as_the_float_ring_and_as_the_builder_walks_it() {
+        let h = triangle();
+        let ring = [[0.0f32, 0., 0.], [1., 0., 0.], [1., 1., 0.]];
+        let key = 0xe001_0002;
+        let mut floats = Journal::new(&h);
+        build_live(&mut floats, SHAPE, key, &ring, 9).unwrap();
+        let mut bits = Journal::new(&h);
+        build_live_bits(&mut bits, SHAPE, key, ring.iter().map(|p| p.map(f32::to_bits)), 9).unwrap();
+        assert_eq!(bits.finish(), floats.finish());
+        // A bit pattern no float operation makes is kept as it is.
+        let odd = [[0x7fa0_0001, 0x8000_0000, 1], [2, 3, 4], [5, 6, 7]];
+        let mut j = Journal::new(&h);
+        assert_eq!(build_live_bits(&mut j, SHAPE, key, odd.into_iter(), 0), Ok(3));
+        assert_eq!((j.get(SHAPE + 0x20), j.get(SHAPE + 0x24), j.get(SHAPE + 0x28)), (Some(0x7fa0_0001), Some(0x8000_0000), Some(1)));
+        assert_eq!(build_live_bits(&mut j, SHAPE, key, std::iter::empty(), 0), Err(Fallback::Ring));
+        // The builder's walk of the triangle, its vertices taken as bits:
+        // the same vertex words.
+        let mut walked = Journal::new(&h);
+        let a = Args { shape: SHAPE, transform: 0, bsp: BSP, flag: 1, owner: u32::MAX, surface: 1, tail: 0 };
+        assert_eq!(build(&mut walked, &a, simd::MXCSR_DEFAULT), Ok(3));
+        let vertex = |j: &Journal, i: u32| [0, 4, 8, 12].map(|k| j.get(SHAPE + 0x20 + 16 * i + k).unwrap());
+        let points: Vec<[u32; 3]> = (0..3).map(|i| { let v = vertex(&walked, i); [v[0], v[1], v[2]] }).collect();
+        let mut live = Journal::new(&h);
+        build_live_bits(&mut live, SHAPE, key, points.iter().copied(), 0).unwrap();
+        for i in 0..3 {
+            assert_eq!(vertex(&live, i), vertex(&walked, i), "vertex {i}");
+        }
     }
 
     #[test]
