@@ -452,6 +452,15 @@ written there before the call that reads them. A polygon of more than
 eight vertices or a flood of more than 1021 surfaces would overrun that
 frame: the shatter stops, a gap.
 
+The packet's damage tag (its bounds `+0x1c`..`+0x24`, damage names
+`+0x50`, `+0x54`, radius `+4` and the shards' falloff `+0xb0`..`+0xc4`)
+is read from the typed store's `Jpt` record (`sim_bridge::tag_store`,
+[tag-store.md](sim-tags/tag-store.md)), not from the tag's guest words;
+a tag the store does not hold as a `jpt!` is a gap, and the break or the
+area does nothing. The pane effect tag (`bsdt`: health, sound, effect
+entries) is read from the guest, as the shatter hands each effect entry
+to `0x173fd0` by its address.
+
 Tests (`sim_glass/tests.rs`): against the lifted bodies on retail data,
 every call's registers, arguments and the blocks it reads, the mask, the
 random stream and the monitor byte; and on a wide map, the same pane

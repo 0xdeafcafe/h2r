@@ -15,6 +15,7 @@
 //! | Checks | glass on (`[[0x4ed280]]`), a damage packet, the pane whole (`0x184000`) | the same reads |
 //! | Seed's material | `[surfaces + 8 * seed + 6]`, the structure's material row, `0x188690` | the geometry's surface; `0x188690` a callout |
 //! | Seed on a wide map | none (J writes no surface word) | `WideGeo::seed`: the tick's wide hit on the pane, else its first surface |
+//! | Damage tag | `[[0x4e3b44] + 16 * index + 8]`, its words unchecked | the typed store's `Jpt` record (`tag_store::record`); a tag it does not hold as a `jpt!` is a gap and no break |
 //! | Damage | `0x259d0` on stream word 0, then `- lo`, `* [packet+0x54]`, `+ lo` (x87) | the draw inline (`sim_effects::random`'s steps), the x87 model |
 //! | Scale | `0xd5bc0` | a callout |
 //! | Break | packet flag bit 8: `[0x45dc00] >= health`; else `0x259a0`'s draw at most the ratio | the same |
@@ -43,6 +44,7 @@ pub mod numbers;
 #[cfg(test)]
 mod tests;
 
+use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret, f80_from_f32};
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
@@ -52,6 +54,7 @@ use sim_collision_bridge::mopp::ray::callbacks::inside;
 use sim_core::det::Fp;
 use sim_objects::projectile_hit::fpu::Fpu;
 use sim_objects::sse::Sse;
+use sim_tags::generated::Jpt;
 use x87::abi::arith_op;
 
 use crate::callouts;
@@ -213,6 +216,17 @@ impl G<'_> {
     }
 }
 
+/// The packet's damage tag (`[packet]`) from the typed store. Retail reads
+/// its words at `[[0x4e3b44] + index * 16 + 8]` unchecked; a tag the store
+/// does not hold as a `jpt!` is a gap, and the site does nothing.
+fn damage_of(cx: &Cx, tag: u32, site: &str) -> Option<std::sync::Arc<Jpt>> {
+    let damage = crate::tag_store::record::<Jpt>(cx, Datum(tag));
+    if damage.is_none() {
+        logging::gap!((), "{site}: the damage {tag:#010x} is no jpt! tag the store holds");
+    }
+    damage
+}
+
 fn add(a: f32, b: f32) -> f32 {
     Sse::new().add(a, b)
 }
@@ -372,29 +386,29 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     if !above(health, g.f(ZERO)) {
         return done();
     }
-    let damage = g.tag_data(damage_tag);
+    let Some(damage) = damage_of(cx, damage_tag, "pane break") else { return done() };
 
     // `0x259d0(lo, hi)` on the stream's word 0, then the packet's scale.
     let stream = g.u32(RANDOM);
     let next = sim_effects::random::next(g.u32(stream));
     g.put(stream, &[next]);
-    let lo = g.u32(damage + 0x20);
+    let lo = damage.damage_upper_bound[0].to_bits();
     let mut fpu = Fpu::new();
     fpu.ld_int((next >> 16) as i32);
     fpu.op_mem(arith_op::MUL, g.u32(DRAW_SCALE));
-    fpu.ld(g.u32(damage + 0x24));
+    fpu.ld(damage.damage_upper_bound[1].to_bits());
     fpu.op_mem(arith_op::SUB, lo);
     fpu.op_pop(arith_op::MUL, 1);
     fpu.op_mem(arith_op::ADD, lo);
-    let base = g.u32(damage + 0x1c);
+    let base = damage.damage_lower_bound.to_bits();
     fpu.op_mem(arith_op::SUB, base);
     fpu.op_mem(arith_op::MUL, g.u32(packet + 0x54));
     fpu.op_mem(arith_op::ADD, base);
     let amount = f32::from_bits(fpu.store(true));
 
     let call = GuestCall::new(DAMAGE_SCALE)
-        .ecx(g.u32(damage + 0x50))
-        .edx(g.u32(damage + 0x54))
+        .ecx(damage.general_damage.0)
+        .edx(damage.specific_damage.0)
         .args([g.u32(definition + 0x10), g.u32(definition + 0x14)]);
     let scale = f32::from_bits(callouts::call(&cx, "pane break d5bc0", frame.below(call)).await.xmm0 as u32);
     let ratio = div(mul(scale, amount), health);
@@ -460,13 +474,13 @@ async fn pane_area(cx: &Cx, packet: u32) {
     if g.u8(g.u32(GLASS)) == 0 {
         return;
     }
-    let damage = g.tag_data(g.u32(packet));
+    let Some(damage) = damage_of(cx, g.u32(packet), "pane area") else { return };
     // `ucomiss; lahf; test ah, 0x44; jp`: on unless both are ordered zero.
-    if g.f(damage + 0x20) == 0.0 && g.f(damage + 0x24) == 0.0 {
+    if damage.damage_upper_bound == [0.0; 2] {
         return;
     }
     let shape = g.u32(AREA_SHAPE);
-    let radius = g.u32(damage + 4);
+    let radius = damage.radius[1].to_bits();
     g.put(frame.at(0x18), &[radius]);
     g.put_u8(frame.at(0x17), 0);
     let broke = if shape == 0 {
@@ -1161,7 +1175,8 @@ async fn shard_velocity(cx: &Cx, g: &G<'_>, frame: &Frame, packet: u32, position
 
     let start = g.u32(START_VELOCITY);
     let mut velocity = [g.f(start), g.f(start + 4), g.f(start + 8)];
-    let falloff = g.tag_data(g.u32(packet)).wrapping_add(0xb0);
+    // The damage's forward and outward falloff (`+b0`..`+c4`); `pane_break` has read the tag already.
+    let Some(d) = damage_of(cx, g.u32(packet), "pane shard velocity") else { return velocity };
     let one = g.f(ONE);
     let [mut dx, mut dy, mut dz] = [dx, dy, dz].map(f32::from_bits);
     let distance = if short {
@@ -1174,24 +1189,24 @@ async fn shard_velocity(cx: &Cx, g: &G<'_>, frame: &Frame, packet: u32, position
         dz = mul(dz, inv);
         length
     };
-    let radius = g.f(falloff + 0x10);
+    let radius = d.outward_radius;
     if above(radius, 0.0) {
         let mut k = clamp_unit(sub(one, div(distance, radius)));
-        let exponent = g.f(falloff + 0x14);
+        let exponent = d.outward_exponent;
         if Sse::new().differs(exponent, 0.0) {
             k = pow(cx, frame, k, exponent).await;
         }
-        let k = mul(g.f(falloff + 0xc), k);
+        let k = mul(d.outward_velocity, k);
         velocity = [add(mul(k, dx), velocity[0]), add(mul(dy, k), velocity[1]), add(mul(dz, k), velocity[2])];
     }
-    let reach = g.f(falloff + 4);
+    let reach = d.forward_radius;
     if above(reach, 0.0) {
         let mut k = clamp_unit(sub(one, div(distance, reach)));
-        let exponent = g.f(falloff + 8);
+        let exponent = d.forward_exponent;
         if Sse::new().differs(exponent, 0.0) {
             k = pow(cx, frame, k, exponent).await;
         }
-        let k = mul(g.f(falloff), k);
+        let k = mul(d.forward_velocity, k);
         velocity = [
             add(mul(f32::from_bits(at(0x3c)), k), velocity[0]),
             add(mul(f32::from_bits(at(0x40)), k), velocity[1]),

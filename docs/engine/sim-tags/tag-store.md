@@ -79,6 +79,9 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 | `guest_layout::ObjectDefinition` deleted | Built |
 | `sim_units.rs`: seat flags, seat control, weapon and unit flags, powered seats, control gains, aim rates | On the store |
 | `sim_units.rs`: ramp floats (`bipd` and `vehi` both, so they need the group), idle lines, animation graph | Open |
+| `sim_glass.rs`: the damage packet's `jpt!` (bounds, damage names, radius, falloff) | On the store |
+| `sim_glass.rs`: the pane effect `bsdt` (health, sound, effect entries) | Open: no `bsdt` record; the shatter hands each effect entry to `0x173fd0` by address |
+| `sim_decal_build`: the decal and bitmap tags (`entry.rs`, `world.rs`) | Open |
 | `sim-objects` host reads (`biped/update.rs`, `unit_update/anim.rs`, `biped/post/update.rs`) | Open: they go through host traits with test fakes |
 | `.map` file `TagBytes` | Open |
 

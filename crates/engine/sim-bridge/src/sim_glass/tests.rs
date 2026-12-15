@@ -22,6 +22,8 @@ const MATERIALS: u32 = W + 0xc00;
 const GLOBALS_BLOCK: u32 = W + 0xd00;
 const DEFS_AT: u32 = W + 0xe00;
 const TAG_TABLE: u32 = W + 0x1000;
+/// The tag index header `[0x547f00]` points at: the typed store reads the tag count there.
+const TAG_INDEX_AT: u32 = W + 0x1300;
 const PANE_DATA: u32 = W + 0x1400;
 const ENTRIES: u32 = W + 0x1500;
 const DAMAGE_DATA: u32 = W + 0x1800;
@@ -155,13 +157,16 @@ fn writes(s: &Scene, structure_header: u32) -> Writes {
     // Tags.
     for (i, class, data) in [
         (1, 0x6762_6c73, PANE_DATA),
-        (2, 0x6a70_7464, DAMAGE_DATA),
+        (2, 0x6a70_7421, DAMAGE_DATA),
         (3, 0x7072_7433, 0),
         (4, 0x5052_544d, 0),
         (5, 0x736e_6421, 0),
     ] {
-        words(&mut w, TAG_TABLE + 16 * i, &[class, 0, data, 0]);
+        // The damage's entry holds its datum: the typed store matches it whole.
+        let datum = if i == 2 { DAMAGE } else { 0 };
+        words(&mut w, TAG_TABLE + 16 * i, &[class, datum, data, 0]);
     }
+    put(&mut w, TAG_INDEX_AT + 0x18, 6);
     putf(&mut w, PANE_DATA, 5.0);
     words(&mut w, PANE_DATA + 0x10, &[s.sound, 4, ENTRIES]);
     let entry = |w: &mut Writes, i: u32, tag: u32, spacing: f32, count: u32| {
@@ -198,6 +203,7 @@ fn writes(s: &Scene, structure_header: u32) -> Writes {
     put(&mut w, STRUCTURE_BSP, structure_header);
     put(&mut w, GLOBALS, GLOBALS_BLOCK);
     put(&mut w, TAGS, TAG_TABLE);
+    put(&mut w, guest_layout::global::TAG_INDEX.base, TAG_INDEX_AT);
     put(&mut w, RANDOM, STREAM);
     put(&mut w, SYSTEMS, SYSTEM_ARRAY);
     put(&mut w, START_VELOCITY, START);
@@ -231,6 +237,8 @@ fn entry(cx: Cx) -> EntryFuture {
 }
 
 fn case_of(name: &str, s: &Scene) -> bool {
+    // A new image: the store's damage record is decoded from it.
+    crate::tag_store::reset();
     let w = writes(s, HEADER);
     let stubs = stubs();
     let case = Case {
@@ -287,6 +295,8 @@ fn run_with(
     extra: &Writes,
     stubs: &[Stub],
 ) -> (Vec<(u32, Vec<u32>, Vec<u8>)>, FakeGuest) {
+    // A new image: the store's damage record is decoded from it.
+    crate::tag_store::reset();
     let mut g = FakeGuest::new();
     g.map(W, 0x5000).map(STACK - 0x3000, 0x3800).map(0x0043_0000, 0x10_0000).map(0x0051_0000, 0x1000);
     for (at, bytes) in writes(s, structure_header) {
@@ -471,6 +481,7 @@ fn area_entry(cx: Cx) -> EntryFuture {
 }
 
 fn area_case(name: &str, s: &Scene, a: &Area) -> bool {
+    crate::tag_store::reset();
     let mut w = writes(s, HEADER);
     w.extend(area_writes(a));
     let stubs = area_stubs(a);
