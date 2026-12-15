@@ -22,7 +22,7 @@ pub(super) fn size(m: &dyn GuestMemory, model: u32, lod: u8, sections: &[u8]) ->
     let base = if single(m, model)? {
         1
     } else {
-        let nodes = m.u32(at(model, 0x48)?)?;
+        let nodes = kept::u32(m, at(model, 0x48)?)?;
         let weights = blend_group(m, model, lod)?.0;
         if nodes > 127 || weights > 255 {
             return refuse(PaletteRefusal::Size {
@@ -40,7 +40,7 @@ pub(super) fn size(m: &dyn GuestMemory, model: u32, lod: u8, sections: &[u8]) ->
                 return Ok(count);
             }
             let section = section_addr(m, model, u32::from(index))?;
-            Ok(count + u32::from(m.u8(at(section, 0x25)?)?))
+            Ok(count + u32::from(kept::u8(m, at(section, 0x25)?)?))
         })?;
     if total == 0 || total > u32::from(u16::MAX) {
         return refuse(PaletteRefusal::Total { total });
@@ -60,18 +60,18 @@ pub(super) fn reserve(m: &mut Staged<'_>, count: u32) -> Result<Option<u32>> {
 }
 
 pub(super) fn section_addr(m: &dyn GuestMemory, model: u32, index: u32) -> Result<u32> {
-    let count = m.u32(at(model, 0x24)?)?;
+    let count = kept::u32(m, at(model, 0x24)?)?;
     if index >= count {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::SectionIndex {
             index,
             count,
         }));
     }
-    at(ptr(m, at(model, 0x28)?)?, index * 0x5c)
+    at(kept::ptr(m, at(model, 0x28)?)?, index * 0x5c)
 }
 
 fn single(m: &dyn GuestMemory, model: u32) -> Result<bool> {
-    Ok(m.u8(at(model, 4)?)? & 4 != 0)
+    Ok(kept::u8(m, at(model, 4)?)? & 4 != 0)
 }
 
 pub(in crate::native_scene_lists) fn blend_group(
@@ -82,22 +82,34 @@ pub(in crate::native_scene_lists) fn blend_group(
     if lod > 5 {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::BlendLod { lod }));
     }
-    let index = m.u8(at(model, 0x3c + u32::from(lod))?)?;
-    let count = m.u32(at(model, 0x34)?)?;
+    let index = kept::u8(m, at(model, 0x3c + u32::from(lod))?)?;
+    let count = kept::u32(m, at(model, 0x34)?)?;
     if index > i8::MAX as u8 || u32::from(index) >= count {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::BlendGroup {
             index,
             count,
         }));
     }
-    let group = at(ptr(m, at(model, 0x38)?)?, u32::from(index) * 12)?;
-    Ok((m.u32(at(group, 4)?)?, m.u32(at(group, 8)?)?))
+    let group = at(kept::ptr(m, at(model, 0x38)?)?, u32::from(index) * 12)?;
+    Ok((kept::u32(m, at(group, 4)?)?, kept::u32(m, at(group, 8)?)?))
 }
 
 /// Node `node`'s pose matrix, or (`rest`) its inverse rest matrix.
 pub(super) fn matrix(m: &dyn GuestMemory, address: u32, node: u32, rest: bool) -> Result<NodeMatrix> {
     let mut bytes = [0u8; NODE_MATRIX_SIZE];
     m.read(address, &mut bytes)?;
+    matrix_of(&bytes, node, rest)
+}
+
+/// Node `node`'s inverse rest matrix, a tag's: read as [`matrix`] does,
+/// its bytes kept across frames on the frame path (`tag_consts`).
+fn rest_matrix(m: &dyn GuestMemory, address: u32, node: u32) -> Result<NodeMatrix> {
+    let mut bytes = [0u8; NODE_MATRIX_SIZE];
+    kept::read(m, address, &mut bytes)?;
+    matrix_of(&bytes, node, true)
+}
+
+fn matrix_of(bytes: &[u8; NODE_MATRIX_SIZE], node: u32, rest: bool) -> Result<NodeMatrix> {
     let values =
         std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()));
     let matrix = NodeMatrix::from_words(&values);
@@ -134,7 +146,7 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
     let mut result = [0.0; 12];
     let mut sum = 0.0;
     for i in 0..4 {
-        let index = m.u8(at(entry, i)?)?;
+        let index = kept::u8(m, at(entry, i)?)?;
         if index == u8::MAX {
             break;
         }
@@ -150,7 +162,7 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
         let scale = if i == 3 {
             m.f32(ONE)? - sum
         } else {
-            m.f32(at(entry, 4 + i * 4)?)?
+            kept::f32(m, at(entry, 4 + i * 4)?)?
         };
         if !scale.is_finite() {
             return refuse(PaletteRefusal::BlendWeight {
@@ -192,11 +204,11 @@ pub(super) fn object_pose(
         let flags = m.u32(at(body, 4)?)?;
         if flags & (1 << 30) != 0
             && flags & (1 << 29) == 0
-            && !(m.u8(definition)? & 31 == 0 && m.u8(at(body, 0x34b)?)? != 0)
+            && !(kept::u8(m, definition)? & 31 == 0 && m.u8(at(body, 0x34b)?)? != 0)
         {
             for &section in sections.iter().filter(|&&index| index != u8::MAX) {
                 let index = u32::from(section);
-                if m.u32(at(hlmt, 0xc4 + (index / 32) * 4)?)? & (1 << (index % 32)) != 0 {
+                if kept::u32(m, at(hlmt, 0xc4 + (index / 32) * 4)?)? & (1 << (index % 32)) != 0 {
                     engine::render_census::setup_pose_refusal();
                     return refuse(PaletteRefusal::DirtyPose { section });
                 }
@@ -239,7 +251,7 @@ fn drawn_copy(m: &Staged<'_>, body: u32, slot: u32, definition: u32) -> Result<(
 /// The sim's pose (body `+i16 [+0x116]`) and the model's node count, or
 /// the refusal when the block cannot hold the model's nodes.
 fn sim_pose(m: &Staged<'_>, model: u32, body: u32) -> Result<(u32, u32)> {
-    let nodes = m.u32(at(model, 0x48)?)?;
+    let nodes = kept::u32(m, at(model, 0x48)?)?;
     let position = m.u16(at(body, 0x116)?)? as i16;
     let size = m.u16(at(body, 0x114)?)? as i16;
     if position < 0
@@ -357,11 +369,11 @@ pub(super) fn fill(
     reserved: u32,
     node_maps: Option<&[Vec<u8>]>,
 ) -> Result<()> {
-    let nodes = m.u32(at(model, 0x48)?)?;
+    let nodes = kept::u32(m, at(model, 0x48)?)?;
     if nodes == 0 || nodes > 127 {
         return refuse(PaletteRefusal::Nodes { nodes });
     }
-    let rest = ptr(m, at(model, 0x4c)?)?;
+    let rest = kept::ptr(m, at(model, 0x4c)?)?;
     let (blends, blends_addr) = blend_group(m, model, lod)?;
     if blends > 255 || (blends != 0 && blends_addr == 0) {
         return refuse(PaletteRefusal::Blends {
@@ -372,7 +384,7 @@ pub(super) fn fill(
     let mut rows = Vec::with_capacity((nodes + blends) as usize);
     for i in 0..nodes {
         let pose_node = matrix(m, at(pose, i * NODE_MATRIX_SIZE as u32)?, i, false)?;
-        let rest_node = matrix(m, at(rest, i * 0x60 + 0x28)?, i, true)?;
+        let rest_node = rest_matrix(m, at(rest, i * 0x60 + 0x28)?, i)?;
         rows.push(compose(pose_node, rest_node));
     }
     for i in 0..blends {
@@ -449,7 +461,7 @@ pub(super) fn fill(
                 final_rows.push(row);
             }
         } else {
-            let count = m.u8(at(section, 0x24)?)?;
+            let count = kept::u8(m, at(section, 0x24)?)?;
             m.set_u16(pair, 0)?;
             m.set_u16(
                 at(pair, 2)?,

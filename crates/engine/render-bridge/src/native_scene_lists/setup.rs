@@ -14,6 +14,7 @@ mod publish_answers;
 mod residency;
 mod sections;
 mod staged;
+mod tag_consts;
 mod viewmodels;
 mod view;
 pub use view::{publish as publish_records, view_record};
@@ -30,6 +31,7 @@ use frame_types::draw_reach;
 use records::ObjectRecord;
 use sections::Prepared;
 use staged::Staged;
+use tag_consts as kept;
 
 use super::lights::{MIN_DEPTH, PIXEL_SCALE, PROJECTION_DEPTH, SIZE_FACTOR};
 use super::objects::{List, MAIN_VIS, VIEW_KIND, VIS_FLAGS};
@@ -172,8 +174,8 @@ fn lod_bytes(
     if view.force_full_lod(m)? != 0 || m.u32(at(body, 4)?)? & (1 << 19) != 0 {
         return Ok((255, 255));
     }
-    let object = tag(m, table, m.u32(body)?)?;
-    let model = m.u32(at(object, 0x38)?)?;
+    let object = kept::tag(m, table, m.u32(body)?)?;
+    let model = kept::u32(m, at(object, 0x38)?)?;
     if model == NONE {
         return Ok((0, 0));
     }
@@ -181,8 +183,8 @@ fn lod_bytes(
     let model = if root != handle {
         let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
         let root_body = objects.body(m, root)?;
-        let root_object = tag(m, table, m.u32(root_body)?)?;
-        let root_model = m.u32(at(root_object, 0x38)?)?;
+        let root_object = kept::tag(m, table, m.u32(root_body)?)?;
+        let root_model = kept::u32(m, at(root_object, 0x38)?)?;
         if root_model == NONE {
             model
         } else {
@@ -191,15 +193,15 @@ fn lod_bytes(
     } else {
         model
     };
-    let distances = at(tag(m, table, model)?, 0x28)?;
-    let range = (4i32 - i32::from(m.u16(at(distances, 0x24)?)?)).clamp(0, 4);
+    let distances = at(kept::tag(m, table, model)?, 0x28)?;
+    let range = (4i32 - i32::from(kept::u16(m, at(distances, 0x24)?)?)).clamp(0, 4);
     let range_end = if range == 0 {
         m.f32(DEFAULT_MODEL_DISTANCE)?
     } else {
-        m.f32(at(distances, 0xc + range as u32 * 4)?)?
+        kept::f32(m, at(distances, 0xc + range as u32 * 4)?)?
     };
-    let near = m.f32(distances)?;
-    let near_start = m.f32(at(distances, 4)?)?;
+    let near = kept::f32(m, distances)?;
+    let near_start = kept::f32(m, at(distances, 4)?)?;
     let span = radius * m.f32(FADE_SPAN_SCALE)?;
     let min = m.f32(FADE_MIN)?;
     let one = m.f32(ONE)?;
@@ -418,6 +420,7 @@ fn mark_no_draw(m: &mut Staged<'_>, column: u32, index: u32) -> Result<u32> {
 
 /// Layer-3 section inputs selected on a private overlay of the game's
 /// current state. The overlay owns every palette, cache and record write.
+#[cfg_attr(test, derive(Debug))]
 pub struct DisplaySection {
     pub section: u16,
     pub implementation: usize,
@@ -624,7 +627,8 @@ pub fn frame_models(
     mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
     let view = SceneView::Record(&records.view);
-    model_records(m, view, handle, lod, Some(mounted), Some(parts), Some(records)).map_err(|why| match why {
+    // The tag fields every object reads are kept across frames (`tag_consts`).
+    kept::keeping(|| model_records(m, view, handle, lod, Some(mounted), Some(parts), Some(records))).map_err(|why| match why {
         // The frame step reads matrices and never builds them
         // (docs/engine/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
@@ -1112,8 +1116,8 @@ impl Walk<'_, '_, '_> {
         if state.group_cookie == 1 {
             let body = self.scene.objects.body(m, handle)?;
             if m.u8(at(body, 0xaa)?)? == 2 {
-                let def = tag(m, self.scene.tags, m.u32(body)?)?;
-                if m.u16(at(def, 0x290)?)? != 0 {
+                let def = kept::tag(m, self.scene.tags, m.u32(body)?)?;
+                if kept::u16(m, at(def, 0x290)?)? != 0 {
                     state.group = 31;
                     state.group_cookie = NONE;
                     state.attachment = NONE;
@@ -1446,6 +1450,84 @@ mod setup_tests {
         });
     fn test_parts(_: u32) -> Option<&'static [engine::render::light_gather::first_person_items::SectionParts]> {
         Some(TEST_SECTIONS.as_slice())
+    }
+
+    /// [`frame_models_now`] of the root at `lod`, as text.
+    fn frames_as_text(m: &FakeGuest, lod: LodDetail) -> String {
+        format!("{:?}", frame_models_now(m, ROOT_HANDLE, lod, TEST_MOUNTED, &test_parts))
+    }
+
+    /// The frame path keeps its tag reads across frames (`tag_consts`):
+    /// over the fixtures, the records, sections, palette rows, parts and
+    /// refusals with the reads kept are the ones the walk makes reading
+    /// every tag field from memory, at the first frame (nothing kept yet)
+    /// and the next (every tag field kept).
+    #[test]
+    fn kept_tag_reads_make_the_records_every_read_makes() {
+        let fixtures: [(&str, LodDetail, fn(&mut FakeGuest)); 7] = [
+            ("the root and its child", LodDetail::Retail, |_| {}),
+            ("the finest tier", LodDetail::Highest, |_| {}),
+            ("past every cut", LodDetail::Retail, far_unflagged),
+            ("a shield overlay", LodDetail::Retail, |m| {
+                shield_hit(m, 0x88);
+            }),
+            ("a built-in function overlay", LodDetail::Retail, |m| {
+                m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6).put_u16(ROOT + 0xc0, 0x140);
+            }),
+            ("an export function overlay", LodDetail::Retail, |m| {
+                m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_1234).put_u16(ROOT + 0xc0, 0x140);
+            }),
+            ("a dirty pose", LodDetail::Retail, |m| {
+                m.put_u32(HLMT + 0xc4, 0b11)
+                    .put_u16(ROOT + 0x112, 0x500)
+                    .put_u32(ROOT + 4, (1 << 19) | (1 << 24) | engine::tick_poses::DIRTY);
+            }),
+        ];
+        for (name, lod, make) in fixtures {
+            let (mut m, _) = fixture();
+            make(&mut m);
+            lod_carry::forget();
+            // A first frame settles the carried rows both walks start from.
+            let _ = frames_as_text(&m, lod);
+            let read = frames_as_text(&m, lod);
+            let (first, next, hits) = tag_consts::in_tests(|| {
+                let first = frames_as_text(&m, lod);
+                let next = frames_as_text(&m, lod);
+                (first, next, tag_consts::hits())
+            });
+            assert_eq!(first, read, "{name}: the first frame");
+            assert_eq!(next, read, "{name}: a frame of kept reads");
+            assert!(hits > 0, "{name}: no read was kept");
+        }
+    }
+
+    /// A tag write between two frames (the hot-edit glue's `native_edits::push`
+    /// after the bytes change) is read at the second, though its field was
+    /// kept at the first: here the object definition's model goes, then
+    /// comes back.
+    #[test]
+    fn a_tag_write_between_frames_is_read_at_the_next() {
+        let (mut m, _) = fixture();
+        let write = |m: &mut FakeGuest, hlmt: u32| {
+            m.put_u32(DEFINITION + 0x38, hlmt);
+            crate::native_edits::push(crate::native_edits::Edit::Tag { group: u32::from_be_bytes(*b"bipd"), tag: 0x4141_0001 });
+        };
+        let handles = |m: &FakeGuest| {
+            frame_models_now(m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts)
+                .unwrap()
+                .iter()
+                .map(|(frame, _, _)| frame.handle)
+                .collect::<Vec<_>>()
+        };
+        tag_consts::in_tests(|| {
+            assert_eq!(handles(&m), [ROOT_HANDLE, CHILD_HANDLE]);
+            write(&mut m, NONE);
+            assert!(handles(&m).is_empty(), "no model: no records");
+            write(&mut m, 0x4141_0002);
+            assert_eq!(handles(&m), [ROOT_HANDLE, CHILD_HANDLE]);
+            write(&mut m, 0xdead_beef);
+            assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+        });
     }
 
     /// one_frame never fills the guest's geometry cache: a model only the

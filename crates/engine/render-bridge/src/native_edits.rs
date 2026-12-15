@@ -19,7 +19,7 @@
 //! new load reads the overlaid file whole.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 /// [`Edit::Section`]'s `kind`: a cluster, by index in `sbsp+0x9c`.
 pub const KIND_CLUSTER: u8 = 0;
@@ -191,6 +191,20 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 /// Bit `consumer` while its list is not empty: the per-frame check reads
 /// only this.
 static PENDING: AtomicU8 = AtomicU8::new(0);
+/// The live writes to guest tag memory: one a [`push`].
+static TAG_WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// Counts the live writes to guest tag memory: one for each edit [`push`]
+/// queues, which the hot-edit glue calls once the bytes are written (a tag
+/// whose `edit.set`, `edit.batch` or `edit.revert` changed its metadata, a
+/// raw owner's write). With the map and BSP generations
+/// (`native_map_work::generation`, `bsp_generation`) it keys host copies
+/// of tag bytes that follow no edit of their own: the object setup's kept
+/// tag reads (docs/engine/native-render/objects/native-objects.md, "Kept
+/// tag reads").
+pub fn tag_writes() -> u64 {
+    TAG_WRITES.load(Ordering::Acquire)
+}
 
 /// The active map generation shared by queued edits and agent tag readers.
 #[cfg(feature = "native-render")]
@@ -205,8 +219,9 @@ pub fn generation() -> u64 {
 }
 
 /// Queues `edit` for its consumers. Called by the hot-edit glue after a
-/// batch applies, on the game thread.
+/// batch applies, on the game thread. Each call moves [`tag_writes`].
 pub fn push(edit: Edit) {
+    TAG_WRITES.fetch_add(1, Ordering::AcqRel);
     let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     q.push(generation(), edit);
     PENDING.store(q.mask(), Ordering::Release);

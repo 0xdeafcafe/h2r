@@ -81,13 +81,13 @@ pub(super) fn prepare_with_own_body(
         first_person,
         ..Prepared::default()
     };
-    let definition = tag(m, scene.tags, m.u32(body)?)?;
-    let hlmt = m.u32(at(definition, 0x38)?)?;
+    let definition = kept::tag(m, scene.tags, m.u32(body)?)?;
+    let hlmt = kept::u32(m, at(definition, 0x38)?)?;
     if hlmt == NONE {
         return Ok(prepared);
     }
-    let hlmt = tag(m, scene.tags, hlmt)?;
-    let datum = m.u32(at(hlmt, 4)?)?;
+    let hlmt = kept::tag(m, scene.tags, hlmt)?;
+    let datum = kept::u32(m, at(hlmt, 4)?)?;
     let slots = if first_person {
         m.u16(FIRST_PERSON_COUNT)? as i16
     } else if datum != NONE {
@@ -115,7 +115,7 @@ pub(super) fn prepare_with_own_body(
         // (`tags::model::PrtGeometry`), so with mounted geometry the block
         // is resident whenever the model has one: the guest's cache, which
         // this path never fills, is not asked.
-        let mounted_prt = scene.geometry.is_some() && m.i32(at(tag(m, scene.tags, datum)?, 0x74)?)? > 0;
+        let mounted_prt = scene.geometry.is_some() && kept::i32(m, at(kept::tag(m, scene.tags, datum)?, 0x74)?)? > 0;
         let resident = match scene.published {
             _ if mounted_prt => true,
             Some(published) => published
@@ -180,7 +180,7 @@ pub(super) fn prepare_with_own_body(
     let root_model = if first_person {
         0
     } else {
-        tag(m, scene.tags, datum)?
+        kept::tag(m, scene.tags, datum)?
     };
     let lod = if scene.private || first_person || object_lod::pose_independent(m, hlmt) {
         scene.lod
@@ -217,7 +217,7 @@ pub(super) fn prepare_with_own_body(
             root_model
         };
         let owner_body = scene.objects.body(m, owner)?;
-        let definition = tag(m, scene.tags, m.u32(owner_body)?)?;
+        let definition = kept::tag(m, scene.tags, m.u32(owner_body)?)?;
         // The VR own body's row (`viewmodels::own_body`, the owner's own
         // render model) draws the regions the object's permutations name,
         // as its third-person object does. Retail's rows (arms, weapons,
@@ -404,7 +404,7 @@ fn prepare_model(
             return Err(Refusal::Palette(PaletteRefusal::LockedPose));
         }
         let pose = if let Some(pose) = pose {
-            let nodes = m.u32(at(model, 0x48)?)?;
+            let nodes = kept::u32(m, at(model, 0x48)?)?;
             if nodes > 64 {
                 return Err(Refusal::Palette(PaletteRefusal::FirstPersonNodes { nodes }));
             }
@@ -436,7 +436,7 @@ fn prepare_model(
         // A player can change the unit's colours without a colour function
         // on the tag. The private first-person record must follow that unit,
         // including when it reuses a previously published lighting record.
-        let refresh_colours = first_person || m.u8(at(definition, 0x1c)?)? & 1 != 0;
+        let refresh_colours = first_person || kept::u8(m, at(definition, 0x1c)?)? & 1 != 0;
         lighting::refresh(
             m,
             owner,
@@ -492,7 +492,7 @@ fn effects(
     body: u32,
     prepared: &mut Prepared,
 ) -> Result<()> {
-    let flags = m.u32(at(hlmt, 0x9c)?)?;
+    let flags = kept::u32(m, at(hlmt, 0x9c)?)?;
     let kind = m.u8(at(body, 0xaa)?)?;
     let alpha = if flags & 1 != 0 {
         prepared.effect_flags |= 6;
@@ -520,8 +520,8 @@ fn effects(
         });
     }
     if scene.kind == 0 {
-        if m.i32(at(hlmt, 0x60)?)? > 0 {
-            let row = ptr(m, at(hlmt, 0x64)?)?;
+        if kept::i32(m, at(hlmt, 0x60)?)? > 0 {
+            let row = kept::ptr(m, at(hlmt, 0x64)?)?;
             let (primary, secondary) = if prepared.first_person {
                 (0x80, 0xec)
             } else {
@@ -536,14 +536,14 @@ fn effects(
             for (out, (active, field, alpha)) in prepared.variant_overlays.iter_mut().zip(variants)
             {
                 if active {
-                    let attachment = m.u32(at(row, field)?)?;
+                    let attachment = kept::u32(m, at(row, field)?)?;
                     if attachment != NONE {
                         *out = Some(Overlay { attachment, alpha });
                     }
                 }
             }
         }
-        let attachment = m.u32(at(hlmt, 0xf4)?)?;
+        let attachment = kept::u32(m, at(hlmt, 0xf4)?)?;
         if attachment != NONE {
             // `0x0004c043` calls `bab40(object, function, &value)` and
             // draws the overlay when it answers true with a value above
@@ -555,7 +555,7 @@ fn effects(
             // object tables; a false answer is a value of 0. Only a name
             // or state it declines is a named gap. The frame path takes
             // the answer the sim published for the object.
-            let function = m.u32(at(hlmt, 0xf8)?)?;
+            let function = kept::u32(m, at(hlmt, 0xf8)?)?;
             let flags = m.u16(at(body, 0xc0)?)?;
             let value = overlay_value(function, flags, m.f32(ONE)?, |name| match scene.published {
                 Some(published) => super::functions::published_value(published, handle, name),
@@ -640,9 +640,9 @@ fn choose_lod(
     let block = at(hlmt, 0x28)?;
     let mut thresholds = [0.0; 6];
     for (i, threshold) in thresholds.iter_mut().enumerate() {
-        *threshold = m.f32(at(block, 0xc + 4 * i as u32)?)?;
+        *threshold = kept::f32(m, at(block, 0xc + 4 * i as u32)?)?;
     }
-    let mut upper = m.f32(block)?;
+    let mut upper = kept::f32(m, block)?;
     if !(thresholds[0] > 0.0
         && thresholds[5] == 0.0
         && thresholds[..5].windows(2).all(|pair| pair[0] >= pair[1]))
@@ -741,7 +741,7 @@ fn pick(
     // Touch every requested region before inspecting the previous permutations.
     for (i, &permutation) in current.iter().enumerate() {
         let region = at(regions, i as u32 * 16)?;
-        if permutation == ABSENT || i32::from(permutation) >= m.i32(at(region, 8)?)? {
+        if permutation == ABSENT || i32::from(permutation) >= kept::i32(m, at(region, 8)?)? {
             continue;
         }
         let section = section_index(m, region, permutation, lod)?;
@@ -828,12 +828,12 @@ pub(in crate::native_scene_lists) fn finest_lod(
     first_person: bool,
 ) -> Result<u8> {
     let (regions, current) = permutations(m, model, body, first_person)?;
-    let section_count = m.u32(at(model, 0x24)?)?;
+    let section_count = kept::u32(m, at(model, 0x24)?)?;
     for lod in (0..=finest_allowed(m, view)?).rev() {
         let mut complete = true;
         for (i, &permutation) in current.iter().enumerate() {
             let region = at(regions, i as u32 * 16)?;
-            if permutation == ABSENT || i32::from(permutation) >= m.i32(at(region, 8)?)? {
+            if permutation == ABSENT || i32::from(permutation) >= kept::i32(m, at(region, 8)?)? {
                 continue;
             }
             if !section_index(m, region, permutation, lod)
@@ -859,7 +859,7 @@ pub(in crate::native_scene_lists) fn permutations(
     body: u32,
     first_person: bool,
 ) -> Result<(u32, Vec<u8>)> {
-    let count = m.u32(at(model, 0x1c)?)? as usize;
+    let count = kept::u32(m, at(model, 0x1c)?)? as usize;
     if count > REGION_LIMIT {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::RegionCount {
             count: count as u32,
@@ -869,7 +869,7 @@ pub(in crate::native_scene_lists) fn permutations(
     if count == 0 {
         return Ok((0, Vec::new()));
     }
-    let regions = ptr(m, at(model, 0x20)?)?;
+    let regions = kept::ptr(m, at(model, 0x20)?)?;
     let current = if first_person {
         vec![0; count]
     } else {
@@ -893,15 +893,15 @@ pub(in crate::native_scene_lists) fn section_index(
     permutation: u8,
     lod: u8,
 ) -> Result<u8> {
-    let permutations = m.i32(at(region, 8)?)?;
+    let permutations = kept::i32(m, at(region, 8)?)?;
     if permutation > i8::MAX as u8 || i32::from(permutation) >= permutations {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::Permutation {
             permutation,
             count: permutations,
         }));
     }
-    let row = at(ptr(m, at(region, 0xc)?)?, u32::from(permutation) * 16)?;
-    let section = m.u16(at(row, 4 + 2 * u32::from(lod))?)?;
+    let row = at(kept::ptr(m, at(region, 0xc)?)?, u32::from(permutation) * 16)?;
+    let section = kept::u16(m, at(row, 4 + 2 * u32::from(lod))?)?;
     if section >= u16::from(ABSENT) {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::Section {
             permutation,
@@ -924,31 +924,31 @@ fn attributes(
         return Ok(attrs);
     }
     if index > i8::MAX as u8
-        || u32::from(index) >= m.u32(at(hlmt, 0x50)?)?
-        || count as u32 > m.u32(at(hlmt, 0x70)?)?
+        || u32::from(index) >= kept::u32(m, at(hlmt, 0x50)?)?
+        || count as u32 > kept::u32(m, at(hlmt, 0x70)?)?
     {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::VariantIndex {
             index,
-            count: m.u32(at(hlmt, 0x50)?)?,
+            count: kept::u32(m, at(hlmt, 0x50)?)?,
             regions: count as u32,
-            limit: m.u32(at(hlmt, 0x70)?)?,
+            limit: kept::u32(m, at(hlmt, 0x70)?)?,
         }));
     }
-    let variant = at(ptr(m, at(hlmt, 0x54)?)?, u32::from(index) * 0x38)?;
+    let variant = at(kept::ptr(m, at(hlmt, 0x54)?)?, u32::from(index) * 0x38)?;
     for (i, attr) in attrs[..count].iter_mut().enumerate() {
-        let region = m.u8(at(variant, i as u32 + 4)?)?;
+        let region = kept::u8(m, at(variant, i as u32 + 4)?)?;
         if region == ABSENT {
             continue;
         }
-        let regions = m.u32(at(variant, 0x14)?)?;
+        let regions = kept::u32(m, at(variant, 0x14)?)?;
         if region > i8::MAX as u8 || u32::from(region) >= regions {
             return Err(Refusal::ObjectModel(ObjectModelRefusal::VariantRegion {
                 region,
                 count: regions,
             }));
         }
-        let row = at(ptr(m, at(variant, 0x18)?)?, u32::from(region) * 20)?;
-        *attr = m.u16(at(row, 0x10)?)?;
+        let row = at(kept::ptr(m, at(variant, 0x18)?)?, u32::from(region) * 20)?;
+        *attr = kept::u16(m, at(row, 0x10)?)?;
     }
     Ok(attrs)
 }

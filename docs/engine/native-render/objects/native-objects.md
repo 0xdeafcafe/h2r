@@ -46,7 +46,31 @@ The overlay (`setup::staged::Staged`) sits over the sim's view of the guest (`si
 | the 32 group rows the reset zeroes | one write | `setup::reset_records` |
 | a shader's level table in the item build | once a shader for the whole record loop | `first_person_items::record_loop`, `items::Lod::read_in` |
 
-The record loop's tables live only for one walk, which writes no tag, so nothing outlives a frame and a map change or a tag edit has nothing to drop. A read the overlay answers whole is not a guest read and is not counted by the read census (`engine::read_census`).
+The record loop's tables live only for one walk, which writes no tag. A read the overlay answers whole is not a guest read and is not counted by the read census (`engine::read_census`).
+
+#### Kept tag reads
+
+Every object the walk draws reads the same tag fields every frame. `frame_models` runs its walk inside `setup::tag_consts::keeping`, and the walk's tag-field reads go through `tag_consts`: the first read of an address and length goes to the overlay and its bytes are kept; later reads, of this object or another, this frame or a later one, take the kept bytes. The reads, their order and their refusals are the ones the walk makes without them.
+
+| Kept | Read by |
+|---|---|
+| the tag index entry (`+4` datum, `+8` address) | `tag_consts::tag`, for every tag the walk names |
+| `obje +0x38` (hlmt), `+0x1c` (colour flags), `+0x290` (split weapon), the first byte | `lod_bytes`, `sections::prepare_with_own_body`, `prepare_model`, `Walk::split_weapon`, `palette::object_pose` |
+| `hlmt +4` (model), `+0x28` LOD distances, `+0x50`..`+0x70` variants and their region rows, `+0x60`/`+0x64` variant overlays, `+0x9c` flags, `+0xc4` pose sections, `+0xf4`/`+0xf8` function overlay | `lod_bytes`, `sections::effects`, `choose_lod`, `attributes`, `palette::object_pose` |
+| `mode +4`, `+0x1c`/`+0x20` regions (permutation counts, section rows), `+0x24`/`+0x28` sections (`+0x24`, `+0x25`), `+0x34`..`+0x3c` blend groups and their entries, `+0x48` nodes, `+0x4c` inverse rest matrices, `+0x74` PRT count | `sections::permutations`, `section_index`, `pick`, `finest_lod`, `palette::size`, `fill`, `blend_group`, `section_addr` |
+| a shader's animated properties (`+0x20`, `+0x3c`) | `functions::names` |
+
+Not kept: the object's body, its slot, its lighting record, its node matrices, the image's globals, the view's globals, a geometry block's residency (section `+0x34`, `+0x38`, written by the game), the PRT block's build (`engine::render::prt`) and the item build's shader reads (`first_person_items`). A read that faults is never kept: each later read goes to the overlay and faults the same way. A read longer than 64 bytes is not kept. Outside `keeping` (the guest's setup, the display views, first person) every read goes to the overlay.
+
+The kept bytes are one tag generation's, and `keeping` drops them all when it has moved:
+
+| Moves | When | Code |
+|---|---|---|
+| `native_map_work::generation` | every game start (`native_map_reset`, a `map.reload` included) and a snapshot load | `native_map_work::reset` |
+| `native_map_work::bsp_generation` | a BSP switch or a revert into another BSP, a world reload | `native_map_work::reload_bsp`, `reset` |
+| `native_edits::tag_writes` | each live edit the hot-edit glue queues once the bytes are written: every tag an `edit.set`, `edit.batch` or `edit.revert` changed (the tag-write notice), every raw owner's write | `native_edits::push` |
+
+A tag write between two frames is read at the second. `world.poke` writes object parts only and `world.patch.*` no guest memory; `world.placement.edit`'s scenario writes and the collision edits move none of the three, and the walk reads neither tag. Each thread keeps its own reads. Tests: `tag_consts::tests`, `setup_tests::kept_tag_reads_make_the_records_every_read_makes` (the fixtures' frames as text, every read against kept reads at the first frame and the next), `a_tag_write_between_frames_is_read_at_the_next`.
 
 #### The LOD and permutation rows across frames
 

@@ -62,18 +62,18 @@ impl Memory for Read<'_> {
 /// blocks do not read names none.
 pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
     let mut walk = || -> Result<()> {
-        let root = tag(m, tags, shader)?;
-        let (count, block) = (m.u32(at(root, POSTPROCESS)?)?, m.u32(at(root, POSTPROCESS + 4)?)?);
+        let root = kept::tag(m, tags, shader)?;
+        let (count, block) = (kept::u32(m, at(root, POSTPROCESS)?)?, kept::u32(m, at(root, POSTPROCESS + 4)?)?);
         if count == 0 || block == 0 {
             return Ok(());
         }
-        let (count, block) = (m.u32(at(block, PROPERTIES)?)?, m.u32(at(block, PROPERTIES + 4)?)?);
+        let (count, block) = (kept::u32(m, at(block, PROPERTIES)?)?, kept::u32(m, at(block, PROPERTIES + 4)?)?);
         if count == 0 || block == 0 {
             return Ok(());
         }
         for i in 0..count.min(0x1000) {
             let property = at(block, i * PROPERTY_STRIDE)?;
-            for name in [m.u32(property)?, m.u32(at(property, 4)?)?] {
+            for name in [kept::u32(m, property)?, kept::u32(m, at(property, 4)?)?] {
                 if name != 0 && !out.contains(&name) {
                     out.push(name);
                 }

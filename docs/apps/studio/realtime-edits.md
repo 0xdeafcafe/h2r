@@ -181,8 +181,10 @@ share per drainer: the world's glue drains at the frame boundary once its
 world is resident, the objects' glue at the next walk once its models
 are; each applies a drain on a worker, one at a time, under the lock of
 the GPU objects the frame's passes use. The hot-edit glue pushes one refresh per owner
-after a batch or a revert applies (`hot_glue::native_edit`). A new map
-load drops what is queued:
+after a batch or a revert applies (`hot_glue::native_edit`). Each push also
+moves `native_edits::tag_writes`, which drops the object setup's kept tag
+reads ([native-objects.md](../../engine/native-render/objects/native-objects.md),
+"Kept tag reads"). A new map load drops what is queued:
 
 | Refresh | Does |
 |---|---|
