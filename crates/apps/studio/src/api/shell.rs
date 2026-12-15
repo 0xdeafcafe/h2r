@@ -3,7 +3,7 @@
 //! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`],
 //! [`Action::ShowHome`]), so a window command and the call leave
 //! the same state. A tab's id is what `doc.*` takes for it. `shell.open
-//! {asset, fields: true}` is the Browser's **Open as fields**
+//! {asset, tab: "data"}` is the Browser's **Open as Tag data**
 //! ([`Action::OpenFields`]). `shell.front` reads the tab in front, `home`
 //! or a document, and brings another forward as a click does; the layout
 //! follows the tab and no call sets it. `shell.state` lists each panel the
@@ -140,9 +140,16 @@ fn open(app: &mut App, p: &P) -> Reply {
             ));
         }
         let (asset, map) = (asset.to_owned(), map.map(str::to_owned));
-        // `fields` is Open as fields: the field panel, whatever editor
-        // the tag's group gets.
-        let action = if p.bool("fields")? {
+        // `tab: "data"` is Open as Tag data: the field panel, whatever
+        // editor the tag's group gets.
+        let as_data = match p.opt_str("tab")? {
+            None => false,
+            Some("data") => true,
+            Some(other) => {
+                return Err(err(code::INVALID_PARAMS, format!("tab: {other:?} is not data")));
+            }
+        };
+        let action = if as_data {
             Action::OpenFields { asset: asset.clone(), map }
         } else {
             Action::OpenAsset { asset: asset.clone(), map }

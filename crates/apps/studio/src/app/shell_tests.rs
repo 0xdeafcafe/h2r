@@ -344,7 +344,7 @@ fn opening_an_asset_opens_its_tag_of_the_open_map() {
     assert!(app.status().is_some_and(|s| s.text().contains("not in the open scenario")));
 }
 
-/// **Open as fields** (`Action::OpenFields`): the tag's tab is marked to
+/// **Open as Tag data** (`Action::OpenFields`): the tag's tab is marked to
 /// show the field panel, in the Tags tool, until the tag is opened plainly
 /// or its tab closes. A scenario and an asset that is no tag are refused.
 #[test]
@@ -365,7 +365,7 @@ fn open_as_fields_marks_the_tab_until_it_is_opened_plainly_or_closed() {
     assert_eq!(app.doc_tool(Doc::Tag(kit_id())), ToolKind::Tags);
     let tab = app.tabs().iter().find(|t| t.doc == Doc::Tag(kit_id())).unwrap().clone();
     let json = app.tab_json(&tab);
-    assert_eq!(json["editor"], "field_panel");
+    assert_eq!(json["editor"], "tag_data_panel");
     assert_eq!(json["fields"], true);
     // Open puts the tag back in its group's editor.
     app.dispatch(Action::OpenAsset { asset: asset.clone(), map: None });
@@ -1551,7 +1551,7 @@ fn save_and_undo_follow_the_page_in_front() {
 
 /// An open brings the bench to the tag it puts in front, as a tab click
 /// does: the selected tab, the header's link and the work area's lens name
-/// one document. Open as fields shows the field panel also for a tag whose
+/// one document. Open as Tag data shows the field panel also for a tag whose
 /// link remembered another lens on an earlier visit.
 #[test]
 fn an_open_brings_the_bench_to_the_tag_in_front() {
@@ -1578,7 +1578,7 @@ fn an_open_brings_the_bench_to_the_tag_in_front() {
 
     app.dispatch(Action::OpenFields { asset: kit.clone(), map: None });
     assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
-    assert_eq!(bench(&app), Some((kit_id(), "fields".to_owned())));
+    assert_eq!(bench(&app), Some((kit_id(), "data".to_owned())));
 
     // Back to the weapon, then the weapon as fields: its remembered link
     // takes the field panel.
@@ -1586,7 +1586,7 @@ fn an_open_brings_the_bench_to_the_tag_in_front() {
     assert_eq!(bench(&app).map(|b| b.0), Some(weap_id()));
     app.dispatch(Action::OpenFields { asset: weap, map: None });
     assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
-    assert_eq!(bench(&app), Some((weap_id(), "fields".to_owned())));
+    assert_eq!(bench(&app), Some((weap_id(), "data".to_owned())));
 }
 
 /// The side panel's Inspector beside the World edits a placement's tag in

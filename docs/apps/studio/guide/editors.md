@@ -58,11 +58,11 @@ Keep Simulation open to retain the sample history.
 The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag library**
 browses the wider collection. Use **Path** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
-offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patches**.
+offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Changes**.
 
 | Task | Where to work |
 |---|---|
-| Change values or copy a group of fields | [Fields](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
+| Change values or copy a group of fields | [Tag data](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Content → Strings** for player-facing text and **Content → Fonts** for [glyphs](../fonts.md). |
 | Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |

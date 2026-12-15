@@ -7,7 +7,7 @@
 //!
 //! The document and its methods are `h2_web`'s (`WebDoc`, `api`), the
 //! subset of Studio's tag document the browser has; the panels call the
-//! agent API's functions by their Studio names (`tag.fields`, `tag.set`,
+//! agent API's functions by their Studio names (`tag.data`, `tag.set`,
 //! `tag.elements`, `doc.undo`).
 
 use std::collections::HashMap;
@@ -180,7 +180,7 @@ impl Keys {
         Self {
             maps: key("web-maps", icon::DISC, "Maps"),
             tags: key("web-tags", icon::TREE, "Tags"),
-            fields: key("web-fields", icon::SLIDERS, "Fields"),
+            fields: key("web-fields", icon::SLIDERS, "Tag data"),
             viewport: key("web-viewport", icon::EYE, "Viewport"),
             log: key("web-log", icon::LOG, "Log"),
             gated: key("web-gated", icon::INFO, "Not in the browser"),
@@ -225,10 +225,10 @@ pub struct WebStudio {
     /// ask.
     switch_to: Option<String>,
     open: Option<Opened>,
-    /// The tag the Fields panel shows, and the element in it.
+    /// The tag the Tag data panel shows, and the element in it.
     selected: Option<TagId>,
     element: String,
-    /// The Fields panel's rows (`tag.fields`), until something changes.
+    /// The Tag data panel's rows (`tag.data`), until something changes.
     rows: Option<Result<Vec<Value>, String>>,
     /// Text being typed into a field, by its path.
     edits: HashMap<String, String>,
@@ -559,7 +559,7 @@ impl WebStudio {
             for (label, flag) in [
                 ("Maps", &mut s.maps),
                 ("Tags", &mut s.tags),
-                ("Fields", &mut s.fields),
+                ("Tag data", &mut s.fields),
                 ("Viewport", &mut s.viewport),
                 ("Log", &mut s.log),
                 ("Not in the browser", &mut s.gated),

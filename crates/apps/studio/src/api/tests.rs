@@ -1245,7 +1245,7 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     app.dispatch(Action::OpenSource(source));
     let mut api = Api::new();
 
-    let root = call(&mut api, &mut app, m::TAG_FIELDS, json!({"tag":"itmc"}));
+    let root = call(&mut api, &mut app, m::TAG_DATA, json!({"tag":"itmc"}));
     let rows = root["fields"].as_array().unwrap();
     let respawn = rows.iter().find(|f| f["name"] == "respawn_time").unwrap();
     assert_eq!(respawn["offset"], 8);
@@ -1277,7 +1277,7 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     let nested = call(
         &mut api,
         &mut app,
-        m::TAG_FIELDS,
+        m::TAG_DATA,
         json!({"tag":"itmc", "path":"entries[0]"}),
     );
     let weight = &nested["fields"][0];
@@ -1294,14 +1294,14 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     let via_offset = call(
         &mut api,
         &mut app,
-        m::TAG_FIELDS,
+        m::TAG_DATA,
         json!({"tag":"itmc", "path":"+0x0[0]"}),
     );
     assert_eq!(nested, via_offset);
     assert_eq!(
         code_of(api.call(
             &mut app,
-            m::TAG_FIELDS,
+            m::TAG_DATA,
             json!({"tag":"itmc", "path":"entries[1]"}),
         )),
         code::REFUSED
@@ -1408,7 +1408,7 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
     );
 
     let speed = |api: &mut Api, app: &mut App| {
-        let rows = call(api, app, m::TAG_FIELDS, json!({ "tag": weap }));
+        let rows = call(api, app, m::TAG_DATA, json!({ "tag": weap }));
         rows["fields"][0].clone()
     };
     call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "speed", "value": 4.0}));
@@ -1444,7 +1444,7 @@ fn tag_bytes_gives_a_range_with_its_fields_readings_finds_and_changes() {
     let mut api = Api::new();
     let weap = format!("{:#010x}", tag_tests::weap_id().0);
 
-    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "fields": true}));
+    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "structure": true}));
     assert_eq!((all["address"].clone(), all["offset"].clone(), all["size"].clone()), (json!(tag_tests::WEAP), json!(0), json!(0x40)));
     assert_eq!(all["changed"], json!([]));
     let fields = all["fields"].as_array().unwrap();
@@ -1553,13 +1553,13 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // A weapon has Fields and the Model tab (docs/apps/studio/model-tab.md);
+    // A weapon has Tag data and the Model tab (docs/apps/studio/model-tab.md);
     // another tab is refused by name.
     assert_eq!(
         alone["tabs"],
-        json!([{"id": "fields", "label": "Fields"}, {"id": "model", "label": "Model"}])
+        json!([{"id": "data", "label": "Tag data"}, {"id": "model", "label": "Model"}])
     );
-    assert_eq!(alone["tab"], "fields");
+    assert_eq!(alone["tab"], "data");
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"}))),
         code::REFUSED
@@ -1637,10 +1637,10 @@ fn tag_view_folds_unnamed_fields_and_opens_them_on_request() {
     let gap = &open["rows"][3];
     assert_eq!((gap["label"].as_str(), gap["path"].as_str()), (Some("Value at +0x6"), Some("+0x6")));
     assert_eq!(gap["show_as"], "whole_number");
-    // tag.fields gives every row in the panel's order.
-    let every = call(&mut api, &mut app, m::TAG_FIELDS, json!({ "tag": weap }));
+    // tag.data gives every row in the panel's order.
+    let every = call(&mut api, &mut app, m::TAG_DATA, json!({ "tag": weap }));
     assert_eq!(every["fields"], open["rows"]);
-    let named = call(&mut api, &mut app, m::TAG_FIELDS, json!({ "tag": weap, "unnamed": false }));
+    let named = call(&mut api, &mut app, m::TAG_DATA, json!({ "tag": weap, "unnamed": false }));
     assert_eq!(named["fields"].as_array().unwrap().len(), 3);
 
     let hex = call(

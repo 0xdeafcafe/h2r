@@ -202,7 +202,7 @@ impl App {
             self.frame.chain.open(link);
         } else {
             let lens = match doc {
-                Doc::Tag(id) if self.as_fields(id) => "fields",
+                Doc::Tag(id) if self.as_fields(id) => "data",
                 _ => "primary",
             };
             self.frame.chain.open(Link {
@@ -212,20 +212,20 @@ impl App {
                 scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
             });
         }
-        // The level's tab shows the level: its scenario as a tag (Fields,
-        // Bytes, Live, Patches) is the tag editor's, asked for from a tag list.
+        // The level's tab shows the level: its scenario as a tag (Tag data,
+        // Bytes, Live, Changes) is the tag editor's, asked for from a tag list.
         if matches!(doc, Doc::Map)
             && let Some(i) = self.frame.chain.cursor
             && let Some(link) = self.frame.chain.links.get_mut(i)
-            && super::TAG_LENSES.contains(&link.lens.as_str())
+            && super::TAG_TABS.contains(&link.lens.as_str())
         {
             link.lens = "primary".into();
         }
         self.fields_lens_for(doc);
     }
 
-    /// A tag opened as fields shows the field panel whatever lens its link
-    /// remembered: an explicit Open as fields wins over the last visit's
+    /// A tag opened as Tag data shows the field panel whatever lens its link
+    /// remembered: an explicit Open as Tag data wins over the last visit's
     /// editor (a graph's Motion, which declines a tag marked as fields).
     fn fields_lens_for(&mut self, doc: Doc) {
         if let Doc::Tag(id) = doc
@@ -233,7 +233,7 @@ impl App {
             && let Some(i) = self.frame.chain.cursor
             && let Some(link) = self.frame.chain.links.get_mut(i)
         {
-            link.lens = "fields".into();
+            link.lens = "data".into();
         }
     }
 

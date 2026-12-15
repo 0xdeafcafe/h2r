@@ -246,7 +246,7 @@ fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
-        | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_FIELDS
+        | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS
         | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE

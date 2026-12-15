@@ -29,7 +29,7 @@ const fn nt(mark: char, name: &'static str, destination: &'static str) -> NodeTy
 impl NodeType {
     pub const LEVEL: NodeType = nt('L', "Level", "World");
     pub const PLACEMENT: NodeType = nt('P', "Placement", "World");
-    pub const TAG: NodeType = nt('T', "Tag data", "Fields");
+    pub const TAG: NodeType = nt('T', "Tag data", "Tag data");
     pub const MODEL: NodeType = nt('M', "Model", "Model");
     pub const MATERIAL: NodeType = nt('H', "Material", "Material");
     pub const BITMAP: NodeType = nt('B', "Bitmap", "Pixels");
@@ -119,7 +119,7 @@ fn group_name(group: &str) -> String {
 }
 
 /// The lenses after a tag's primary lens, in order.
-pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
+pub const TAG_TABS: [&str; 4] = ["data", "bytes", "live", "changes"];
 
 /// The lenses a type has of its own, beside `primary` and a tag's four
 /// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
@@ -151,7 +151,7 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
 pub fn lens_ok(a: &Address, lens: &str) -> bool {
     lens == "primary"
         || own_lenses(a).contains(&lens)
-        || (matches!(a, Address::Tag { .. }) && TAG_LENSES.contains(&lens))
+        || (matches!(a, Address::Tag { .. }) && TAG_TABS.contains(&lens))
 }
 
 /// The groups a placement can be made of (the peek's **P place**).
@@ -262,7 +262,7 @@ pub enum TabOpen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub address: Address,
-    /// `primary`, or `fields`, `bytes`, `live`, `patches` on a tag.
+    /// `primary`, or `data`, `bytes`, `live`, `changes` on a tag.
     pub lens: String,
     pub selection: Option<String>,
     pub scope: Scope,

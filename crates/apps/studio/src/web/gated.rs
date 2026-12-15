@@ -24,12 +24,12 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "HUD editor",
         why: "hud-edit draws its preview through wgpu and native-render",
-        instead: "the HUD's tags open in the tag fields",
+        instead: "the HUD's tags open in Tag data",
     },
     Gated {
         name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
         why: "their documents live in editor-core, scenario-edit, workspace and the format crates around them, which do not build for wasm32 yet",
-        instead: "their tags open in the tag fields",
+        instead: "their tags open in Tag data",
     },
     Gated {
         name: "Packages and projects",

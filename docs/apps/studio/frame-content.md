@@ -53,7 +53,7 @@ is `DIM`) and `DISABLED` `#5E6979`. Colour with meaning is in
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
 compact spacing and makes `control_h`, `row_h` and the primitives follow
-it. The field sheet (the Fields, Bytes, Live and Changes lenses and the
+it. The field sheet (the Tag data, Bytes, Live and Changes lenses and the
 placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
@@ -291,7 +291,7 @@ current catalogue it is one file. Browsing by type is the Type filter. It is
 Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
-A tag's data lives in its Bench: the Fields lens (the head with its path and
+A tag's data lives in its Bench: the Tag data tab (the head with its path and
 **Tag actions** (export, import), the fields and a **Resources** list), the Bytes lens (the
 selected row's details, its element's bytes and the **Data and resources**
 fold with each data and raw resource's size) and, in the sheet, **Tag actions**
@@ -310,7 +310,7 @@ A node has one type and one destination, whatever address names it
 | `L` | Level | `scnr`, `sbsp`, a map | World |
 | `L` | Light | `ltmp`, `sky `, `fog `, `fpch`, `ligh` | Light |
 | `P` | Placement | `place:` | World |
-| `T` | Tag data | every other group | Fields |
+| `T` | Tag data | every other group | Tag data |
 | `M` | Model | `hlmt`, `mode`, `coll`, `phmo` | Model |
 | `H` | Material | `shad`, `stem`, `spas` | Material |
 | `B` | Bitmap | `bitm` | Pixels |
@@ -325,7 +325,7 @@ A node has one type and one destination, whatever address names it
 | `G` | Game, live object | `game:` | Engine |
 | `X` | Raw resource | `raw:` | Bytes |
 
-A tag also has the lenses `fields`, `bytes`, `live` and `patches` after its
+A tag also has the tabs `data`, `bytes`, `live` and `changes` after its
 `primary` lens, and a type its own (`own_lenses`, `lens_ok`): `mouth` on a
 `snd!` or `udlg`, `rig` on a `mode`, `hlmt` or `jmad`, `light` on a map and on
 the Light groups. `hud:<package>/<name>` and `screen:<package>/<name>` are
@@ -475,9 +475,9 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches list (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
-chosen, and Revert. It is the Patches drawer, the `patches` lens of a
+chosen, and Revert. It is the Patches drawer, the `changes` tab of a
 package or place, and, folded, the foot of a tag's **Changes** lens: a
-tag's `patches` lens is its Changes account, where a patch is a column of
+tag's `changes` tab is its Changes account, where a patch is a column of
 a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
 

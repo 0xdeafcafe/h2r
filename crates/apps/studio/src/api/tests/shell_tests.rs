@@ -34,7 +34,7 @@ fn the_window_commands_and_shell_calls_leave_the_same_state() {
         json!({"tag": weap_id_text}),
     );
     assert_eq!(opened["tab"]["kind"], "tag");
-    assert_eq!(opened["tab"]["editor"], "field_panel");
+    assert_eq!(opened["tab"]["editor"], "tag_data_panel");
     let weap_doc = opened["tab"]["doc"].as_str().unwrap().to_owned();
     call(&mut api, &mut agent, m::SHELL_OPEN, json!({"tag": "itmc"}));
     call(&mut api, &mut agent, m::SHELL_FOCUS, json!({"doc": "map"}));

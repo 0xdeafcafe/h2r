@@ -35,7 +35,7 @@ Mockups use invented names, counts and values.
 | example ▾ > [G] game > [G] pixel 640,300 @ 9120                              |
 +---------------------------+---+----------------------------------------------+
 | View      Lighting     Controls | | [G] PIXEL 640,300  tick 9120  view 0  live   |
-| World: the game's picture | | | Why  Face  Fields  Live                      |
+| World: the game's picture | | | Why  Face  Tag data  Live                    |
 |   + pick marker           | | +---------------------------+------------------+
 |   + the picked face,      | | | STAGE the pixel, 32x zoom | RAIL             |
 |     light or path drawn   | | | Game                      | passes, lights,  |
@@ -67,7 +67,7 @@ placement 3 of the instanced geometry, explained in its definition's own space.
 | `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>` | an Inspect click, a finding's row | Face | Why (the pixel at its centre) |
 | `game:object/<handle>` | an Inspect click, the Live rows | Live | Contacts when it has a body, Mind when an actor drives it |
 | `game:actor/<datum>` | an Inspect click on a unit, the Sim lens | Mind | Live (its unit) |
-| `game:light/<n>` | a row of a pixel's lights, the Layers tree | Light | Fields (its `ligh` tag) |
+| `game:light/<n>` | a row of a pixel's lights, the Layers tree | Light | Tag data (its `ligh` tag) |
 | `game:body/<entity>` | the Sim lens, an object's Contacts | Contacts | Live |
 | `game:script/<slot>` | the Sim lens | Thread | the script's source (`script:`) |
 
@@ -91,7 +91,7 @@ pixel.
 
 | Bench rule | How Inspect keeps it |
 |---|---|
-| An edit is a patch | Inspect edits nothing itself. A value shown in a rail that is a tag field is edited through its tag's Fields path (`patches.add`); a scratch value is a `render.param` until **Bake into tags** ([Live values](#live-values)) |
+| An edit is a patch | Inspect edits nothing itself. A value shown in a rail that is a tag field is edited through its tag's Tag data path (`patches.add`); a scratch value is a `render.param` until **Bake into tags** ([Live values](#live-values)) |
 | Draft first | Face, the projections' Draft modes (wireframe, normals, lightmap, lightmap density and seams) and the seam checks have a Draft from the open level, with no game. Why, Mind, Contacts, Layers and Targets are the game's own state: their stage is **Game** only, a declared hole, and with no game the Bench says `No game is paired` and offers **Start game** |
 | API | every row is a Studio method (`inspect.*`), which forwards the game's method named beside it |
 | Own game only | Studio launches its game and never attaches to another in its UI, so every read, pick, pause, override and value acts on a game Studio started. `game.connect` and `game.list` are agent API only ([game-view.md](game-view.md#the-one-session)) |
@@ -164,7 +164,7 @@ a past frame marked `picture only`. Nothing can be picked in it.
 |                              |  v0/sorted/fog#0     fog         +0.05 ...   |
 |                              | LIGHTS  [G] light 3  0.31   layer 12  Solo   |
 |                              | LIGHTMAP page 4  uv 0.412,0.730  texel 52,93 |
-|                              | FOG  planar  amount 0.12  [T] fog > Fields   |
+|                              | FOG  planar  amount 0.12  [T] fog > Tag data |
 +------------------------------+----------------------------------------------+
 ```
 
@@ -333,7 +333,7 @@ Two kinds of value, and only one is new.
 
 | Kind | What it is | Edited by | Saved as |
 |---|---|---|---|
-| A tag field that fed the picked thing | the fog tag's density and colour, a `ligh` tag's colour and intensity, the sky's sun, a shader's parameters | the field's own editor in the rail, the same write path as the Fields lens (class Field: the game takes it next frame) | a patch at once, in the write target; undo removes it |
+| A tag field that fed the picked thing | the fog tag's density and colour, a `ligh` tag's colour and intensity, the sky's sun, a shader's parameters | the field's own editor in the rail, the same write path as the Tag data tab (class Field: the game takes it next frame) | a patch at once, in the write target; undo removes it |
 | A scratch value | a `render.param`: a multiplier or override the renderer reads each frame, for looking before deciding | a slider row in the Values lens | nothing until **Bake into tags**, then one patch a source field |
 
 `render.param` exists (`Hub::declare_param` and `Hub::declare_param_with`,

@@ -129,7 +129,7 @@ impl Context {
             Context::Viewport => "Viewport (under the mouse or focused)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
-            Context::Fields => "Fields",
+            Context::Fields => "Tag data",
             Context::Browser => "Browser",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
@@ -789,7 +789,7 @@ mod tests {
         // Every context with a row has a section, in the sheet's order.
         let titles: Vec<&str> = sheet.iter().map(|(c, _)| c.title()).collect();
         assert_eq!(titles.first(), Some(&"Everywhere"));
-        assert!(titles.contains(&"Edit mode") && titles.contains(&"Fields"));
+        assert!(titles.contains(&"Edit mode") && titles.contains(&"Tag data"));
         let edit = &sheet.iter().find(|(c, _)| *c == X::MeshEdit).unwrap().1;
         assert!(edit.contains(&("Cmd+B".to_owned(), "Bevel".to_owned())), "{edit:?}");
         assert!(edit.contains(&("Tab".to_owned(), "Leave edit mode".to_owned())));

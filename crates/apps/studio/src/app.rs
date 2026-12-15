@@ -613,7 +613,7 @@ pub enum Action {
     /// editor, or open a voice, package, or authored item in its document
     /// (`app::assets`). Tag editors use the supplied map or the open map.
     OpenAsset { asset: String, map: Option<String> },
-    /// **Open as fields**: open a tag's tab in the field panel, whatever
+    /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
     /// Make and open a package item in the edit target.
@@ -1002,7 +1002,7 @@ pub struct App {
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
     pub browse: assets::Browse,
-    /// The tag tabs opened as fields: each shows the field panel in
+    /// The tag tabs opened as Tag data: each shows the field panel in
     /// place of its group's editor (`Action::OpenFields`).
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).

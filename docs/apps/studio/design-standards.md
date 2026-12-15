@@ -181,7 +181,7 @@ on one grid (`ui/controls/sheet.rs`, drawn by `fields::Cx::label` and
 
 | Part | Rule |
 |---|---|
-| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.fields` answers the same `mark` |
+| Change bar | 2 pt in the gutter left of the grid's edge, the row's full height: amber for Unsaved (the draft differs from Saved), accent for Edited (a package changes it), amber for a choice value nothing names; none otherwise. `tag.data` answers the same `mark` |
 | Label | The section's column, only as wide as its widest label needs with its `?` (`Grid::fitted`): at least 96 pt, at most 200 on a page, 180 on a page under 1100 pt, 132 in a side panel (440 pt or narrower). A longer label is cut at its end, whole on hover; never wrapped beside its control |
 | `?` | At the label column's right edge while the row is under the pointer or selected. Hover shows the field's help, storage and range, path, offset and length, its Disc and Saved values and an eye where the preview reads the field; a click pins it |
 | Control | One x for every control, after the label column, and one width rule: every value (a number, a choice, a switches well, a name, a colour, a vector's boxes together, a range) takes the room up to 280 pt (`sheet::VALUE`), so a number is as wide as a choice; a reference, a curve or data the room up to 560 (`sheet::WIDE`). No control runs the page's width. A row with less than 96 pt beside its label puts its control under the label, and a side panel always puts a wide one there; the label then wraps |
@@ -208,7 +208,7 @@ the aside's one width.
 EDGE (the document's content x: `grid::INSET`, 8 pt, in from the window for the head and the body alike)
 │
 │◆ sound_name  snd! › sounddialog…sound_name ⎘   [chip · Save · Live] ‹ › Tag actions  Ask   head, 34
-│Fields  Wave  Bytes                                        [Search fields][Filter]   view row, 34
+│Tag data  Wave  Bytes                                       [Find a field][Filter]   view row, 34
 │Sound › Flags                                                                         ⎘   path bar, 28
 ├─ outline 200 ─┬8┬───────────────── form ─────────────────────┬8┬─── aside 320 ───┐   one top edge
 │Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │     ⋯ │ │Preview ──────── ⟩│
@@ -442,7 +442,7 @@ Every tool and editor page is built from the controls below
 | No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
-**Exception: the Fields page.** A tag's raw **Fields** view keeps its
+**Exception: the Tag data page.** A tag's raw **Tag data** view keeps its
 dense rows of name and typed value with number boxes, as Guerilla and
 Bonobo lay tags out. Rule 1 covers every other page. Its rows are Sheet
 rows ([The Sheet row](#the-sheet-row)): a label column as wide as the section needs with `?`,
@@ -509,7 +509,7 @@ and the page matches it.
 | A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
 | Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
 | An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
-| Number boxes | None. Only the raw Fields page has them |
+| Number boxes | None. Only the raw Tag data page has them |
 
 ### Geometry kinds
 

@@ -293,7 +293,7 @@ impl Studio {
         if show_fields
             && let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
         {
-            link.lens = "fields".into();
+            link.lens = "data".into();
         }
 
         let Some(rail) = rail else { return };

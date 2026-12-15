@@ -798,7 +798,7 @@ impl Studio {
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
-            Some(interact::Panel::Fields) => Context::Fields,
+            Some(interact::Panel::TagData) => Context::Fields,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -1101,7 +1101,7 @@ impl Studio {
                     // A search box on screen takes it (`interact::find_target`);
                     // with none focused or drawn, the surface's panel.
                     interact::find(interact::find_target(match app.surface() {
-                        Surface::Tags => Panel::Fields,
+                        Surface::Tags => Panel::TagData,
                         Surface::Scripts => Panel::Scripts,
                         _ if map => Panel::Outliner,
                         _ => Panel::Page,

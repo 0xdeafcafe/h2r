@@ -477,7 +477,7 @@ server's copy:
   re-read the saves), and **Advanced: raw fields** (the raw name, type,
   status, the three range fields, each entry's raw string, flags and second
   dword). The raw fields keep their number boxes: they are the file's
-  bytes, as the tag Fields page is.
+  bytes, as the tag's Tag data page is.
 
 ```text
  Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector

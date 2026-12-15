@@ -993,7 +993,7 @@ impl App {
     pub(super) fn open_fields(&mut self, asset: &str, map: Option<&str>) {
         let key = match AssetId::parse(asset) {
             Ok(AssetId::Tag(key)) => key,
-            Ok(_) => return self.error(format!("{asset}: Open as fields is for a tag")),
+            Ok(_) => return self.error(format!("{asset}: Open as Tag data is for a tag")),
             Err(e) => return self.error(e),
         };
         if kinds::kind(key.group).editor == Editor::Scenario {

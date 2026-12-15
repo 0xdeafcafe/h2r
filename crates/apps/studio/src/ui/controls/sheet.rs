@@ -240,7 +240,7 @@ impl Mark {
         }
     }
 
-    /// Its id in `tag.fields`.
+    /// Its id in `tag.data`.
     pub fn id(self) -> Option<&'static str> {
         match self {
             Mark::None => None,

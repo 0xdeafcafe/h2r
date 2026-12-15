@@ -7,7 +7,7 @@ Switch: none.
 A tag's Bytes lens is a hex editor that knows the tag's fields. The bytes
 are tinted by the field they belong to, a field tree stands beside them,
 and the inspector reads the cursor as every type. The selection is the
-Fields lens's selected row, both ways. Every edit is the tag editor's own
+Tag data tab's selected row, both ways. Every edit is the tag editor's own
 write (`TagAction::Write`), so it is an undo step, it is saved, and it goes
 to a paired game like any field edit.
 
@@ -16,7 +16,7 @@ to a paired game like any field edit.
 ```
  [Go to 0x40, +10 or a path] │ [as hex ▾][⌕ Find…      ][˄][˅] 3 of 12 │ [± Changes 2][‹][›] │ [Big-endian][⊕]
  Parts 2 › 1 › Value  ⎘                                   Showing ( Descriptor │ Data 20 bytes )
-┌ Fields ───────────────┬┬─ 00 01 02 03 … 0f   0123…f ─────────────┬┬ Inspector ─────────────────┐
+┌ Structure ────────────┬┬─ 00 01 02 03 … 0f   0123…f ─────────────┬┬ Inspector ─────────────────┐
 │ ■ speed  2.5          ││ 0000 │ 00 00 20 40 01 00 … │ ..@..      ││ ▾ Field                    │
 │ ■ flags  ["loud"]     ││ 0010 │ 63 6d 74 69 03 00 … │ cmti.      ││   parts[1].value           │
 │ ▾ parts  2 elements   ││ 0020 │ ff ff ff ff 09 00 … │ ....       ││   u32 · +0x24 · 4 bytes    │
@@ -43,7 +43,7 @@ to a paired game like any field edit.
   scrolls on its own; their tops line up. The grid keeps its own width;
   the field tree (240 pt until its splitter is dragged, 160 to 420) and
   the inspector (260 to 440) share the rest. Where both do not fit, one
-  side pane shows beside the grid with a **Fields │ Inspector** switch in
+  side pane shows beside the grid with a **Structure │ Inspector** switch in
   its head; narrower still the grid shows 8 bytes a row, then stands
   over the side pane.
 - **Grid.** The code font, every row the same height with a faint
@@ -59,8 +59,8 @@ to a paired game like any field edit.
 
 ## How it works
 
-- **The map.** `ByteMap::build` walks the tag's root layout as the Fields
-  lens does: every field is a node; a block's pair has its elements as
+- **The map.** `ByteMap::build` walks the tag's root layout as the Tag data
+  tab does: every field is a node; a block's pair has its elements as
   children and each element its fields; a data reference has its bytes
   as a child. Fields and data bytes are the leaves a byte belongs to
   (`leaf_at`). A map holds at most `MAX_NODES` nodes and stops blocks
@@ -74,7 +74,7 @@ to a paired game like any field edit.
   byte under the pointer a light outline in both columns.
 - **One selection.** The selection is one address, a `FieldAddr`
   (`app/field_addr.rs`: tag, path, region, byte range), the same the
-  Fields row, search, Changes and Back use (`BytesView::selected_addr`,
+  Tag data row, search, Changes and Back use (`BytesView::selected_addr`,
   `ByteMap::addr`). A path picks it (`BytesView::select_path`); a data
   reference's bytes are `path#data` (`ByteMap::by_field_path`).
 - **Path bar.** The crumbs down to the selection (`ByteMap::crumbs`): a
@@ -91,9 +91,9 @@ to a paired game like any field edit.
   **Changes** is the runs'.
 - **Selection.** A click selects a byte, Shift+click or a drag extends,
   and arrows, Page Up/Down, Home and End move (Shift extends). A tree row
-  selects its field's bytes. Either one selects that row in Fields
+  selects its field's bytes. Either one selects that row in Tag data
   (`select_in_fields`, opening its lists with `PanelState::focus_field`);
-  a row selected in Fields moves the cursor and the tree to its bytes
+  a row selected in Tag data moves the cursor and the tree to its bytes
   (`BytesView::sync`). **Show bytes** on a list goes to its shown element.
 - **Jumps.** A double click on a block or data pair, or **Go to the N
   elements**, goes to where they start. A double click on a reference, or
@@ -106,7 +106,7 @@ to a paired game like any field edit.
   differs from Disc, Draft in amber where it differs from Saved. The
   field's whole value, Disc, Saved and Draft are rows of one key/value
   table, each value wrapped where long, never cut, with a copy button;
-  **Copy value** copies all of it and **Show in Fields** selects its row
+  **Copy value** copies all of it and **Show in Tag data** selects its row
   there.
 - **Interpretations.** The cursor read as i8, u8, i16, u16, i32, u32, i64, u64,
   f32, angle (radians shown in degrees), string ID (the map's string),
@@ -144,7 +144,7 @@ reset"); it and the lens share `app::byte_map`.
 |---|---|
 | `path` | an element or a field (`tag_api::bytes_of`), the default; `path#data` is a data reference's bytes (at most 64 KiB), not its descriptor |
 | `offset`, `len` | a range from the tag's start instead (to the end, at most 64 KiB) |
-| `fields` | `fields: [{offset, len, path, tone, type, value, target?, tag?}]`, `fields_truncated` |
+| `structure` | `fields: [{offset, len, path, tone, type, value, target?, tag?}]`, `fields_truncated` |
 | `at`, `big` | `readings: {at, big, field, values: {i8 … string}}` |
 | `find`, `find_as` | `find: {hits, truncated}` over the whole tag, at most 1000 |
 

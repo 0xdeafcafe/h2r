@@ -913,7 +913,7 @@ pub const ANIM_DONE_FADE: f32 = 0.2;
 
 /// How tight a surface is. Comfortable is the default: chrome, lists,
 /// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Fields, Bytes, Live and Patches lenses), tables, the outliner and
+/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
 /// tag trees, the hex and terminal views, the Problems list. Compact is the
 /// same look at another size, not a second look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

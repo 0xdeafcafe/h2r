@@ -26,7 +26,7 @@ fn index(t: &Temp) -> std::sync::Arc<Index> {
 fn a_group_has_one_type_and_one_destination() {
     for (g, mark, dest) in [
         ("bitm", 'B', "Pixels"),
-        ("weap", 'T', "Fields"),
+        ("weap", 'T', "Tag data"),
         ("hlmt", 'M', "Model"),
         ("shad", 'H', "Material"),
         ("snd!", 'S', "Wave"),
@@ -67,7 +67,7 @@ fn every_group_of_the_bench_table_resolves_to_its_destination() {
         (&["ltmp", "sky ", "fog ", "fpch", "ligh", "736b7920", "666f6720"][..], 'L', "Light"),
         (&["scnr", "sbsp"][..], 'L', "World"),
         (&["hlmt", "mode", "coll", "phmo"][..], 'M', "Model"),
-        (&["weap", "part", "decs", "zzzz"][..], 'T', "Fields"),
+        (&["weap", "part", "decs", "zzzz"][..], 'T', "Tag data"),
     ] {
         for g in groups {
             let t = NodeType::of_group(g);

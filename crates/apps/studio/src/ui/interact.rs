@@ -31,7 +31,7 @@ pub(crate) enum Panel {
     /// The window the World's viewport is drawn in ([`viewport`]).
     Viewport,
     Outliner,
-    Fields,
+    TagData,
     Scripts,
     /// The search box of the page in front (Game content's search, UI
     /// Screens' filter): it takes Cmd+F when no focused panel has a search
@@ -830,8 +830,8 @@ mod tests {
     fn find_goes_to_a_search_box_on_screen() {
         use Panel::*;
         assert_eq!(target(None, &[Page], Scripts), Page, "Game content's search, nothing focused");
-        assert_eq!(target(Some(Fields), &[Page], Scripts), Page, "the focused panel has no search");
-        assert_eq!(target(Some(Fields), &[Fields, Page], Scripts), Fields);
+        assert_eq!(target(Some(TagData), &[Page], Scripts), Page, "the focused panel has no search");
+        assert_eq!(target(Some(TagData), &[TagData, Page], Scripts), TagData);
         assert_eq!(target(Some(Viewport), &[Page], Scripts), Outliner);
         assert_eq!(target(Some(Scripts), &[], Scripts), Scripts);
         assert_eq!(target(None, &[], Outliner), Outliner);
@@ -859,14 +859,14 @@ mod tests {
     #[test]
     fn the_focused_panel_is_last_frames() {
         with(|s| *s = State::default());
-        with(|s| s.focus = Some(Panel::Fields));
+        with(|s| s.focus = Some(Panel::TagData));
         assert_eq!(focused(), None);
         begin_frame(false);
-        assert_eq!(focused(), Some(Panel::Fields));
+        assert_eq!(focused(), Some(Panel::TagData));
         // A menu is open: no panel has the focus, and the one that had it
         // keeps the keys.
         begin_frame(true);
-        assert_eq!(focused(), Some(Panel::Fields));
+        assert_eq!(focused(), Some(Panel::TagData));
         begin_frame(false);
         assert_eq!(focused(), None);
     }

@@ -29,7 +29,7 @@ use scenario_edit::native_view::code::{PassCode, ProgramCode};
 use scenario_edit::native_view::preview::{self as material, Shape};
 use serde_json::{Value, json};
 
-use super::rich::{FIELDS_TAB, ViewCx};
+use super::rich::{DATA_TAB, ViewCx};
 use super::{PanelState, colour, curve, picker};
 use crate::App;
 use crate::app::map_pack::Picture;
@@ -134,7 +134,7 @@ pub fn draw(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions: &m
         Some(Ok(r)) => r.clone(),
         Some(Err(e)) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            ui.text_disabled("The Fields tab shows every field of this tag.");
+            ui.text_disabled("Tag data shows every field of this tag.");
             return;
         }
         None => return,
@@ -774,8 +774,8 @@ fn colour_row(ui: &Ui, doc: &TagDoc, read: &ShaderRead, s: &Slot, panel: &mut Pa
     used_by(ui, s);
 }
 
-/// A vector slot: its four numbers, and **Edit in Fields**, which shows
-/// the field focused in the Fields tab.
+/// A vector slot: its four numbers, and **Edit in Tag data**, which shows
+/// the field focused in the Tag data tab.
 fn vector_row(
     ui: &Ui,
     read: &ShaderRead,
@@ -791,9 +791,9 @@ fn vector_row(
     ui.text(s.label());
     ui.text(format!("    {} {} {} {}", v[0], v[1], v[2], v[3]));
     ui.same_line();
-    if crate::ui::controls::ghost(ui, "Edit in Fields", "edit-in-fields") {
+    if crate::ui::controls::ghost(ui, "Edit in Tag data", "edit-in-tag-data") {
         let mut settings = panel.settings.clone();
-        settings.tab = FIELDS_TAB.to_owned();
+        settings.tab = DATA_TAB.to_owned();
         panel.set_settings(settings);
         actions.push(Action::Navigate(NavAction::Go {
             tag: read.tag,

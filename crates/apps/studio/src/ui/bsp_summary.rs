@@ -3,7 +3,7 @@
 //! data-view kit (docs/apps/studio/design-standards.md, "Data views"): a
 //! page header with **Edit geometry** and **Frame scenario**, the facts in
 //! one label column, and a state that says why the geometry cannot be
-//! edited here and where to go instead. The raw form is the Fields lens.
+//! edited here and where to go instead. The raw form is the Tag data tab.
 
 use dear_imgui_rs::Ui;
 use geometry_edit::areas;

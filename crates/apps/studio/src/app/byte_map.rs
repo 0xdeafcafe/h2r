@@ -4,7 +4,7 @@
 //! file. Nothing here draws: the lens (`ui::bytes_view`) and `tag.bytes`
 //! share it.
 //!
-//! The map walks the tag's root layout as the Fields lens does
+//! The map walks the tag's root layout as the Tag data tab does
 //! (`tag_api::resolve` paths): every field is a node, a block's pair has
 //! its elements as children and each element its fields, a data
 //! reference's pair has its payload as a child. The leaves (fields and

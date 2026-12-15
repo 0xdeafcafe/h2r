@@ -672,7 +672,7 @@ mod tests {
     fn link(address: &str, scope: Scope, selection: Option<&str>) -> Link {
         Link {
             address: Address::parse(address).unwrap(),
-            lens: "fields".into(),
+            lens: "data".into(),
             selection: selection.map(str::to_owned),
             scope,
         }

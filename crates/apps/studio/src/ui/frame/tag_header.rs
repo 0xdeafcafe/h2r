@@ -5,7 +5,7 @@
 //! navigation and **Tag actions**; the destination (the write chip: the
 //! package and the maps edits reach, the unsaved count, or **Read only**
 //! and why, beside how edits reach a game); then one row with the view
-//! switch (the lenses, and a group's own editors in place of its Fields
+//! switch (the lenses, and a group's own editors in place of its Tag data
 //! lens), the one search of the form and the preview fold. Actions give
 //! way before the name does, and the path and destination are always drawn.
 use dear_imgui_rs::StyleColor;
@@ -657,7 +657,7 @@ impl Studio {
     }
 
     /// The view row under the head's rule: the view switch at the left
-    /// (the lenses, a group's own editors standing in for its Fields lens),
+    /// (the lenses, a group's own editors standing in for its Tag data tab),
     /// and, while the form shows, its one search and **Filter** at the
     /// right, then the drawer's buttons on a narrow sheet. With
     /// too little room for the search the sheet draws it above the rows.
@@ -720,7 +720,7 @@ impl Studio {
         }
         if search && let Some(id) = id {
             // Cmd+F and the Edit menu reach the form's search here too.
-            crate::ui::interact::panel(ui, crate::ui::interact::Panel::Fields);
+            crate::ui::interact::panel(ui, crate::ui::interact::Panel::TagData);
             let room = width - aside_w - views_w - gap;
             let search_w = room.min(SEARCH.1 + filter_w);
             ui.set_cursor_pos([x0 + width - aside_w - search_w, y]);
@@ -766,9 +766,9 @@ fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
 }
 
 /// Whether `lens` of `a` shows the tag's field form (`tags::fields`): a
-/// Fields lens, or a primary lens that has no editor of its own.
+/// Tag data tab, or a primary lens that has no editor of its own.
 fn form_lens(a: &Address, lens: &str) -> bool {
-    matches!(a, Address::Tag { .. }) && (lens == "fields" || (lens == "primary" && !own_primary(a)))
+    matches!(a, Address::Tag { .. }) && (lens == "data" || (lens == "primary" && !own_primary(a)))
 }
 
 /// One choice of the view switch: a lens, and the group's tag view when
@@ -793,7 +793,7 @@ fn views(a: &Address, group: map::FourCC) -> Vec<View> {
         }
         for t in &tabs {
             let label = match t.id {
-                rich::FIELDS_TAB => label.to_owned(),
+                rich::DATA_TAB => label.to_owned(),
                 _ if t.label == "Shader" => "Program".to_owned(),
                 _ => format!("{} editor", t.label),
             };
@@ -943,13 +943,13 @@ mod tests {
         let shader = tags::repo::TagKey::new(crate::app::shader::SHAD, r"shaders\test");
         let a = Address::tag(&shader);
         let words: Vec<String> = views(&a, shader.group).into_iter().map(|v| v.label).collect();
-        assert_eq!(words[..2], ["Fields", "Program"], "{words:?}");
+        assert_eq!(words[..2], ["Tag data", "Program"], "{words:?}");
         assert!(words.contains(&"Bytes".to_owned()));
         // A weapon has the Model view: its editor follows the form.
         let weap = tags::repo::TagKey::new(map::FourCC(*b"weap"), r"objects\test\blaster");
         let a = Address::tag(&weap);
         let shown: Vec<String> = views(&a, weap.group).into_iter().map(|v| v.label).collect();
-        assert_eq!(shown, ["Fields", "Model editor", "VR poses", "Bytes", "Live", "Patches"]);
+        assert_eq!(shown, ["Tag data", "Model editor", "VR poses", "Bytes", "Live", "Changes"]);
         // A group with no views: the lenses as they are.
         let proj = tags::repo::TagKey::new(map::FourCC(*b"proj"), r"objects\test\bolt");
         let a = Address::tag(&proj);

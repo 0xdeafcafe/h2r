@@ -1143,7 +1143,7 @@ fn tag_fields(
         st.panel.problem = None;
     }
     // A group with tag views picks one on the head's view switch; a sheet
-    // with no tag head draws its own tab bar: Fields, then its views.
+    // with no tag head draws its own tab bar: Tag data, then its views.
     let shown = fields::rich::tab(t.group, &st.panel.settings.tab);
     if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, t.group, shown) {
         let mut settings = st.panel.settings.clone();
@@ -1246,7 +1246,7 @@ fn tag_fields(
     st.panel.store(app);
 }
 
-/// The one search of a tag's form: **Search fields** `width` wide less
+/// The one search of a tag's form: **Find a field** `width` wide less
 /// the menu (at least 120), then one **Filter** menu (Changed only, Show
 /// unnamed fields, and the lists' open and fold). The Bench head draws it
 /// on its view row (`frame::tag_header`); a sheet with no tag head, above
@@ -1256,8 +1256,8 @@ pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32)
     let lists = st.panel.expandable(id);
     let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    let find = super::interact::find_asked(super::interact::Panel::Fields);
-    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
+    let find = super::interact::find_asked(super::interact::Panel::TagData);
+    crate::theme::search_focus(ui, "##field-search", "Find a field", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(
@@ -1553,7 +1553,7 @@ fn data(
 
 /// The Bytes lens (docs/apps/studio/bytes-lens.md): the field tree, the
 /// hex grid and the inspector (`super::bytes_view`), sharing the selected
-/// row with Fields; below the inspector the row's details and the tag's
+/// row with Tag data; below the inspector the row's details and the tag's
 /// data and resources, each a folding header.
 pub fn hex(
     ui: &Ui,

@@ -46,7 +46,7 @@ const SET: MethodDef = MethodDef {
 };
 
 const FIELDS: MethodDef = def(
-    m::TAG_FIELDS,
+    m::TAG_DATA,
     "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
     r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
@@ -134,9 +134,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its lens, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`data`, or a tag view of its group), refused when the group has no such view; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
     r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string","aside_folded?":"boolean"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","aside_folded":"boolean","location":"{address,lens,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","aside_folded":"boolean","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -228,7 +228,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     let Some(tag) = selected else {
         return Ok(json!({
-            "tag": null, "tabs": [], "tab": panel::rich::FIELDS_TAB, "path": "", "breadcrumbs": [], "field": null,
+            "tag": null, "tabs": [], "tab": panel::rich::DATA_TAB, "path": "", "breadcrumbs": [], "field": null,
             "search": app.tag_fields.search, "changed": app.tag_fields.changed,
             "unnamed": app.tag_fields.unnamed, "rows": [],
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
@@ -592,10 +592,10 @@ fn choices(app: &mut App, p: &P) -> Reply {
 
 const BYTES: MethodDef = def(
     m::TAG_BYTES,
-    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `fields` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
-    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","fields?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
+    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `structure` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
+    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","structure?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
     r#"{"address":"integer","offset":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]","changed":"[{offset,len}]","fields?":"[{offset,len,path,tone,type,value,target?:{offset,count},tag?}]","fields_truncated?":"bool","readings?":"{at,big,field,values:{i8,u8,i16,u16,i32,u32,i64,u64,f32,angle,string_id,tag_ref,tag_id,fourcc,string}}","find?":"{hits:[offset],truncated}"}"#,
-    r#"{"tag":"itmc","offset":0,"len":64,"fields":true,"at":0}"#,
+    r#"{"tag":"itmc","offset":0,"len":64,"structure":true,"at":0}"#,
 );
 
 const RESET: MethodDef = def(
@@ -637,7 +637,7 @@ fn bytes(app: &mut App, p: &P) -> Reply {
     let q = Query {
         path,
         range: offset.map(|o| (o, len)),
-        fields: p.bool("fields")?,
+        fields: p.bool("structure")?,
         at: word("at")?,
         big: p.bool("big")?,
         find,
@@ -1119,7 +1119,7 @@ impl Provider for TagFields {
     fn call(&mut self, app: &mut App, method: &str, params: &serde_json::Value) -> Option<Reply> {
         let p = P(params);
         match method {
-            m::TAG_FIELDS => return Some(fields(app, &p)),
+            m::TAG_DATA => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
             m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
@@ -1203,7 +1203,7 @@ impl TagFields {
             m::TAG_SET => {
                 let path = p.str("path")?;
                 let mut value = p.get("value").cloned().unwrap_or(Value::Null);
-                // An angle takes the degrees the row and `tag.fields` show,
+                // An angle takes the degrees the row and `tag.data` show,
                 // its stored radians with `raw: true` (finding 15).
                 let raw = p.bool("raw")?;
                 let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));

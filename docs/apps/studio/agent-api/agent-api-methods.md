@@ -217,7 +217,7 @@ Notes on some:
   the schema's structural view instead. The scenario tag's edits stay with
   the Scenario tool: `tag.set` paths `netgame_flags[0].position` and
   `tag.block.*` on `netgame_flags` run as the matching `scenario.*` calls.
-- **Field rows.** `tag.fields {tag, path?, unnamed?}` returns `{fields:
+- **Field rows.** `tag.data {tag, path?, unnamed?}` returns `{fields:
   [...]}` for the root or a block element such as `parts[1]`. Offsets
   such as `+0x8[1]` also select a block element. The rows are the field
   panel's (`fields::rows`, [tag-editing.md](../tag-editing.md)), in its
@@ -452,7 +452,7 @@ Notes on some:
   the root. `field`, a `tag.set` path, focuses that field through the
   navigation (as `nav.go`), which opens its lists and its Unnamed
   fields group; on its own it is shown from the root, and it clears the
-  filters. `search` sets the filter row's **Search fields** (empty
+  filters. `search` sets the filter row's **Find a field** (empty
   clears it) and `changed` sets **Changed only**; with either on, the
   hit list replaces the rows, as `tag.find` describes. `unnamed` sets
   **Show unnamed fields**. `show_as: {path, as}` sets how an unnamed
@@ -466,15 +466,15 @@ Notes on some:
   With no params it only reads. The result
   is `{tag, tabs, tab, path, breadcrumbs, field, search, changed,
   unnamed, rows, unnamed_hidden, header, aside_folded, location}`: `tabs` is `[{id, label}]`,
-  **Fields** first then the tag views of its group
+  **Tag data** first then the tag views of its group
   (`fields::rich::TAG_VIEWS`), and `tab` the one shown; the `tab` param
-  shows one (`fields`, or a view of the group), refused by name when the
+  shows one (`data`, or a view of the group), refused by name when the
   group has none; `path` is the element shown (by field
   names, empty for the root), `breadcrumbs` its crumbs as drawn
   (`weap: objects\test\blaster`, then `Parts 1 scope` per list step),
-  `rows` the element's `tag.fields` rows the panel shows - with a
+  `rows` the element's `tag.data` rows the panel shows - with a
   search or **Changed only** on, the hit list's rows, each a
-  `tag.fields` row of the field it found - `unnamed_hidden` the
+  `tag.data` row of the field it found - `unnamed_hidden` the
   unnamed rows in a folded group (`unnamed: true` adds them to `rows`;
   0 with a filter on), `field` the focused path, `search` the panel's
   search text (empty when none) and `changed` its **Changed only**, and
@@ -484,7 +484,7 @@ Notes on some:
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
   `location` is the tab's view of the tag (`app/tag_view.rs`), null for
-  a tag no tab has shown: `{address, lens, selected, path_bar, top_row,
+  a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
   bar's crumbs as drawn and `top_row` the path of the form's topmost
@@ -680,7 +680,7 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
-- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, fields?,
+- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, structure?,
   at?, big?, find?, find_as?}` returns the bytes of an element (the root
   by default, or a block element such as `parts[1]`), of one field, or of
   a range from the tag's start (`offset`, `len`; to the tag's end by
@@ -690,7 +690,7 @@ Notes on some:
   tag's start. `hex` is the bytes now and `file_hex` the loaded file's,
   null when the file has none; `changed` is the runs that differ. The
   spans are the element's fields at offsets from `address` and tile it,
-  or the one field; a range has none. `fields: true` adds `fields:
+  or the one field; a range has none. `structure: true` adds `fields:
   [{offset, len, path, tone, type, value, target?, tag?}]`, the fields
   over the bytes as the Bytes lens tints them (`tone` one of `number`,
   `choice`, `string_id`, `reference`, `pointer`, `payload`, `pad`,
@@ -728,7 +728,7 @@ Notes on some:
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:
   `kinds` has one row per kind with `label`, `groups`, `editor`
-  (`field_panel`, `scenario`, `modeling`, `textures`, `audition`,
+  (`tag_data_panel`, `scenario`, `modeling`, `textures`, `audition`,
   `hud`, `ui_screens`, `scripts`, `animation`), `preview` (`none`, `viewport`,
   `model_render`, `thumbnails`, `waveform`, `tool`, `reports`),
   `subject` (`none`, `level`, `placement`, `swatch`, `loop`, `play`),

@@ -1,6 +1,6 @@
 //! The tag page's field search (docs/apps/studio/tag-editing.md, "Finding
 //! a field"): its results beside the form, in the outline column (in the
-//! form on a narrow page), while the head's **Search fields** holds a
+//! form on a narrow page), while the head's **Find a field** holds a
 //! query or **Changed** is on.
 //!
 //! Chips pick what it looks through: **Names** (the schema: every field of

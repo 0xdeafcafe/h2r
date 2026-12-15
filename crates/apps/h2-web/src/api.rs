@@ -20,7 +20,7 @@ pub mod method {
     pub const STATUS: &str = "session.status";
     pub const METHODS: &str = "session.methods";
     pub const TAG_LIST: &str = "tag.list";
-    pub const TAG_FIELDS: &str = "tag.fields";
+    pub const TAG_DATA: &str = "tag.data";
     pub const TAG_ELEMENTS: &str = "tag.elements";
     pub const TAG_SET: &str = "tag.set";
     pub const DOC_UNDO: &str = "doc.undo";
@@ -56,7 +56,7 @@ pub const METHODS: &[MethodDef] = &[
         result: r#"{"total":"integer","tags":"[{id,group,name,size,access,edited}]"}"#,
     },
     MethodDef {
-        name: method::TAG_FIELDS,
+        name: method::TAG_DATA,
         summary: "The field rows of a tag or one block element: named rows, then unnamed, padding last. Each row has the tag.set path, the value now and in the file, whether it is editable (else read_only says why), and an enum's choices, a flag field's bits, a reference's groups or a list's count",
         params: r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
         result: r#"{"fields":"[{name,label,offset,type,size,value,file_value,edited,named,section,description,unit,editable,read_only,path,choices?,bits?,groups?,count?}]"}"#,
@@ -69,7 +69,7 @@ pub const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: method::TAG_SET,
-        summary: "Set a field by its path to the JSON tag.fields shows for it: numbers or arrays, enum names, flag-name lists, strings the map has for string IDs, \"group:name\" or null for references, hex of the same length for data. One undo step",
+        summary: "Set a field by its path to the JSON tag.data shows for it: numbers or arrays, enum names, flag-name lists, strings the map has for string IDs, \"group:name\" or null for references, hex of the same length for data. One undo step",
         params: r#"{"tag":"string|integer","path":"string","value":"any"}"#,
         result: r#"{"path":"string","value":"any"}"#,
     },
@@ -128,7 +128,7 @@ pub fn call(doc: Option<&mut WebDoc>, method: &str, params: &Value) -> Result<Va
     match method {
         method::STATUS => Ok(status(doc)),
         method::TAG_LIST => tag_list(doc, &p),
-        method::TAG_FIELDS => {
+        method::TAG_DATA => {
             let tag = p.tag(doc)?;
             let path = p.opt_str("path")?.unwrap_or_default();
             let unnamed = p.opt_bool("unnamed")?.unwrap_or(true);

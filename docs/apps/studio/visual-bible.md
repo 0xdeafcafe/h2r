@@ -208,7 +208,7 @@ and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 | Context frame | `view.camera`, `view.lighting {mode: "game"}`, `view.snapshot {out, size, camera}` | the thing in its level |
 | Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | the game renderer's `flat` view: base colour alone; `lightmap` shows the lightmap term alone; the Draft and the game's picture both draw them |
 | Swatch | `shader.preview {tag, shape: "quad" \| "sphere", size, out}` | answers `png`, `covered`, `passes_drawn`, `refusals`, `unresolved` |
-| Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.fields {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
+| Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.data {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
 | Pixels of a bitmap | `bitmap.read`, `bitmap.pixels {bitmap, image?, rect}` (at most 65,536 pixels) | palette of a base map, sampled in tiles |
 | Isolated object | `model.list {group}`, `model.read {tag}`, `model.render {tag, view: "ground", camera, size, out}` | scenery, machines, crates, weapons on a plain ground |
 | Structure dimensions | `geometry.list`, `geometry.read`, `collision.at`, `blockout.measure {from, to}`, `blockout.gauges` | heights, widths, spacing in world units and gauge words |

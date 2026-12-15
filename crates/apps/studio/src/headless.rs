@@ -2143,7 +2143,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The Tags tool draws exactly the rows `tag.fields` returns, and a row
+    /// The Tags tool draws exactly the rows `tag.data` returns, and a row
     /// shows when a change takes effect only with a game connected: none
     /// unpaired; with the fake game viewing, the list's `After reload`.
     #[cfg(unix)]
@@ -2167,11 +2167,11 @@ mod tests {
         let weap = format!("{:#010x}", tag_tests::weap_id().0);
         let mut same_rows = |h: &Headless, app: &mut App| {
             let fields = api
-                .call(app, m::TAG_FIELDS, serde_json::json!({ "tag": weap }))
+                .call(app, m::TAG_DATA, serde_json::json!({ "tag": weap }))
                 .unwrap();
             let rows = fields["fields"].as_array().unwrap().clone();
             let drawn = &h.studio.tags.panel.drawn;
-            assert_eq!(drawn.len(), rows.len(), "one drawn row per tag.fields row");
+            assert_eq!(drawn.len(), rows.len(), "one drawn row per tag.data row");
             for (d, r) in drawn.iter().zip(&rows) {
                 assert_eq!(r["path"], d.path.as_str());
                 assert_eq!(r["label"], d.label.as_str());

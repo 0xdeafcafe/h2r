@@ -119,7 +119,7 @@ fn refused(doc: &mut WebDoc, method: &str, params: Value) -> String {
     call(Some(doc), method, &params).expect_err("refused")
 }
 
-/// The row named `name` of a `tag.fields` answer.
+/// The row named `name` of a `tag.data` answer.
 fn row<'a>(fields: &'a Value, name: &str) -> &'a Value {
     fields["fields"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap_or_else(|| panic!("no row {name}"))
 }
@@ -127,7 +127,7 @@ fn row<'a>(fields: &'a Value, name: &str) -> &'a Value {
 #[test]
 fn fields_read_through_the_registry() {
     let (_, mut doc) = open(tiny());
-    let f = run(&mut doc, method::TAG_FIELDS, json!({ "tag": THING }));
+    let f = run(&mut doc, method::TAG_DATA, json!({ "tag": THING }));
     assert_eq!(row(&f, "speed")["value"], json!(1.5));
     assert_eq!(row(&f, "count")["value"], json!(7));
     assert_eq!(row(&f, "mode")["value"], json!("on"));
@@ -144,7 +144,7 @@ fn fields_read_through_the_registry() {
     let names: Vec<&str> = f["fields"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names.first(), Some(&"speed"));
     assert_eq!(names.last(), Some(&"pad +0x2c"));
-    let named = run(&mut doc, method::TAG_FIELDS, json!({ "tag": THING, "unnamed": false }));
+    let named = run(&mut doc, method::TAG_DATA, json!({ "tag": THING, "unnamed": false }));
     assert!(named["fields"].as_array().unwrap().iter().all(|r| r["named"] == true));
 }
 
@@ -155,7 +155,7 @@ fn a_set_is_one_undo_step() {
     assert_eq!(set["value"], json!(2.25));
     let status = run(&mut doc, method::STATUS, json!({}));
     assert_eq!((status["edited"].clone(), status["can_undo"].clone()), (json!(1), json!(true)));
-    let speed = |doc: &mut WebDoc| row(&run(doc, method::TAG_FIELDS, json!({ "tag": THING })), "speed").clone();
+    let speed = |doc: &mut WebDoc| row(&run(doc, method::TAG_DATA, json!({ "tag": THING })), "speed").clone();
     assert_eq!(speed(&mut doc)["edited"], json!(true));
     assert_eq!(speed(&mut doc)["file_value"], json!(1.5));
     let undone = run(&mut doc, method::DOC_UNDO, json!({}));
@@ -199,8 +199,8 @@ fn bad_values_and_structural_fields_are_refused() {
     // The scenario belongs to a tool the web editor does not have; the
     // globals have no layout in this registry.
     let scenario = "scnr:invented\\scenarios\\tiny";
-    assert!(refused(&mut doc, method::TAG_FIELDS, json!({ "tag": scenario })).contains("Scenario tool"));
-    assert!(refused(&mut doc, method::TAG_FIELDS, json!({ "tag": "matg:globals\\globals" })).contains("no layout"));
+    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": scenario })).contains("Scenario tool"));
+    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": "matg:globals\\globals" })).contains("no layout"));
     assert!(!doc.can_undo());
 }
 
@@ -210,15 +210,15 @@ fn list_elements_are_reached_by_path() {
     let list = run(&mut doc, method::TAG_ELEMENTS, json!({ "tag": THING, "path": "parts" }));
     assert_eq!(list["count"], json!(2));
     assert_eq!(list["elements"][1]["path"], json!("parts[1]"));
-    let second = run(&mut doc, method::TAG_FIELDS, json!({ "tag": THING, "path": "parts[1]" }));
+    let second = run(&mut doc, method::TAG_DATA, json!({ "tag": THING, "path": "parts[1]" }));
     assert_eq!(row(&second, "weight")["value"], json!(2.0));
     assert_eq!(row(&second, "weight")["path"], json!("parts[1].weight"));
     // By offset, as an unnamed field would be named.
     let set = run(&mut doc, method::TAG_SET, json!({ "tag": THING, "path": "+0x18[1].weight", "value": 3.0 }));
     assert_eq!(set["path"], json!("parts[1].weight"));
-    let first = run(&mut doc, method::TAG_FIELDS, json!({ "tag": THING, "path": "parts[0]" }));
+    let first = run(&mut doc, method::TAG_DATA, json!({ "tag": THING, "path": "parts[0]" }));
     assert_eq!(row(&first, "weight")["value"], json!(1.0));
-    assert!(refused(&mut doc, method::TAG_FIELDS, json!({ "tag": THING, "path": "parts[2]" })).contains("2 elements"));
+    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": THING, "path": "parts[2]" })).contains("2 elements"));
 }
 
 #[test]
@@ -239,10 +239,10 @@ fn the_save_writes_the_edits_and_nothing_else() {
     assert!((1..=2 + 4 + 4).contains(&changed), "{changed} bytes changed");
     let (mut reread, mut again) = open(saved);
     reread.validate_checksum().unwrap();
-    let f = run(&mut again, method::TAG_FIELDS, json!({ "tag": THING }));
+    let f = run(&mut again, method::TAG_DATA, json!({ "tag": THING }));
     assert_eq!(row(&f, "mode")["value"], json!("auto"));
     assert_eq!(row(&f, "mode")["edited"], json!(false));
-    let part = run(&mut again, method::TAG_FIELDS, json!({ "tag": THING, "path": "parts[1]" }));
+    let part = run(&mut again, method::TAG_DATA, json!({ "tag": THING, "path": "parts[1]" }));
     assert_eq!(row(&part, "weight")["value"], json!(4.5));
 }
 
@@ -255,11 +255,11 @@ fn tags_are_listed_and_found() {
     assert_eq!(things["tags"][0]["name"], json!("invented\\thing"));
     assert_eq!(things["tags"][0]["access"], json!("edit"));
     let id = things["tags"][0]["id"].as_str().unwrap().to_owned();
-    let by_id = run(&mut doc, method::TAG_FIELDS, json!({ "tag": id }));
+    let by_id = run(&mut doc, method::TAG_DATA, json!({ "tag": id }));
     assert_eq!(row(&by_id, "count")["value"], json!(7));
     let named = run(&mut doc, method::TAG_LIST, json!({ "name": "THING" }));
     assert_eq!(named["total"], json!(1));
-    assert!(refused(&mut doc, method::TAG_FIELDS, json!({ "tag": "thng:nothing" })).contains("no tag"));
+    assert!(refused(&mut doc, method::TAG_DATA, json!({ "tag": "thng:nothing" })).contains("no tag"));
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn the_names_are_studios() {
         (method::STATUS, m::STATUS),
         (method::METHODS, m::METHODS),
         (method::TAG_LIST, m::TAG_LIST),
-        (method::TAG_FIELDS, m::TAG_FIELDS),
+        (method::TAG_DATA, m::TAG_DATA),
         (method::TAG_ELEMENTS, m::TAG_ELEMENTS),
         (method::TAG_SET, m::TAG_SET),
         (method::DOC_UNDO, m::DOC_UNDO),

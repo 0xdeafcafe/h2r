@@ -21,7 +21,7 @@ Mockups use invented names, counts and values.
 ```text
 +----------------------------+-----------------------------------------------------------------+
 | HERE                       | BENCH  header: type, name, reach, origin, the edit strip        |
-| the level, in the game:    |        lenses: its own, then Fields, Bytes, Live, Patches       |
+| the level, in the game:    |        lenses: its own, then Tag data, Bytes, Live, Changes     |
 | the same asset where the   +--------------------------------------------+--------------------+
 | level uses it              | STAGE  the asset alone                     | RAIL  its parts,   |
 |                            |        Draft | Game | Diff                 | then the picked    |
@@ -79,7 +79,7 @@ elements in one picture and never offers a blank element.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [U] HUD  trooper (nhdt)    12 maps    disc             | WIDGETS                |
 | the game's frame, the  | EDITS GO TO [my-hud v] [Every map v]  12 of 12         | v bitmap               |
-| HUD drawn at the       | [HUD]  Fields  Bytes  Live  Patches                    |     shield_meter       |
+| HUD drawn at the       | [HUD]  Tag data  Bytes  Live  Changes                  |     shield_meter       |
 | bench's state          | (o) Draft ( ) Game ( ) Diff   Full | Split 2 | Split 4 |     tracker_rim        |
 |                        | +------------ 640 x 480, the HUD frame ------------+   | v text                 |
 | [Send state]           | | [shield =======   ]                  [ ammo 36 ] |   |     ammo_count         |
@@ -146,7 +146,7 @@ patch, and its checks hold the other two.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [U] SCREEN  video_settings    ui package    ours       | WIDGETS                |
 | the game on this       | EDITS GO TO [ui v]    global: the menu's maps          | v pane 0               |
-| screen, opened by      | [Screen]  Fields  Bytes  Live  Patches                 |     title              |
+| screen, opened by      | [Screen]  Tag data  Bytes  Live  Changes               |     title              |
 | ui.open                | (o) Draft ( ) Game ( ) Diff          state [pick...]   |   v list, 3 rows       |
 |                        | +--------------------------------------------------+   |       Resolution       |
 | PAD (A) (B) (X) (Y)    | |  VIDEO                                           |   |       Field of view    |
@@ -219,7 +219,7 @@ boards, kept in the package.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [C] CUTSCENE  intro    level-local: example            | TRACKS                 |
 | through the shot's     | EDITS GO TO [my-cine v]    This level only             |   Camera               |
-| camera; on Stage,      | [Plan] Stage Timeline Light Record   Fields  Patches   |   Units, recordings    |
+| camera; on Stage,      | [Plan] Stage Timeline Light Record   Tag data  Changes |   Units, recordings    |
 | top-down: points with  | SHOTS                                 2 of 3 boarded   |   Animation            |
 | their frusta, flags,   | +----------+  +----------+  +----------+               |   Dialogue             |
 | unit paths             | | board    |  | capture  |  | no board |               |   Titles, fades        |
@@ -295,7 +295,7 @@ bodies and the first-person grip, on the model the graph poses.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [A] MOTION  trooper (jmad)    9 maps    disc           | CLIP  [pick...]        |
 | the object in the      | EDITS GO TO [my-anims v] [This level: example v]       | combat > rifle > idle  |
-| level, held on the     | [Animate] Rig Grip    Fields  Bytes  Live  Patches     | over   [pick base]     |
+| level, held on the     | [Animate] Rig Grip    Tag data  Bytes  Live  Changes   | over   [pick base]     |
 | bench's frame          | +--------------------------------------------------+   | ---------------------- |
 |                        | |   the posed model: bones, markers, ground;       |   | NODE r_forearm         |
 | [Spawn here]           | |   on Rig, the picked node's weights as heat      |   | rot    12, -4, 0       |
@@ -394,7 +394,7 @@ speaker beside it.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [S] SOUND  hello_01 (snd!)    3 maps    disc           | LINES  [pick who...]   |
 | the speaker in the     | EDITS GO TO [my-lines v] [Every map v]  3 of 3         |   hello_01   edited    |
-| level, the camera on   | Wave  [Mouth]  Fields  Bytes  Live  Patches            |   hello_02   ok        |
+| level, the camera on   | Wave  [Mouth]  Tag data  Bytes  Live  Changes          |   hello_02   ok        |
 | the head, saying the   | text   "Hello there, trooper."     [pick subtitle]     |   warn_01    no curve  |
 | line                   | wave   ~~^^~~~^^^~~~~-----~~~^^~~------       1.9 s    |   warn_02    check     |
 |                        | words  | hello | there |     | trooper |               | ---------------------- |
@@ -459,7 +459,7 @@ an effect; `effect.play` is the first thing this bench needs.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [F] EFFECT  spark_burst (effe)    14 maps    disc      | PARTS                  |
 | the effect where the   | EDITS GO TO [my-fx v] [Every map v]  14 of 14          | v event 0, at 0 s      |
-| level fires it: a      | [Effect]  Fields  Bytes  Live  Patches                 |     sound              |
+| level fires it: a      | [Effect]  Tag data  Bytes  Live  Changes               |     sound              |
 | placement's marker, a  | +--------------------------------------------------+   |     decal  scorch      |
 | material hit, a script | |   the game's picture of the effect on the stage  |   |   v particles          |
 |                        | |   pad: a private camera, orbit and zoom          |   |       sparks           |

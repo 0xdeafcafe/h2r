@@ -1099,7 +1099,7 @@ mod tests {
             assert!(!line["classes"].as_array().unwrap().is_empty());
         }
         assert_eq!(all["kinds"].as_array().unwrap().len(), crate::app::kinds::KINDS.len());
-        assert_eq!(all["default"]["editor"], "field_panel");
+        assert_eq!(all["default"]["editor"], "tag_data_panel");
         assert_eq!(all["target"], "off");
         let bitm = api
             .call(&mut app, m::TAG_KINDS, json!({"group": "bitm"}))
@@ -1171,7 +1171,7 @@ mod tests {
         assert_eq!(open["kind"], "Objects");
         assert_eq!(
             (open["editor"].clone(), open["preview"].clone()),
-            (json!("field_panel"), json!("model_render"))
+            (json!("tag_data_panel"), json!("model_render"))
         );
         assert_eq!(open["subject"]["rule"], "placement");
         assert_eq!(open["subject"]["show"], "object");

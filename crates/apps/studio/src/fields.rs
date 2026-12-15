@@ -13,7 +13,7 @@
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
 //! in Bytes). Where the column is too narrow for an S control the control
 //! goes under its label. The selected row, list header and element share
-//! one accent ([`hierarchy`]). `tag.fields` returns the same rows.
+//! one accent ([`hierarchy`]). `tag.data` returns the same rows.
 //! Numbers drag, one undo step a drag; a whole number refuses a fraction
 //! ([`sheet::integer`]); a vector's boxes carry their axis letters; a
 //! reversed range gets a note under it; an enum shows its value's name
@@ -135,7 +135,7 @@ pub struct Settings {
     /// floats is read (bounds, a colour, an angle...), kept for that field
     /// of every tag of the kind.
     pub view_as: BTreeMap<String, view_as::ViewAs>,
-    /// The filter row's **Search fields** text; empty shows the rows.
+    /// The filter row's **Find a field** text; empty shows the rows.
     /// Not saved with the layout.
     pub search: String,
     /// The filter row's **Changed only**: the fields that differ from the

@@ -319,11 +319,11 @@ global, layout}`: `layout` includes the viewport share (`here`), its source
 home's tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
-Each link has its `chip`, `lens`, `selection` and `scope`; chips
-have no reach while the Index builds. `chain.open {address, follow?, lens?,
+Each link has its `chip`, `tab`, `selection` and `scope`; chips
+have no reach while the Index builds. `chain.open {address, follow?, tab?,
 selection?, scope?}` opens the address on a fresh chain, and with `follow`
 is one hop from the bench in front (`REFUSED` for an address not in the tree,
-`INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
+`INVALID_PARAMS` for a tab the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped;
 `chain.close {index}` drops link `index` and the links past it (`REFUSED`
@@ -375,7 +375,7 @@ order, `shown` counts the listed tags and `total` the map's.
 sets neither. `groups` is the type grouping in every view.
 
 ```sh
-h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
+h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","tab":"bytes"}'
 h2 studio chain.back '{}'
 h2 studio chain.layout '{"level_tab":"environment","here":50}'
 h2 studio chain.layout '{"level_tab":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'
