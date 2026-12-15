@@ -290,3 +290,19 @@ fn retails_bounds_hold_an_export() {
     assert_eq!(set.metadata_limit, Some(big as u32));
     assert!(matches!(set.build(), Err(Error::TagMemory(_))));
 }
+
+#[test]
+fn a_placement_block_past_retails_limit_holds_an_xbox_export() {
+    // 257 vehicles: one more than the slots retail's mask gives them
+    // (`0x44074c`); this engine's mask grows to the block.
+    let mut set = retail_like(3);
+    let scenario = set.scenario;
+    let TagPayload::Built(root) = &mut set.tag_mut(scenario).unwrap().payload else { panic!("built") };
+    root.block(0x70, 257, Block::zeroed(257 * 0x54));
+    let over = set.build().unwrap().0;
+    let report = survey_map(&over, CacheTarget::Xbox).unwrap();
+    assert_eq!(report.refused.len(), 1, "{:?}", report.refused);
+    assert!(report.refused[0].contains("257 vehicle placements"), "{}", report.refused[0]);
+    assert!(report.refused[0].contains("256"), "{}", report.refused[0]);
+    assert!(export_map(&over, CacheTarget::Port).is_ok(), "this engine places 8192");
+}

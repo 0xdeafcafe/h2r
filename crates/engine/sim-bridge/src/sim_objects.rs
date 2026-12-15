@@ -133,6 +133,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_weapon_leaves::install(b);
     crate::sim_weapon_writers::install(b);
     crate::sim_damage_leaves::install(b);
+    crate::sim_placement_respawn::install(b);
     crate::sim_walks::install(b);
     crate::sim_damage_appliers::install(b);
     crate::sim_projectile_leaves::install(b);

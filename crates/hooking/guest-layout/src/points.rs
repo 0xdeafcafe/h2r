@@ -3142,6 +3142,8 @@ points! { ALL;
     DAMAGE_SECTION_READY @ 0x000d_59f0: [fn(record: esi) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// `al` 1 when the section record passes its flags, the stack's flag and its ready test.
     DAMAGE_SECTION_CHECK @ 0x000d_5910: [fn(record: eax, flag: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The placement re-create pass (`sim_objects::placement_respawn`): marks the placement of every live placed object (source `+ab` 0 or 1: type `+aa`, index `+1a`) in a mask of retail's per-type limits (`0x44074c`), then makes each unnamed placement whose bit is clear.
+    OBJECT_PLACEMENTS_RESPAWN @ 0x000d_5640: [fn() ret 0]; "docs/engine/sim-objects/object-update.md";
     /// `al` 1 when one of a block's records (`+70`, `+74` many, `0x60` apart from `+40`) has its byte `+40` set.
     DAMAGE_ANY_SET @ 0x000d_74b0: [fn(block: ecx) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 10 of docs/engine/sim-objects/sim-rewrite-objects.md: the vehicle update.
