@@ -5125,7 +5125,8 @@ mod tests {
         assert_eq!((number_step(true, true), number_step(false, true)), (10.0, -10.0));
         assert_eq!(scrub_value(5.0, 12.0, 0.2, true), 7.0);
         assert_eq!(scrub_value(5.0, -12.0, 0.2, true), 3.0);
-        assert!((scrub_value(1.0, 10.0, 0.01, false) - 1.1).abs() < 1e-9);
+        // The speed is an f32 (Dear ImGui's drag speed): 0.01 is f32-near.
+        assert!((scrub_value(1.0, 10.0, 0.01, false) - 1.1).abs() < 1e-6);
     }
 
     #[test]
@@ -5143,10 +5144,16 @@ mod tests {
     fn the_clear_matches_the_panes_bg() {
         let [r, _, _, a] = clear_colour(false);
         assert!((r - f64::from(BG[0])).abs() < 1e-6 && a == 1.0);
-        // On an sRGB target the exact sRGB decode the renderer uses.
-        let [r, ..] = clear_colour(true);
-        let v = f64::from(BG[0]);
-        assert!((r - ((v + 0.055) / 1.055).powf(2.4)).abs() < 1e-9);
+        // On an sRGB target the exact sRGB decode the renderer uses: its
+        // linear segment at or below 0.04045, where the dark background
+        // sits (8 / 255), and the power curve above it.
+        let decode = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let [r, g, b, _] = clear_colour(true);
+        for (got, v) in [(r, BG[0]), (g, BG[1]), (b, BG[2])] {
+            assert!((got - decode(f64::from(v))).abs() < 1e-9, "{got} for {v}");
+        }
+        assert!(f64::from(BG[0]) <= 0.04045, "the background is in the linear segment");
+        assert!((decode(0.5) - 0.214_041).abs() < 1e-6, "the power curve");
     }
 
     /// Dear ImGui's renderer blends in linear light, so a translucent

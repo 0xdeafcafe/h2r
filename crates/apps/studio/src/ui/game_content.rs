@@ -202,13 +202,13 @@ fn row_acts(ui: &Ui, app: &mut App, r: &Row, at: [f32; 2], size: f32, menu: &str
     for (act, glyph) in [(RowAction::Open, icon::FOLDER_OPEN), (RowAction::Playtest, icon::PLAY)] {
         ui.set_cursor_screen_pos([x, at[1]]);
         let why = app.game_content_refusal(r, act);
-        let tip = why.clone().unwrap_or_else(|| act.label().to_owned());
         let clicked = {
-            let _off = ui.begin_disabled_with_cond(why.is_some());
+            let _off = theme::off(ui, why.as_deref());
             theme::icon_button_sized(ui, glyph, &format!("content-{}-{}", act.word(), r.id), "", false, size)
         };
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.set_item_tooltip(controls::tooltip(&tip));
+        // Off, `theme::off` says why on hover; on, the tip is the label.
+        if why.is_none() && ui.is_item_hovered() {
+            ui.set_item_tooltip(controls::tooltip(act.label()));
         }
         if clicked && why.is_none() {
             send(actions, SetupAction::ContentOpen { id: r.id.clone(), act });
@@ -228,14 +228,9 @@ fn row_acts(ui: &Ui, app: &mut App, r: &Row, at: [f32; 2], size: f32, menu: &str
         for act in rest {
             let why = app.game_content_refusal(r, act);
             let picked = {
-                let _off = ui.begin_disabled_with_cond(why.is_some());
+                let _off = theme::off(ui, why.as_deref());
                 ui.selectable(format!("{}##{id}-{}", act.label(), act.word()))
             };
-            if let Some(why) = &why
-                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-            {
-                ui.set_item_tooltip(controls::tooltip(why));
-            }
             if picked && why.is_none() {
                 send(actions, SetupAction::ContentOpen { id: r.id.clone(), act });
             }

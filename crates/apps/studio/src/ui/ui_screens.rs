@@ -679,7 +679,11 @@ mod tests {
     fn the_screen_filter_is_the_shared_search_box() {
         let src = include_str!("ui_screens.rs");
         let tree = &src[src.find("pub fn tree(").unwrap()..src.find("fn root_node(").unwrap()];
-        assert!(tree.contains("theme::search(ui, \"##ui-filter\""), "{tree}");
+        // `theme::search`, or `search_focus` when Cmd+F may ask for it.
+        assert!(
+            tree.contains("theme::search(ui, \"##ui-filter\"") || tree.contains("theme::search_focus(ui, \"##ui-filter\""),
+            "{tree}"
+        );
         assert!(!tree.contains("input_text("), "{tree}");
     }
 }

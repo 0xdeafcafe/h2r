@@ -565,7 +565,7 @@ fn shortcut_list_is_the_table_without_clashes() {
         rows.iter().any(|r| r["keys"] == keys && r["context"] == context && r["run"] == run)
     };
     assert!(has("Cmd+C", "scene", "shell"));
-    assert!(has("Cmd+C", "fields", "shell"));
+    assert!(has("Cmd+C", "data", "shell"));
     assert!(has("Cmd+/", "global", "shell"));
     assert!(has("Tab", "form", "panel"));
     assert!(has("Cmd+B", "mesh-edit", "panel"));

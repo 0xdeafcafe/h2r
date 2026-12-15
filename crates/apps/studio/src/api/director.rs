@@ -119,7 +119,7 @@ const METHODS: &[MethodDef] = &[
         m::DIRECTOR_TEMPLATES,
         "The bank of place templates (`content/incursion/templates`), whole places in local coordinates for the Director to take ideas from: {id?, check?, template?}. With no params a list of `{id, name, theme, kind, faction, cells, pitch, order}` (`order` is the order's text); with `id` the whole template (footprint, sketch, terrain spec, sites, joins, lines, order, encounters, knobs, checks), its materials still roles; with `check` the builders' verdict on one id or all: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}`; with `template`, a draft template given whole, the same verdict on that draft alone. It changes nothing and asks no game. Open to the Director's session. INVALID_PARAMS for an id that is not in the bank",
         r#"{"id?":"string","check?":"boolean","template?":"object"}"#,
-        r#"{"templates":"[{id,name,theme,kind,faction,cells,pitch,order}]"} | {theme,template} | {"checks":"[{id,ok,errors,terrain,sites}]","ok":"integer","failed":"integer"}"#,
+        r#"{"templates?":"[{id,name,theme,kind,faction,cells,pitch,order}] (no params)","theme?":"string (with id)","template?":"object (with id: the whole template)","checks?":"[{id,ok,errors,terrain,sites}] (with check or template)","ok?":"integer (with check)","failed?":"integer (with check)"}"#,
         r#"{"id":"link-blind-cut","check":true}"#,
     ),
     def(
@@ -147,7 +147,7 @@ const METHODS: &[MethodDef] = &[
         m::DIRECTOR_OBS,
         "The latest observation (obs/1). REFUSED when idle",
         "{}",
-        r#""obs/1""#,
+        r#"{"v":"integer (1)","t":"integer","tick":"integer","phase":"string","set":"integer","round":"integer","wave":"integer","plan":"string","team":"object","players":"[object]","zones":"[object]","threat":"object","pace":"object","budget":"object","last":"[object]","events":"[string]","gaps":"[string]"}"#,
         "null",
     ),
     def(

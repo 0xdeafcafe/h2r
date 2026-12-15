@@ -33,7 +33,7 @@ impl Provider for ExtractApi {
                 m::EXTRACT_RUN,
                 "Write the picked tags (as extract.plan picks them) under `out` and answer each tag's files, or its error; the files are written before the answer. With `wait: false` the window's run starts instead, one tag a frame with its progress in the footer's activity, and the answer is the count queued (REFUSED while a run is under way)",
                 concat!("{", pick!(), r#","wait?":"boolean (default true)"}"#),
-                r#"{"out":"string","written":"[{tag,kind,files:[string],notes:[string],error:string|null}]","skipped":"[{tag,why}]","files":"integer","failed":"integer"}|{"out":"string","started":"integer"}"#,
+                r#"{"out":"string","written?":"[{tag,kind,files:[string],notes:[string],error:string|null}] (waited)","skipped?":"[{tag,why}] (waited)","files?":"integer (waited)","failed?":"integer (waited)","started?":"integer (wait: false, the count queued)"}"#,
                 r#"{"tags":["snd!:objects\\test\\blaster"],"options":{"flac":true}}"#,
             ),
         ]

@@ -1236,8 +1236,8 @@ mod tests {
         let full = format!("{}\u{e100}", "x".repeat(MAX_TEXT - 1));
         assert_eq!(full.encode_utf16().count(), MAX_TEXT);
         app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), full.clone());
-        // A character past U+FFFF is two units: 253 letters and one go over.
-        let over = format!("{}\u{1f600}", "x".repeat(MAX_TEXT - 2));
+        // A character past U+FFFF is two units: 254 letters and one go over.
+        let over = format!("{}\u{1f600}", "x".repeat(MAX_TEXT - 1));
         assert_eq!(over.encode_utf16().count(), MAX_TEXT + 1);
         app.string_drafts.set(draft("tiny", "de", SCRATCH, GREETING), over);
         let done = api.call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"all": true})).unwrap();

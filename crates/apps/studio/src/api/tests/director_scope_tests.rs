@@ -129,7 +129,9 @@ fn chat_may_inspect_falls_road_but_only_the_owner_controls_it() {
 
 #[test]
 fn the_chat_is_refused_director_act_and_the_owner_nothing() {
-    let t = Temp::new("director-chat-scope");
+    // A short name: the socket path stays under the 104 bytes a Unix
+    // socket takes on macOS, under a long $TMPDIR too.
+    let t = Temp::new("dchat");
     let mut app = App::new();
     let (ordinary, rx) = server::listen(&t.path("o.sock")).unwrap();
     let chat_sock = t.path("o-chat.sock");

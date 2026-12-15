@@ -1564,9 +1564,10 @@ mod tests {
         let done = api.call(&mut app, method::STRINGS_RESET, here).unwrap();
         assert_eq!(done["removed"], true);
         assert_eq!(done["map"], "tiny");
+        // The file keeps language, then key order (`strings::write`).
         assert_eq!(
             saved(),
-            [(0x0800_0001, Language::German, "Hallo".to_owned()), (0x0800_0002, Language::English, "Bye".to_owned())]
+            [(0x0800_0002, Language::English, "Bye".to_owned()), (0x0800_0001, Language::German, "Hallo".to_owned())]
         );
         // A listing with no map named writes the open one.
         let unnamed = row_params("0x08000002", Language::English, SCRATCH, None);

@@ -868,7 +868,9 @@ fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
 #[test]
 fn a_lines_hints_and_lenses_read_as_one_note_after_it() {
     let mut r = RulesEditor::default();
-    r.text = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    reward(killer, 5)\n}\n".to_string();
+    r.text = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    if killer != none { reward(killer, 5) }\n}\n".to_string();
+    // The script checks (`killer` may be none, so the call is guarded):
+    // the cost lens is only drawn for a script that verifies.
     let a = r.refresh().clone();
     let notes = line_notes(&a.hints, &a.lenses);
     let at = |line: usize| notes.iter().find(|n| n.line == line).unwrap_or_else(|| panic!("no note on {line}: {notes:?}"));

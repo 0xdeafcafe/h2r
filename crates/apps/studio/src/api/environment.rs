@@ -124,10 +124,15 @@ fn exposure_patch(current: sky_light::exposure::ExposureDoc, edit: &Value) -> Re
 #[test]
 fn exposure_partial_edits_hold_other_dials_and_check_the_whole_range() {
     let old = sky_light::exposure::ExposureDoc { target: -3.0, ..Default::default() };
-    let changed = exposure_patch(old, &json!({"day_max": 1.5})).unwrap();
+    let changed = exposure_patch(old, &json!({"day_max": 0.6})).unwrap();
     assert_eq!(changed.target, -3.0);
-    assert_eq!(changed.day_max, 1.5);
-    assert!(exposure_patch(changed, &json!({"night_max": 1.0})).is_err());
+    assert_eq!(changed.day_max, 0.6);
+    assert_eq!(changed.night_max, old.night_max, "the night's max is held");
+    // The whole range is checked: the night's band holds the day's, so a
+    // day_max past the held night_max (0.75 by default) needs one with it.
+    assert!(exposure_patch(old, &json!({"day_max": 1.5})).is_err());
+    assert!(exposure_patch(old, &json!({"day_max": 1.5, "night_max": 1.5})).is_ok());
+    assert!(exposure_patch(changed, &json!({"night_max": 0.5})).is_err());
     assert_eq!(exposure_patch(changed, &Value::Null).unwrap(), Default::default());
 }
 

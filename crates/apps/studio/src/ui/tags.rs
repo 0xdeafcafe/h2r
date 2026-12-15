@@ -1262,22 +1262,22 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
             super::controls::open_popup_below(ui, menu);
         }
         if let Some(_popup) = super::controls::begin_popup_below(ui, menu) {
-            if ui.menu_item_enabled_selected_no_shortcut("Show unnamed fields", settings.unnamed, true) {
+            if theme::menu_item(ui, "Show unnamed fields", None, settings.unnamed, None) {
                 settings.unnamed = !settings.unnamed;
             }
             ui.separator();
             ui.text_disabled("Compare");
             for c in fields::Compare::ALL {
-                if ui.menu_item_enabled_selected_no_shortcut(format!("{}##compare-{}", c.label(), c.id()), settings.compare == c, true) {
+                if theme::menu_item(ui, format!("{}##compare-{}", c.label(), c.id()), None, settings.compare == c, None) {
                     settings.compare = c;
                 }
             }
             if lists {
                 ui.separator();
-                if ui.menu_item("Open every list") {
+                if theme::menu_item(ui, "Open every list", None, false, None) {
                     expand = Some(fields::form::Expand::All);
                 }
-                if ui.menu_item("Fold every list") {
+                if theme::menu_item(ui, "Fold every list", None, false, None) {
                     expand = Some(fields::form::Expand::None);
                 }
             }
