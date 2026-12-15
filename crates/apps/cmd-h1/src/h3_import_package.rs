@@ -3,9 +3,9 @@
 //! as a [`workspace::Converter`], the same as `h2 import halo3` with no
 //! arguments: `halo3.iso` beside the Halo 2 disc, and every playable
 //! map of that disc and of the loose Halo 3 maps beside it (`h3x/`,
-//! [`disc_and_loose_maps`]). Each map is one unit, imported on its own and
-//! stamped as its import ends ([`convert_batches`]; a forced run imports
-//! them together), so a run stopped part way keeps the maps it finished.
+//! [`disc_and_loose_maps`]). Each map is one unit; the units to convert are
+//! one import, stamped as it ends ([`convert_batches`]), and a run stopped
+//! part way keeps the maps it finished in the store's own receipts.
 //! The stamp's version is every part's ([`converter_version`],
 //! `h3_import::h3_store_parts`), so any part's bump runs every unit; the
 //! store then skips each map whose parts are all current and runs only
@@ -225,13 +225,13 @@ impl Converter for Halo3 {
             catch_unwind(AssertUnwindSafe(|| self.run_with(&input.path, maps, console.clone(), &mut *say)))
                 .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))))
         };
-        // A forced run converts every map in one import: it starts the
-        // weapon glyphs afresh once, not once per map.
-        let batches: Vec<Vec<String>> = if self.force {
-            vec![todo.iter().map(|u| u.name.clone()).collect()]
-        } else {
-            todo.iter().map(|u| vec![u.name.clone()]).collect()
-        };
+        // Every map in one import: the run's own work (the store's sweep and
+        // commit, the raw prune, the image sweep, the pack upgrade, the
+        // glyphs) is done once, not after each map, where it cost about 50 s
+        // a map even for a cached one. A run stopped part way keeps each map
+        // it finished through the store's own receipts (`begin_import`): the
+        // next start finds those maps imported already and skips them.
+        let batches: Vec<Vec<String>> = vec![todo.iter().map(|u| u.name.clone()).collect()];
         convert_batches(&batches, &mut one, say, done);
     }
 }

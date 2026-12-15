@@ -301,6 +301,10 @@ pub(crate) fn effects_anchors(ops: &[FrameOp], before: impl Fn(Slot) -> bool) ->
         .collect()
 }
 
+/// The clouds' stage, as `render.frame` lists it and the GPU timing
+/// names it ([`Walk::note_clouds`]).
+pub const CLOUDS_STAGE: &str = "clouds";
+
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
 /// [`sky_stage::before_transparents`]), so the clouds are in the scene's
@@ -661,8 +665,9 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// runs and noted one, else the layer's own (`sun_azimuth_deg`,
     /// `sun_elevation_deg`; [`crate::clouds::Sun`], never the sky cube's
     /// lobe), and is noted for `render.clouds` with the frame's noted sun
-    /// ([`crate::clouds::note_sun`]).
-    fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
+    /// ([`crate::clouds::note_sun`]). `slot` is the slot of the op they
+    /// follow, which `render.frame` lists them under ([`Self::note_clouds`]).
+    fn clouds(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
@@ -699,7 +704,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;
         crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
-        let scope = self.open(gfx::timing::StageKey::frame("clouds"));
+        let scope = self.open(gfx::timing::StageKey::frame(CLOUDS_STAGE));
         // The clouds' block is copied in record order, ahead of its passes.
         let mut uploads = gfx::ring::EncoderUploads {
             arena: &self.arena,
@@ -726,6 +731,48 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.report.stages += 1;
             self.report.draws += passes;
             self.report.render_passes += passes;
+            self.note_clouds(view, slot, scene.size, crate::clouds::march_scale(look), passes);
+        }
+    }
+
+    /// Tells the observer (`render.frame`) of the clouds' `passes` for game
+    /// view `view`: a run of its own on the scene's colour (the composite's
+    /// attachment; the march reads the scene's depth, it binds none), the
+    /// `slot` of the op they follow, the stage [`CLOUDS_STAGE`] and one
+    /// draw for each pass, named by its label in the draw's shader and
+    /// sized by the texture it draws ([`crate::clouds::frame_passes`]); the
+    /// noise's passes on its first frame ([`crate::clouds::NOISE_LABEL`])
+    /// come first. `scene` is the scene's colour size, `scale` the march's.
+    fn note_clouds(&mut self, view: u8, slot: &'static str, scene: (u32, u32), scale: u32, passes: u64) {
+        if !self.watch.recording {
+            return;
+        }
+        self.enter(TargetRef::SceneColour, TargetRef::None);
+        self.watch.stage = Some((CLOUDS_STAGE, None, std::sync::Arc::from([TargetRef::SceneDepth])));
+        if let Some(o) = self.watching() {
+            o.slot(view, slot);
+            o.stage(CLOUDS_STAGE);
+        }
+        let colour = self.target(TargetRef::SceneColour).map(|t| (t.size, t.format));
+        let frame = crate::clouds::frame_passes(scene, scale);
+        let noise = passes.saturating_sub(frame.len() as u64);
+        let noise = (0..noise).map(|_| (crate::clouds::NOISE_LABEL, None, "Compute"));
+        let drawn = frame.into_iter().map(|(label, at)| (label, at.or(colour), "TriangleList"));
+        for (label, at, topology) in noise.chain(drawn) {
+            let target = at.map_or_else(String::new, |((w, h), format)| format!("{w}x{h} {format:?}"));
+            let summary = gfx::DrawSummary {
+                shader: label.to_owned(),
+                topology: topology.to_owned(),
+                vertices: if at.is_some() { 3 } else { 0 },
+                instances: 1,
+                blend: label == "Clouds composite",
+                ..Default::default()
+            };
+            let Some((stage, constants, samples)) = self.watch.stage.clone() else { return };
+            let note = DrawNote { stage, target, summary, constants, samples };
+            if let Some(o) = self.watching() {
+                o.draw(&note);
+            }
         }
     }
 
@@ -1963,6 +2010,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // over them, and ahead of the guest's screen effects, the cinematic
         // grade, bloom and Glamour, which grade the sky and the clouds alike.
         if let Some(look) = &self.clouds {
+            let slot = match &ops[i] {
+                FrameOp::Stage { slot, .. } => slot.slot.name(),
+                _ => Slot::AfterLights.name(),
+            };
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
@@ -1972,7 +2023,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
                     if look.paint_shape > 0.0 {
                         self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
                     }
-                    self.walk.clouds(game_view, &camera, look);
+                    self.walk.clouds(game_view, slot, &camera, look);
                 }
             }
         }
