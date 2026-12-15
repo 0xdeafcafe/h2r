@@ -12,7 +12,8 @@
 //! so the save is refused.
 use crate::{
     Access, Backend, CreateDisposition, Enumeration, Error, FileReference, Handle, OpenFile,
-    OpenOptions, ShareAccess, Vfs, journal::Plan, path, wildcard_matches,
+    OpenOptions, SLOT_HEADER_LEN, ShareAccess, SlotView, Vfs, journal::Plan, path, slot_view,
+    wildcard_matches,
 };
 
 /// The largest file a snapshot carries the bytes of, for an object open
@@ -27,6 +28,27 @@ pub struct VfsState {
     /// Handle number to file object identity (duplicates share one).
     pub handles: Vec<(u64, u64)>,
     pub objects: Vec<SavedFile>,
+    /// The slot files bound as views of their sources
+    /// ([`Vfs::bind_slot_view`]), with their header overlays: a load binds
+    /// exactly these, and every other slot is its host file.
+    pub views: Vec<SavedView>,
+}
+
+/// One slot file bound as a view of its source
+/// (docs/runtime/cache-slots-host-copy.md, "Bound slots across launches").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedView {
+    /// The slot file's mount device and path.
+    pub device: String,
+    pub path: String,
+    /// The source's mount device and path.
+    pub source_device: String,
+    pub source_path: String,
+    /// The source's identity as bound; `None` for a source with none.
+    pub identity: Option<String>,
+    pub capacity: u64,
+    /// The header overlay, [`SLOT_HEADER_LEN`] bytes.
+    pub header: Vec<u8>,
 }
 
 /// One open file object.
@@ -85,6 +107,9 @@ pub enum StateError {
     NoMount(String),
     #[error("{path} cannot be re-opened: {error}")]
     Reopen { path: String, error: Error },
+    /// A saved slot view whose source is gone or changed since the save.
+    #[error("{slot} cannot be bound to its source as the snapshot saw it: {why}")]
+    ViewSource { slot: String, why: String },
     #[error("saved handles are inconsistent")]
     Invalid,
 }
@@ -162,10 +187,24 @@ impl Vfs {
                 reference,
             });
         }
+        let views = self
+            .slot_views
+            .iter()
+            .map(|((mount, path), bound)| SavedView {
+                device: self.mounts[*mount].device.clone(),
+                path: path.clone(),
+                source_device: self.mounts[bound.source.0].device.clone(),
+                source_path: bound.source.1.clone(),
+                identity: bound.view.identity().map(str::to_owned),
+                capacity: bound.view.capacity(),
+                header: bound.view.header().to_vec(),
+            })
+            .collect();
         Ok(VfsState {
             next_handle: self.next_handle,
             handles: self.handles.iter().map(|(&h, &o)| (h, o)).collect(),
             objects,
+            views,
         })
     }
 
@@ -292,9 +331,48 @@ impl Vfs {
                 writes.push((mount, f.path.clone(), bytes.clone()));
             }
         }
+        // The saved slot views, bound again now: each source must still be
+        // the one the save saw.
+        let mut views = Vec::with_capacity(state.views.len());
+        for v in &state.views {
+            let slot = format!("{}\\{}", v.device, v.path);
+            let refuse = |why: String| StateError::ViewSource { slot: slot.clone(), why };
+            let at = |device: &str| self.mounts.iter().position(|m| m.device == device);
+            let mount = at(&v.device).ok_or_else(|| StateError::NoMount(v.device.clone()))?;
+            let source = at(&v.source_device).ok_or_else(|| StateError::NoMount(v.source_device.clone()))?;
+            let header = <[u8; SLOT_HEADER_LEN]>::try_from(v.header.as_slice()).map_err(|_| StateError::Invalid)?;
+            if v.identity.is_some() && self.identity_at(source, &v.source_path) != v.identity {
+                return Err(refuse(format!("{}\\{} changed", v.source_device, v.source_path)));
+            }
+            let backing = self.mounts[source]
+                .backend
+                .file_source(&v.source_path)
+                .ok_or_else(|| refuse("its source gives no file to read".into()))?;
+            let opened = slot_view::open_source(backing).map_err(|e| refuse(e.to_string()))?;
+            let map = format!("{}\\{}", v.source_device, v.source_path);
+            let mut view = SlotView::new(slot.clone(), map, v.identity.clone(), opened, v.capacity)
+                .map_err(|e| refuse(e.to_string()))?;
+            view.set_header(&header);
+            views.push((
+                (mount, v.path.to_ascii_lowercase()),
+                slot_view::BoundSlot { view, source: (source, v.source_path.clone()) },
+            ));
+        }
         let handles = state.handles.iter().copied().collect();
         let next_handle = state.next_handle;
         Ok(move |vfs: &mut Vfs| {
+            // The slots bound exactly as saved; the records follow.
+            let before: Vec<(usize, String)> = vfs.slot_views.keys().cloned().collect();
+            vfs.slot_views = views.into_iter().collect();
+            for (mount, key) in before {
+                if !vfs.slot_views.contains_key(&(mount, key.clone())) {
+                    vfs.forget_view_record(mount, &key);
+                }
+            }
+            let bound: Vec<(usize, String)> = vfs.slot_views.keys().cloned().collect();
+            for (mount, key) in bound {
+                vfs.persist_view(mount, &key);
+            }
             let open: Vec<_> = vfs.handles.keys().copied().collect();
             for handle in open {
                 let _ = vfs.close(Handle(handle));

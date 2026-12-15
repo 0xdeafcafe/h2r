@@ -654,6 +654,7 @@ impl App {
                 if !self.pairing.pending.is_empty()
                     || !self.pairing.journal.is_empty()
                     || self.patch_state.shown > 0
+                    || !self.pending_edits(super::pending_edits::Scope::Exit).is_empty()
                 {
                     State::Ready
                 } else {

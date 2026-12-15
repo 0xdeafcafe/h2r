@@ -17,8 +17,10 @@
 //! | `dd360` | stack: object, `ret 4` | `al` |
 //!
 //! `dd990` keeps its locals (the output block, the physics record) in guest
-//! frames below the entry's `ESP` ([`BipedHost::frame`]); every call it
-//! makes lies below them. Its landing update takes the speed in `xmm2`,
+//! frames below the entry's `ESP` ([`BipedHost::frame`]), or, when the type
+//! post update `108cd0` runs it as Rust, below the `ESP` that dispatcher's
+//! call gives it ([`BipedCalls::nested`]); every call it makes lies below
+//! them. Its landing update takes the speed in `xmm2`,
 //! which no entry sees: only the post update calls it, so the kernel is
 //! called with the float the post update holds.
 //!
@@ -215,7 +217,12 @@ const RAY_FLAGS: u32 = 0x000e_323e;
 /// other memory and guest calls through the entry's `Cx`.
 pub struct BipedCalls {
     cx: Cx,
-    /// The bytes of guest stack the kernel's frames hold ([`BipedHost::frame`]).
+    /// The `ESP` the kernel's frames hang below: the entry's, or for a
+    /// kernel run as Rust inside another entry ([`BipedCalls::nested`]) the
+    /// `ESP` retail's call gives it.
+    top: u32,
+    /// The bytes of guest stack the kernel's frames hold below `top`
+    /// ([`BipedHost::frame`]).
     held: u32,
     table: UpdateObjects,
     /// The object being updated.
@@ -287,8 +294,29 @@ impl BipedCalls {
     }
 
     pub fn new(cx: Cx, object: u32) -> Self {
+        let top = cx.entry().esp;
+        Self::nested(cx, top, object)
+    }
+
+    /// A host for a kernel run as Rust inside another entry (the type post
+    /// update `108cd0` runs `dd990` so, `sim_object_update`): its frames
+    /// below `entry`, the `ESP` retail's call gives it, which lies below the
+    /// outer entry's. Every guest call it makes reserves the bytes between
+    /// the outer entry's `ESP` and its own frames.
+    pub fn nested(cx: Cx, entry: u32, object: u32) -> Self {
         let table = UpdateObjects::new(&cx);
-        Self { cx, held: 0, table, object, stores: None, solid: false }
+        Self { cx, top: entry, held: 0, table, object, stores: None, solid: false }
+    }
+
+    /// The lowest byte of the frames this host holds.
+    fn base(&self) -> u32 {
+        self.top.wrapping_sub(self.held)
+    }
+
+    /// The bytes between the entry's `ESP` and `top`: 0 for an entry's own
+    /// host, the outer frames for a nested one.
+    fn depth(&self) -> u32 {
+        self.cx.entry().esp.wrapping_sub(self.top)
     }
 
     pub fn finish(mut self) {
@@ -345,7 +373,7 @@ impl BipedCalls {
     /// goes out before it and comes back after it.
     async fn go(&mut self, what: &str, g: GuestCall) -> Regs {
         self.publish();
-        let reserve = g.reserve.max(self.held);
+        let reserve = g.reserve.max(self.depth().wrapping_add(self.held));
         let regs = call(&self.cx, what, g.reserve(reserve)).await;
         self.reload();
         regs
@@ -356,14 +384,14 @@ impl BipedCalls {
     /// host holds. The caller reloads the table after the kernel.
     fn kernel_rt(&mut self) -> (Rt, u32) {
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         (Rt::new(&self.cx, entry), entry)
     }
 
     /// A block for one callout's pointers, below the kernel's frames.
     fn scratch(&self, bytes: u32) -> Scratch {
         let bytes = bytes.next_multiple_of(16);
-        Scratch { base: self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(bytes), bytes: self.held + bytes }
+        Scratch { base: self.base().wrapping_sub(bytes), bytes: self.depth() + self.held + bytes }
     }
 
     fn put(&mut self, addr: u32, bytes: &[u8]) {
@@ -376,7 +404,7 @@ impl BipedCalls {
     /// go below the kernel's frames.
     async fn impact(&mut self, slot: u32, object: u32, kind: u32, weight: u32) {
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         impact::fall_impact(&mut rt, entry, slot, object, kind, weight).await;
         self.reload();
@@ -594,7 +622,7 @@ impl BipedHost for BipedCalls {
 
     fn frame(&mut self, bytes: u32) -> u32 {
         self.held += bytes.next_multiple_of(16);
-        self.cx.entry().esp.wrapping_sub(self.held)
+        self.base()
     }
     async fn root(&mut self, object: u32) -> u32 {
         self.go("biped root baf80", GuestCall::new(points::OBJECT_ROOT.base).ecx(object)).await.eax
@@ -699,7 +727,7 @@ impl BipedHost for BipedCalls {
         // `e01d0`: the kernel over guest memory
         // (`sim_objects::biped::facing_update`), as `e0ef0` below.
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         let al = sim_objects::biped::facing_update::facing_update(&mut rt, entry, object, record).await;
         self.reload();
@@ -709,7 +737,7 @@ impl BipedHost for BipedCalls {
         // `dc5c0`: the kernel over guest memory
         // (`sim_objects::biped::movement_input`), as `e01d0` above.
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         sim_objects::biped::movement_input::movement_input(&mut rt, entry, object, out).await;
         self.reload();
@@ -722,7 +750,7 @@ impl BipedHost for BipedCalls {
         // `e24f0`: the kernel over guest memory
         // (`sim_objects::biped::movement_step`), as `dc5c0` above.
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out, ids).await;
         self.reload();
@@ -733,7 +761,7 @@ impl BipedHost for BipedCalls {
         // (`sim_objects::biped::movement_step::animation_request`), over
         // guest memory as the kernels above.
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         sim_objects::biped::movement_step::animation_request(&mut rt, entry, object, record, out).await;
         self.reload();
@@ -743,7 +771,7 @@ impl BipedHost for BipedCalls {
         // (`sim_objects::biped::state3_step`), the table out before and back
         // after, its guest callees below its frames.
         self.publish();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let entry = self.base().wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         // dd378 loads the object into EDI and dd6b8 pushes that same register.
         let al = state3_step::state3_step(&mut rt, entry, object, object).await;
@@ -1110,7 +1138,7 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 }
 
 /// The guest functions the kernels call, declared so the lift keeps them.
-const CALLS: &[u32] = &[
+pub(crate) const CALLS: &[u32] = &[
     ENTER_STATE,
     ANIMATION_START,
     CHANNELS_RESET,
@@ -1281,6 +1309,7 @@ fn scaled_landing_does_not_force_depletion_even_at_full_share() {
     guest.map(s.base, 0x1000, 0x10_0000, Permissions::RW).unwrap();
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(guest), Regs::default()),
+        top: 0,
         held: 0,
         table: UpdateObjects::empty(),
         object: 1,
@@ -1313,6 +1342,7 @@ fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
 
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(runtime::guest::Guest::new()), Regs::default()),
+        top: 0,
         held: 0,
         table: UpdateObjects::empty(),
         object: 1,

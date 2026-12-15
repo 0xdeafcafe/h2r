@@ -32,6 +32,9 @@ tag-defs-data.workspace = true
 tags-material.workspace = true
 # `h2 maps widen`: a map's wide twin (docs/engine/wide-geometry.md).
 level-geo = { path = "../../engine/level-geo" }
+# `h2 maps widen`: the twin's collision block and type 7 MOPP
+# (`sim_collision_bridge::wide_twin`, the codec level-geo lacks).
+sim-collision-bridge.workspace = true
 xiso.workspace = true
 xbe.workspace = true
 hs.workspace = true

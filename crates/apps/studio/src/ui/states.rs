@@ -416,7 +416,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
     let centre = (avail > EMPTY_CENTRE_MIN_H).then_some(avail);
     let first = format!("{}##state-{}", fix.label(), e.what);
     let second = format!("{}##state-also-{}", also.label(), e.what);
-    match theme::empty_state_actions(ui, glyph, title, hint, &[&first, &second], centre) {
+    match theme::empty_state_actions(ui, glyph, title, &hint, &[&first, &second], centre) {
         Some(0) => press(fix),
         Some(_) => press(also),
         None => {}

@@ -429,11 +429,10 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
     app.frame.world_beside = Some(true);
     h.frames(&mut app, 3).unwrap();
-    // The Bench holds the Map tags column and the tag's sheet.
-    let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
+    // The Bench holds the tag's page alone: no Scenario tags column.
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
-    assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
-    let bench = head[2] - column[0];
+    let bench = head[2] - head[0];
     let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
     assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
@@ -467,8 +466,8 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems, jobs and imports: {footer:?}"
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports", "Review"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems, jobs, pending edits, imports and review: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
@@ -947,24 +946,27 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
 
     // The click previews the tag in a tab, its fields editable at once,
-    // the map's tags in a column beside it and the write chip in the head,
+    // no list beside it (Back and the Scenario tags tool replace it) and
+    // the write chip in the head,
     // its edits for this map only.
     app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
-    assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
     assert!(words.ends_with(" only"), "edits reach this map only: {words}");
-    shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
+    shot(&mut h, &mut app, &dir, "0i-level-tag-page");
 
-    // Another tag clicked in the column takes the preview tab (the words
-    // open its group).
+    // Another tag picked in the Scenario tags tool (Cmd+L) takes the
+    // preview tab (the words open its group).
+    app.frame.chain.restore(app.scenario_link());
+    app.choose_level_tab(LevelTab::Tags);
     app.frame.map_tags.text = "kit".into();
-    h.frames(&mut app, 2).unwrap();
+    h.frames(&mut app, 3).unwrap();
     let kit = crate::app::shell_tests::kit_id();
-    h.step(&mut app, &click(&format!("###map-tags-column-tag-{:08x}", kit.0))).unwrap();
+    h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");

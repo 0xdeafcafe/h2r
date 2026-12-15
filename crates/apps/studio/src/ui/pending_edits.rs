@@ -1,7 +1,8 @@
 //! The unsaved-edits dialog that Quit, Restart, another map, a tab's Close
 //! (named in it) and Open show (`app/pending_edits.rs`): one row an edit, each with Save
 //! (where the list can save it) and Review, the reason a row did not save
-//! or could not be reviewed under it, then Cancel, Discard and Save all.
+//! or could not be reviewed under it, then Cancel, Discard and Save all
+//! ("Save and close" over one row), which Enter runs.
 //! Drawn inside the open unsaved-changes popup.
 
 use dear_imgui_rs::{Key, Ui};
@@ -56,6 +57,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     ui.text(format!("{n} unsaved edit{} would be lost by {what}.", if n == 1 { "" } else { "s" }));
     ui.text_disabled("Save writes a row here; Review opens it in its editor.");
+    // What this list's saves already wrote: Cancel does not take a written
+    // file back, so the list says so.
+    for receipt in &list.saved {
+        ui.text_colored(theme::OK, format!("{} Saved {receipt}", theme::icon::CHECK));
+    }
     drop(wrap);
     let notes = list.edits.iter().filter(|e| list.failure(e).is_some() || list.review_failure(e).is_some()).count();
     let rows = list.edits.len() + notes;
@@ -103,10 +109,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         return;
     }
     let none_save = list.edits.iter().all(|e| !e.saves_here()).then_some("Save these in their editors (Review)");
+    // Cancel, Discard, then the save, which Enter runs when it can
+    // (ringed); Escape is Cancel.
+    let save_label = save_label(list.edits.len(), &discard_label);
+    let enter = none_save.is_none() && controls::enter_pressed(ui);
     let answer = controls::action_group(ui, |row| {
         let cancel = row.ghost("Cancel", "pending-cancel") || ui.is_key_pressed(Key::Escape);
         let discard = row.button(&discard_label, theme::ButtonKind::Danger);
-        let save = row.primary_action_off("Save all", "pending-save-all", none_save);
+        let save = row.primary_action_off(&save_label, "pending-save-all", none_save) || enter;
+        if none_save.is_none() {
+            theme::enter_ring(ui);
+        }
         if cancel {
             Some(Answer::Cancel)
         } else if discard {
@@ -122,9 +135,26 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     }
 }
 
+/// The list's save: "Save all" over several rows; over one, the discard
+/// label's words with Save ("Save and close" beside "Discard and close").
+fn save_label(rows: usize, discard: &str) -> String {
+    match discard.strip_prefix("Discard") {
+        Some(rest) if rows == 1 => format!("Save{rest}"),
+        _ => "Save all".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blind-5 ux #40: one row's save says what it does with the action.
+    #[test]
+    fn one_row_saves_and_closes() {
+        assert_eq!(save_label(1, "Discard and close"), "Save and close");
+        assert_eq!(save_label(1, "Discard and quit"), "Save and quit");
+        assert_eq!(save_label(2, "Discard and close"), "Save all");
+    }
 
     /// The dialog names the tab a close takes: the scenario by its map,
     /// another tab by its title.

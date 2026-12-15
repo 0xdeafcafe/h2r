@@ -181,7 +181,7 @@ tab before anything else. As the strip narrows (`fit::plan`):
 | 1 | the chain's links at the right end (under 640 points) |
 | 2 | the map's name, unless every tab fits beside it |
 | 3 | neighbouring documents, into `+n` |
-| 4 | the words of the switches not in front: they show their glyph, named by the tooltip |
+| 4 | the words of the switches not in front, one at a time from the right end, so the switches on the left keep their places: each shows its glyph, named by the tooltip |
 | 5 | the word of the switch in front |
 | 6 | the front tab's name is cut in its stem, down to 56 points |
 
@@ -286,7 +286,7 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the first-edit picker) and **Manage packages...**, which
   is off until that document exists. View lists Home with its shortcut,
-  **Review** (a floating window, off until shown), **Chat** (the
+  **Review** (the drawer's Review tab), **Chat** (the
   Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
@@ -369,11 +369,12 @@ have no right column and no Game):
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  The **Console**, **Log** and **Problems** are the bottom dock of every
-  layout and nothing else. **Review** (`ui/review.rs`), the work agents
+  The **Console**, **Log**, **Problems** and **Review** are tabs of the
+  drawer under every layout. **Review** (`ui/review.rs`), the work agents
   left for the owner's verdict (`review.*`,
-  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), floats,
-  off till View, `shell.panel` or a new item shows it. The Chat is a tab
+  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
+  of the drawer under the page, opened by its tab, View, `shell.panel`
+  or an item opened for review. The Chat is a tab
   of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
   (`ui/playtest.rs`), the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
@@ -1765,7 +1766,7 @@ waits for the return to World.
 |---|---|---|
 | Cmd+Z, Shift+Cmd+Z (Cmd+Y) | Everywhere | Undo and redo in the front document |
 | Cmd+C, Cmd+X, Cmd+V, Cmd+D | A level; a field panel; the Browser (copy) | The clipboard, above |
-| Cmd+F | Everywhere | The keyboard goes to the focused panel's search box (the Scene list's, the Browser's, the field panel's, the Scripts list's) |
+| Cmd+F | Everywhere | The keyboard goes to a search box on screen (`ui::interact::find_target`): the focused panel's (the Scene list's, the field panel's, the Scripts list's), else the page's own (Game content's search, UI Screens' filter), else the surface's |
 | Delete, Backspace | A level | Delete the selection |
 | Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |
 | Esc | A field panel in the Tags tool | Back from the tag followed |
@@ -1780,7 +1781,9 @@ waits for the return to World.
 | Cmd+/ | Everywhere | The shortcut sheet |
 
 The sheet (Cmd+/, **Help > Keyboard shortcuts**) is drawn from the table,
-a section per context. The menus take their key text from the table
+a section per context. It stays inside the work area with a 12 pt inset
+at any size, restored or dragged (`interact::fit_sheet`), and its table
+scrolls under the fixed note. The menus take their key text from the table
 (`shortcuts::text`), and `shortcut.list` returns the rows.
 
 ### Interaction over the API

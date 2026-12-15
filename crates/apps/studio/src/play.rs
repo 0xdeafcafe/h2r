@@ -20,6 +20,7 @@ pub(crate) mod display;
 pub mod crash_report;
 pub mod exit;
 pub mod figure;
+pub mod h2_settings;
 pub mod fly_out;
 pub mod input;
 pub mod issues;
@@ -1209,6 +1210,10 @@ impl Play {
         match warm_copy::launch_or_resume(opening, &l, &log) {
             Ok((child, started)) => {
                 app.pairing.run.begin(run::Run::new(u64::from(self.launches), &l.level, Some(child.id()), &l.h2, &log));
+                for set in l.dropped_sets() {
+                    let key = set.split('=').next().unwrap_or(&set);
+                    app.info(format!("{} It starts without {set}; rebuild h2 to have it.", h2_settings::older(key)));
+                }
                 self.child = Some(child);
                 self.spawned_at = Some(started);
                 self.log_path = Some(log.clone());

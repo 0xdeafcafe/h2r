@@ -316,7 +316,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("Z"), X::Global, C::Undo, "Undo"),
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
-    shell(cmd("F"), X::Global, C::Find, "Search the focused panel"),
+    shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
     shell(cmd("1"), X::Global, C::Home, "Get Started"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
@@ -328,6 +328,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),
+    // Not Shift+P: that is the level's Place list (`ui::play::play_key`).
+    panel(shift_alt("P"), X::Global, "Resume the game with your character at the camera"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),

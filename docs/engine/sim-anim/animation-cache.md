@@ -1,6 +1,6 @@
 # The animation cache's size
 
-Status: Built. The cache's carve and its fit to the loaded map are Rust; the page allocator (`0x13d170`, `0x13d370`, `0x13d8b0`) stays lifted.
+Status: Built. The cache's carve and its fit to the loaded map are Rust; the page allocator (`0x13d170`, `0x13d370`, `0x13d8b0`) is Rust ([page pool](../sim-effects/page-pool.md)).
 Code: `crates/engine/engine/src/sim_anim/manager/resource_size.rs` (`Limits`, the `0x123230` body, `fit_to_map`), `crates/engine/sim-bridge/src/sim_native.rs` (`fit_anim_cache`). Tests: `crates/engine/engine/tests/sim_native_differential/manager_differential/resource_size.rs`, the unit tests in `resource_size.rs`.
 Switch: none.
 

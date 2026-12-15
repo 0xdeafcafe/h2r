@@ -6,6 +6,7 @@
 //! record's address, which names the same slot. The object marks are the guest's: the stamp
 //! `[0x4de2fc]`, the flag byte `[0x4de2f8]` and the table at `0x4de300`, one dword an object slot.
 
+use sim_objects::marks::{self, Marks};
 use sim_world::Handle;
 
 use crate::actors::{self, ActorIter};
@@ -44,10 +45,10 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
 
-/// The mark stamp, the flag byte the object code reads while a marking pass runs, and the mark table.
-const STAMP: u32 = 0x4d_e2fc;
-const FLAG: u32 = 0x4d_e2f8;
-const MARKS: u32 = 0x4d_e300;
+/// The mark stamp and the flag byte the object code reads while a marking pass runs; the mark table is the
+/// installed object marks (`sim_objects::marks`, retail's `0x4de300`).
+const STAMP: u32 = Marks::RETAIL.generation;
+const FLAG: u32 = Marks::RETAIL.active;
 
 /// Starts a marking pass: the stamp takes one more and the flag is set; the stamp.
 pub(crate) fn begin_marks(cx: &mut AiCx<'_>) -> u32 {
@@ -63,8 +64,11 @@ pub(crate) fn end_marks(cx: &mut AiCx<'_>) {
 }
 
 /// Marks the object slot `object` names with `stamp`, written only when it differs; whether it was not marked.
+/// A slot past the marks counts as marked, with a gap.
 pub(crate) fn mark(cx: &mut AiCx<'_>, object: u32, stamp: u32) -> bool {
-    let at = MARKS + (object & 0xffff) * 4;
+    let Some(at) = marks::at_or_gap(&marks::current(), object, "ai clump marks") else {
+        return false;
+    };
     if cx.mem_u32(at) == stamp {
         return false;
     }

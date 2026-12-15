@@ -233,13 +233,20 @@ impl StructureSections {
         self.wide.as_ref()
     }
 
-    /// An instanced definition's opaque-vertex count, the section info's
-    /// `u16` at `+0xc` that sizes a placement's lightmap bucket run, from
-    /// `header`, its geometry header. `None` on a wide structure: the twin
-    /// zeroes the count in the `sbsp` and the `wgeo` tag carries none.
-    pub fn opaque_vertices(&self, header: &GeometryHeader) -> Option<usize> {
-        match self.wide {
-            Some(_) => None,
+    /// Instanced definition `index`'s opaque-vertex count, which sizes a
+    /// placement's lightmap bucket run: the section info's `u16` at `+0xc`
+    /// of `header`, its geometry header, on a retail structure; its wide
+    /// section's `u32` on a wide one ([`WideSection::opaque_vertices`]),
+    /// since the twin zeroes the `sbsp`'s. `None` when the render block has
+    /// no section for the definition.
+    ///
+    /// [`WideSection::opaque_vertices`]: crate::WideSection::opaque_vertices
+    pub fn opaque_vertices(&self, index: usize, header: &GeometryHeader) -> Option<usize> {
+        match &self.wide {
+            Some(geo) => {
+                let s = geo.sections.get(self.clusters.checked_add(index)?)?;
+                usize::try_from(s.opaque_vertices).ok()
+            }
             None => Some(usize::from(header.info.unknown_0c)),
         }
     }
@@ -314,6 +321,7 @@ mod tests {
                 })
                 .collect(),
             subparts: Vec::new(),
+            opaque_vertices: 0,
         }
     }
 

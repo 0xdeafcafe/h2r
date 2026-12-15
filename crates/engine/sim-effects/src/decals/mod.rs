@@ -31,10 +31,10 @@
 //! - [`records`]: `record_new` `0x17cfa0`, `keep_trim` `0x17ce60`,
 //!   `record_clone` `0x17d100`, `spread_clusters` `0x180b60`.
 //!
-//! The vertex pool's allocator (`0x13d170`'s record at `[0x509448]`) is
-//! reached through [`Allocator`]; the store answers the two callbacks the
-//! pool makes ([`Decals::allocation_released`] `0x43820`,
-//! [`Decals::locked`] `0x43850`).
+//! The vertex pool is a page pool (`crate::page_pool`, the `0x13d170`
+//! record at `[0x509448]`) reached through [`Allocator`]; the store answers
+//! the two callbacks the pool makes ([`Decals::allocation_released`]
+//! `0x43820`, [`Decals::locked`] `0x43850`).
 
 use level_geo::ids::Narrow;
 use level_geo::ClusterId;
@@ -80,8 +80,14 @@ pub struct DecalLimits {
     pub clip_points: usize,
     /// Clusters a decal spreads to.
     pub spread_clusters: usize,
-    /// Bytes of the vertex pool.
+    /// Bytes of the vertex pool: its units ([`DecalLimits::pool_units`])
+    /// times the unit. `0x43890` makes the pool with `0x500` units of 64
+    /// bytes at the game-state arena's top; a larger pool needs that
+    /// constructor, the arena's room and the owner table moved
+    /// (docs/engine/sim-effects/page-pool.md, "Limits").
     pub vertex_bytes: usize,
+    /// `log2` of a pool unit's bytes: an allocation is whole units.
+    pub pool_shift: u32,
 }
 
 impl DecalLimits {
@@ -99,6 +105,7 @@ impl DecalLimits {
         clip_points: 12,
         spread_clusters: 0x200,
         vertex_bytes: 0x14000,
+        pool_shift: 6,
     };
 
     /// Bytes of the guest's group block at `[0x4ea94c]`: the heads, the
@@ -106,6 +113,12 @@ impl DecalLimits {
     /// [`DecalLimits::RETAIL`]).
     pub const fn groups_bytes(&self) -> usize {
         self.modes * self.bucket_clusters * 4 + 12 + self.history * ENTRY_SIZE
+    }
+
+    /// Units of the vertex pool (`[g+0x30]`, `0x500` at
+    /// [`DecalLimits::RETAIL`]).
+    pub const fn pool_units(&self) -> usize {
+        self.vertex_bytes >> self.pool_shift
     }
 }
 
@@ -122,9 +135,9 @@ pub const KEEP_BELOW: u32 = 0x9_fff6;
 /// draw's top half times 100 is below this, about two in five.
 pub const TRIM_BELOW: u32 = 0x28_ffd7;
 
-/// The vertex pool's allocator, which stays outside the store: retail's
-/// `0x13d170` record at `[0x509448]`, shared code. The store calls it where
-/// retail does, and runs the owner callback itself.
+/// The vertex pool's allocator, outside the store: the page pool at
+/// `[0x509448]` (`crate::page_pool`). The store calls it where retail
+/// does, and runs its half of the owner callback itself.
 pub trait Allocator {
     /// `0x13d370(allocator, bytes, 1)`: an allocation of `bytes` (64-byte
     /// units), [`NONE`] when the pool has no room.

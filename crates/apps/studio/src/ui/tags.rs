@@ -3,7 +3,7 @@
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::{ChildFlags, ListClipper, Ui, WindowFlags};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 use serde_json::Value;
@@ -31,6 +31,11 @@ use crate::viewport::Gpu;
 mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
+mod aside;
+pub(in crate::ui) mod drawer;
+pub(crate) mod layout;
+pub(crate) mod outline;
+mod path_bar;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -84,6 +89,11 @@ pub struct TagsUi {
     pub(in crate::ui) in_head: bool,
     /// Where the last frame drew the page's parts.
     pub drawn: SheetDrawn,
+    /// Frames left to put a view brought back to the front at its
+    /// scroll ([`TagsUi::show_view`]).
+    restore: u8,
+    /// The second pane's occupant ([`second_pane`]).
+    second: Option<Box<dyn SecondPane>>,
 }
 
 /// Where the last frame drew a tag page's parts, in screen points: what
@@ -225,51 +235,100 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 }
 
 /// The sheet's width from which the aside (preview, Links, history)
-/// stands beside the form instead of over it.
-pub(in crate::ui) const WIDE: f32 = 760.0;
-/// The aside's width on a wide sheet before it is dragged: its least and most.
-const ASIDE: (f32, f32) = (240.0, 340.0);
-/// A dragged aside's floor, and the form's beside it.
-const ASIDE_MIN: f32 = 200.0;
-const FORM_MIN: f32 = 380.0;
-/// The grip between the form and the aside.
-const GRIP: f32 = 8.0;
+/// stands beside the form; under it the aside's parts open in a drawer
+/// over the form (`layout::Class`).
+pub(in crate::ui) const WIDE: f32 = layout::MEDIUM_FROM;
 
-/// The form and the aside side by side with a grip between them. Each
-/// takes the whole height left in the panel and scrolls on its own (one
-/// point short of it, so the panel itself never scrolls): `body` draws
-/// pane 0, `left` wide, then pane 1 in the rest. The aside's width while
-/// the grip is dragged.
-fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32> {
-    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    theme::inset_pane(ui, "##tag-form", [left, height], || body(0));
-    ui.same_line_with_spacing(0.0, 0.0);
-    ui.invisible_button("##tag-aside-grip", [GRIP, height]);
+/// Frames a view brought back to the front sets its panes' scroll for:
+/// a pane's scroll is clamped to the last frame's content, which was the
+/// other tab's.
+const RESTORE_FRAMES: u8 = 3;
+
+/// What fills the second pane of a page 1700 points wide and up: Compare,
+/// the Changes table or a pinned tag (docs/apps/studio/tag-editing.md,
+/// "The tag sheet"). The page hosts it; the lanes that build those fill it.
+pub trait SecondPane {
+    /// Its id in `tag.view`'s panes.
+    fn id(&self) -> &'static str;
+    fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>);
+}
+
+/// The second pane's occupant for the tab in front; none leaves the room
+/// to the form.
+pub fn second_pane(st: &mut TagsUi) -> Option<&mut (dyn SecondPane + 'static)> {
+    st.second.as_deref_mut()
+}
+
+impl TagsUi {
+    /// Bring the view of the tag at `address` to the front: the view in
+    /// front is parked with its tab (its search, open bars, selection and
+    /// open elements), and the tag's own view is put back, or a fresh one
+    /// for a tag not seen (`app::tag_view`). Called by the head and the
+    /// page each frame; only a change of tag does anything.
+    pub(in crate::ui) fn show_view(&mut self, app: &mut App, address: &str) {
+        if app.tag_views.live.address == address {
+            return;
+        }
+        self.panel.store(app);
+        let out = (app.tag_fields.take_view(), self.panel.take_view(), self.focus.take());
+        let Some((settings, panel, focus)) = app.tag_views.switch(address, out) else { return };
+        app.tag_fields.put_view(settings);
+        self.panel.put_view(panel);
+        self.panel.reread_settings(app);
+        self.focus = focus;
+        self.restore = RESTORE_FRAMES;
+    }
+}
+
+/// Take the form to the field or list at `path` of `id`: through the
+/// navigation on the open map, the Disc browser on a browsed one.
+pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<Action>) {
+    match app.browsing() {
+        Some(map) => actions.push(Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: Some(path.to_owned()) })),
+        None => actions.push(Action::Navigate(NavAction::Go { tag: id, path: Some(path.to_owned()), element: None })),
+    }
+}
+
+/// A vertical grip `h` high at screen `[x, y]` between two panes: the
+/// pointer's x while it is dragged.
+fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
+    ui.set_cursor_screen_pos([x, y]);
+    ui.invisible_button(id, [layout::GRIP, h.max(1.0)]);
     let active = ui.is_item_active();
     let hot = active || ui.is_item_hovered();
     if hot {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
     }
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    let x = ((min[0] + max[0]) * 0.5).round();
-    theme::splitter_line(&ui.get_window_draw_list(), [x, min[1]], [x, max[1]], hot, active);
-    let dragged = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left))
-        .then(|| right - ui.io().mouse_pos()[0] - GRIP * 0.5);
-    ui.same_line_with_spacing(0.0, 0.0);
-    theme::inset_pane(ui, "##tag-aside", [0.0, height], || body(1));
-    dragged
+    let mid = (x + layout::GRIP * 0.5).round();
+    theme::splitter_line(&ui.get_window_draw_list(), [mid, y], [mid, y + h], hot, active);
+    (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
+}
+
+/// One pane of the page at screen `at`, `size`, scrolling on its own: its
+/// scroll is put back while `restore` and kept in `scroll` otherwise.
+fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
+    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+        if restore {
+            ui.set_scroll_y(*scroll);
+        }
+        body();
+        if !restore {
+            *scroll = ui.scroll_y();
+        }
+    });
 }
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"). The Bench head names the tag, says where edits go on its write
 /// chip, and holds the view switch, the one search and the **Tag actions**
-/// menu (`frame::tag_header`), so the form starts right under it, editable
-/// at once. A tag that cannot be edited here says why, whole, on a band
-/// above the form. A wide sheet puts the preview, Links and the history
-/// beside the form; a narrow one puts them under it. A group with a tag
-/// view draws it in place of the form when the view switch picks it
-/// (`fields::rich`), with the GPU for its pictures.
+/// menu (`frame::tag_header`). Under it the path bar names where the form
+/// is, pinned, then the body by the page's width (`layout`): the outline,
+/// the form, the second pane and the aside, each scrolling on its own; on
+/// a narrow page the form alone, the aside's parts in a drawer over its
+/// right edge. A tag that cannot be edited here says why, whole, on a band
+/// above the form. A group with a tag view draws it in place of the form
+/// when the view switch picks it (`fields::rich`), with the GPU for its
+/// pictures. Each tab keeps its own view (`TagsUi::show_view`).
 #[allow(clippy::too_many_arguments)]
 pub fn fields(
     ui: &Ui,
@@ -296,48 +355,125 @@ pub fn fields(
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
+    st.show_view(app, &address.to_string());
     if t.access == Access::Edit && app.browsing().is_none() {
         st.keep_scope(app, &key);
     }
     let width = ui.content_region_avail()[0];
     access_band(ui, app, st, &t, &key, actions);
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    if width >= WIDE && app.frame.widths.links_hidden {
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
-    } else if width >= WIDE {
-        // The aside keeps the width it was dragged to (`Frame::widths`).
-        let most = (width - FORM_MIN - GRIP).max(ASIDE_MIN);
-        let aside_w = app.frame.widths.links.unwrap_or((width * 0.26).clamp(ASIDE.0, ASIDE.1)).clamp(ASIDE_MIN, most);
-        let dragged = form_and_aside(ui, width - aside_w - GRIP, |pane| {
-            if pane == 0 {
-                tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
-                return;
-            }
-            let edge = ui.content_region_avail()[0];
-            let well = preview::Visual::well_height(edge);
-            st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-            if sound {
-                st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-            }
-            links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
-            more(ui, app, st, &t, actions);
-        });
-        if let Some(w) = dragged {
-            app.frame.widths.links = Some(w.clamp(ASIDE_MIN, most));
-        }
-    } else {
-        // Narrow: the form first, so its first row stays near the top;
-        // the preview, Links and the history follow it.
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
-        theme::section_gap(ui);
-        let well = preview::Visual::well_height(ui.content_region_avail()[0]);
-        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
-        if sound {
-            st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-        }
-        links(ui, app, st, &address, t.id, LINK_ROWS.1, actions);
-        more(ui, app, st, &t, actions);
+    // The outline and the path bar follow the field form, not a group's
+    // own editor or a tag with no layout.
+    let form = !matches!(t.access, Access::None(_))
+        && coverage(app.shown_tags(), id).is_some()
+        && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
+    let restore = st.restore > 0;
+    st.restore = st.restore.saturating_sub(1);
+    let ask = layout::Ask {
+        widths: app.tag_views.live.widths,
+        aside: !app.frame.widths.links_hidden,
+        second: st.second.is_some(),
+        drawer: app.tag_views.live.drawer.is_some(),
+    };
+    let mut panes = layout::panes(width, ask);
+    if !form && let Some(o) = panes.outline.take() {
+        panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
     }
+    let narrow = panes.class == layout::Class::Narrow;
+    let mut drawn = crate::app::tag_view::PaneRects::default();
+    if form {
+        let [x, y] = ui.cursor_screen_pos();
+        let row = theme::control_h();
+        ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - row) * 0.5).round()]);
+        path_bar::draw(ui, app, st, id, narrow, actions);
+        drawn.path_bar = Some([x, y, x + width, y + layout::PATH_BAR_H]);
+        ui.set_cursor_screen_pos([x, y + layout::PATH_BAR_H]);
+    }
+    let [ox, oy] = ui.cursor_screen_pos();
+    let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
+    let rect = |s: layout::Span| [ox + s.x, oy, ox + s.end(), oy + height];
+    // The hit list stands in the outline column while it has one (the
+    // seam the field search fills, `outline::results`), else in the form.
+    let filtering = !st.panel.settings.search.is_empty() || st.panel.settings.changed;
+    let hits_in_form = filtering && panes.outline.is_none();
+    let mut scroll = app.tag_views.live.scroll;
+    if let Some(o) = panes.outline {
+        pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
+            if !outline::results(ui, app, st, id, actions) {
+                outline::draw(ui, app, st, id, actions);
+            }
+        });
+        drawn.outline = Some(rect(o));
+        if let Some(x) = grip(ui, "##tag-outline-grip", [ox + o.end(), oy], height) {
+            let (lo, hi) = layout::OUTLINE_RANGE;
+            app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
+        }
+    }
+    let f = panes.form;
+    pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, hits_in_form, actions);
+    });
+    drawn.form = Some(rect(f));
+    if let Some(s) = panes.second
+        && let Some(second) = second_pane(st)
+    {
+        theme::placed_pane(ui, "##tag-second", [ox + s.x, oy], [s.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
+            second.draw(ui, app, actions);
+        });
+        drawn.second = Some(rect(s));
+    }
+    if let Some(a) = panes.aside {
+        if let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height) {
+            let (lo, hi) = layout::ASIDE_RANGE;
+            app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
+        }
+        pane(ui, "##tag-aside", [ox + a.x, oy], [a.w, height], restore, &mut scroll.aside, || {
+            aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
+        });
+        drawn.aside = Some(rect(a));
+    }
+    if let Some(d) = panes.drawer
+        && let Some(part) = app.tag_views.live.drawer
+    {
+        theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
+            drawer::draw(ui, app, st, part, &t, &key, gpu, pictures, sound, actions);
+        });
+        drawn.drawer = Some(rect(d));
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
+            app.tag_views.live.drawer = None;
+        }
+    }
+    // Where the form is: its topmost visible row, for the path bar, and
+    // the selection's address (`tag.view`).
+    let region = st.panel.selected.as_ref().map(|s| crate::app::byte_map::region_of(app.shown_tags(), s.tag));
+    let view = &mut app.tag_views.live;
+    if !restore {
+        view.scroll = scroll;
+    }
+    view.drawn = drawn;
+    view.class = panes.class.id();
+    if form && !hits_in_form {
+        let top = st
+            .panel
+            .drawn_y
+            .iter()
+            .position(|y| *y >= oy - 1.0)
+            .and_then(|i| st.panel.drawn.get(i))
+            .map(|d| d.path.clone());
+        if top.is_some() || st.panel.drawn.is_empty() {
+            view.top_row = top;
+        }
+    }
+    view.selected = st.panel.selected.as_ref().map(|s| {
+        let len = s.layout.fields.iter().find(|g| s.at + g.offset == s.address).map_or(0, |g| g.kind.width());
+        crate::app::field_addr::FieldAddr {
+            tag: s.tag,
+            path: crate::app::field_addr::FieldPath::new(s.path.clone()),
+            region: region.unwrap_or_default(),
+            at: s.address,
+            len,
+        }
+    });
 }
 
 /// Why this tag cannot be edited here, whole on a band over the form (the
@@ -609,6 +745,39 @@ fn merge_same(rows: Vec<LinkRow>) -> Vec<LinkRow> {
     out
 }
 
+/// One row per destination: the links that reach the same tag through
+/// different fields stand on one row, its fields joined under it
+/// (`predicted_resources[1, 5, 9]`, `aside::join_paths`).
+fn by_destination(rows: Vec<LinkRow>) -> Vec<LinkRow> {
+    let key = |t: &LinkTarget| match t {
+        LinkTarget::Disc { map, tag, .. } => format!("{map}#{tag}"),
+        LinkTarget::Node(a) => a.to_string(),
+    };
+    let mut out: Vec<(String, LinkRow, Vec<String>)> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let k = key(&row.target);
+        match out.iter_mut().find(|(at, ..)| *at == k) {
+            Some((_, same, notes)) => {
+                same.times += row.times;
+                notes.extend(row.note);
+            }
+            None => {
+                let notes = row.note.clone().into_iter().collect();
+                out.push((k, row, notes));
+            }
+        }
+    }
+    out.into_iter()
+        .map(|(_, mut row, notes)| {
+            if notes.len() > 1 {
+                let paths: Vec<&str> = notes.iter().map(String::as_str).collect();
+                row.note = Some(aside::join_paths(&paths));
+            }
+            row
+        })
+        .collect()
+}
+
 /// The graph's rows: each target and the field the link goes through. An
 /// incoming link opens its source at that field.
 fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
@@ -682,7 +851,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         .into_iter()
         .filter(|(_, _, (count, rows))| *count > 0 || !rows.is_empty())
         .map(|(id, label, (count, rows))| {
-            let rows = merge_same(rows);
+            let rows = by_destination(merge_same(rows));
             let listed = rows.iter().map(|r| r.times).sum::<usize>();
             LinkGroup { id, label, count: count.max(listed), rows }
         })
@@ -846,6 +1015,7 @@ fn tag_fields(
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
     in_head: bool,
+    hits_in_form: bool,
     actions: &mut Vec<Action>,
 ) {
     let doc = app.shown_tags();
@@ -969,49 +1139,9 @@ fn tag_fields(
         search_row(ui, st, id, ui.content_region_avail()[0]);
     }
     st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
-    if !st.panel.settings.search.is_empty() || st.panel.settings.changed {
+    if hits_in_form && (!st.panel.settings.search.is_empty() || st.panel.settings.changed) {
         // Hits replace the rows: a flat list of breadcrumb and value.
-        let found = fields::find::find_from(
-            doc,
-            id,
-            &mut steps.clone(),
-            st.panel.link,
-            issues,
-            &st.panel.settings.search,
-            st.panel.settings.changed,
-            st.panel.settings.unnamed,
-        );
-        if let Some(why) = found.why {
-            ui.text_colored(theme::WARN, why);
-        }
-        clipped_rows(ui, found.hits.len(), |i| {
-            let hit = &found.hits[i];
-            let _id = ui.push_id(hit.row["path"].as_str().unwrap_or_default());
-            // The element's crumbs name where the field is; the header
-            // already names the tag, so its crumb is left out.
-            let trail = hit.breadcrumbs.iter().skip(1).cloned().collect::<Vec<_>>().join(" > ");
-            let label = if trail.is_empty() {
-                hit.row["label"].as_str().unwrap_or_default().to_owned()
-            } else {
-                format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
-            };
-            let value = &hit.value;
-            if ui.selectable_config(format!("{label}##hit")).build() {
-                let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
-                if let Some(map) = app.browsing() {
-                    actions.push(Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: Some(path) }));
-                } else {
-                    actions.push(Action::Navigate(NavAction::Go { tag: id, path: Some(path), element: None }));
-                }
-                // Going there shows the field's rows, not the hit list.
-                let mut settings = st.panel.settings.clone();
-                settings.search.clear();
-                settings.changed = false;
-                st.panel.set_settings(settings);
-            }
-            ui.same_line_with_pos(fields::LABEL);
-            ui.text_disabled(value);
-        });
+        hits(ui, app, st, &steps, issues, false, actions);
     } else {
         // Nothing is pinned over the rows: the header scrolls with them, in
         // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
@@ -1032,6 +1162,87 @@ fn tag_fields(
     st.panel.store(app);
 }
 
+/// The flat hit list of the form's search or Changed only: each hit's
+/// crumbs and name, its value beside it (under it when `stacked`, in a
+/// column too narrow for both). A click goes to the field and clears the
+/// search, so the form shows its rows.
+#[allow(clippy::too_many_arguments)]
+fn hits(
+    ui: &Ui,
+    app: &App,
+    st: &mut TagsUi,
+    steps: &[tag_api::ElementStep],
+    issues: &IssueIndex,
+    stacked: bool,
+    actions: &mut Vec<Action>,
+) {
+    let doc = app.shown_tags();
+    let Some(id) = doc.selected else { return };
+    let found = fields::find::find_from(
+        doc,
+        id,
+        &mut steps.to_vec(),
+        st.panel.link,
+        issues,
+        &st.panel.settings.search,
+        st.panel.settings.changed,
+        st.panel.settings.unnamed,
+    );
+    if let Some(why) = found.why {
+        ui.text_colored(theme::WARN, why);
+    }
+    clipped_rows(ui, found.hits.len(), |i| {
+        let hit = &found.hits[i];
+        let _id = ui.push_id(hit.row["path"].as_str().unwrap_or_default());
+        // The element's crumbs name where the field is; the header
+        // already names the tag, so its crumb is left out.
+        let trail = hit.breadcrumbs.iter().skip(1).cloned().collect::<Vec<_>>().join(" > ");
+        let label = if trail.is_empty() {
+            hit.row["label"].as_str().unwrap_or_default().to_owned()
+        } else {
+            format!("{trail} > {}", hit.row["label"].as_str().unwrap_or_default())
+        };
+        let value = &hit.value;
+        if ui.selectable_config(format!("{label}##hit")).build() {
+            let path = hit.row["path"].as_str().unwrap_or_default().to_owned();
+            go_to(app, id, &path, actions);
+            // Going there shows the field's rows, not the hit list.
+            let mut settings = st.panel.settings.clone();
+            settings.search.clear();
+            settings.changed = false;
+            st.panel.set_settings(settings);
+        }
+        if stacked {
+            ui.indent_by(12.0);
+            ui.text_disabled(value);
+            ui.unindent_by(12.0);
+        } else {
+            ui.same_line_with_pos(fields::LABEL);
+            ui.text_disabled(value);
+        }
+    });
+}
+
+/// The hit list in the outline column (`outline::results`), from the
+/// element the navigation shows.
+fn hit_list(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: &mut Vec<Action>) {
+    let element = match app.browsing() {
+        None => {
+            let location = app.nav_location();
+            let here = location.tag() == Some(id);
+            location.element.filter(|_| here)
+        }
+        Some(_) => None,
+    };
+    let steps = element
+        .as_deref()
+        .and_then(|e| tag_api::element_steps(app.shown_tags(), id, e).ok())
+        .unwrap_or_default();
+    let issues = if app.browsing().is_some() { IssueIndex::empty() } else { inspector::issues(app) };
+    hits(ui, app, st, &steps, issues, true, actions);
+    st.panel.store(app);
+}
+
 /// The one search of a tag's form: **Search fields** `width` wide less
 /// the menu (at least 120), then one **Filter** menu (Changed only, Show
 /// unnamed fields, and the lists' open and fold). The Bench head draws it
@@ -1042,8 +1253,8 @@ pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32)
     let lists = st.panel.expandable(id);
     let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0));
+    let find = super::interact::find_asked(super::interact::Panel::Fields);
+    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(

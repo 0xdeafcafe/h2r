@@ -13,7 +13,6 @@ use guest_layout::testing::FakeGuest;
 use sim_collision::bsp::wide::past_caps;
 use sim_collision::synth::CONSTS;
 use sim_collision::wide_level::{WideHit, WideLevel};
-use std::sync::Mutex;
 
 /// The frame `0x10cf80` keeps below its entry `ESP`.
 const F: u32 = STACK - 0xb0;
@@ -50,8 +49,8 @@ const OBJECT: u32 = 0xe203_0003;
 const TAG: u32 = 0x0005_0002;
 
 /// Tests that install a wide level, one at a time: the level is
-/// process-wide.
-static LEVEL: Mutex<()> = Mutex::new(());
+/// process-wide, and the decal tests install one too.
+use crate::lifted_diff::WIDE_LEVEL as LEVEL;
 
 fn impulse(cx: Cx) -> EntryFuture {
     Box::pin(impulse_entry(cx))
@@ -454,6 +453,28 @@ fn the_impulse_snaps_onto_the_held_wide_plane_after_the_tick_moved_on() {
     let k = 0.05f32 - -1.0f32;
     let want = [1.0f32 - k, 2.0, 3.0].map(f32::to_bits);
     assert_eq!(placed, Some(want));
+}
+
+/// On a wide map the sector's refs are the installed level's path refs
+/// block, one per structure surface, past 16 bits too.
+#[test]
+fn the_level_refs_answer_from_the_installed_path_refs_block() {
+    const WIDE: u32 = 0x0065_0000;
+    let mut l = level(WIDE);
+    let n = l.bsp(0).unwrap().surfaces.len() as u32;
+    let refs: Vec<u32> = (0..n).map(|s| s ^ 0x8000_0000).collect();
+    l.set_path_refs(0, refs).unwrap();
+
+    let _one = LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    let before = sector::level_refs().surface_ref(0, past_caps::HIGH);
+    wide_level::install(l);
+    let high = sector::level_refs().surface_ref(0, past_caps::HIGH);
+    let past = sector::level_refs().surface_ref(0, n);
+    wide_level::install(WideLevel::new());
+
+    assert_eq!(before, None, "no level installed");
+    assert_eq!(high, Some(past_caps::HIGH ^ 0x8000_0000));
+    assert_eq!(past, None, "past the structure's surfaces");
 }
 
 /// The sector sites take a wide hit only when the record names no object,

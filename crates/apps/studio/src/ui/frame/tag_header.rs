@@ -27,6 +27,7 @@ const MIN_TITLE: f32 = MARK + PAD + 112.0 + PAD;
 const MIN_REQUEST: f32 = 48.0;
 const TAG_ACTIONS: &str = "Tag actions";
 const BESIDE: &str = "World beside";
+const SAVE: &str = "Save";
 /// The room the destination asks at the right of the path row before it
 /// takes a row of its own: the write chip cuts its target in the middle
 /// to fit what it gets.
@@ -288,6 +289,8 @@ impl Studio {
         let Address::Tag { key, .. } = &l.address else {
             return;
         };
+        // The tag's own view comes to the front before anything reads it.
+        self.tags.show_view(app, &Address::tag(key).to_string());
         let here = app.loaded_map().map(str::to_owned);
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
@@ -409,6 +412,7 @@ impl Studio {
                 step(app, forward);
             }
             off.end();
+            history_menu(ui, app, here.as_deref());
             if !forward {
                 ui.same_line_with_spacing(0.0, NAV_GAP);
             }
@@ -610,7 +614,12 @@ impl Studio {
         let (label, tip) = delivery(app.live.target(), issue.map(|r| r.kind));
         let live_w = theme::menu_button_width(ui, label, false);
         let status = app.browsing().is_none() && id.is_some() && room >= live_w + PAD + CHIP_MIN;
-        let chip_room = (room - if status { live_w + PAD } else { 0.0 }).max(1.0);
+        // **Save** stands after the chip of a tag edits reach: it writes the
+        // tag's unsaved changes to the package the chip names.
+        let save_w = theme::action_width(ui, SAVE, theme::ButtonKind::Secondary);
+        let taken_live = if status { live_w + PAD } else { 0.0 };
+        let save = matches!(target, Writes::To(_)) && id.is_some() && room >= save_w + PAD + CHIP_MIN + taken_live;
+        let chip_room = (room - taken_live - if save { save_w + PAD } else { 0.0 }).max(1.0);
         let chip_w = controls::write_chip_width(ui, &chip).min(chip_room);
         let offset = if head.destination_x > 0.0 {
             (chip_room - chip_w).max(0.0)
@@ -621,6 +630,17 @@ impl Studio {
         let [cx, cy] = ui.cursor_screen_pos();
         controls::write_chip(ui, &chip, chip_w);
         self.tags.drawn.chip = Some(([cx, cy, cx + chip_w, cy + row], words));
+        if save {
+            ui.set_cursor_pos([dest_x + offset + chip_w + PAD, y]);
+            let none = unsaved == 0;
+            let off = ui.begin_disabled_with_cond(none);
+            let pressed = theme::ButtonKind::Secondary.draw(ui, format!("{SAVE}###tag-save"));
+            off.end();
+            ui.set_item_tooltip(if none { "No unsaved changes" } else { "Save this tag's changes to the package (Cmd+S)" });
+            if pressed {
+                app.dispatch(Action::Save);
+            }
+        }
         if status {
             ui.set_cursor_pos([dest_x + room - live_w, y]);
             if let Some(_menu) = controls::menu(ui, label, "tag-game-delivery", tip) {
@@ -672,7 +692,14 @@ impl Studio {
             .iter()
             .position(|v| v.lens == l.lens && v.tab.is_none_or(|t| t == shown_tab))
             .unwrap_or(0);
-        let aside_w = if form && width >= sheet::WIDE { row + gap } else { 0.0 };
+        // A narrow page has no aside: its parts are buttons with counts that
+        // open the drawer (`tags::drawer`).
+        let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key), id));
+        let aside_w = match &drawer {
+            Some(labels) => sheet::drawer::width(ui, labels) + gap,
+            None if form && width >= sheet::WIDE => row + gap,
+            None => 0.0,
+        };
         let filter_w = controls::menu_width(ui, &sheet::filter_label(&st.panel.settings));
         let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
         let tabs_w = if labels.len() < 2 { 0.0 } else { controls::segmented_width(ui, &owned) };
@@ -710,7 +737,10 @@ impl Studio {
         }
         st.panel.store(app);
         st.in_head = search;
-        if aside_w > 0.0 {
+        if let Some(labels) = &drawer {
+            ui.set_cursor_pos([x0 + width - aside_w + gap, y]);
+            sheet::drawer::buttons(ui, app, labels);
+        } else if aside_w > 0.0 {
             ui.set_cursor_pos([x0 + width - row, y]);
             let hidden = &mut app.frame.widths.links_hidden;
             let (id, tip, dir) = if *hidden {
@@ -722,6 +752,36 @@ impl Studio {
                 *hidden = !*hidden;
             }
         }
+    }
+}
+
+/// The chain's links as a menu on Back and Forward (a right-click): the
+/// last [`frame::Chain::CAP`] places this page was at, newest first, each
+/// as its tag and lens (`battle_rifle › Model`); a pick goes there.
+fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
+    let Some(_menu) = ui.begin_popup_context_item() else { return };
+    let chain = &app.frame.chain;
+    let mut go = None;
+    for (i, link) in chain.links.iter().enumerate().rev() {
+        let name = crate::app::crumbs::own_name(link, here)
+            .map_or_else(|| frame::display_name(&link.address, here), str::to_owned);
+        let lens = lenses(&link.address)
+            .into_iter()
+            .find(|(id, _)| *id == link.lens)
+            .map(|(_, label)| label);
+        let text = match lens {
+            Some(lens) => format!("{name} \u{203a} {lens}"),
+            None => name,
+        };
+        if ui.selectable_config(format!("{text}###tag-history-{i}")).selected(chain.cursor == Some(i)).build() {
+            go = Some(i);
+        }
+    }
+    if chain.links.is_empty() {
+        ui.text_disabled("Nothing visited yet");
+    }
+    if let Some(i) = go {
+        app.frame.chain.restore(Some(i));
     }
 }
 

@@ -20,7 +20,7 @@ pub(crate) static HELP_MAPS: Help = Help {
     summary: "List the maps on a disc, with their version, type, size and counts.",
     commands: &[
         ("install", "install the content offers with the game's installer (runs in h2; see h2 maps install --help)"),
-        ("widen", "write a map's wide twin: its structures' sections in wgeo tags (see h2 maps widen --help)"),
+        ("widen", "write a map's wide twin: its structures' sections and collision in wgeo tags (see h2 maps widen --help)"),
     ],
     options: &[("--disc <DISC>", "the disc image (default: the default disc)")],
     sections: &[],
@@ -31,7 +31,7 @@ pub(crate) static HELP_MAPS: Help = Help {
 pub(crate) static HELP_WIDEN: Help = Help {
     name: "h2 maps widen",
     usage: &["h2 maps widen MAP --out <PATH> [--disc <DISC>] [--force]"],
-    summary: "Write a map's wide twin: each structure's render sections in a wgeo tag, the sbsp cut to its part tables, the leaf triangle runs empty.",
+    summary: "Write a map's wide twin: each structure's render sections, collision BSPs and surface path refs in a wgeo tag, the sbsp cut to its part tables with empty leaf runs, empty collision headers and a MOPP keyed type 7.",
     commands: &[],
     options: &[
         ("--out <PATH>", "the map file to write (refused if it exists, unless --force)"),
@@ -132,7 +132,8 @@ pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
 }
 
 /// `h2 maps widen`: the map's wide twin (`level_geo::twin::write`,
-/// docs/engine/wide-geometry.md, "What the guest keeps") written to `--out`.
+/// docs/engine/wide-geometry.md, "The twin") with its collision
+/// ([`TwinCollision`]) written to `--out`.
 fn widen(args: &[String]) -> Result<()> {
     let help = &HELP_WIDEN;
     let (mut map, mut out, mut disc, mut force) = (None, None, None, false);
@@ -160,7 +161,7 @@ fn widen(args: &[String]) -> Result<()> {
         return Err(help.error("--out is the source map"));
     }
     let mut source = load_map(&map, disc)?;
-    let twin = level_geo::twin::write(&mut source).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let twin = level_geo::twin::write(&mut source, Some(&TwinCollision)).map_err(|e| anyhow::anyhow!("{e}"))?;
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
@@ -173,9 +174,46 @@ fn widen(args: &[String]) -> Result<()> {
         for u in &s.undecoded {
             println!("  left out (does not decode): {u}");
         }
+        if let Some(c) = &s.collision {
+            let refs = c.path_refs.map_or_else(|| "no pathfinding block, no path refs".to_owned(), |n| format!("{n} path refs"));
+            println!(
+                "  collision block {} bytes ({} structure surfaces); MOPP {} bytes at {:#010x} keying {} of {} collidables; {refs}",
+                c.block_bytes, c.surfaces, c.mopp_bytes, c.mopp_address, c.keyed, c.collidables
+            );
+            if c.breakable > 0 {
+                println!("  {} breakable surfaces made solid: a wide BSP holds none", c.breakable);
+            }
+            if c.ringless > 0 {
+                println!("  {} surfaces with no ring the guest decode reads: no polygon, not keyed", c.ringless);
+            }
+        }
     }
     println!("{}: {} bytes, checksum {:#010x}", out.display(), twin.bytes.len(), twin.checksum);
     Ok(())
+}
+
+/// The twin's collision writer: `sim_collision_bridge::wide_twin`, the
+/// codec `level_geo::twin` has no dependency on.
+struct TwinCollision;
+
+impl level_geo::twin::CollisionWriter for TwinCollision {
+    fn write(
+        &self,
+        sbsp: &[u8],
+        address: u32,
+        limits: &level_geo::GeoLimits,
+    ) -> Result<level_geo::twin::Collision, level_geo::store::Error> {
+        let c = sim_collision_bridge::wide_twin::collision(sbsp, address, limits)?;
+        Ok(level_geo::twin::Collision {
+            block: c.block,
+            mopp: c.mopp,
+            surfaces: c.surfaces,
+            collidables: c.collidables,
+            keyed: c.keyed,
+            breakable: c.breakable,
+            ringless: c.ringless,
+        })
+    }
 }
 
 fn list_maps(path: &Path) -> Result<()> {

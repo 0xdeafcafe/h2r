@@ -2,7 +2,8 @@
 //! [`nearest_vista_template`] on invented templates and shaders: one test
 //! per [`How`] and per refusal.
 use crate::import_shaders::{
-    How, Refit, Role, STEM, Usual, nearest_template, nearest_vista_template, template, to_vista_shader, to_xbox_shader,
+    How, Refit, Role, RoleFit, STEM, Usual, by_role_vista_shader, nearest_template, nearest_vista_template, template,
+    to_vista_shader, to_xbox_shader,
 };
 use map::FourCC;
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagSource, Tree, Value};
@@ -894,6 +895,92 @@ fn the_nearest_vista_template_feeds_the_most_slots() {
     );
     assert_eq!(nearest_vista_template(&xbox, &[twice]).unwrap(), None);
     assert_eq!(nearest_vista_template(&xbox, &[far]).unwrap(), None);
+}
+
+/// A Vista template no donor shader names, binding bitmap 0 through a pass
+/// the Xbox template lacks.
+fn plain_vista() -> LooseTag {
+    stem(
+        key("stem", "invented\\plain"),
+        &[(
+            spas("plain only"),
+            vec![Imp {
+                b: vec![bind(0, 0, 0)],
+                ..Default::default()
+            }],
+        )],
+    )
+}
+
+/// [`by_role_vista_shader`] with what [`donors`] usually hold.
+fn role_fit<'c>(shad: &LooseTag, candidates: &'c [LooseTag]) -> tags::repo::Result<Option<RoleFit<'c>>> {
+    let usual = Usual::from_shaders(&donors());
+    by_role_vista_shader(shad, candidates, &|k| usual.learned(k).cloned())
+}
+
+#[test]
+fn with_no_shared_pass_the_template_taking_the_most_roles_is_picked() {
+    // Neither candidate shares a pass with the Xbox template (`xbox only`).
+    let shad = shader(
+        &xbox_key(),
+        &Shad {
+            bitmaps: vec![Some(bitmap("a"))],
+            runtime: [Some(bitmap("own base")), None, None, None],
+            ..Default::default()
+        },
+    );
+    let vista = vista_with_extra_pass();
+    for candidates in [vec![plain_vista(), vista.clone()], vec![vista.clone(), plain_vista()]] {
+        let got = role_fit(&shad, &candidates).unwrap().expect("a template");
+        assert_eq!(got.onto.key, vista_key());
+        assert_eq!((got.roles, got.unheld), (1, 0));
+        assert_eq!(
+            got.refit.how,
+            How::Approximated {
+                resolved: 0,
+                by_role: 1,
+                defaulted: 3,
+                dropped_animations: 0
+            }
+        );
+        names_template(&got.refit.tag, &vista_key());
+        // Slot 0 the donors' usual, slot 1 the shader's own base map.
+        assert_eq!(bitmaps(&got.refit.tag), [Some(bitmap("x0")), Some(bitmap("own base"))]);
+        assert_eq!(words(pp_block(&got.refit.tag, 0xc)), [0xc0_u32]);
+        assert_eq!(words(pp_block(&got.refit.tag, 0x14)), [5_u32; 4]);
+    }
+}
+
+#[test]
+fn a_template_no_donor_shader_names_takes_null_slots() {
+    let shad = shader(
+        &xbox_key(),
+        &Shad {
+            bitmaps: vec![Some(bitmap("a"))],
+            ..Default::default()
+        },
+    );
+    let candidates = [plain_vista()];
+    let got = role_fit(&shad, &candidates).unwrap().expect("a template");
+    assert_eq!((got.roles, got.unheld), (0, 1));
+    assert_eq!(
+        got.refit.how,
+        How::Approximated {
+            resolved: 0,
+            by_role: 0,
+            defaulted: 1,
+            dropped_animations: 0
+        }
+    );
+    assert_eq!(bitmaps(&got.refit.tag), [None]);
+}
+
+#[test]
+fn with_no_donor_template_the_role_rule_gives_none() {
+    let shad = shader(&xbox_key(), &Shad::default());
+    assert!(role_fit(&shad, &[]).unwrap().is_none());
+    // A shader is not a template.
+    assert!(role_fit(&shad, std::slice::from_ref(&shad)).unwrap().is_none());
 }
 
 /// One own shader of the map read by `src`: converted, then refitted onto

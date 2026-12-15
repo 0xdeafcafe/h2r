@@ -47,7 +47,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
 | `map` | `new {name, kind?, replace?}`: File > New scenario, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
 | `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
-| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
+| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear, restore}` (a title or description past the file's room in UTF-8 bytes, 15 and 127, is `REFUSED` whole with the text it would fit as, never cut short; `template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused when the file is saved; `restore: true`: take back a clear before Save, the playlist as it was; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, live_world?, game_audio?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
@@ -475,6 +475,27 @@ Notes on some:
   and read-only notes, how a change reaches the game (`Changes are
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
+  `location` is the tab's view of the tag (`app/tag_view.rs`), null for
+  a tag no tab has shown: `{address, lens, selected, path_bar, top_row,
+  scroll, class, own_first, drawer, widths, panes}`, `selected` the
+  selected row's address `{tag, path, at, len}`, `path_bar` the path
+  bar's crumbs as drawn and `top_row` the path of the form's topmost
+  visible row they name, `scroll` each pane's (`form`, `outline`,
+  `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
+  `panes` each pane's rectangle as last drawn
+  ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
+- **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
+  level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
+  the sections, the type's own first while `own_first` (the tab's
+  switch by default); with `at`, a node's `key` (`s:item`, `b:parts`,
+  `el:parts`), its children: a section's blocks and its folded
+  `Empty lists` and `Unnamed` nodes, a block's shown element, an
+  element's own blocks. The result is `{tag, own_first, at, nodes}`,
+  each node `{key, depth, kind, label, count, open, marked, path}`:
+  `kind` one of `section`, `block`, `element`, `unnamed`, `empty`;
+  `count` the fields of a section or the elements of a block; `marked`
+  unsaved changes inside; `path` where a click takes the form. It only
+  reads; a key not in the outline is refused.
 - **Field search.** `tag.find {tag, query?, path?, changed?, unnamed?,
   ranked?, limit?}` returns the fields the panel's filter row finds
   (`fields::find`): `{hits: [{path, breadcrumbs, label, type, value,

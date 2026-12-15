@@ -36,9 +36,10 @@ pub(in crate::sim_objects) mod vehicle;
 pub(in crate::sim_objects) mod weapon;
 /// The curve evaluator's capture arm, reached by `sim_bridge`.
 pub mod parity;
-/// The function value's shadow arm over the Rust evaluator
-/// (`sim_objects::functions::evaluator`), reached by `sim_bridge`.
-pub mod arm;
+/// The map's object-function library over the Rust evaluator
+/// (`sim_objects::functions::evaluator`), reached by `sim_bridge` and the
+/// render bridge.
+pub mod library;
 #[cfg(test)]
 mod curve_tests;
 

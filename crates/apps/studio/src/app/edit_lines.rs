@@ -260,7 +260,7 @@ impl Walk<'_> {
             let path = match f.kind {
                 // Bytes nothing describes are said by their offset, hex.
                 Kind::Unknown { .. } => prefix.child(&format!("+{:#x}", f.offset)),
-                _ => prefix.field(layout, f),
+                _ => prefix.of_field(layout, f),
             };
             match &f.kind {
                 Kind::Pad { .. } => {}

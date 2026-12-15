@@ -21,7 +21,6 @@ use runtime::exec::HARNESS_EXIT;
 use runtime::guest::{Guest, Permissions};
 use std::sync::{Arc, Mutex};
 
-mod after_root_diff;
 mod anim_leaves_diff;
 mod kernels_diff;
 

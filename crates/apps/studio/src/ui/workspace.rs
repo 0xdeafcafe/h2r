@@ -749,8 +749,9 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The Tags home with no tags tree offers Set up tag library, which opens
-    /// Home's Set up tag library page, rather than a selection it cannot make.
+    /// The Tags home with no tags tree says one state across the list and
+    /// the centre: the centre offers Set up tag library, which opens Home's
+    /// Set up tag library page, and the list stays quiet.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -762,8 +763,9 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         app.show_tags_home();
         h.capture(&mut app, 3).unwrap();
-        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_ok());
-        h.step(&mut app, &Step::Click("Set up tag library###tags-setup-repository".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("Set up tag library###tags-setup").is_ok());
+        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");
+        h.step(&mut app, &Step::Click("Set up tag library###tags-setup".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(app.frame.home);
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");

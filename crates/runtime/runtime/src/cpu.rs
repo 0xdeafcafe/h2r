@@ -4,7 +4,9 @@
 //! their guest bits on both Macs. TOP lives in status bits 11..13; `st` stores
 //! physical x87 registers (and therefore also the MMX aliases).
 
-/// Version 4 uses the 96 MiB fast-memory dirty bitmap and plane stride.
+/// Version 4 sizes the fast-memory dirty bitmap and plane stride by guest RAM
+/// (`H2_RAM_SIZE`); the size itself is in the build stamp
+/// (`emit::compile::ram_size_flag`), so a module built for another RAM is rebuilt.
 pub const ABI_VERSION: u32 = 4;
 
 #[repr(C)]

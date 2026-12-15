@@ -1,7 +1,8 @@
-//! One address for a field (docs/apps/studio/editor-tags.md, "The document"):
-//! the tag, the field's path and the bytes it covers. The same
-//! [`FieldAddr`] is a row's widget id, a search hit, a Changes row, the
-//! Bytes selection, the Back location, **Copy path** and the `tag.set`
+//! One address for a field (docs/apps/studio/editor-tags.md, "The document";
+//! docs/apps/studio/bytes-lens.md, "How it works"): the tag, the unique
+//! field path, the storage region and the byte range. The same
+//! [`FieldAddr`] is the Fields row, the Bytes selection, the search hit,
+//! the Changes row, the Back location, **Copy path** and the `tag.set`
 //! path.
 //!
 //! A path names every step by its field: list elements as `name[i]`,
@@ -11,27 +12,41 @@
 //! element. A data reference has two addresses: the descriptor
 //! (`functions[0].default_function`) and its payload
 //! (`functions[0].default_function#data`).
-use map::TagId;
+use map::{AddressSpace, TagId};
 use tags::registry::{Field, Layout};
 
-/// Where a field's bytes live: the ordinary metadata, or a structure BSP
-/// region (named by its file offset, as virtual addresses repeat across
-/// BSP regions).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// A field's place: its path and the bytes it covers in its region. For a
+/// `#data` path `at` and `len` are the payload's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldAddr {
+    pub tag: TagId,
+    pub path: FieldPath,
+    pub region: Region,
+    pub at: u32,
+    pub len: u32,
+}
+
+/// A field's `tag.set` path (`parts[1].value`); a data reference's
+/// payload is its path with `#data` (`functions[0].data#data`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FieldPath(pub String);
+
+/// The suffix that names a data reference's payload rather than its
+/// descriptor.
+pub const DATA: &str = "#data";
+
+/// Which storage a field's bytes live in: the map's metadata, or a
+/// structure BSP's own region.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Region {
     #[default]
     Metadata,
-    /// A structure BSP or lightmap region, by its file offset.
-    Bsp(u64),
+    Bsp(AddressSpace),
 }
 
-/// A field's path from its tag's root (module docs).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FieldPath(String);
-
 impl FieldPath {
-    /// The suffix that names a data reference's payload.
-    pub const DATA: &'static str = "#data";
+    /// The suffix that names a data reference's payload ([`DATA`]).
+    pub const DATA: &'static str = DATA;
 
     pub fn new(path: impl Into<String>) -> Self {
         Self(path.into())
@@ -52,18 +67,23 @@ impl FieldPath {
 
     /// Whether the path names a data reference's payload.
     pub fn is_data(&self) -> bool {
-        self.0.ends_with(Self::DATA)
+        self.0.ends_with(DATA)
     }
 
-    /// The payload's path of a data reference's descriptor.
+    /// The field's own path, without `#data`.
+    pub fn field(&self) -> &str {
+        self.0.strip_suffix(DATA).unwrap_or(&self.0)
+    }
+
+    /// The payload's path of this field.
     pub fn data(&self) -> Self {
-        if self.is_data() { self.clone() } else { Self(format!("{}{}", self.0, Self::DATA)) }
+        Self(format!("{}{DATA}", self.field()))
     }
 
     /// The descriptor's path of a data reference's payload; any other path
     /// as it is.
     pub fn descriptor(&self) -> Self {
-        Self(self.0.strip_suffix(Self::DATA).unwrap_or(&self.0).to_owned())
+        Self(self.field().to_owned())
     }
 
     /// `self.step`.
@@ -79,13 +99,13 @@ impl FieldPath {
     /// The path of field `f` of the element at `self` laid out as `l`: its
     /// sections and name, or `+0x<offset>` for a field with no name or one
     /// whose name another field of the same section shares.
-    pub fn field(&self, l: &Layout, f: &Field) -> Self {
+    pub fn of_field(&self, l: &Layout, f: &Field) -> Self {
         self.child(&step(l, f))
     }
 
     /// The element that holds the field: the path up to its last step.
     pub fn element_path(&self) -> &str {
-        let p = self.descriptor_str();
+        let p = self.field();
         match last_step_start(p) {
             Some(i) => &p[..i.saturating_sub(1)],
             None => "",
@@ -94,7 +114,7 @@ impl FieldPath {
 
     /// The last step, without `#data`.
     pub fn last(&self) -> &str {
-        let p = self.descriptor_str();
+        let p = self.field();
         match last_step_start(p) {
             Some(i) => &p[i..],
             None => p,
@@ -109,7 +129,7 @@ impl FieldPath {
     /// The path in words for a row: `Object › Flags`, `Parts 1 › Speed`.
     pub fn words(&self) -> String {
         let mut out: Vec<String> = Vec::new();
-        for part in self.descriptor_str().split('.').filter(|p| !p.is_empty()) {
+        for part in self.field().split('.').filter(|p| !p.is_empty()) {
             let (name, index) = match part.strip_suffix(']').and_then(|p| p.split_once('[')) {
                 Some((n, i)) => (n, Some(i)),
                 None => (part, None),
@@ -126,10 +146,6 @@ impl FieldPath {
             s.push_str(" (data)");
         }
         s
-    }
-
-    fn descriptor_str(&self) -> &str {
-        self.0.strip_suffix(Self::DATA).unwrap_or(&self.0)
     }
 }
 
@@ -189,17 +205,6 @@ pub fn step(l: &Layout, f: &Field) -> String {
     }
 }
 
-/// One field: its tag, its path, and the bytes it covers in its region
-/// (module docs). For a `#data` path `at` and `len` are the payload's.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FieldAddr {
-    pub tag: TagId,
-    pub path: FieldPath,
-    pub region: Region,
-    pub at: u32,
-    pub len: u32,
-}
-
 impl FieldAddr {
     /// Whether the field covers byte `address` of `region`.
     pub fn contains(&self, region: Region, address: u32) -> bool {
@@ -236,11 +241,22 @@ mod tests {
     }
 
     #[test]
+    fn a_data_path_names_its_payload_and_its_field() {
+        let p = FieldPath::new("functions[0].data");
+        assert!(!p.is_data());
+        let d = p.data();
+        assert_eq!(d.as_str(), "functions[0].data#data");
+        assert!(d.is_data());
+        assert_eq!(d.field(), "functions[0].data");
+        assert_eq!(d.data(), d, "#data once");
+    }
+
+    #[test]
     fn overlapping_addresses_share_a_byte_in_one_region() {
         let a = |at, len| FieldAddr { tag: TagId(1), path: FieldPath::root(), region: Region::Metadata, at, len };
         assert!(a(0x10, 4).overlaps(&a(0x13, 4)));
         assert!(!a(0x10, 4).overlaps(&a(0x14, 4)));
         assert!(a(0x10, 4).contains(Region::Metadata, 0x13));
-        assert!(!a(0x10, 4).contains(Region::Bsp(0), 0x13));
+        assert!(!a(0x10, 4).contains(Region::Metadata, 0x14));
     }
 }

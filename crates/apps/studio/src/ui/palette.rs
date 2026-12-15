@@ -95,6 +95,9 @@ impl Item {
 enum Section {
     Fields,
     Commands,
+    /// The API's callable methods (`doc.save_as`): advanced, after the
+    /// menus' commands.
+    Methods,
     Tags,
     Open,
     Panels,
@@ -106,7 +109,8 @@ impl Section {
     fn of(kind: &str) -> Section {
         match kind {
             "field" => Section::Fields,
-            "command" | "method" => Section::Commands,
+            "command" => Section::Commands,
+            "method" => Section::Methods,
             "tag" => Section::Tags,
             "level" | "project" | "recent" | "package" | "item" | "voice" | "map" => Section::Open,
             "panel" | "tab" | "scope" => Section::Panels,
@@ -119,6 +123,7 @@ impl Section {
         match self {
             Section::Fields => "Fields",
             Section::Commands => "Commands",
+            Section::Methods => "API methods (advanced)",
             Section::Tags => "Tags",
             Section::Open => "Levels and projects",
             Section::Panels => "Places",
@@ -129,7 +134,8 @@ impl Section {
 }
 
 /// The list for `entries` (in `command.list`'s order): the fields
-/// section first, then each section in the order its best row comes. A
+/// section first, then each section in the order its best row comes, the
+/// API's methods last. A
 /// section shares the list capped ([`FIELD_CAP`], [`SECTION_CAP`]) with
 /// a `More` row unless `expanded` holds it; a section alone is whole.
 fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
@@ -140,7 +146,8 @@ fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
             order.push(s);
         }
     }
-    order.sort_by_key(|s| *s != Section::Fields);
+    // Fields first; the API's methods last, an advanced section.
+    order.sort_by_key(|s| (*s != Section::Fields, *s == Section::Methods));
     let alone = order.len() == 1;
     let mut items = Vec::new();
     for section in order {

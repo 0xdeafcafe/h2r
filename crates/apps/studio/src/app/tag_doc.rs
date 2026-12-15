@@ -2146,7 +2146,7 @@ impl TagDoc {
     pub fn region_of(&self, tag: TagId) -> Option<super::field_addr::Region> {
         Some(match self.tag(tag)?.region() {
             Region::Metadata => super::field_addr::Region::Metadata,
-            Region::Bsp(space) => super::field_addr::Region::Bsp(space.file_offset),
+            Region::Bsp(space) => super::field_addr::Region::Bsp(space),
         })
     }
 

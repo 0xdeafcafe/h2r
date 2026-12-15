@@ -316,7 +316,7 @@ rest. What it shows follows what the tree has selected
 
 | The tree has | The side shows |
 |---|---|
-| nothing selected | A prompt to choose a tag or folder. Home holds **Continue** and **Recent**. |
+| nothing selected | the Tags tab's state below ("Empty and first-run states"): **Pick a tag** and the recent tags once the library is listed |
 | a folder (a click on its row) | the folder's **gallery**: a card for each tag under it, its own first |
 | a tag (a click on its row, a double-click on a gallery card) | the tag's editor; with Alt, its fields |
 
@@ -355,6 +355,34 @@ file, so an unsaved edit is not in it.
 A click on a card selects its tag; a double-click opens it. `tags.side`
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) answers the
 view, Home’s recent levels and the cards with each picture's state.
+
+#### Empty and first-run states
+
+With no tag open the Tags tab draws one state across the list and the
+centre: the bench holds it and the list stays quiet, so the two never
+disagree (`app/tags_side.rs` `TagsEmpty`, drawn by `ui/frame.rs`
+`tags_empty`). With a tag open the list says the same words from its top
+left (`ui/library.rs`). The setup task has one name everywhere: **Set up
+tag library**.
+
+| State | Title · hint | Actions, primary first |
+|---|---|---|
+| No level, no library | **No tags to browse** · Open a level, or set up the tag library to browse every map's tags. | **Open level…** · Set up tag library |
+| Level open, no library | **ascension's tags are ready** · 4,505 tags in this level. The library adds every other map. | **Browse ascension's tags** · Set up tag library |
+| Library building | **Building the tag library** · 3 of 31 maps read, and with a level open that its tags are browsable meanwhile | **Browse ascension's tags** with a level open |
+| Index failed | **Tags are unavailable** · the reason | Set up tag library |
+| Listed, no tag open | **Pick a tag** · the five recent tags as rows (`App::saved_tags`) | a row opens its tag |
+
+#### Previews
+
+A preview in a well (the stacked sheet, the aside) says under the picture
+what it draws and what it does not (`tag_preview::coverage`): a bitmap its
+first image at the top mip, a model its default variant, no shader
+animation. A preview that cannot draw shows **No preview** and the reason
+as a sentence inside the well, never an empty box (`tag_preview::no_preview`);
+a shader's failed render is a Failed band with the reason where the picture
+goes, and its textures, colours and vectors stay under it
+(`fields/shader.rs` `preview`).
 
 ### The windows and the panel
 
