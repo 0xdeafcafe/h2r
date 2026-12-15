@@ -7,13 +7,12 @@
 //! manager's add (`vt[+0x04]`, the contact commit with Halo's contact
 //! callback) and removal (`vt[+0x08]`) run in Rust ([`Halo`]); a manager
 //! past its property limit refuses as the commit's first exit does
-//! ([`Calls`]). eax is [`Added::eax`]; ecx and edx are known only where
-//! the call sets them itself ([`Added::ecx_edx`]).
+//! (`Halo`'s add answers `commit::Committed::Full`). eax is
+//! [`Added::eax`]; ecx and edx are known only where the call sets them
+//! itself ([`Added::ecx_edx`]).
 //!
-//! [`answer`] is the arm's entry: the moved and taken ends, with ecx and
-//! edx. A refusal or a cut is [`Fallback::Commit`] there. On a
+//! [`answer`] is the arm's entry: [`answer_all`], every end. On a
 //! [`Fallback`] the journal is discarded and nothing has been written.
-use crate::commit;
 use crate::convex;
 use crate::jacobian::Fpu;
 use crate::halo::calls::Halo;
@@ -28,9 +27,10 @@ pub enum Fallback {
     /// 16-byte aligned, a store is not plain writable memory, or the count
     /// is past 256.
     Memory,
-    /// The manager's add or removal declined. From [`answer`] also a
-    /// point the manager refused or one that cut the manifold back: the
-    /// ecx and edx those leave are not modelled.
+    /// The manager's add or removal declined: a manager whose `vt[+0x04]`
+    /// is not the contact commit or whose `vt[+0x08]` is not the removal,
+    /// or a commit that needs a guest call (`commit::Fallback::First`). The
+    /// lifted call then makes the add, whose own arm answers it.
     Commit,
     /// An unmasked float exception or an x87 stack not empty at the entry.
     Float,
@@ -64,49 +64,16 @@ pub fn fallbacks() -> [(&'static str, u64); 4] {
     Fallback::ALL.map(|f| (f.name(), FALLBACKS[f as usize].load(Ordering::Relaxed)))
 }
 
-/// The moved slot (eax) and ecx and edx at the return. A point that took
-/// a new slot (the manager's add ran, [`Added::Taken`]) leaves the count
-/// in eax and ecx and the ID word in edx.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Moved {
-    pub slot: u32,
-    pub ecx: u32,
-    pub edx: u32,
+/// `calls` with a note of whether the manager's add or removal was
+/// called, so that a decline of either is told from the call's own.
+struct Noted<'a> {
+    inner: &'a mut dyn PointCalls,
+    called: bool,
 }
 
-/// The calls out of `0x00302c70`, with a note of whether one was made.
-///
-/// The manager's add: when its `vt[+0x04]` is the contact commit
-/// ([`commit::ADD`]) and the manager holds more than
-/// [`commit::MAX_PROPERTIES`] properties, the commit returns at once
-/// (`0x00318de5`) with the low half of the eax it was entered with set to
-/// `0xffff`. The add-point call enters it with B in eax (`0x00302e1f`), so
-/// the add answers `B | 0xffff`, a refusal; the ecx and edx it leaves are
-/// not read past the refusal. Its frame stores are dead stack. Any other
-/// add, and every removal, goes to `inner`.
-pub struct Calls<'a> {
-    pub inner: &'a mut dyn PointCalls,
-    /// The manager's add or removal was called.
-    pub called: bool,
-}
-
-impl Calls<'_> {
-    fn full(j: &Journal, manager: u32) -> Result<bool, convex::Fallback> {
-        let word = |at: u32| j.get(at).ok_or(convex::Fallback::Memory);
-        let vt = word(manager)?;
-        if word(vt.wrapping_add(4))? != commit::ADD {
-            return Ok(false);
-        }
-        Ok(word(manager.wrapping_add(commit::manager::PROPERTIES))? as i32 > commit::MAX_PROPERTIES)
-    }
-}
-
-impl PointCalls for Calls<'_> {
+impl PointCalls for Noted<'_> {
     fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, convex::Fallback> {
         self.called = true;
-        if Self::full(j, manager)? {
-            return Ok(args[1] | 0xffff);
-        }
         self.inner.add(j, manager, args, esp)
     }
 
@@ -125,7 +92,7 @@ impl PointCalls for Calls<'_> {
 /// every way it ends, or the reason it declines. A call out that declines
 /// is [`Fallback::Commit`].
 pub fn answer_with(j: &mut Journal, args: &PointArgs, fpu: Fpu, calls: &mut dyn PointCalls) -> Result<Added, Fallback> {
-    let mut calls = Calls { inner: calls, called: false };
+    let mut calls = Noted { inner: calls, called: false };
     match manifold::add_point(j, args, fpu, &mut calls) {
         Ok(added) => Ok(added),
         Err(_) if calls.called => Err(Fallback::Commit),
@@ -142,21 +109,18 @@ pub fn answer_all(j: &mut Journal, args: &PointArgs, fpu: Fpu) -> Result<Added, 
     answer_with(j, args, fpu, &mut Halo::new(fpu))
 }
 
-/// The arm's entry: [`answer_all`] for a point that moves its slot or
-/// takes a new one, with the ecx and edx it leaves. A point the manager
-/// refuses, or one that cuts the manifold back, declines
-/// ([`Fallback::Commit`]): the arm writes ecx and edx.
-pub fn answer(j: &mut Journal, args: &PointArgs, fpu: Fpu) -> Result<Moved, Fallback> {
-    let added = answer_all(j, args, fpu)?;
-    match added.ecx_edx() {
-        Some((ecx, edx)) => Ok(Moved { slot: added.eax(), ecx, edx }),
-        None => Err(Fallback::Commit),
-    }
+/// The arm's entry: [`answer_all`], every end. A point that moves its slot
+/// or takes a new one sets ecx and edx itself ([`Added::ecx_edx`]); after
+/// a refusal or a cut they are scratch, which both callers (`0x002eede4`,
+/// `0x002fa965`) write before they read.
+pub fn answer(j: &mut Journal, args: &PointArgs, fpu: Fpu) -> Result<Added, Fallback> {
+    answer_all(j, args, fpu)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commit;
     use crate::mem::Words;
     use std::collections::HashMap;
 
@@ -212,8 +176,8 @@ mod tests {
         let added = answer_all(&mut j, &args(), FPU);
         assert_eq!(added, Ok(Added::Refused { eax: B | 0xffff }));
         assert!(!j.finish().contains_key(&COUNT));
-        // The arm's entry declines it: ecx and edx are the commit's.
-        assert_eq!(answer(&mut Journal::new(&h), &args(), FPU), Err(Fallback::Commit));
+        // The arm's entry answers it too; ecx and edx are scratch.
+        assert_eq!(answer(&mut Journal::new(&h), &args(), FPU), Ok(Added::Refused { eax: B | 0xffff }));
     }
 
     #[test]

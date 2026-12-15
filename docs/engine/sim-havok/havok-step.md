@@ -489,7 +489,8 @@ allocator model does not cover or its rows run past the buffer or the
 block,
 holds a motion whose two solver slots are not one of the six classes
 (`motion_solve`, every type), holds a constraint whose
-`vt[+0x24]` is not one of the seven ported classes, finds the solver
+`vt[+0x24]` is not one of the nine ported classes (the contact, the six
+joints, the mass-scaled and the driven contact, `jacobian::Class::of`), finds the solver
 tables unbuilt, runs under an unmasked float exception or would load a
 non-finite float into the x87 unit from memory (`float`), names an
 accumulator outside the island, is a contact retail would corrupt or

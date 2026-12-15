@@ -136,6 +136,32 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32, resume: bool) -> Resul
     Ok(handler.invoke(cpu, ctx, selector))
 }
 
+/// The contact commit's arm from `next`: a guest call is made with the
+/// arm's esp, ecx and argument already set, its return token where retail
+/// has its return site, and the kernel resumes when it returns; a return
+/// goes to the commit's caller.
+fn commit_step(
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    mut drive: engine::sim_physics::parity::CommitDrive,
+    next: engine::sim_physics::parity::CommitNext,
+) -> Result<TransferAbi, GuestFault> {
+    use engine::sim_physics::parity::{self, CommitNext};
+    match next {
+        CommitNext::Return { target } => Ok(TransferAbi::ret(target)),
+        CommitNext::Call { target } => {
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), target, "physics.contact.commit", move |cpu, ctx| {
+                let next = {
+                    let mut mem = ctx.memory();
+                    parity::commit_resume(&mut drive, cpu, &mut mem)
+                };
+                commit_step(cpu, ctx, drive, next)
+            })
+        }
+    }
+}
+
 /// A world entry's frame replay when its model takes the state, else the
 /// original.
 fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
@@ -277,18 +303,21 @@ fn install_physics(b: &mut Builder) {
         })
         .context_only()
         .after_feature("sim-submix");
-    // The contact commit, as the process call: Halo's contact callback and
-    // the manager's removal run in Rust. `ret 0x10`.
+    // The contact commit: the `Commit` kernel driven step by step, Halo's
+    // contact callback and the manager's removal in Rust, each other
+    // listener or removal a guest call at retail's esp whose return resumes
+    // the kernel (`commit_step`). Only a decline before any store runs the
+    // lifted original. `ret 0x10`.
     let commit = &points::HAVOK_CONTACT_COMMIT;
     b.raw()
         .implement(commit, PHYSICS, move |cpu, ctx, pc| {
             if pc == commit.base {
-                let step = {
+                let begun = {
                     let mut mem = ctx.memory();
-                    parity::commit_call_enter(cpu, &mut mem)
+                    parity::commit_begin(cpu, &mut mem)
                 };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
+                if let Some((drive, next)) = begun {
+                    return commit_step(cpu, ctx, drive, next);
                 }
             }
             original(cpu, ctx, pc, false)

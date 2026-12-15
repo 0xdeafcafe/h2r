@@ -4668,7 +4668,8 @@ fn point_cpu(fpu: Fpu) -> runtime::CpuAbi {
 
 /// The arm end to end: a moved point's prediction matches the lifted
 /// answer and an applied one leaves memory as it does; a point the
-/// manager must add declines (`commit`).
+/// manager must add declines (`commit`) here, the harness's manager being
+/// no contact commit.
 #[test]
 fn the_add_point_arm_answers_as_the_lifted_call() {
     let Some((image, base)) = ram() else { return };
@@ -4694,7 +4695,8 @@ fn the_add_point_arm_answers_as_the_lifted_call() {
         let mut applied = guest(&mem);
         let mut regs = cpu;
         assert!(prediction.apply(&mut regs, &mut applied), "seed {seed}");
-        assert_eq!((regs.eax, regs.esp), (prediction.moved.slot, STACK + 4), "seed {seed}");
+        assert!(matches!(prediction.added, Added::Moved { .. }), "seed {seed}: {:?}", prediction.added);
+        assert_eq!((regs.eax, regs.esp), (prediction.added.eax(), STACK + 4), "seed {seed}");
         let start = applied.mappings()[0].physical_start as usize;
         let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
         clear_frame([&mut lifted, &mut model], 4 * PT_ARGS.len() as u32);

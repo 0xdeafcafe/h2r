@@ -18,8 +18,9 @@ structure polygon builder's answering arm (slice 4,
 ([havok-convex.md](havok-convex.md)): the convex agent's separated
 pairs, the closest-feature query whole (its shapes' virtuals, triangle
 case `303dd0` and penetration call `30a6b0` in Rust), the add-point
-call on a point that moves its slot, and the contact commit `318c10`
-to its listener walk (Halo's callback and the tail stay lifted);
+call in every way it ends, and the contact commit `318c10` whole (the
+`Commit` kernel step by step, Halo's callback and the removal in Rust,
+every other listener a guest call);
 the island
 solve entry `31c100` (slice 2). The per-function `native_havok_solver`,
 `native_havok_support_vertices`, `native_havok_weld` and `native_mopp_box`
@@ -823,7 +824,7 @@ answered and declined since start.
 | `physics.agent.convex` | `2eeb40`, `ret 0x10` | answers |
 | `physics.agent.query` | `3048a0`, `ret 0x14` | answers |
 | `physics.agent.point` | `302c70`, `ret` | answers |
-| `physics.contact.commit` | `318c10` to `318320`, `ret 0x10` | answers to the walk |
+| `physics.contact.commit` | `318c10`, `ret 0x10` | answers, its guest listeners as guest calls |
 
 - **Broadphase.** The broadphase arm is one `implement` at `2e0350`.
   `broadphase::capture` predicts the whole `CpuAbi` but `eip` and every
@@ -885,14 +886,17 @@ answered and declined since start.
   case and its penetration call in Rust; every store above esp with eax,
   ecx and edx the query's; declines `memory`, `shape` (a virtual with no
   port), `float`, `monitor`, `unobserved` (`havok.islands`'s `query`).
-- **Add-point.** The same at `302c70`, a point that moves the slot it
-  matches (the slot's words with eax the slot, ecx and edx the point's
-  distance and weight) or takes a new one (the manager's add run in Rust);
-  declines `memory`, `commit` (the manager refused it or the manifold was
-  cut back), `float`, `unobserved` (`havok.islands`'s `point`).
-- **Contact commit.** The same at `318c10`, the whole call: the world
-  listener walk `318320` runs Halo's contact callback in Rust
-  (`sim_havok::halo`), as does the manager's removal. Declines `memory`, `full`, `first`, `grow`,
+- **Add-point.** The same at `302c70`, every way the call ends: a point
+  that moves the slot it matches, takes a new one, is refused by the
+  manager or cuts the manifold back to four (the manager's add and
+  removal run in Rust); declines `memory`, `commit` (the manager's add or
+  removal is not the one ported, or the commit needs a guest call),
+  `float`, `unobserved` (`havok.islands`'s `point`).
+- **Contact commit.** At `318c10`, the `Commit` kernel driven step by
+  step: Halo's contact callback and the manager's removal run in Rust
+  (`sim_havok::halo`), each other listener or removal is a guest call at
+  retail's esp that resumes the kernel, and only a decline before the
+  first guest call runs the lifted entry. Declines `memory`, `full`, `first`, `grow`,
   `motion`, `island`, `float`, `unobserved` (`havok.islands`'s `commit`;
   [havok-convex.md](havok-convex.md#the-commit-arm)).
 - **Declines.** A capture that refuses the state (float environment,

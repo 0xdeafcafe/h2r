@@ -51,7 +51,7 @@ Sizes are address spans between function starts (**E**,
 | Three world passes (Rust in the shell) | 3 frame ports with no caller left, each replaying retail's frame and returning into lifted callees at 9 resume sites | `engine/src/sim_physics/{world,world_passes}.rs` |
 | Island integrate | the shell runs it (row 11), so nothing reaches the answering arm or its frame replay (4 sites) for a decline; both stay installed until a later lane deletes them | `sim_physics::ISLAND_INTEGRATE`, `parity::integrate_enter` |
 | Deactivation test, broadphase batch, structure polygon, convex agent, closest-feature query, add-point | answering arms: capture a prediction on a `Journal`, apply its spans, decline by reason to the lifted entry | `engine/src/sim_physics/parity.rs`, `sim-bridge/src/sim_physics.rs` |
-| Contact commit | an answering arm for the whole call (`parity::commit_call_enter`: Halo's contact callback and the manager's removal in Rust); no hook names the tail `0x318d9b` | `sim_physics::contact_commit` |
+| Contact commit | an answering arm that drives the `Commit` kernel step by step (`parity::commit_begin`, `commit_resume`): Halo's contact callback and the manager's removal in Rust, each other listener or removal a guest call at retail's esp that resumes the kernel; a decline before the first guest call runs the lifted entry; no hook names the tail `0x318d9b` | `sim_physics::contact_commit` |
 | Motion pose, motion forces, MOPP box | compare-only arms | `parity::{MOTION_POSE, MOTION_FORCES, MOPP_BOX}` |
 | Island solve, allocator (4 entries) | ports with no guest call inside; an uncovered island or route runs lifted | `sim_physics::{island_solve,alloc}` |
 | Kernels | `Journal` over `Words`, 14.0k lines | `crates/engine/sim-havok/src` |
