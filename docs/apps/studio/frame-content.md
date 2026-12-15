@@ -223,7 +223,9 @@ wide
 
 The list draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
-no fonts the list and preview show the tokens and the picker says why.
+no fonts, or none for an icon, the list and preview draw an outlined box the
+size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
+and the picker says why. The field keeps the token.
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).

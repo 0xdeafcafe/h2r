@@ -538,7 +538,8 @@ impl InputTextCallbackHandler for Caret<'_> {
 }
 
 /// `text` as the game draws it from `pos`: words, and each icon as its glyph
-/// picture (as its token where the font has none), cut to `width`.
+/// picture (an outlined box, its code on hover, where the font has none),
+/// cut to `width`.
 fn draw_runs(ui: &Ui, sheet: Option<Sheet<'_>>, pos: [f32; 2], text: &str, width: f32, colour: [f32; 4]) {
     let dl = ui.get_window_draw_list();
     let h = ui.text_line_height();
@@ -561,13 +562,21 @@ fn draw_runs(ui: &Ui, sheet: Option<Sheet<'_>>, pos: [f32; 2], text: &str, width
                     dl.add_image(tex, [pos[0] + x, pos[1]], [pos[0] + x + h, pos[1] + h], a, b, theme::IMAGE);
                     x += h + 1.0;
                 }
+                // No picture for it: an outlined box the size of a glyph,
+                // so it reads as a missing icon, not as words of the
+                // string; its code is on hover (the field keeps its token).
                 None => {
-                    let token = format!("‹{unit:X}›");
-                    if x + ui.calc_text_size(&token)[0] > width {
+                    if x + h > width {
                         return;
                     }
-                    dl.add_text([pos[0] + x, pos[1]], colour, &token);
-                    x += ui.calc_text_size(&token)[0];
+                    let (a, b) = ([pos[0] + x + 1.5, pos[1] + 1.5], [pos[0] + x + h - 1.5, pos[1] + h - 1.5]);
+                    dl.add_rect(a, b, theme::FAINT).rounding(2.0).build();
+                    let q = ui.calc_text_size("?");
+                    dl.add_text([(a[0] + b[0] - q[0]) * 0.5, pos[1] + (h - q[1]) * 0.5], theme::FAINT, "?");
+                    if ui.is_window_hovered() && ui.is_mouse_hovering_rect(a, b) {
+                        ui.tooltip_text(format!("Missing icon ‹{unit:X}›: the game font has no picture for it"));
+                    }
+                    x += h + 1.0;
                 }
             },
         }
