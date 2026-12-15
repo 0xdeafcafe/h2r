@@ -33,7 +33,7 @@ native = [
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -184,6 +184,8 @@ film = { path = "../../live/film", optional = true }
 # Home's content sections (src/app/content_sources.rs): the disc folder's
 # scan, and the installer `h2 ark` runs, as a console job.
 cmd-import = { path = "../cmd-import", optional = true }
+# Extract's models: Live's glb writer and model pieces (app/extract/model.rs).
+cmd-live = { path = "../cmd-live", default-features = false, features = ["desktop"], optional = true }
 ark-install = { path = "../ark-install", optional = true }
 # The Open level picker's sources: the registry and the games' finders
 # (src/app/level_catalog.rs; docs/dev/multi-game.md, "Level sources").

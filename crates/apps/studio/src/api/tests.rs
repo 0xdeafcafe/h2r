@@ -76,6 +76,7 @@ mod problems_tests;
 mod jobs_tests;
 mod content_tests;
 mod imports_tests;
+mod extract_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod pixels_tests;

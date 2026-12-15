@@ -15,7 +15,7 @@ pub struct ExtractApi;
 
 macro_rules! pick {
     () => {
-        r#""tags?":"[string|integer] (names as the Tags tool writes them, group:path, or ids)","query?":"string (words of the path: a folder is its words)","kinds?":"[sound|model|bitmap|strings|scenario]","out?":"string (a folder; default <data>/extract/<map>)","options?":"{flac?,sound_json?,obj?,variants?:all|[name],variant_files?:nodes|separate,regions?:all|[name],permutations?:all|[name],lods?:finest|all,materials?,skeleton?,markers?,animations?:false|all|[name],collision?,physics?,up?:y|z,units?:metres|world,cube?:faces|cross,dds?,strings?:json|csv}""#
+        r#""tags?":"[string|integer] (names as the Tags tool writes them, group:path, or ids)","query?":"string (words of the path: a folder is its words)","kinds?":"[sound|model|bitmap|strings|scenario]","out?":"string (a folder; default <data>/extract/<map>)","options?":"{flac?,sound_json?,obj?,variants?:all|[name],variant_files?:nodes|separate,regions?:all|[name],permutations?:variant|each|[name],lods?:finest|all,materials?,skeleton?,markers?,animations?:false|all|[name],collision?,physics?,up?:y|z,units?:metres|world,cube?:faces|cross,dds?,strings?:json|csv}""#
     };
 }
 

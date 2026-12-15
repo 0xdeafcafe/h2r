@@ -30,7 +30,6 @@ use super::App;
 
 mod bitmap;
 mod data;
-pub mod glb;
 mod model;
 mod sound;
 pub mod wav;
@@ -291,7 +290,16 @@ impl Options {
                     }
                 }
                 "regions" => o.regions = names(key, v)?,
-                "permutations" => o.permutations = names(key, v)?,
+                // "variant" (or null): the variant's picks; "each": a set
+                // per permutation (`Some([])`); names: the first a region has.
+                "permutations" => {
+                    o.permutations = match v {
+                        Value::String(s) if s == "variant" => None,
+                        Value::String(s) if s == "each" => Some(Vec::new()),
+                        Value::String(_) => return Err("options.permutations: \"variant\", \"each\" or a list of names".into()),
+                        _ => names(key, v)?,
+                    }
+                }
                 "lods" => o.all_lods = word(key, v, &["all", "finest"])? == "all",
                 "materials" => o.materials = flag(key, v)?,
                 "skeleton" => o.skeleton = flag(key, v)?,
@@ -391,6 +399,10 @@ pub struct Extract {
     pub job: Option<Job>,
     /// The last run's rows, kept until the next starts.
     pub last: Vec<Written>,
+    /// The page's name lists as typed (comma-separated; empty is all):
+    /// variants, regions, permutations and clips, parsed into
+    /// [`Options`] by [`names`].
+    pub lists: [String; 4],
     /// Why the last start was refused.
     pub note: Option<String>,
 }
@@ -610,3 +622,10 @@ pub(crate) enum Out {
 #[cfg(test)]
 #[path = "extract_tests.rs"]
 mod tests;
+
+/// A typed list of names: `None` when empty (all), else each
+/// comma-separated name, trimmed.
+pub fn names(text: &str) -> Option<Vec<String>> {
+    let v: Vec<String> = text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    (!v.is_empty()).then_some(v)
+}

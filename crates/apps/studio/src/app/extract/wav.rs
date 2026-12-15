@@ -4,7 +4,7 @@
 
 /// A RIFF WAVE file of interleaved 16-bit PCM with `channels` channels.
 pub fn wav(pcm: &[i16], channels: u16, rate: u32) -> Vec<u8> {
-    sound_edit::Wave { channels: channels.max(1), rate, pcm: pcm.to_vec() }.to_wav()
+    ::sound_edit::Wave { channels: channels.max(1), rate, pcm: pcm.to_vec() }.to_wav()
 }
 
 /// FLAC's CRC-8 (polynomial 0x07) of a frame header.

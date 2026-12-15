@@ -221,7 +221,7 @@ fn options(ui: &Ui, app: &mut App) {
     theme::checkbox(ui, "Markers as empties##extract-markers", &mut o.markers);
     let mut anims = o.animations.is_some();
     if theme::checkbox(ui, "Animations from the jmad##extract-anims", &mut anims) {
-        o.animations = anims.then(Vec::new);
+        o.animations = anims.then(|| extract::names(&app.extract.lists[3]).unwrap_or_default());
     }
     ui.same_line();
     theme::checkbox(ui, "Collision##extract-collision", &mut o.collision);
@@ -239,6 +239,35 @@ fn options(ui: &Ui, app: &mut App) {
     if let Some(i) = choice(ui, "Units", "extract-units", &["Metres", "World units"], usize::from(o.units == Units::World)) {
         o.units = if i == 1 { Units::World } else { Units::Metres };
     }
+    // The name lists, comma-separated: what the run keeps.
+    let rows: [(&str, &str, &str); 4] = [
+        ("Variants", "extract-variants", "All variants"),
+        ("Regions", "extract-regions", "All regions"),
+        ("Permutations", "extract-perms", "The variant's; * for each its own"),
+        ("Clips", "extract-clips", "All clips (with Animations on)"),
+    ];
+    let label_w = rows.iter().map(|r| ui.calc_text_size(r.0)[0]).fold(0.0, f32::max) + theme::space().item_spacing[0];
+    for (k, (label, id, hint)) in rows.into_iter().enumerate() {
+        ui.align_text_to_frame_padding();
+        controls::readout(ui, label, Some(theme::DIM));
+        ui.same_line_with_pos(label_w);
+        ui.set_next_item_width(ui.content_region_avail()[0].max(80.0));
+        if ui.input_text(&format!("##{id}"), &mut app.extract.lists[k]).hint(hint).build() {
+            let text = app.extract.lists[k].trim().to_owned();
+            let o = &mut app.extract.options;
+            match k {
+                0 => o.variants = extract::names(&text),
+                1 => o.regions = extract::names(&text),
+                2 => o.permutations = if text == "*" { Some(Vec::new()) } else { extract::names(&text) },
+                _ => {
+                    if o.animations.is_some() {
+                        o.animations = Some(extract::names(&text).unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+    let o = &mut app.extract.options;
 
     theme::section_gap(ui);
     drawer::section(ui, "Bitmaps", None);

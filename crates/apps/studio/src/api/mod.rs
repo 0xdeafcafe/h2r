@@ -137,7 +137,7 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
-mod scenario;
+pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;

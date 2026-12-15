@@ -38,3 +38,85 @@ fn the_filter_takes_folder_words_and_kinds() {
     assert_eq!(filter(items.clone(), "", &[Kind::Model]).len(), 1);
     assert_eq!(filter(items, "sound fire", &[Kind::Model]).len(), 0);
 }
+
+#[test]
+fn permutations_read_as_the_variants_each_or_names() {
+    let o = |v: Value| Options::from_json(&json!({ "permutations": v })).unwrap().permutations;
+    assert_eq!(o(json!("variant")), None);
+    assert_eq!(o(json!("each")), Some(Vec::new()));
+    assert_eq!(o(json!(["damaged"])), Some(vec!["damaged".to_owned()]));
+    assert!(Options::from_json(&json!({"permutations": "all"})).is_err());
+    let each = Options { permutations: Some(Vec::new()), ..Options::default() };
+    assert_eq!(Options::from_json(&each.json()).unwrap(), each, "each round-trips");
+}
+
+#[test]
+fn typed_name_lists_split_on_commas() {
+    assert_eq!(names(" a, b ,,c "), Some(vec!["a".into(), "b".into(), "c".into()]));
+    assert_eq!(names("  "), None);
+}
+
+#[test]
+fn a_cube_cross_puts_each_face_in_its_cell() {
+    // Six 1x1 faces, face k coloured k.
+    let faces: Vec<Vec<u8>> = (0..6u8).map(|k| vec![k, k, k, 255]).collect();
+    let refs: Vec<&[u8]> = faces.iter().map(Vec::as_slice).collect();
+    let (w, h, px) = bitmap::cross(1, 1, &refs);
+    assert_eq!((w, h), (4, 3));
+    let at = |x: usize, y: usize| px[(y * 4 + x) * 4];
+    // +X right of +Z, -X left, +Y above, -Y below, -Z at the far right.
+    assert_eq!([at(2, 1), at(0, 1), at(1, 0), at(1, 2), at(1, 1), at(3, 1)], [0, 1, 2, 3, 4, 5]);
+    assert_eq!(px[3], 0, "an empty cell is transparent");
+}
+
+#[test]
+fn a_dds_holds_every_level_as_bgra() {
+    let level = |level: u32, w: u32| assets::Level { face: 0, level, width: w, height: w, depth: 1, rgba: [1, 2, 3, 4].repeat((w * w) as usize) };
+    let dds = bitmap::dds(tags::TextureKind::D2, &[level(0, 2), level(1, 1)]);
+    assert_eq!(&dds[..4], b"DDS ");
+    assert_eq!(u32::from_le_bytes(dds[28..32].try_into().unwrap()), 2, "mip count");
+    assert_eq!(dds.len(), 128 + (4 + 1) * 4);
+    assert_eq!(&dds[128..132], &[3, 2, 1, 4]);
+}
+
+#[test]
+fn an_obj_reads_back_as_one_primitive_per_object() {
+    let text = "o a\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\no b\nv 5 5 5\nf 2 3 5\n";
+    let groups = model::obj_groups(text);
+    assert_eq!(groups.len(), 2);
+    assert_eq!((groups[0].0.as_str(), groups[0].1.indices.len()), ("a", 6), "a quad is a fan of two");
+    assert_eq!(groups[1].1.positions[2], [5.0, 5.0, 5.0]);
+}
+
+#[test]
+fn reframing_for_z_up_undoes_the_writers_turn_and_scales() {
+    use cmd_live::live_geometry::to_gltf;
+    use cmd_live::live_models::{IDENTITY, Model, Primitive};
+    let mut frame = IDENTITY;
+    frame[3] = [1.0, 2.0, 3.0, 1.0];
+    let mut m = Model {
+        primitives: vec![Primitive { positions: vec![[1.0, 2.0, 3.0]], normals: vec![[0.0, 0.0, 1.0]], ..Primitive::default() }],
+        nodes: vec![("n".into(), frame)],
+        ..Model::default()
+    };
+    // Z up, metres: after the glb writer's own turn the stored point is
+    // the game's, scaled.
+    let o = Options { up: Up::Z, ..Options::default() };
+    model::reframe(&mut m, &o);
+    let s = WORLD_UNIT_M;
+    assert_eq!(to_gltf(m.primitives[0].positions[0]), [s, 2.0 * s, 3.0 * s]);
+    let t = m.nodes[0].1[3];
+    assert_eq!(to_gltf([t[0], t[1], t[2]]), [s, 2.0 * s, 3.0 * s]);
+    assert_eq!(to_gltf(m.primitives[0].normals[0]), [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn strings_csv_quotes_what_needs_it() {
+    let langs = tags::localization::Language::ALL.len();
+    let mut texts = vec![String::new(); langs];
+    texts[0] = "Hello, \"you\"".into();
+    let csv = data::strings_csv_text(&[("0x01".into(), "greeting".into(), texts)]);
+    let mut lines = csv.lines();
+    assert!(lines.next().unwrap().starts_with("id,name,"));
+    assert!(lines.next().unwrap().starts_with("0x01,greeting,\"Hello, \"\"you\"\"\","));
+}
