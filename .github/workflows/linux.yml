@@ -77,8 +77,12 @@ jobs:
       # fails if either does.
       - name: Clippy workspace and tests, and build h2
         run: |
-          # Memory in use each minute, to read a killed run by.
-          ( while sleep 60; do free -m | awk 'NR==2{u=$3} NR==3{s=$3} END{print "memory: " u " MiB used, swap " s " MiB"}'; done ) &
+          # Memory in use each minute and the largest rustc, to read a
+          # killed run by.
+          ( while sleep 60; do
+              free -m | awk 'NR==2{u=$3} NR==3{s=$3} END{print "memory: " u " MiB used, swap " s " MiB"}'
+              ps -eo rss=,args= --sort=-rss | head -3 | awk '{n=""; for (i=2;i<=NF;i++) if ($i=="--crate-name") n=$(i+1); t=index($0," --test ")?" (test)":""; printf "  %d MiB %s%s\n", $1/1024, n, t}'
+            done ) &
           status=0
           cargo clippy --locked --workspace --all-targets --keep-going -- \
             -A clippy::type_complexity -A clippy::too_many_arguments \
