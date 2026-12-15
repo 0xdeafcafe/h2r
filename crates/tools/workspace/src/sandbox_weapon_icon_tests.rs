@@ -247,6 +247,7 @@ mod source {
         let mut r = resolve(vec![aa, bb], &held).unwrap();
         let m = Mix {
             campaign_overrides: Default::default(),
+            multiplayer_characters: None,
             hud: "aa".into(),
             weapons: "bb".into(),
             vehicles: "aa".into(),

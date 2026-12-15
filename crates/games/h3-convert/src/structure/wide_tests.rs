@@ -83,7 +83,8 @@ fn pieces_on_two_lightmap_pages_are_refused() {
 #[test]
 fn a_cluster_with_no_triangles_is_none_and_keeps_its_empty_block() {
     let empty = Section::default();
-    let pieces = pieces(&empty, &[(0, Section::default())], 0);
+    let parts = [(0, Section::default())];
+    let pieces = pieces(&empty, &parts, 0);
     assert!(pieces.is_empty(), "a piece with no triangles is left out");
     let c = cluster(&pieces, opaque).unwrap();
     assert!(c.wide.is_empty());
