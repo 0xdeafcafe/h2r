@@ -320,9 +320,9 @@ as one page of the strip, never as a window over the frame
   The model editor's tab follows edit mode: a section entering it brings
   the tab forward unless the tab was closed on that section, and edit mode
   ending closes it.
-- **The page.** The tool's page header (`controls::page_header`: its glyph,
-  its name, `tool`, and the section or bitmap it is on), then the tool's
-  controls and body, scrolling under it.
+- **The page.** The [page head](design-standards.md#page-head) (its glyph,
+  its name, and the section or bitmap it is on as the subtitle), then the
+  tool's controls and body, scrolling under it.
 - **State.** A tool's state is the app's, so its tab comes back as it was
   left, and closing it loses nothing: no tool page asks before it closes.
 

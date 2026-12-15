@@ -46,7 +46,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 
 | Column | Holds |
 |---|---|
-| Head | title, the character, **Choose character...**, **Undo**, **Redo**, **Reset pose**, **Mirror pose**, the last result line |
+| Head | the [page head](design-standards.md#page-head): **Pose**, the character as its subtitle, **Choose character...**, **Undo**, **Redo**, **Reset pose**, **Mirror pose**; the last result is the stat line under it |
 | Bones (240 px) | the Animation window's skeleton tree (`ui::anim::skeleton::Skeleton`), then **Presets**: a name, **Save**, and a row per preset that applies it |
 | Stage | **Front**, **Side**, **3/4**, **Frame**, **Rotate** \| **Move**, the posed character, its bone points and lines, the gizmo on the selected bone |
 | Inspector (300 px) | the selected bone's **Yaw**, **Pitch**, **Roll** dials and **X**, **Y**, **Z** bars (local to its parent), **Reset bone**, **Mirror to** its opposite; **Face**: what drives the mouth, **Mouth**, **Sound...**, **Play**/**Stop**, **At**; **Stage**: backdrop (dark, mid, light) and light (camera, top, rim) |
