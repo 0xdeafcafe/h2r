@@ -55,7 +55,7 @@ pub struct Halo3 {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Defer {
     /// Convert every stale map: `h2 import`, `h2 package prepare`, and the
-    /// start of `h2 play`, `run` and `serve` with `H2_IMPORT_WAIT` on.
+    /// start of `h2 play`, `run` and `serve` (unless `H2_IMPORT_LATER` is on).
     #[default]
     Nothing,
     /// The start of `h2 play`, `run` and `serve`: a stale map whose level

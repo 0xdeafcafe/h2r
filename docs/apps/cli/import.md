@@ -68,7 +68,7 @@ does not hold up the boot: the start leaves it for after boot
 (`Defer::Stale`), says which in one `import: halo3:` line, and converts it in
 the background while the game runs, multiplayer maps first and a picked level
 before all ([Halo 3, After boot](../../games/h3/import.md#after-boot)).
-`H2_IMPORT_WAIT=1` converts them before boot. `h2 import` and
+This happens only with `H2_IMPORT_LATER=1`; unset, they convert before boot. `h2 import` and
 `h2 package prepare` always convert every stale map.
 
 Studio starts its editor game from installed content. For a lab run targeting
