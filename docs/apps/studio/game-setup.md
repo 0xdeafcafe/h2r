@@ -310,9 +310,10 @@ Export and Playtest until corrected.
 
 Without the disc's definitions the sections are the built-in model's
 (`variants::schema::FALLBACK_SECTIONS`, one per setting:
-`fallback_section`), settings no source names sit in a closed
-**Unidentified settings** fold, and the settings note says how they were
-read (`editor_core::variant_sources::NO_DISC`).
+`fallback_section`), and the settings note says how they were read
+(`editor_core::variant_sources::NO_DISC`). A setting no source names
+(`Setting <n>`, `presets::unidentified`) has no row: the form leaves its
+value as the preset has it, and the Rules lens shows a line that sets one.
 
 Each change is one step of the lens's own history (`PresetsPage::steps`):
 Edit > Undo and Redo, and Cmd+Z, while the lens is in front put back the
