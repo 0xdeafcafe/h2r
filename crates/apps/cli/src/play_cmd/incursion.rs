@@ -50,8 +50,18 @@ pub(super) struct Companion {
 }
 
 impl Companion {
-    pub fn start(data: &Path, closer: app::Closer) -> Result<Self> {
-        let want = identity(app::BuildInfo::baked().sha)?;
+    // The preflight child is never acknowledged. It cannot attach to
+    // the menu's game. The relaunched game verifies its own child again.
+    #[cfg(unix)]
+    pub(super) fn preflight(data: &Path) -> Result<()> {
+        let path = Self::endpoint()?;
+        let (child, want, hello) = Self::hello(&path, data, Some(0))?;
+        let check = acknowledge(&want, &hello, std::io::sink());
+        drop(child);
+        check
+    }
+
+    fn endpoint() -> Result<std::path::PathBuf> {
         let path = boot::agent_glue::socket_from_env()
             .or_else(boot::agent_glue::discoverable_socket)
             .context(
@@ -64,23 +74,23 @@ impl Companion {
             ),
             "Incursion requires a local game socket"
         );
-        ensure!(
-            !path.exists()
-                || matches!(
-                    agent_proto::discover::probe(&path, Duration::from_secs(1)),
-                    agent_proto::discover::Probe::Stale
-                ),
-            "Incursion game socket {} is already in use",
-            path.display()
-        );
+        Ok(path)
+    }
 
+    fn hello(
+        path: &Path,
+        data: &Path,
+        options: Option<u32>,
+    ) -> Result<(OwnedChild, String, String)> {
+        let want = identity(app::BuildInfo::baked().sha)?;
         let mut command = crate::tools::studio::companion()?;
         let editor = command.get_program().to_owned();
+        command.arg("--incursion-companion").arg(path).arg(data);
+        if let Some(bits) = options {
+            command.arg(bits.to_string());
+        }
         let mut process = OwnedChild(
             command
-                .arg("--incursion-companion")
-                .arg(&path)
-                .arg(data)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
@@ -107,12 +117,28 @@ impl Companion {
         let hello = hello
             .recv_timeout(Duration::from_secs(10))
             .with_context(|| format!("waiting for the Incursion build identity from {editor:?}"))?;
+        Ok((process, want, hello))
+    }
+
+    pub fn start(data: &Path, closer: app::Closer, options: Option<u32>) -> Result<Self> {
+        let path = Self::endpoint()?;
+        ensure!(
+            !path.exists()
+                || matches!(
+                    agent_proto::discover::probe(&path, Duration::from_secs(1)),
+                    agent_proto::discover::Probe::Stale
+                ),
+            "Incursion game socket {} is already in use",
+            path.display()
+        );
+
+        let (mut process, want, hello) = Self::hello(&path, data, options)?;
         let pipe = process
             .0
             .stdin
             .as_mut()
             .context("missing Incursion companion input")?;
-        acknowledge(&want, &hello, pipe).with_context(|| format!("checking {editor:?}"))?;
+        acknowledge(&want, &hello, pipe)?;
         let (stop, rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("incursion-companion".into())

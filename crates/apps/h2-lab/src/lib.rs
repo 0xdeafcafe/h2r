@@ -19,6 +19,7 @@ mod lan;
 pub mod proto;
 mod service;
 mod simbench;
+mod testrun;
 mod takeover;
 mod transfer;
 mod watch;
@@ -52,6 +53,7 @@ pub(crate) static HELP: Help = Help {
         ("buildtime", "time Rust edit-loop builds, one arm per revision"),
         ("bake", "bake lightmaps on the host"),
         ("build", "build a commit's image or check selected Rust packages"),
+        ("test", "run Rust test suites with cargo xtask test"),
         ("wait <ID>", "wait for a job to finish"),
         ("stop <ID>", "stop a job (SIGTERM, then SIGKILL after 5 s)"),
         ("clean", "free the host's disk"),
@@ -160,6 +162,7 @@ fn verb_help(verb: &str) -> Option<&'static Help> {
         "buildtime" => &buildtime::HELP_BUILDTIME,
         "bake" => &bake::HELP_BAKE,
         "build" => &client::HELP_BUILD,
+        "test" => &client::HELP_TEST,
         "wait" => &client::HELP_WAIT,
         "clean" => &client::HELP_CLEAN,
         "kache" => &client::HELP_KACHE,

@@ -1,7 +1,7 @@
 //! The game worker is the sole writer. No Rush calls and no shared locks
 //! held across geometry work, game waits, or publication.
 use super::{
-    Config, Shared,
+    Config, MenuOptions, Shared,
     creative::{Counts, Director},
     gate::{Action, Decision, Plan, Zone},
     place::{self, MAX_INDEX, Place},
@@ -323,11 +323,12 @@ struct Prepared {
 }
 
 impl Prepared {
-    fn spare(index: u32) -> Result<Option<Self>, String> {
+    fn spare(index: u32, menu: MenuOptions) -> Result<Option<Self>, String> {
         if index > MAX_INDEX {
             return Ok(None);
         }
-        let plan = Plan::default();
+        let mut plan = Plan::default();
+        menu.apply(index, &mut plan, None);
         let place = place::build(index, &plan.design)?;
         Ok(Some(Self {
             place,
@@ -399,12 +400,12 @@ struct Run {
 }
 
 impl Run {
-    fn new(epoch: u64, traversal: bool) -> Result<Self, String> {
+    fn new(epoch: u64, config: &Config) -> Result<Self, String> {
         let place = place::canyon()?;
         Ok(Self {
             epoch,
-            traversal,
-            native: false,
+            traversal: config.traversal,
+            native: config.native,
             native_encounter: None,
             revision: 0,
             index: 0,
@@ -412,10 +413,10 @@ impl Run {
             place,
             current: None,
             pending: None,
-            spare: Prepared::spare(1)?,
+            spare: Prepared::spare(1, config.menu)?,
             encounter: Value::Null,
             watch: Watch::default(),
-            director: None,
+            director: config.neural_seed.map(|_| Director::new(config.menu)),
             redirect_zone: None,
             recent: VecDeque::new(),
         })
@@ -827,7 +828,8 @@ impl Run {
             }
         }
         // Reserve another checked continuation BEFORE opening this exit.
-        let spare = Prepared::spare(index + 1)?;
+        let menu = self.director.as_ref().map(|d| d.menu).unwrap_or_default();
+        let spare = Prepared::spare(index + 1, menu)?;
         let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
             crate::director::expedition::publish::publish_destination(
                 game,
@@ -1074,9 +1076,7 @@ pub(super) fn drive(
             }
         }
     }
-    let mut run = Run::new(epoch, config.traversal)?;
-    run.native = config.native;
-    run.director = config.neural_seed.map(|_| Director::default());
+    let mut run = Run::new(epoch, config)?;
     let first = driver::sample(link, epoch, None)?;
     if !config.observe_only
         && (first.dead
@@ -1212,6 +1212,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn checked_reserves_keep_menu_objectives_and_nonterminal_exits() {
+        use super::super::gate::Sequence;
+        for (word, sequence, exit) in [
+            (5, Sequence::Single, place::Exit::Tunnel),
+            (10, Sequence::Relay, place::Exit::Pass),
+            (11, Sequence::Either, place::Exit::Pass),
+        ] {
+            let menu = MenuOptions::try_from(word).unwrap();
+            for index in 1..=MAX_INDEX {
+                let spare = Prepared::spare(index, menu).unwrap().unwrap();
+                assert_eq!(spare.plan.sequence, sequence);
+                assert!(spare.plan.design.section.is_none());
+                if index < MAX_INDEX {
+                    assert_eq!(spare.plan.design.exit, exit);
+                }
+            }
+            assert!(Prepared::spare(MAX_INDEX + 1, menu).unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn a_warned_move_requires_a_current_view_and_never_changes_the_order() {
         struct Host(usize);
         impl GameLink for Host {
@@ -1231,7 +1252,7 @@ mod tests {
                 )
             }
         }
-        let mut run = Run::new(17, false).unwrap();
+        let mut run = Run::new(17, &Config::default()).unwrap();
         run.index = 1;
         run.place = run.spare.take().unwrap().place;
         let route = deck_route(&run.place, false);
@@ -1292,7 +1313,7 @@ mod tests {
 
     #[test]
     fn the_yard_patrol_can_see_voluntary_visits_at_both_dispatch_windows() {
-        let mut run = Run::new(17, false).unwrap();
+        let mut run = Run::new(17, &Config::default()).unwrap();
         run.index = 1;
         for (side, scale) in [("north", "compact"), ("south", "wide")] {
             let design = serde_json::from_value(json!({"side":side, "scale":scale})).unwrap();
@@ -1326,7 +1347,7 @@ mod tests {
 
     #[test]
     fn elevated_service_deck_and_terminal_have_real_boundaries() {
-        let mut run = Run::new(17, false).unwrap();
+        let mut run = Run::new(17, &Config::default()).unwrap();
         run.index = MAX_INDEX;
         run.place = place::build(MAX_INDEX, &Default::default()).unwrap();
         let sample = |p| Sample {

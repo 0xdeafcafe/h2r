@@ -6,7 +6,7 @@
 mod fit;
 
 use super::super::{
-    gate::{Plan, Sequence, Zone},
+    gate::{MenuOptions, Plan, Sequence, Zone},
     place::{Approach, Design, Exit, Kind, MAX_INDEX, Scale, Side},
 };
 use serde_json::{Value, json};
@@ -197,6 +197,24 @@ pub(in crate::director::live) fn propose(
     history: &[Design],
     attempt: u32,
 ) -> (Plan, Value) {
+    propose_with_menu(
+        seed,
+        slot,
+        signals,
+        history,
+        attempt,
+        MenuOptions::default(),
+    )
+}
+
+pub(super) fn propose_with_menu(
+    seed: u32,
+    slot: u32,
+    signals: [f32; 6],
+    history: &[Design],
+    attempt: u32,
+    menu: MenuOptions,
+) -> (Plan, Value) {
     static FIT: OnceLock<fit::Policy> = OnceLock::new();
     let policy = FIT.get_or_init(fit::train);
     // At 0.6 wu over the centre line the common lower banks in
@@ -212,7 +230,10 @@ pub(in crate::director::live) fn propose(
     let mut draw = |_| {
         vary(&mut x, &mut rng);
         let y = policy.predict(&x);
-        let plan = decode(&y, slot, prior);
+        let mut plan = decode(&y, slot, prior);
+        // Rank what the player will see. A forced tunnel uses this same
+        // draw's section even when its unconstrained exit was a pass.
+        menu.apply(slot, &mut plan, Some(section(&y)));
         let rank = novelty(&plan.design, history, slot);
         (plan, y, rank)
     };

@@ -1,6 +1,6 @@
 # The lab: driving runs, hosts, benchmarks and recordings
 
-Status: Built. The agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs and recordings. Part of [The lab](lab.md).
+Status: Built. The agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, build-time benchmarks, test runs, Theater runs and recordings. Part of [The lab](lab.md).
 
 ## Driving a run: the agent API
 
@@ -30,8 +30,12 @@ Stdout, stderr and the exit code come back to the driver, so scripts and
 `expect` lines behave as with a local `h2 agent`. `--timeout S` (default 300,
 at most 7200) is how long the call may take, and is the call's socket
 timeout; give a `capture` or a `wait` more than it needs. The host waits up
-to two minutes for a just-started game's socket to appear. The call is
-refused while the job is still building and once the run has ended.
+to two minutes for a just-started game's socket to appear. On a run still
+queued, waiting for the player or building, the call waits until the run
+is `running` (`run_socket`, `crates/apps/h2-lab/src/host.rs`); `--timeout`
+does not bound that wait, only the call. The call is refused on a job
+that is not a run and once the run has ended. To wait without a call, use
+`h2 lab wait <id> --until running --timeout S`.
 
 `flight show` takes a bare file name and always reads through the job's
 socket. Use `trace.list` to find file names and `input.list` to find
@@ -587,6 +591,71 @@ fails the job. A stop restores the file in flight.
 
 `h2 lab runs` and `wait` show the table's first six columns as the job's
 summary.
+
+## Test runs
+
+`h2 lab test` runs Rust test suites on the lab host through the
+repository's own runner, `cargo xtask test`, so suites that need the
+retail XBE or ISO run on the quiet Mac with its disc. GitHub runners have
+no disc. It builds no game image and starts no game. Code:
+`crates/apps/h2-lab/src/testrun.rs` (the runner's arguments, the disc
+variables, the summary parser), `test_packages` in
+`crates/apps/h2-lab/src/host.rs`, `parse_test_args` in
+`crates/apps/h2-lab/src/client.rs` and the `Test` request in
+`crates/apps/h2-lab/src/proto.rs`.
+
+```sh
+h2 lab test --host lab-mac --name "map suite" --branch master -p map --wait
+h2 lab test --host lab-mac --name "disc tier" -p engine -p lift --disc --wait --to /tmp/lab
+h2 lab test --host lab-mac --name one -p h2-lab -E 'test(/summary/)' --wait
+```
+
+| Flag | Becomes |
+|---|---|
+| `--name TEXT` | the job's label, as for a run (required) |
+| `--branch NAME`, `--rev REV`, `--no-sync` | the commit, as for a build: a branch is synced first, a rev must be on the host |
+| `-p`, `--package PKG` | `-p PKG` for the runner; repeatable, 1 to 32 distinct literal package names, as for `build --check` |
+| `-E`, `--filter EXPR` | one nextest filter expression, passed as `--filter=EXPR`; up to 1024 printable bytes, not starting with `-`. A filtered run has no ledger and no doctests, as with a local `cargo xtask test -E` |
+| `--disc` | the runner's disc tier too, with the host's disc (below) |
+| `--wait [--to DIR]` | wait, fetch the run, print the job, its summary and where it went; exit 1 when the job failed |
+
+The host checks out the commit in `src/current/` (then `git lfs pull`,
+best effort), as a check does, and runs `cargo xtask test -p PKG...
+[--disc] [--filter=EXPR]` there at nice +15, with the lab's worker budget,
+in the one Cargo target, with incremental compilation off. The host's own
+`H2_*` variables are dropped. Afterwards the host trims the debug profile
+of the target to its budget. The host needs `cargo-nextest`, which the
+runner calls.
+
+`--disc` sets the disc variables from the host's
+[`--disc`](lab.md#host-files-and-flags): `H2_DISC` is that image, and
+`H2_XBE` (`default.xbe`), `H1_ISO` (`halo1.iso`) and `H2_ORACLE_FIXTURES`
+(`oracle/*.jsonl`) come from its folder, each only when the file is there
+(`disc_env`). The runner keeps a variable that is set, so these win over
+the checkout's `disc/`. Without `--disc` none is set, as in a local run.
+`test.log` names the variables the job set.
+
+The job takes the host's activity lock, queue place and [player
+consent](lab-consent.md#player-consent-before-a-job) like a build, and is
+`running` while the runner builds and runs the tests, so a game the player
+opens during it gets the usual question. The runner's exit status is the
+job's: a failing test ends the job `failed` with `exit 1`.
+
+`runs/<id>/test.log` holds the checkout and the runner's output. The host
+reads it when the job ends and keeps a summary in `meta.json`:
+
+| Field | Holds |
+|---|---|
+| `tests.results` | whether any run reported counts; false when the build or a check failed first |
+| `tests.passed`, `tests.failed` | nextest's `Summary` lines and libtest's `test result:` lines (doctests, the disc tier's `cargo test` steps), summed |
+| `tests.ignored` | libtest's ignored tests and nextest's skipped ones (ignored, or left out by `-E`), summed over the runs |
+| `tests.ledger` | packages the runner skipped because they passed before with the same inputs |
+| `tests.failures` | each failed test (up to 200): `name` is nextest's `<binary id> <test>` or libtest's `<crate> <test>`, `message` the `thread '…' panicked at` line and up to five lines under it |
+| `summary` | the counts line, then the first 20 failures with their messages |
+
+A captured test's own `test result:` line inside nextest's output is not
+counted again. A test nextest retries and then passes is not a failure.
+`h2 lab runs` and `wait` print the summary lines.
 
 ## Theater runs
 

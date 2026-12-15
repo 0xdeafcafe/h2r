@@ -4,6 +4,49 @@ use std::collections::BTreeSet;
 const NEUTRAL: [f32; 6] = [0.5, 0.5, 0., 0., 0., 0.];
 
 #[test]
+fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
+    for bits in 0u32..12 {
+        let menu = MenuOptions::try_from(bits).unwrap();
+        let mut history = Vec::new();
+        for slot in 1..=MAX_INDEX {
+            let (plan, receipt) = propose_with_menu(42, slot, NEUTRAL, &history, 0, menu);
+            let scores: Output = serde_json::from_value(receipt["head_scores"].clone()).unwrap();
+            let raw = decode(&scores, slot, receipt["cover_prior"].as_f64());
+            let mut expected = raw.clone();
+            if bits & 3 != 0 {
+                expected.sequence = SEQUENCES[((bits & 3) - 1) as usize];
+            }
+            if slot < MAX_INDEX {
+                match bits >> 2 {
+                    1 => {
+                        expected.design.exit = Exit::Tunnel;
+                        expected.design.section = Some(section(&scores));
+                    }
+                    2 => {
+                        expected.design.exit = Exit::Pass;
+                        expected.design.section = None;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(plan, expected, "bits {bits}, slot {slot}");
+            if bits == 0 {
+                assert_eq!(
+                    propose(42, slot, NEUTRAL, &history, 0),
+                    (plan.clone(), receipt.clone())
+                );
+            }
+            let (repeats, _) = novelty(&plan.design, &history, slot);
+            assert_eq!(receipt["layout_repeats"], repeats);
+            history.push(plan.design);
+        }
+    }
+    for invalid in [12, 13, 14, 15, 16, u32::MAX] {
+        assert!(MenuOptions::try_from(invalid).is_err());
+    }
+}
+
+#[test]
 fn fresh_fit_replays_and_generalizes_to_unseen_procedural_targets() {
     let (_, receipt) = propose(42, 1, NEUTRAL, &[], 0);
     let model = fit::train();

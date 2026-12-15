@@ -1,17 +1,22 @@
-# Halo 2 connected navigation composition
+# Connected navigation composition
 
-Train on the station JSONL produced by [connections](../connections/main.go) from Studio's Halo 2 native navigation surveys. Run from this directory.
+Train on one game's station JSONL in one mode at a time. Run from this directory. Use `-game halo1`, `-game halo2` or `-game halo3` together with `-mode sp` for single player or `-mode mp` for multiplayer. Each station must declare both values exactly. Mixed inputs fail the run. Use the same flags for inference with that model.
 
 ```sh
-GOCACHE="$TMPDIR/train-gocache" go test main.go main_test.go
-GOCACHE="$TMPDIR/train-gocache" go run main.go < connected.jsonl > composition.json
+go test main.go main_test.go
+go run main.go -game halo2 -mode sp < halo2-sp.jsonl > halo2-sp.json
+go run main.go -game halo2 -mode sp -predict halo2-sp.json < pair.jsonl
 ```
-
-Every station requires an explicit `"game":"halo2"` tag. The trainer refuses missing or different identities, nonpositive area, missing measurements, repeated or skipped steps and runs shorter than three stations. Keep unrelated games out of the survey itself. A tag alone cannot authenticate its source.
 
 ```json
-{"game":"halo2","map":"05a_deltaapproach","bsp":0,"run":"example","step":2,"area":31.125,"degree":2,"rise":0.186}
+{"game":"halo2","mode":"sp","map":"05a_deltaapproach","bsp":0,"run":"example","step":2,"area":31.125,"degree":2,"rise":0.186}
 ```
+
+Keep the two Studio navigation sources separate. [Native sectors](../connections/main.go) use `"source":"nav.pathfinding"`. Omission means native for compatibility. [Bot walk portals](../botpaths/main.go) require `"source":"nav.bots"`. An empty, null, unknown or mixed source fails. Each mode-bound profile and prediction records the exact source. Inference requires a matching profile and pair. Refit a mode-bound profile if it lacks an explicit navigation source.
+
+The trainer refuses missing measurements, nonpositive area, repeated or skipped steps and runs shorter than three stations. Use the canonical map stem for every BSP and variant of the same map. Audit shared floors and source identity before converting to scalar measurements. Station numbers alone cannot authenticate a tag or detect duplicated polygons.
+
+Omit both flags to replay the original Halo 2 [connections](../connections/main.go) corpus. This format requires `"game":"halo2"` with no mode tag and native navigation only. Its folds and output omit the explicit-mode extensions. Commands below without game or mode flags use this format.
 
 ## From three stations to one supervised example
 
@@ -23,9 +28,16 @@ The target compares next area with current area. Ratios above 1.35 mean opening.
 
 ## Evaluation
 
-Refit from scratch for each whole-map holdout. Hold out 05a_deltaapproach with 05b_deltatowers, and 01a_tutorial with 01b_spacestation, because these pairs share geometry. Also hold out 07a_highcharity with 07b_forerunnership as a conservative location split. This requires at least two independent groups. Within training, give each map equal mass and divide that mass equally among its directed windows. Both frequency baselines use those same rows and weights.
+Refit from scratch for each whole-map holdout. Halo 2 campaign folds keep 05a_deltaapproach with 05b_deltatowers, 01a_tutorial with 01b_spacestation and 07a_highcharity with 07b_forerunnership. Explicit Halo 2 single player also groups 06a_sentinelwalls with 06b_floodzone. Halo 1 single player groups a10/d40, a50/d20 and b40/c40. Halo 3 single player groups 040_voi/050_floodvoi. For campaign split selection, remove an optional `game/<game>/sp/` path and matching title prefix such as `halo3_` before matching the map stem. Aliases retain their own per-map scores. Multiplayer uses whole map names without campaign grouping. This requires at least two independent groups. Within training, give each map equal mass and divide that mass equally among its directed windows. Both frequency baselines use those same rows and weights.
 
 The pooled predictor uses unconditional training class frequencies. The area predictor conditions them on the current footprint, with lower-inclusive cuts at 4, 8, 16, 24, 32, 40 and 48 square world units. Empty bins use the pooled predictor. Multiclass Brier sums squared error across the three probabilities, averages across a map's directed windows and finally averages across maps. Negative deltas favour the network. The exported model and frequency tables fit all maps.
+
+Explicit cohorts include `validation.decisions` for each map and across maps. Each rule scores both `network` and `area` using the same held-out rows.
+
+- `ordinary` selects the largest probability.
+- `balanced` selects the largest ratio of probability to that class's training frequency, skipping classes absent from training. Ties use class order. Only validation uses these rules. Training, inference and Brier retain the original probabilities.
+
+Precision, recall and F1 follow the class order. Undefined scores count as zero. Macro F1 averages the three F1 values. Summary metrics average each map's scores equally. The `actual_by_predicted` matrices instead sum raw counts, with actual classes as rows and predictions as columns.
 
 Nearby windows and reverse traversals are correlated. Local footprint and graph degree depend on how walkable ground was sampled and divided into polygons. An area change alone cannot identify a room, a good route or a player's intent.
 
@@ -37,7 +49,7 @@ Run `go run main.go -plain < connected.jsonl > plain.json` for the original five
 
 ## Score a measured pair offline
 
-Pass exactly two station lines in travel order, previous then current. Both must come from one Halo 2 map, BSP and run. The step numbers must differ by one. Descending steps automatically use reverse rise. Use the same 5 world unit spacing and radius 4 footprint as the extractor. The result gives probabilities for opening, steady and compression over the next 5 world units and records the model file digest. Both architectures use the same command.
+Pass exactly two station lines in travel order, previous then current. Both must come from one map, BSP and run. The step numbers must differ by one. Descending steps automatically use reverse rise. Use the same 5 world unit spacing and radius 4 footprint as the extractor. The result gives probabilities for opening, steady and compression over the next 5 world units and records the model file digest. Both architectures use the same command.
 
 ```sh
 go run main.go -predict composition.json < pair.jsonl

@@ -672,7 +672,7 @@ h2 agent store.status
   (`waiting`, `converting`, `done`, `failed` with `why`), `wanted` (a load
   waits for it, so it goes first) and `line` (its conversion's last line).
 - `pending`: how many are waiting or converting. Empty `levels` when the
-  start left nothing for later (or `H2_IMPORT_WAIT=1`).
+  start left nothing for later (always, unless `H2_IMPORT_LATER=1`).
 
 ```sh
 h2 agent store.imports

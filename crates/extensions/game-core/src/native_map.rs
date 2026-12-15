@@ -492,9 +492,9 @@ fn resolve(
 ) -> Result<Resolved, Error> {
     let activated = active.as_ref().and_then(|a| a.generation.as_ref())
         .and_then(|file| file.generation.clone());
-    let (local, candidates, shared) = {
+    let (local, search, shared) = {
         let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
-        let mut candidates = Vec::new();
+        let mut search = None;
         let from_active_slot = active.and_then(|a| {
             let custom = activated.is_some() || mounted.is_custom_map(&a.path);
             a.generation.map(FileSource::Host).or_else(|| mounted.file_source(&a.path)).map(|file| (file, custom))
@@ -518,16 +518,25 @@ fn resolve(
             let local = mounted.file_source(&path)
                 .or_else(|| mounted.host_file(&path).map(FileSource::Host));
             if local.is_none() {
-                candidates = crate::map_override::disc_map_paths(&mut mounted, &dir);
+                search = Some(dir);
             }
             local.map(|f| (f, mounted.is_custom_map(&path)))
         };
         // Raw pointers select fixed DVD paths, independent of the loaded map's
         // name and any installed content with the same name.
         let shared = SHARED_MAPS.map(|(file, path)| (file, mounted.file_source(path)));
-        (local, candidates, shared)
+        (local, search, shared)
     };
     let (local, custom) = local.or_else(|| {
+        let dir = search?;
+        // Even listing the DVD can build every cold sandbox image under
+        // a startup override. Probe the known starter slot first.
+        let candidates = crate::map_override::incursion_base(name).into_iter().chain(
+            std::iter::once_with(|| {
+                let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                crate::map_override::disc_map_paths(&mut mounted, &dir)
+            }).flatten(),
+        );
         candidates.into_iter().find_map(|path| {
             let (file, candidate_custom) = {
                 let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());

@@ -142,8 +142,10 @@ fn classify(out: &workspace::Converted) -> Result<(Install, Option<String>), Str
             out.not_retried
         )
     });
+    // New only when nothing of it was converted before: a single unit whose
+    // key moved (the Halo 1 import) is stale, not new.
     let state = if out.to_convert > 0 {
-        if out.held > 0 {
+        if out.held > 0 || out.again > 0 {
             Install::Stale
         } else {
             Install::New
@@ -383,6 +385,10 @@ mod tests {
         c.off.clear();
         c.to_convert = 2;
         assert_eq!(classify(&c).unwrap().0, Install::New);
+        // A unit converted before under another key: stale, though none is held.
+        c.again = 1;
+        assert_eq!(classify(&c).unwrap().0, Install::Stale);
+        c.again = 0;
         c.held = 3;
         assert_eq!(classify(&c).unwrap().0, Install::Stale);
         c.to_convert = 0;
