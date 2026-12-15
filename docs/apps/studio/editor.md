@@ -385,7 +385,9 @@ UI; `ui/ui_screens.rs` draws it.
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
   drag, resize, nudge and retype widgets on the picture
   (`ui/ui_screens/edit.rs`), with a **Selected** section and an
-  **Elements** table in the inspector ([main-menu.md](main-menu.md)). Our screens' edits change their
+  **Elements** table in the inspector ([main-menu.md](main-menu.md)):
+  two-line rows, the element's ID (cut in the middle, whole on hover)
+  over its top left, and its text over its bitmap. Our screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
   screen's are tag writes on the open `mainmenu` map (`edit::retail`,
