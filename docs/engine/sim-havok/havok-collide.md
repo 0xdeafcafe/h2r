@@ -36,9 +36,8 @@ control; the crate models that.
 
 Registers at the return: ebx, ebp, esi and edi as on entry, ecx the slot
 the entry pushed (the world), eax `[0x00480158]`, the flags from the last
-monitor compare. The port's entry condition holds the monitor stream off;
-a callee that turns it on inside the phase panics by name, since its
-records carry `rdtsc`. Test: `havok_shell_matches_lifted`
+monitor compare. With the monitor stream open the port writes retail's
+timer records ([havok-step.md](havok-step.md#timer-stream)). Test: `havok_shell_matches_lifted`
 (`sim_havok_differential.rs`, against the lifted phase with seeded callees
 that change the island count, the pending count and the removal counts).
 

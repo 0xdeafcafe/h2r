@@ -482,7 +482,10 @@ fn run(cx: Cx, mut walk: Walk, pop: u16) -> EntryFuture {
     Box::pin(async move {
         let mut eax = 0;
         loop {
-            match cx.write(|m| walk.advance(m, eax))? {
+            let next = cx.write(|m| walk.advance(m, eax));
+            // The teardown it may run inline records on the Havok timer stream.
+            crate::havok_timer::stamp(&cx)?;
+            match next? {
                 Next::Done => {
                     if walk.column().epoch_moves() {
                         drop_derived(sim_world::bump_map_epoch());

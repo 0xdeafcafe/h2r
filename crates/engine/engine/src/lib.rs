@@ -92,6 +92,7 @@ pub mod havok_agent;
 pub mod havok_array;
 pub mod havok_split;
 pub mod havok_shell;
+pub mod havok_timer;
 pub mod lights_seam;
 pub mod players_seam;
 pub mod tick_phases;

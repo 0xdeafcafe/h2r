@@ -46,8 +46,7 @@ therefore run for Halo callers outside the step, as retail.
 
 **Absolute globals.** The step's closure (below) stores to no absolute
 address on its path except the monitor stream head `[0x00480154]`, which
-only advances while the stream is on (an entry condition makes it off,
-§3.3), and Halo's own globals `0x0055e4fc..0x0055e50c` through its hooks.
+only advances while the stream is open ([Timer stream](#timer-stream)), and Halo's own globals `0x0055e4fc..0x0055e50c` through its hooks.
 Everything else it writes is reached through `W`, the islands, the heap
 and the solver buffer. The one-time solver table initialiser
 `0x0031c7d0` (`[0x00480c60]`) is in the closure but runs once. **E**,
@@ -514,6 +513,36 @@ run it.
 
 `0x0030fcb0`, its order, its terms and its port are in
 [havok-collide.md](havok-collide.md).
+
+## Timer stream
+
+Havok's profiling stream: open while its head `[0x00480154]` is below its
+end `[0x00480158]`; the game leaves it closed. Open, each timed point
+appends a record, and the island solve one of its own:
+
+| Record | Bytes | Words |
+|---|---|---|
+| a timed point | 12 | `{tag, rdtsc low word}`, the word at `+8` untouched |
+| the island solve (`0x0031c3e7`) | 8 | `{0x004153f4, (f32) [island + 0x18]}` |
+
+| Function | Tags in order |
+|---|---|
+| collide phase `0x0030fcb0` | `0x413924` entry; `0x41390c`, `0x4122b4` around the island listeners; `0x4138fc` before the step listeners; `0x4129fc` exit |
+| integrate phase `0x0030fef0` | `0x413960` entry; `0x41394c`, `0x4122b4` around the island listeners; `0x4129fc`, `0x413938` before the step listeners (each checked); `0x4122b4` exit |
+| island integrate `0x00316a20` | `0x414fb8` before the motions, `0x4122b4` after (not on the solve path) |
+| broadphase pass `0x003175e0` | `0x415010` entry, `0x415004` before the tolerance, `0x414ff4` and `0x414fe8` around the update, `0x4129fc` after the agent pass |
+| pair passes `0x00317950`, `0x00317c00` | `0x415028` entry, `0x4122b4` exit |
+| BV-tree agent `0x002ea410` | `0x412ac8` entry, `0x412ab8` after the update, `0x4129fc` exit |
+
+The ports write the same records (`engine::havok_timer`). The time is the
+guest's counter (`Cx::tsc`, which `rdtsc` in generated code reads too); its
+clock takes the kernel lock, so it is never read inside a memory closure.
+A machine writes the tag and moves the head in its closure
+(`havok_timer::record`); its driver (the shell's row, the bracket, the
+rebuild and lifecycle entries, the BV-tree entry) stores each time word
+right after the closure (`havok_timer::stamp`), in order and before any
+guest code runs. A context with no counter (a test harness) keeps the old
+time word and logs a gap once.
 
 ## Floats
 

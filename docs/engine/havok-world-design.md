@@ -290,7 +290,8 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
 - Allocation order and sizes are retail's, LIFO pushes included, because
   heap addresses are state and overflow use is behaviour (`0x278e80` flags
   an island when the use changes).
-- The monitor stream is off: `[0x480154] >= [0x480158]`, and the shell's
+- The monitor stream may be open: the ports write retail's records
+  ([havok-step.md](sim-havok/havok-step.md#timer-stream)). The shell's
   timer object `[0x47f044]` is null (**S**: its three calls, `0x2d8910`,
   `0x2d8890` and `0x2d8ab0`, are the monitor's). The row panics by name
   otherwise.

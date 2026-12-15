@@ -126,8 +126,9 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
   collidable and the arrays, and the same values in them.
 - The x87 tolerance runs under the game's control word `0x027f`; a
   fault the helper reports is a gap, answered in host binary64.
-- The timer stream on is a gap: its records carry `rdtsc`, which has no
-  port, so none is written.
+- With the timer stream open the BV-tree agent writes its three records
+  ([havok-step.md](havok-step.md#timer-stream)); its eax is then the
+  last record's time word.
 - A transform `0x002da4d0` cannot read (unmapped or not 16-aligned) is
   a fault, as `movaps` would raise.
 

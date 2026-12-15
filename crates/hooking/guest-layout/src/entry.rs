@@ -357,6 +357,13 @@ pub trait Mem: Send + Sync {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         None
     }
+    /// The next value of the guest's time-stamp counter, the one `rdtsc` reads
+    /// (`runtime::tsc`), when this is the process's memory; `None` for a
+    /// harness's. Called with no memory closure open: the counter's clock
+    /// takes the kernel lock, which comes before guest memory.
+    fn tsc(&self) -> Option<u64> {
+        None
+    }
 }
 
 impl<G: GuestMemory + Send> Mem for Mutex<G> {
@@ -372,6 +379,9 @@ impl<M: Mem + ?Sized> Mem for Arc<M> {
     }
     fn process(&self) -> Option<Arc<dyn Mem>> {
         (**self).process()
+    }
+    fn tsc(&self) -> Option<u64> {
+        (**self).tsc()
     }
 }
 
@@ -422,6 +432,12 @@ impl Cx {
     /// The registers at entry (`esp` points at the return address).
     pub fn entry(&self) -> Regs {
         self.0.entry
+    }
+    /// The guest's next `rdtsc` value ([`Mem::tsc`]), or `None` for a context
+    /// whose memory has no counter (a harness's). Never call it inside
+    /// [`Cx::read`] or [`Cx::write`].
+    pub fn tsc(&self) -> Option<u64> {
+        self.0.mem.tsc()
     }
     /// The process's guest memory behind this entry, if it is the process's ([`Mem::process`]):
     /// a handle a reader may keep after the entry ends.
