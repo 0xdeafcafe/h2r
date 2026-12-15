@@ -22,7 +22,6 @@
 //! | `322bd8` arc cosine | `st0` | `st0` |
 //! | `d5bc0` effect scale | `ecx`, `edx`; stack: two words | `xmm0` |
 //! | `d5d20` norm | `eax` victim; stack: a word | `xmm0` |
-//! | `daaa0` section effect | stack: information, victim, owner, index, amount, frame | none |
 //! | `c9e70` unit report | ebx: report, stack: victim, frame flags, record, report | none |
 //! | `119280` special report | `eax` victim; stack: frame flags | none |
 //! | `d05c0` child step | `esi` iterator | `eax` |
@@ -56,7 +55,6 @@ pub(super) const NORMALIZE: u32 = 0x0003_0bf0;
 pub(super) const ARC_COSINE: u32 = 0x0032_2bd8;
 pub(super) const EFFECT_SCALE: u32 = 0x000d_5bc0;
 pub(super) const NORM: u32 = 0x000d_5d20;
-pub(super) const SECTION_EFFECT_AMOUNT: u32 = 0x000d_aaa0;
 pub(super) const UNIT_REPORT: u32 = 0x000c_9e70;
 pub(super) const SPECIAL_REPORT: u32 = 0x0011_9280;
 pub(super) const CHILD_STEP: u32 = 0x000d_05c0;
@@ -77,7 +75,6 @@ pub(super) const CALLS: &[u32] = &[
     ARC_COSINE,
     EFFECT_SCALE,
     NORM,
-    SECTION_EFFECT_AMOUNT,
     UNIT_REPORT,
     SPECIAL_REPORT,
     CHILD_STEP,
@@ -222,9 +219,9 @@ impl ApplyHost for Rt {
         low_f32(&self.go("damage apply norm d5d20", GuestCall::new(NORM).eax(object.raw()).args([word])).await)
     }
 
-    async fn section_effect(&mut self, info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
-        let c = GuestCall::new(SECTION_EFFECT_AMOUNT).args([info, object.raw(), owner, index, amount.to_bits(), frame]);
-        self.go("damage apply section effect daaa0", c).await;
+    async fn section_effect(&mut self, e: u32, info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
+        // `daaa0` runs in Rust, entered where `d82e0`'s call enters it.
+        sim_objects::damage::section::amount(self, e, info, object.raw(), owner, index, amount, frame).await;
     }
 
     fn blocks_headshots(&self, object: Datum) -> bool {

@@ -1,7 +1,7 @@
 //! The typed `d6800` against the lifted body (`crate::lifted_diff`; needs
 //! `H2_XBE`). The callees are stubs; `d0690` answers no entry, so the
-//! iterator's loop body is the kernel tests'. `d6a70` is the Rust step on the
-//! typed side and the lifted one on the other.
+//! iterator's loop body is the kernel tests'. `d6a70`, `dae60` and `da110` are the
+//! Rust kernels on the typed side and the lifted bodies on the other.
 
 use super::*;
 use crate::lifted_diff::STACK;
@@ -13,6 +13,11 @@ fn deplete_entry_fn(cx: Cx) -> EntryFuture {
 const MODE_RECORD: u32 = 0x0060_5000;
 /// Slots 2 to 4 (two children and the parent) at `TREE + n * 0x400`.
 const TREE: u32 = 0x0061_0000;
+/// The sections' one state (`0x50` bytes) and the information's regions
+/// (`0x14` bytes apiece, the key at `+4`).
+const STATES: u32 = 0x0060_3800;
+const REGIONS_AT: u32 = 0x0060_3900;
+const REGION_KEY: u32 = 0x0bad_0001;
 
 /// The world: slot 1 the object (flags, type byte, attach word, first
 /// child, parent), slots 2 and 3 its children, slot 4 the parent.
@@ -52,6 +57,29 @@ fn deplete_world(d: &Deplete) -> Vec<(u32, Vec<u8>)> {
             w.push((at + 0x10a, d.parent_flags.to_le_bytes().to_vec()));
         }
     }
+    // `dae60` and the `da110` it runs: each section has one state, at
+    // threshold 0 with no draw, side or delay, whose kill flag (`0x80`)
+    // sets the record's bit 2 (outside mode 4; `b9d20` and `b8b70` in it)
+    // and whose region key, the information's first region (case 1),
+    // sets bit 0 of its low mask at `+2c`. No region state, effect,
+    // spawn, seats or end; the object's header type byte is a biped's.
+    for i in 0..d.section_flags.len() as u32 {
+        w.push((SECTIONS_AT + 0x38 * i + 0x0c, le(1)));
+        w.push((SECTIONS_AT + 0x38 * i + 0x10, le(STATES)));
+    }
+    let mut state = vec![0u8; 0x50];
+    state[2..4].copy_from_slice(&1u16.to_le_bytes());
+    state[4..8].copy_from_slice(&le(0x80));
+    state[0x10..0x14].copy_from_slice(&le(u32::MAX));
+    state[0x18..0x1c].copy_from_slice(&le(u32::MAX));
+    state[0x20..0x24].copy_from_slice(&le(u32::MAX));
+    state[0x3c..0x40].copy_from_slice(&le(REGION_KEY));
+    w.push((STATES, state));
+    w.push((INFO + 0xe0, le(1)));
+    w.push((INFO + 0xe4, le(REGIONS_AT)));
+    w.push((REGIONS_AT, vec![0; 0x14]));
+    w.push((REGIONS_AT + 4, le(REGION_KEY)));
+    w.push((DATA_PTR + 12 + 3, vec![0]));
     w
 }
 
@@ -60,13 +88,11 @@ fn the_typed_depletion_matches_the_lifted_one() {
     let stubs = [
         Stub::new(0x000b_8b70, 0, 0, 0x0b8b),
         Stub::new(0x000b_58c0, 2, 8, 0x58c0),
-        // `dae60` writes the record's words `dbc80` reads and the flag byte
-        // `b8540` tests, at the frame's record (`STACK - 0x34`).
-        Stub {
-            effect: Some((STACK - 0x34 + 0x2c, 5)),
-            second: Some((STACK - 0x34 + 0x30, 4)),
-            ..Stub::new(SECTION_EFFECT, 5, 20, 0x2222)
-        },
+        // `da110`'s notice and root flag (under `dae60`, which with `da110`
+        // writes the record's words `dbc80` reads and the flag byte `b8540`
+        // tests, at the frame's record `STACK - 0x34`).
+        Stub::new(sim_objects::damage::section::STATE_NOTICE, 3, 0xc, 0xa836),
+        Stub::new(sim_objects::damage::section::ROOT_FLAG, 0, 0, 0x9d00),
         Stub::new(0x000d_bfb0, 3, 12, 0xbf),
         Stub::new(0x000d_0620, 0, 0, 0x0620),
         Stub::new(0x000d_0690, 0, 0, 0),
@@ -115,7 +141,7 @@ fn the_typed_depletion_matches_the_lifted_one() {
                 regs: Regs { eax: 0xdead_beef, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() },
                 stack: &[OBJECT, 0x77_0000, notify, record],
                 stubs: &stubs,
-                watch: &[(BODY + 0xd0, 0x40), (TREE + 4 * 0x400 + 0x100, 0x20), (STACK - 0x34, 0x34)],
+                watch: &[(BODY, 8), (BODY + 0xd0, 0x40), (BODY + RECORDS, 0x20), (TREE + 4 * 0x400 + 0x100, 0x20), (STACK - 0x34, 0x34)],
             };
             let name = format!("d6800 {what} notify {notify:#x} record {record:#x}");
             if !check(&name, &case, &deplete_entry_fn) {
