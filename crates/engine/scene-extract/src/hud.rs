@@ -5,7 +5,6 @@
 //! walk loads (Code, `h2 disasm`, cited at each).
 
 use guest_layout::memory::GuestMemory;
-pub use hud_kit_core::damage_glow;
 pub use hud_kit_core::walk;
 use hud_kit_core::walk::{Art, Bitmap, Definition, Emblem, Image, Kind, Screen, Sequence, Session, SpriteRecord};
 

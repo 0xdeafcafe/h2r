@@ -400,8 +400,8 @@ fn halo3_tags_read_their_extensions_by_the_format_table() {
     ram.put_f32(BASE + 0xa00 + 0x38, 0.75);
     ram.put32(BASE + 0xa00 + 0xd0, 0x5678);
     ram.put_f32(BASE + 0xa00 + 0xd8, 3.0);
-    ram.put32(BASE + 0xa00 + 0x118, 0x4831_0005);
-    ram.put_f32(BASE + 0xa00 + 0x11c, 2.5);
+    ram.put32(BASE + 0xa00 + 0xe0, 0x4831_0005);
+    ram.put_f32(BASE + 0xa00 + 0xe4, 2.5);
     formats::install(
         [(bipd, TagFormat::Halo3), (hlmt, TagFormat::Halo3), (jpt, TagFormat::Halo3)]
             .into_iter()
@@ -459,8 +459,8 @@ fn halo1_tags_read_their_own_extension_and_not_halo3s() {
     ram.put_f32(BASE + 0xa00 + 0x34, 0.25);
     ram.put32(BASE + 0xa00 + 0xcc, 0x4000);
     ram.put32(BASE + 0xa00 + 0xd0, 0x5678);
-    ram.put32(BASE + 0xa00 + 0x118, 0x4831_0005);
-    ram.put_f32(BASE + 0xa00 + 0x11c, 2.5);
+    ram.put32(BASE + 0xa00 + 0xe0, 0x4831_0005);
+    ram.put_f32(BASE + 0xa00 + 0xe4, 2.5);
     formats::install([(jpt, TagFormat::Halo1)].into_iter().collect::<FormatTable>());
     let j = TagStore::new().get::<Jpt>(&ram, &epoch, jpt);
     formats::install(FormatTable::new());

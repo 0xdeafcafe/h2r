@@ -342,9 +342,6 @@ pub fn target_shown(widget: &[u8], inputs: &[f32; 4]) -> bool {
         Some(TARGET_RETICLE) => on_target(widget, inputs),
         Some(REST_RETICLE) => !on_target(widget, inputs),
         Some(DEPLETION_GLOW) => empty(inputs),
-        // A HUD's damage glow marker: the HUD draw finds it, the walk never
-        // lays it out (`crate::damage_glow`).
-        Some(crate::damage_glow::SPECIAL) => false,
         _ => true,
     }
 }

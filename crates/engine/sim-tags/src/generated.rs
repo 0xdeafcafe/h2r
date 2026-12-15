@@ -2002,35 +2002,19 @@ pub struct Jpt {
     /// `+0xd8`
     pub h3_area_of_effect_spike_damage_bump: f32,
     /// `+0xdc`
-    pub h3_directional_flash_duration: [f32; 2],
-    /// `+0xe4`
-    pub h3_directional_flash_fade_shielded: u16,
-    /// `+0xe6`
-    pub h3_directional_flash_fade_unshielded: u16,
-    /// `+0xe8`
-    pub h3_directional_flash_size: f32,
-    /// `+0xec`
-    pub h3_directional_flash_inner_scale: f32,
-    /// `+0xf0`
-    pub h3_directional_flash_outer_scale: f32,
-    /// `+0xf4`
-    pub h3_directional_flash_shielded_color: [f32; 4],
-    /// `+0x104`
-    pub h3_directional_flash_unshielded_color: [f32; 4],
-    /// `+0x114`
     pub h1_extension_signature: u32,
-    /// `+0x118`
+    /// `+0xe0`
     pub h1_damage_category: u32,
-    /// `+0x11c`
+    /// `+0xe4`
     pub h1_death_impulse: f32,
 }
 
 impl Decode for Jpt {
-    const SIZE: u32 = 0x120;
+    const SIZE: u32 = 0xe8;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = extended_by(r, at, 0xc8, 0x114, 0x114, Self::SIZE)?;
+        let b = extended_by(r, at, 0xc8, 0xdc, 0xdc, Self::SIZE)?;
         Ok(Self {
             radius: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
             cutoff_scale: f32_at(&b, 0x8),
@@ -2082,17 +2066,9 @@ impl Decode for Jpt {
             h3_custom_response_label: StringId(u32_at(&b, 0xd0)),
             h3_area_of_effect_spike_radius: f32_at(&b, 0xd4),
             h3_area_of_effect_spike_damage_bump: f32_at(&b, 0xd8),
-            h3_directional_flash_duration: std::array::from_fn(|k| f32_at(&b, 0xdc + 4 * k)),
-            h3_directional_flash_fade_shielded: u16_at(&b, 0xe4),
-            h3_directional_flash_fade_unshielded: u16_at(&b, 0xe6),
-            h3_directional_flash_size: f32_at(&b, 0xe8),
-            h3_directional_flash_inner_scale: f32_at(&b, 0xec),
-            h3_directional_flash_outer_scale: f32_at(&b, 0xf0),
-            h3_directional_flash_shielded_color: std::array::from_fn(|k| f32_at(&b, 0xf4 + 4 * k)),
-            h3_directional_flash_unshielded_color: std::array::from_fn(|k| f32_at(&b, 0x104 + 4 * k)),
-            h1_extension_signature: u32_at(&b, 0x114),
-            h1_damage_category: u32_at(&b, 0x118),
-            h1_death_impulse: f32_at(&b, 0x11c),
+            h1_extension_signature: u32_at(&b, 0xdc),
+            h1_damage_category: u32_at(&b, 0xe0),
+            h1_death_impulse: f32_at(&b, 0xe4),
         })
     }
 }

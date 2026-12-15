@@ -862,7 +862,7 @@ fn the_damage_conversion_s_fields_are_in_halo_2_s_definition() {
     put(&mut r, "h3_area_of_effect_spike_damage_bump", Num::Float(0.25)).unwrap();
     set(&mut r, "h3_custom_response_label", Val::text("label")).unwrap();
     let b = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
-    assert_eq!(b.bytes.len(), 0x114, "a Halo 3 jpt! ends before Halo 1's extension");
+    assert_eq!(b.bytes.len(), 0xdc, "a Halo 3 jpt! ends before Halo 1's extension");
 }
 
 // ---- the Halo 3 weapon kinds (docs/games/h3/weapon-sim.md, slice 3) ---------------
@@ -1694,51 +1694,6 @@ fn a_damage_response_becomes_player_responses_and_the_effects_camera() {
     let (_, lost) = damage_response_classes(&mut r, rd, &classes, true).unwrap();
     assert_eq!(h2_float(&r, "duration"), 0.0);
     assert!(lost.iter().any(|l| l.contains("the damage effect's own are kept")), "{lost:?}");
-}
-
-/// The directional flash is carried in the `jpt!`'s Halo 3 extension:
-/// `impact_bullet_slow`'s two classes (V midship `drdf`), each in its own
-/// slot, the shape once; a later `all` class does not replace them; a
-/// response with no flashing class carries zeros.
-#[test]
-fn a_damage_response_s_directional_flash_is_carried_per_slot() {
-    let class = |ty: u32, colour: &[f32]| {
-        drdf_class(|b| {
-            b.u32("type", ty)
-                .u32("directional_flash_fade_function", 3)
-                .f32s("directional_flash_duration", &[0.5])
-                .f32s("size", &[0.35])
-                .f32s("inner_scale", &[0.4])
-                .f32s("outer_scale", &[0.05])
-                .f32s("directional_flash_flash_color", colour);
-        })
-    };
-    let all = drdf_class(|b| {
-        b.u32("type", 2).f32s("directional_flash_duration", &[2.0]).f32s("size", &[0.9]).f32s("directional_flash_flash_color", &[1.0, 1.0, 1.0, 1.0]);
-    });
-    let classes = drdf_classes(vec![class(0, &[0.5, 0.0, 0.5, 0.75]), class(1, &[0.5, 0.9, 0.0, 0.0]), all]);
-    let jd = h2(b"jpt!");
-    let mut r = defs::default_record(jd);
-    let lost = directional_flash(&mut r, &classes).unwrap();
-    assert_eq!(h2_floats(&r, "h3_directional_flash_duration"), [0.5, 0.5], "an all class does not replace a slot's own");
-    assert_eq!(r.at("h3_directional_flash_fade_shielded"), Some(&Val::Enum(3)));
-    assert_eq!(r.at("h3_directional_flash_fade_unshielded"), Some(&Val::Enum(3)));
-    assert_eq!(h2_float(&r, "h3_directional_flash_size"), 0.35);
-    assert_eq!(h2_float(&r, "h3_directional_flash_inner_scale"), 0.4);
-    assert_eq!(h2_float(&r, "h3_directional_flash_outer_scale"), 0.05);
-    assert_eq!(h2_floats(&r, "h3_directional_flash_shielded_color"), [0.5, 0.0, 0.5, 0.75]);
-    assert_eq!(h2_floats(&r, "h3_directional_flash_unshielded_color"), [0.5, 0.9, 0.0, 0.0]);
-    assert!(lost.iter().any(|l| l.contains("the first's are kept")), "{lost:?}");
-    let b = defs::to_built_as(jd, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
-    assert_eq!(&b.bytes[0xdc..0xe0], &0.5f32.to_le_bytes(), "the shielded duration at +0xdc");
-
-    let mut r = defs::default_record(jd);
-    let none = drdf_classes(vec![drdf_class(|b| {
-        b.u32("type", 2).f32s("size", &[0.5]);
-    })]);
-    assert!(directional_flash(&mut r, &none).unwrap().is_empty());
-    assert_eq!(h2_floats(&r, "h3_directional_flash_duration"), [0.0, 0.0], "no flashing class, no glow");
-    assert_eq!(h2_float(&r, "h3_directional_flash_size"), 0.0);
 }
 
 /// A weapon's firing damage names a damage response: it becomes a Halo 2 damage effect of no

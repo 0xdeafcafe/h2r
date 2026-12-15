@@ -156,20 +156,18 @@ and the block `damage_sections` (`name`, `flags`, `vitality_percentage`,
 `health_regrows_while_dead`, `shield_recharge_plays_only_when_empty`,
 `ignore_force_minimum_transfer`), kept from bit 0.
 
-The `jpt!` Halo 3 extension (`0xc8..0x114`, `defs/jpt_.txt`): `h3_flags`
+The `jpt!` Halo 3 extension (`0xc8..0xdc`, `defs/jpt_.txt`): `h3_flags`
 (Halo 3's `jpt!` flag bits that Halo 2's `damage_flags` at `+0x14` lacks:
 bit 11, which Halo 2 keeps obsolete, and bits 16 to 22, kept from bit 0,
 beside `category`), `h3_custom_response_label` (beside `specific_damage`),
-`h3_area_of_effect_spike_radius` and `h3_area_of_effect_spike_damage_bump`
-(beside `area_of_effect_core_radius`), and the directional flash of the
-damage response the effect names (`h3_directional_flash_*`, beside
-`player_responses`; [hud.md](hud.md), "Damage glow"). Halo 3's forward and outward
+and `h3_area_of_effect_spike_radius` and `h3_area_of_effect_spike_damage_bump`
+(beside `area_of_effect_core_radius`). Halo 3's forward and outward
 velocity, radius and exponent are Halo 2's own fields at `0xb0..0xc4`, and
 its `stun` and `maximum_stun` are Halo 2's own `stun` and `maximum_stun` at
 `+0x34` and `+0x38` (`h3-convert` copies them there). `damage_flags` bit 14
 (`forces_hard_ping`) takes Halo 3's `forces_hard_ping_if_body_damage` as the
-same flag. Halo 1's extension (`0x114..0x120`: `h1_damage_category`,
-`h1_death_impulse`) follows it; a Halo 3 tag's root ends at `0x114` and its
+same flag. Halo 1's extension (`0xdc..0xe8`: `h1_damage_category`,
+`h1_death_impulse`) follows it; a Halo 3 tag's root ends at `0xdc` and its
 reader never reads Halo 1's bytes
 ([source-formats.md](../../formats/tags/source-formats.md)).
 

@@ -91,11 +91,6 @@ impl Host for Glue {
         true
     }
 
-    fn hud_piece(&self, mem: &mut dyn GuestMemory, piece: frame_scene::Overlay) -> bool {
-        // Flat cells: no map art to decode.
-        crate::hud_overlay::place_hud(mem, piece)
-    }
-
     fn inline_ui_quad(&self, _: &mut dyn GuestMemory, primitive: u32, _: Vec<u8>) -> bool {
         guest(&format!("inline bar (primitive {primitive})"))
     }

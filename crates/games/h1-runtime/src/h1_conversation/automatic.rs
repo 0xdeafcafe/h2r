@@ -19,8 +19,8 @@ const DAMAGE_EFFECT: GroupTag = GroupTag::from_chars(*b"jpt!");
 /// extension (`defs/jpt_.txt`, `h1=`), which only a Halo 1 tag has. Halo
 /// 2's own `stun` and `maximum_stun` words at `+0x34` and `+0x38` are not
 /// these.
-const H1_CATEGORY: u32 = 0x118;
-const H1_IMPULSE: u32 = 0x11c;
+const H1_CATEGORY: u32 = 0xe0;
+const H1_IMPULSE: u32 = 0xe4;
 
 // H2 1.0 call chain from the body-depleted notification to the winning
 // candidate. The saved EBP in the AI kill wrapper owns the damage report.

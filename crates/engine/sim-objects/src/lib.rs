@@ -35,7 +35,6 @@ pub mod device;
 pub mod device_slots;
 pub mod device_use;
 pub mod events;
-pub mod recent_hits;
 pub mod functions;
 pub mod player_traits;
 pub mod steps;

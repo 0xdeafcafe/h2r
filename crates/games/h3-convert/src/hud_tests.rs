@@ -510,9 +510,7 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
             _ => None,
         })
     };
-    // Every piece with a bitmap, and the damage glow's marker.
-    assert!(plan.damage_glow);
-    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32 + 1));
+    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32));
     assert_eq!(widgets(&all).unwrap() - widgets(&none).unwrap(), meters as u32, "the meters add their widgets");
 }
 

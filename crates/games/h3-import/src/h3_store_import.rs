@@ -67,7 +67,6 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-/// Damage effects carry their response's directional flash (the HUD's damage glow).
 pub const CONVERTER: u32 = 259;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.

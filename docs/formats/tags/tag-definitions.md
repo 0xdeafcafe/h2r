@@ -226,10 +226,8 @@ and the four grenade slots, in the globals sheet)
 (`0x31c..0x364`, with the `h3_triggers` and `h3_barrels` sidecar blocks), `proj`
 (`0x1a4..0x1ec`) and `matg`'s `h3_grenades` block carry Halo 3's weapon kinds
 ([h3-weapons.md](../../games/h3/weapon-sim.md), "The extension bytes"). `jpt!`
-has both: Halo 3's (`0xc8..0x114`: the same page, and the directional
-flash of the damage response it names, [hud.md](../../games/h3/hud.md),
-"Damage glow") and Halo 1's
-(`0x114..0x120`: `h1_damage_category`, `h1_death_impulse`, written by
+has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
+(`0xdc..0xe8`: `h1_damage_category`, `h1_death_impulse`, written by
 `h1-objects` for the dialogue, [source-formats.md](source-formats.md)).
 Halo 2's `stun` and `maximum_stun` (`+0x34`, `+0x38`) hold only stun.
 
