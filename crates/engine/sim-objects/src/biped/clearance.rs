@@ -24,8 +24,10 @@ pub mod addr {
 /// `df5f0`. `out` (`ecx`) takes the world position, raised by the radius
 /// (`D+270`) unless bit 0 of `D+264`; `height` the standing height
 /// (`D+268` to `D+26c` by the crouch `+2c4`, less half the radius), or 0
-/// with bit 1 of `D+264`; `radius` the radius. `e` is the entry `ESP`, or
-/// `None` for a Rust caller that runs it at its own (`e18d0`).
+/// with bit 1 of `D+264`; `radius` the radius. `e` is the entry `ESP` (the typed
+/// entry; `e18d0`, which writes retail's call and pushes with
+/// [`crate::callout::inline_frame`]): `b9dd0` goes at `E-10`. `None`
+/// calls at the host's `ESP`.
 /// Answers `eax`, which no caller reads: `height`, or `D+264` shifted
 /// right once.
 pub async fn clearance<H: Callout>(h: &mut H, e: Option<u32>, object: u32, out: u32, height: u32, radius: u32) -> u32 {
@@ -35,7 +37,7 @@ pub async fn clearance<H: Callout>(h: &mut H, e: Option<u32>, object: u32, out: 
     let tags = h.read_u32(guest_layout::points::TAG_ENTRIES.base);
     let def = h.definition(tag);
     if let Some(e) = e {
-        h.enter(e.wrapping_sub(FRAME));
+        h.place(e.wrapping_sub(FRAME));
     }
     let g = GuestCall::new(addr::POSITION)
         .eax(object)

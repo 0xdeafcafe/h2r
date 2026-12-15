@@ -2,7 +2,8 @@
 //! [`Callout`] host, transcribed from `h2 disasm`
 //! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"): the
 //! state 4 finish `e6f90` and the state timer `e5930`. Their callees are
-//! guest calls at retail's `ESP` and registers.
+//! guest calls at retail's `ESP` and registers; `e5930`'s tail jump stays
+//! a jump.
 
 use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
@@ -40,29 +41,39 @@ pub async fn state4_finish<H: Callout>(h: &mut H, e: u32, object: u32, ebx: u32,
     block
 }
 
-/// `e5930 (eax object)`; `ret`. `e` is the entry `ESP`; `esi` and `edi`
-/// the entry's. `e5980` names the kind: 1 runs the movement state machine
-/// (`1e54d0` on body `+3dc`, with 1), 2 tail-calls `e5750` (a call here, at
-/// `E-4`, not retail's jump at `E`), any other `e5790` with `eax` the kind less 2. Answers
-/// the callee's `eax`.
-pub async fn state_timer<H: Callout>(h: &mut H, e: u32, object: u32, esi: u32, edi: u32) -> u32 {
-    h.enter(e.wrapping_sub(4));
+/// How `e5930` leaves: a return with `eax`, or retail's tail jump to
+/// `target` with `eax` once its frame is popped (`ESP` the entry's, the
+/// registers the entry's), which the entry makes with `Ret::tail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
+    Ret(u32),
+    Tail { eax: u32, target: u32 },
+}
+
+/// `e5930 (eax object)`; `ret`. `e` is the entry `ESP`; `ebx`, `esi` and
+/// `edi` the entry's (`ebx` pushed at `E-4`). `e5980` names the kind: 1
+/// runs the movement state machine (`1e54d0` on body `+3dc`, with 1, under
+/// the pushed `edi`), 2 jumps to `e5750` with `eax` the object ([`Exit::Tail`]),
+/// any other `e5790` with `eax` the kind less 2, whose `eax` it returns.
+pub async fn state_timer<H: Callout>(h: &mut H, e: u32, object: u32, ebx: u32, esi: u32, edi: u32) -> Exit {
+    // `push ebx`.
+    h.write_u32(e.wrapping_sub(4), ebx);
+    h.place(e.wrapping_sub(4));
     let g = GuestCall::new(addr::KIND).eax(object).ebx(object).esi(esi).edi(edi);
     let kind = h.call("biped state timer kind e5980", g).await.eax;
     match kind {
         1 => {
             let body = h.body(Datum(object));
-            h.enter(e.wrapping_sub(8));
+            // `push edi`.
+            h.write_u32(e.wrapping_sub(8), edi);
+            h.place(e.wrapping_sub(8));
             let g = GuestCall::new(addr::MACHINE).ebx(object & 0xffff).esi(esi).edi(body.wrapping_add(0x3dc)).args([1]);
-            h.call("biped state timer machine 1e54d0", g).await.eax
+            Exit::Ret(h.call("biped state timer machine 1e54d0", g).await.eax)
         }
-        2 => {
-            let g = GuestCall::new(addr::KIND2).eax(object).esi(esi).edi(edi);
-            h.call("biped state timer e5750", g).await.eax
-        }
+        2 => Exit::Tail { eax: object, target: addr::KIND2 },
         _ => {
             let g = GuestCall::new(addr::OTHER).eax(kind.wrapping_sub(2)).ebx(object).esi(esi).edi(edi);
-            h.call("biped state timer e5790", g).await.eax
+            Exit::Ret(h.call("biped state timer e5790", g).await.eax)
         }
     }
 }

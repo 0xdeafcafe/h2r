@@ -6,16 +6,16 @@
 //! | Entry | In | Out | Kernel | Guest calls |
 //! |---|---|---|---|---|
 //! | `df5f0` | `eax` object, `ecx` out, stack: height, radius; `ret 8` | | `biped::clearance::clearance` | `b9dd0`, at `E-10` |
-//! | `e18d0` | `eax` object, stack: push; `ret 4` | | `biped::fallback::fallback` (`10f430`, `df5f0`, `30bf0` as Rust) | `bfa40`, `ba350`, `b9b90`, `1c3770`, `c5460`, `ba1d0`, `b75a0`, at `E-28`; the notice's and the clearance's too |
+//! | `e18d0` | `eax` object, stack: push; `ret 4` | | `biped::fallback::fallback` (`10f430`, `df5f0`, `30bf0` as Rust) | `bfa40`, `ba350`, `b9b90`, `1c3770`, `c5460`, `ba1d0`, `b75a0`, at `E-28`; the notice's at `E-5c` and the clearance's at `E-44`, under retail's call frames |
 //! | `e6f90` | `eax` object | `eax` | `biped::state_steps::state4_finish` | `ec0d0`, at `E-4` |
-//! | `e5930` | `eax` object | `eax` | `biped::state_steps::state_timer` | `e5980` at `E-4`; `1e54d0` at `E-8`, `e5750` or `e5790` at `E-4` |
+//! | `e5930` | `eax` object | `eax` | `biped::state_steps::state_timer` | `e5980`, `e5790` at `E-4`; `1e54d0` at `E-8`; `e5750` by a tail jump at `E` |
 //! | `df380` | `eax` object, stack: point, from, arg; `ret 0xc` | | `biped::seat_aim::seat_aim` | `a74c0` (twice), `322bd8`, `17ca10`, `de080`, at `E-38` |
 //! | `10b360` | stack: item; `ret 4` | | `item::upright::upright` (`30bf0` as Rust) | `b75a0`, at `E-10` |
 //! | `10c850` | `ecx` item | `eax` | `item::flags::drop_reset` | `b9b90`, at `E-4` |
 //! | `10cf50` | `ecx` item | `al` | `item::flags::held` | |
 //! | `10ca00` | stack: out; `ret 4` | `al` | `item::flags::first_counted` | `baeb0`, at `E-18` |
 //! | `10ccc0` | `eax` item | | `item::flags::refresh` | `15e300`, at `E-c` |
-//! | `10b010` | `esi` item, `xmm6` scale, stack: a, b; `ret 8` | | `item::push::push` | `b7740`, `1c4b00`, `b9b90`, `b7360`, `bba20`, at `E-14` |
+//! | `10b010` | `esi` item, `xmm6` scale, stack: a, b; `ret 8` | | `item::push::push` | `b7740`, `1c4b00` at `E-14`; `b9b90`, `b7360`, `bba20` at `E-c` |
 //! | `d8b50` | `edx` rates, `esi` count, `ebx` pending, `edi` sum, stack: flag; `ret 4` | `al` | `damage::recent::recent` | |
 //! | `10ca80` | `eax` item, stack: unit; `ret 4` | | `item::set_unit::set_unit` (`10ccc0` as Rust) | `bfa40`, `b9d20`, `bef30`, `b8b70`, `bb950`, `10dad0`, `a7a60`, `15e250`, `1060a0`, `100f00`, `a7870`, `15e460`, at `E-1c` |
 //!
@@ -112,7 +112,7 @@ pub async fn fallback_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let push = cx.arg(0)?;
     let mut rt = Rt::new(&cx, e.esp.wrapping_sub(fallback::FRAME));
-    let eax = fallback::fallback(&mut rt, e.esp, e.eax, push, e.ebx).await;
+    let eax = fallback::fallback(&mut rt, e.esp, e.eax, push, e.ebx, e.ebp).await;
     Ok(Ret::new(eax, 4))
 }
 
@@ -128,8 +128,10 @@ pub async fn state4_finish_entry(cx: Cx) -> EntryResult {
 pub async fn state_timer_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut rt = Rt::new(&cx, e.esp);
-    let eax = state_steps::state_timer(&mut rt, e.esp, e.eax, e.esi, e.edi).await;
-    Ok(Ret::new(eax, 0))
+    Ok(match state_steps::state_timer(&mut rt, e.esp, e.eax, e.ebx, e.esi, e.edi).await {
+        state_steps::Exit::Ret(eax) => Ret::new(eax, 0),
+        state_steps::Exit::Tail { eax, target } => Ret::tail(eax, target),
+    })
 }
 
 /// `df380 (object: eax; point, from, arg: stack)`; `ret 0xc`.
