@@ -163,22 +163,14 @@ pub(super) fn first_start(
     exit
 }
 
-/// The Devices page (`LinkPage::Devices`): device builds in a centred
-/// column, with a scroll of its own. It needs no document, level or
-/// device: the panel says what is missing.
+/// The Devices page (`LinkPage::Devices`): the whole work area, the device
+/// list at its left and the selected device's steps beside it, each pane
+/// with a scroll of its own. It needs no document, level or device: the
+/// page says what is missing.
 pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
     st.devices.open_once();
-    let width = ui.content_region_avail()[0];
-    let column = width.min(1180.0);
-    let [x, y] = ui.cursor_pos();
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + 4.0]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 6.0]));
-    theme::panel_pane(ui, "##devices-content", column, WindowFlags::empty(), || {
-        {
-            let _font = ui.push_font(fonts.title);
-            ui.align_text_to_frame_padding();
-            ui.text("Device builds");
-        }
+    let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    theme::fixed_pane(ui, "##devices-content", [0.0, 0.0], || {
         st.devices.draw(ui, app, fonts, dialogs);
     });
 }

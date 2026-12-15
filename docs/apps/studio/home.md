@@ -109,13 +109,54 @@ Devices**, **File → Device builds**, **Quest builds** in VR status
 or `shell.open {page: "devices"}`. The document that was in front keeps
 its unsaved edits, and its tab brings it back.
 
-Hover over a device's brand mark for its owner and icon credit.
-See [Studio device marks](../../../THIRD_PARTIES.md#studio-device-marks).
+The page takes the whole work area: the device list at the left, the
+selected device's steps beside it (`ui/workspace/devices.rs`).
 
-Select a device card and an action. Studio shows
-the local checkout and previews the [root command](../cli/building.md).
-**Copy command** copies it for a terminal. Only the main action button
-starts the job. On macOS Studio uses Homebrew to install `just` if needed.
+```text
+ Devices          [Refresh] │ iPhone & iPad   iOS · iPadOS · builds H2iOS.app · Built 2 h ago
+ ────────────────────────── │ Destination [Pocket · iPhone 18.0 ▾] Enter manually (Pocket · connected)
+  Apple                     │  Steps ──────────────────────────────────── Next: Install
+▌[▭] iPhone & iPad ● Install│  ▸ ✓ Setup                          Xcode.app found   [Set up Xcode tools]
+     Pocket · Built 2 h ago │  ▾ ◎ Content          Halo 2 · Map Pack · 2 custom maps · Bundled
+ [▭] Apple TV         Build │      Halo 2    [disc/halo2.iso      ] (Default · 4.2 GB) Choose… Clear
+     Not found · Not built  │  ▸ ✓ Build                            Built 2 h ago   [Build unsigned app]
+  Meta Quest                │  ▸ ⛁ Install  Next           Not installed from ick   [Build, install and launch]
+  …                         │  ▸ ▶ Run                         Launches the app   [Launch installed app]
+                            │  More ─────────────────────────────────────────────────────
+                            │  ▸ ⌨ Debug           Launch the app with its console   [Launch with console]
+```
+
+| Part | What it shows |
+|---|---|
+| Device list (`devices/rail.rs`) | Each device under its vendor's mark: its portrait, its name, the connection dot, the next step in the accent (faint while the device is not there), and under the name whether it is connected and what is on it. A running job sweeps a bar along its row's foot. Hover over a vendor's mark for its owner and icon credit ([Studio device marks](../../../THIRD_PARTIES.md#studio-device-marks)) |
+| Connection (`devices/status.rs`, `link`) | Apple: the device the last look found and its state, **Not found**, or why it cannot take a job (**not paired**). Quest: **USB headset · not listed**. Xbox: the console address, or **No console address** |
+| What is on it | **Installed 2 h ago · 1a2b3c4** for an install from this Studio this session, with **behind** when the checkout has moved on since; else the build output's age (**Built 2 h ago**, **older than the checkout** when it predates the checkout's last commit); else **Not built**. Studio does not read what another tool put on the device |
+| Header | The device, what it builds and what is on it; the output path and the checkout on hover. **Destination** under it |
+| Steps | **Setup**, **Content**, **Build**, **Install**, **Run**: a row each with its state at the right and its one button. The next step's button is the primary and its row says **Next**. A click on a row folds its details: the step's settings, why its button is off, **Show command**, and the job's log |
+| More | **Debug**, **Data** (Apple and Quest) and **Reload** (Apple and Xbox), rows in the same shape with a secondary button |
+
+The next step goes in order: **Setup** while its tools are missing, then
+**Content** while the Halo 2 disc is missing, then **Run** when this
+session's install is current, else **Install** when the device is there,
+else **Build** when there is no current build. A step that cannot start
+yet stands open and says why.
+
+| Step | State | Details |
+|---|---|---|
+| Setup | Xcode (`xcode-select -p` names an Xcode app) or the Android SDK (`adb` under `ANDROID_HOME`, `~/Library/Android/sdk` or `PATH`) found or missing, read when the page opens and after each job. Xbox has no setup recipe | What the recipe sets up and what it may ask |
+| Content | The sources going and the packaging, or **Halo 2 disc missing** | The source rows, the packaging choice and the detected content (below) |
+| Build | The build output's age against the checkout's last commit (`device_build::head`) | The output path and the signing controls |
+| Install | This session's install, its commit and whether it is current (`DeviceBuild::done`) | What the install needs on the device and the signing in use, with **Change signing** |
+| Run | This session's last launch | |
+
+**Show command** unfolds the exact root command in the code face on one
+line that scrolls sideways, never wrapped, with **Copy command**. Studio
+runs the [root command](../cli/building.md) in the local checkout. Only a
+step's button starts a job. On macOS Studio uses Homebrew to install
+`just` if needed. While a job runs, its row says **Running 1:23** with a
+**Cancel** button and the footer's activity shows it
+([activity.md](activity.md)); every other button is off with why. You can
+pick another device meanwhile.
 
 | Target | Content | Device |
 |---|---|---|
@@ -125,19 +166,20 @@ starts the job. On macOS Studio uses Homebrew to install `just` if needed.
 | Quest viewer | Stereo stream from the Mac, no game disc on the headset | ADB serial |
 | [Xbox](../uwp-host/xbox.md) | Full disc and the Map Pack when present | Console IP address or `H2_XBOX` |
 
-**Destination** lists the devices Studio found, without typing:
+**Destination**, under the device's name, picks from the devices Studio found, without typing, and its chip says the connection:
 
 | Source | Listed as |
 |---|---|
-| `xcrun devicectl list devices` | Paired iPhones, iPads and Apple TVs. A row fills the destination with the UDID, which stays the same across renames and refreshes. |
+| `xcrun devicectl list devices` | Paired iPhones, iPads and Apple TVs. A pick fills the destination with the UDID, which stays the same across renames and refreshes. |
 | `xcrun simctl list devices` | Simulators, greyed: the Apple recipes build for device hardware and `h2_device` (`scripts/just.sh`) skips simulated devices (`Target::takes_simulator`). |
 | `H2_XBOX` | The Xbox console Studio was started with. The address field stays in view for another console. |
 
 A device that cannot take the job is greyed with why: not paired, unavailable
 (locked or off the network), a simulator, or hardware no recipe builds for.
-**Refresh** looks again on a worker thread, so the page never waits. For
-Apple, **Enter manually** is the folded fallback. Quest headsets are not
-listed; their serial field stays in view.
+**Refresh**, at the head of the device list, looks again on a worker
+thread, so the page never waits. For Apple, **Enter manually** shows the
+typed fallback. Quest headsets are not listed; their serial field stays
+in view.
 
 Before a job starts, the destination is checked against the last look the
 way the recipe checks it (`device_discovery::destination`):
@@ -150,9 +192,17 @@ way the recipe checks it (`device_discovery::destination`):
 | Unavailable now, or not in the last look (stale) | Refused with why. Refresh, or pick another. |
 | devicectl did not answer | Sent as typed. |
 
-**Detected content** sits under the disc fields, which stay put while the
-look arrives, and lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
-images in the disc folder; picking one fills its path. Halo 1 and Halo 3
+The **Content** step (`devices/content.rs`) holds what goes on the device:
+
+| Part | What it shows |
+|---|---|
+| Sources | **Halo 2** (required), **Map Pack**, **Halo 1** and **Halo 3**, a row each: the path, a chip (**Found · 4.2 GB**, **Default · 4.2 GB** for a blank Halo 2 with `disc/halo2.iso` there, **Auto** for a blank Map Pack, **Off**, **Not included**, **Missing**), **Choose…** and **Clear** |
+| Packaging | Apple only: **Bundled** or **ISO in Files** (**Separate ISO** on Apple TV), with a sentence on what the choice means |
+| Detected content | What the last look found under one head with its count and total size, in folded groups: **Disc images**, **Halo 1 levels**, **Halo 3 levels**, **Custom maps**, a group per map mode (**Firefight kits**, **… variants**, by `[package] mode`) and **Content packages**. A group's row has its count and size; open, its rows give each name bright and its size or why dim. Content hashes leave the names (`status::readable`) and go to the row's tooltip with the files and path |
+
+The look arrives under the sources, which stay put. Detected content
+lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc images in the disc
+folder; picking one fills its source. Halo 1 and Halo 3
 levels already imported into the tag store are carried by **Carry imported
 levels** (`Options::carry` in `device_build.rs`): it fills a blank `halo1=`
 or `halo3=` with the disc image the store's `sources.txt` names, found in
@@ -163,7 +213,8 @@ store.
 
 Custom maps, the packages Studio made (File > New scenario, block-out
 builds) or imported under `<data>/maps`, are picked by clicking their
-rows (`device_discovery::custom_map`). A row says what goes and its size:
+rows (`device_discovery::custom_map`); a picked row is selected with a
+tick. A row says its size and lightmap bundles; its tooltip lists what goes:
 
 | Goes to the device | Stays on the Mac |
 |---|---|
@@ -190,13 +241,13 @@ the look still stops the build. Levels whose disc image is not in the disc
 folder, folders of maps, loose `.map` files and content packages
 (`<data>/packages`) are listed with why they stay on the Mac. A Separate
 ISO build carries no levels or custom maps; use Data after installing.
-When the look finds no custom map, Install and Data say what makes one
+When the look finds no custom map, Content says what makes one
 (a map package from **New scenario** or a block-out build, then
 **Refresh**) with a **New scenario…** button.
 The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
-Browse for disc images or type their paths. Blank fields use the root
+Choose disc images or type their paths. Blank fields use the root
 recipe defaults for Halo 2 and the Map Pack, including `disc/halo2.iso`
 and optional `disc/mappack.iso`. Enter `off` to omit the Map Pack.
 
@@ -204,15 +255,15 @@ and optional `disc/mappack.iso`. Enter `off` to omit the Map Pack.
 packer imports Halo 1 levels, Halo 3 multiplayer maps and experimental
 Halo 3 campaign missions for the Halo 2
 engine. Conversion and installation need space for the generated store
-and a second copy on the device. For a separate Apple ISO, choose the
-extra discs under **Data**.
+and a second copy on the device. With **ISO in Files** or **Separate ISO**
+the extra sources stay listed, marked **Sent with Data after installing**.
 
 With one matching paired Apple device or one USB headset, leave **Device**
 blank. To target an iPad when an iPhone is also connected, enter the iPad's
 name or UDID. The two Quest apps share the headset selection.
 For Xbox, set up Device Portal in Developer Mode.
 
-| Action | Result |
+| Step or action | Result |
 |---|---|
 | Setup | Checks Xcode or Android tooling and installs missing components. Follow any sign-in, license or first-launch prompts locally. |
 | Build | Creates an Apple app, a Quest APK or a signed Xbox MSIX. No device needed. |
@@ -236,7 +287,7 @@ Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
 `maps=external` and need the game disc to generate code. **Install**
 launches the app without transferring the images.
 
-Close the app, choose **Data** and send the game disc, the optional Map
+Close the app, open **Data** under **More** and send the game disc, the optional Map
 Pack and the custom maps picked. On iPhone and iPad you can also open the
 ISO from Files.
 
@@ -250,7 +301,7 @@ sends (`device_build::data_refusal`):
 |---|---|
 | Installed by this Studio (a successful **Install** to that device) | Uses the mode it was built with. |
 | Not installed from here | Asks **How was the installed app built?** (**Not sure**, **Bundled**, **ISO in Files** or **Separate ISO**). Off until answered. |
-| Bundled | Off: the app ignores transferred files. **Install with these maps** switches to a Bundled **Install** with the disc and maps picked kept. |
+| Bundled | Off: the app ignores transferred files. **Install with these maps** opens the **Install** step with **Bundled** packaging and the disc and maps picked kept. |
 | External | Shows what it sends and the total, each part with its size (`device_build::payload`); a part sized only by the pack step (an auto-detected Map Pack, imported levels) makes the total "at least". |
 
 A finished transfer reads **Staged on the device**: the files are in
@@ -258,20 +309,34 @@ Incoming, and the app accepts them only when it next opens. Choose
 **Run**, then look for the maps in the game; **Debug** shows the app's
 console.
 
-On **Quest**, close H2 Standalone and choose **Data** to copy the existing
+On **Quest**, close H2 Standalone and use **Data** to copy the existing
 pack over USB. Use the pack built with the installed APK. To change the
 disc, choose **Install** to rebuild and send both together.
 
-To try a UI edit without restarting, save the screen, select **Reload**
-and use **Screen** to pick its `.yaml` file from `content/ui/screens/`.
+To try a UI edit without restarting, save the screen, open **Reload**
+under **More** and use **Screen** to pick its `.yaml` file from `content/ui/screens/`.
 Choose **Reload screen**, then reopen that screen in the game. Xbox
 requires a running [agent](../uwp-host/xbox.md#remote-control) with
 `agent-on` enabled on a trusted network.
 
-The Devices badge shows job status while you edit. Reopen the page to
-see the elapsed time, **Cancel** a job or **Copy log** with its command
-and last 200 lines. **Reveal build** shows the local output after a successful
-Build or Install.
+The Devices badge and the footer's activity show job status while you
+edit. The running step's details show the elapsed time, **Copy log** with
+its command and last 200 lines, and the log; **Cancel** is on its row.
+**Reveal build** shows the local output after a successful Build or
+Install. A step that failed stands open on its log.
+
+| Widget id | What it is |
+|---|---|
+| `{device}###device-target-{i}` | A device row, 0 to 4 in the list's order |
+| `{Step}###device-step-{setup,content,build,install,run}` | A step's row; a click folds its details |
+| `{Tool}###device-tool-{debug,data,reload}` | A row under More |
+| `###device-start-{action}` | A step's or tool's button (`Action::name`) |
+| `###device-cancel` | Cancel on the running row |
+| `##device-iso`, `##device-mappack`, `##device-halo1`, `##device-halo3`, `##device-screen` | The source fields; `###…-browse` and `###…-clear` their buttons |
+| `###device-content-{0,1}` | Bundled, ISO in Files |
+| `##device-pick`, `###device-manual`, `##device-destination` | The Apple device menu, Enter manually and the typed destination |
+| `###device-group-{key}`, `###device-found-{i}`, `###device-custom-{i}` | Detected content groups and rows |
+| `###device-command-{action}-copy` | Copy command under Show command |
 
 `shell.menu {"item":"device-builds"}` opens the page in the window.
 [`device.build`](agent-api/agent-api-workspace.md#device-builds) controls
