@@ -19,7 +19,7 @@ use sim_effects::decals::{DecalLimits, Decals, NONE, RECORD_SIZE};
 use super::entry::{Env, add_chain};
 use super::world::{FloodCall, Services, ShadeCall};
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Typed, Writes, put};
+use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Typed, Writes, put};
 
 /// The guest functions emit calls that the entry answers in Rust: the
 /// pool's vertex space and the shade.
@@ -119,7 +119,8 @@ fn arena_writes(w: &mut Writes) {
     put(w, DECALS, HEADER);
     put(w, GROUPS, GROUP_BLOCK);
     put(w, GEOMETRY, GEO);
-    pool_writes(w);
+    let blocks: Vec<(u32, u32, u32)> = POOL_BLOCKS.iter().map(|&(start, units)| (start, units, POOL_STAMP)).collect();
+    pool_writes(w, &blocks);
     put(w, STREAM, STREAM_HEADER);
     put(w, STREAM_HEADER + 4, POOL);
 }
@@ -134,11 +135,12 @@ const POOL_SALT: u32 = 0xe000;
 
 /// The pool's record at [`GEO`], its block array's header at
 /// [`GEO_ARRAY`], the blocks at [`ALLOCS`] and the bitmap at
-/// [`POOL_BITS`].
-fn pool_writes(w: &mut Writes) {
+/// [`POOL_BITS`]: `blocks` (first unit, units, stamp) in slots from 0,
+/// linked in that order.
+fn pool_writes(w: &mut Writes, blocks: &[(u32, u32, u32)]) {
     use sim_effects::page_pool::{SIGNATURE, STAMP_MAX, block, layout};
     let limits = DecalLimits::RETAIL;
-    let n = POOL_BLOCKS.len() as u32;
+    let n = blocks.len() as u32;
     let mut geo = vec![0u8; 0x70];
     let mut set = |o: u32, v: u32| geo[o as usize..o as usize + 4].copy_from_slice(&v.to_le_bytes());
     set(layout::RELEASED, ALLOCATION_RELEASED.base);
@@ -146,8 +148,8 @@ fn pool_writes(w: &mut Writes) {
     set(layout::UNITS, limits.pool_units() as u32);
     set(layout::SHIFT, SHIFT);
     set(layout::STAMP, POOL_STAMP);
-    set(layout::FIRST, POOL_SALT << 16);
-    set(layout::LAST, POOL_SALT << 16 | (n - 1));
+    set(layout::FIRST, if n == 0 { NONE } else { POOL_SALT << 16 });
+    set(layout::LAST, if n == 0 { NONE } else { POOL_SALT << 16 | (n - 1) });
     for k in 0..8 {
         set(layout::BOUNDS + 4 * k, STAMP_MAX);
     }
@@ -168,7 +170,7 @@ fn pool_writes(w: &mut Writes) {
     array[0x29] = 1;
     w.push((GEO_ARRAY, array));
     let mut allocs = vec![0u8; limits.allocations * block::SIZE as usize];
-    for (i, &(start, units)) in POOL_BLOCKS.iter().enumerate() {
+    for (i, &(start, units, stamp)) in blocks.iter().enumerate() {
         let at = i * block::SIZE as usize;
         let i = i as u32;
         let words = [
@@ -177,7 +179,7 @@ fn pool_writes(w: &mut Writes) {
             start,
             if i + 1 == n { NONE } else { POOL_SALT << 16 | (i + 1) },
             if i == 0 { NONE } else { POOL_SALT << 16 | (i - 1) },
-            POOL_STAMP,
+            stamp,
         ];
         allocs[at..at + 24].copy_from_slice(&bytes_of(&words));
     }
@@ -542,6 +544,7 @@ fn the_entries_replace_their_guest_bodies() {
     registry.add(&crate::sim_native::SimNative::for_tests()).unwrap();
     let plan = registry.build(&Base).unwrap();
     for p in [
+        &points::DECALS_INITIALIZE,
         &ADD_CHAIN,
         &REBUILD_OWNERS,
         &RESET,
@@ -742,15 +745,278 @@ fn the_entry_is_the_lifted_island() {
             // Priority 1's bound: every request fails at once.
             put(&mut w, GEO + 0x48, 1);
         }
-        let offset = ALLOCATION_START << SHIFT;
-        let space = Stub {
-            effect: Some((ALLOCS + 5 * 24 + 0x14, POOL_STAMP)),
-            ported_esi: Some(FRAME),
-            ..Stub::new(VERTEX_SPACE, 0, 0, POOL + offset)
+        if !island(&format!("add_chain seed {seed} ({s:?})"), &s, &w, ALLOCATION, ALLOCATION_START) {
+            return;
+        }
+    }
+}
+
+/// The island over a full pool: four old roots own every unit, so the
+/// allocation evicts the first block (its root's chain deleted by
+/// `0x43820`) and takes its units, in the slot the block array's scan
+/// reaches first (4).
+#[test]
+fn an_allocation_from_a_full_pool_evicts_as_the_lifted_island() {
+    for seed in 0..16 {
+        let s = Seeded { allocates: true, ..Seeded::new(seed) };
+        let mut w = Writes::new();
+        world_writes(&mut w, &s);
+        let roots: Vec<Root> = (0..4)
+            .map(|k| Root { units: 0x140, stale: true, pieces: (k % 2) as u8, ..Root::plain(k as u32) })
+            .collect();
+        store_writes(&mut w, &roots, POOL_STAMP);
+        if !island(&format!("add_chain full pool seed {seed} ({s:?})"), &s, &w, 0x0001_0004, 0) {
+            return;
+        }
+    }
+}
+
+/// One `add_chain` call against the lifted island; the allocation the
+/// pool makes, if any, is `allocation` at unit `start`. False without the
+/// image.
+fn island(name: &str, s: &Seeded, w: &Writes, allocation: u32, start: u32) -> bool {
+    let space = Stub {
+        effect: Some((ALLOCS + (allocation & 0xffff) * 24 + 0x14, POOL_STAMP)),
+        ported_esi: Some(FRAME),
+        ..Stub::new(VERTEX_SPACE, 0, 0, POOL + (start << SHIFT))
+    };
+    let shade = Stub { ported_esi: Some(FRAME), ..Stub::new(SHADE, 1, 4, 0) };
+    let flood = Stub { effect: Some((FLOOD_LIST, 0xffff_0000)), ported_esi: Some(NONE), ..Stub::new(FLOOD, 5, 0x14, 1) };
+    let stubs = [space, shade, flood];
+    let watch = [
+        (HEADER, 0x4c),
+        (BITS, 0x80),
+        (DATA, 0x10000),
+        (GROUP_BLOCK, 0x3c2c),
+        (OWNERS, 0x1000),
+        (GEO, 0x70),
+        (GEO_ARRAY, 0x4c),
+        (ALLOCS, 6 * 24),
+        (POOL_BITS, 0x80),
+        (RNG_RECORD, 8),
+        (FLOOD_EPOCH & !0xf, 16),
+    ];
+    let case = Case { point: ADD_CHAIN.base, writes: w, regs: regs(), stack: &stack_args(s), stubs: &stubs, watch: &watch };
+    let compare = |ram: &ir::interp::FlatMemory, g: &FakeGuest| {
+        let at = (POOL - ram.base) as usize;
+        let lifted = &ram.bytes[at..at + 0x14000];
+        let typed = g.bytes(POOL_ALIAS, 0x14000).unwrap();
+        assert!(lifted == &typed[..], "{name}: the pool's vertices");
+    };
+    let typed = Typed { prepare: &typed_prepare, compare: &compare };
+    crate::lifted_diff::check_typed(name, &case, &add_chain_entry, 0xff, &typed)
+}
+
+/// An arena that gathers for setup but not for emit (the pool's units are
+/// not retail's, which only emit's gather checks): the allocation the
+/// entry made goes back through the pool, its owner callback answered in
+/// Rust, with no guest call.
+#[test]
+fn an_allocation_emit_cannot_take_goes_back_to_the_pool() {
+    let s = Seeded { layer: 2, scenario: false, allocates: true, max_overlapping: 0, flags: 0, ..Seeded::new(7) };
+    let mut w = Writes::new();
+    world_writes(&mut w, &s);
+    let mut g = fake(&w);
+    g.put_u32(GEO + 0x30, 0x4ff);
+    for (i, a) in stack_args(&s).iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *a);
+    }
+    let run = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
+    let ret = run.result.expect("the call returns");
+    assert_eq!((ret.eax & 0xff, ret.pop), (1, 0x1c), "the gather left polygons");
+    assert!(run.calls.is_empty());
+    let g = run.guest;
+    assert_eq!(g.u16(GEO_ARRAY + 0x40).unwrap(), 2, "a salt taken: the allocation was made");
+    assert_eq!(g.u16(ALLOCS + 5 * 24).unwrap(), 0, "and released");
+    assert_eq!(g.u32(POOL_BITS).unwrap(), 0x1f);
+    assert_eq!(g.u32(ALLOCS + 2 * 24 + 0xc).unwrap(), POOL_SALT << 16 | 3, "unlinked");
+    assert_eq!(g.u32(OWNERS + 4 * 5).unwrap(), NONE);
+    assert_eq!(g.i32(HEADER + 0x3c).unwrap(), 0, "no record made");
+}
+
+// The lifecycle entries against the lifted ones, over seeded stores.
+
+const KEPT: u8 = 1;
+const PERMANENT: u8 = 2;
+/// The present tick, and the salt of the slot-0 record.
+const NOW: u32 = 600;
+const STORE_SALT: u32 = 0x9000;
+
+/// One root of a seeded store: its record, its pieces (each on the root's
+/// chain, in the root's bucket) and its block of the pool.
+#[derive(Clone, Copy, Debug)]
+struct Root {
+    flags: u8,
+    pieces: u8,
+    units: u32,
+    /// Ticks since it was made.
+    age: u32,
+    lifetime: f32,
+    decay: f32,
+    colour: u32,
+    /// Its block's stamp is older than the pool's.
+    stale: bool,
+    mode: u8,
+    cluster: u16,
+}
+
+impl Root {
+    fn plain(k: u32) -> Self {
+        Root { flags: 0, pieces: 0, units: 1, age: 10, lifetime: 0.0, decay: 0.0, colour: 0x80ff_ffff ^ k, stale: false, mode: 0, cluster: 0xffff }
+    }
+
+    fn seeded(r: &mut Rng) -> Self {
+        Root {
+            flags: [0, 0, KEPT, PERMANENT, KEPT | PERMANENT][r.next() as usize % 5],
+            pieces: (r.next() % 3) as u8,
+            units: 1 + r.next() % 0x40,
+            age: r.next() % 400,
+            lifetime: [0.0, 1.0, 5.0, 10.0, f32::NAN, 20.0][r.next() as usize % 6],
+            decay: [0.0, 0.5, 2.0, 8.0][r.next() as usize % 4],
+            colour: r.next(),
+            stale: r.next() % 2 == 0,
+            mode: (r.next() % 4) as u8,
+            cluster: [0xffff, 0, 3, 0x1ff][r.next() as usize % 4],
+        }
+    }
+}
+
+fn store_handle(slot: u32) -> u32 {
+    (STORE_SALT + slot) << 16 | slot
+}
+
+/// The arena, the owners, the pool and the clock for `roots`: each root
+/// then its pieces in consecutive slots, each bucket linked in slot order,
+/// root `k` owning block `k`.
+fn store_writes(w: &mut Writes, roots: &[Root], pool_stamp: u32) {
+    // Every record: (root index, is a piece).
+    let mut slots: Vec<(usize, bool)> = Vec::new();
+    let mut root_slot = Vec::new();
+    for (k, r) in roots.iter().enumerate() {
+        root_slot.push(slots.len() as u32);
+        slots.push((k, false));
+        for _ in 0..r.pieces {
+            slots.push((k, true));
+        }
+    }
+    let n = slots.len() as u32;
+    assert!(n <= 32);
+    let mut data = vec![0u8; 0x400 * RECORD_SIZE];
+    let (mut kept, mut permanent) = (0u32, 0u32);
+    let mut heads: std::collections::BTreeMap<usize, Vec<u32>> = std::collections::BTreeMap::new();
+    for (s, &(k, piece)) in slots.iter().enumerate() {
+        let s = s as u32;
+        let r = roots[k];
+        let flags = if piece { 0 } else { r.flags };
+        kept += u32::from(flags & KEPT != 0);
+        permanent += u32::from(flags & PERMANENT != 0);
+        let chain = match slots.get(s as usize + 1) {
+            Some(&(k2, true)) if k2 == k => store_handle(s + 1),
+            _ => NONE,
         };
-        let shade = Stub { ported_esi: Some(FRAME), ..Stub::new(SHADE, 1, 4, 0) };
-        let flood = Stub { effect: Some((FLOOD_LIST, 0xffff_0000)), ported_esi: Some(NONE), ..Stub::new(FLOOD, 5, 0x14, 1) };
-        let stubs = [space, shade, flood];
+        let at = s as usize * RECORD_SIZE;
+        let rec = &mut data[at..at + RECORD_SIZE];
+        rec[0..2].copy_from_slice(&((STORE_SALT + s) as u16).to_le_bytes());
+        rec[2] = flags;
+        rec[3] = r.mode;
+        rec[4..8].copy_from_slice(&(POOL_SALT << 16 | k as u32).to_le_bytes());
+        rec[0xa..0xc].copy_from_slice(&r.cluster.to_le_bytes());
+        rec[0x18..0x1c].copy_from_slice(&NOW.wrapping_sub(r.age).to_le_bytes());
+        rec[0x1c..0x20].copy_from_slice(&r.lifetime.to_bits().to_le_bytes());
+        rec[0x20..0x24].copy_from_slice(&r.decay.to_bits().to_le_bytes());
+        rec[0x24..0x28].copy_from_slice(&(r.colour ^ s).to_le_bytes());
+        rec[0x2a..0x2c].copy_from_slice(&1u16.to_le_bytes());
+        rec[0x38..0x3c].copy_from_slice(&store_handle(root_slot[k]).to_le_bytes());
+        rec[0x3c..0x40].copy_from_slice(&chain.to_le_bytes());
+        let bucket = if r.cluster == 0xffff { 0xe00 } else { usize::from(r.mode) * 512 + usize::from(r.cluster) };
+        heads.entry(bucket).or_default().push(s);
+    }
+    let mut groups = Decals::new(DecalLimits::RETAIL);
+    groups.reset();
+    let mut groups = groups.groups_to_guest();
+    for (&bucket, list) in &heads {
+        groups[bucket * 4..bucket * 4 + 4].copy_from_slice(&store_handle(list[0]).to_le_bytes());
+        for (i, &s) in list.iter().enumerate() {
+            let at = s as usize * RECORD_SIZE;
+            let prev = if i == 0 { NONE } else { store_handle(list[i - 1]) };
+            let next = list.get(i + 1).map_or(NONE, |&t| store_handle(t));
+            data[at + 0x30..at + 0x34].copy_from_slice(&prev.to_le_bytes());
+            data[at + 0x34..at + 0x38].copy_from_slice(&next.to_le_bytes());
+        }
+    }
+    groups[0x3804..0x3808].copy_from_slice(&kept.to_le_bytes());
+    groups[0x3808..0x380c].copy_from_slice(&permanent.to_le_bytes());
+    let mut header = vec![0u8; 0x4c];
+    header[..6].copy_from_slice(b"decals");
+    header[0x20..0x24].copy_from_slice(&0x400u32.to_le_bytes());
+    header[0x24..0x28].copy_from_slice(&0x40u32.to_le_bytes());
+    header[0x29] = 1;
+    header[0x2c..0x30].copy_from_slice(&0x6440_7440u32.to_le_bytes());
+    for o in [0x34, 0x38, 0x3c] {
+        header[o..o + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    header[0x40..0x42].copy_from_slice(&((STORE_SALT + n) as u16).to_le_bytes());
+    header[0x44..0x48].copy_from_slice(&DATA.to_le_bytes());
+    header[0x48..0x4c].copy_from_slice(&BITS.to_le_bytes());
+    w.push((HEADER, header));
+    let mut bits = vec![0u8; 0x80];
+    bits[..4].copy_from_slice(&((1u64 << n) - 1).to_le_bytes()[..4]);
+    w.push((BITS, bits));
+    w.push((DATA, data));
+    w.push((GROUP_BLOCK, groups));
+    let mut owners = vec![0xffu8; 0x1000];
+    for (k, &s) in root_slot.iter().enumerate() {
+        owners[4 * k..4 * k + 4].copy_from_slice(&store_handle(s).to_le_bytes());
+    }
+    w.push((OWNERS, owners));
+    put(w, DECALS, HEADER);
+    put(w, GROUPS, GROUP_BLOCK);
+    put(w, GEOMETRY, GEO);
+    let mut start = 0;
+    let blocks: Vec<(u32, u32, u32)> = roots
+        .iter()
+        .enumerate()
+        .map(|(k, r)| {
+            let b = (start, r.units, if r.stale { POOL_STAMP - 3 } else { POOL_STAMP });
+            start += r.units;
+            b
+        })
+        .collect();
+    assert!(start <= 0x500);
+    pool_writes(w, &blocks);
+    put(w, GEO + sim_effects::page_pool::layout::STAMP, pool_stamp);
+    put(w, STREAM, STREAM_HEADER);
+    put(w, STREAM_HEADER + 4, POOL);
+    put(w, TIME, TIME_RECORD);
+    w.push((TIME_RECORD, bytes_of(&[1, f(1.0 / 30.0), NOW])));
+}
+
+fn update_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::entry::update(cx, ENV))
+}
+fn flush_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::entry::flush(cx))
+}
+fn dispose_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::entry::dispose_map(cx))
+}
+
+/// The tick update `0x17d690`, the flush `0x17d520` and the map's end
+/// `0x17d330` against the lifted ones (their stamp step, root update,
+/// lifetime step, the pool's releases, the owner callback `0x43820` and the
+/// chain delete `0x17d810` all lifted) over seeded stores: the arena, the
+/// owners, the pool's record, blocks and bitmap. A seed in four takes the
+/// pool's stamp to its ceiling, so the step renumbers.
+#[test]
+fn the_lifecycle_entries_are_the_lifted_ones() {
+    let entries: [(&str, u32, &entry::EntryFn); 3] =
+        [("update", UPDATE.base, &update_entry), ("flush", FLUSH.base, &flush_entry), ("map end", DISPOSE_MAP.base, &dispose_entry)];
+    for seed in 0..48u32 {
+        let mut r = Rng::new(seed);
+        let roots: Vec<Root> = (0..1 + r.next() % 7).map(|_| Root::seeded(&mut r)).collect();
+        let stamp = if seed % 4 == 3 { sim_effects::page_pool::STAMP_MAX } else { POOL_STAMP };
+        let mut w = Writes::new();
+        store_writes(&mut w, &roots, stamp);
         let watch = [
             (HEADER, 0x4c),
             (BITS, 0x80),
@@ -759,24 +1025,34 @@ fn the_entry_is_the_lifted_island() {
             (OWNERS, 0x1000),
             (GEO, 0x70),
             (GEO_ARRAY, 0x4c),
-            (ALLOCS, 6 * 24),
+            (ALLOCS, 8 * 24),
             (POOL_BITS, 0x80),
-            (RNG_RECORD, 8),
-            (FLOOD_EPOCH & !0xf, 16),
         ];
-        let case = Case { point: ADD_CHAIN.base, writes: &w, regs: regs(), stack: &stack_args(&s), stubs: &stubs, watch: &watch };
-        let compare = |ram: &ir::interp::FlatMemory, g: &FakeGuest| {
-            let at = (POOL - ram.base) as usize;
-            let lifted = &ram.bytes[at..at + 0x14000];
-            let typed = g.bytes(POOL_ALIAS, 0x14000).unwrap();
-            assert!(lifted == &typed[..], "seed {seed} ({s:?}): the pool's vertices");
-        };
+        let (what, point, entry) = entries[seed as usize % 3];
+        let case = Case { point, writes: &w, regs: Regs::default(), stack: &[], stubs: &[], watch: &watch };
+        let compare = |_: &ir::interp::FlatMemory, _: &FakeGuest| {};
         let typed = Typed { prepare: &typed_prepare, compare: &compare };
-        let name = format!("add_chain seed {seed} ({s:?})");
-        if !crate::lifted_diff::check_typed(&name, &case, &add_chain_entry, 0xff, &typed) {
+        let name = format!("{what} seed {seed} ({roots:?})");
+        if !crate::lifted_diff::check_typed(&name, &case, entry, 0, &typed) {
             return;
         }
     }
+}
+
+/// The seeded stores reach what the lifecycle is for.
+#[test]
+fn the_seeded_stores_vary() {
+    let mut r = Rng::new(1);
+    let roots: Vec<Root> = (0..200).map(|_| Root::seeded(&mut r)).collect();
+    assert!(roots.iter().any(|x| x.flags & PERMANENT != 0));
+    assert!(roots.iter().any(|x| x.flags == KEPT && x.pieces > 0));
+    assert!(roots.iter().any(|x| x.lifetime > 0.0 && x.age as f32 / 30.0 >= x.lifetime), "one past its lifetime");
+    assert!(roots.iter().any(|x| x.decay > 0.0 && x.lifetime > x.age as f32 / 30.0 && x.lifetime - x.age as f32 / 30.0 < x.decay), "one fading");
+    let mut w = Writes::new();
+    store_writes(&mut w, &roots[..7], POOL_STAMP);
+    let g = fake(&w);
+    let (_, decals) = arena::gather(&g, true).unwrap().expect("the seeded store gathers");
+    assert_eq!(decals.records().iter().filter(|r| r.live()).count(), 7 + roots[..7].iter().map(|x| x.pieces as usize).sum::<usize>());
 }
 
 #[test]
@@ -787,4 +1063,199 @@ fn the_seeded_worlds_vary() {
     assert!(cases.iter().any(|s| !s.allocates));
     assert!(cases.iter().any(|s| s.flags & 0x8 != 0), "a turned decal");
     assert!(cases.iter().any(|s| s.radius[1] + s.position[0] > 1.0), "a decal across the shared edge");
+}
+
+// Init `0x17d220` against the lifted one: the allocator, `0x163ba0` and
+// `0x43890` stubs, `0x16b5f0` lifted on one side and
+// `DatumArray::initialize_contiguous` on the other.
+
+const INIT_ALLOCATOR: u32 = 0x006a_0000;
+const INIT_VTABLE: u32 = 0x006a_0010;
+const INIT_ARRAY: u32 = 0x006b_0000;
+const INIT_ARENA: u32 = 0x006d_0000;
+const INIT_USED: u32 = 0x124;
+const JUNK: u32 = 0xdead_beef;
+
+fn init_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::init::initialize(cx))
+}
+
+fn init_case(name: &str, array: u32) {
+    use super::init::{ALLOCATE, ARENA_BASE, ARENA_USED, POOL_MAKE, RECORDS, SIZE_CRC};
+    let mut w = Writes::new();
+    put(&mut w, sim_objects::pool_setup::ALLOCATOR, INIT_ALLOCATOR);
+    put(&mut w, INIT_ALLOCATOR, INIT_VTABLE);
+    put(&mut w, INIT_VTABLE, ALLOCATE);
+    w.push((RECORDS.name, b"decals\0\0".to_vec()));
+    w.push((INIT_ARRAY, (0..RECORDS.arena_bytes()).map(|i| i.wrapping_mul(7).wrapping_add(3) as u8).collect()));
+    put(&mut w, DECALS, JUNK);
+    put(&mut w, GROUPS, JUNK);
+    put(&mut w, ARENA_BASE, INIT_ARENA);
+    put(&mut w, ARENA_USED, INIT_USED);
+    let stubs = [
+        Stub { script: if array == 0 { &[Answer { eax: 0, effect: None }] } else { &[Answer { eax: INIT_ARRAY, effect: None }] }, ..Stub::new(ALLOCATE, 1, 4, 0) },
+        Stub::new(SIZE_CRC, 1, 4, 0x5150),
+        Stub::new(POOL_MAKE, 0, 0, 0x4389),
+    ];
+    let watch = [(INIT_ARRAY, RECORDS.arena_bytes()), (DECALS, 4), (GROUPS, 4), (ARENA_USED, 4), (STACK - 4, 4)];
+    let regs = Regs { eax: JUNK, ecx: JUNK, edx: JUNK, ebx: JUNK, esi: JUNK, edi: JUNK, ebp: JUNK, ..Regs::default() };
+    let case = Case { point: points::DECALS_INITIALIZE.base, writes: &w, regs, stack: &[], stubs: &stubs, watch: &watch };
+    crate::lifted_diff::check(name, &case, &init_entry);
+}
+
+#[test]
+fn init_makes_what_the_lifted_one_makes() {
+    init_case("17d220", INIT_ARRAY);
+}
+
+/// No array: `[0x4ea950]` 0, and the group block and the pool still made.
+#[test]
+fn init_with_no_array_is_the_lifted_one() {
+    init_case("17d220 null allocation", 0);
+}
+
+/// Init's record array is retail's: `0x100cc` bytes, as `0x17d22b` pushes.
+#[test]
+fn init_asks_for_retails_bytes() {
+    assert_eq!(super::init::RECORDS.arena_bytes(), 0x100cc);
+    assert_eq!(DecalLimits::RETAIL.groups_bytes(), 0x3c2c);
+}
+
+// The builder's world on a wide map: the two-square floor of `bsp_writes`
+// as a wide level (decoded from its guest records, widened, encoded as a
+// `wgeo` collision block and added as the loader adds one), so every read
+// can be held against the guest BSP it came from.
+
+/// The pointer of the wide BSP's empty header: unmapped, so a guest read of
+/// it faults.
+const BSP_WIDE: u32 = 0x0077_0000;
+
+/// The floor as a level of one wide BSP named [`BSP_WIDE`].
+fn wide_floor() -> sim_collision::wide_level::WideLevel {
+    use sim_collision::Bsp;
+    use sim_collision::synth::{CONSTS, Image};
+    let mut w = Writes::new();
+    bsp_writes(&mut w);
+    let mut img = Image::new(BSP, 0x5000);
+    for (at, b) in &w {
+        img.put(*at, b);
+    }
+    let header = Bsp::read_header(&img, BSP).expect("the floor's header");
+    let bsp = Bsp::decode(&img, BSP, header, &CONSTS).expect("the floor decodes");
+    let wide = bsp.wide(&img).expect("the floor widens");
+    let block = sim_collision::bsp::encode_collision(&[wide]);
+    let mut level = sim_collision::wide_level::WideLevel::new();
+    let limits = sim_collision::bsp::wide::past_caps::LIMITS;
+    level.add_block(&block, &limits, &CONSTS, &[BSP_WIDE]).expect("the block adds");
+    level
+}
+
+fn world_over<'c, 'm>(mem: &'c std::cell::RefCell<&'m mut dyn GuestMemory>, wide: Option<world::Wide>) -> world::GuestWorld<'c, 'm> {
+    world::GuestWorld {
+        mem,
+        bsp: BSP,
+        bitmaps: HashMap::new(),
+        asked: std::cell::Cell::new(None),
+        services: TEST,
+        flood_esp: 0,
+        shade_esp: 0,
+        placement_at: PLACE,
+        mxcsr: ENV.mxcsr,
+        x87_control: ENV.x87_control,
+        flood_declined: std::cell::Cell::new(false),
+        wide,
+    }
+}
+
+/// Every surface, edge, vertex and plane the builder reads, and each
+/// surface's ring, are the same from the wide BSP as from the guest's.
+#[test]
+fn the_wide_world_reads_what_the_guest_bsp_holds() {
+    use sim_effects::decal_build::{DecalWorld, EdgeId, PlaneId, SurfaceId, VertexId};
+    let level = wide_floor();
+    let wide = world::Wide { id: 0, bsp: level.bsp(0).unwrap().clone(), edges: level.edges(0).unwrap().clone() };
+    let mut w = Writes::new();
+    bsp_writes(&mut w);
+    let mut g = fake(&w);
+    let mut empty = FakeGuest::new();
+    let guest_mem = std::cell::RefCell::new(&mut g as &mut dyn GuestMemory);
+    let wide_mem = std::cell::RefCell::new(&mut empty as &mut dyn GuestMemory);
+    let guest = world_over(&guest_mem, None);
+    let wide = world_over(&wide_mem, Some(wide));
+    assert_eq!((guest.edge_count(), wide.edge_count()), (7, 7));
+    for i in 0..3 {
+        assert_eq!(wide.surface(SurfaceId::new(i)), guest.surface(SurfaceId::new(i)), "surface {i}");
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        assert_eq!(wide.surface_vertices(SurfaceId::new(i), &mut a), guest.surface_vertices(SurfaceId::new(i), &mut b));
+        assert_eq!(a, b, "surface {i}'s ring");
+    }
+    for i in 0..8 {
+        assert_eq!(wide.edge(EdgeId::new(i)), guest.edge(EdgeId::new(i)), "edge {i}");
+    }
+    for i in 0..7 {
+        assert_eq!(wide.vertex(VertexId::new(i)), guest.vertex(VertexId::new(i)), "vertex {i}");
+    }
+    for i in 0..2 {
+        assert_eq!(wide.plane(PlaneId::new(i)), guest.plane(PlaneId::new(i)), "plane {i}");
+    }
+    assert!(wide.surface(SurfaceId::new(1)).is_some());
+    assert!(wide.surface(SurfaceId::new(2)).is_none(), "past the BSP");
+}
+
+/// The whole call twice from one memory: over the guest BSP, and on a wide
+/// map, where the call names the wide BSP's empty header, the placement
+/// holds no surface word, and its seed is the hit J kept for the record.
+/// Both build the same decal: the arena, the owners, the pool's blocks and
+/// vertices match. With no hit kept, the wide call builds nothing.
+#[test]
+fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
+    use sim_collision::wide_level::{self, WideHit, WideLevel};
+    let s = Seeded { layer: 2, scenario: false, allocates: true, max_overlapping: 0, flags: 0, ..Seeded::new(7) };
+    let mut w = Writes::new();
+    world_writes(&mut w, &s);
+    let run = |bsp: u32, surface: u32| {
+        let mut g = fake(&w);
+        g.put_u32(PLACE + 0x50, surface);
+        for (i, a) in stack_args(&s).iter().enumerate() {
+            g.put_u32(STACK + 4 + 4 * i as u32, if i == 0 { bsp } else { *a });
+        }
+        let before = g.clone();
+        let r = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
+        (before, r)
+    };
+    let guest = run(BSP, 0).1;
+
+    let _one = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    wide_level::install(wide_floor());
+    let (before_missing, missing) = run(BSP_WIDE, NONE);
+    let hit = sim_collision::Hit {
+        fraction: 0.5f32.to_bits(),
+        plane_addr: 0,
+        crossed: 0,
+        leaf: 0,
+        surface: 0,
+        plane: 0,
+        surface_plane: 0,
+        flip: false,
+        flags: 0,
+        breakable: 0,
+        material: 0,
+    };
+    wide_level::hits().insert(WideHit::new(0, &hit, PLACE, 600));
+    let wide = run(BSP_WIDE, NONE).1;
+    wide_level::install(WideLevel::new());
+
+    let (a, b) = (guest.result.expect("the guest call returns"), wide.result.expect("the wide call returns"));
+    assert_eq!((b.eax & 0xff, b.pop), (a.eax & 0xff, a.pop));
+    assert!(wide.calls.is_empty());
+    for (at, len) in [(HEADER, 0x4c), (BITS, 0x80), (DATA, 0x10000), (GROUP_BLOCK, 0x3c2c), (OWNERS, 0x1000), (ALLOCS, 6 * 24), (POOL_BITS, 4)] {
+        assert_eq!(wide.guest.bytes(at, len).unwrap(), guest.guest.bytes(at, len).unwrap(), "{at:#x}");
+    }
+    assert_eq!(wide.guest.bytes(POOL_ALIAS, 0x14000).unwrap(), guest.guest.bytes(POOL_ALIAS, 0x14000).unwrap(), "the vertices");
+
+    let m = missing.result.expect("the call returns");
+    assert_eq!((m.eax & 0xff, m.pop), (0, 0x1c), "no hit kept: no decal");
+    for (at, len) in [(HEADER, 0x4c), (DATA, 0x10000), (GROUP_BLOCK, 0x3c2c), (ALLOCS, 6 * 24)] {
+        assert_eq!(missing.guest.bytes(at, len).unwrap(), before_missing.bytes(at, len).unwrap(), "{at:#x}");
+    }
 }

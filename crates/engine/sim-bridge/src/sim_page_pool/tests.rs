@@ -1,7 +1,7 @@
 //! The entries in the registry, and against the lifted functions over
 //! seeded sequences (`H2_XBE`; each passes without the image): a pool made
-//! by `0x13d170`, then allocations, releases, releases of every block and
-//! renumbers, each op starting from the memory the last one left. The
+//! by `0x13d170`, then allocations, releases, releases of every block,
+//! resizes and renumbers, each op starting from the memory the last one left. The
 //! owners' callbacks are stubs at addresses no owner answers in Rust, so
 //! every callback is a callout compared register by register.
 
@@ -49,6 +49,9 @@ fn allocate_entry(cx: Cx) -> EntryFuture {
 }
 fn release_entry(cx: Cx) -> EntryFuture {
     Box::pin(release(cx))
+}
+fn resize_entry(cx: Cx) -> EntryFuture {
+    Box::pin(resize(cx))
 }
 
 /// What the locked test answers, call by call (the last repeats).
@@ -159,7 +162,7 @@ fn seeded_sequences_are_the_lifted_functions() {
             }
             let name = format!("seed {seed} op {n}");
             let handles = live(&record);
-            let pick = r.next() % 20;
+            let pick = r.next() % 22;
             let next = if pick < 13 || handles.is_empty() {
                 let total = units << shift;
                 let bytes = match r.next() % 8 {
@@ -171,13 +174,19 @@ fn seeded_sequences_are_the_lifted_functions() {
                 let priority = [0, 1, 1, 2, 3, 8, 9, u32::MAX][r.next() as usize % 8];
                 let stack = [POOL, bytes, priority];
                 op(&format!("{name}: 0x13d370({bytes:#x}, {priority})"), &record, points::PAGE_POOL_ALLOCATE.base, &allocate_entry, Regs::default(), &stack, locks)
-            } else if pick < 18 {
+            } else if pick < 17 {
                 let h = handles[r.next() as usize % handles.len()];
                 let regs = Regs { ebx: h, edi: POOL, ..Regs::default() };
                 op(&format!("{name}: 0x13d830({h:#x})"), &record, points::PAGE_POOL_RELEASE.base, &release_entry, regs, &[], locks)
-            } else if pick < 19 {
+            } else if pick < 18 {
                 let regs = Regs { eax: POOL, ..Regs::default() };
                 op(&format!("{name}: 0x13d2b0"), &record, points::PAGE_POOL_RELEASE_ALL.base, &release_all_entry, regs, &[], locks)
+            } else if pick < 20 {
+                // The resize, mostly down: each block past the new end goes
+                // through 0x13d830, lifted on one side and Rust on the other.
+                let to = r.next() % (units + 0x20);
+                let regs = Regs { eax: POOL, ..Regs::default() };
+                op(&format!("{name}: 0x13d8b0({to:#x})"), &record, points::PAGE_POOL_RESIZE.base, &resize_entry, regs, &[to], locks)
             } else {
                 // Near the ceiling: some blocks keep their distance, some
                 // go to 0.

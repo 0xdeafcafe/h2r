@@ -1,7 +1,7 @@
 //! The kernel on a fake guest: the constructor's bytes, allocation in
 //! address order, the window picks, eviction, the bounds, the callbacks
-//! (in Rust and as guest calls at retail's `ESP`), the renumber and the
-//! release of every block. The lifted comparison is
+//! (in Rust and as guest calls at retail's `ESP`), the renumber, the
+//! release of every block and the resize. The lifted comparison is
 //! `sim_bridge::sim_page_pool`'s.
 
 use guest_layout::entry::{self, Cx, EntryFuture, GuestCall, Regs, Ret};
@@ -32,6 +32,7 @@ enum Op {
     Allocate { bytes: u32, priority: u32 },
     Release(u32),
     ReleaseAll,
+    Resize(u32),
 }
 
 /// Runs `op` as an entry at [`STACK`]; each guest call answers `answer`.
@@ -42,6 +43,7 @@ fn drive(g: FakeGuest, natives: &'static [(u32, Native)], op: Op, answer: u32) -
                 Op::Allocate { bytes, priority } => allocate(&cx, natives, POOL, bytes, priority, 0).await?,
                 Op::Release(h) => release(&cx, natives, POOL, h, 0).await?,
                 Op::ReleaseAll => release_all(&cx, natives, POOL, 0).await?,
+                Op::Resize(units) => resize(&cx, natives, POOL, units, 0).await?,
             };
             Ok(Ret::new(eax, 0))
         })
@@ -282,4 +284,30 @@ fn the_policies_pick_as_retail_compares() {
     assert!(better(Policy::Weighted, 10, &w(1, 4), &w(5, 3)));
     assert!(!better(Policy::Weighted, 10, &w(5, 3), &w(1, 4)));
     assert_eq!(Policy::from_word(7), Policy::Weighted);
+}
+
+#[test]
+fn a_resize_releases_the_blocks_past_the_new_end() {
+    let g = guest(8, 0x0005_1000, 0);
+    let (a, g) = alloc(g, 2, 0);
+    let (b, g) = alloc(g, 3, 0);
+    let (c, g) = alloc(g, 2, 0);
+    // a ends at 2, b at 5, c at 7: down to 5 units, only c goes.
+    let (eax, g, calls) = drive(g, &[], Op::Resize(5), 0);
+    assert_eq!(calls.iter().map(|c| c.args[0]).collect::<Vec<_>>(), [c]);
+    assert_eq!(calls[0].esp(STACK), STACK - 0x20, "0x13d830 at 0x14 below, its callback 0xc below that");
+    assert_eq!(eax, 3, "the walk stops at the old high water");
+    assert_eq!(word(&g, POOL + layout::UNITS), 5);
+    assert_eq!(PagePool::at(POOL).live(&g).unwrap(), [a, b]);
+    assert_eq!(first_last(&g), (a, b));
+    // Down to 1: a and b go, in index order, and the high water falls to
+    // 0 with b, so the walk stops at slot 2.
+    let (eax, g, calls) = drive(g, &[], Op::Resize(1), 0);
+    assert_eq!(calls.iter().map(|c| c.args[0]).collect::<Vec<_>>(), [a, b]);
+    assert_eq!(eax, 2);
+    assert_eq!(first_last(&g), (NONE, NONE));
+    // Growing releases nothing.
+    let (eax, g, calls) = drive(g, &[], Op::Resize(16), 0);
+    assert!(calls.is_empty());
+    assert_eq!((eax, word(&g, POOL + layout::UNITS)), (0, 16), "an empty array: the walk stops at slot 0, the high water");
 }

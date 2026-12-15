@@ -8,6 +8,7 @@
 //! | Entry | Kind | Rust |
 //! |---|---|---|
 //! | `0x17ee20` `add_chain` | async | `decal_build::{setup, frame, gather, emit}` per link |
+//! | `0x17d220` init | async | the record array (`sim_objects::pool_setup::make`), the group block, `0x43890` ([`init`]) |
 //! | `0x17d690` update | async | `Decals::update`, the pool's stamp and releases in the step |
 //! | `0x17d520` flush | async | `Decals::flush` |
 //! | `0x17d710` cluster release | async | `Decals::release_permanent` |
@@ -29,8 +30,9 @@
 //! a revert, a restore, a map load or a snapshot load drops that copy
 //! until the next step.
 //!
-//! Init `0x17d220` and dispose `0x17d2a0` stay lifted: they allocate and
-//! free the arena's blocks. The vertex pool is a page pool
+//! Dispose `0x17d2a0` is `engine::native_cache_flush`'s register-level
+//! body (`TARGET_HOLD_RELEASE`): the stream released, the array cleared,
+//! the pool's record freed through its heap. The vertex pool is a page pool
 //! (`sim_effects::page_pool`, the record at `[0x509448]`): a store step
 //! reaches it through [`world::GuestPool`], and `add_chain` allocates
 //! through the kernel with the store's two callbacks answered in Rust
@@ -52,6 +54,7 @@ use crate::typed_entries::TypedEntries;
 
 pub(crate) mod arena;
 pub(crate) mod entry;
+pub(crate) mod init;
 pub mod world;
 
 #[cfg(test)]
@@ -141,7 +144,7 @@ pub(crate) const ALLOCATION_LOCKED: Point =
 
 /// The entries' row: no register-level body of `BODIES` is replaced (the
 /// island and the lifecycle are lifted functions, not object bodies).
-pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[GUEST_CALLS], install };
+pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[GUEST_CALLS, init::GUEST_CALLS], install };
 
 /// The game's answers to the flood and the shade.
 pub const NATIVE: Services = Services { flood: native_flood, shade: native_shade };
@@ -166,6 +169,7 @@ pub fn install_with(b: &mut Builder, services: Services) {
         })
         .context_only()
         .replaces_guest();
+    b.raw().implement_async(&points::DECALS_INITIALIZE, LABEL, |cx| Box::pin(init::initialize(cx))).replaces_guest();
     b.raw().implement_async(&FLUSH, LABEL, |cx| Box::pin(entry::flush(cx))).replaces_guest();
     b.raw().implement_async(&RELEASE_PERMANENT, LABEL, |cx| Box::pin(entry::release_permanent(cx))).replaces_guest();
     b.raw().implement_async(&DISPOSE_MAP, LABEL, |cx| Box::pin(entry::dispose_map(cx))).replaces_guest();

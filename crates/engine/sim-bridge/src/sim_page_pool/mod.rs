@@ -1,4 +1,4 @@
-//! The page pool's five functions as Rust entries
+//! The page pool's six functions as Rust entries
 //! (docs/engine/sim-effects/page-pool.md): `sim_effects::page_pool` over
 //! the record a caller passes, for every owner.
 //!
@@ -9,6 +9,7 @@
 //! | `0x13d2b0` release of every block | `page_pool::release_all` |
 //! | `0x13d370` allocate | `page_pool::allocate` |
 //! | `0x13d830` release | `page_pool::release` |
+//! | `0x13d8b0` resize | `page_pool::resize` |
 //!
 //! An owner's callback is a guest call at retail's `ESP` with retail's
 //! registers, except the decal store's two (`0x43820`, `0x43850`), which
@@ -30,18 +31,33 @@ mod tests;
 /// The label of the entries.
 pub const LABEL: &str = "sim.native.page-pool";
 
-/// The five entries, in address order.
-pub const POINTS: [&Point; 5] = [
+/// The six entries, in address order.
+pub const POINTS: [&Point; 6] = [
     &points::PAGE_POOL_NEW,
     &points::PAGE_POOL_RENUMBER,
     &points::PAGE_POOL_RELEASE_ALL,
     &points::PAGE_POOL_ALLOCATE,
     &points::PAGE_POOL_RELEASE,
+    &points::PAGE_POOL_RESIZE,
 ];
 
-/// The entries' row: no object body is replaced, and the guest calls are
-/// the owners' callbacks, read from each record.
-pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[], install };
+/// The owners' callbacks the constructors' callers store (released,
+/// locked), which the entries call through each record. Declared so the
+/// lift keeps them whatever holds their address: the decal pool's two are
+/// Rust entries and need no declaration. A record whose callback is not
+/// here is still called; only its lift root is the holder's.
+pub const GUEST_CALLS: &[u32] = &[
+    0x0001_c7f0, 0x002b_cc80, // 0x1c88a
+    0x0012_38f0, 0x0012_38b0, // 0x123201, the resource cache
+    0x0012_d200, 0x0012_d1a0, // 0x12c177
+    0x0012_e290, 0x0012_e210, // 0x12d957
+    0x0014_11e0, 0x0014_1290, // 0x141163
+    0x0021_89e0, 0x0021_89a0, // 0x21863f
+];
+
+/// The entries' row: no object body is replaced; the guest calls are the
+/// owners' callbacks.
+pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[GUEST_CALLS], install };
 
 fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PAGE_POOL_NEW, LABEL, |cx| Box::pin(create(cx))).replaces_guest();
@@ -49,6 +65,7 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PAGE_POOL_RELEASE_ALL, LABEL, |cx| Box::pin(release_all(cx))).replaces_guest();
     b.raw().implement_async(&points::PAGE_POOL_ALLOCATE, LABEL, |cx| Box::pin(allocate(cx))).replaces_guest();
     b.raw().implement_async(&points::PAGE_POOL_RELEASE, LABEL, |cx| Box::pin(release(cx))).replaces_guest();
+    b.raw().implement_async(&points::PAGE_POOL_RESIZE, LABEL, |cx| Box::pin(resize(cx))).replaces_guest();
 }
 
 /// `0x13d170` (`ret 0x24`): stack `(record, name, units, shift, blocks,
@@ -86,4 +103,11 @@ pub(crate) async fn release(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let live = page_pool::release(&cx, NATIVES, e.edi, e.ebx, 0).await?;
     Ok(Ret::new(live, 0))
+}
+
+/// `0x13d8b0` (`ret 4`): `eax` the record, stack `(units)`.
+pub(crate) async fn resize(cx: Cx) -> EntryResult {
+    let (at, units) = (cx.entry().eax, cx.arg(0)?);
+    let eax = page_pool::resize(&cx, NATIVES, at, units, 0).await?;
+    Ok(Ret::new(eax, 4))
 }

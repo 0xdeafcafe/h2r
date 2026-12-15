@@ -15,6 +15,7 @@
 //! | `0x13d2b0` release of every block | [`release_all`] | per block, through [`release`] |
 //! | `0x13d370` allocate | [`allocate`] | the locked test per block; the released callback per block it evicts |
 //! | `0x13d830` release | [`release`]; [`unlink`] past the callback | the released callback (`+0x20`) |
+//! | `0x13d8b0` resize | [`resize`] | per block past the new end, through [`release`] |
 //!
 //! A callback whose address an owner answers in Rust ([`Native`]) runs
 //! over guest memory; any other is a guest call at retail's `ESP` with
@@ -144,7 +145,7 @@ impl PagePool {
     }
 
     /// A block's address: the array's data plus 24 bytes an index, as
-    /// every one of the five computes it (not through the element size).
+    /// every one of the first five computes it (not through the element size; the resize uses it).
     pub fn block_at(self, m: &dyn GuestMemory, handle: u32) -> R<u32> {
         let data = m.u32(self.blocks(m)?.wrapping_add(0x44))?;
         Ok(block_in(data, handle))
@@ -381,6 +382,44 @@ pub async fn release_all(cx: &Cx, natives: &[(u32, Native)], at: u32, base: u32)
             Err(eax) => return Ok(eax),
         }
     }
+}
+
+/// `0x13d8b0` (`eax` the record, stack 0 the units, `ret 4`): each live
+/// block, in index order, whose end (first unit plus units, signed) lies
+/// past `units` goes through [`release`] (`0x13d830` entered 0x14 bytes
+/// below the entry), the walk going on from the next slot; then the
+/// record's units are `units`. The `EAX` retail leaves: `units` when a
+/// bitmap scan runs out below the high water, else the slot the walk
+/// stopped at.
+pub async fn resize(cx: &Cx, natives: &[(u32, Native)], at: u32, units: u32, base: u32) -> Result<u32, EntryError> {
+    let array = cx.read(|m: &dyn GuestMemory| m.u32(at + layout::BLOCKS))?;
+    let mut i = -1i32;
+    let eax = loop {
+        let from = i.wrapping_add(1);
+        let next = cx.read(|m: &dyn GuestMemory| -> R<Result<(i32, u32, bool), u32>> {
+            if from < 0 || from >= m.i32(array + 0x38)? {
+                return Ok(Err(from as u32));
+            }
+            let Some(slot) = next_live(m, array, from)? else { return Ok(Err(units)) };
+            let size = m.i32(array + 0x24)?;
+            let data = m.u32(array + 0x44)?;
+            let elem = (size.wrapping_mul(slot) as u32).wrapping_add(data);
+            let handle = u32::from(m.u16(elem)?) << 16 | slot as u32;
+            let end = m.u32(elem + block::START)?.wrapping_add(m.u32(elem + block::UNITS)?);
+            Ok(Ok((slot, handle, (end as i32) > (units as i32))))
+        })?;
+        match next {
+            Ok((slot, handle, past)) => {
+                i = slot;
+                if past {
+                    release(cx, natives, at, handle, base + 0x14).await?;
+                }
+            }
+            Err(eax) => break eax,
+        }
+    };
+    cx.write(|m: &mut dyn GuestMemory| m.set_u32(at + layout::UNITS, units))?;
+    Ok(eax)
 }
 
 /// How `0x13d370` picks between two windows that both fit

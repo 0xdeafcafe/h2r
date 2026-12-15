@@ -1788,6 +1788,14 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         &p::FIRST_PERSON_POSE_UPDATE,
         &p::FIRST_PERSON_FILTER_UPDATE,
         &p::PARTICLE_SYSTEM_UPDATE,
+        // The page pool (`sim_bridge::sim_page_pool`): Rust and render-bridge
+        // still call these as guest calls, which the entries answer.
+        &p::PAGE_POOL_NEW,
+        &p::PAGE_POOL_RENUMBER,
+        &p::PAGE_POOL_RELEASE_ALL,
+        &p::PAGE_POOL_ALLOCATE,
+        &p::PAGE_POOL_RELEASE,
+        &p::PAGE_POOL_RESIZE,
     ] {
         assert_eq!(replaced.get(&point.base).map(|p| p.name), Some(point.name));
     }

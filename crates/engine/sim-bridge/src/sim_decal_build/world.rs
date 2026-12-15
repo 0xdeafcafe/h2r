@@ -17,6 +17,12 @@
 //! | `allocations` | `0x13d2b0`'s walk | `PagePool::live`, in index order |
 //! | `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body, run on the guest's frame |
 //! | `shade` | `0x0d47d0` from emit | `engine::sim_lightmap::decal::surface_shade` |
+//!
+//! On a wide map the BSP the call names is an empty guest header: [`Wide`]
+//! answers the surfaces, edges, vertices and planes from the installed
+//! wide level (`sim_collision::wide_level`), and the seed surface is the
+//! `WideHit` J kept for the placement's record (docs/engine/wide-geometry.md,
+//! "Decals").
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -29,6 +35,8 @@ use sim_effects::decal_build::{
     Sprite, SurfaceId, SurfaceInfo, VertexId,
 };
 use sim_effects::decals::{Allocator, NONE};
+use sim_collision::Bsp;
+use sim_collision::wide_level::{self, WideEdges};
 use sim_effects::page_pool::{self, PagePool, layout};
 
 use super::{ALLOCATION_RELEASED, FLOOD_ACTIVE, FLOOD_EPOCH, FLOOD_RETURN, GEOMETRY, HIT_WORDS, SITE, STAMP, TAGS, TIME};
@@ -181,6 +189,9 @@ pub(crate) struct GuestWorld<'c, 'm> {
     pub x87_control: u16,
     /// The flood declined: the decal is dropped after emit.
     pub flood_declined: Cell<bool>,
+    /// The wide BSP the call names, on a wide map: the level's reads come
+    /// from it and not from the guest header.
+    pub wide: Option<Wide>,
 }
 
 impl GuestWorld<'_, '_> {
@@ -201,6 +212,81 @@ impl GuestWorld<'_, '_> {
     }
 }
 
+/// A wide BSP of the installed level, as the builder reads it: the
+/// surfaces and planes of its [`Bsp`], the edges and vertices of its
+/// collision block, every id 32 bits.
+#[derive(Clone)]
+pub(crate) struct Wide {
+    /// Its id in the installed level.
+    pub id: u32,
+    pub bsp: Arc<Bsp>,
+    pub edges: Arc<WideEdges>,
+}
+
+impl Wide {
+    /// The wide BSP the guest names by `addr` (the pointer of its empty
+    /// header); none with no wide level installed, or for a guest BSP.
+    pub(crate) fn named(addr: u32) -> Option<Wide> {
+        if addr == 0 {
+            return None;
+        }
+        let level = wide_level::level()?;
+        let (id, bsp) = level.named(addr)?;
+        Some(Wide { id, bsp: bsp.clone(), edges: level.edges(id)?.clone() })
+    }
+
+    /// The surface gather starts from: the hit J kept for the placement's
+    /// record in `tick`. None (a gap, once) when J kept none there or kept
+    /// one on another BSP: the decal is not built.
+    pub(crate) fn seed(&self, record: u32, tick: u32) -> Option<SurfaceId> {
+        match wide_level::surface_of(record, tick) {
+            Some((bsp, surface)) if bsp == self.id => Some(SurfaceId::new(surface.get())),
+            Some((bsp, _)) => logging::gap!(
+                None,
+                "decal setup: the placement at {record:#x} holds a hit on wide BSP {bsp}, and the call names wide BSP {}; no decal",
+                self.id
+            ),
+            None => logging::gap!(None, "decal setup: the placement at {record:#x} holds no wide hit in tick {tick}; no decal"),
+        }
+    }
+
+    fn surface(&self, surface: SurfaceId) -> Option<SurfaceInfo> {
+        let s = self.bsp.surfaces.get(surface.get() as usize)?;
+        Some(SurfaceInfo {
+            plane: PlaneId::new(s.plane),
+            flipped: s.flipped(),
+            first_edge: EdgeId::new(s.first_edge),
+            flags: s.flags,
+            material: u32::from(s.material),
+            cluster: ClusterId::NONE,
+        })
+    }
+
+    fn edge(&self, edge: EdgeId) -> Option<EdgeInfo> {
+        let e = self.edges.edges.get(edge.get() as usize)?;
+        Some(EdgeInfo {
+            start: VertexId::new(e.vertex[0]),
+            end: VertexId::new(e.vertex[1]),
+            forward: EdgeId::new(e.edge[0]),
+            reverse: EdgeId::new(e.edge[1]),
+            left: SurfaceId::new(e.surface[0]),
+            right: SurfaceId::new(e.surface[1]),
+        })
+    }
+
+    fn vertex(&self, vertex: VertexId) -> Option<[u32; 3]> {
+        self.edges.vertices.get(vertex.get() as usize).map(|v| v.point)
+    }
+
+    fn plane(&self, plane: PlaneId) -> Option<[u32; 4]> {
+        self.bsp.planes.get(plane.get() as usize).copied()
+    }
+
+    fn edge_count(&self) -> usize {
+        self.edges.edges.len()
+    }
+}
+
 /// The BSP's blocks the builder reads.
 const PLANES: u32 = 0x08;
 const SURFACES: u32 = 0x28;
@@ -209,6 +295,9 @@ const VERTICES: u32 = 0x38;
 
 impl DecalWorld for GuestWorld<'_, '_> {
     fn surface(&self, surface: SurfaceId) -> Option<SurfaceInfo> {
+        if let Some(w) = &self.wide {
+            return w.surface(surface);
+        }
         let at = self.element(SURFACES, 8, surface.get())?;
         let m = self.mem.borrow();
         let plane = m.u16(at).ok()?;
@@ -223,6 +312,9 @@ impl DecalWorld for GuestWorld<'_, '_> {
     }
 
     fn edge(&self, edge: EdgeId) -> Option<EdgeInfo> {
+        if let Some(w) = &self.wide {
+            return w.edge(edge);
+        }
         let at = self.element(EDGES, 12, edge.get())?;
         let m = self.mem.borrow();
         let h = |o: u32| m.u16(at + o).ok().map(widen);
@@ -237,16 +329,25 @@ impl DecalWorld for GuestWorld<'_, '_> {
     }
 
     fn vertex(&self, vertex: VertexId) -> Option<[u32; 3]> {
+        if let Some(w) = &self.wide {
+            return w.vertex(vertex);
+        }
         let at = self.element(VERTICES, 16, vertex.get())?;
         self.words(at)
     }
 
     fn plane(&self, plane: PlaneId) -> Option<[u32; 4]> {
+        if let Some(w) = &self.wide {
+            return w.plane(plane);
+        }
         let at = self.element(PLANES, 16, plane.get())?;
         self.words(at)
     }
 
     fn edge_count(&self) -> usize {
+        if let Some(w) = &self.wide {
+            return w.edge_count();
+        }
         let m = self.mem.borrow();
         block(&**m, self.bsp + EDGES).map_or(0, |(n, _)| n as usize)
     }

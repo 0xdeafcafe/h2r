@@ -127,6 +127,8 @@ impl GeoCaps {
         physics: false,
         // No wide arm yet in the portal sphere test `0x14a370`.
         guest_planes: false,
+        // Built (`sim_bridge::sim_decal_build::world::Wide`), off until its
+        // tests have run and a decal lands on a wide twin in a game.
         decals: false,
     };
 }
