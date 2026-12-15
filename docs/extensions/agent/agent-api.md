@@ -206,6 +206,10 @@ In [agent-api-host.md](agent-api-host.md#hostperf).
 
 In [agent-api-host.md](agent-api-host.md#hostmetrics).
 
+### `host.threads`
+
+In [agent-api-host.md](agent-api-host.md#hostthreads).
+
 ### `host.memory`
 
 In [agent-api-host.md](agent-api-host.md#hostmemory).

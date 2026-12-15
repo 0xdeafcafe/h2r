@@ -169,6 +169,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::world_pick::WorldPickApi));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
+    // studio.threads: CPU per thread name since the last call.
+    api.register(Box::new(super::perf::Threads::default()));
     // studio.update and studio.restart: a newer Studio or game on disk.
     api.register(Box::new(super::update::Update));
     // ground.status and ground.build: the open map's AI ground

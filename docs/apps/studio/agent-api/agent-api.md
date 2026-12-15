@@ -164,6 +164,11 @@ the redraw mode, as View > Performance shows them:
 [agent-api-perf.md](agent-api-perf.md). Measure with
 `h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
 
+## studio.threads
+
+CPU per thread name since the last call:
+[agent-api-perf.md](agent-api-perf.md#studiothreads).
+
 ## studio.update and studio.restart
 
 Whether Studio's own executable, or the `h2` of the game it started, is

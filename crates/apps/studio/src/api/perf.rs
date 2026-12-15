@@ -1,6 +1,7 @@
 //! `studio.perf`: the window's frame timing (`crate::perf`,
 //! docs/apps/studio/agent-api/agent-api.md, "studio.perf").
 
+use agent_proto::host_threads;
 use serde_json::Value;
 use studio_proto::{code, method as m};
 
@@ -46,4 +47,53 @@ fn call(p: &P<'_>) -> Reply {
         perf::with(perf::Recorder::reset);
     }
     Ok(out)
+}
+
+/// `studio.threads`: CPU per thread name since the last call. Studio answers
+/// between frames, so the call never waits out a window: it keeps the last
+/// snapshot (`agent_proto::host_threads`) and answers the change since it.
+/// The first call only takes the snapshot and answers `UNAVAILABLE`.
+#[derive(Default)]
+pub struct Threads {
+    last: Option<host_threads::Snapshot>,
+}
+
+impl Threads {
+    /// The report since the snapshot kept, or `None` for the first call;
+    /// `next` is kept for the call after.
+    fn since_last(&mut self, next: host_threads::Snapshot) -> Option<host_threads::Report> {
+        let report = self.last.as_ref().map(|prev| host_threads::Report::between(prev, &next));
+        self.last = Some(next);
+        report
+    }
+}
+
+impl Provider for Threads {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![def(
+            m::STUDIO_THREADS,
+            "CPU per thread name since the last studio.threads call (the first call starts the window and answers UNAVAILABLE), costliest first; 100 is one core",
+            "{}",
+            r#"{"window_ms":"integer, since the last call","process_cpu_percent":"number|null","threads":"[{name,count,cpu_percent,cpu_ms}]"}"#,
+            "{}",
+        )]
+    }
+
+    fn call(&mut self, _app: &mut App, method: &str, _params: &Value) -> Option<Reply> {
+        (method == m::STUDIO_THREADS).then(|| {
+            let Some(next) = host_threads::snapshot() else {
+                return Err(err(
+                    agent_proto::code::UNAVAILABLE,
+                    "this host cannot list its threads' CPU",
+                ));
+            };
+            match self.since_last(next) {
+                Some(report) => Ok(report.to_value()),
+                None => Err(err(
+                    agent_proto::code::UNAVAILABLE,
+                    "window started; call studio.threads again for the CPU since this call",
+                )),
+            }
+        })
+    }
 }
