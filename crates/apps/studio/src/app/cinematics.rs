@@ -5,7 +5,10 @@
 //! A cutscene is a script whose own source takes the camera or frames a
 //! cinematic (`hs::cinematic::Timeline::is_cinematic`). The rows come from
 //! the Scripts tool's decompiled sources, so a map whose scripts do not
-//! read lists none and says why. The camera points, cutscene flags and
+//! read lists none and says why. Each is timed with what the map says
+//! ([`Facts`]): a camera or actor animation lasts its frame count, and a
+//! sleep on `(camera_time)` or a constant global is counted, as Halo 2's
+//! own cutscenes need. The camera points, cutscene flags and
 //! titles are the scenario root's blocks (`hs::cinematic::level`), read
 //! from the map with or without the scripts.
 //!
@@ -337,6 +340,9 @@ pub struct CinematicsTool {
     pub rows: Option<Result<Vec<Row>, String>>,
     /// Scripts whose source did not read as forms, with why.
     pub unread: Vec<(String, String)>,
+    /// The animations' lengths and the constant globals the rows were
+    /// timed with, for the set piece and a pending source's timeline.
+    pub facts: Facts,
     pub level: Option<Result<Level, String>>,
     /// The shown cutscene's name.
     pub selected: Option<String>,
@@ -548,13 +554,95 @@ pub fn flags_named(source: &str, flags: &[Flag]) -> Vec<String> {
     out
 }
 
-/// The cutscenes among `scripts` (name, kind, decompiled source), and the
-/// scripts whose source did not read.
-pub fn rows(scripts: &[(&str, &str, &str)], flags: &[Flag]) -> (Vec<Row>, Vec<(String, String)>) {
+/// What the map says that the scripts' text does not: each animation's
+/// frame count and the globals no script changes. Read with the rows, so
+/// a Halo 2 cutscene's camera and actor animations last their frames and
+/// its sleeps on `(camera_time)` are counted ([`cinematic::Lookup`]).
+#[derive(Clone, Debug, Default)]
+pub struct Facts {
+    /// Frames by graph tag path, then animation name, both lower case:
+    /// the graphs the scripts name.
+    pub frames: BTreeMap<String, BTreeMap<String, u32>>,
+    /// The globals declared with a number that no script sets
+    /// ([`cinematic::constants`]), by name in lower case.
+    pub constants: BTreeMap<String, f64>,
+}
+
+impl Facts {
+    /// The animation graphs of `map` that `sources` (every script's and
+    /// global's source) name, and the constants of `sources`. A graph
+    /// that does not read is left out: its animations stay untimed.
+    pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sources: &[&str]) -> Self {
+        let mut named = std::collections::BTreeSet::new();
+        for s in sources {
+            if let Ok(forms) = cinematic::parse(s) {
+                let mut all = Vec::new();
+                atoms(&forms, &mut all);
+                named.extend(all.into_iter().map(str::to_ascii_lowercase));
+            }
+        }
+        let graphs: Vec<(map::TagId, String)> = map
+            .tags()
+            .iter()
+            .filter(|t| t.group.0 == *b"jmad")
+            .filter_map(|t| {
+                let name = t.name.as_deref()?.to_ascii_lowercase();
+                named.contains(&name).then_some((t.id, name))
+            })
+            .collect();
+        let mut frames = BTreeMap::new();
+        for (id, name) in graphs {
+            let Ok(graph) = tags::anim::AnimationGraph::read(map, id) else {
+                continue;
+            };
+            let strings = map.strings();
+            let lengths = graph
+                .animations
+                .iter()
+                .filter_map(|a| {
+                    let n = a.name.resolve(strings).ok().flatten()?;
+                    Some((n.to_ascii_lowercase(), u32::try_from(a.frame_count).ok()?))
+                })
+                .collect();
+            frames.insert(name, lengths);
+        }
+        Self {
+            frames,
+            constants: cinematic::constants(sources.iter().copied()),
+        }
+    }
+
+    /// The frames of `animation` in graph tag `graph`.
+    pub fn frames(&self, graph: &str, animation: &str) -> Option<u32> {
+        self.frames
+            .get(&graph.to_ascii_lowercase())?
+            .get(&animation.to_ascii_lowercase())
+            .copied()
+    }
+
+    pub fn global(&self, name: &str) -> Option<f64> {
+        self.constants.get(&name.to_ascii_lowercase()).copied()
+    }
+
+    /// Run `f` with a lookup of these facts and `is_script`.
+    pub fn with<T>(&self, is_script: &dyn Fn(&str) -> bool, f: impl FnOnce(&cinematic::Lookup) -> T) -> T {
+        let frames = |g: &str, a: &str| self.frames(g, a);
+        let global = |n: &str| self.global(n);
+        f(&cinematic::Lookup {
+            is_script,
+            frames: &frames,
+            global: &global,
+        })
+    }
+}
+
+/// The cutscenes among `scripts` (name, kind, decompiled source), timed
+/// with `facts`, and the scripts whose source did not read.
+pub fn rows(scripts: &[(&str, &str, &str)], flags: &[Flag], facts: &Facts) -> (Vec<Row>, Vec<(String, String)>) {
     let is_script = |name: &str| scripts.iter().any(|(n, ..)| n.eq_ignore_ascii_case(name));
     let (mut rows, mut unread) = (Vec::new(), Vec::new());
     for (name, kind, source) in scripts {
-        match cinematic::timeline(source, name, &is_script) {
+        match facts.with(&is_script, |l| cinematic::timeline_in(source, name, l)) {
             Ok(timeline) if timeline.is_cinematic() => rows.push(Row {
                 name: (*name).to_owned(),
                 kind: (*kind).to_owned(),
@@ -738,14 +826,20 @@ impl super::App {
             self.cinematics.want = want;
             return;
         }
-        let level = self
+        let mut opened = self
             .session
             .source()
             .ok_or_else(|| "no scenario is open".to_owned())
-            .and_then(|s| s.open().map_err(|e| e.to_string()))
-            .and_then(|mut map| read(&mut map));
+            .and_then(|s| s.open().map_err(|e| e.to_string()));
+        let level = opened.as_mut().map_err(|e| e.clone()).and_then(read);
         let flags: &[Flag] = level.as_ref().map(|l| l.flags.as_slice()).unwrap_or(&[]);
+        let mut facts = Facts::default();
         let listed = self.scripts_loaded().map(|l| {
+            // The animations and globals every script and global names.
+            if let Ok(m) = opened.as_mut() {
+                let sources: Vec<&str> = l.entries.iter().map(|e| e.source.source.as_str()).collect();
+                facts = Facts::read(m, &sources);
+            }
             let scripts: Vec<(&str, &str, &str)> = l
                 .entries
                 .iter()
@@ -758,7 +852,7 @@ impl super::App {
                     )
                 })
                 .collect();
-            rows(&scripts, flags)
+            rows(&scripts, flags, &facts)
         });
         let (rows, unread) = match listed {
             Ok((rows, unread)) => (Ok(rows), unread),
@@ -779,6 +873,7 @@ impl super::App {
             .or_else(|| rows.as_ref().ok().and_then(|r| r.first()).map(|r| r.name.clone()));
         self.cinematics.rows = Some(rows);
         self.cinematics.unread = unread;
+        self.cinematics.facts = facts;
         self.cinematics.level = Some(level);
         if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview))) = kept {
             self.cinematics.pending = pending;
@@ -1298,7 +1393,8 @@ impl super::App {
     }
 
     /// Cutscene `name` as a set piece: from its source as it is now, with
-    /// its recordings' lengths and its actors' placements from the map.
+    /// its animations' and recordings' lengths and its actors' placements
+    /// from the map.
     pub fn cinematic_piece(&self, name: &str) -> Result<set_piece::SetPiece, Refusal> {
         let source = self.cinematic_source(name)?;
         let row = match &self.cinematics.rows {
@@ -1308,7 +1404,11 @@ impl super::App {
         let name = row.map_or(name, |r| r.name.as_str());
         let scripts = self.script_names();
         let is_script = |n: &str| scripts.iter().any(|s| s.eq_ignore_ascii_case(n));
-        let mut piece = set_piece::read(&source, name, &is_script).map_err(Refusal::Refused)?;
+        let mut piece = self
+            .cinematics
+            .facts
+            .with(&is_script, |l| set_piece::read_in(&source, name, l))
+            .map_err(Refusal::Refused)?;
         if let Ok(rows) = self.recordings_loaded() {
             piece.time_recordings(&|n: &str| {
                 rows.iter()
@@ -1360,7 +1460,10 @@ impl super::App {
             return;
         };
         if let Some(row) = rows.iter_mut().find(|r| r.name.eq_ignore_ascii_case(name))
-            && let Ok(timeline) = cinematic::timeline(&source, &row.name, &is_script)
+            && let Ok(timeline) = self
+                .cinematics
+                .facts
+                .with(&is_script, |l| cinematic::timeline_in(&source, &row.name, l))
         {
             row.timeline = timeline;
         }
