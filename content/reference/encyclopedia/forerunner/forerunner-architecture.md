@@ -2,8 +2,8 @@
 title: "Forerunner architecture"
 faction: forerunner
 kind: architecture
-summary: "The shape language of Forerunner structures: planes, prisms, rings and long tapered ribs."
-see_also: [forerunner-materials, forerunner-lighting, forerunner-scale, light-bridges, shield-doors, forerunner-terrain, forerunner-buried-works]
+summary: "How Alpha and Delta Halo differ in Incursion, and how a Library stays recognisable across rings."
+see_also: [forerunner-materials, forerunner-lighting, forerunner-scale, light-bridges, shield-doors, forerunner-terrain, forerunner-buried-works, halo-array, delta-halo]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}
@@ -19,13 +19,22 @@ sources:
 
 # Forerunner architecture
 
-Forerunner buildings are the series' most abstract spaces. They show up in three broad flavours across the Bungie games, and each reads differently on screen.
+## Four choices for Incursion
 
-## The three flavours
+These are art directions for original places. The installation sets a tendency. The facility has a purpose. Its use today determines the route. Its present condition tells us what still works. Keep those decisions separate.
 
-- **Ring interiors (first game).** Long, low-contrast corridors and halls in blue-grey, built from repeated rectangular modules. Doors are tall slits; ceilings have recessed light strips. The look is deliberate and clean, like a research campus.
-- **The second ring (second game).** More ornamental. Arches, triple-bay openings, tiered platforms, and golden inlays around the cooler stone. This is the most temple-like Forerunner work in the series and the one the Covenant treat as a shrine (see [[delta-halo]]).
-- **The Ark (third game).** Huge, airy and desert-bright. Pale warm stone, wide terraces, tilted slabs, with the same cool light as the rings (see [[the-ark]]).
+| Question | Worked example |
+|---|---|
+| Which ring? | On Alpha Halo, let a dark blue-grey stone-metal mass disappear into the slope. A deep opening with no visible end makes the place ominous. On [[delta-halo|Delta Halo]], expose more tiers of a grand temple-like ascent in stone and sandstone-like relics. |
+| Which facility? | In a Library, organise the search for the Index around one deep shaft. Offset the galleries so a visitor can see the next threshold across the gap. Repeat a stepped frame at each threshold to mark progress. |
+| Who uses it today? | A through route needs a visible far landing. A party stopping to examine a sealed threshold needs standing room clear of that route. The ancient purpose can stay mysterious. |
+| What survives? | Run water through a breach and stain the floor beneath it. A sealed gallery beside it can still be dry. A working lift may answer in a ruined hall with every joint dark. |
+
+## Two Libraries
+
+Try a narrow descending approach on Alpha. Turn a corner to see the repeated cuts across the shaft. On Delta, climb broad weathered terraces before a sheltered passage narrows to reveal the same relationship. Let the deeper stone cool gradually. Vary the bay spans, turning direction and height to fit the hillside.
+
+Hide colour and lamps. Can a viewer group the two Libraries by their thresholds and galleries, and distinguish a crossing on the same ring? Then restore daylight. The weathered approach should give away the installation. A repeated floor plan would defeat the test. For a different setting see the wide sunlit terraces of [[the-ark]].
 
 ## Core shapes
 
@@ -53,6 +62,6 @@ Doors (see [[shield-doors]]), bridges (see [[light-bridges]]), terminal pedestal
 
 ## Look
 
-- Shape the ruin as a few thick slabs or tapers. Let rock interrupt one side of its silhouette.
-- Carry a stepped cut through the wall and soffit. Leave most faces plain.
-- Use shadow in joints. No glowing edges, exposed pipes or bright panel grids.
+- For Incursion, sink ominous blue-grey Alpha masses into rock. Expose grand stepped stone temples on Delta.
+- Frame successive Library thresholds across a shaft so visitors can track their progress. Vary the route.
+- Let damage interrupt the rhythm. Keep joints dark.

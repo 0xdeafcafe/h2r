@@ -2,7 +2,7 @@
 title: UNSC lighting
 faction: human
 kind: aesthetic
-summary: "Task lamps and painted edges in field stations, with separate treatments for ships and city streets."
+summary: "Light the task from a source the occupants can supply, from a public foyer to a tent on a ring."
 see_also: [cairo-station, unsc-architecture, unsc-materials, unsc-navy, new-mombasa, unsc-signage, human-expeditions]
 cards: []
 sources:
@@ -29,20 +29,16 @@ Human lighting should *come from objects the player can see*: a ceiling lamp, a 
 | Daylight | Warm sun, blue sky fill | Earth exteriors. |
 | City night | Orange sodium and neon | [[new-mombasa]] in ODST. |
 
-## A field bay in daylight
+## Who supplies the light?
 
-In *The Art of Halo*, mobile 85, coloured displays cluster at staffed positions. Mobile 90 puts a lamp above a dim corridor. On mobile 107 cast shade divides the lane. Mobile 108 uses paint on a working edge. For [[human-expeditions|Incursion]], let daylight through the bay pick out the vehicle silhouette. Put a hooded work lamp over the latch and leave the canopy above it dark.
+In *The Art of Halo*, mobile 107 splits a lane with cast shade. In an Earth theatre let the foyer windows announce the public way in. When the house goes dark, low lights let late arrivals find steps without washing the stage. The wet neon streets of [[new-mombasa]] at night belong to a different job and hour.
 
-Turn off the lamp and cover the display. From the yard, find the door by its deep frame and the step by its worn stripe. If either disappears, change the opening or the [[unsc-materials|paint contrast]] before adding light.
+On the [[unsc-ships|Pillar of Autumn]] bridge, small coloured displays gather around the crew on mobile 85. Mobile 90 shows a lamp in a dim passage. Keep the route readable when the operator turns a screen off. The painted working edge on mobile 108 suggests where contrast can survive a power loss.
 
-## Mood by place
-
-- **Stations and ships** ([[cairo-station]], [[unsc-navy]]): low ambient, strong pools of light, a red or amber alert layer.
-- **Earth by day**: bright, hazy, with strong shadows.
-- **ODST night**: dark, wet and neon-lit, with a little warm window light; mostly noir.
+For a [[human-expeditions|ring stop]], face the tent opening towards the crossing and shade the desk so the lookout can see out. At dusk clip a hooded lamp to a pole above the manifest. Run its lead to the battery case beside the desk, clear of the exit. From the road, check that the lamp reveals hands at work without turning the whole fly into a lantern.
 
 ## Look
 
-- Admit daylight under a dark canopy of worn green steel.
-- Cage a warm lamp over the latch. Keep amber indicators small.
-- Mark the way with paint. Keep roofs, rails and signs unlit.
+- Light Earth theatre steps for late arrivals. Shield the stage.
+- Light ship consoles locally. Keep passages clear with screens off.
+- On a ring, clip a battery lamp over the tent desk. Shield the lookout from glare.

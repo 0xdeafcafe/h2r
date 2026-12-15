@@ -2,8 +2,8 @@
 title: "Forerunner materials"
 faction: forerunner
 kind: material
-summary: "Weathered stone and dull metal, with age visible in runoff, pitting and buried edges."
-see_also: [forerunner-architecture, forerunner-lighting, forerunner-glyphs, sentinels]
+summary: "Incursion finishes for Alpha and Delta Halo, with wear governed by exposure, shelter and use."
+see_also: [forerunner-architecture, forerunner-lighting, forerunner-glyphs, sentinels, delta-halo]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}
@@ -24,7 +24,9 @@ Forerunner surfaces are quiet. Where Covenant plating is glossy and violet, and 
 
 ## The base material
 
-For exposed Incursion works start with warm, chalky stone or dull weathered metal. A broad plane can turn blue-grey in open shade. Mobile 88 in *The Art of Halo* shows cool beams passing into rock. A cut catches light on one lip and falls dark inside. Bright lines on both lips draw a panel grid even with emission off.
+For Incursion, start Alpha Halo with dark blue-grey stone-metal. An unbroken face can feel ominous even under a bright sky. On [[delta-halo|Delta Halo]] bias exposed tiers towards stone and warm sandstone-like surfaces. A protected Library threshold may retain a cool, dense finish on either ring. Vary warmth, grain and pitting with depth and exposure. Keep a continuous cut legible across the change.
+
+Mobile 88 in *The Art of Halo* shows cool beams passing into rock. A cut catches light on one lip and falls dark inside. Bright lines on both lips draw a panel grid even with emission off. These studies inform the treatment of depth. The ring palettes are Incursion choices.
 
 ## Secondary surfaces
 
@@ -49,6 +51,6 @@ The span on mobile 94 carries long streaks. Growth hides the foot of the wall on
 
 ## Look
 
-- Use matte chalky stone #A99A7C or worn grey metal #8E96A3. Keep joints dark, faces broad and unlit.
-- Run mineral stains down from ledges. Pit exposed lips, dust the tops and bury the foot in growth.
-- Cut one fine inscription. No bright outlines or glow.
+- In Incursion, favour dark blue-grey stone-metal on Alpha Halo and weathered sandstone-like tiers on Delta Halo.
+- Keep sheltered Library cuts crisp. Pit exposed lips and trace runoff from breaches.
+- Leave broad faces matte and joints unlit.

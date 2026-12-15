@@ -2,10 +2,11 @@
 title: UNSC materials and surface finish
 faction: human
 kind: material
-summary: The paints, metals, plastics and wear states that make human gear read as industrial, in Halo 2 style.
-see_also: [unsc-architecture, unsc-signage, unsc-weapons, unsc-vehicles, unsc-ships, unsc-lighting]
+summary: "Choose surfaces by what the site can supply, what crews can replace and where people touch them."
+see_also: [unsc-architecture, unsc-signage, unsc-weapons, unsc-vehicles, unsc-ships, unsc-lighting, human-expeditions]
 cards: []
 sources:
+  - {title: "Halo Editing Kit, General Level Design Information", author: "Halo Editing Kit", date: "", url: "https://nikon.bungie.org/misc/hek_tutorial/references/general/general_ld_info.html"}
   - {title: "The Halo Effect (shader pipeline with Shi Kai Wang)", author: "Martin McEachern, Computer Graphics World", date: "2005-01", url: "https://www.cgw.com/Publications/CGW/2005/Volume-28-Issue-1-Jan-2005-/The-Halo-Effect.aspx"}
   - {title: "Halo 2 and Halo 3 in-game assets", author: "Bungie", date: "2004-2007", url: ""}
   - {title: "The Art of Halo, mobile 90", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/90.webp"}
@@ -30,11 +31,15 @@ Human gear uses *ordinary materials in uncommon quantities*. The Bungie-era look
 | Canvas and fabric | Marine uniforms, tarps | Olive or khaki with a visible weave. |
 | Safety paint | Hazard stripes, stencils | Yellow and black, white, red. |
 
-## Field finish
+## What wears first
 
-*The Art of Halo* shows green-grey ship panels on mobile 90, tan city blocks on mobile 104, stained plaster on mobile 107 and khaki plating with hazard paint on mobile 108. The olive vehicle on mobile 135 supplies the starting colour for Incursion. Extending it to walls, roofs and cases is an original field treatment. Keep civil concrete and pale ship panels available for their own settings.
+The Halo Editing Kit's multiplayer guidance pairs familiar near-future military equipment with olive greens, dark metals and browns. Use it for issued kit. The fabric, fastenings and field repairs below are Incursion choices. A civic building takes its finish from local construction and use.
 
-Use the same dull green across a replacement plate and the wall it repairs. Give the newer plate a cleaner lower edge. From across the yard the building should read green even when its trim is hidden. Close up, a scuffed latch should tell you where a hand goes. See [[unsc-signage]] and [[unsc-architecture]].
+In *The Art of Halo*, mobile 104 shows tan civic blocks and mobile 107 shows stained plaster. On [[earth-2552|Earth]], follow water down a wall from a leaking sill. Let years of queues polish one side of a stone step. A newly occupied hall still carries its old traffic pattern.
+
+The green-grey ship passage on mobile 90 and the khaki plating and warning paint on mobile 108 belong to serviced spaces. Leave access around a removable cover. An older frame carries chips where the cover comes off. A replacement plate has unworn paint and a slightly different sheen.
+
+For [[human-expeditions|ring expeditions]], mobile 135 gives a vehicle colour reference. Matte olive drab #5B5F45 on field canvas is an Incursion choice. A rolled tent travels through a narrow cut. A rigid wall needs transport and a place to set it down. Show opaque folds pulling towards reinforced ties and sky through the separate mesh roof. A patch follows a torn seam. Dust belongs on the hem that touched this ground.
 
 ## Surface behaviour
 
@@ -44,6 +49,6 @@ Use the same dull green across a replacement plate and the wall it repairs. Give
 
 ## Look
 
-- Use matte olive drab #5B5F45 across Incursion field panels, with gunmetal braces and pale grey inserts.
-- Wear paint off grips, streak below bolts and darken the base with dirt.
-- Wear down off-white stencils and yellow-black hazard paint. No gloss, teal bands or glowing marks.
+- Let years of queues polish civic steps. Chip ship paint at removable covers.
+- On a ring, pull olive canvas taut at ties. Show sky through shade mesh.
+- Show old scuffs on case grips and fresh mud at the flap.

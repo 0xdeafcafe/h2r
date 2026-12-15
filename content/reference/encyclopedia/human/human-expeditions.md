@@ -2,7 +2,7 @@
 title: "Human expeditions"
 faction: human
 kind: aesthetic
-summary: "Rugged olive field works at the foot of a Forerunner ruin. Read a military outpost by its job."
+summary: "Why a military expedition on a Halo ring pitches olive tents beside an existing route, and what it leaves behind."
 see_also: [unsc-architecture, unsc-materials, unsc-lighting, forerunner-buried-works, encounters-in-section]
 cards: []
 sources:
@@ -23,34 +23,30 @@ sources:
 
 # Human expeditions
 
-You should be able to tell what arrived last. A patched steel walk ends at a cut in the cliff. Its last bay is half the usual length because the expedition had to fit the rock.
+On a Halo ring in Incursion the human presence is an expeditionary military force. Start with the landscape and ancient works. Then unload the expedition. If the crew had to leave tonight, what would they pack, and what would still stand?
 
-H2 and H3 numbers follow the Halo 2 and Halo 3 draft galleries. Mobile numbers index *The Art of Halo* image files and differ from printed folios. The yard is an original Incursion study. The drafts establish no shipped behaviour.
+H2 and H3 numbers follow the Halo 2 and Halo 3 draft galleries. Mobile numbers index *The Art of Halo* image files and differ from printed folios. The drafts suggest design questions. The camp is an original Incursion proposal.
 
-## A military camp from the road
+## A bend worth watching
 
-Mobile 135 shows olive vehicles built around visible frames. Mobile 89 packs equipment into the space around a crew. Incursion extends the vehicle finish to field shelters and loading gear. The green belongs on the broad panels. A green stripe on a polished grey shed will disappear at driving distance.
+H3 66 fits an industrial site between a road and water. H3 63 shows a spur off the riverside route. Those are Earth studies. Take the constraint to the ring. A bend hides arriving loads from the valley floor. A dry shelf in the lee of the cliff sees both the bend and the unloading spot. Put [[encounters-in-section|dispatch]] there. Keep heavy stores at the pull-off below, above the flood mark. Let two people carry the radio up the side path without stepping into a turning vehicle.
 
-Give the first view a job to name. Hang a load from a hoist over stacked freight. At the shore, run a ladder past a dark tide mark on the piles. At a landing site, set a wind marker beside worn tie-downs and leave the pad clear. Hide the signs and ask a driver to tell the sites apart before the turn.
+H2 14 gives different activities a shared garden edge. On the shelf, let a lookout and a runner share one strip of shade. The runner needs a clear descent. The lookout needs a gap under the roof facing the bend. Move the bend out of view and the post should move too.
 
-## The joint between builders
+## What came off the transport
 
-The refinery sketch fits a settlement onto the strip between water and road (H3 66). Compare the deep human door frames in *The Art of Halo* (mobile 90 lower) with the huge opening in mobile 106 and the working deck in mobile 108. Bolt the short bays to one exposed face of the [[forerunner-buried-works|older structure]]. Let a rail cross a small part of the opening.
+Mobile 135 shows olive military equipment. Incursion extends that colour to tents. The packed ship spaces on mobile 89 suggest how little can go to waste. Unroll an olive canvas fly over folding poles. A lidded transit case becomes the radio desk. Stretch open mesh over the queue for shade and airflow. In rain, pitch the solid fly to shed water downslope, away from the dry gear and the path.
 
-From the road, clear the yard of people. Can you still judge the size of the void from the rail and doorway? Hide the walk too. The ancient profile should continue past the attachment without a break in its rhythm.
+Peg lines into soil. On the [[forerunner-buried-works|old slab]], tie them to weighted bags. Show tension from ridge to foot and keep guys outside the carry route. The webbing can be frayed on arrival. Fresh boot prints at the flap should end where the ground turns hard. Strike the camp in the drawing. The old crossing and its weathered edge must still make sense.
 
-## Where the load goes
+## Read the job both ways
 
-Different uses share a garden edge in H2 14. A spur leaves the riverside road in H3 63, another version of H3 66. Parked vehicles give the stepped approach in mobile 141 its scale. Give the yard a through lane, a loading spur and a place to wait on foot beside the ramp. Park the largest intended vehicle, trace a load to the door and walk from the bay to dispatch and back. Reject a layout that sends the waiting crew into the turning space.
+Compare the framed passage on mobile 90 and the working bay on mobile 108 with the dark opening on mobile 106. Parked traffic gives mobile 141 scale. Leave one case and a shoulder-high tie point visible against the huge cut. Hide the crew and signs. From the road, find the unloading gap. Returning on foot, find the way past a full load and the tent lines. At a shore stop the gap faces the bank. At a landing it faces the clear approach.
 
-## Lighting the loading bay
-
-Warm decks sit under a dark vault in H3 10. In H3 62 the warm light comes from outside and the small sources in shade are cool. The work surfaces in mobile 85 and the overhead shade in mobile 107 suggest which edges deserve contrast.
-
-Put a hooded lamp over the transfer point. Let dispatch overlook it through clear glass. In greyscale at high and low sun, find the loading edge, the next stair and the open road from inside. From the yard, check that a passing crew stays distinct against the opening. Dim reflections before adding lamps.
+The cavern in H3 10 shelters warm pools of light. H3 62 lets warm daylight reach cooler shade. Mobile 85 clusters displays at stations and mobile 107 divides a lane with cast shadow. Try a shaded radio desk facing a bright crossing. Check the silhouette of a passing runner from inside at high and low sun before clipping a lamp to the pole.
 
 ## Look
 
-- Bolt a rugged olive drab gantry to one exposed face. Show a patch plate and a handrail against the bare ruin.
-- Show the job from the road with a hoist, tide ladder or wind marker. Keep the through lane clear.
-- Paint the sill. Hood a small lamp over the load. Leave rails unlit.
+- On a ring, unload military stores below the climb. Carry an olive tent to a ledge overlooking arrivals.
+- Rig a mesh roof for shade. Pitch canvas to drain away from the path. Stake lines in soil or weight them on stone.
+- Set the radio on its case. Strike camp and only tracks should remain.
