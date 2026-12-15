@@ -86,12 +86,9 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
     let target = app.hud.session.as_mut().map(|session| session.map_mut().header().name.clone());
     let no_map = target.as_ref().is_none_or(String::is_empty);
     let clicked = {
-        let _disabled = ui.begin_disabled_with_cond(no_map);
+        let _disabled = theme::off_if(ui, no_map, "Choose a map below for the HUD tag");
         super::controls::picker(ui, "New HUD tag", "new-hud-tag")
     };
-    if no_map && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip("Choose a map below for the HUD tag");
-    }
     if clicked && let Some(map) = target {
         super::new_tag::open(app, crate::app::assets::NewTagScope::Hud(map));
     }

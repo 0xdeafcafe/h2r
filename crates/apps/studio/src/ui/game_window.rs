@@ -120,10 +120,10 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
         let mode = app.pairing.view.mode();
         // Play's cameras only: outside Play the editor camera is the one.
         if super::toolbar::in_play(app) {
-            let _off = ui.begin_disabled_with_cond(captured);
+            let _off = crate::theme::off_if(ui, captured, "Release the keyboard first: the game has it");
             for choice in Mode::PLAY {
                 ui.same_line();
-                let _picked = ui.begin_disabled_with_cond(choice == mode);
+                let _picked = crate::theme::off_if(ui, choice == mode, "This camera is already in use");
                 if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
                     app.pairing.view.choose(choice, None);
                 }
@@ -145,7 +145,8 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     if view.paired {
         ui.same_line();
         let paused = view.paused;
-        let _off = ui.begin_disabled_with_cond(!view.controls.can_toggle_pause(paused));
+        let why = if paused { view.controls.resume } else { view.controls.pause };
+        let _off = crate::theme::off(ui, why);
         if crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
             studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
         }

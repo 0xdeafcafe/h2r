@@ -125,14 +125,10 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Optio
     let width = controls::action_width(row.ui(), &label, ButtonKind::Primary);
     let clicked = row.item(width, |ui| {
         let clicked = {
-            let _off = ui.begin_disabled_with_cond(why.is_some());
+            let _off = theme::off(ui, why.as_deref());
             theme::button(ui, &label, ButtonKind::Primary)
         };
-        if let Some(why) = &why {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-        } else {
+        if why.is_none() {
             ui.set_item_tooltip("Save to the edit target");
         }
         clicked
@@ -553,7 +549,7 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
             ui.text_colored(theme::DIM, game_label(game));
             for l in of {
                 let taken = e.missions.iter().any(|m| m.map == l.map);
-                let _off = ui.begin_disabled_with_cond(taken);
+                let _off = theme::off_if(ui, taken, "Already in the campaign");
                 if ui.selectable(format!("{}  {}###add-{}-{}", l.name, l.map, l.game, l.map)) {
                     campaign(
                         actions,
@@ -1088,7 +1084,7 @@ fn ff_map_page(
         }
     }
     {
-        let _off = ui.begin_disabled_with_cond(pick.is_none());
+        let _off = theme::off_if(ui, pick.is_none(), "This map has no item collection");
         controls::action_group(ui, |row| {
             for (kind, label) in [(SupplyKind::Weapon, "Weapon crate"), (SupplyKind::Ammo, "Ammo crate")] {
                 if row.button(&format!("{} {label}###ff-crate-{}", icon::PLUS, kind.word()), ButtonKind::Secondary)
@@ -1449,7 +1445,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
         }
         let free: Vec<u32> = (0..starts as u32).filter(|s| !l.attack.iter().chain(&l.defend).any(|x| x.0 == *s)).collect();
-        let _off = ui.begin_disabled_with_cond(free.is_empty());
+        let _off = theme::off_if(ui, free.is_empty(), "Every start is already placed");
         if let Some(_c) = theme::combo(ui, &format!("##siege-add-{}", side.word()), &format!("{} Add a start...", icon::PLUS), width * 0.6) {
             for s in &free {
                 if ui.selectable(format!("Start {s}")) {
@@ -2044,7 +2040,7 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
     });
     let none_open = entries.is_empty();
     let clicked = {
-        let _off = ui.begin_disabled_with_cond(none_open);
+        let _off = theme::off_if(ui, none_open, "Open a playlist file first (Content > Playlists)");
         controls::picker(ui, target.as_deref().unwrap_or("Pick an entry"), "variants-entry")
     };
     if none_open {

@@ -238,7 +238,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
             centre[1] + PIE_R[1] * angle.sin() - theme::control_h() * 0.5,
         ];
         ui.set_cursor_screen_pos(place);
-        let off = ui.begin_disabled_with_cond(slot.selected && nothing);
+        let off = theme::off_if(ui, slot.selected && nothing, "Select an object first");
         if controls::named_tool(ui, slot.label, slot.id, false) {
             picked = Some(i);
         }

@@ -221,11 +221,8 @@ impl Cx<'_, '_> {
         if state == State::Unused {
             let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
             {
-                let _off = ui.begin_disabled_with_cond(true);
+                let _off = theme::off(ui, Some(RESERVED_ZERO));
                 theme::field_button_faint(ui, "ref-pick", "Unused (0)", theme::Trail::None, room);
-            }
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(RESERVED_ZERO);
             }
             return;
         }
@@ -265,7 +262,7 @@ impl Cx<'_, '_> {
         let fits = full.as_ref().is_some_and(|s| ui.calc_text_size(s)[0] + 42.0 <= field_w);
         let shown = if fits { full.as_deref().unwrap_or(&name) } else { &name };
         {
-            let _off = ui.begin_disabled_with_cond(b.pick.is_some());
+            let _off = theme::off(ui, b.pick);
             let clicked = if empty {
                 theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
             } else {
@@ -421,11 +418,11 @@ impl Cx<'_, '_> {
 /// run. True when clicked.
 fn menu_row(ui: &dear_imgui_rs::Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
     let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
+        let _off = theme::off(ui, why);
         ui.selectable_config(label).build()
     };
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip(why.unwrap_or(tip));
+    if why.is_none() && ui.is_item_hovered() {
+        ui.set_item_tooltip(tip);
     }
     clicked
 }

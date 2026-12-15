@@ -2,12 +2,15 @@
 //! owns a snapshot of the plan, so switching sessions discards late replies.
 use super::{Harness, Plan, Runner, chat_session};
 use crate::app::App;
-use crate::theme;
+use crate::theme::{self, icon};
 use crate::ui::controls;
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
+
+/// Why the chat cannot switch conversation now.
+const BUSY: &str = "Finish the current message or request before switching";
 
 #[derive(Default)]
 pub(super) struct Conversation {
@@ -275,16 +278,19 @@ impl Conversation {
             }
             for row in &self.snapshot.history {
                 let selected = row.id == plan.id;
-                if ui.menu_item_enabled_selected_no_shortcut(
-                    &row.label,
-                    selected,
-                    !blocked && !selected,
-                ) {
+                let why = if selected {
+                    Some("This is the conversation open now")
+                } else if blocked {
+                    Some(BUSY)
+                } else {
+                    None
+                };
+                if theme::menu_item(ui, &row.label, None, selected, why) {
                     switch = Some(Switch::Resume(row.id.clone()));
                 }
             }
             ui.separator();
-            if ui.menu_item("Close chat") {
+            if theme::MenuEntry::new("Close chat").icon(icon::CLOSE).show(ui) {
                 switch = Some(Switch::Close);
             }
         }
@@ -296,7 +302,7 @@ impl Conversation {
                 ui.text_disabled("Finish the current message or request before switching.");
             }
             for h in Harness::ALL {
-                if ui.menu_item_enabled_selected_no_shortcut(h.label(), false, !blocked) {
+                if theme::menu_item(ui, h.label(), None, false, blocked.then_some(BUSY)) {
                     switch = Some(Switch::New(h));
                 }
             }

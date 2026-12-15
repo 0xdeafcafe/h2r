@@ -123,6 +123,8 @@ fn rows(ui: &dear_imgui_rs::Ui, n: usize) {
                 colour: None,
                 switch: None,
                 value: "",
+                danger: false,
+                submenu: false,
             };
             theme::menu_row(ui, &format!("A command###flicker-menu-{i}"), 300.0, &look);
         }

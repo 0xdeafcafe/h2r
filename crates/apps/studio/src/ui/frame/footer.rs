@@ -441,11 +441,11 @@ fn alert(ui: &Ui, app: &mut App, room: Cell, full: &str) -> f32 {
         app.frame.drawer = Some(Drawer::Console);
         seen = true;
     }
-    if let Some(_menu) = ui.begin_popup_context_item() {
-        if ui.menu_item("Copy message") {
+    if let Some(_menu) = controls::context_menu(ui, "footer-error") {
+        if theme::MenuEntry::new("Copy message").icon(icon::COPY).show(ui) {
             crate::ui::console::copy_text(ui, full);
         }
-        if ui.menu_item("Dismiss") {
+        if theme::MenuEntry::new("Dismiss").icon(icon::CLOSE).show(ui) {
             seen = true;
         }
     }

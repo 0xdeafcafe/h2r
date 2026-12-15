@@ -227,16 +227,12 @@ fn head(ui: &Ui, app: &mut App, st: &mut super::TagsUi, inside: bool) {
         if ui.selectable_config("Whole tag").selected(find.scope == FindScope::Tag).build() {
             find.scope = FindScope::Tag;
         }
-        let off = ui.begin_disabled_with_cond(!inside);
+        let off = theme::off_if(ui, !inside, "Open a list element in the form to search within it");
         if ui.selectable_config("This element").selected(find.scope == FindScope::Element).build() {
             find.scope = FindScope::Element;
         }
         off.end();
-        ui.set_item_tooltip(if inside {
-            "The element the form shows, and its lists"
-        } else {
-            "Open a list element in the form to search within it"
-        });
+        ui.set_item_tooltip("The element the form shows, and its lists");
     }
 }
 

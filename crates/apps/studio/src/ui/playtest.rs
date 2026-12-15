@@ -569,7 +569,7 @@ impl PlaytestUi {
         ui.text_disabled("Play full bot matches on the saved level.");
         let running = shown.state == "running";
         {
-            let _off = ui.begin_disabled_with_cond(running);
+            let _off = theme::off_if(ui, running, "Wait for the run to finish");
             for (label, id, value, min, max) in [
                 ("Seeds", "##practice-seeds", &mut self.seeds, 1, MAX_SEEDS),
                 ("Minutes", "##practice-minutes", &mut self.minutes, 1, MAX_MINUTES),

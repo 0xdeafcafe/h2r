@@ -278,13 +278,15 @@ impl super::PlayUi {
             } else {
                 input.map_or("None".into(), |i| i.name.to_owned())
             };
-            let disabled = ui.begin_disabled_with_cond(!paired);
+            let disabled = theme::off_if(ui, !paired, "Start a VR test to listen");
             if controls::capture_cell(ui, &format!("vr-key-{}", slot.id), &text, waiting, cell_w) {
                 let op = if waiting { KeysOp::Cancel } else { KeysOp::Listen(slot.id.to_owned()) };
                 self.play.request(R::VrEditor(EditorOp::Keys(op)));
             }
             drop(disabled);
-            ui.set_item_tooltip(if !paired { "Start a VR test to listen" } else if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
+            if paired {
+                ui.set_item_tooltip(if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
+            }
             if changed {
                 // The dot sits in the gap before the cell, clear of the name.
                 let [_, cy] = ui.item_rect_min();
@@ -357,7 +359,8 @@ impl super::PlayUi {
             this.play.request(R::VrEditor(EditorOp::Graphics(Some((row.key.clone(), value)))));
         };
         let name = row.label.trim_start_matches("VR ").to_owned();
-        let _off = ui.begin_disabled_with_cond(row.locked.is_some());
+        let locked = row.locked.as_ref().map(|by| format!("Set by {by} for this run"));
+        let _off = theme::off(ui, locked.as_deref());
         match &row.kind {
             RowKind::Bool => {
                 let on = row.value.as_bool().unwrap_or(false);

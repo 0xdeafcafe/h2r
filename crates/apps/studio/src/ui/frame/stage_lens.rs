@@ -43,12 +43,9 @@ fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
         if let Some(_m) = controls::menu(ui, LABELS[on], "stage-view-menu", "Draft, Game or Diff") {
             for (i, label) in LABELS.iter().enumerate() {
                 let off = [None, none, none][i];
-                let _off = ui.begin_disabled_with_cond(off.is_some());
+                let _off = theme::off(ui, off);
                 if controls::option_row(ui, format!("{label}###stage-view-{i}"), i == on) {
                     picked = Some(i);
-                }
-                if let Some(why) = off {
-                    ui.set_item_tooltip(why);
                 }
             }
         }

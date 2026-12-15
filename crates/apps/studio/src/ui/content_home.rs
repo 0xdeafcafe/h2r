@@ -172,10 +172,11 @@ fn cards(
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> bool {
-    let off = opens(s.kind).is_err();
+    let why = opens(s.kind).err();
+    let off = why.is_some();
     let avail = ui.content_region_avail()[0];
     let per_row = (((avail + CARD_GAP) / (CARD[0] + CARD_GAP)).floor() as usize).max(1);
-    let _disabled = ui.begin_disabled_with_cond(off);
+    let _disabled = theme::off(ui, why);
     let mut shown = 0;
     let mut picked = false;
     for map in &s.maps {
@@ -313,7 +314,7 @@ fn grid(ui: &Ui, app: &App, items: &[&Item], actions: &mut Vec<Action>, pictures
             ui.same_line_with_spacing(0.0, CARD_GAP);
         }
         let open = {
-            let _off = ui.begin_disabled_with_cond(item.off.is_some());
+            let _off = theme::off(ui, item.off);
             card(ui, &item.title, &item.widget, |a, b| item_thumb(ui, app, item, a, b, pictures, gpu))
         };
         if open && item.off.is_none() {
@@ -324,9 +325,6 @@ fn grid(ui: &Ui, app: &App, items: &[&Item], actions: &mut Vec<Action>, pictures
             let mut tip = format!("{} \u{b7} {}\n{}", item.title, item.source, item.detail);
             if let Some(d) = &item.description {
                 tip.push_str(&format!("\n{d}"));
-            }
-            if let Some(why) = item.off {
-                tip.push_str(&format!("\n{why}"));
             }
             ui.set_item_tooltip(tip);
         }

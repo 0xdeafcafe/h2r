@@ -19,7 +19,7 @@ use crate::app::cinematics::curves::CueRef;
 use crate::app::cinematics::curves_edit as edit;
 use crate::app::cinematics::timeline::{self, Kind as TrackKind, Track, View};
 use crate::app::{Action, App};
-use crate::theme;
+use crate::theme::{self, icon};
 
 use super::cinematics::clock;
 use super::cinematic_lanes as lanes_ui;
@@ -263,7 +263,7 @@ fn add_flag(ui: &Ui, app: &App, e: &Expanded, g: &Geo<'_>, y: f32, actions: &mut
     let playhead = e.start_local(app.cinematics.playhead);
     if let Some(_menu) = controls::menu(ui, "+ Flag", &format!("cv-add-flag-{}", e.id()), "A control flag as blocks on the timeline") {
         for bit in (0..32).filter(|b| e.shown.channel(&hs::recording_curves::flag_name(*b)).is_none()) {
-            if ui.menu_item_enabled_selected_no_shortcut(format!("Flag {bit}##cv-flag-{bit}"), false, true) {
+            if theme::MenuEntry::new(&format!("Flag {bit}##cv-flag-{bit}")).icon(icon::FLAG).show(ui) {
                 let at = playhead.min(e.shown.ticks.saturating_sub(1));
                 actions.push(Action::Cinematic(CinematicAction::CurveSet {
                     recording: e.recording.clone(),
@@ -295,7 +295,7 @@ fn cue_picker(ui: &Ui, app: &App, e: &Expanded, g: &Geo<'_>, y: f32, actions: &m
         ) {
             for c in &cues {
                 let label = format!("{} at {}##cv-cue-{}-{}", c.recording, clock(c.start), actor.name, c.cue);
-                if ui.menu_item_enabled_selected_no_shortcut(label, c.cue == e.cue, true) {
+                if theme::MenuEntry::new(&label).checked(c.cue == e.cue).show(ui) {
                     actions.push(Action::Cinematic(CinematicAction::CurveCue { actor: actor.name.clone(), cue: c.cue }));
                 }
             }

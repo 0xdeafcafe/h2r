@@ -246,9 +246,9 @@ fn type_name(t: u32) -> String {
 }
 
 /// A small icon command on an entry row that is a chevron.
-fn chevron_tool(ui: &Ui, id: &str, tip: &str, dir: theme::Chevron, off: bool) -> bool {
+fn chevron_tool(ui: &Ui, id: &str, tip: &str, dir: theme::Chevron, off: Option<&str>) -> bool {
     let h = theme::control_h();
-    let _grey = ui.begin_disabled_with_cond(off);
+    let _grey = theme::off(ui, off);
     let (clicked, hovered, held) = theme::press_box(ui, &format!("###{id}"), [h, h]);
     let [x, y] = ui.item_rect_min();
     let dl = theme::paint();
@@ -256,10 +256,10 @@ fn chevron_tool(ui: &Ui, id: &str, tip: &str, dir: theme::Chevron, off: bool) ->
     let colour = if hovered || held { theme::TEXT } else { theme::DIM };
     theme::chevron_on(&dl, [x + h * 0.5, y + h * 0.5], dir, 8.0, colour);
     theme::nav_ring(ui);
-    if !off {
+    if off.is_none() {
         ui.set_item_tooltip(tip);
     }
-    clicked && !off
+    clicked && off.is_none()
 }
 
 pub fn open_dialog(dialogs: bool) -> Option<PathBuf> {
@@ -630,11 +630,11 @@ fn entries_table(
 
 /// An entry's tools: move it, duplicate it, remove it.
 fn row_tools(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
-    if chevron_tool(ui, "playlist-entry-up", "Move up", theme::Chevron::Up, i == 0) {
+    if chevron_tool(ui, "playlist-entry-up", "Move up", theme::Chevron::Up, (i == 0).then_some("Already the first entry")) {
         *op = Some(RowOp::Up(i));
     }
     ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    if chevron_tool(ui, "playlist-entry-down", "Move down", theme::Chevron::Down, i + 1 >= n) {
+    if chevron_tool(ui, "playlist-entry-down", "Move down", theme::Chevron::Down, (i + 1 >= n).then_some("Already the last entry")) {
         *op = Some(RowOp::Down(i));
     }
     ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
@@ -762,20 +762,14 @@ fn choice_row(
     group: &str,
     k: usize,
 ) -> Option<GameVariant> {
-    let d = ui.begin_disabled_with_cond(!ch.usable());
+    let problems: Vec<String> = ch.problems.iter().map(|p| format!("+{:#x}: {}", p.offset, p.what)).collect();
+    let why = format!("The game would reject it: {}", problems.join("; "));
+    let d = theme::off_if(ui, !ch.usable(), &why);
     let clicked = ui
         .selectable_config(format!("{}##{group}-{k}", ch.label()))
         .selected(current == Some(&ch.variant))
         .build();
     d.end();
-    if !ch.usable() {
-        let why: Vec<String> = ch
-            .problems
-            .iter()
-            .map(|p| format!("+{:#x}: {}", p.offset, p.what))
-            .collect();
-        ui.set_item_tooltip(format!("The game would reject it: {}", why.join("; ")));
-    }
     clicked.then(|| ch.variant.clone())
 }
 

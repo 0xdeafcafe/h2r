@@ -120,7 +120,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     }
 
     let reset = {
-        let _off = ui.begin_disabled_with_cond(set.is_empty());
+        let _off = theme::off_if(ui, set.is_empty(), "Nothing to reset: no night value is changed");
         controls::action(ui, "Reset night", "env-night-reset")
     };
 

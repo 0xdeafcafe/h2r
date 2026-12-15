@@ -88,13 +88,13 @@ fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&s
     // The same step as the Edit menu's Undo and Redo while this tab is in
     // front, off when this track's own history has none.
     let (can_undo, can_redo) = app.camera_track_can(asset);
-    let off = ui.begin_disabled_with_cond(!can_undo);
+    let off = theme::off_if(ui, !can_undo, "Nothing to undo");
     if theme::button(ui, "Undo##ct", theme::ButtonKind::Secondary) {
         app.camera_track_step(true);
     }
     drop(off);
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(!can_redo);
+    let off = theme::off_if(ui, !can_redo, "Nothing to redo");
     if theme::button(ui, "Redo##ct", theme::ButtonKind::Secondary) {
         app.camera_track_step(false);
     }

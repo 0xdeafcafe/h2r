@@ -504,35 +504,31 @@ impl WebStudio {
         };
         let open = self.open.is_some();
         if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item_with_shortcut(format!("{} Open disc image...", icon::DISC), "Ctrl+O") {
+            if theme::MenuEntry::new("Open disc image...").icon(icon::DISC).key("Ctrl+O").show(ui) {
                 self.requests.push(Request::PickDisc);
             }
-            if ui.menu_item_with_shortcut(format!("{} Open game folder...", icon::FOLDER_OPEN), "Ctrl+Shift+O") {
+            if theme::MenuEntry::new("Open game folder...").icon(icon::FOLDER_OPEN).key("Ctrl+Shift+O").show(ui) {
                 self.requests.push(Request::PickFolder);
             }
-            if ui.menu_item("Open map files...") {
+            if theme::MenuEntry::new("Open map files...").icon(icon::MAP).show(ui) {
                 self.requests.push(Request::PickMap);
             }
             if let Some(name) = self.remembered.clone()
-                && ui.menu_item(format!("Continue with {name}"))
+                && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
             {
                 self.requests.push(Request::ContinueLast);
             }
             ui.separator();
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Save patched copy", icon::SAVE),
-                "Ctrl+S",
-                false,
-                open,
-            ) {
+            let no_map = (!open).then_some("Open a map first");
+            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), Some("Ctrl+S"), false, no_map) {
                 self.save();
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Close map", false, open) {
+            if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
             }
             gated_item(ui, "Open package or project...", "Packages and projects");
             ui.separator();
-            if ui.menu_item("Back to h2r") {
+            if theme::MenuEntry::new("Back to h2r").show(ui) {
                 self.requests.push(Request::Navigate("../".to_owned()));
             }
         }
@@ -541,16 +537,10 @@ impl WebStudio {
                 .open
                 .as_ref()
                 .map_or((false, false), |o| (o.doc.can_undo(), o.doc.can_redo()));
-            if ui.menu_item_enabled_selected_with_shortcut(format!("{} Undo", icon::UNDO), "Ctrl+Z", false, can_undo)
-            {
+            if theme::menu_item(ui, format!("{} Undo", icon::UNDO), Some("Ctrl+Z"), false, (!can_undo).then_some("Nothing to undo")) {
                 self.undo();
             }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Redo", icon::REDO),
-                "Ctrl+Shift+Z",
-                false,
-                can_redo,
-            ) {
+            if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, (!can_redo).then_some("Nothing to redo")) {
                 self.redo();
             }
         }
@@ -564,23 +554,23 @@ impl WebStudio {
                 ("Log", &mut s.log),
                 ("Not in the browser", &mut s.gated),
             ] {
-                if ui.menu_item_enabled_selected_no_shortcut(label, *flag, true) {
+                if theme::MenuEntry::new(label).checked(*flag).show(ui) {
                     *flag = !*flag;
                 }
             }
             ui.separator();
-            if ui.menu_item_enabled_selected_no_shortcut("Unnamed fields", self.show_unnamed, true) {
+            if theme::MenuEntry::new("Unnamed fields").checked(self.show_unnamed).show(ui) {
                 self.show_unnamed = !self.show_unnamed;
                 self.changed();
             }
             ui.separator();
-            if ui.menu_item("Reset layout") {
+            if theme::MenuEntry::new("Reset layout").icon(icon::LAYERS).show(ui) {
                 self.shown = Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true };
                 self.apply = DockLayoutApply::Replace;
             }
         }
         if let Some(_m) = ui.begin_menu("Tools") {
-            ui.menu_item_enabled_selected_no_shortcut(format!("{} Tags", icon::BOX), true, true);
+            theme::MenuEntry::new("Tags").icon(icon::BOX).checked(true).show(ui);
             ui.separator();
             gated_item(ui, &format!("{} Scenario", icon::MAP), "Scenario viewport");
             gated_item(ui, "HUD", "HUD editor");
@@ -592,7 +582,7 @@ impl WebStudio {
             gated_item(ui, "Console", "Console");
         }
         if let Some(_m) = ui.begin_menu("Help") {
-            if ui.menu_item("What is not in the browser") {
+            if theme::MenuEntry::new("What is not in the browser").icon(icon::INFO).show(ui) {
                 self.shown.gated = true;
             }
             ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
@@ -807,10 +797,11 @@ impl WebStudio {
 
 /// A menu item for a part the browser leaves out: greyed, with why.
 fn gated_item(ui: &Ui, label: &str, name: &str) {
-    ui.menu_item_enabled_selected_no_shortcut(label, false, false);
-    if let Some(g) = gated::find(name) {
-        ui.set_item_tooltip(format!("Not in the browser: {}", g.why));
-    }
+    let why = match gated::find(name) {
+        Some(g) => format!("Not in the browser: {}", g.why),
+        None => "Not in the browser".to_owned(),
+    };
+    theme::menu_item(ui, label, None, false, Some(&why));
 }
 
 /// A folder of the tag tree: its subfolders, then its tags.
