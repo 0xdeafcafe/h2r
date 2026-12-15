@@ -25,6 +25,23 @@ impl hooks::Feature for HsRuntime {
         }
         let text = b.guest_alloc(TEXT_BYTES, runtime::guest::Permissions::RW)?;
         engine::hs_runtime::set_text_region(text, TEXT_BYTES);
+        // A scenario may hold more syntax nodes than retail's bitmap covers;
+        // the guest evaluators read them through the array, so its bitmap
+        // covers every slot a datum addresses (engine::hs_syntax). The
+        // arena is guest RAM, so snapshots keep it with the array that
+        // points at it. The thread records and cells are sized by the load
+        // itself (engine::hs_pool, from hs_runtime::initialize).
+        let bitmap = b.guest_alloc(engine::hs_syntax::BITMAP_BYTES, runtime::guest::Permissions::RW)?;
+        b.raw().before(&points::HS_MAP_ATTACH, "size the script syntax bitmap", move |call| {
+            let mut guest = call.ctx.runtime().memory();
+            engine::hs_syntax::prepare(&mut *guest, bitmap).map_err(|f| runtime::GuestFault {
+                addr: f.addr,
+                len: f.len as usize,
+                access: if f.write { runtime::guest::Access::Write } else { runtime::guest::Access::Read },
+                reason: runtime::guest::FaultReason::Unmapped,
+            })?;
+            Ok(hooks::Flow::Continue)
+        });
         // A builtin with a Rust body never reaches its lifted evaluator: the
         // adapter answers it in the segment, with no fallback and no
         // comparison. The lift may leave those evaluators out

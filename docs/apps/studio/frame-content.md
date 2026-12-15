@@ -73,7 +73,7 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 ### Content menu
 
 **Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag repo, Strings, Fonts, Captures), **Game
+Lightmaps), **Library** (Tag library, Strings, Fonts, Captures), **Game
 content** (Game content, Game variants, Clips, Playlists, Skulls,
 Campaigns) and **Sources** (Games, Imports). Each row shows its
 explanation, or why it is off, and the page in front is marked
@@ -129,12 +129,13 @@ filters of `library.list`).
 
 The Tags home lays out from the top left: the heading, the search and its
 filters, then the rows, with no centred block (an index still building is
-a heading and a wrapped line from the same corner). With no tag repository
-the heading says so and a dimmed line says what needs Set up Tags. The
-page offers **Set up Tags...** once: the empty tag pane holds it, or the
-list does while that pane asks for a scenario; it opens Home on Set up Tags
-(`App::frame.home_extract`). With a level open, **Browse this level's
-tags** opens Scenario tags, which needs no repository. **View by**
+a heading and a wrapped line from the same corner). With no tag library
+the heading says **No tag library yet**, a line says what it is for and that
+New tag works without it, and the **Set up tag library** link opens Home on
+Set up tag library (`App::frame.home_extract`); the bench beside holds the
+one primary **Set up tag library…**; with a level open,
+**Browse this level's tags** beside it opens Scenario tags, which needs no
+repository. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each
 tag type's word. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
@@ -224,7 +225,9 @@ wide
 
 The list draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
-no fonts the list and preview show the tokens and the picker says why.
+no fonts, or none for an icon, the list and preview draw an outlined box the
+size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
+and the picker says why. The field keeps the token.
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -385,9 +388,9 @@ submits the command. **Back** returns to the same query and selection.
 | Part | Is |
 |---|---|
 | Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
-| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
+| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`; `palette::row_glyph`, the same in the preview and on the document's tab, a Recent row's its document's), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
 | Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
-| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
+| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`); no section count claims more than it lists |
 | Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
 | Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
 | Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
@@ -445,7 +448,7 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Package ▾**, labelled with the package every edit is written to (**Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
+| **Package ▾**, labelled with the display name of the package every edit is written to (its tooltip adds the ID; **Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
 | Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where edits go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |

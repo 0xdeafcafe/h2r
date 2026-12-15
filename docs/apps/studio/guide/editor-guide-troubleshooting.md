@@ -48,7 +48,7 @@ again signs it.
 **"Presets cannot fill a playlist and maps show as numbers until a disc is
 open."** The Playlists tool has no disc to read map names from. Open your
 disc with the band's **Open a disc or scenario...** or **File > Open disc or
-scenario...**.
+map...**.
 
 **A playlist file won't save as a download.** The compressed file must
 fit the game's 128 KiB download buffer, or the game would ignore it and

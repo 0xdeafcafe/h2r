@@ -22,7 +22,7 @@ fn the_session_budget_binds_an_object_block_until_it_is_the_larger() {
         s.budget_for(BlockKind::Crates),
         budget(2, 4, Binds::Session)
     );
-    // The weapons block has room for 128; the session has two left.
+    // The weapons block has room for thousands; the session has two left.
     assert_eq!(
         s.budget_for(BlockKind::Weapons),
         budget(2, 4, Binds::Session)

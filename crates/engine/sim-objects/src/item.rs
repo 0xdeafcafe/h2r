@@ -17,8 +17,9 @@
 //!    cleared and the object falls by the scaled gravity vector); else with
 //!    [`FLAGS`] bit 6, the holder `badc0` (none: clear the bit and fall)
 //!    hands its node matrices (`b8bd0`), a transform (`142570`) and the
-//!    attached move `10d710`. Then [`FLAGS`] bit 4 scales the velocity
-//!    change [`DAMPING`] by the image's constant and calls `10d5f0`.
+//!    attached move `10d710` ([`attached`]). Then [`FLAGS`] bit 4 scales the velocity
+//!    change [`DAMPING`] by the image's constant and runs the spin
+//!    `10d5f0` ([`spin`]).
 //! 3. The garbage timer [`TIMER`], while positive, counts down; unless the
 //!    network mode is 4, at zero the item deletes itself: `bc190`, then,
 //!    when definition `+110` is set, an effect from the object's origin
@@ -26,8 +27,12 @@
 //!
 //! Then, with body `+c8` (in the world) or the parent (not) not none and
 //! definition `+104` positive, `16eb20(&definition[104])`; and always
-//! `10b850(object)` (it reads the early mover's record). The result is
-//! the byte every one of the steps above sets, over `10b850`'s `eax`.
+//! the follow `10b850(object)` ([`follow`]; it reads the early mover's record).
+//! The result is the byte every one of the steps above sets, over the
+//! follow's `eax`. The attached move, the spin and the follow are Rust
+//! kernels the host runs at the `ESP` retail's call gives them (`10b624`:
+//! the entry's less `0xc8`; `10b6dc`, `10b837`: less `0xc0`); the table's
+//! other callees are guest calls.
 //!
 //! Float arithmetic is `f32` in retail's operand order (scalar SSE).
 //!
@@ -37,9 +42,9 @@
 //! | `badc0` | `eax` the holder | -1 | `eax` |
 //! | `b8bd0` | `eax` the holder | the node | `eax` |
 //! | `142570` | `eax` body `+140`, `edx` `&out` | the matrix | `edx` |
-//! | `10d710` | `eax` the transform's `edx`, `edi` body `+158` | object, 0 | |
+//! | `10d710` ([`attached`]) | `eax` the transform's `edx`, `edi` body `+158` | object, 0 | |
 //! | `10cf80` | `eax` `&vector` | object, 0 | |
-//! | `10d5f0` | `eax` object | | |
+//! | `10d5f0` ([`spin`]) | `eax` object | | |
 //! | `bba20` | `eax` object | | |
 //! | `bc190` | `eax` object, `ecx` `&vector` | | the vector |
 //! | `b9dd0` | `eax` object, `esi` `&origin` | | the origin |
@@ -49,7 +54,7 @@
 //! | `176780` | `edx` object, `ebx` `&vector`, `xmm0` 0 | the effect, 0, 0, 0 | |
 //! | `b8540` | | object | |
 //! | `16eb20` | | `&definition[104]` | |
-//! | `10b850` | | object | `eax` |
+//! | `10b850` ([`follow`]) | | object | `eax` |
 
 use guest_layout::{Datum, Off};
 use std::future::Future;
@@ -57,6 +62,13 @@ use std::future::Future;
 use crate::object_core::ObjectCore;
 use crate::table::ObjectRecord;
 use crate::vehicle::LATCH;
+
+pub mod attached;
+pub mod contact;
+pub mod follow;
+mod follow_hit;
+mod follow_turn;
+pub mod spin;
 
 const NONE: u32 = u32::MAX;
 
@@ -127,11 +139,11 @@ pub trait ItemHost {
     fn node_matrices(&mut self, body: &mut ObjectRecord, holder: u32, node: u8) -> impl Future<Output = u32> + Send;
     /// `142570(body + 140, &out, matrix)`: its `edx`.
     fn transform(&mut self, body: &mut ObjectRecord, matrix: u32) -> impl Future<Output = u32> + Send;
-    /// `10d710(edx, body + 158, object, 0)`.
+    /// The attached move `10d710(edx, body + 158, object, 0)` ([`attached::attached_move`]).
     fn attached_move(&mut self, body: &mut ObjectRecord, object: u32, edx: u32) -> impl Future<Output = ()> + Send;
     /// `10cf80(&vector, object, 0)`.
     fn fall(&mut self, body: &mut ObjectRecord, object: u32, vector: [f32; 3]) -> impl Future<Output = ()> + Send;
-    /// `10d5f0(object)`.
+    /// The spin `10d5f0(object)` ([`spin::spin`]).
     fn damped(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn wake_for_post(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `bc190(object, &vector)`: the vector.
@@ -159,7 +171,7 @@ pub trait ItemHost {
     fn delete(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// `16eb20(&definition[104])`.
     fn definition_call(&mut self, body: &mut ObjectRecord, address: u32) -> impl Future<Output = ()> + Send;
-    /// `10b850(object)`: its `eax`.
+    /// The follow `10b850(object)` ([`follow::follow`]): its `eax`.
     fn follow(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
 }
 

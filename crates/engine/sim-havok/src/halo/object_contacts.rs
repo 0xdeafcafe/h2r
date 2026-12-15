@@ -22,12 +22,14 @@
 //! may rely on; the stack is not modelled, so a stack slot the guest
 //! fills for its caller (an out pointer) is a returned value here.
 //!
-//! [`function_value`] ports the constant, the two linear and the
-//! clamped-segment function types; the types that go on to the sine ramp
-//! `0x0017ca10`, `0x0017c900`, the noise points `0x0013bec0` and the
-//! `pow` `0x00372d48` return [`Fallback::Virtual`] with that helper's
-//! address.
+//! [`function_value`] ports every function type: the ramp table
+//! `0x0017ca10` ([`sine_ramp`]), the cycle table `0x0017c900` ([`cycle`])
+//! and `_CIfmod` with them, the cubic, and the two that call `pow`
+//! (`0x00372d48`, [`ci_pow`]). A `pow` step the port does not reproduce
+//! (the CRT's error paths) is [`Fallback::Virtual`] with [`POW`], noted
+//! once as a named gap.
 use super::*;
+use super::activity_hold::{Calls as HoldCalls, NoCalls};
 use crate::fp::{Arith, Exact};
 use crate::jacobian::Fx;
 use crate::solver::{finite, load};
@@ -451,6 +453,17 @@ pub struct AddArgs {
 /// when refused. Ebx, ebp, esi and edi are kept; ecx and edx are
 /// clobbered.
 pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, &mut NoCalls, a, None)
+}
+
+/// [`add_contact`] entered at `esp` (its return address there), its hold
+/// calls out through `calls` ([`super::activity_hold::Calls`]): the
+/// eviction's [`remove_contact`] is entered at `esp - 0x1c`.
+pub fn add_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: u32) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, calls, a, Some(esp))
+}
+
+fn add_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: Option<u32>) -> Result<u32, Fallback> {
     let c = a.component;
     let array = c.wrapping_add(component::ARRAY);
     let count = word(j, c.wrapping_add(component::COUNT))? as i32;
@@ -476,7 +489,7 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
         if pick == u32::MAX {
             return Ok(u32::MAX);
         }
-        remove_contact(j, fpu, c, pick)?;
+        remove_contact_in(j, fpu, calls, c, pick, esp.map(|e| e.wrapping_sub(0x1c)))?;
     }
     let index = word(j, c.wrapping_add(component::COUNT))?;
     let count = word(j, c.wrapping_add(component::COUNT))?;
@@ -529,6 +542,17 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
 /// [`contact_response`] at its own index byte (`+0x45`). Ebx, ebp, esi
 /// and edi are kept; eax, ecx and edx are clobbered.
 pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, &mut NoCalls, component, index, None)
+}
+
+/// [`remove_contact`] entered at `esp` (its return address there), the
+/// hold's release ([`super::activity_hold::release_hold_at`]) entered at
+/// `esp - 0x14` and calling out through `calls`.
+pub fn remove_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, calls, component, index, Some(esp))
+}
+
+fn remove_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: Option<u32>) -> Result<(), Fallback> {
     let data = word(j, component.wrapping_add(component::ARRAY))?;
     let off = index.wrapping_mul(contact::BYTES);
     let entry = data.wrapping_add(off);
@@ -538,7 +562,10 @@ pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> 
     let responds = flags >> 5 & 1 != 0;
     if hold != u32::MAX {
         let at = datum(j, ACTIVITY, hold, 0xa0)?;
-        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, at, hold)?;
+        match esp {
+            Some(esp) => super::activity_hold::release_hold_at(j, fpu, calls, at, hold, esp.wrapping_sub(0x14))?,
+            None => super::activity_hold::release_hold(j, fpu, calls, at, hold)?,
+        }
         put_word(j, entry.wrapping_add(contact::HOLD), u32::MAX)?;
     }
     let count = word(j, component.wrapping_add(component::COUNT))?;
@@ -907,17 +934,314 @@ fn map_range(j: &Journal, f: &mut Flt, range: u32, v: u32) -> Result<u32, Fallba
     Ok(f.add(span, lo))
 }
 
+/// `pow` (`0x00372d48`), which types `9` and `10` call.
+pub const POW: u32 = 0x0037_2d48;
+/// `0x0013bec0`, type `10`'s control points ([`bend`]).
+pub const NOISE_POINTS: u32 = 0x0013_bec0;
+/// `1023.0`: [`sine_ramp`]'s table position scale.
+const RAMP_SCALE: u32 = 0x0045_df04;
+/// `0.1`: taken from the position before its `fistp`.
+const RAMP_BIAS: u32 = 0x0045_dc68;
+/// [`sine_ramp`]'s tables, `0x400` bytes each.
+const RAMP_TABLES: u32 = 0x0046_bd48;
+/// `256 / 7`: [`cycle`]'s table position scale.
+const CYCLE_SCALE: u32 = 0x0045_e058;
+/// [`cycle`]'s tables, `0x400` bytes each.
+const CYCLE_TABLES: u32 = 0x0046_8d48;
+/// `0.75`: a wrapping table's high first byte.
+const CYCLE_HIGH: u32 = 0x0045_dc2c;
+/// `1/255`: a table byte as a fraction.
+const BYTE_SCALE: u32 = 0x0045_dbb4;
+
+/// `_CIfmod` (`0x00373b6a`) of a float by the double `1.0` at
+/// `0x0045dcc0`, stored back as a float: a zero dividend is `fldz`, `+0`;
+/// otherwise `fprem`'s remainder, exact, with the dividend's sign, a zero
+/// one included. A NaN or infinite dividend (a quieted NaN or the
+/// indefinite in the guest) declines.
+fn fmod_one(s: u32) -> Result<u32, Fallback> {
+    let v = f32::from_bits(s);
+    if !v.is_finite() {
+        return Err(Fallback::Float);
+    }
+    if v == 0.0 {
+        return Ok(0);
+    }
+    // Exact: the fraction of a float is a float.
+    let r = v - v.trunc();
+    Ok(if r == 0.0 { s & 0x8000_0000 } else { r.to_bits() })
+}
+
+/// `fld dword; fistp dword` under the control word's rounding.
+fn fistp(f: &Flt, v: u32) -> Result<u32, Fallback> {
+    if !finite(v) {
+        return Err(Fallback::Float);
+    }
+    Ok(load(v).to_i32(f.x.mode, false).0 as u32)
+}
+
+/// 0x0013b5c9: `v1 * y + (1 - y) * v0`, in that order of operands.
+fn blend(f: &mut Flt, one: u32, y: u32, v0: u32, v1: u32) -> u32 {
+    let rest = f.sub(one, y);
+    let rest = f.mul(rest, v0);
+    let w = f.mul(v1, y);
+    f.add(w, rest)
+}
+
+/// `0x0017ca10`: `ax` a table (the record's byte), xmm0 `x`, the value in
+/// xmm0. `x` clamped to `[0, 1]`; with a table (`ax` not zero) its
+/// `0x400` bytes at `0x0046bd48 + (ax << 10)` read at `x * 1023`: the
+/// fraction from `_CIfmod`, the index `fistp(x * 1023 - 0.1)`, the last
+/// byte alone at index `0x3ff`, else the two neighbours blended by the
+/// fraction, each byte times `1/255`; clamped to `[0, 1]` again.
+fn sine_ramp(j: &Journal, f: &mut Flt, table: u32, x: u32) -> Result<u32, Fallback> {
+    let one = word(j, ONE)?;
+    let x = f.clamp(x, one);
+    if table & 0xffff == 0 {
+        return Ok(x);
+    }
+    let s = f.mul(x, word(j, RAMP_SCALE)?);
+    let row = ((table as u16 as i16 as i32 as u32) << 10).wrapping_add(RAMP_TABLES);
+    let frac = fmod_one(s)?;
+    let lowered = f.sub(s, word(j, RAMP_BIAS)?);
+    let i = fistp(f, lowered)?;
+    let k = word(j, BYTE_SCALE)?;
+    let v = if i & 0xffff == 0x3ff {
+        let last = f.int(u32::from(byte(j, row.wrapping_add(0x3ff))?));
+        f.mul(last, k)
+    } else {
+        let at = row.wrapping_add(i as u16 as i16 as i32 as u32);
+        let a = u32::from(byte(j, at)?);
+        let b = u32::from(byte(j, at.wrapping_add(1))?);
+        let v = f.int(a);
+        let v = f.mul(v, k);
+        let rest = f.sub(one, frac);
+        let v = f.mul(v, rest);
+        let w = f.int(b);
+        let w = f.mul(w, k);
+        let w = f.mul(w, frac);
+        f.add(v, w)
+    };
+    Ok(f.clamp(v, one))
+}
+
+/// `0x0017c900`: `ax` a table (the record's byte), stdcall `(t)` float,
+/// `ret 4`, the value in xmm0: `1` without a table; else its `0x400`
+/// bytes at `0x00468d48 + (ax << 10)` read at `t * 256/7`, wrapping: the
+/// fraction from `_CIfmod`, the index `fistp` of the whole part masked to
+/// `0x3ff`, the byte there and the next (wrapping) blended by the
+/// fraction, each times `1/255`. Tables `6` and `7` (the shift count is
+/// the table, so also `38`, `39`, ...) wrap the value round: a first
+/// byte above `0.75` and a second below `0.25` lift the second by one,
+/// and a blend above one drops by one.
+fn cycle(j: &Journal, f: &mut Flt, table: u32, t: u32) -> Result<u32, Fallback> {
+    let one = word(j, ONE)?;
+    if table & 0xffff == 0 {
+        return Ok(one);
+    }
+    let s = f.mul(t, word(j, CYCLE_SCALE)?);
+    let frac = fmod_one(s)?;
+    let whole = f.sub(s, frac);
+    let n = fistp(f, whole)? & 0x3ff;
+    let k = word(j, BYTE_SCALE)?;
+    let ecx = table as u16 as i16 as i32 as u32;
+    let row = (ecx << 10).wrapping_add(CYCLE_TABLES);
+    let a = u32::from(byte(j, row.wrapping_add(n))?);
+    let b = u32::from(byte(j, row.wrapping_add((n + 1) & 0x3ff))?);
+    let lo = f.int(a);
+    let hi = f.int(b);
+    let lo = f.mul(lo, k);
+    let mut hi = f.mul(hi, k);
+    let wraps = (1u32 << (ecx & 31)) & 0xc0 != 0;
+    if wraps && f.gt(lo, word(j, CYCLE_HIGH)?) && f.gt(word(j, THRESHOLD)?, hi) {
+        hi = f.add(hi, one);
+    }
+    let v = f.sub(one, frac);
+    let v = f.mul(v, lo);
+    let hi = f.mul(hi, frac);
+    let v = f.add(v, hi);
+    if wraps && f.gt(v, one) {
+        return Ok(f.sub(v, one));
+    }
+    Ok(v)
+}
+
+/// `[0x00480cd4]`: the CRT's fast flag. Set, `pow` skips its range check
+/// of the result.
+const CRT_FAST: u32 = 0x0048_0cd4;
+/// `0.5` (a double): `pow`'s test for an odd integer exponent.
+const POW_HALF: u32 = 0x0046_6e00;
+/// `[0x0044178c + type]`: the words between two segments' control points
+/// (`0x0013bec0`).
+const POINT_STRIDE: u32 = 0x0044_178c;
+/// `0.0`: below it a mapped `x` is zero.
+const POW_FLOOR: u32 = 0x0045_dbd8;
+
+/// Note a step the curve code cannot reproduce: a named gap
+/// ([`super::gap`]) and the refusal, [`Fallback::Virtual`] with [`POW`].
+fn pow_gap(name: &'static str) -> Fallback {
+    super::gap(name);
+    Fallback::Virtual(POW)
+}
+
+/// The integer test `0x00372f31` makes of the exponent: `0` not an
+/// integer, `1` odd, `2` even (`frndint` to nearest, `fcomp`; then times
+/// the double at [`POW_HALF`] and the same again).
+fn integer_kind(j: &Journal, mode: Mode, y: F80) -> Result<u8, Fallback> {
+    let round = |v: F80| x87::rndint(v, mode.rc).0;
+    if x87::compare(round(y), y, false).0 != Cmp::Equal {
+        return Ok(0);
+    }
+    let half = u64::from(word(j, POW_HALF)?) | u64::from(word(j, POW_HALF.wrapping_add(4))?) << 32;
+    let h = x87::mul(y, F80::from_f64_bits(half), mode).0;
+    Ok(if x87::compare(round(h), h, false).0 == Cmp::Equal { 2 } else { 1 })
+}
+
+/// `pow` (`0x00372d48`, the CRT's `_CIpow`) as `0x0013b390` calls it:
+/// `fld base; fld exponent; call`, both floats, the result left in `st0`.
+/// Inside, the control word is the caller's precision with rounding to
+/// nearest (`0x00327f99`), restored at the exit (`0x00328022`). The steps
+/// it reproduces:
+///
+/// - base `±0`: an exponent `±0` is `1`; a positive one `+0`, `-0` for a
+///   negative base and an odd integer exponent (`0x00372ea2`);
+/// - base below zero with an integer exponent: the base's magnitude, the
+///   result negated for an odd one (`0x00372f0c`);
+/// - otherwise `fyl2x`, then `0x00327f84`: `n = frndint(t)`,
+///   `f2xm1(t - n) + 1`, `fscale` by `n`.
+///
+/// Unless the fast flag ([`CRT_FAST`]) is set the result goes through the
+/// range check `0x0032806d`: a result whose double is zero, denormal or
+/// out of range takes the CRT's error path (`_87except`), as does a
+/// negative base with a fractional exponent, a zero base with a negative
+/// exponent, and a NaN or infinite operand. Those are refused, each a
+/// named gap.
+pub fn ci_pow(j: &Journal, control: u16, base: u32, exponent: u32) -> Result<F80, Fallback> {
+    if !finite(base) || !finite(exponent) {
+        return Err(pow_gap("pow: a NaN or infinite operand (the CRT's special cases)"));
+    }
+    let inner = if control == 0x027f { control } else { (control & 0x0300) | 0x007f };
+    let mode = Mode::from_cw(inner);
+    let x = load(base);
+    let y = load(exponent);
+    if base & 0x7fff_ffff == 0 {
+        if exponent & 0x7fff_ffff == 0 {
+            return Ok(F80::ONE);
+        }
+        let kind = integer_kind(j, mode, y)?;
+        if exponent >> 31 != 0 {
+            return Err(pow_gap("pow: a zero base with a negative exponent (the CRT's error path)"));
+        }
+        let odd_negative = base >> 31 != 0 && kind == 1;
+        return Ok(if odd_negative { F80::ZERO.neg() } else { F80::ZERO });
+    }
+    let mut odd = false;
+    let mut x = x;
+    if base >> 31 != 0 {
+        match integer_kind(j, mode, y)? {
+            0 => return Err(pow_gap("pow: a negative base with a fractional exponent (the CRT's domain error)")),
+            kind => odd = kind == 1,
+        }
+        x = x.neg();
+    }
+    let t = x87::yl2x(y, x).0;
+    let n = x87::rndint(t, mode.rc).0;
+    let fraction = x87::sub(n, t, mode).0.neg();
+    let e = x87::x2m1(fraction).0;
+    let e = x87::add(e, F80::ONE, mode).0;
+    let mut r = x87::scale(e, n, mode.rc).0;
+    if odd {
+        r = r.neg();
+    }
+    if word(j, CRT_FAST)? == 0 {
+        let (double, _) = r.to_f64_bits(mode);
+        let exp = (double >> 52) & 0x7ff;
+        if exp == 0 || exp == 0x7ff {
+            return Err(pow_gap("pow: a result out of the double's normal range (the CRT's range check)"));
+        }
+    }
+    Ok(r)
+}
+
+/// One part of type `9` (0x0013b45f): `x` to the power at `part+0x08`,
+/// on the line from `part+0x00` to `part+0x04` (`fld; fsub; fmulp; fadd`
+/// under the caller's control word, stored as a float). An exponent
+/// within `[0x0045dbdc]` of zero, or a negative one with `x` within it,
+/// is `1` instead.
+fn power_part(j: &Journal, f: &mut Flt, control: u16, part: u32, x: u32) -> Result<u32, Fallback> {
+    let e = word(j, part.wrapping_add(8))?;
+    let one = word(j, ONE)?;
+    if f.tiny(j, load(e))? {
+        return Ok(one);
+    }
+    if f.gt(ZERO, e) && f.tiny(j, load(x))? {
+        return Ok(one);
+    }
+    let p = ci_pow(j, control, x, e)?;
+    let lo = load(word(j, part)?);
+    let span = f.x.sub(load(word(j, part.wrapping_add(4))?), lo);
+    let v = f.fmul(p, span);
+    Ok(f.fst(f.fadd(v, lo)))
+}
+
+/// Type `10`'s map of `x` through segment `segment`'s four control points
+/// (0x0013b7d0 and 0x0013b95e, the points from `0x0013bec0`: the record's
+/// `+0x14` plus four bytes times `stride * segment + 2 i`). With `d01` and
+/// `d23` the squared distances between points 0 and 1 and points 2 and
+/// 3: `fallback` when `d23` is not above `[0x0045dbdc]` or `d01` is
+/// within it of `d23`, `1` when `d01` is within it of zero, else `x` to
+/// the power `sqrt(d01) / sqrt(d23)` (the half-exponent trick on `d01`'s
+/// bits times `rsqrtss` of `d23`, rounded to a float), zero below
+/// [`POW_FLOOR`] and at most `1`.
+fn bend(j: &Journal, f: &mut Flt, control: u16, record: u32, segment: u32, x: u32, fallback: u32) -> Result<u32, Fallback> {
+    let stride = u32::from(byte(j, POINT_STRIDE.wrapping_add(u32::from(byte(j, record)?)))?);
+    let point = |i: u32| record.wrapping_add(0x14).wrapping_add(4u32.wrapping_mul(stride.wrapping_mul(segment).wrapping_add(2 * i)));
+    let (p0, p1, p2, p3) = (point(0), point(1), point(2), point(3));
+    let dy = f.sub(word(j, p2.wrapping_add(4))?, word(j, p3.wrapping_add(4))?);
+    let dx = f.sub(word(j, p2)?, word(j, p3)?);
+    let dx = f.mul(dx, dx);
+    let dy = f.mul(dy, dy);
+    let d23 = f.add(dx, dy);
+    if !f.gt(d23, word(j, TINY)?) {
+        return Ok(fallback);
+    }
+    let dy = f.sub(word(j, p0.wrapping_add(4))?, word(j, p1.wrapping_add(4))?);
+    let dx = f.sub(word(j, p0)?, word(j, p1)?);
+    let dx = f.mul(dx, dx);
+    let dy = f.mul(dy, dy);
+    let d01 = f.add(dx, dy);
+    let near = load(d01);
+    if f.tiny(j, near)? {
+        return Ok(word(j, ONE)?);
+    }
+    if f.tiny(j, f.x.sub(near, load(d23)))? {
+        return Ok(fallback);
+    }
+    let half = ((d01 as i32) >> 1).wrapping_add(0x1fc0_0000) as u32;
+    let r = f.e.rsqrt(d23);
+    let e = f.fst(f.fmul(load(r), load(half)));
+    let p = ci_pow(j, control, x, e)?;
+    let stored = f.fst(p);
+    if x87::compare(load(word(j, POW_FLOOR)?), p, false).0 == Cmp::Greater {
+        return Ok(ZERO);
+    }
+    let one = word(j, ONE)?;
+    Ok(if f.gt(stored, one) { one } else { stored })
+}
+
 /// `0x0013b390`: `edi` the function (`+0x00` a count, `+0x04` its
 /// record), stdcall `(x, y)` floats, `ret 8`; the value in xmm0. The
 /// record's type byte selects the formula: `0` is `x`, `1` is `y` (zero
-/// without the record's `+0x01` bit 0), `4` a line in `x` (blended with
-/// a second in `y` under that bit), `5` three clamped ramps summed, `6`
-/// and `8` and anything above `10` are zero; the result is clamped to
-/// `[0, 1]` (types `1`, `6` and `8` and the unported ones are not).
-/// Types `2`, `3`, `7`, `9` and `10` call helpers this does not port
-/// and return [`Fallback::Virtual`] with the helper's address
-/// (`0x0017ca10`, `0x0017c900`, `0x0013bec0`, `0x00372d48`,
-/// `0x0013bec0`). Ebx, ebp and esi are kept.
+/// without the record's `+0x01` bit 0), `2` a line through a ramp table
+/// of `x` ([`sine_ramp`], the table in byte `+0x02`), `3` a line through
+/// a cycle table of a line in `x` ([`cycle`]), `4` a line in `x`, `5`
+/// three clamped ramps summed, `7` a cubic in `x`, `9` a line through
+/// `x` to a power ([`power_part`]), `10` the cubic of `x` mapped through
+/// control points ([`bend`]); under that bit each of `2`, `3`, `4`, `5`,
+/// `7`, `9` and `10` blends with a second segment (the table
+/// in byte `+0x03`) by `y`. `6` and `8` and anything above `10` are zero;
+/// the result is clamped to `[0, 1]` (types `6` and `8` are not). A
+/// `pow` step [`ci_pow`] refuses is [`Fallback::Virtual`] with [`POW`].
+/// Ebx, ebp and esi are kept.
 pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> Result<u32, Fallback> {
     let mut f = Flt::new(fpu)?;
     let record = word(j, function.wrapping_add(4))?;
@@ -1007,10 +1331,106 @@ pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> R
             }
         }
         6 | 8 => return Ok(ZERO),
-        2 => return Err(Fallback::Virtual(0x0017_ca10)),
-        3 => return Err(Fallback::Virtual(0x0017_c900)),
-        9 => return Err(Fallback::Virtual(0x0037_2d48)),
-        _ => return Err(Fallback::Virtual(0x0013_bec0)),
+        2 => {
+            let t = sine_ramp(j, &mut f, u32::from(byte(j, record.wrapping_add(2))?), x)?;
+            let b0 = word(j, body)?;
+            let b4 = word(j, body.wrapping_add(4))?;
+            let v = f.sub(b4, b0);
+            let v = f.mul(v, t);
+            let v = f.add(v, b0);
+            if flag(j)? {
+                let t = sine_ramp(j, &mut f, u32::from(byte(j, record.wrapping_add(3))?), x)?;
+                let b8 = word(j, body.wrapping_add(8))?;
+                let bc = word(j, body.wrapping_add(0x0c))?;
+                let w = f.sub(bc, b8);
+                let w = f.mul(w, t);
+                let w = f.add(w, b8);
+                blend(&mut f, one, y, v, w)
+            } else {
+                v
+            }
+        }
+        3 => {
+            let b = |j: &Journal, o: u32| word(j, body.wrapping_add(o));
+            let arg = f.mul(b(j, 0)?, x);
+            let arg = f.add(arg, b(j, 4)?);
+            let t = cycle(j, &mut f, u32::from(byte(j, record.wrapping_add(2))?), arg)?;
+            let lo = b(j, 8)?;
+            let v = f.sub(b(j, 0x0c)?, lo);
+            let v = f.mul(v, t);
+            let v = f.add(v, lo);
+            if flag(j)? {
+                let arg = f.mul(b(j, 0x10)?, x);
+                let arg = f.add(arg, b(j, 0x14)?);
+                let t = cycle(j, &mut f, u32::from(byte(j, record.wrapping_add(3))?), arg)?;
+                let lo = b(j, 0x18)?;
+                let w = f.sub(b(j, 0x1c)?, lo);
+                let w = f.mul(w, t);
+                let w = f.add(w, lo);
+                blend(&mut f, one, y, v, w)
+            } else {
+                v
+            }
+        }
+        9 => {
+            // 0x0013b45f: the first part's exponent at `+0x08`, its line
+            // `+0x00` to `+0x04`; the second's `0x0c` further on.
+            let v = power_part(j, &mut f, fpu.control, body, x)?;
+            if flag(j)? {
+                let w = power_part(j, &mut f, fpu.control, body.wrapping_add(0x0c), x)?;
+                // 0x0013b52a: `(1 - y) v + w y`, the first product first.
+                let rest = f.sub(one, y);
+                let rest = f.mul(rest, v);
+                let w = f.mul(w, y);
+                f.add(rest, w)
+            } else {
+                v
+            }
+        }
+        7 | 10 => {
+            // 0x0013b908: a cubic in `x`, coefficients at `+0x34` (cube),
+            // `+0x38` (square), `+0x3c` (line) and `+0x40`; the second
+            // segment's `0x30` further on. Type `10` first maps `x` through
+            // each segment's control points (0x0013b7d0, 0x0013b95e).
+            let c = |j: &Journal, o: u32| word(j, record.wrapping_add(o));
+            let arg = x;
+            let x0 = if kind == 10 { bend(j, &mut f, fpu.control, record, 0, arg, arg)? } else { arg };
+            let x = x0;
+            let square = f.mul(x, x);
+            let v = f.mul(c(j, 0x38)?, square);
+            let line = f.mul(c(j, 0x3c)?, x);
+            let v = f.add(v, line);
+            let cube = f.mul(square, x);
+            let t = f.mul(c(j, 0x34)?, cube);
+            let v = f.add(v, t);
+            let v = f.add(v, c(j, 0x40)?);
+            if flag(j)? {
+                // 0x0013baa2: the same powers of `x`; type `10`'s second
+                // map (0x0013ba94) starts from `arg` and falls back to the
+                // first map's `x`.
+                let (x, square, cube) = if kind == 10 {
+                    let x = bend(j, &mut f, fpu.control, record, 1, arg, x0)?;
+                    let square = f.mul(x, x);
+                    let cube = f.mul(square, x);
+                    (x, square, cube)
+                } else {
+                    (x, square, cube)
+                };
+                let w = f.mul(c(j, 0x68)?, square);
+                let line = f.mul(c(j, 0x6c)?, x);
+                let w = f.add(w, line);
+                let t = f.mul(c(j, 0x64)?, cube);
+                let w = f.add(w, t);
+                let w = f.add(w, c(j, 0x70)?);
+                let rest = f.sub(one, y);
+                let rest = f.mul(rest, v);
+                let w = f.mul(w, y);
+                f.add(w, rest)
+            } else {
+                v
+            }
+        }
+        _ => return Ok(ZERO),
     };
     f.done()?;
     // The tail: clamp to [0, 1], a NaN passing through.
@@ -1251,15 +1671,71 @@ mod tests {
         assert_eq!(j.get(CONTACTS), Some(0x100));
     }
 
+    /// The CRT words `pow` reads: the fast flag clear, the double `0.5`.
+    fn pow_words() -> Vec<(u32, u32)> {
+        vec![(CRT_FAST, 0), (POW_HALF, 0), (POW_HALF + 4, 0x3fe0_0000), (TINY, 1.0e-6f32.to_bits()), (ONE, 1.0f32.to_bits())]
+    }
+
+    /// Powers of two come out exact; the sign follows an odd exponent of
+    /// a negative base; a zero base gives `1`, `+0` or `-0`; the CRT's
+    /// error paths are refused as `pow`, never answered.
     #[test]
-    fn a_function_type_this_does_not_port_names_its_helper() {
+    fn pow_answers_the_steps_it_reproduces_and_refuses_the_rest() {
+        let m = mem(&pow_words());
+        let j = Journal::new(&m);
+        let pow = |b: f32, e: f32| ci_pow(&j, 0x027f, b.to_bits(), e.to_bits()).map(|r| r.to_f32_bits(Mode::from_cw(0x027f)).0);
+        assert_eq!(pow(2.0, 3.0), Ok(8.0f32.to_bits()));
+        assert_eq!(pow(0.5, 2.0), Ok(0.25f32.to_bits()));
+        assert_eq!(pow(-2.0, 3.0), Ok((-8.0f32).to_bits()));
+        assert_eq!(pow(-2.0, 2.0), Ok(4.0f32.to_bits()));
+        assert_eq!(pow(0.0, 0.0), Ok(1.0f32.to_bits()));
+        assert_eq!(pow(0.0, 2.0), Ok(0));
+        assert_eq!(pow(-0.0, 3.0), Ok(0x8000_0000));
+        assert_eq!(pow(-0.0, 2.0), Ok(0));
+        assert_eq!(pow(-2.0, 0.5), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(0.0, -1.0), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(f32::NAN, 1.0), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(2.0, 200.0), Ok(f32::INFINITY.to_bits()), "a double still in range, a float past it");
+        assert_eq!(pow(2.0, 2000.0), Err(Fallback::Virtual(POW)), "past the double's range");
+        assert!(super::super::gaps().iter().any(|g| g.starts_with("pow:")));
+    }
+
+    /// Type `9`: `x` to the exponent on the line, `1` for an exponent
+    /// near zero; type `10` with coincident control points is the cubic
+    /// of `x` itself.
+    #[test]
+    fn the_power_types_follow_the_guest() {
+        let f = 0x9000;
+        let mut words = pow_words();
+        words.extend([(f, 1), (f + 4, 0x9100), (0x9100, 9), (0x9114, 0), (0x9118, 1.0f32.to_bits()), (0x911c, 2.0f32.to_bits())]);
+        let mut m = mem(&words);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(0.25f32.to_bits()));
+        assert_eq!(function_value(&j, FPU, f, (-0.5f32).to_bits(), 0), Ok(0.25f32.to_bits()), "an even exponent");
+        m.0.insert(0x911c, 0);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(1.0f32.to_bits()), "an exponent near zero is one");
+        m.0.insert(0x911c, 0.5f32.to_bits());
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, (-0.5f32).to_bits(), 0), Err(Fallback::Virtual(POW)));
+        // Type 10: every control point at zero, so `d23` is not above the
+        // tiny and `x` goes to the cubic as it is: `x` squared here.
+        m.0.insert(0x9100, 10);
+        m.0.insert(POINT_STRIDE + 8, 0x000a_0000);
+        for k in 0..8 {
+            m.0.insert(0x9114 + 4 * k, 0);
+        }
+        for (o, v) in [(0x34, 0), (0x38, 1.0f32.to_bits()), (0x3c, 0), (0x40, 0)] {
+            m.0.insert(0x9100 + o, v);
+        }
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(0.25f32.to_bits()));
+    }
+
+    #[test]
+    fn the_types_six_and_eight_are_zero_and_zero_is_x() {
         let f = 0x9000;
         let mut m = mem(&[(f, 1), (f + 4, 0x9100), (ONE, 1.0f32.to_bits())]);
-        for (kind, helper) in [(2u32, 0x0017_ca10), (3, 0x0017_c900), (9, 0x0037_2d48), (7, 0x0013_bec0), (10, 0x0013_bec0)] {
-            m.0.insert(0x9100, kind);
-            let j = Journal::new(&m);
-            assert_eq!(function_value(&j, FPU, f, 0, 0), Err(Fallback::Virtual(helper)));
-        }
         m.0.insert(0x9100, 6);
         let j = Journal::new(&m);
         assert_eq!(function_value(&j, FPU, f, 0, 0), Ok(0));
@@ -1269,5 +1745,44 @@ mod tests {
         assert_eq!(function_value(&j, FPU, f, 0.25f32.to_bits(), 0), Ok(0.25f32.to_bits()));
         assert_eq!(function_value(&j, FPU, f, 3.0f32.to_bits(), 0), Ok(1.0f32.to_bits()));
         assert_eq!(function_value(&j, FPU, f, (-3.0f32).to_bits(), 0), Ok(0));
+    }
+
+    /// Types `2`, `3` and `7` without a table or a second segment: the
+    /// ramp is `x` clamped, the cycle is one, the cubic its constant.
+    #[test]
+    fn the_curve_types_without_a_table_are_their_lines() {
+        let f = 0x9000;
+        let half = 0.5f32.to_bits();
+        let mut m = mem(&[
+            (f, 1),
+            (f + 4, 0x9100),
+            (ONE, 1.0f32.to_bits()),
+            (0x9114, 0.25f32.to_bits()),
+            (0x9118, 0.75f32.to_bits()),
+            (0x911c, 0.125f32.to_bits()),
+            (0x9120, 0.625f32.to_bits()),
+            (0x9134, 0),
+            (0x9138, 0),
+            (0x913c, 0),
+            (0x9140, half),
+        ]);
+        m.0.insert(0x9100, 2);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, half, 0), Ok(half));
+        m.0.insert(0x9100, 3);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, half, 0), Ok(0.625f32.to_bits()));
+        m.0.insert(0x9100, 7);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.25f32.to_bits(), 0), Ok(half));
+    }
+
+    #[test]
+    fn the_fraction_keeps_the_dividend_sign() {
+        assert_eq!(fmod_one(2.75f32.to_bits()), Ok(0.75f32.to_bits()));
+        assert_eq!(fmod_one((-2.75f32).to_bits()), Ok((-0.75f32).to_bits()));
+        assert_eq!(fmod_one((-3.0f32).to_bits()), Ok(0x8000_0000));
+        assert_eq!(fmod_one(0x8000_0000), Ok(0), "a zero is fldz");
+        assert_eq!(fmod_one(f32::INFINITY.to_bits()), Err(Fallback::Float));
     }
 }

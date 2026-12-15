@@ -7,6 +7,8 @@ trigger_deadzone = 0.03
 
 [mouse]
 look = true
+# Mouse look turns the player by a fixed angle a count: sensitivity * 3
+# degrees (0.12 here). docs/platform/input/input.md "Mouse look".
 sensitivity = 0.04
 invert_y = false
 
@@ -34,7 +36,8 @@ left_stick_up = ["W"]
 left_stick_down = ["S"]
 left_stick_left = ["A"]
 left_stick_right = ["D"]
-# Right stick comes from mouse motion; optionally bind keys here.
+# Mouse motion turns the player directly; keys bound here deflect the
+# right stick (Halo's turn rate).
 right_stick_up = []
 right_stick_down = []
 right_stick_left = []

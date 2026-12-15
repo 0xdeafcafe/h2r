@@ -618,7 +618,14 @@ pub fn draw(
         Err(e) => {
             // An index that is still building says how far, wrapped to the pane.
             let building = e.contains("is building");
-            let title = if building { "Building the tag index" } else { "Tags are unavailable" };
+            let failed = e.starts_with("the Index failed");
+            let title = if building {
+                "Building the tag index"
+            } else if failed {
+                "Tags are unavailable"
+            } else {
+                "No tag library yet"
+            };
             let hint = if building {
                 e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
             } else {
@@ -629,26 +636,20 @@ pub fn draw(
             // From the top left, as the tree is, not a block in the middle.
             theme::section(ui, title);
             // A build under way or one that failed says so (`api::nodes::index_of`).
-            if building || e.starts_with("the Index failed") {
+            if building || failed {
                 ui.text_wrapped(hint);
                 return;
             }
-            // No repository: set one up (Home's Set up Tags), or browse the
-            // open level's tags, which need none. The empty tag pane beside
-            // offers Set up Tags itself unless it asks for a scenario
-            // (`Studio::bench_body`), so the page offers it once.
+            // No tag library: what it is for and that New tag needs none, then a
+            // link to Home's Set up tag library (the bench beside has the
+            // primary action), or the open level's tags, which need none.
             let level = id != "map-tags" && app.session.is_open();
-            let bench_offers = app.loaded_map().is_some() || app.on_repository();
-            super::controls::note(
-                ui,
-                if level {
-                    "This level's tags need no repository; every map's need Set up Tags."
-                } else {
-                    "Every map's tags need Set up Tags."
-                },
-                None,
-            );
-            if !bench_offers && super::controls::action(ui, "Set up Tags\u{2026}", "tags-setup-repository") {
+            ui.text_wrapped(if level {
+                "Extracting the maps' tags lets you browse every map's. Browse this level's tags now; New tag works without it."
+            } else {
+                "Extracting the maps' tags lets you browse every map's. New tag works without it."
+            });
+            if super::controls::ghost(ui, "Set up tag library", "tags-setup-repository") {
                 app.frame.home_extract = true;
                 actions.push(Action::ShowHome);
             }

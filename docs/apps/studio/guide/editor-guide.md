@@ -74,7 +74,8 @@ full resolution so their text reads. Section 13 says how they are made.
   its asset or location. [Code](../../../../crates/apps/studio/src/app/problems.rs)
 - **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
-  is unset. Pick one or enter a name and click **Create package**.
+  is unset. Pick one, or type a name and press Enter or click **Create and
+  use package**.
   Scripts, variants, playlist files, selected animation clips and
   generated lines save as package items. Use the editor's export
   control when you want a standalone file.
@@ -252,7 +253,7 @@ The window is made of panels that dock together:
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the
   packages and Live as their own roots, and **Scene** and **Tags** share
-  the column with it. Its **...** menu has **Open disc or scenario...** and
+  the column with it. Its **...** menu has **Open disc or map...** and
   **Open folder of maps...**; the source path is the menu's tooltip.
   Double-click a row to open it in its editor; a scenario row opens the
   map. A badge marks a tag an edit line touches. **Problems** lists what

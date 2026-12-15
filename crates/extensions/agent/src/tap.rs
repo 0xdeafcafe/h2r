@@ -505,6 +505,23 @@ impl Input {
         }
     }
 
+    /// The direct look turn of the read [`read`](Self::read) just handled:
+    /// a replay answers it, a route (which replaces the pad) leaves none,
+    /// a pad step (which merges over it) keeps it, and a recording logs
+    /// what the game gets.
+    fn look(&mut self, handle: u32, turn: &mut xapi::tap::Turn) {
+        if let Mode::Replaying { replayer, .. } = &mut self.mode {
+            replayer.look(handle, turn);
+        }
+        let port = self.ports.get(&handle).map(|&p| p as usize);
+        if port.is_some_and(|p| self.routes.get(p).is_some_and(Option::is_some)) {
+            *turn = [0.0; 2];
+        }
+        if let Mode::Recording { recorder, .. } = &mut self.mode {
+            recorder.look(handle, turn);
+        }
+    }
+
     /// The handle's port's current step merges over the read, which counts
     /// as one of the step's reads. The packet number moves whenever what
     /// the game gets changes, as a real pad's does; reads pass untouched
@@ -614,6 +631,16 @@ impl InputTap for AgentTap {
         lock(&self.input).read(handle, status, packet, memory);
         if let Some((t, Chain::After)) = &mut self.inner {
             t.read_with_memory(handle, status, packet, memory);
+        }
+    }
+
+    fn look(&mut self, handle: u32, turn: &mut xapi::tap::Turn) {
+        if let Some((t, Chain::Before)) = &mut self.inner {
+            t.look(handle, turn);
+        }
+        lock(&self.input).look(handle, turn);
+        if let Some((t, Chain::After)) = &mut self.inner {
+            t.look(handle, turn);
         }
     }
 
@@ -1205,6 +1232,7 @@ mod tests {
                 handle: H0,
                 status: 0,
                 packet: live(9, 1234),
+                look: [0, 0],
             }],
         };
         let (rp, _) = Replayer::new(replay);

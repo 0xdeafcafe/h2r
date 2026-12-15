@@ -503,11 +503,13 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     // With no level to add, Add mission could do nothing: the pane asks
     // for a source instead, the one action that fills it.
     if levels.is_empty() && e.missions.is_empty() && e.removed.is_empty() {
+        // A disc or map, or a folder of maps: both choosers, side by side,
+        // named as File > Open names them.
         let state = crate::app::panel_state::State::empty_with(
-            "No campaign level is installed: open a disc or a folder of maps",
+            "No campaign level is installed: open a disc, a map or a folder of maps",
             crate::app::panel_state::Fix::OpenSource,
         );
-        states::draw(ui, &state, false);
+        states::draw_with_also(ui, &state, crate::app::panel_state::Fix::OpenFolder);
         return;
     }
     let width = ui.content_region_avail()[0];
@@ -666,27 +668,47 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 // ---- Map modes ----
 
-/// A readiness list, a row a check: a mark, the label and the note.
-fn checklist(ui: &Ui, id: &str, checks: &[Check]) {
-    let Some(_t) = ui.begin_table_with_flags(id, 2, theme::table_flags()) else { return };
-    ui.table_setup_column("Check", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-    ui.table_setup_column("State", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+/// The room between a readiness row's label and its state.
+const CHECK_GUTTER: f32 = 12.0;
+/// The narrowest a readiness state keeps beside its label before it goes
+/// under it.
+const CHECK_STATE_MIN: f32 = 140.0;
+
+/// Where a readiness list's state column starts: after the widest label
+/// (`label_w`, with its mark) and the gutter while the state keeps
+/// [`CHECK_STATE_MIN`] of `room`, else `None` and each state goes on its
+/// own line under its label.
+fn checklist_state_x(label_w: f32, room: f32) -> Option<f32> {
+    let x = (label_w + CHECK_GUTTER).ceil();
+    (x + CHECK_STATE_MIN <= room).then_some(x)
+}
+
+/// A readiness list, a row a check: a mark, the label and the note. The
+/// label column is as wide as the widest label; a note wraps in its
+/// column, or under its label, indented past the mark, when the two do
+/// not both fit. Neither is cut.
+fn checklist(ui: &Ui, checks: &[Check]) {
+    let gap = ui.clone_style().item_spacing()[0];
+    let mark_w = [icon::CHECK_CIRCLE, icon::ALERT_TRIANGLE, icon::ALERT].iter().map(|m| ui.calc_text_size(m)[0]).fold(0.0, f32::max) + gap;
+    let label_w = checks.iter().map(|c| ui.calc_text_size(c.label)[0]).fold(0.0, f32::max) + mark_w;
+    let left = ui.cursor_pos()[0];
+    let room = ui.content_region_avail()[0];
+    let state_x = checklist_state_x(label_w, room);
+    let _wrap = ui.push_text_wrap_pos(left + room);
     for c in checks {
-        ui.table_next_row();
-        ui.table_next_column();
         let (mark, ink) = match (c.done, c.blocks) {
             (true, _) => (icon::CHECK_CIRCLE, theme::OK),
             (false, true) => (icon::ALERT_TRIANGLE, theme::ERROR),
             (false, false) => (icon::ALERT, theme::WARN),
         };
         ui.text_colored(ink, mark);
-        ui.same_line();
+        ui.same_line_with_pos(left + mark_w);
         ui.text(c.label);
-        ui.table_next_column();
-        ui.text_colored(if c.done { theme::DIM } else { theme::TEXT }, theme::fit(ui, &c.note, ui.content_region_avail()[0]));
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(controls::tooltip(&c.note));
+        match state_x {
+            Some(x) => ui.same_line_with_pos(left + x),
+            None => ui.set_cursor_pos([left + mark_w, ui.cursor_pos()[1]]),
         }
+        ui.text_colored(if c.done { theme::DIM } else { theme::TEXT }, &c.note);
     }
 }
 
@@ -919,7 +941,7 @@ pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &m
     if let Some(on) = mode_head(ui, app, MapMode::Firefight, dirty, refusal, t.source.as_ref(), t.overlay, actions) {
         firefight(actions, FirefightEdit::Overlay(on));
     }
-    checklist(ui, "##ff-checks", &checks);
+    checklist(ui, &checks);
     if !problems.is_empty() {
         for p in &problems {
             let text = format!("{} {}", icon::ALERT_TRIANGLE, p.sentence(&t.waves));
@@ -1280,7 +1302,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         send(actions, SetupAction::PlanSiege);
     }
     ui.set_item_tooltip("Replace the layout with one laid out between the two flag stands, as siege.layout does");
-    checklist(ui, "##siege-checks", &checks);
+    checklist(ui, &checks);
     walk_report(ui, t.walk.as_ref(), l);
     // The strip: a column a phase, the final stand last, and a column
     // that starts a new phase while there is room.
@@ -2068,5 +2090,21 @@ pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mu
     match mode {
         MapMode::Firefight => firefight_panel(ui, app, st, actions),
         MapMode::Siege => siege_panel(ui, app, actions),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readiness_states_go_under_their_labels_before_either_is_cut() {
+        // Firefight's labels with their mark beside a 300 pt panel.
+        assert_eq!(checklist_state_x(130.0, 300.0), Some(142.0));
+        // Too narrow for the state beside the label: under it.
+        assert_eq!(checklist_state_x(130.0, 260.0), None);
+        // The gutter is kept whatever the label.
+        let x = checklist_state_x(97.3, 600.0).unwrap();
+        assert!(x - 97.3 >= CHECK_GUTTER);
     }
 }

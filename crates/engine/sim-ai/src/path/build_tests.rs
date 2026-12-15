@@ -463,6 +463,9 @@ fn walk(w: &mut World) {
     }
     let first = state + 0xb0;
     let second = first + 0x44;
+    // The first record is the state's at sector 3: the hash slot of 3 (its low nine bits times 8) names it.
+    w.guest.put(first + 8, 3);
+    w.guest.put16(state + 0x120b6 + 2 * (3 << 3), 0);
     w.guest.put16(first + 2, 1);
     w.guest.put16(second + 2, 0xffff);
     w.guest.put(second + 8, 0x7a7a);
@@ -479,15 +482,14 @@ fn walk(w: &mut World) {
 fn a_walk_that_reaches_the_end_leaves_the_start() {
     let mut w = world();
     walk(&mut w);
-    w.guest.answer = Box::new(|addr: u32, _: &mut Args| match addr {
-        0x272700 => Ret::eax(0),
-        _ => Ret::al(false),
-    });
+    w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
     assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 1);
     assert_eq!(w.guest.word(0x6_0100), 0x1000);
     assert_eq!(w.guest.word(0x6_010c), 0x1003);
-    let trace = &w.guest.calls[1].1;
+    // The record is found by the port (`272700`); the trace is the one guest call.
+    assert_eq!(w.guest.calls.len(), 1);
+    let trace = &w.guest.calls[0].1;
     assert_eq!(trace.regs[0], 0x5_0000);
     assert_eq!(trace.regs[1], 0x4_0000 + 0xb0 + 0x44 + 0x18);
     assert_eq!(&trace.stack[..4], &[0xaaaa, 3, 0x7a7a, 0]);
@@ -497,10 +499,7 @@ fn a_walk_that_reaches_the_end_leaves_the_start() {
 fn a_walk_stopped_by_the_trace_leaves_the_last_record_walked_to() {
     let mut w = world();
     walk(&mut w);
-    w.guest.answer = Box::new(|addr: u32, _: &mut Args| match addr {
-        0x272700 => Ret::eax(0),
-        _ => Ret::al(true),
-    });
+    w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(true));
     assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 0);
     assert_eq!(w.guest.word(0x6_0100), 0x2000);
@@ -508,17 +507,17 @@ fn a_walk_stopped_by_the_trace_leaves_the_last_record_walked_to() {
     let mut w = world();
     walk(&mut w);
     w.guest.put16(0x5_0000 + 0xc, 8);
-    w.guest.answer = Box::new(|addr: u32, _: &mut Args| if addr == 0x272700 { Ret::eax(0) } else { Ret::al(false) });
+    w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::al(false));
     assert!(block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
     assert_eq!(w.guest.byte(0x6_0000), 0);
-    assert_eq!(w.guest.calls.len(), 1);
+    assert!(w.guest.calls.is_empty());
 }
 
 #[test]
 fn a_state_with_no_record_for_the_sector_is_a_no() {
     let mut w = world();
     walk(&mut w);
-    w.guest.answer = Box::new(|_: u32, _: &mut Args| Ret::eax(0xffff));
+    w.guest.put16(0x4_0000 + 0x120b6 + 2 * (3 << 3), 0xffff);
     assert!(!block_on(f270640(&mut cx!(w), 0x4_0000, 0x5_0000, 3, 0x6_0000, 0x6_0100)));
 }
 

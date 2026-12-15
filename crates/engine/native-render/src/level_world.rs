@@ -418,7 +418,7 @@ pub struct GameWorld {
     /// Why a material or part does not draw, with how many.
     pub refused: BTreeMap<String, usize>,
     /// The parts that draw, in world order.
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
     /// The alpha tests the cascades draw the structure's parts with when
     /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
     /// sun map keeps the parts solid, as in the game.
@@ -724,7 +724,7 @@ pub fn install_light(
 /// and keeping the attachments. `accumulation` is the layer-1 target the
 /// texture-accumulating passes sample.
 pub struct GameWorldDraw<'a> {
-    pub parts: &'a [(Owner, u8)],
+    pub parts: &'a [(Owner, u32)],
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,

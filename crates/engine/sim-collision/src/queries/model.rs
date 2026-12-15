@@ -141,7 +141,7 @@ fn result(fp: &mut Fp, g: &impl GuestRead, object: u32, hlmt: u32, part: PartHit
     let plane = part.matrix.plane_with(
         fp,
         [x, y, z, g.u32(p.wrapping_add(12))?],
-        part.hit.plane & 0x8000 != 0,
+        part.hit.flip,
     );
     if !fp.exact() {
         return Err(Bail::Float);

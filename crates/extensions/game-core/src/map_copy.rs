@@ -267,6 +267,9 @@ impl hooks::Feature for MapCopy {
         let lobby = b.switches().feature(LOBBY, false);
         let menu = b.switches().feature(MENU, true);
         let direct = b.switches().feature(crate::map_copy_direct::DIRECT, true);
+        // The slot bound as a view of its source, where the host copies.
+        let alias = b.switches().feature(crate::map_copy_direct::ALIAS, true);
+        crate::map_copy_direct::set_alias(direct && alias);
         // Read by the boot for the VFS; named here so the switch is known.
         let _ = b.switches().feature(KEEP, true);
         b.raw().before(

@@ -1,7 +1,7 @@
 # Decal builder port
 
-Status: Plan, not built. Lane A was written and then removed, because nothing ran it; only `X87::acos` (`sim_core::det::guest87`) stays. The builder is redesigned over a Rust decal store as slice W5 of [wide-geometry.md](../wide-geometry.md), "Decals"; this page is the reference for the island's behaviour, and its lanes A to E and its "no global becomes a Rust-owned store" decision are not the plan.
-Code: none (the port would go in `crates/engine/sim-effects/src/decal_build/`, the entry in `sim-bridge`). Tests: `X87::acos` in `crates/engine/sim-core/src/det/guest87/tests.rs`.
+Status: Reference. The builder is redesigned over a Rust decal store as slice W5 of [wide-geometry.md](../wide-geometry.md), "Decals"; this page is the reference for the island's behaviour, and its lanes A to E and its "no global becomes a Rust-owned store" decision are not the plan. Of that design, the store (`sim_effects::decals`), the builder's setup, shared types, frame, gather, clip and emit (`sim_effects::decal_build`), the shade (`engine::sim_lightmap::decal`), the draw's store source (`scene_extract::decals`), and the entry and its hooks (`sim_bridge::sim_decal_build`) are built: the game runs the Rust builder over the store at `0x17ee20` and draws from the store ([The entry and its hooks](#the-entry-and-its-hooks)). The entry's differential against the lifted island and the leaves' checks against their lifted bodies are written and have not run.
+Code: `crates/engine/sim-effects/src/decals/` (the store, its lifecycle `0x17d190..0x17d860`, `record_new`, `keep_trim`, `record_clone`, `spread_clusters`), `crates/engine/sim-effects/src/decal_build/` (`DecalWorld`, `DecalRng`, `Fpu`, `Frame`, the work list, `setup.rs`: `0x17ef10`, `sprite_rect`, `basis_from_plane`, `VECTOR_PERPENDICULAR`; `frame.rs`: `frame_build`, `plane_point`, `surface_plane_reach`, the leaves `0x120850`, `0x11cf50`, `0x14a300`; `clip.rs`: `clip_surface`, `clip_polygon`, `0x11e5e0`, the kind table; `gather.rs`: `gather`, the bend; `emit.rs`: `0x180d80`, `pack_vertex_word` `0x180c60`, the absorbed normalise `0x30bf0` and colour leaves `0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0`), `crates/engine/engine/src/sim_lightmap/decal.rs` (`0x0d47d0`), `lightmap_sample` in `crates/engine/engine/src/sim_lightmap/sample.rs` (`0x0d16d0`), the store source in `crates/engine/scene-extract/src/decals.rs`, the entry and its hooks in `crates/engine/sim-bridge/src/sim_decal_build/` (`mod.rs` the points and sync hooks, `arena.rs` the gather and write-back, `world.rs` `DecalWorld`, `DecalShade` and `Allocator` over guest memory, `entry.rs` the async entries), the installed source in `crates/engine/render-bridge/src/native_decals.rs`. Tests: `crates/engine/sim-effects/src/decals/tests.rs`, `crates/engine/sim-effects/src/decal_build/tests.rs`, `crates/engine/sim-effects/src/decal_build/geometry_tests.rs`, `crates/engine/sim-effects/src/decal_build/emit/tests.rs`, the tests in `sim_lightmap/decal.rs` and `scene-extract/src/decals.rs` (`the_store_draws_what_the_guest_draws`), `X87::acos` in `crates/engine/sim-core/src/det/guest87/tests.rs`, `crates/engine/sim-bridge/src/sim_decal_build/tests.rs` (the hooks on a fake guest, a whole call, the leaves against their lifted bodies, the entry against the lifted island; the last two need `H2_XBE`).
 Switch: none.
 
 The decal builder is the single-entry island under `0x17ee20`: 18 lifted functions, about 16 KB, called only by `DECAL_CREATE` (`0x17e670`), from four sites. Given a `deca` tag and a hit on a collision BSP surface, it projects the decal's sprite quad onto that surface and its neighbours, clips it to each surface's edges, and writes the result as quads into the decal vertex pool with one record per cluster the decal touches. It then follows the tag's `next_decal` chain. The port replaces the island whole under the method of [translated-tier.md](../../apps/cli/translated-tier.md); the one rule is bar E, the same bits as the lifted code for every guest-visible write.
@@ -25,7 +25,7 @@ flowchart LR
 
 ### The 18 functions
 
-Names are ours. "Rust name" is the function in `sim_effects::decal_build`; the two shade members live in `engine::sim_lightmap::decal`.
+Names are ours. "Rust name" is the function in `sim_effects::decal_build`; `surface_shade` lives in `engine::sim_lightmap::decal`, `lightmap_sample` beside the sampler in `engine::sim_lightmap::sample`.
 
 | Address | Bytes | Rust name | What it does | Evidence |
 |---|---:|---|---|---|
@@ -34,15 +34,15 @@ Names are ours. "Rust name" is the function in `sim_effects::decal_build`; the t
 | `0x17d9a0` | 983 | `frame_build` | Copies the 4x3 basis and the four sprite extents into the frame, derives the projection plane, its dominant axis and sign, the four corners in 2D, two edge vectors and the inverse determinant | frame `+0x34..+0x88`; axis table `0x440b94` |
 | `0x142390` | 350 | `basis_from_plane` | Builds a 4x3 matrix from a plane: a normalised perpendicular, its cross with the normal, the normal, and `normal * d` | calls `VECTOR_PERPENDICULAR` |
 | `0x17cb00` | 337 | `sprite_rect` | Looks up a sprite of the tag's bitmap (`deca +0x8c`, sequence, sprite) and returns its texture rectangle and the four extents scaled by radius over `maximum_sprite_extent` | `bitm +0x3c/+0x40` sequences, `+0x34/+0x38` sprites, `+0x44/+0x48` images; `deca +0xa4` |
-| `0x17fd20` | 3622 | `gather` | Clips the seed surface (`placement +0x50`), then every surface queued by a clip. For a kind whose table byte `0x444a44` is set, groups the surfaces that failed the angle test by plane, bends the frame round the shared edge (`acos` of a clamped dot, then `fsin` and `fcos` of the angle times a tag float) and clips those too | `and esp,-8`, frame `0x21dc`: work lists of `0x400` surfaces; kind table `0x444a38`, 16 bytes a kind; `acos` at `0x180010`, `0x1804b6`; `fsin`, `fcos` at `0x1804f1`, `0x18050b` |
+| `0x17fd20` | 3622 | `gather` | Clips the seed surface (`placement +0x50`), then every surface queued by a clip. For a kind whose table byte `0x444a44` is set, groups the surfaces that failed the angle test by plane, bends the frame round the shared edge (`acos` of a clamped dot, then `fsin` and `fcos` of the angle times a sign of 1.0 or -1.0 from `(G x F) . hinge`) and clips those too | `and esp,-8`, frame `0x21dc`: work lists of `0x400` surfaces; kind table `0x444a38`, 16 bytes a kind; `acos` at `0x180010`, `0x1804b6`; `fsin`, `fcos` at `0x1804f1`, `0x18050b` |
 | `0x17dd80` | 1793 | `clip_surface` | Tests one surface's plane against the frame (angle, distance), clips the decal quad by each surface edge's half-plane, lifts the polygon back to 3D with a small offset along the normal, and queues edge neighbours a sphere test reaches | `COLLISION_PLANE_FETCH`, `COLLISION_GEOMETRY_TEST`, the angle `0x11cf50`; scratch `0x55ec10` at `0x17deae`; soup counts at `+0x5000`, `+0x5802` |
 | `0x23a6f0` | 887 | `clip_polygon` | Clips a 2D polygon of up to 12 points by one half-plane; returns the new count and two flags (any inside, any outside) | caller passes capacity `0xc`; `and esp,-8`, frame `0x1014` |
 | `0x17d900` | 151 | `surface_plane_reach` | Least absolute distance from a surface's vertices to a plane, walking the surface's edge ring | BSP `+0x2c` surfaces, `+0x34` edges, `+0x3c` vertices |
 | `0x120790` | 128 | `plane_point` | Rebuilds a 3D point from two in-plane coordinates, the plane and its dominant axis | axis table `0x440b94` |
-| `0x180d80` | 2683 | `emit` | Counts quads (`(n-1)/2` per polygon), allocates 64 bytes a quad, makes the root record, shades and packs each vertex, fills the record, fans polygons into quads, transforms them by the object matrix if there is one, spreads to clusters. Returns `deca +0xc`, the next tag | record `+0xc..+0x2c`; allocator `[0x509448]`; frame `0x4040` |
-| `0x180c60` | 274 | `pack_vertex_word` | Clamps (u, v, shade) to 0..1 and packs them 11:11:10 with a floor | scales `[0x45de2c]`, `[0x45de28]` |
-| `0x0d47d0` | 84 | `surface_shade` | Lightmap colour under a point: a default colour, then the surface found by `0x14ac60` and sampled by `lightmap_sample` | default at `[0x4686d4]+4` |
-| `0x0d16d0` | 370 | `lightmap_sample` | Samples the lightmap at a surface hit and clamps each channel to 0..1 | `[0x4e0344]+0x84`, tables `+0x2c`, `+0x4c` |
+| `0x180d80` | 2683 | `emit` | Lifts the quads `1/256` along the mean normal when the covered normals spread at most 0.5 an axis, counts quads (`(n-1)/2` per polygon), allocates 64 bytes a quad, makes the root record, takes the shade for layers 0 and 1, packs each vertex, fills the record (`+0x2c` is its own tag datum), fans polygons into quads `(v0, vj, vj+1, vj+2)`, transforms them by the object matrix if there is one, sets the draw cache byte to the tag's flag bit 0, spreads to clusters by the greatest squared distance from the placement. Returns `deca +0xc`, the next tag | record `+0xc..+0x2c`; allocator `[0x509448]`; frame `0x4040`; lift `0x180dd4..0x180ee0`; cache byte `0x181792` |
+| `0x180c60` | 274 | `pack_vertex_word` | Clamps (u, v, shade) to -1..1 and floors them into 11:11:10 signed lanes, u lowest (`NORMPACKED3`); emit's u and v are already 0..1 | scales `[0x45de2c]`, `[0x45de28]` |
+| `0x0d47d0` | 84 | `surface_shade` | Lightmap colour under a point: a default colour, then the surface found by `0x14ac60` and sampled by `lightmap_sample`. AL is 0 on every path, so emit never reads the colour and its shade is 1 | default at `[0x4686d4]+4`; `xor al,al` at `0x0d481b` |
+| `0x0d16d0` | 370 | `lightmap_sample` | Samples the lightmap page under a structure hit (page and palette, lightmap UV, the texel over the default `[0x468714]`) and clamps each channel to 0..1; AL 0 for an object hit, a block not resident or a page that does not read | `[0x4e0344]+0x84`, tables `+0x2c`, `+0x4c` |
 | `0x17cfa0` | 349 | `record_new` | `datum_new`, sets allocation, root and chain links, the allocation's owner word, the keep flag (a draw, or forced), trims when over 256 kept, links the bucket | `[0x4c8798 + 4*allocation]`; counts `[0x4ea94c]+0x3804`, `+0x3808` |
 | `0x17ce60` | 317 | `keep_trim` | While more than 128 roots are kept, draws and clears the keep flag down a root's chain; gives up after 100 passes | flag byte `+2` bit 0; RNG `[0x4e7408]+4` |
 | `0x17d100` | 136 | `record_clone` | Copies a record into a new datum for another cluster, keeps the new salt, sets root `+0x38`, links its bucket | `rep movsd` of 16 dwords |
@@ -75,6 +75,40 @@ The seven stack words, read at the four call sites of `DECAL_CREATE` and from th
 
 `DECAL_CREATE` stays lifted and does three things around the call that the port relies on. With its own flag argument set (the scenario route) it seeds the stream word `[0x4e7408]+4` from the position (`x ^ y ^ z ^ 0xdeadc0de`) before the call and puts the old seed back after, so those draws never move the shared stream. It writes the site's number, 0 to 3, to `0x46dd4c` at every site. It writes the hit position to `0x510c80..0x510c88` at sites 1 and 2 only, so at sites 3 and 4 the island reads the last decal's value.
 
+## The entry and its hooks
+
+`sim_bridge::sim_decal_build` installs one row of `typed_entries::ALL`. Every entry replaces the guest; none falls back to the lifted body.
+
+| Entry | Kind | Rust |
+|---|---|---|
+| `0x17ee20` `add_chain` | async | per link: `setup`, `frame_build_own`, gather, emit; AL 1 when a link's gather left a polygon |
+| `0x17d690` update | async | `Decals::update`, the releases after |
+| `0x17d520` flush | async | `Decals::flush` |
+| `0x17d710` cluster release | async | `Decals::release_permanent` |
+| `0x17d330` map end | async | `Decals::drop_flags(true)`, then the allocator's `0x13d2b0` |
+| `0x17d350` place | async | `0x14a280` per unclustered record, then `Decals::place_unclustered` |
+| `0x17d440` unplace | async | `0x23aa70`, then `Decals::unplace_all` |
+| `0x17d190`, `0x17d2e0`, `0x17d5f0`, `0x17d810` | sync | `rebuild_owners`, `reset`, `drop_flags`, `delete_chain` |
+| `0x43820` owner callback | sync | `Decals::allocation_released`; an owner already cleared changes nothing |
+| `0x43850` eviction test | sync | retail's read of the owner's flags, ECX and EDX as retail leaves them |
+
+**The arena is the saved form.** Each step gathers a `Decals` from the record array `[0x4ea950]`, the group block `[0x4ea94c]`, the owner table `0x4c8798` and, when it writes vertices, the pool `[[0x509444]+4] | 0x80000000` (`arena.rs`). After the step it writes back only what changed: header words, 4-byte runs of records, the live bitmap bit on a liveness change, the debug fill on a freed slot when the array asks for it, the groups, the owners, 16-byte runs of vertices. Checkpoint save and revert, the full restore, snapshots and the arena hash carry the store with no hook of their own. The draw reads a copy of the last step's store (`lend`); `CACHE_TAGS_LOAD`, `GAME_STATE_REVERT`, `GAME_STATE_FINISH_CALLBACKS`, a snapshot load and a lifecycle step that skips the vertices drop it until the next step.
+
+**Guest calls around the Rust.** The builder's traits are synchronous, so a guest call cannot sit inside them. The entry makes each one before or after the Rust step, at retail's stack depth below `A = (entry_esp - 4) & !7`:
+
+| Trait call | Retail | Here | Depth below `A` |
+|---|---|---|---|
+| `image_resident` | `0x12ccf0`, `0x12ce00` inside setup | answered yes and noted; the entry checks the image's stamp after setup and calls the two, refusing as retail does | `0x59d8` |
+| `allocate` | `0x13d370` inside emit | made before emit for the bytes emit will ask, counted by emit's own early refusals; a mismatch logs a gap and drops the decal | `0x99ac` |
+| `release` | `0x13d830` | queued, called after emit; its owner callback finds the owner already cleared | `0x99ac` |
+| `next_stamp` | `0x43990` | written in Rust; the wrap's renumber `0x13d230` is called before the step | the caller's |
+| `flood_clusters` | `0x14a5b0` from the spread | the collision kernel's Rust body (`clusters::spatial::dispatch`) on a frame written as the spread writes it: epoch, return `0x180bbd`, five arguments, the active byte. A decline logs a gap and drops the decal | `0x9dd8` |
+| `shade` | `0x0d47d0` | `surface_shade` with `Under::Retail { esp, placement }` | `0x99b4` |
+
+The allocator `0x13d170` at `[0x509448]` stays lifted and its records are read and written as guest words (`GuestPool`). Init `0x17d220` and dispose `0x17d2a0` stay lifted: they make and free the blocks.
+
+Departures from retail's guest-visible state: the MXCSR and x87 sticky flags the Rust arithmetic raises are not written back; dead stack differs (the deferred releases' frames, the flood's first argument carries the cluster with a zero high half where retail leaves the radius's, the shade's colour slot in emit's frame).
+
 ## State and ownership
 
 The brief lists 19 globals the island touches that code outside it writes. The island itself writes three of them directly and four more through their pointers.
@@ -106,22 +140,24 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 | kind table, axis table | static, read once from the image | `0x444a38`, `0x440b94` |
 | `Tuning` | static: named constants, `Tuning::RETAIL`, checked against the image's bytes by a test | the `0x45d...`, `0x43f17c`, `0x44aed4` floats |
 
-**Render side.** Nothing changes: `scene_extract::decals` reads the records and the pool from guest memory per view ([native-decals-research.md](../native-render/objects/native-decals.md), "Creation"), and the builder leaves the same bytes there. **Clip scratch.** `0x55ec10..0x55ecd0` is not state: the port keeps the two buffers as Rust locals, writes nothing there, and the range joins `DEAD_SCRATCH` in `sim_parity.rs`. Evidence (**E**): a scan of the image for every 32-bit immediate in `0x55ec10..0x55ecd0` finds one, the `add ebx,55EC10h` at `0x17deae`; `0x55ec0c` below and `0x55ecd0` above are other code's words; the pointer goes only to `clip_polygon`; `h2 graph touches` reports no function, as the address is computed. Lane C confirms each call writes a buffer before it reads it.
+**Render side.** `scene_extract::decals` has two sources ([native-decals-research.md](../native-render/objects/native-decals.md), "Creation"). The guest source reads the records and the pool from guest memory per view; the store source reads `sim_effects::decals::Decals` and the pool through `decals::Allocator::offset`, and is the one the game installs (`render_bridge::native_decals`, `scene_extract::decals::install_store`). Both make the same items in the same order, and a test builds a store from a guest arena and compares the two (`the_store_draws_what_the_guest_draws`). The record's `+0x2c` is the decal's own `deca` tag datum: the draw reads the bitmap from that tag (`+0x8c`), not from the record. **Clip scratch.** `0x55ec10..0x55ecd0` is not state: the port keeps the two buffers as Rust locals, writes nothing there, and the range joins `DEAD_SCRATCH` in `sim_parity.rs`. Evidence (**E**): a scan of the image for every 32-bit immediate in `0x55ec10..0x55ecd0` finds one, the `add ebx,55EC10h` at `0x17deae`; `0x55ec0c` below and `0x55ecd0` above are other code's words; the pointer goes only to `clip_polygon`; `h2 graph touches` reports no function, as the address is computed. `clip_surface` writes each buffer before it reads it: the first pass clips the frame's corners into buffer 0, and each later pass reads the buffer the one before wrote (`decal_build::clip`).
 
 ## Module layout
 
 ```text
 crates/engine/sim-effects/src/decal_build/
   mod.rs      add_chain, Limits, Tuning, Fpu, Soup, DrawCache, the DecalWorld and DecalSink traits
-  frame.rs    Frame, Basis, frame_build, basis_from_plane, plane_point, the absorbed leaves, the perpendicular
+  frame.rs    frame_build, plane_point, surface_plane_reach, the plane fetch, the absorbed leaves
   setup.rs    setup, overlap gate, draws, sprite_rect
-  clip.rs     clip_polygon, clip_surface, surface_plane_reach
+  clip.rs     clip_polygon, clip_surface, the segment test, the kind table
   gather.rs   gather, corner wrap
-  emit.rs     emit, quad fan, object transform, pack_vertex_word, the colour pack
+  emit.rs     emit, lift, quad fan, object transform, pack_vertex_word, the colour leaves, DecalShade
   record.rs   record_new, record_clone, keep_trim, spread_clusters
-crates/engine/engine/src/sim_lightmap/decal.rs     surface_shade, lightmap_sample over the store
+crates/engine/engine/src/sim_lightmap/decal.rs     surface_shade over the store
+crates/engine/engine/src/sim_lightmap/sample.rs    lightmap_sample, beside the object sample
+crates/engine/scene-extract/src/decals.rs         the draw, from the guest or from the store
 crates/engine/sim-core/src/det/guest87.rs          X87::acos
-crates/engine/sim-bridge/src/sim_decal_build.rs    hook, the two traits over guest memory, callouts
+crates/engine/sim-bridge/src/sim_decal_build/   the entry and hooks, the arena, the traits over guest memory
 ```
 
 | Type | Holds |
@@ -131,7 +167,8 @@ crates/engine/sim-bridge/src/sim_decal_build.rs    hook, the two traits over gue
 | `Soup` | `Vec<SoupVertex>`, `Vec<u16>` polygon counts |
 | `Tuning` | the float constants by name (below), `RETAIL` holding the image's values, `image()` listing each with the address retail reads it from so a test compares them to the image |
 | `Fpu` | the guest's SSE state (`det::Fp::guest`) and x87 state (`det::X87`) under the entry's MXCSR and control word; `Cc` reads a compare's result as `ja`, `jae`, `jb`, `jbe` and `je` do |
-| `DecalWorld` (trait) | reads: tag fields, BSP surfaces, edges, vertices and planes, game time, the three caller words (`0x510c80`, `0x46dd4c`, `0x485aa0`); `shade(point)`; calls: the lifted callees below |
+| `DecalWorld` (trait) | reads: tag fields, BSP surfaces, edges, vertices and planes, game time, the three caller words (`0x510c80`, `0x46dd4c`, `0x485aa0`); calls: the lifted callees below |
+| `DecalShade` (trait, `emit.rs`) | `shade(placement)`: the lightmap colour under the placement and whether it lit |
 | `DecalSink` (trait) | `allocate`, `record_new`, `record_clone`, `link_bucket`, `vertex_space`, history and count writes |
 
 **Headroom** ([sim-rewrite.md](../sim-rewrite.md) §1), row by row:
@@ -181,7 +218,8 @@ crates/engine/sim-bridge/src/sim_decal_build.rs    hook, the two traits over gue
 
 | Trait | Methods |
 |---|---|
-| `DecalWorld` (`&self`) | `tag_data(reference)`, `read_u8`, `read_u16`, `read_u32` (tag blocks); `bsp_surface`, `bsp_edge`, `bsp_vertex`, `plane`, `sphere_reaches`; `game_time`, `caller_words`; `shade(point)` |
+| `DecalWorld` (`&self`) | `tag_data(reference)`, `read_u8`, `read_u16`, `read_u32` (tag blocks); `bsp_surface`, `bsp_edge`, `bsp_vertex`, `plane`, `sphere_reaches`; `game_time`, `caller_words` |
+| `DecalShade` (`&self`) | `shade(placement)` |
 | `DecalSink` (`&mut self`) | `seed`, `set_seed`; `allocate`, `free`, `vertex_space`; `datum_new`, `datum_delete`, `record_read`, `record_write`, `record_set`, `link_bucket`; `history`, `set_history`, `count`, `set_count`, `set_owner`; `flood_clusters`, `texture_resident`, `colour_interpolate` |
 
 The traits are synchronous and object safe. A callout that has to wait for the guest (`texture_resident` under `setup`) is resolved by the bridge before the call; lane E decides where. `plane`, `sphere_reaches` and `flood_clusters` take the arguments `clip_surface` and `spread_clusters` pass, which lanes C and B confirm when they read those bodies.
@@ -196,7 +234,7 @@ The traits are synchronous and object safe. A callout that has to wait for the g
 | x87 length: `fld`, `fmul`, `faddp`, `fsqrt`, `fst m32`, then `fabs` and `fcomip` on `st(0)` | `basis_from_plane`, `clip_surface`, `gather`, `setup` (three), the absorbed normalise `0x30bf0` | `X87` `mul`, `add`, `sqrt`, one `store32`. The compare reads the unrounded `St`, not the stored `f32` |
 | x87 dot, `fsub`, `fabs`, `fstp m32`; `fsqrt`, `fstp m32` | `surface_plane_reach`; `spread_clusters`; the absorbed axis pick `0x120850` | `X87`, rounded at the store; the compare reads the stored `f32` |
 | `fild`, `fmul [0x45dc50]`, `fmul [0x43f17c]`, `fstp m32` | the draws in `setup` and `emit` | `sim_effects::random::unit` pattern. `setup` `0x17fadd` is the unsigned form: `fadd [0x45dbb8]` when the word is negative |
-| `fsin`, `fcos` | `setup`, the random angle; `gather` `0x1804f1`, `0x18050b` | `X87::sin`, `X87::cos`. In `gather` the operand is `acos` times an `m32`, never rounded to `f32` between |
+| `fsin`, `fcos` | `setup`, the random angle; `gather` `0x1804f1`, `0x18050b` | `X87::sin`, `X87::cos`. In `gather` the operand is `acos` times the stored sign (`1.0` or `-1.0`), never rounded to `f32` between |
 | CRT `acos` `0x322bd8`, `st(0)` in and out | `gather` twice; the absorbed angle `0x11cf50` (from `clip_surface`) | `X87::acos` in `sim_core::det::guest87` (below) |
 | `cvttss2si` with the `cmpneqss`/`cmpltss` floor fix | `pack_vertex_word` | the same integer steps, not `f32::floor` |
 
@@ -220,7 +258,7 @@ The `sim_bridge::FULL`, `CLOSE`, `FAR`, `SEED_SCALE` and `AMBIENCE_GAIN` names i
 
 | Edge | How |
 |---|---|
-| Entry `0x17ee20` | a new point `DECAL_ADD_CHAIN`, `[fn(tag: ecx, placement: ebx, stack 0..6) -> al ret 0x1c]`, registered `implement_async` (the callouts can wait on a cache load). `DECAL_CREATE` stays lifted and calls it unchanged from its four sites |
+| Entry `0x17ee20` | the point `DECAL_ADD_CHAIN`, `fn(tag: ecx, placement: ebx, stack 0..6) -> al, ret 0x1c`, an async entry that replaces the guest (the callouts can wait on a cache load), started by a raw implement that reads the entry's MXCSR and control word. `DECAL_CREATE` stays lifted and calls it unchanged from its four sites |
 | Other 17 members | no hook; pruned from the image once the entry flips (`h2 graph reach` finds none) |
 
 The 10 calls into Rust become direct Rust calls on the same guest memory, in retail order.
@@ -230,9 +268,10 @@ The 10 calls into Rust become direct Rust calls on the same guest memory, in ret
 | `basis_from_plane` | `VECTOR_PERPENDICULAR` `0x11d000` | 1 | `frame::vector_perpendicular`, which `sim-bridge`'s hook of the same point sits above and so cannot lend; proved against the lifted body |
 | `record_new` | `datum_new`, `datum_delete`, `DECAL_LINK_BUCKET` | 3 | `guest_layout::datum`, `engine::sim_effects::decals` link |
 | `record_clone` | `datum_new`, `DECAL_LINK_BUCKET` | 2 | the same |
-| `clip_surface` | `COLLISION_PLANE_FETCH` `0x14a300`, `COLLISION_GEOMETRY_TEST` `0x11e5e0` | 2 | `sim-collision` queries |
+| `clip_surface` | `COLLISION_PLANE_FETCH` `0x14a300`, `COLLISION_GEOMETRY_TEST` `0x11e5e0` | 2 | ported in the builder over `DecalWorld`: `frame::surface_plane` (the plane, negated for a flipped surface) and `clip::segment_reaches_sphere` |
 | `spread_clusters` | `COLLISION_CLUSTER_FLOOD` `0x14a5b0` | 1 | `sim-collision` flood; the port sets the epoch and active byte itself, as retail does |
-| `emit` | `DECAL_VERTEX_SPACE` `0x439d0` | 1 | `render_bridge::decal_pool::vertex_space` |
+| `emit` | `DECAL_VERTEX_SPACE` `0x439d0` | 1 | `decals::Allocator::vertex_space`, which `GuestPool` answers as `0x439d0` does: the stamp written, the offset returned |
+| `emit` | `0x13d370`, `0x13d830` (allocate, free) | 2 | `decals::Allocator::allocate`, and `Decals::release` on failure |
 
 Leaves are absorbed, not called (**E**: each is read whole and calls nothing but `acos`).
 
@@ -240,19 +279,18 @@ Leaves are absorbed, not called (**E**: each is read whole and calls nothing but
 |---|---|---|---|
 | `0x120850` | `frame_build` | the dominant axis of a vec3 at `eax`, `ax` out | `frame.rs`; the same pick `sim-collision` makes inside its kernels |
 | `0x11cf50` | `clip_surface` | the angle between two unit vectors (`eax`, `ecx`), `xmm0` out: 0 when the two are bit-equal, else `acos` of the dot clamped to `[0x45dbcc]..1.0` | `frame.rs`, on `X87::acos` |
-| `0x030bf0` | `emit` | normalise in place, the length in `xmm0`, 0 and untouched under 1e-4 | `frame.rs`; `sim_net::quantize` holds the same kernel |
+| `0x030bf0` | `emit` | normalise in place, the length in `xmm0`, 0 and untouched under 1e-4 | `emit.rs` `normalise`; `sim_net::quantize` holds the same kernel |
 | `0x131ed0` | `emit` | three channels times 255 packed to one word, no clamp | `emit.rs` |
+| `0x131c20` | `emit` | colour interpolate: per channel, or through HSV (`0x1318d0`, `0x131a00`) taking the short or long way round the hue by the mode | `emit.rs` `interpolate_colour`, `rgb_to_hsv`, `hsv_to_rgb`; a sextant outside 0..5 (an unchecked jump table at `0x131b00`) logs a gap |
 | `0x322bd8` | `gather`, `0x11cf50` | CRT `acos` | `X87::acos` |
 | `0x320560` | four members | `__chkstk` | none |
 
-The shade has a Rust body already. `surface_shade` and `lightmap_sample` call `0x14ac60`, `0x0d1d70`, `0x0d2bf0` and `0x0d2f90`, which `engine::sim_lightmap` ports for the object sample (`object::ray::structure_hit`, `sample::geometry::block`, `lightmap_uv`, `sample::texture::lightmap`) over its store, where every block is resident ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The simulation's sample"). The guest's four read the geometry cache's residency, which follows the render and the I/O queue, so a decal's vertex shade from them is not the tick's to make. `engine::sim_lightmap::decal` holds the two members on those bodies, and `DecalWorld::shade` reaches it. `0x14ac60` reads a byte of its own frame it may not have set (`[esp+0x12]` at `0x14ae25`), so `structure_hit` takes the retail `esp` of the call at `0xd4803`, as its object caller does.
+The shade has a Rust body already. `surface_shade` and `lightmap_sample` call `0x14ac60`, `0x0d1d70`, `0x0d2bf0` and `0x0d2f90`, which `engine::sim_lightmap` ports for the object sample (`object::ray::structure_hit`, `sample::geometry::block`, `lightmap_uv`, `sample::texture::lightmap`) over its store, where every block is resident ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The simulation's sample"). The guest's four read the geometry cache's residency, which follows the render and the I/O queue, so a decal's vertex shade from them is not the tick's to make. `engine::sim_lightmap::decal::surface_shade` holds the first member and `sim_lightmap::sample::lightmap_sample` the second, on those bodies; `emit` reaches them through the `DecalShade` trait in `emit.rs`, which the bridge implements. A point on a wide map's surface (`Under::Wide`) has no retail lightmap: it logs a gap once and takes the default colour. As `surface_shade` returns AL 0 on every path, the colour never reaches a vertex; emit packs a shade of 1. `0x14ac60` reads a byte of its own frame it may not have set (`[esp+0x12]` at `0x14ae25`), so `structure_hit` takes the retail `esp` of the call at `0xd4803`, as its object caller does.
 
 Lifted callees that stay are `GuestCall`s through the module's `Callout`.
 
 | Callee | Called from | Arguments | Note |
 |---|---|---|---|
-| `0x131c20` | `emit` | `ecx`, `esi` tag colour bounds, `eax` a mode, `xmm5` a fraction, `edi` out: a slot of `emit`'s frame | colour interpolate; its two callees are leaves, so lane D may absorb all three |
-| `0x13d370`, `0x13d830` | `emit` | allocator `[0x509448]`, bytes, 1; free on failure | the pool allocator; values only |
 | `0x12ccf0`, `0x12ce00` | `setup` | `esi` the bitmap image in the tag, `edx` 2 | texture cache get and request; a refusal here refuses the decal; can wait |
 
 **Stack rule.** Every callout, and `structure_hit`, runs with `esp` at retail's value for its site, and a slot a callout takes by pointer sits at its retail address. The value is not a constant below the entry `esp`: `add_chain`, `gather` and `clip_polygon` align their frames (`and esp,-8`), so the bridge computes it as retail does, `base = ((entry_esp - 4) & !7) - 0x5938` for `add_chain`, then each member's `sub` and pushes down to the call. The deepest site is under `emit` (`0x5938 + 0x4040` and three small frames, about 40 KB), and the hook's `GuestCall::reserve` covers it. The port's own frames are not written to the guest stack; the dead stack is outside every comparison.
@@ -270,7 +308,7 @@ Neither is a call, a jump table or an address taken, so the cut has no edge ther
 
 | Rung | What | How |
 |---|---|---|
-| 1a. Kernel differential | the pure members (`clip_polygon`, `plane_point`, `surface_plane_reach`, `basis_from_plane`, `frame_build`, `pack_vertex_word`, `sprite_rect`), the absorbed leaves and `X87::acos`, each against its lifted body on `ir::interp` from hand-built states | `crates/engine/engine/tests/decal_build_differential.rs`, the `sim_effects_differential.rs` pattern (`FlatMemory`, `Cpu`, the image's code); each lane adds its members' cases |
+| 1a. Kernel differential | the pure members (`clip_polygon`, `plane_point`, `surface_plane_reach`, `basis_from_plane`, `frame_build`, `pack_vertex_word`, `sprite_rect`), the absorbed leaves and `X87::acos`, each against its lifted body on `ir::interp` from hand-built states | a test under `crates/engine/engine/tests/` on the `sim_effects_differential.rs` pattern (`FlatMemory`, `Cpu`, the image's code); each lane adds its members' cases |
 | 1b. Entry differential | `add_chain` whole: at each call of `0x17ee20` in a parity trace the oracle snapshots the machine, runs the lifted island and the port from it, and compares memory outside the dead stack and `DEAD_SCRATCH`, `al`, the stream word, FP state | an interception in `sim_parity.rs`, the mechanism its `RUST_OWNED` entries use; needs no entry-state capture |
 | 2. Tick parity | whole ticks holding decal creations, Rust against lifted `GAME_TICK` | `scripts/sim-parity.sh` on the existing traces and the two new scenarios |
 | 3. Run digests | `h2 sim diff` on a firefight run | arena digests cover the records and the pool, both in the game-state arena |
@@ -318,6 +356,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 - Draws stay on the game thread in retail order, on the stream word `[0x4e7408]+4` as the entry finds it: `setup` draws angle, sprite and radius; `emit` then runs `record_new` (its keep draw, then any `keep_trim` draws), the lifetime and decay draws, and the colour draw. A link whose cache byte is set draws only in `record_new`. The seeding and restoring of the word is `DECAL_CREATE`'s.
 - The three caller words (`0x510c80`, `0x46dd4c`, `0x485aa0`) are read from guest memory where retail reads them, never derived from the placement.
 - A refusal is retail's: a `0xffff` cluster, zero `max_overlapping` hits, a bitmap not resident, an empty soup, a failed allocation or datum. None logs a gap.
+- `emit` sets the draw cache byte to its tag's flag bit 0 (`0x181792`), so the next link of a chain draws only in `record_new` when the first link's tag has it.
 - An unreached arm logs once by name (`logging::gap!`) and carries on. So does the unset-byte arm of `structure_hit` when the byte it reads was left by a frame the port does not write.
 
 ## Settled
@@ -327,10 +366,12 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 | x87 precision | 53-bit, word `0x027f`, on both routes; the port still runs under the entry's word | Float rules |
 | `acos` | `X87::acos` in `sim_core::det::guest87` | Float rules |
 | `0x55ec10` | one referencing instruction in the image, in `clip_surface`; `DEAD_SCRATCH` | State and ownership |
-| Escaping frame slots | four leaves absorbed, the four shade callees on `engine::sim_lightmap`; one frame slot is left (`0x131c20`'s out). Retail `esp` at every callout, through the three aligned frames | Interfaces, "Stack rule" |
+| Escaping frame slots | six leaves absorbed (with `0x131c20` and its two), the four shade callees on `engine::sim_lightmap`; no frame slot is left. Retail `esp` at every callout, through the three aligned frames | Interfaces, "Stack rule" |
 | Present counter `0x485aa0` | no break of tick parity or lockstep: `tick_writes` makes it on the logical frame clock, drawn or headless, and it does not move inside a tick. The history also picks its entry to overwrite by it, so it is read from guest memory | `engine::render_loop::tick_writes`; [sim-render-split.md](../sim-bridge/sim-render-split.md) "7. Frame counters"; `0x17f16c..0x17f1a4` |
 | Differential before the entry-state capture | yes: rungs 1a and 1b | Proof |
 | Stack 2 to 6, `0x510c80` | read at the four sites and the scenario caller `0x23aad0` | Inputs and working data |
+| The `0x131c20` family, the allocator pair | the colour family is read whole and absorbed into `emit.rs`; the allocator pair is `decals::Allocator` | Interfaces |
+| Emit's shade | `surface_shade` sets AL 0 on every path (`0x0d481b`), so every vertex packs a shade of 1 and the colour is unused | `0x0d47d0` |
 
 ## Open questions and risks
 
@@ -342,11 +383,12 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 | 4 | Texture residency in the tick: with stack 4 clear, `setup` refuses a decal whose bitmap the texture cache does not hold (`0x4e6488`, `0x12ccf0`, `0x12ce00`). The cache is render-paced, so two peers, or a drawn and a headless run, can differ in records and in draws on the `+4` stream. Retail does the same and bar E keeps it | run the render-blind gate on `decal-wall`; if it differs, `DecalWorld` answers residency for the tick (always resident) as a named, switchable departure, decided by the coordinator |
 | 5 | The stamp is the present counter's absolute low word. Loading frames add to the counter outside gameplay, so two peers can enter the first tick with different words, and the history sits in the arena | `h2 sim diff` of two runs of one scenario with different load times; if the digests differ, the counter's start is `tick_writes`' to fix, not the builder's |
 | 6 | The unset byte `0x14ac60` reads can have been left by an island frame the port does not write (`record_new`, an earlier vertex's shade) | the arm needs a triangle with an out-of-range vertex index; it logs a gap. If a trace reaches it, the bridge writes that one byte as retail's frame would |
-| 7 | The `0x131c20` family and the allocator pair are read only at their call sites | lane D reads them whole before choosing to absorb or call |
 
 ## Not verified
 
-- Everything above is read from disassembly; no function has run under a differential. Lane A's cases are written (`decal_build_differential.rs`) and have not been compiled or run.
+- Everything above is read from disassembly; no function has run under a differential.
+- `sim_decal_build` has not been booted. Its differential reaches one link over a two-surface BSP with no matrix; it does not reach a chain, a flood that declines, the real allocator and its owner callbacks, the residency calls, the lifecycle entries or the shade's lightmap path.
+- `emit`, `pack_vertex_word`, the colour leaves, `surface_shade`, `lightmap_sample` and the store draw source have unit tests only; none has run against the lifted body.
 - That `0x17d5e0` is driven by cluster activation: it is an address-taken callback (world-teardown.md row 37) whose body compares two cluster bit vectors; its driver was not read.
 - The meaning of stack 4 beyond its two uses, and `emit`'s use of it.
 - That the `0x5938`, `0x21dc`, `0x4040` and `0x1014` frames fit the reserve on every guest thread that reaches `DECAL_CREATE`; retail's stack held them.

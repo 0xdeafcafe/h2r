@@ -14,9 +14,9 @@ pub struct SkipItem {
     /// Its index in the list ([`frame_scene::LayerItem::slot`]).
     pub slot: u32,
     pub owner: crate::world::Owner,
-    /// The low byte of its render argument: the index into its section's
-    /// parts the build `0x0004cbf0` draws.
-    pub part: u8,
+    /// The index into its section's parts the build `0x0004cbf0` draws:
+    /// the low byte of its render argument, widened.
+    pub part: u32,
     /// The item's shader datum (`+8`).
     pub shader: u32,
 }
@@ -127,7 +127,7 @@ pub fn held_items(mem: &dyn scene_extract::GuestRead, layer: u32, objects: bool)
                 } else {
                     Owner::Instance((packed >> 18) & 0x7ff)
                 };
-                ListItem::World(SkipItem { slot: i, owner, part: arg as u8, shader })
+                ListItem::World(SkipItem { slot: i, owner, part: u32::from(arg as u8), shader })
             })
         })();
         if !objects && matches!(found, Some(ListItem::Object { .. })) {

@@ -385,6 +385,7 @@ impl Studio {
     fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
         match fix {
             Fix::OpenSource => self.open_source_dialog(actions),
+            Fix::OpenFolder => self.open_folder_dialog(actions),
             Fix::ShowLevels => actions.push(Action::ShowHome),
             Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
             Fix::NewPlaylist => actions.push(Action::NewHopper),
@@ -2065,26 +2066,57 @@ impl Studio {
                         }
                     }
                     theme::section(ui, "Create a package");
+                    // The name takes the keyboard as the picker opens, and
+                    // again (selected) after a Create that failed.
+                    if std::mem::take(&mut picker.focus) {
+                        ui.set_keyboard_focus_here();
+                    }
                     ui.set_next_item_width(width);
-                    ui.input_text("##new-package-name", &mut picker.new_name)
+                    let before = picker.new_name.clone();
+                    let enter = ui
+                        .input_text("##new-package-name", &mut picker.new_name)
                         .hint("New package name")
+                        .enter_returns_true(true)
                         .build();
-                    let off = picker.new_name.trim().is_empty().then_some("Enter a package name");
+                    if picker.new_name != before {
+                        picker.error = None;
+                    }
+                    // The id the name makes, checked before anything closes:
+                    // a taken one offers that package or a free id.
+                    let check = crate::app::edit_target::new_package(&picker.new_name, &app.known_packages());
+                    let off = check.refusal();
+                    if let Some(why) = &picker.error {
+                        controls::note(ui, why, Some(theme::ERROR));
+                    } else if let crate::app::edit_target::NewPackage::Free(id) = &check {
+                        controls::note(ui, &format!("Package ID {id}. Edits go to it once it is made."), None);
+                    } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
+                        controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
+                        controls::action_group(ui, |row| {
+                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
+                                answer = Some(EditChoice::Existing(id.clone()));
+                            }
+                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
+                                answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
+                            }
+                        });
+                    }
                     controls::action_group(ui, |row| {
                         if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
                             answer = Some(EditChoice::Cancel);
                         }
-                        if row.primary_action_off("Create package", "edit-target-new", off) {
+                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
+                            || (enter && off.is_none())
+                        {
                             answer = Some(EditChoice::New(picker.new_name.clone()));
                         }
                     });
-                    match answer {
-                        Some(choice) => {
-                            ui.close_current_popup();
-                            actions.push(Action::ChooseEditTarget(choice));
-                        }
-                        None => app.edits.picker = Some(picker),
+                    // The picker stays until the choice is made: a Create
+                    // that fails reopens nothing and keeps the name
+                    // (`App::choose_edit_target`).
+                    if let Some(choice) = answer {
+                        actions.push(Action::ChooseEditTarget(choice));
                     }
+                    app.edits.picker = Some(picker);
                 }
             }
         }
@@ -2098,7 +2130,27 @@ impl Studio {
         let asked = app.dialogs.take_want("open-package");
         let requested = std::mem::take(&mut self.show_open_package);
         let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
+        // Both kinds of package, each under its own heading: the local
+        // packages search opens as documents (`package:<id>`), and the map
+        // packages made for the open scenario, which need one open.
         controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
+            let width = ui.content_region_avail()[0];
+            theme::section(ui, "Local packages");
+            let locals = app.local_packages();
+            if locals.is_empty() {
+                states::empty(ui, "No local packages yet: New package on the Packages page makes one");
+            }
+            for (id, name) in &locals {
+                if package_row(ui, "open-local-package", id, name, width) {
+                    actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                    return true;
+                }
+            }
+            theme::section(ui, &format!("Packages made for {}", app.session.map_name().unwrap_or("the open scenario")));
+            if !app.session.is_open() {
+                states::empty(ui, "No scenario open: open one to list the packages made for it");
+                return false;
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2110,7 +2162,6 @@ impl Studio {
                     ),
                 );
             }
-            let width = ui.content_region_avail()[0];
             for p in &list {
                 if package_row(ui, "open-package", p.dir_name(), &p.manifest.display_name(), width) {
                     actions.push(Action::OpenPackage(p.dir_name().to_owned()));
@@ -2514,5 +2565,53 @@ mod slow_step_tests {
         assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
         let source = Action::OpenSource("discs/invented.map".into());
         assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+    }
+}
+
+#[cfg(test)]
+mod package_dialog_tests {
+    use crate::headless::Headless;
+    use crate::script::Step;
+
+    /// New package's name takes the keyboard as the picker opens, and
+    /// Enter creates the package and sends edits there.
+    #[test]
+    fn new_package_takes_typing_at_once_and_creates_on_enter() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("new-package-enter");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.edits.open_picker();
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("My day".into())).unwrap();
+        assert_eq!(app.edits.picker.as_ref().map(|p| p.new_name.as_str()), Some("My day"));
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(app.edits.picker.is_none(), "Enter made the package");
+        assert_eq!(app.edit_target().as_deref(), Some("my-day"));
+    }
+
+    /// File > Open package lists the local packages with no scenario open,
+    /// and a row opens the package's document, as search does.
+    #[test]
+    fn open_package_lists_local_packages_without_a_scenario() {
+        use crate::script::Button;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("open-local-package");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.packages_changed();
+        let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.id(), Some("review"));
     }
 }

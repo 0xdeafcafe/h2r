@@ -36,8 +36,10 @@ pub const REFCOUNT: u32 = 0x004e_6374;
 /// Bytes of the sound globals (`0x83` dwords, `0x125422`).
 pub const GLOBALS_SIZE: u32 = 0x20c;
 
-/// The game-state allocator: its base, the bytes taken and the CRC-32
-/// register of every size it handed out (`0x11cc20`, `0x1253e1`).
+/// `0x11cc20`'s arena: its base, the bytes taken and the CRC-32 register of
+/// every size it handed out (`0x11cc20`, `0x1253e1`). Not the game-state
+/// block (`[0x4e6080]`, docs/extensions/agent/agent-api-world.md,
+/// "`memory.state`"), which the AI arrays come from.
 pub const GAME_STATE_BASE: u32 = 0x0051_0800;
 pub const GAME_STATE_USED: u32 = 0x0051_0804;
 pub const GAME_STATE_CRC: u32 = 0x0051_0808;

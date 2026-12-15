@@ -7,9 +7,14 @@
 //! count, one raw-resource reference per block and the scenario structure
 //! slot the tag is for. Each block is a raw resource of explicit
 //! little-endian fields with offsets from its own start, so it reads the
-//! same wherever the map puts it. Only the `render` block is defined; the
-//! other four references are reserved and none, and [`Root::admit`]
-//! refuses a root that places one.
+//! same wherever the map puts it. The `render` and `collision` blocks are
+//! defined; the other three references are reserved and none. [`Root::admit`]
+//! refuses a root that places a block the build has no reader for:
+//! [`GeoCaps::BUILT`] reads `render`, refuses `collision` until its hit
+//! readers and its physics are on, and no build reads a reserved one. The `collision`
+//! block's codec is `sim_collision::bsp::wide` (`encode_collision`,
+//! `decode_collision`): `sim-collision` depends on this crate, not the
+//! other way round.
 
 use std::fmt;
 
@@ -51,10 +56,10 @@ pub const LAYOUT: &[(&str, usize)] = &[
 /// name, the pointer's offset (the size follows it).
 pub const RAW: &[(&str, &str, usize)] = &[
     ("render_raw", "render_size", 0x30),
-    ("reserved_1_raw", "reserved_1_size", 0x38),
-    ("reserved_2_raw", "reserved_2_size", 0x40),
-    ("reserved_3_raw", "reserved_3_size", 0x48),
-    ("reserved_4_raw", "reserved_4_size", 0x50),
+    ("collision_raw", "collision_size", 0x38),
+    ("reserved_1_raw", "reserved_1_size", 0x40),
+    ("reserved_2_raw", "reserved_2_size", 0x48),
+    ("reserved_3_raw", "reserved_3_size", 0x50),
 ];
 
 /// A raw resource: where the map put its bytes and how many there are.
@@ -81,8 +86,12 @@ pub struct Root {
     pub section_count: u32,
     /// The render block ([`encode_render`]).
     pub render: RawRef,
+    /// The collision block: the structure BSP and each instanced geometry
+    /// definition's, in `sim_collision::Bsp`'s decoded layout
+    /// (`sim_collision::bsp::wide::encode_collision`).
+    pub collision: RawRef,
     /// Room for the later blocks; none until they are defined.
-    pub reserved: [RawRef; 4],
+    pub reserved: [RawRef; 3],
     /// The scenario's structure slot (`scnr+0x210`, the element index) whose
     /// BSP this geometry is: a map with several structures has one tag per
     /// slot, matched by this field and not by the tag's name.
@@ -97,7 +106,8 @@ impl Root {
             limits,
             section_count,
             render: RawRef::NONE,
-            reserved: [RawRef::NONE; 4],
+            collision: RawRef::NONE,
+            reserved: [RawRef::NONE; 3],
             structure: 0,
         }
     }
@@ -123,7 +133,7 @@ impl Root {
         for w in words {
             out.extend_from_slice(&w.to_le_bytes());
         }
-        for r in std::iter::once(&self.render).chain(&self.reserved) {
+        for r in [&self.render, &self.collision].into_iter().chain(&self.reserved) {
             out.extend_from_slice(&r.offset.to_le_bytes());
             out.extend_from_slice(&r.size.to_le_bytes());
         }
@@ -166,20 +176,26 @@ impl Root {
             },
             section_count: w(0x2c),
             render: raw(0x30),
-            reserved: [raw(0x38), raw(0x40), raw(0x48), raw(0x50)],
+            collision: raw(0x38),
+            reserved: [raw(0x40), raw(0x48), raw(0x50)],
             structure: w(0x58),
         })
     }
 
     /// Whether a build with `caps` reads every block this root places
     /// (docs/engine/wide-geometry.md, "Admission"): the `render` block needs
-    /// [`GeoCaps::render`]; the four reserved references have no block
-    /// defined, so no build reads one that is not none.
+    /// [`GeoCaps::render`], the `collision` block [`GeoCaps::collision`],
+    /// [`GeoCaps::hit_readers`] and [`GeoCaps::physics`]; the three reserved
+    /// references have no block defined, so no build reads one that is not
+    /// none.
     pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
         }
-        match RAW[1..]
+        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.physics) {
+            return Err(Error::Unread("collision"));
+        }
+        match RAW[2..]
             .iter()
             .zip(&self.reserved)
             .find(|(_, r)| **r != RawRef::NONE)
@@ -616,8 +632,14 @@ mod tests {
             offset: 0x4000_0000,
             size: 0x1234,
         };
+        root.collision = RawRef {
+            offset: 0x4000_2000,
+            size: 0x80,
+        };
         root.structure = 1;
         assert_eq!(Root::decode(&root.encode()), Ok(root));
+        let bytes = root.encode();
+        assert_eq!((u32_at(&bytes, 0x38), u32_at(&bytes, 0x3c)), (0x4000_2000, 0x80));
         let e = Root::decode(&root.encode()[..SIZE - 1]).unwrap_err();
         assert!(matches!(e, Error::Truncated { what: "root", .. }), "{e}");
         let mut other = root.encode();
@@ -646,6 +668,7 @@ mod tests {
         let all = GeoCaps {
             render: true,
             collision: true,
+            hit_readers: true,
             physics: true,
             decals: true,
         };
@@ -657,6 +680,63 @@ mod tests {
         );
         // A root with no block placed is admitted by any build.
         assert_eq!(Root::new(GeoLimits::RETAIL, 0).admit(&none), Ok(()));
+    }
+
+    #[test]
+    fn a_collision_block_is_refused_until_its_hit_readers_and_physics_are_on() {
+        assert!(GeoCaps::BUILT.collision && !GeoCaps::BUILT.hit_readers && !GeoCaps::BUILT.physics);
+        let mut root = Root::new(GeoLimits::RETAIL, 1);
+        root.render = RawRef {
+            offset: 0x40,
+            size: 0x100,
+        };
+        root.collision = RawRef {
+            offset: 0x140,
+            size: 0x200,
+        };
+        let e = root.admit(&GeoCaps::BUILT).unwrap_err();
+        assert_eq!(e, Error::Unread("collision"));
+        assert_eq!(
+            e.to_string(),
+            "wgeo: the collision block has no reader in this build"
+        );
+        // Readers without the queries, the queries and readers without the
+        // physics, or the physics alone are refused alike; all three admit it.
+        let readers_only = GeoCaps {
+            collision: false,
+            hit_readers: true,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&readers_only), Err(Error::Unread("collision")));
+        let no_physics = GeoCaps {
+            collision: true,
+            hit_readers: true,
+            physics: false,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&no_physics), Err(Error::Unread("collision")));
+        let physics_only = GeoCaps {
+            collision: true,
+            hit_readers: false,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&physics_only), Err(Error::Unread("collision")));
+        let with = GeoCaps {
+            collision: true,
+            hit_readers: true,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&with), Ok(()));
+        // The same root through its bytes, as the loader reads it.
+        let read = Root::decode(&root.encode()).unwrap();
+        assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("collision")));
+        assert_eq!(read.admit(&with), Ok(()));
+        // A root with no collision block needs neither.
+        root.collision = RawRef::NONE;
+        assert_eq!(root.admit(&GeoCaps::BUILT), Ok(()));
     }
 
     /// A limit wide enough for `big`.

@@ -224,6 +224,9 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 | m::PACKAGE_CHECK | m::PACKAGE_MOVE | m::PACKAGE_IMPORT
         )
     {
+        // The window's cached set (names, the bar's label) reads the write
+        // now, not when the folder watch next ticks.
+        app.packages_changed();
         app.refresh_package_document();
         if method == m::PACKAGE_CHECK {
             app.refresh_problems(Some("package"));

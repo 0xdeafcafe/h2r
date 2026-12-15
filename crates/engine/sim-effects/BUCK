@@ -39,6 +39,8 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
+        "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-world:sim-world",
         "//crates/hooking/guest-layout:guest-layout",
@@ -59,6 +61,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
+        "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-world:sim-world",
         "//crates/hooking/guest-layout:guest-layout",

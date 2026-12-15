@@ -30,6 +30,8 @@ tags.workspace = true
 tag-repo-build.workspace = true
 tag-defs-data.workspace = true
 tags-material.workspace = true
+# `h2 maps widen`: a map's wide twin (docs/engine/wide-geometry.md).
+level-geo = { path = "../../engine/level-geo" }
 xiso.workspace = true
 xbe.workspace = true
 hs.workspace = true

@@ -1,7 +1,7 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and the deactivation test `0x00316b30`; the island integrate `0x00316a20` is a shell stage over its virtuals and the solver `0x0031c100`; the test and the integrate's virtuals run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
-Code: `crates/engine/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/engine/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/engine/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/engine/sim-havok/src/island_ops.rs`.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline. The deactivation test `0x00316b30` is `sim_havok::deactivation::test` run in the shell (`deactivation_test`), and the island integrate `0x00316a20` is a shell stage running the solver `0x0031c100` (`island_solve`) or `motion_solve`'s `forces` and `pose` by motion class (`integrate_motion`), with no callout for either. A deactivator, motion class or float state the kernels do not cover is a named gap that leaves that island awake or that body unstepped, and an island's actions are a named gap; none falls back to the lifted code. The runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against. The shell does not reach the arms `physics.island.deactivation` and `physics.island.integrate`; they stay installed over the lifted entries until those go.
+Code: `crates/engine/sim-havok/src/{integrate_phase,deactivation,island_integrate,motion_solve}.rs` (the models), `crates/engine/engine/src/havok_shell.rs` (the shell's stages), `crates/engine/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/engine/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/engine/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
 Phase 5's integrate phase, entry by entry: what each reads and writes,
@@ -92,8 +92,9 @@ counted by reason (`integrate_phase::fallbacks`):
 | `monitor` | the monitor stream is on |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
-The shell's stages reach the test and the integrate through the
-dispatcher, so their arms answer inside the phase.
+The shell's stages run the test and the integrate's kernels themselves,
+with no callout; an island the test or a motion the kernels decline is a
+named gap, not a decline to the guest.
 
 ## Island bookkeeping
 
@@ -111,7 +112,8 @@ nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
 stage through `Shell::deactivation`), so the lifted function is pruned.
 Arrays are Havok's (data,
 count, capacity). `havok_shell_matches_lifted` runs the lifted entries beside
-the stages with those callouts stubbed. **E**
+the stages with those callouts stubbed; the motions' and deactivators'
+virtuals run lifted on the lifted side. **E**
 
 | Call | Does |
 |---|---|
@@ -191,7 +193,7 @@ as awake. The count `I+0x40` is read again after each call. The step's
 argument slot holds the second timer and the deactivators' out bytes, and
 is dead at the return. **E**
 
-**The shell's stage.** `Stage::IntTest` and `Stage::Quiet*` in `engine::havok_shell` are the test: the timers and the periods at binary32 widened to binary64 and stored back (the shell runs at `X87_CONTROL`), the out byte in the frame (`OUT_SLOT`, which `Stage::IntTested` reads), and the deactivators as callouts (`Callee::Quiet` for slot `+0x14`, `Callee::QuietRest` for `+0x18`; the second timer's address is the frame's `TEST_SLOT`).
+**The shell's stage.** `Stage::IntTest` in `engine::havok_shell` runs `deactivation_test`: `sim_havok::deactivation::test` on a journal over the guest's words, under the step's float state (`STEP_FPU`: every exception masked, `X87_CONTROL`), the journal stored and its result choosing `Stage::Deactivate` or `Stage::IntIntegrate`. The out byte is not stored (the slot is dead). The deactivators run inside the kernel by class (the table below), so the test makes no callout. A decline is a named gap (`physics.deactivation`, counted in `deactivation::fallbacks`): the journal is dropped, the island stays awake and integrates this step, and no lifted deactivator runs in its place. The kernel raises its SSE flags in its own MXCSR copy, so the guest's sticky flags hold fewer bits than the lifted test's until the step's `_clearfp` `0x003212c5`; `havok_shell_matches_lifted` checks the shell's flags are a subset of the lifted run's up to that call.
 
 **The port.** `sim_havok::deactivation::test` on a journal; the engine's
 `sim_physics/deactivation.rs` captures it with eax, ebx, ebp, esi, edi
@@ -272,7 +274,7 @@ one Newton step, the basis, the translation, and `w` of the centre set
 to 1. So types 2 and 3 take the translation through the basis here, where
 type 3's export takes it through the quaternion.
 
-**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself: the actions' `vt[+0x14]` (`Callee::ConstraintStep`, one argument `input+0x10`), then `0x0031c100` when `I+0x5c` is nonzero (`solve_island`: `sim_havok::island_solve::solve` over a journal on the guest's words, the journal stored; no callout, and an island the model declines is a named stop with its reason, never the lifted entry), else the entities from the last, each body's `vt[+0x08]` (`Callee::EntityStep`) and `vt[+0x04]` (`Callee::EntityFinish`). The timer-record sites stop the step by name when the stream is on (`stream_off`), the solve's included. The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. The shell's differential islands carry constraints and entities and no pairs (random words would stop the solve); the solve has its own differential over islands the model reads (`island_solve`, below).
+**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself. The actions at `I+0x4c` come first: the image builds no action class, so an island holding any is a named gap (`physics.integrate`, counted as `action`) and integrates without them. Then `0x0031c100` when `I+0x5c` is nonzero (`solve_island`: `sim_havok::island_solve::solve` over a journal on the guest's words, the journal stored; no callout, and an island the model declines is a named stop with its reason, never the lifted entry), else the entities from the last, each motion `entity+0x3c` stepped by `integrate_motion`: its `vt[+0x08]` and `vt[+0x04]` name a `motion_solve::FreeClass`, and `motion_solve::forces` then `pose` run on one journal, stored when both finish. A pair of slots no class has, or a motion the kernels decline, is a named gap (`physics.integrate`, counted as `motion`, `float` or `memory`): that body's step is left out and no lifted virtual runs. The timer-record sites stop the step by name when the stream is on (`stream_off`), the solve's included. The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. In `havok_shell_matches_lifted` the lifted `0x0030fef0` runs the motions' and deactivators' real virtuals over seeded motions of every class and the Havok and Halo deactivators; its islands hold no actions and no pairs (random words would stop the solve); the solve has its own differential over islands the model reads (`island_solve`, below).
 
 **The port.** `sim_havok::island_integrate::integrate` runs the entry on
 a write journal: the solve stage of `island_solve`, or `motion_solve`'s
@@ -292,6 +294,10 @@ stores share physical bytes (`memory`), or (`unobserved`, kept on the wire and 0
 
 ## Not verified
 
+- That the guest's MXCSR never holds flush-to-zero or denormals-are-zero
+  during the step: the shell runs the deactivation and motion kernels at
+  `STEP_FPU` (`0x1f80`), so a denormal result would differ from the lifted
+  virtuals' under those bits.
 - How often a match takes each phase decline: `havok.islands`'s `phase`
   in a run. The step listeners `W+0x84` have no census row
   ([havok-step.md](havok-step.md), "Listeners").

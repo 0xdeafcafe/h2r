@@ -186,6 +186,12 @@ impl<'a> Journal<'a> {
         self.writes.iter().map(|(&a, &v)| (a, v))
     }
 
+    /// Every write so far dropped: a replayed stretch of a resumable walk
+    /// whose writes the guest's memory already holds.
+    pub fn discard(&mut self) {
+        self.writes.clear();
+    }
+
     /// The words to store, in address order.
     pub fn finish(self) -> BTreeMap<u32, u32> {
         self.writes

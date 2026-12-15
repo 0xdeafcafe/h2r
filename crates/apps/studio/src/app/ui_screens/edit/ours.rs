@@ -10,8 +10,8 @@
 //! The sink keeps the docs as edited, the docs as last read or saved, and
 //! an undo stack of whole-doc snapshots. Save writes `data::to_yaml` into
 //! the checkout the editor was started from; the folder is polled so a
-//! file changed on disk shows (and is taken when its screen has no
-//! unsaved edits).
+//! file changed on disk shows: taken when its screen has no unsaved
+//! edits, else named, and what Revert puts back from then on.
 //!
 //! Everything this module needs of `ui_kit::data` is in the few calls at
 //! the top ([`with_docs`], [`baked`], [`parse`], [`to_yaml`]).
@@ -486,10 +486,14 @@ impl Ours {
         self.sealed = true;
     }
 
-    /// Puts widget `id` (or the whole screen) back as last read or saved.
+    /// Puts widget `id` (or the whole screen) back as last read or saved:
+    /// the disk's doc when the file changed under unsaved edits.
     pub fn revert(&mut self, screen: &str, id: Option<&str>) -> Result<String, String> {
         let before = self.doc(screen)?.clone();
         let base = self.base[screen].clone();
+        if id.is_none() {
+            self.changed.remove(screen);
+        }
         let after = match id {
             None => base,
             Some(id) => {
@@ -553,6 +557,18 @@ impl Ours {
         self.sealed = true;
     }
 
+    /// Drops `screen`'s unsaved edits and its steps; the other screens'
+    /// stay.
+    pub fn discard_screen(&mut self, screen: &str) {
+        if let Some(base) = self.base.get(screen) {
+            self.docs.insert(screen.to_owned(), base.clone());
+        }
+        self.undo.retain(|s| s.screen != screen);
+        self.redo.retain(|s| s.screen != screen);
+        self.changed.remove(screen);
+        self.sealed = true;
+    }
+
     /// Screens whose doc differs from the one last read or saved.
     pub fn dirty_screens(&self) -> Vec<String> {
         self.docs
@@ -566,14 +582,29 @@ impl Ours {
         !self.dirty_screens().is_empty()
     }
 
-    /// Screens with unsaved edits whose file changed on disk.
+    /// Screens with unsaved edits whose file changed on disk since they
+    /// were read: their base is the disk's doc now, so Revert takes it.
     pub fn changed_on_disk(&self) -> Vec<String> {
-        self.changed.iter().cloned().collect()
+        self.changed
+            .iter()
+            .filter(|s| self.base.get(*s) != self.docs.get(*s))
+            .cloned()
+            .collect()
     }
 
     /// Writes each edited screen into the checkout's UI package.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, String> {
         let dirty = self.dirty_screens();
+        self.save_these(dirty)
+    }
+
+    /// Writes `screen` alone, when it is edited.
+    pub fn save_screen(&mut self, screen: &str) -> Result<Vec<PathBuf>, String> {
+        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen).collect();
+        self.save_these(dirty)
+    }
+
+    fn save_these(&mut self, dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
         if dirty.is_empty() {
             return Ok(Vec::new());
         }
@@ -581,7 +612,7 @@ impl Ours {
             return Err(format!(
                 "refused: the editor was not started from an h2recomp checkout (no {UI_MANIFEST} \
                  at or above the working directory or the executable), and our screens' files \
-                 live there"
+                 live there; the edits stay in memory"
             ));
         };
         let manifest_path = checkout.join(UI_MANIFEST);
@@ -623,6 +654,8 @@ impl Ours {
             if edited {
                 if self.base.get(&screen) != Some(&doc) {
                     self.changed.insert(screen.clone());
+                    // The disk's doc is what Revert takes from now on.
+                    self.base.insert(screen.clone(), doc);
                 }
                 continue;
             }
@@ -657,7 +690,11 @@ impl Ours {
                 continue;
             };
             if self.base.get(&screen) != self.docs.get(&screen) {
-                self.changed.insert(screen);
+                // The edits stay; the disk's doc is what Revert takes.
+                if self.base.get(&screen) != Some(&doc) {
+                    self.changed.insert(screen.clone());
+                    self.base.insert(screen, doc);
+                }
                 continue;
             }
             self.base.insert(screen.clone(), doc.clone());

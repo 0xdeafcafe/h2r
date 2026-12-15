@@ -667,7 +667,7 @@ mod tests {
         fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
             Vec::new()
         }
-        fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
+        fn part(&self, _: Owner, _: u32) -> Option<WorldPart> {
             None
         }
     }
@@ -714,7 +714,7 @@ mod tests {
             let mesh = Arc::new(CasterMesh { positions: vec![[0.0; 3]; 3], normals: vec![[0.0, 0.0, 1.0]; 3], indices: vec![0, 1, 2], ..Default::default() });
             vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh, centre: [4.0, 0.0, -1.0], radius: 3.0 }]
         }
-        fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
+        fn part(&self, _: Owner, _: u32) -> Option<WorldPart> {
             None
         }
     }

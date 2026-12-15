@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use tags::anim::{AnimationGraph, AnimationType};
 use tags::anim_sample::{Mat4, NodeTransform};
 use tags::geometry::{RawSource, Section, TagView};
+use level_geo::store::StructureSections;
 use tags::structure::StructureRender;
 
 use crate::live_art::{Disc, MapFile};
@@ -328,7 +329,7 @@ pub fn bsp_triangles(
     raw: &mut dyn RawSource,
     surfaces: &[Surface],
 ) -> (Vec<Tri>, usize) {
-    let (tris, _, failed) = bsp_geometry(bsp, raw, surfaces, &[]);
+    let (tris, _, failed) = bsp_geometry(bsp, &StructureSections::retail(), raw, surfaces, &[]);
     (tris, failed)
 }
 
@@ -337,6 +338,7 @@ pub fn bsp_triangles(
 /// `looks[m]` is BSP material `m`'s textured look, if any.
 pub fn bsp_geometry(
     bsp: &StructureRender,
+    sections: &StructureSections,
     raw: &mut dyn RawSource,
     surfaces: &[Surface],
     looks: &[Option<u32>],
@@ -396,8 +398,8 @@ pub fn bsp_geometry(
         Ok(())
     };
     let same = |p: [f32; 3]| p;
-    for c in &bsp.clusters {
-        match c.geometry.load(raw, materials) {
+    for (ci, c) in bsp.clusters.iter().enumerate() {
+        match sections.cluster(ci, &c.geometry, raw, materials) {
             Ok(Some(s)) => {
                 if push(&s, &same, &same, &mut out, &mut layers).is_err() {
                     failed += 1;
@@ -410,7 +412,8 @@ pub fn bsp_geometry(
     let defs: Vec<Option<Section>> = bsp
         .instance_definitions
         .iter()
-        .map(|d| match d.geometry.load(raw, materials) {
+        .enumerate()
+        .map(|(di, d)| match sections.definition(di, &d.geometry, raw, materials) {
             Ok(s) => s,
             Err(_) => {
                 failed += 1;
@@ -3108,8 +3111,11 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
                     _ => looks.look_of(&mut map, &mut files, id),
                 })
                 .collect();
+            // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+            let sections = StructureSections::read(&mut map, &mut Raw(&mut files), bsp_id)
+                .map_err(|e| anyhow!("BSP {bsp_id}: {e}"))?;
             let (t, layers, failed) =
-                bsp_geometry(&bsp, &mut Raw(&mut files), &surfaces, &material_looks);
+                bsp_geometry(&bsp, &sections, &mut Raw(&mut files), &surfaces, &material_looks);
             stats.failed_sections += failed;
             stats.source_triangles += t.len();
             if !layers.is_empty() {
