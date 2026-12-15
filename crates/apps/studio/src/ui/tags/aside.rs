@@ -75,10 +75,11 @@ pub fn join_paths(paths: &[&str]) -> String {
             Some((stem, i)) if !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()) => (stem.to_owned(), Some(i.to_owned())),
             _ => ((*p).to_owned(), None),
         };
-        match (out.iter_mut().find(|(s, _)| *s == stem), index) {
-            (Some((_, list)), Some(i)) if !list.is_empty() => {
-                if !list.contains(&i) {
-                    list.push(i);
+        let at = out.iter().position(|(s, _)| *s == stem);
+        match (at, index) {
+            (Some(k), Some(i)) if !out[k].1.is_empty() => {
+                if !out[k].1.contains(&i) {
+                    out[k].1.push(i);
                 }
             }
             (Some(_), None) => {}
