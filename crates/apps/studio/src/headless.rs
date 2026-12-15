@@ -591,6 +591,9 @@ mod tag_page;
 mod tag_search;
 
 #[cfg(all(test, unix))]
+mod tag_head_shots;
+
+#[cfg(all(test, unix))]
 mod flicker;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
