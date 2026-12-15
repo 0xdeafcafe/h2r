@@ -19,6 +19,10 @@ use crate::{AnimDoc, Interp, Key, Node, normalize};
 
 const HZ: f64 = 30.0;
 const FLOAT: u64 = 5126;
+const BYTE: u64 = 5120;
+const UNSIGNED_BYTE: u64 = 5121;
+const SHORT: u64 = 5122;
+const UNSIGNED_SHORT: u64 = 5123;
 
 /// One imported clip: keys on the file's nodes, the nodes' rest
 /// transforms and what was left out.
@@ -285,8 +289,11 @@ impl Buffers<'_> {
         }
     }
 
-    /// An accessor's float elements, `width` per element.
-    fn floats(&self, accessor: usize, width: usize) -> Result<Vec<f32>, String> {
+    /// An accessor's float elements, `width` per element. With `quantized`
+    /// (a rotation's output) a normalized byte or short accessor is read
+    /// too, as glTF 2.0 allows for rotations, each component mapped to
+    /// -1..1 or 0..1.
+    fn floats(&self, accessor: usize, width: usize, quantized: bool) -> Result<Vec<f32>, String> {
         let a = array(self.json, "accessors")
             .get(accessor)
             .ok_or_else(|| format!("accessor {accessor} does not exist"))?;
@@ -299,9 +306,20 @@ impl Buffers<'_> {
         if a.get("type").and_then(Value::as_str) != Some(expect) {
             return Err(format!("{at} is not {expect}"));
         }
-        if a.get("componentType").and_then(Value::as_u64) != Some(FLOAT) || a.get("normalized").and_then(Value::as_bool) == Some(true) {
-            return Err(format!("{at}: only unnormalized float data is supported"));
-        }
+        let normalized = a.get("normalized").and_then(Value::as_bool) == Some(true);
+        let component = match (a.get("componentType").and_then(Value::as_u64), normalized) {
+            (Some(FLOAT), false) => FLOAT,
+            (Some(c @ (BYTE | UNSIGNED_BYTE | SHORT | UNSIGNED_SHORT)), true) if quantized => c,
+            _ if quantized => {
+                return Err(format!("{at}: only float or normalized byte or short rotations are supported"));
+            }
+            _ => return Err(format!("{at}: only unnormalized float data is supported")),
+        };
+        let size = match component {
+            BYTE | UNSIGNED_BYTE => 1,
+            SHORT | UNSIGNED_SHORT => 2,
+            _ => 4,
+        };
         if a.get("sparse").is_some() {
             return Err(format!("{at}: sparse accessors are not supported"));
         }
@@ -312,7 +330,7 @@ impl Buffers<'_> {
             .and_then(|v| array(self.json, "bufferViews").get(v as usize))
             .ok_or_else(|| format!("{at} has no buffer view"))?;
         let number = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
-        let element = width * 4;
+        let element = width * size;
         let stride = match number(view, "byteStride") {
             0 => element,
             s if s >= element => s,
@@ -326,7 +344,13 @@ impl Buffers<'_> {
             let bytes = buffer
                 .get(from..from + element)
                 .ok_or_else(|| format!("{at} reads past its buffer"))?;
-            out.extend(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+            out.extend(bytes.chunks_exact(size).map(|b| match component {
+                BYTE => (f32::from(b[0] as i8) / 127.0).max(-1.0),
+                UNSIGNED_BYTE => f32::from(b[0]) / 255.0,
+                SHORT => (f32::from(i16::from_le_bytes([b[0], b[1]])) / 32767.0).max(-1.0),
+                UNSIGNED_SHORT => f32::from(u16::from_le_bytes([b[0], b[1]])) / 65535.0,
+                _ => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            }));
         }
         if !out.iter().all(|v| v.is_finite()) {
             return Err(format!("{at}: values must be finite"));
@@ -372,9 +396,10 @@ fn sampler_keys(
             .map(|v| v as usize)
             .ok_or_else(|| format!("{at}: the sampler has no {key}"))
     };
-    let times = buffers.floats(index("input")?, 1).map_err(|e| format!("{at}: {e}"))?;
-    let width = if kind == Kind::Rotation { 4 } else { 3 };
-    let output = buffers.floats(index("output")?, width).map_err(|e| format!("{at}: {e}"))?;
+    let times = buffers.floats(index("input")?, 1, false).map_err(|e| format!("{at}: {e}"))?;
+    let rotation = kind == Kind::Rotation;
+    let width = if rotation { 4 } else { 3 };
+    let output = buffers.floats(index("output")?, width, rotation).map_err(|e| format!("{at}: {e}"))?;
     let (interp, cubic) = match sampler.get("interpolation").and_then(Value::as_str).unwrap_or("LINEAR") {
         "LINEAR" => (Interp::Linear, false),
         "STEP" => (Interp::Step, false),
