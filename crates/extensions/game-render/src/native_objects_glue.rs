@@ -2434,6 +2434,11 @@ impl Opened {
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
     let (map, files) = native_map::open(name)?;
+    if map.header().cache_type == map::CacheType::MainMenu {
+        // Resolved while the menus run, so the first multiplayer load
+        // reads it without waiting (`hologram_material::Source::read`).
+        native_map::ask(hologram_material::MAP);
+    }
     opened(map, files, palettes, formats, live_cubes)
 }
 
