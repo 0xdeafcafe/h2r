@@ -213,7 +213,7 @@ pub fn register(b: &mut Builder<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::campaign_squad_pool;
+    use engine::ai_pools::squads as campaign_squad_pool;
     use guest_layout::datum::layout;
     use guest_layout::tags;
     use guest_layout::testing::FakeGuest;
@@ -250,6 +250,9 @@ mod tests {
         let squad_storage = 0x10000;
         let group = squad_storage + campaign_squad_pool::SQUAD_BYTES;
         let mut guest = FakeGuest::new();
+        // The arrays as `ai_pools` makes them with the campaign reservation.
+        guest.map(engine::ai_pools::TEST_RECORD, engine::ai_pools::RECORD_BYTES);
+        engine::ai_pools::assume_made(&mut guest, 335, campaign_squad_pool::LIMIT as u32, campaign_squad_pool::ACTOR_STATE_SIZE).unwrap();
         guest
             .put_u32(points::GAME_TIME.base, 0x31_0000)
             .put_u16(0x31_0000 + 2, 30)

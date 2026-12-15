@@ -710,6 +710,12 @@ pub fn register_core_film(
     for game in i.games {
         game.before_script_vm(features)?;
     }
+    // The AI's guest arrays at the AI limits' counts (docs/engine/sim-ai/ai-pools.md): after
+    // the games, whose features set their reservations as they are built. At retail's counts
+    // with no reservation it hooks nothing.
+    features
+        .add(&crate::ai_pools::AiPools)
+        .map_err(|e| anyhow::anyhow!("ai-pools: {e}"))?;
     features
         .add(&crate::hs_runtime::HsRuntime)
         .map_err(|e| anyhow::anyhow!("HaloScript runtime: {e}"))?;

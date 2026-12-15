@@ -23,7 +23,7 @@ pub(crate) fn prepare(
     requests: &[crate::ai::control::Request],
     group_count: usize,
 ) -> Result<Retained> {
-    let fits = |count| engine::campaign_squad_pool::holds(count, group_count);
+    let fits = |count| engine::ai_pools::squads::holds(count, group_count);
     let maneuvers = crate::ai::control::maneuver_targets(source, requests);
     let mut selected = BTreeMap::new();
     for (ei, (e, indices)) in roster
