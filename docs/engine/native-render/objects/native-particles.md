@@ -631,9 +631,15 @@ callback's input mask and an emitter definition's `+0xb0` are kept from
 their first read. A word inside the block, or a span that faults, is read
 field by field in the guest's order, so a fault is the same fault.
 
-The walk's writes sit in an overlay (`particle_emission::Overlay`). A read
-takes the written bytes under it with one range query, and a store to
-bytes already written does not probe the guest again. A test-only copy of
+The walk's writes sit in an overlay (`particle_emission::Overlay`), kept in
+64-byte aligned chunks with a mask of the bytes written
+(`particle_emission/overlay.rs`, `Writes`). A read finds the few chunks
+under it by a binary search and copies a chunk's written run whole, and
+a store to bytes already written does not probe the guest again. The
+walk's answer turns the chunks into its byte map once, at its return.
+`overlay::tests` holds the chunks to a plain map of bytes, read for
+read and fault for fault, at chunk edges, a faulting span and the
+address space's ends. A test-only copy of
 the field-by-field walk (`particle_walk::reference`) holds the walk to the
 same result on synthetic memory (`particle_walk::tests`).
 
