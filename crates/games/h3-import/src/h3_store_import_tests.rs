@@ -83,7 +83,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
-    assert!(unit_result(&cached, "guardian").unwrap_err().contains("level registered with 1 unresolved"));
+    unit_result(&cached, "guardian").unwrap();
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -105,8 +105,12 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
     let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
     let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
-    let why = unit_result(&sum, "chill").unwrap_err();
-    assert!(why.contains("level registered with 2 unresolved") && why.contains("errors.txt"), "{why}");
+    unit_result(&sum, "chill").unwrap();
+    let mut unregistered = Summary::default();
+    let mut lost = MapReport { stem: "lost".into(), ..MapReport::default() };
+    lost.errors.push((built(Game::Halo3, "levels\\lost", 1).tag.key, "bitmap".into()));
+    unregistered.maps.push(lost);
+    assert!(unit_result(&unregistered, "lost").unwrap_err().contains("1 unresolved"));
     assert_eq!(unit_result(&sum, "missing").unwrap_err(), "bad map");
     assert!(unit_result(&sum, "unreported").is_err());
     unit_result(&sum, "clean").unwrap();

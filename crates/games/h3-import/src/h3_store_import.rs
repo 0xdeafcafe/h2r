@@ -392,6 +392,10 @@ pub fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
 
 /// Only the requested map owns this stamp. Shared diagnostics are already
 /// reported once by the import, and do not belong to each individual map.
+/// A level registered with named tag errors is done: it plays, its errors
+/// stay in `errors.txt`, and it converts again only when the converter
+/// changes. Only a refused map, or one whose level was not registered,
+/// fails its unit and is tried on the next start.
 pub fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
     let map = sum.maps.iter().find(|m| m.stem == name)
         .ok_or_else(|| format!("no conversion report for {name}"))?;
@@ -399,11 +403,8 @@ pub fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
         return Err(why.clone());
     }
     let count = map.rejection_count();
-    if count != 0 {
-        // A cache hit for a requested map also requires a level entry.
-        // Keep the failure receipt so an incomplete conversion is visible.
-        let status = if map.level.entered || map.skipped { "level registered with " } else { "" };
-        return Err(format!("{status}{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
+    if count != 0 && !(map.level.entered || map.skipped) {
+        return Err(format!("{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
     }
     Ok(())
 }
