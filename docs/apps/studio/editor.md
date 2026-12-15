@@ -28,10 +28,13 @@ by the open window (the user sees the edits land) or by `h2-editor
 
 ## Running it
 
-[Open Studio and prepare the game](editor-play.md#launching-studio) with `h2 studio`, or run the editor directly:
+[Open Studio and prepare the game](editor-play.md#launching-studio) with `h2 studio` (from a checkout, `cargo h2 studio`). Editor flags go after `launch`:
 ```
-cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
+cargo h2 studio launch [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
 ```
+
+`cargo h2-all --release` builds `h2` and `h2-editor` in one invocation;
+install them by copying both into one directory.
 
 The package is `studio`; its binary is `h2-editor`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists

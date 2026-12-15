@@ -232,10 +232,14 @@ only what changed and shares the target's `play` objects with
 script tools (`rules`, `variants`, `maps`, `tags`, `firefight`, `forge
 build`, `hud`, `shader` and the rest) are a second binary, `h2-tools`, that
 `h2` runs with the same words; `cargo h2-tools <tool>` builds and runs only
-that one ([cli-tools.md](../h2-tools/cli-tools.md)). Install both, into one directory:
+that one ([cli-tools.md](../h2-tools/cli-tools.md)). `cargo h2-all` builds
+`h2` and Studio's `h2-editor` in one invocation, so their shared crates
+compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
+Install them into one directory:
 
 ```sh
-cargo install --locked --path crates/apps/cli
+cargo h2-all --release
+cp target/release/h2 target/release/h2-editor ~/.cargo/bin/
 cargo install --locked --path crates/apps/h2-tools
 ```
 
