@@ -716,7 +716,7 @@ struct MapLines {
 struct OpenMap {
     name: String,
     map: super::tag_browse::AnyMap,
-    files: crate::app::assets::ResourceFiles,
+    files: assets::ResourceFiles,
     gestalt: Option<tags::sound::Gestalt>,
     sounds: BTreeMap<u32, (tags::sound::SoundHeader, tags::sound::Sound)>,
 }

@@ -66,9 +66,7 @@ fn editor(ui: &Ui, app: &mut App, id: u64, name: &str, primary: bool) {
     ui.text_disabled(format!("Say something in {name}'s voice"));
     if let Some(d) = app.voices.new_lines.draft_mut(id) {
         ui.set_next_item_width(-1.0);
-        ui.input_text_multiline("##new-line-text", &mut d.text, [-1.0, 48.0])
-            .hint(format!("What {name} says"))
-            .build();
+        ui.input_text_multiline("##new-line-text", &mut d.text, [-1.0, 48.0]).build();
     }
     let (text_empty, has_context, busy, asked, variants) = {
         let d = app.voices.new_lines.draft(id).expect("draft");

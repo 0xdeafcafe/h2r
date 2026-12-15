@@ -809,7 +809,7 @@ impl App {
                     Err(e) => fail(self, e),
                 }
             }
-            Step::Ready | Step::Failed(_) => {}
+            Step::Ready | Step::Failed(_) | Step::Cancelled => {}
         }
     }
 
