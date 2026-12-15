@@ -103,6 +103,7 @@ pub mod simulation;
 pub mod external;
 pub mod rules_edit;
 pub mod rules_view;
+pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
