@@ -232,6 +232,14 @@ pub fn install(
             reply["host_light"] = json!(host_light);
             Ok(reply)
         });
+        // The window is waited out on the connection thread, never the game's.
+        agent.add_connection_read(method::HOST_THREADS, |params| {
+            let window = agent_proto::host_threads::parse_window(&params)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, format!("host.threads: {why}")))?;
+            agent_proto::host_threads::measure(window)
+                .map(|r| r.to_value())
+                .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "this host cannot list its threads' CPU"))
+        });
     }
     Ok(())
 }

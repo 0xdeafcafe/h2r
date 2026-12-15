@@ -1503,7 +1503,7 @@ impl Api {
         }
         // A call may write a package: the window's cached set is read
         // again (`app::package_set`). The window's own reads do not.
-        if !matches!(method, m::STUDIO_PERF | m::RULES_VIEW) && !method.starts_with("session.") {
+        if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW) && !method.starts_with("session.") {
             app.packages_changed();
         }
         for p in &mut self.providers {
