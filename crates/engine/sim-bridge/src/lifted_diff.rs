@@ -43,6 +43,9 @@ pub struct Stub {
     /// The callee reads only `al`: the typed call's `eax` is compared on
     /// its low byte.
     pub eax_low: bool,
+    /// The callee reads only `cl`: the typed call's `ecx` is compared on
+    /// its low byte.
+    pub ecx_low: bool,
     /// A second word the callee writes (address, value), on both sides.
     pub second: Option<(u32, u32)>,
     /// The low lane of the `xmm0` the callee answers.
@@ -84,7 +87,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None }
     }
 }
 
@@ -242,7 +245,8 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         ] {
             if let Some(v) = set {
                 let low = (what == "edx" && case.stubs.iter().any(|s| s.target == t.target && s.edx_low))
-                    || (what == "eax" && case.stubs.iter().any(|s| s.target == t.target && s.eax_low));
+                    || (what == "eax" && case.stubs.iter().any(|s| s.target == t.target && s.eax_low))
+                    || (what == "ecx" && case.stubs.iter().any(|s| s.target == t.target && s.ecx_low));
                 let (v, lifted) = if low { (v & 0xff, lifted & 0xff) } else { (v, lifted) };
                 assert_eq!(v, lifted, "{at}: {what}");
             }

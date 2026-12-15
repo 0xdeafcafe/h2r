@@ -241,7 +241,8 @@ call, so no other sim group finishes before it.
 | Folds | `engine/src/sim_collision` into `sim_collision::{bsp, mopp, queries, clusters}` |
 | Seams closed | the 66 entries held by objects, AI, players and effects |
 | Not ported | nothing; it is small and every sim group calls it |
-| Open | the three lifted readers of a hit's surface that a wide BSP needs in Rust ([wide-geometry.md](../wide-geometry.md#ids-at-the-guest-boundary)), each a `replaces_guest` body with a differential against its lifted one: the item impulse `0x10cf80` (with the rest record copy `0x10b850`, which holds the hit), the pathfinding sector of a hit `0x1fa3a0`, and the face records `0x245850` under the volume query's wide arm; all still lifted |
+| Readers of a hit's surface | the item impulse `0x10cf80` and the pathfinding sector of a hit `0x1fa3a0`, `replaces_guest` bodies in `sim_bridge::sim_hit_readers` with differentials against their lifted ones; the rest record copy `0x10b850` and the sector callers `0x26d100`, `0xdfdb0`, `0xf1070` stay lifted, with a hook at the site that takes a wide hit ([wide-geometry.md](../wide-geometry.md#the-readers-of-a-hits-surface)) |
+| Open | the face records `0x245850` under the volume query's wide arm ([wide-geometry.md](../wide-geometry.md#ids-at-the-guest-boundary)); still lifted |
 
 ### Effects, particles, decals, functions
 

@@ -158,7 +158,7 @@ actor 1 to 6 world units above its sector's plane meets there:
 
 | Test | Where | Compares | Above the plane |
 |---|---|---|---|
-| sector under a point, `0x1fa3a0` | guest; seam `crates/engine/sim-ai/src/x/coll.rs:118` | 2D, along the surface plane's axis | accepted |
+| sector under a point, `0x1fa3a0` | Rust (`sim_bridge::sim_hit_readers::sector`, a `replaces_guest` entry), called as a guest function; seam `crates/engine/sim-ai/src/x/coll.rs:118` | 2D, along the surface plane's axis | accepted |
 | mesh trace `0x26c590`, sweep `0x26ccb0`, crossing `0x26c380` | `crates/engine/sim-ai/src/x/path.rs:85`, `:173`; `firing_positions/eval.rs:172` | 2D | accepted |
 | region frame moves `0x210310`, `0x2104b0`, `0x210690`, `0x210850` | `crates/engine/sim-ai/src/path/refs.rs:330`, `:419`, `:444`, `:468` | none: a point in no region is copied | accepted |
 | path start `0x2713f0` | `crates/engine/sim-ai/src/path/build2.rs:252` | the start's height above -1000 | accepted |
