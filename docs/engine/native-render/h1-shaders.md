@@ -171,9 +171,9 @@ its light is occluded by the level's geometry. The volume has grids only in
 clusters under openness 0.8, so a lamp in an open cluster lights through
 the glow lights alone, which compact patches cast (unshadowed spheres of
 at most 6 units; [dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
-"Probe volume"; [glow-lights.md](lighting/glow-lights.md)). A Halo 1
-additive shader without radiosity power keeps the `lightmap_emission` 1
-retail's `one_add_illum` instances carry, so it emits too.
+"Probe volume"; [glow-lights.md](lighting/glow-lights.md)). Every other
+shader writes `lightmap_emission` 0, an additive one too (retail's
+`one_add_illum` instances hold 1): it glows on screen and lights no probe.
 
 Tests: `h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`;
 on the disc `shad_rebuild::hangemhighs_blue_light_carries_its_radiosity_emission`
