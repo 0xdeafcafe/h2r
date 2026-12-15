@@ -1,0 +1,161 @@
+//! `hud.damage`: a local user's damage feedback, checkable without eyes
+//! (docs/extensions/agent/agent-api-host.md, "Damage feedback: `hud.damage`").
+//!
+//! `{user?}` (0 to 3, default 0) answers, at a game boundary:
+//!
+//! - `flash`: the screen flash the frame draws now
+//!   (`engine::sim_objects::damage_flash::showing`), or null;
+//! - `hits`: the user's hits of the last few seconds, newest first, each
+//!   with what the HUD's glow takes from it
+//!   (`render_bridge::native_hud::damage_glow::lit`);
+//! - `glows`: the slots a Halo-3-style HUD draws now (at most four);
+//! - `drawn`: what the HUD draw did on its last frame
+//!   (`damage_glow::drawn`), or null before one.
+//!
+//! A slot's `rect` is in the view's guest pixels and `rect_1280x720` in a
+//! 1280 by 720 view of the same aspect rule (height units), so a reading
+//! compares with a capture.
+
+use agent_proto::{RpcError, code, method};
+use engine::sim_objects::damage_flash;
+use guest_layout::memory::GuestMemory;
+use render_bridge::native_hud::damage_glow::{self, Lit, Source};
+use hud_kit_core::damage_glow::{Flash, Glow};
+use serde_json::{Value, json};
+
+fn invalid(why: impl Into<String>) -> RpcError {
+    RpcError::new(code::INVALID_PARAMS, why)
+}
+
+/// The user the params name.
+pub fn user_of(params: &Value) -> Result<u32, RpcError> {
+    match params {
+        Value::Null => Ok(0),
+        Value::Object(o) => {
+            if let Some(k) = o.keys().find(|k| k.as_str() != "user") {
+                return Err(invalid(format!("hud.damage takes user, not {k:?}")));
+            }
+            match o.get("user") {
+                None => Ok(0),
+                Some(v) => v.as_u64().filter(|&u| u < 4).map(|u| u as u32).ok_or_else(|| invalid("user: wants 0 to 3")),
+            }
+        }
+        _ => Err(invalid("hud.damage wants {user?}")),
+    }
+}
+
+fn flash_json(f: &Flash) -> Value {
+    json!({
+        "duration": f.duration, "fade": f.fade, "size": f.size, "inner": f.inner, "outer": f.outer,
+        "colour_argb": f.colour,
+    })
+}
+
+/// A slot in a view `view` (left, top, right, bottom) and in 1280 by 720.
+pub fn glow_json(g: &Glow, view: [f32; 4]) -> Value {
+    let side = if g.centre[0].abs() < 1e-4 && g.centre[1].abs() < 1e-4 {
+        "centre"
+    } else if g.centre[1].abs() >= 0.5 - 1e-4 {
+        if g.centre[1] < 0.0 { "top" } else { "bottom" }
+    } else if g.centre[0] < 0.0 {
+        "left"
+    } else {
+        "right"
+    };
+    json!({
+        "side": side,
+        "centre": g.centre, "radius": g.radius,
+        "peak_alpha": g.peak, "wash_alpha": g.wash, "rgb": g.rgb,
+        "rect": damage_glow::rect(g, view),
+        "rect_1280x720": damage_glow::rect(g, [0.0, 0.0, 1280.0, 720.0]),
+    })
+}
+
+fn hit_json(l: &Lit, view: [f32; 4]) -> Value {
+    let (source, flash) = match l.flash {
+        Some((Source::Effect, f)) => (json!("effect"), flash_json(&f)),
+        Some((Source::Default(name), f)) => (json!(format!("default: {name}")), flash_json(&f)),
+        None => (json!("none: the effect has no directional flash and no HUD default claims the marker"), Value::Null),
+    };
+    json!({
+        "tick": l.hit.tick,
+        "age_s": l.age,
+        "effect": format!("{:#010x}", l.hit.effect.raw()),
+        "shielded": l.hit.shielded,
+        "from_world": l.hit.from,
+        "from_view": l.view,
+        "source": source,
+        "flash": flash,
+        "strength": l.strength,
+        "glow": l.glow.map(|g| glow_json(&g, view)),
+    })
+}
+
+/// The read for local user `user`.
+pub fn read(m: &dyn GuestMemory, user: u32) -> Value {
+    let view = scene_extract::hud::screen(m)
+        .map(|s| {
+            let [top, left, bottom, right] = s.window.map(f32::from);
+            [left, top, right, bottom]
+        })
+        .filter(|[l, t, r, b]| r > l && b > t)
+        .unwrap_or([0.0, 0.0, 640.0, 480.0]);
+    let aspect = (view[2] - view[0]) / (view[3] - view[1]);
+    let lit = damage_glow::lit(m, user, aspect);
+    let glows: Vec<Value> = lit.iter().filter_map(|l| l.glow).take(4).map(|g| glow_json(&g, view)).collect();
+    let flash = damage_flash::showing(m, user).ok().flatten().map(|s| {
+        json!({
+            "type": s.kind, "priority": s.priority, "fade": s.fade,
+            "colour_argb": s.colour, "peak": s.peak, "intensity": s.intensity,
+            "ticks_left": s.ticks_left, "duration_ticks": s.duration_ticks, "seconds_left": s.seconds_left,
+        })
+    });
+    let drawn = damage_glow::drawn(user).map(|d| {
+        json!({
+            "tick": d.tick, "marked": d.marked, "window": d.window, "cells": d.cells, "placed": d.placed,
+            "glows": d.glows.iter().map(|g| glow_json(g, d.window)).collect::<Vec<_>>(),
+        })
+    });
+    json!({
+        "user": user,
+        "shielded": damage_flash::shielded(m, user).ok().flatten(),
+        "view": view,
+        "flash": flash,
+        "hits": lit.iter().map(|l| hit_json(l, view)).collect::<Vec<_>>(),
+        "glows": glows,
+        "drawn": drawn,
+    })
+}
+
+/// Registers `hud.damage` on `agent`.
+pub fn install(agent: &agent::Agent) {
+    agent.add_game_method(method::HUD_DAMAGE, agent::Access::Read, |params, ctx| {
+        let user = user_of(&params)?;
+        ctx.with_guest(|m| Ok(read(&*m, user)))
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_user_is_0_to_3_and_nothing_else_is_taken() {
+        assert_eq!(user_of(&Value::Null).unwrap(), 0);
+        assert_eq!(user_of(&json!({"user": 2})).unwrap(), 2);
+        for p in [json!({"user": 4}), json!({"user": "x"}), json!({"who": 1}), json!(3)] {
+            assert_eq!(user_of(&p).unwrap_err().code, code::INVALID_PARAMS, "{p}");
+        }
+    }
+
+    #[test]
+    fn a_slot_names_its_edge_and_its_square_at_1280_by_720() {
+        let g = Glow { centre: [16.0 / 9.0 / 2.0, 0.0], radius: 0.35, peak: 0.2, wash: 0.025, rgb: [0.9, 0.0, 0.0] };
+        let v = glow_json(&g, [0.0, 0.0, 1280.0, 720.0]);
+        assert_eq!(v["side"], "right");
+        let r: Vec<f64> = v["rect_1280x720"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!((r[0] - 1028.0).abs() < 1e-3 && (r[3] - 612.0).abs() < 1e-3, "{r:?}");
+        let below = Glow { centre: [0.0, 0.5], ..g };
+        assert_eq!(glow_json(&below, [0.0, 0.0, 640.0, 480.0])["side"], "bottom");
+    }
+}

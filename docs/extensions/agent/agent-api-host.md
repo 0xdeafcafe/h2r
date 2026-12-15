@@ -790,6 +790,23 @@ Rust walk gives a widget its four inputs). Names are `shield`, `body`,
 (`16`, `0x31`); `null` lets one go and `clear` lets every one go. Nothing in
 the simulation reads the table. It answers `{held: {"<byte>": value}}`.
 
+### Damage feedback: `hud.damage`
+
+`hud.damage {user?}` reads what a hit shows one local user (`user` 0 to 3,
+default 0), so a hit is checkable without a screenshot
+(`game_core::hud_damage`). It answers:
+
+| Field | Meaning |
+|---|---|
+| `user`, `shielded`, `view` | the user, whether its unit's shield is above 0, the HUD window (left, top, right, bottom) in pixels, 640 by 480 when none is read |
+| `flash` | the full-screen flash now showing, or null: `type` (1 lighten), `priority`, `fade`, `colour_argb`, `peak` (the written intensity), `intensity` (this frame's, after the fade), `ticks_left`, `duration_ticks`, `seconds_left` ([damage-flash.md](../../engine/sim-objects/damage-flash.md)) |
+| `hits[]` | the unit's recent hits: `tick`, `age_s`, `effect` (the `jpt!` datum), `shielded` at the hit, `from_world` and `from_view` (the direction it came from), `source` (`effect`; `default: <name>` from the HUD's game; `none: ...` says why nothing lights), the `flash` used, `strength` (0 to 1 after the fade) and its `glow` |
+| `glows[]` | each lit glow slot, up to four: `side` (`left`, `right`, `top`, `bottom`, `centre`), `centre` and `radius` in view units, `peak_alpha`, `wash_alpha`, `rgb`, `rect` in view pixels and `rect_1280x720` |
+| `drawn` | the HUD's last draw of the glow: `tick`, `marked` (the HUD has the marker widget), `window`, `glows`, `cells`, `placed` (the host was placed this frame) |
+
+A glow listed under `glows` but missing from `drawn` names the step that
+dropped it: no marker, no placed host, or no cells.
+
 ### Crawling the menus
 
 On a running agent-enabled game, place a signed-in profile with a recent

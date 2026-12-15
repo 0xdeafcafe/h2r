@@ -33,6 +33,8 @@ pub fn tick_starts() {
 pub fn damage_report(g: &Guest, report: u32, victim: u32) {
     if let Ok(d) = ::sim_objects::damage::damage(mem(g), report, Datum(victim)) {
         events::push(SimEvent::Damage(d));
+        // The HUD's damage glow reads a player's hits from here.
+        ::sim_objects::recent_hits::record(&d);
         if d.depleting()
             && let Some(kill) = ::sim_objects::damage::actor_killed(mem(g), report, d.victim)
         {

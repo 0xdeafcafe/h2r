@@ -140,6 +140,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_weapon_fire::install(b);
     crate::sim_melee::install(b);
     install_events(b);
+    crate::sim_damage_flash::install(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
     b.raw().observe_before(&points::CACHE_TAGS_LOAD, CURVE_ARM_RESET, |_| {
@@ -505,6 +506,17 @@ mod tests {
             let chain = &plan.chains[&point.base];
             assert!(chain.observe_before.iter().any(|h| h.label == label), "{}", point.name);
         }
+    }
+
+    #[test]
+    fn a_converted_effects_flash_wraps_the_damage_feedback() {
+        let mut registry = Registry::new(Switches::defaults());
+        registry.add(&SimNative::for_tests()).unwrap();
+        let plan = registry.build(&Base).unwrap();
+        let chain = &plan.chains[&points::DAMAGE_FLASH.base];
+        let label = crate::sim_damage_flash::LABEL;
+        assert!(chain.before.iter().any(|h| h.label == label));
+        assert!(chain.after.iter().any(|h| h.label == label));
     }
 
     #[test]

@@ -353,6 +353,11 @@ pub mod method {
     /// {<index or name>: number|null}}`, `{clear: true}`): the sim never
     /// reads them. Answers the table held (docs/apps/studio/benches.md, H3).
     pub const HUD_INPUTS_SET: &str = "hud.inputs.set";
+    /// A local user's damage feedback (`{user?}`): the screen flash drawn
+    /// now, the recent hits with the glow each makes, the glows and what the
+    /// HUD draw did on its last frame (docs/extensions/agent/agent-api-host.md,
+    /// "Damage feedback: `hud.damage`").
+    pub const HUD_DAMAGE: &str = "hud.damage";
     /// The game type markers the last present drew, and what the 256
     /// budget left out ([`crate::MarkersParams`]).
     pub const RENDER_MARKERS: &str = "render.markers";

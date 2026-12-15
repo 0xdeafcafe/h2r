@@ -68,7 +68,9 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
 /// A vehicle's phantom carries all four of Halo 3's sphere sets.
-pub const CONVERTER: u32 = 261;
+/// Damage effects carry their response's directional flash (the HUD's damage glow); a
+/// damage response's classes come before the effect's own player responses.
+pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same

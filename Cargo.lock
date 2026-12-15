@@ -4950,6 +4950,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "h3-tags",
+ "hud-kit-core",
  "level-packs",
  "logging",
  "map",
