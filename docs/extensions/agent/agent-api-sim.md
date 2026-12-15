@@ -212,6 +212,7 @@ Native relay `intel` marks the stores at deck X + 6, 3.5 units farther
 from the centreline than deck Y and yard Z + 0.03. Enter within 1.2
 horizontal units to collect it. The HUD favours the room while more than
 two defenders remain and tracks the nearest survivor during cleanup.
+
 The relay also marks its pickup when no living defender occupies that
 control. A player can take the intel during combat. Delivery, extraction
 and sweep completion all require clearance and have no timer.
@@ -247,7 +248,9 @@ through the game camera in `game-render/src/hud_overlay/incursion.rs`.
 
 The score builds from quiet exploration as a defender approaches from 50
 to 20 units. Contact within 20 units latches until outside 30. Damage to
-the player or losing a defender can also start the combat mix. The mix
+the player or losing a defender can also start the combat mix.
+
+The mix
 holds for 12 seconds after contact and crossfades through lulls. Carrying
 intel after clearance gives a quieter passage. Completion plays the ending once.
 
@@ -276,8 +279,10 @@ With native crews, `flyover_role` selects support, pressure or none.
 `flyover_variant` selects among available aircraft for that role.
 Top-level `flyover` selects one unpiloted crossing
 beyond the objective. Use `1` for positive Y, `-1` for negative Y or omit it
-for no pass (`0`). The host checks terrain and hull clearance, uses the local
-vehicle tag and drives the ship flight over 300 ticks. A missing tag or high
+for no pass (`0`).
+
+The host checks terrain and hull clearance, uses the local
+vehicle tag and drives a Banshee for 300 ticks or a transport for 420. A missing tag or high
 roof skips the flight.
 
 Track `native.flyover` for direction, phase, object

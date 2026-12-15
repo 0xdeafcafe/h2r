@@ -36,6 +36,7 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 companion at launch. Both settings default to Director.
 
 In native play Sweep requires clearing the defenders and reaching the upper deck.
+
 Recover marks the stores while the garrison is strong. Once its guards
 move away, enter the room to take the intel even during combat. Clear
 the remaining defenders and deliver to the marked control. Losing the
@@ -69,7 +70,9 @@ The [host](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
-`native_refusal` if unavailable. The portal opens first. A living player
+`native_refusal` if unavailable. The portal opens first.
+
+A living player
 on either fork activates the encounter 44 world units before the Marine
 on foot or 80 in a vehicle. Both distances are measured
 along the route's X axis.
@@ -81,7 +84,9 @@ controls their turns after placement.
 
 The Director selects ten defenders for compact layouts and twelve for
 wide ones. A vehicle rush can add one defender and hostile traffic.
-Two successive sites cannot both escalate. A death reduces the next
+Two successive sites cannot both escalate.
+
+A death reduces the next
 garrison to six. Finishing with the Marine alive earns support. The
 layout network proposes the site and rules choose the response from
 travel evidence, the previous roster and the objective receipt.
