@@ -52,8 +52,8 @@ impl App {
                 }
             }
         }
-        for title in self.unsaved_script_drafts() {
-            push_unique(&mut out, title);
+        for key in self.unsaved_script_drafts() {
+            push_unique(&mut out, key.title());
         }
         out
     }

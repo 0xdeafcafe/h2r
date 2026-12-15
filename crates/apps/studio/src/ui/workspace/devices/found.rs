@@ -4,7 +4,7 @@
 use super::Panel;
 use crate::app::App;
 use crate::device_build::{Action, Target};
-use crate::device_discovery::Slot;
+use crate::device_discovery::{self, Slot};
 use crate::theme;
 use crate::ui::controls;
 use dear_imgui_rs::Ui;
@@ -96,8 +96,12 @@ impl Panel {
 
     /// Disc images, imported levels and custom maps on this Mac. A disc
     /// image fills its field; imported levels go through the carry step
-    /// (`device_build::Options::carry`); anything else says why it stays.
+    /// (`device_build::Options::carry`); a custom map is picked by name
+    /// (`custom=`); anything else says why it stays.
     pub(super) fn detected_content(&mut self, ui: &Ui, app: &App, action: Action) {
+        // The picks first, whatever the look found: a pick it no longer
+        // offers keeps its way out even when the look found nothing.
+        self.custom_selection(ui, app);
         let Some(found) = &app.device_build.scan.found else {
             return;
         };
@@ -138,6 +142,22 @@ impl Panel {
                     &format!("{}  ·  carried from {}", item.label, carry.iso.display()),
                     None,
                 );
+            } else if let Some(custom) = &item.custom {
+                // A custom map: picking it adds it to `custom=`; the row
+                // says what goes with it and its size.
+                let on = self.custom.contains(&custom.name);
+                let text = format!("{}  ·  {}##device-custom-{i}", item.label, custom.summary());
+                if ui.selectable_config(text).selected(on).build() {
+                    if on {
+                        self.custom.retain(|n| n != &custom.name);
+                    } else {
+                        self.custom.push(custom.name.clone());
+                    }
+                    self.error = None;
+                }
+                if ui.is_item_hovered() {
+                    ui.set_item_tooltip(&item.path);
+                }
             } else {
                 let why = item.unavailable.as_deref().unwrap_or("Not carried");
                 controls::note(ui, &format!("{}  ·  {why}", item.label), Some(theme::DIM));
@@ -160,5 +180,49 @@ impl Panel {
                 self.error = None;
             }
         }
+    }
+
+    /// The custom maps picked, drawn whatever the last look found (none,
+    /// nothing, or a list without them): each pick it does not offer says
+    /// so, with **Remove missing map**, and **Clear selection** drops every
+    /// pick. Nothing while none is picked.
+    fn custom_selection(&mut self, ui: &Ui, app: &App) {
+        if self.custom.is_empty() {
+            return;
+        }
+        let missing = device_discovery::missing_picks(app.device_build.scan.found.as_ref(), &self.custom);
+        for name in &missing {
+            controls::note(ui, &format!("{name}  ·  not offered by the last look"), Some(theme::WARN));
+        }
+        if self.remove_missing(ui, app, "device-custom-remove-missing") {
+            if self.custom.is_empty() {
+                return;
+            }
+            controls::same_line_if_fits(ui, "Clear selection");
+        }
+        let picked = match self.custom.len() {
+            1 => "Clear selection".to_owned(),
+            n => format!("Clear selection ({n})"),
+        };
+        if controls::action(ui, &picked, "device-custom-clear") {
+            self.custom.clear();
+            self.error = None;
+        }
+    }
+
+    /// **Remove missing map** (`id`, one per place it is drawn): drops the
+    /// custom map picks the last look does not offer, which the command
+    /// refuses. Drawn only when there are some; true when it was drawn.
+    pub(super) fn remove_missing(&mut self, ui: &Ui, app: &App, id: &str) -> bool {
+        let missing = device_discovery::missing_picks(app.device_build.scan.found.as_ref(), &self.custom);
+        if missing.is_empty() {
+            return false;
+        }
+        let label = if missing.len() == 1 { "Remove missing map".to_owned() } else { format!("Remove {} missing maps", missing.len()) };
+        if controls::action(ui, &label, id) {
+            self.custom.retain(|n| !missing.contains(n));
+            self.error = None;
+        }
+        true
     }
 }

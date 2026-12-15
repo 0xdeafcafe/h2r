@@ -942,14 +942,16 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
 
     // The click previews the tag in a tab, its fields editable at once,
-    // the map's tags in a column beside it and the scope chip in the head.
+    // the map's tags in a column beside it and the write chip in the head,
+    // its edits for this map only.
     app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
     assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
-    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
+    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
+    assert!(words.ends_with(" only"), "edits reach this map only: {words}");
     shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
 
     // Another tag clicked in the column takes the preview tab (the words

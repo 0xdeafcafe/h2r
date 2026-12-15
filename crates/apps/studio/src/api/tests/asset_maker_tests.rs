@@ -224,11 +224,177 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     std::fs::write(&script, SCRIPT.replace("'made'", "'again'")).unwrap();
     let again = app.make_code_tick().expect("the edited script runs again");
     assert_ne!(again, id);
-    // The owner's Keep puts the script, its values and the output in the package.
-    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
+    // The run before the edit no longer matches the script: Keep refuses it
+    // and writes nothing.
+    let stale = api.call(&mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
+    assert_eq!(code_of(stale), code::REFUSED);
+    assert!(!t.path("data/packages/mine/generators").exists());
+    let r = loop {
+        let r = call(&mut api, &mut app, m::MAKE_CODE_RESULT, json!({"id": again}));
+        if r["state"] != "running" {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(r["state"], "done", "{r}");
+    assert_eq!(r["script_current"], true);
+    // The window shows this script's newest run, and its Sound maker does
+    // not keep a bitmap.
+    assert_eq!(app.make_code_latest(&script), Some(again));
+    let as_sound = app.make_code_keep_as(crate::app::new_asset::Made::Sound, again, "mine", "ui\\swatch", false);
+    assert!(matches!(as_sound, Err(crate::app::assets::CopyRefusal::Refused(_))), "{as_sound:?}");
+    // The owner's Keep puts the output, the script and its values in the
+    // package: the recipe in the asset's own folder.
+    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\swatch"}));
     assert_eq!(k["tag"], "tag:bitm:ui\\swatch");
-    let gens = t.path("data/packages/mine/generators");
-    assert!(std::fs::read_to_string(gens.join("swatch.py")).unwrap().contains("--describe"));
-    assert!(std::fs::read_to_string(gens.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
-    assert!(std::fs::read_to_string(gens.join("swatch.generator.json")).unwrap().contains("script_sha256"));
+    let recipe = t.path("data/packages/mine/generators/bitmaps/swatch");
+    assert!(std::fs::read_to_string(recipe.join("swatch.py")).unwrap().contains("'again'"));
+    assert!(std::fs::read_to_string(recipe.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
+    let record = std::fs::read_to_string(recipe.join("swatch.generator.json")).unwrap();
+    assert!(record.contains("script_sha256") && record.contains("generators/bitmaps/swatch/swatch.py"), "{record}");
+    // A second asset kept from the same script under another tag gets its
+    // own recipe folder; the first one's files are untouched.
+    let first = std::fs::read(recipe.join("swatch.params.json")).unwrap();
+    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\patch"}));
+    assert_eq!(k["tag"], "tag:bitm:ui\\patch");
+    assert!(t.path("data/packages/mine/generators/bitmaps/patch/swatch.py").is_file());
+    assert_eq!(std::fs::read(recipe.join("swatch.params.json")).unwrap(), first);
+    // A leftover recipe where a new asset's would go is refused unless replaced.
+    let leftover = t.path("data/packages/mine/generators/bitmaps/badge");
+    std::fs::create_dir_all(&leftover).unwrap();
+    std::fs::write(leftover.join("old.py"), "old").unwrap();
+    let keep = |replace: bool| json!({"id": again, "package": "mine", "tag": "ui\\badge", "replace": replace});
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_KEEP, keep(false))), code::REFUSED);
+    assert!(leftover.join("old.py").is_file());
+    assert!(!t.path("data/packages/mine/bitmaps/badge.png").exists(), "nothing imported");
+    call(&mut api, &mut app, m::MAKE_CODE_KEEP, keep(true));
+    assert!(!leftover.join("old.py").exists());
+    assert!(leftover.join("swatch.py").is_file());
+}
+
+#[test]
+fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing() {
+    let t = Temp::new("make-kinds");
+    let (mut api, mut app, requests) = open(&t);
+    let before = std::fs::read(t.path("data/packages/mine/package.toml")).unwrap();
+    let r = call(&mut api, &mut app, m::MAKE_KINDS, json!({}));
+    assert_eq!(r["source"], "fake");
+    let kinds = r["kinds"].as_array().unwrap();
+    let ids: Vec<&str> = kinds.iter().map(|k| k["kind"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["bitmap", "sound", "model", "shader", "material", "effect"]);
+    let cell = |kind: &str, route: &str| kinds.iter().find(|k| k["kind"] == kind).unwrap()[route].clone();
+    // The bitmap's two makers run here: a local package, the fake source.
+    assert_eq!(cell("bitmap", "classic")["state"], "ready", "{}", cell("bitmap", "classic"));
+    let ai = cell("bitmap", "ai");
+    assert_eq!(ai["state"], "ready", "{ai}");
+    assert_eq!(ai["source"], "fake");
+    assert!(ai["methods"].as_array().unwrap().contains(&json!("make.like")));
+    assert!(ai["input"].as_str().unwrap().contains("never a retail picture"));
+    // Kinds with no generator say so; the material needs a block-out.
+    for kind in ["sound", "model", "shader", "effect"] {
+        let c = cell(kind, "ai");
+        assert_eq!(c["state"], "none", "{kind}");
+        assert!(c["none"].as_str().is_some_and(|why| !why.is_empty()), "{kind}");
+    }
+    for kind in ["sound", "model", "shader", "effect"] {
+        assert_eq!(cell(kind, "classic")["state"], "ready", "{kind}: {}", cell(kind, "classic"));
+    }
+    assert_eq!(cell("material", "classic")["state"], "needs");
+    assert_eq!(cell("material", "classic")["missing"], json!(["a block-out map open"]));
+    // One kind, and a kind there is none of.
+    let one = call(&mut api, &mut app, m::MAKE_KINDS, json!({"kind": "sound"}));
+    assert_eq!(one["kinds"].as_array().unwrap().len(), 1);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_KINDS, json!({"kind": "texture"}))), code::INVALID_PARAMS);
+    // Reading the table generates and writes nothing.
+    assert!(requests.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(t.path("data/packages/mine/package.toml")).unwrap(), before);
+}
+
+#[test]
+fn the_window_makes_nothing_before_a_maker_is_chosen_and_refuses_one_studio_lacks() {
+    use crate::app::asset_maker::{MakeKind, MakeRoute};
+    let t = Temp::new("make-choose");
+    let (_, mut app, requests) = open(&t);
+    assert!(app.maker.ui.chosen.is_none());
+    let why = app.make_choose(MakeKind::Sound, MakeRoute::Ai).unwrap_err();
+    assert!(why.contains("no sound-effect generator"), "{why}");
+    assert!(app.maker.ui.chosen.is_none());
+    let cell = app.make_choose(MakeKind::Bitmap, MakeRoute::Ai).unwrap();
+    assert_eq!(cell.state(), "ready");
+    assert_eq!(app.maker.ui.chosen, Some((MakeKind::Bitmap, MakeRoute::Ai)));
+    // Choosing starts nothing: the window's Make three like it does.
+    assert!(requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
+    let t = Temp::new("make-like-preview");
+    let (mut api, mut app, _) = open(&t);
+    let (gated, go) = FakeSource::gated();
+    app.imagegen.set_source(Arc::new(gated));
+    let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+    let keep = json!({"set": set, "candidate": 0, "package": "mine", "tag": "ui\\early"});
+    let early = api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone());
+    assert_eq!(code_of(early), code::REFUSED);
+    assert!(!t.path("data/packages/mine/bitmaps/early.png").exists());
+    assert_eq!(call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["sheet_state"], "pending");
+    // The sheet fails (its original is gone): it says why, Keep stays
+    // refused, and it is not built again until Retry preview.
+    let original = std::path::PathBuf::from(
+        call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["original"]["path"].as_str().unwrap(),
+    );
+    let bytes = std::fs::read(&original).unwrap();
+    std::fs::remove_file(&original).unwrap();
+    go.send(()).unwrap();
+    let failed = finish(&mut api, &mut app, set);
+    assert_eq!(failed["sheet_state"], "failed", "{failed}");
+    assert!(failed["sheet_error"].as_str().is_some_and(|e| !e.is_empty()), "{failed}");
+    std::fs::write(&original, bytes).unwrap();
+    let again = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
+    assert_eq!(again["sheet_state"], "failed", "a failed sheet waits for Retry preview");
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone())), code::REFUSED);
+    app.make_like_retry_sheet(set);
+    let done = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
+    assert_eq!(done["sheet_state"], "ready", "{done}");
+    assert!(done["sheet"].is_string(), "{done}");
+    let k = call(&mut api, &mut app, m::MAKE_LIKE_KEEP, keep);
+    assert_eq!(k["tag"], "tag:bitm:ui\\early");
+}
+
+#[test]
+fn the_window_keeps_only_the_set_made_like_the_image_it_is_on() {
+    let t = Temp::new("make-like-mine");
+    let (mut api, mut app, _) = open(&t);
+    assert_eq!(app.make_like_latest("floor", 0), None, "no set yet");
+    let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+    finish(&mut api, &mut app, set);
+    assert_eq!(app.make_like_latest("floor", 0), Some(set));
+    // Another image has no candidates: the window shows none, and a Keep
+    // of this set for it is refused and writes nothing.
+    assert_eq!(app.make_like_latest("floor", 1), None);
+    assert_eq!(app.make_like_latest("other", 0), None);
+    let wrong = app.make_like_keep_for(("floor", 1), set, 0, "mine", "ui\\wrong");
+    assert!(matches!(wrong, Err(crate::app::assets::CopyRefusal::Refused(_))), "{wrong:?}");
+    assert!(!t.path("data/packages/mine/bitmaps/wrong.png").exists());
+    let k = app.make_like_keep_for(("floor", 0), set, 0, "mine", "ui\\right").unwrap();
+    assert_eq!(k["tag"], "tag:bitm:ui\\right");
+}
+
+#[test]
+fn a_classic_maker_imports_its_file_into_the_windows_package_and_tag() {
+    use crate::app::asset_maker::MakeKind;
+
+    let t = Temp::new("make-import");
+    let (_api, mut app, _) = open(&t);
+    let png = t.path("swatch.png");
+    std::fs::write(&png, bitmap_edit::encode_png(2, 2, &[200u8; 16]).unwrap()).unwrap();
+    let said = app.make_import(MakeKind::Bitmap, &png, "mine", "ui\\imported").unwrap();
+    assert!(said.contains("tag:bitm:ui\\imported") && said.contains("mine"), "{said}");
+    assert!(t.path("data/packages/mine/bitmaps/imported.png").is_file());
+    // No tag given: the file's name makes one, as a dropped file's does.
+    let png = t.path("second.png");
+    std::fs::write(&png, bitmap_edit::encode_png(2, 2, &[90u8; 16]).unwrap()).unwrap();
+    assert!(app.make_import(MakeKind::Bitmap, &png, "mine", "").unwrap().contains("bitmaps\\second"));
+    // A kind that is not made from a file is refused.
+    assert!(app.make_import(MakeKind::Shader, &png, "mine", "x").is_err());
 }

@@ -5,7 +5,7 @@ use crate::app::frame::Scope;
 
 /// The mark a tag's tab carries after its name. A tag edited for this
 /// scenario carries none: the tag head under the strip already says
-/// **Editable for <map> only**. A shared tag keeps its warning, since an
+/// **<map> only** on its write chip. A shared tag keeps its warning, since an
 /// edit to it reaches every map that uses it.
 pub(super) fn chip(scope: Option<&Scope>) -> Option<&'static str> {
     match scope {
@@ -42,6 +42,39 @@ pub(super) fn menu_explain(scope: Option<&Scope>, title: &str, dirty: bool) -> S
     if dirty { format!("Unsaved \u{b7} {what}") } else { what }
 }
 
+/// Tab names told apart: a name two tabs share gains the nearest part of
+/// its key that differs from the others' (`kit · test` beside
+/// `kit · other`), so two tags of one name, or one tag of two groups,
+/// read apart. A name no other tab shares stays as it is.
+pub(super) fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
+    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
+            if twins.is_empty() {
+                return name.clone();
+            }
+            let mine = &parts[i];
+            // The part nearest the end, counted from the end, where every
+            // twin's key differs from this one, else where one of them does.
+            let differ = |j: usize, back: usize| {
+                let theirs = &parts[j];
+                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
+            };
+            let differs = (1..=mine.len())
+                .find(|&back| twins.iter().all(|&j| differ(j, back)))
+                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
+            match differs.map(|back| &mine[mine.len() - back]) {
+                Some(part) if part != name => format!("{name} \u{b7} {part}"),
+                _ => name.clone(),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +101,20 @@ mod tests {
     fn the_overflow_row_says_where_edits_land_else_the_title() {
         assert_eq!(menu_explain(None, "Scripts", false), "Scripts");
         assert_eq!(menu_explain(Some(&Scope::Everywhere), "warthog", true), "Unsaved \u{b7} Shared: edits apply to every map that uses this tag");
+    }
+
+    #[test]
+    fn tabs_of_one_name_are_told_apart_by_their_keys() {
+        let s = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let names = s(&["kit", "kit", "kit", "Rules"]);
+        let keys = s(&[
+            "tag:alpha:itmc:objects\\test\\kit",
+            "tag:alpha:itmc:objects\\other\\kit",
+            "tag:alpha:weap:objects\\test\\kit",
+            "rules",
+        ]);
+        assert_eq!(told_apart(&names, &keys), s(&["kit \u{b7} test", "kit \u{b7} other", "kit \u{b7} weap", "Rules"]));
+        // No part differs: the name stays.
+        assert_eq!(told_apart(&s(&["a", "a"]), &s(&["x:a", "x:a"])), s(&["a", "a"]));
     }
 }
