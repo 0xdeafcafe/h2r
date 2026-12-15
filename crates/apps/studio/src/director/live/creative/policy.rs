@@ -217,15 +217,23 @@ pub(super) fn propose_with_menu(
     attempt: u32,
     menu: MenuOptions,
 ) -> (Plan, Value) {
-    select(seed, slot, signals, history, attempt, menu, Strategy::Novel)
+    select(
+        seed,
+        slot,
+        signals,
+        history,
+        attempt,
+        menu,
+        Strategy::Responsive,
+    )
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Strategy {
+    #[cfg(test)]
     Novel,
     #[cfg(test)]
     Single,
-    #[cfg(test)]
     Responsive,
     #[cfg(test)]
     Light,
@@ -235,7 +243,6 @@ enum Strategy {
 
 // Tie-break on physical choices after enforcing the same repetition limit.
 // No evidence adds exactly zero. Visits are independent of required walking.
-#[cfg(test)]
 fn affinity(plan: &Plan, [high, drive, walk, yard, deck, back]: [f32; 6]) -> f32 {
     let d = &plan.design;
     let Some(s) = d.shape else { return 0. };
@@ -270,7 +277,7 @@ fn select(
     let mut x = context(signals, history);
     let mut rng = Stream((u64::from(seed) << 32) | (u64::from(slot) << 8) | u64::from(attempt));
     // Fresh latent draws for solver retries. No slot number enters a head.
-    // Keep the most distinct whole proposal, never splice together heads
+    // Keep one responsive whole proposal, never splice together heads
     // from different draws or force a cadence of open and covered spaces.
     let draws = match strategy {
         #[cfg(test)]
@@ -291,21 +298,28 @@ fn select(
         menu.apply(slot, &mut plan, Some(section(&y)));
         let rank = novelty(&plan.design, history, slot);
         let preference = match strategy {
-            #[cfg(test)]
             Strategy::Responsive => affinity(&plan, signals),
             #[cfg(test)]
             Strategy::Light => 0.3 * affinity(&plan, signals),
-            _ => 0.,
+            #[cfg(test)]
+            Strategy::Novel | Strategy::Single | Strategy::Formula => 0.,
         };
-        (plan, y, rank, (rank.0, rank.1.map(|d| d + preference)))
+        (
+            plan,
+            y,
+            rank,
+            (rank.0, rank.1.map(|d| d + preference)),
+            preference,
+        )
     };
-    let (plan, scores, (repeats, distance), _) = (0..draws)
+    let (plan, scores, (repeats, distance), _, preference) = (0..draws)
         .map(&mut draw)
         .max_by(|a, b| prefer(&a.3, &b.3))
         .unwrap();
     let receipt = json!({
         "schema":"incursion-proposal-v1", "seed":seed, "slot":slot, "attempt":attempt,
         "signals":signals, "history_len":history.len(), "draws":draws,
+        "ranking":format!("{strategy:?}"), "affinity":distance.map(|_| preference),
         "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,
         "cover_prior":prior, "effective_exit_logit":exit_logit(scores[14],prior),

@@ -8,6 +8,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+mod feedback;
+
 /// The app crate bakes the revision even when the caller supplied no
 /// build environment. A missing revision must never pair two local builds.
 fn identity(sha: &str) -> Result<String> {
@@ -18,7 +20,7 @@ fn identity(sha: &str) -> Result<String> {
         "Incursion requires a known h2 build revision. Rebuild h2 and h2-editor from the same commit"
     );
     Ok(format!(
-        "incursion-native-v3 {} {} {} {} {sha}\n",
+        "incursion-native-v4 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -47,6 +49,7 @@ enum Shutdown {
 pub(super) struct Companion {
     stop: mpsc::Sender<Shutdown>,
     worker: Option<JoinHandle<Result<()>>>,
+    _votes: Option<app::incursion_feedback::Guard>,
 }
 
 impl Companion {
@@ -55,7 +58,7 @@ impl Companion {
     #[cfg(unix)]
     pub(super) fn preflight(data: &Path) -> Result<()> {
         let path = Self::endpoint()?;
-        let (child, want, hello) = Self::hello(&path, data, Some(0))?;
+        let (child, want, hello) = Self::hello(&path, data, Some(0), None)?;
         let check = acknowledge(&want, &hello, std::io::sink());
         drop(child);
         check
@@ -81,6 +84,7 @@ impl Companion {
         path: &Path,
         data: &Path,
         options: Option<u32>,
+        feedback: Option<feedback::Feedback>,
     ) -> Result<(OwnedChild, String, String)> {
         let want = identity(app::BuildInfo::baked().sha)?;
         let mut command = crate::tools::studio::companion()?;
@@ -112,7 +116,11 @@ impl Companion {
                     let _ = ready.send(line);
                 }
                 // Never strand a worker that logs on stdout after the handshake.
-                let _ = std::io::copy(&mut reader, &mut std::io::stderr());
+                if let Some(feedback) = feedback {
+                    feedback.receive(reader, std::io::stderr());
+                } else {
+                    let _ = std::io::copy(&mut reader, &mut std::io::stderr());
+                }
             })?;
         let hello = hello
             .recv_timeout(Duration::from_secs(10))
@@ -132,13 +140,16 @@ impl Companion {
             path.display()
         );
 
-        let (mut process, want, hello) = Self::hello(&path, data, options)?;
+        let feedback = feedback::Feedback::default();
+        let (mut process, want, hello) = Self::hello(&path, data, options, Some(feedback.clone()))?;
         let pipe = process
             .0
             .stdin
             .as_mut()
             .context("missing Incursion companion input")?;
         acknowledge(&want, &hello, pipe)?;
+        let root = data.join("director").join("incursion");
+        let votes = app::incursion_feedback::install(move |like| feedback.vote(&root, like));
         let (stop, rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("incursion-companion".into())
@@ -153,6 +164,7 @@ impl Companion {
         Ok(Self {
             stop,
             worker: Some(worker),
+            _votes: Some(votes),
         })
     }
 
@@ -252,7 +264,11 @@ mod tests {
     #[test]
     fn only_a_normal_guest_return_confirms_socket_teardown() {
         let (stop, rx) = mpsc::channel();
-        let companion = Companion { stop, worker: None };
+        let companion = Companion {
+            stop,
+            worker: None,
+            _votes: None,
+        };
         for outcome in ["Deadlock { threads: [2] }", "Stopped { thread: 1 }"] {
             companion.on_game_return()(outcome);
             assert!(rx.try_recv().is_err());
@@ -297,7 +313,7 @@ mod tests {
             identity("12abcdf").unwrap(),
             expected.replace("12abcde", "local"),
             expected.replace("12abcde", "unknown"),
-            expected.replace("native-v3", "native-v2"),
+            expected.replace("native-v4", "native-v3"),
             expected.trim_end().to_owned(),
         ] {
             assert!(acknowledge(&expected, &stale, &mut reply).is_err());

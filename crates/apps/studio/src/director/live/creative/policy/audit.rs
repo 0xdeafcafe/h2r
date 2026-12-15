@@ -132,3 +132,26 @@ fn no_evidence_keeps_novelty_and_opposed_road_choices_prefer_different_routes() 
     assert!(score(1, true) > score(1, false));
     assert!(score(2, true) < score(2, false));
 }
+
+#[test]
+fn gameplay_uses_responsive_selection_after_the_first_reveal() {
+    let signals = PROFILES[5].1;
+    let (first, _) = propose(10000, 1, signals, &[], 0);
+    let history = [first.design];
+    let choice = propose(10000, 2, signals, &history, 0);
+    let arm = |strategy| {
+        select(
+            10000,
+            2,
+            signals,
+            &history,
+            0,
+            MenuOptions::default(),
+            strategy,
+        )
+    };
+    assert_eq!(choice, arm(Strategy::Responsive));
+    assert_ne!(choice.0.design, arm(Strategy::Novel).0.design);
+    assert_eq!(choice.1["ranking"], "Responsive");
+    assert!(choice.1["affinity"].is_number());
+}

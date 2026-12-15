@@ -1421,3 +1421,27 @@ fn incursion_stop_interrupts_stalled_discovery_and_disarms_on_completion() {
         .unwrap();
     link.discover().unwrap();
 }
+
+#[test]
+fn feedback_targets_only_acknowledged_visible_actions() {
+    let info = json!({"run":"play-12-34","index":1,"seed":42});
+    let action = |kind, result: Value| {
+        visible_action(
+            &info,
+            &json!({"kind":kind,"tick":100,"elapsed_ms":125,
+            "index":2,"decision":8,"result":result}),
+        )
+    };
+    assert!(action("proposal", Value::Null).is_none());
+    assert!(action("apply", json!({"action":"plan"})).is_none());
+    assert!(action("apply", Value::Null).is_none());
+    assert!(action("portal", Value::Null).is_none());
+    assert_eq!(action("canyon", Value::Null).unwrap()["index"], 0);
+    let shown = action("reveal", Value::Null).unwrap();
+    assert_eq!(shown["index"], 2);
+    assert_eq!(shown["run"], "play-12-34");
+    assert_eq!(shown["elapsed_ms"], 125);
+    let alert = action("apply", json!({"action":"redirect"})).unwrap();
+    assert_eq!(alert["kind"], "redirect");
+    assert_eq!(alert["index"], 1);
+}

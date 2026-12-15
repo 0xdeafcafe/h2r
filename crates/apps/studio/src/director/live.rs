@@ -92,6 +92,7 @@ struct State {
     trace: File,
     started: Instant,
     stop_timer: Option<mpsc::Sender<()>>,
+    action_sink: Option<fn(&Value)>,
     // A one-element mailbox. If session start or send is slow, replace the
     // unsent sample with the latest, never queue a backlog of stale pushes.
     push: Option<Value>,
@@ -121,6 +122,7 @@ impl State {
             trace,
             started: Instant::now(),
             stop_timer: None,
+            action_sink: None,
             push: None,
         };
         state.record(json!({"kind":"run","version":1,"config":state.info}));
@@ -156,6 +158,11 @@ impl State {
             && let Err(error) = writeln!(self.trace, "{row}")
         {
             self.info["trace_error"] = json!(error.to_string());
+        }
+        if let Some(send) = self.action_sink
+            && let Some(action) = visible_action(&self.info, &row)
+        {
+            send(&action);
         }
     }
 
@@ -240,6 +247,23 @@ fn with_game(
     result
 }
 
+// Only acknowledged actions the player can judge. Never expose a proposal
+// or pending destination. The trace supplies the full plan via run and tick.
+fn visible_action(info: &Value, row: &Value) -> Option<Value> {
+    let (kind, index) = match row["kind"].as_str()? {
+        "canyon" => ("canyon", 0),
+        "reveal" => ("reveal", row["index"].as_u64()?),
+        "apply" if row["result"]["action"] == "redirect" && row["error"].is_null() => {
+            ("redirect", info["index"].as_u64()?)
+        }
+        _ => return None,
+    };
+    Some(json!({
+        "run":info["run"], "kind":kind, "index":index, "tick":row["tick"],
+        "elapsed_ms":row["elapsed_ms"], "decision":row["decision"], "seed":info["seed"]
+    }))
+}
+
 #[derive(Default)]
 pub struct Handle {
     state: Option<Shared>,
@@ -260,6 +284,16 @@ impl Handle {
     }
 
     pub fn start(&mut self, endpoint: Endpoint, config: Config) -> Result<Value, String> {
+        self.start_with_actions(endpoint, config, None)
+    }
+
+    /// Direct play supplies a local sink for the action the player can rate.
+    pub fn start_with_actions(
+        &mut self,
+        endpoint: Endpoint,
+        config: Config,
+        action_sink: Option<fn(&Value)>,
+    ) -> Result<Value, String> {
         if config.native
             && (config.neural_seed.is_none()
                 || !config.traversal
@@ -271,7 +305,9 @@ impl Handle {
         if self.running() {
             return Err("An Incursion run is still active".into());
         }
-        let state = Arc::new(Mutex::new(State::new(&config)?));
+        let mut initial = State::new(&config)?;
+        initial.action_sink = action_sink;
+        let state = Arc::new(Mutex::new(initial));
         let task = state.clone();
         let worker = thread::Builder::new()
             .name("incursion".into())
