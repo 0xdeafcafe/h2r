@@ -47,8 +47,8 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1b8d80, Sig::new(&[Reg::Eax, Reg::Ebx], 2, RetKind::Al), thunk_1b8d80).replaces_guest().reads_no_tags(),
     Entry::new(0x1bbcc0, Sig::new(&[Reg::Eax, Reg::Ecx], 1, RetKind::None), thunk_1bbcc0).replaces_guest().reads_no_tags(),
     // The slot lookups: every lifted caller finds any player's slot (`slot_address`).
-    Entry::new(0x1c8150, Sig::new(&[Reg::Edx], 0, RetKind::Eax), thunk_1c8150).replaces_guest().reads_no_tags(),
-    Entry::new(0x1c8180, Sig::new(&[Reg::Ebx], 0, RetKind::Eax), thunk_1c8180).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8150, Sig::new(&[Reg::Edx], 0, RetKind::Eax), thunk_1c8150).replaces_guest().reads_no_tags().reads_no_game(),
+    Entry::new(0x1c8180, Sig::new(&[Reg::Ebx], 0, RetKind::Eax), thunk_1c8180).replaces_guest().reads_no_tags().reads_no_game(),
 ];
 
 /// `1c8150`'s `eax`: the slot's index, or `0x0000ffff` for none (`mov ax, si` over the loop's count).

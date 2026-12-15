@@ -66,6 +66,10 @@ pub struct StaleRecords {
     pub swarms: Stale<Swarm>,
     pub command_scripts: Stale<CommandScript>,
     pub vocalisations: Stale<Vocalisation>,
+    /// Free object slots (`AiCx::obj`): `sim_objects::ObjectTable::stale_at`.
+    pub objects: Stale<sim_objects::ObjectRecord>,
+    /// Free player slots (`AiCx::player`): `sim_players::PlayersState::stale_at`.
+    pub players: Stale<sim_players::Player>,
 }
 
 impl StaleRecords {
@@ -80,9 +84,25 @@ fn load<T: RecordImage>(pool: &Pool<T>, index: u16) -> T {
     pool.load_slot(index).unwrap_or_else(|| T::from_retail(&vec![0; T::SIZE]))
 }
 
+/// The crossing's copy of free slot `index`, made by `load` the first time it is read.
+pub fn stale<'a, T>(stale: &'a Stale<T>, index: u16, load: impl FnOnce() -> T) -> &'a T {
+    stale.table()[usize::from(index)].get_or_init(|| Box::new(load()))
+}
+
+/// As [`stale`], writable.
+pub fn stale_mut<'a, T>(stale: &'a mut Stale<T>, index: u16, load: impl FnOnce() -> T) -> &'a mut T {
+    stale.table();
+    let table = stale.slots.get_mut().expect("made above");
+    let cell = &mut table[usize::from(index)];
+    if cell.get().is_none() {
+        let _ = cell.set(Box::new(load()));
+    }
+    &mut **cell.get_mut().expect("set above")
+}
+
 /// Logs the free read at the caller's site, once a site.
 #[track_caller]
-fn free_read(what: &str) {
+pub(crate) fn free_read(what: &str) {
     let at = std::panic::Location::caller();
     logging::gap!((), "sim-ai gap: {what} slot read by a handle is free ({}:{}); read as the guest holds it", at.file(), at.line());
 }
@@ -94,7 +114,7 @@ pub fn read<'a, T: RecordImage>(pool: &'a Pool<T>, stale: &'a Stale<T>, raw: u32
     if let Some(r) = pool.handle_at(index).and_then(|h| pool.get(h)) {
         return (r, false);
     }
-    (&**stale.table()[usize::from(index)].get_or_init(|| Box::new(load(pool, index))), true)
+    (self::stale(stale, index, || load(pool, index)), true)
 }
 
 /// The record a guest handle `raw` names, read as retail reads it: a free slot is a gap at the
@@ -116,13 +136,7 @@ pub fn at_mut<'a, T: RecordImage>(pool: &'a mut Pool<T>, stale: &'a mut Stale<T>
         Some(h) => pool.get_mut(h).expect("a handle just read is live"),
         None => {
             free_read(what);
-            stale.table();
-            let table = stale.slots.get_mut().expect("made above");
-            let cell = &mut table[usize::from(index)];
-            if cell.get().is_none() {
-                let _ = cell.set(Box::new(load(pool, index)));
-            }
-            &mut **cell.get_mut().expect("set above")
+            stale_mut(stale, index, || load(pool, index))
         }
     }
 }

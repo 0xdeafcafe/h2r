@@ -191,6 +191,7 @@ pub struct Entry {
     replaces: bool,
     tags_only: Option<TagsThunk>,
     no_tags: bool,
+    no_game: bool,
 }
 
 /// The body of an entry that reads the AI's tags and its arguments and nothing else: a hook may
@@ -199,7 +200,7 @@ pub type TagsThunk = fn(&crate::tags::AiTags, &Args) -> Ret;
 
 impl Entry {
     pub const fn new(addr: u32, sig: Sig, call: Thunk) -> Self {
-        Self { addr, sig, call, replaces: false, tags_only: None, no_tags: false }
+        Self { addr, sig, call, replaces: false, tags_only: None, no_tags: false, no_game: false }
     }
     /// Marks the entry as reading only the tags and its arguments: `body` gives what `call` gives,
     /// with no store.
@@ -229,5 +230,17 @@ impl Entry {
     /// Whether the entry's body reads the AI's tags.
     pub const fn reads_tags(&self) -> bool {
         !self.no_tags
+    }
+    /// Marks the entry as reading no game: its body reads neither `cx.game`, `cx.tick` nor `cx.rng`, so
+    /// its hook reads none of the engine's globals, the game time or the stream's word before the call and
+    /// writes no stream after, as retail's body reads none of them. The player slot walks run where no
+    /// engine is set (`1c7fe0` at a map's load, `14b5ea`), so the engine table's word there is no object.
+    pub const fn reads_no_game(mut self) -> Self {
+        self.no_game = true;
+        self
+    }
+    /// Whether the entry's body reads the game, its time or the stream.
+    pub const fn reads_game(&self) -> bool {
+        !self.no_game
     }
 }

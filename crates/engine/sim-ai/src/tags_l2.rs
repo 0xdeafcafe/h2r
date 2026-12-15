@@ -202,6 +202,8 @@ pub struct BspSound {
     pub fine: Option<FineAudibility>,
     /// The coarse bytes at `+0xe8`, one a pair; `None` when the pointer is null (retail then reads page 0).
     pub coarse: Option<Vec<u8>>,
+    /// The coarse bytes' guest address (`+0xe8`), 0 when null: a pair past them is read there.
+    pub coarse_at: u32,
     /// The cluster adjacency rows the pointer at `+0x58` holds: a cluster's row is `(clusters + 31) >> 5`
     /// words, bit `b` of it set when the cluster reaches cluster `b`; empty when the pointer is null.
     pub rows: Vec<u32>,
@@ -215,6 +217,10 @@ pub struct FineAudibility {
     pub far: f32,
     pub bits: Vec<u32>,
     pub distance: Vec<u8>,
+    /// The guest addresses of the bits (`+0x20`) and the distance bytes (`+0x28`): a pair past them
+    /// is read there.
+    pub bits_at: u32,
+    pub dist_at: u32,
 }
 
 /// The index of the pair `a`, `b` (any order): `(n-1)*lo - lo*(lo+1)/2 + hi - 1`, as the compiled code
@@ -245,6 +251,8 @@ impl Lane2Tags {
                 far: f32::from_bits(u32_at(&e, 8)),
                 bits: bits.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
                 distance,
+                bits_at,
+                dist_at,
             })
         } else {
             None
@@ -256,7 +264,7 @@ impl Lane2Tags {
         let rows_len = (i64::from(clusters.max(0)) * words * 4).min(0x100_0000) as u32;
         let rows = if rows_at == 0 || rows_len == 0 { Vec::new() } else { bytes(src, rows_at, rows_len).unwrap_or_default() };
         let rows = rows.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-        self.bsp_sound = Some(BspSound { clusters, fine, coarse, rows });
+        self.bsp_sound = Some(BspSound { clusters, fine, coarse, coarse_at, rows });
         Ok(())
     }
 

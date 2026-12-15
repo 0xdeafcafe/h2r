@@ -255,18 +255,49 @@ pub const LINK_WORDS: usize = 48;
 /// `1e54d0` (`edi` a control link, stack 0 the new kind, `ret 4`): the link takes the kind. A kind of 4 or 5 lets go
 /// of what it held (`1fc350`); the payload is made for the new kind: 1 `1f03e0`, 2 zero (and the zero vector),
 /// 3 `1ec570`, 4 and 5 the object's position (`b9dd0`) through `1fc2f0` (5 sets its flag), 6 `1eb640`. A change
-/// to or from kind 3, 4 or 5 tells the object (`1c3770`). A kind outside 1 to 6 (or 0 as the old kind) is a
-/// jump table retail indexes without a bound: a named stop.
+/// to or from kind 3, 4 or 5 tells the object (`1c3770`). Retail indexes both jump tables without a bound: an old
+/// kind of 7 to 12 runs init row `old - 6` and returns; any other kind outside the tables is a gap.
 pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
     let old = link[0] as u8;
     let object = link[1];
     match old {
         0 | 1 | 2 | 3 | 6 => {}
         4 | 5 => x::ai::f1fc350(cx, object, &mut link[4..]).await,
-        _ => panic!("sim-ai: f1e54d0 (0x1e54d0): the old kind {old} has no row in the release table"),
+        7..=12 => {
+            // `1e54e1`: `jmp [(old - 1) * 4 + 0x1e559c]` runs past the six release rows into the init
+            // table (`0x1e55b4`): the payload is made for kind `old - 6` and the jump lands on the tail
+            // with the kind byte still `old`, so nothing more changes. `bl` (the 4/5 flag) is not
+            // loaded yet on that path; the port passes 0.
+            crate::gap!((), "1e54d0: an old link kind past the release table runs an init row", 0x1e54e1u32);
+            init_link(cx, link, old - 6, false).await;
+            return;
+        }
+        _ => {
+            // Past both tables retail jumps to whatever word follows them; the port lets nothing go.
+            crate::gap!((), "1e54d0: an old link kind past both jump tables", 0x1e54e1u32);
+        }
     }
     link[0] = (link[0] & !0xff) | u32::from(new);
-    match new {
+    if (1..=6).contains(&new) {
+        init_link(cx, link, new, new == 5).await;
+    } else {
+        // `1e54fe`: kind 0 takes the sixth release row (`0x1e54f4`) and loops there for ever; a kind
+        // past six jumps through the word after the init table. The port makes no payload.
+        crate::gap!((), "1e54d0: a new link kind outside the init table", 0x1e54feu32);
+    }
+    if old == new {
+        return;
+    }
+    if matches!(old, 3..=5) || matches!(new, 3..=5) {
+        x::ai::f1c3770(cx, link[1], false).await;
+    }
+}
+
+/// `1e54d0`'s init table (`0x1e55b4`), row `kind` (1 to 6): the payload `kind` is made with; `five` is the
+/// flag rows 4 and 5 pass `1fc2f0` (`bl == 5`).
+async fn init_link(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], kind: u8, five: bool) {
+    let object = link[1];
+    match kind {
         1 => x::ai::f1f03e0(cx, &mut link[4..]).await,
         2 => {
             link[4] = 0;
@@ -277,15 +308,9 @@ pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
         3 => x::ai::f1ec570(cx, &mut link[4..]).await,
         4 | 5 => {
             let at = x::obj::fb9dd0(cx, object).await;
-            x::ai::f1fc2f0(cx, &mut link[4..], at, new == 5).await;
+            x::ai::f1fc2f0(cx, &mut link[4..], at, five).await;
         }
         6 => x::ai::f1eb640(cx, &mut link[4..]).await,
-        _ => panic!("sim-ai: f1e54d0 (0x1e54d0): the new kind {new} has no row in the init table"),
-    }
-    if old == new {
-        return;
-    }
-    if matches!(old, 3..=5) || matches!(new, 3..=5) {
-        x::ai::f1c3770(cx, link[1], false).await;
+        _ => unreachable!("init_link takes a row of the init table, 1 to 6"),
     }
 }

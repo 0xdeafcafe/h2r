@@ -151,6 +151,7 @@ them in place (**Built**). A crossing moves no whole array:
 | `Ai::refresh` | `sim-ai/src/guest.rs` | each array's header (one read of its `0x4c` bytes), bitmap and set bits' salts (`Take::InPlace`; `read_salts` reads the salts that share a page in one plain span); the blocks and words as before, the pointer globals and words in six runs read once each (`Globals`) where the memory allows plain spans ([guest-layout.md](../../hooking/guest-layout/guest-layout.md), "Span accesses") |
 | `InPlace<T>` | same | the `Source`: `T::SIZE` bytes at `data + i * T::SIZE`, through the process's `GuestReader` |
 | `reading` | same | a crossing in (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) installs the reader over its `Cx` and holds the returned `Reading`; on the process's memory (`Cx::process_memory`, the runtime's) the reader stays after the crossing for a load outside one (a world save), on memory the entry owns (a harness's) the drop puts the previous reader back, so no entry handle outlives its entry |
+| `read_game`, `Entry::reads_no_game` | `sim-bridge/src/sim_ai_entries.rs`, `sim-ai/src/entry.rs` | an entry's crossing in reads the engine's globals (`engine::game_seam::ai_view`, which reads the engine object at `[0x55e4d0 + 4 * [[0x4e9ae8]+0xc14]]` and its virtual table), the game time and the stream's word, and its crossing out writes the stream back; an entry marked `reads_no_game` (the player slot walks `1c7fe0`, `1c8390`, `1c8150`, `1c8180`) reads and writes none of them, as retail's body reads only the slot block `[0x4f55cc]`. `1c7fe0` runs at a multiplayer map's load (`14b5ea`), where the engine index names a table word that is no engine object yet |
 | `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
 | `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all, and so is a block whose bytes the source vouches for (`Watched::blocks`) and the spawners (`Watched::spawners`); every other pool and block, and every word, as `Ai::refresh` reads it. The flock tables are read and decoded again only when their bytes changed (`Watched::flock_tables`) |
@@ -220,14 +221,12 @@ does the same:
 | a pool with no guest array (a harness's `Take::Whole`, an array the guest has not made), or an element whose read faults | zero bytes, as an unmapped guest read; the fault is a gap once per array |
 | `slots::delete` of a free slot | a gap at the call site and nothing changes: retail clears the salt again and drops the live count by one, a count a pool (its live slots) does not hold |
 | `l2::handle` of a free slot, for a call that takes a handle | a gap at the call site and `Handle::NONE`, which the callee refuses as stale |
+| a free object slot (`cx.obj`, `cx.obj_mut`) | a gap at the call site, then `ObjectTable::stale_at`: the header the delete left (the table's own for a slot freed since its last scatter, else the guest's) and `body_size` bytes at its body address, through the crossing's reader (`guest::ReaderMem`) |
+| a free player slot (`cx.player`) | a gap at the call site, then `PlayersState::stale_at`: the player as freed since the last scatter, else the guest's element |
 
 `Ai::stale` is emptied at every crossing in (`read_in`), never saved or
 hashed. A slot the port freed this crossing reads the guest's bytes from
 the start of the crossing, not the record the free dropped.
-
-Not covered: `cx.obj`, `cx.obj_mut` and `cx.player` read other stores
-(`sim_objects::ObjectTable`, `sim_players`); a free slot there is still a
-named panic.
 
 Tests set `H2_GAPS=panic`; `logging::gap::carry_on` runs a closure with
 its thread's gaps logged, for a test of what a caller does after the gap

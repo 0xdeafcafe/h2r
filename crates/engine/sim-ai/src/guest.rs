@@ -173,6 +173,37 @@ fn reader_slot() -> MutexGuard<'static, Option<GuestReader>> {
     READER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Guest memory through the reader installed now ([`set_reader`], [`reading`]), for a read outside
+/// a memory closure: a free object or player slot's stale element ([`crate::slots`]). With no
+/// reader every read faults.
+pub(crate) struct ReaderMem(Option<GuestReader>);
+
+impl ReaderMem {
+    pub(crate) fn current() -> Self {
+        assert!(!CROSSING.with(|c| c.get()), "sim-ai: a guest read inside a crossing's memory closure");
+        Self(reader_slot().clone())
+    }
+}
+
+impl guest_layout::Mem for ReaderMem {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+        match &self.0 {
+            Some(r) => r(addr, buf),
+            None => Err(Fault { addr, len: buf.len() as u32, write: false }),
+        }
+    }
+}
+
+/// `out` from guest memory at `addr` through the reader installed now ([`ReaderMem`]): what retail
+/// reads past a table the port holds a copy of. A read that faults, or no reader, is zero, as an
+/// unmapped guest read is.
+pub(crate) fn guest_bytes(addr: u32, out: &mut [u8]) {
+    use guest_layout::Mem as _;
+    if ReaderMem::current().read_bytes(addr, out).is_err() {
+        out.fill(0);
+    }
+}
+
 /// The reader an in-place slot is loaded through, from here on: a harness's, over memory it
 /// keeps for the process.
 pub fn set_reader(r: GuestReader) {
