@@ -516,7 +516,7 @@ impl App {
         self.forget_library_state();
         self.loaded = None;
         self.saved_path = None;
-        self.tag_browse = None;
+        self.set_browse(None);
         self.tool = ToolKind::Scenario;
         let tags = Some(TagsPlan {
             registry: self.tags.registry(),
@@ -697,7 +697,7 @@ impl App {
         self.store_loaded = None;
         self.store_card = None;
         self.saved_path = None;
-        self.tag_browse = None;
+        self.set_browse(None);
         let (read, package) = match landed {
             Landed::Level { read, package, .. } => (read, package),
             Landed::Halo1 { reference, view } => {

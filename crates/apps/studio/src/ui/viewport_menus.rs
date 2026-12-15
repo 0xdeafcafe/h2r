@@ -148,7 +148,7 @@ fn place(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, 
 fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
         let _style = theme::popup_style(ui);
-        ui.begin_popup(ADD)
+        crate::ui::controls::begin_popup_below(ui, ADD)
     };
     let Some(_popup) = popup else { return };
     let rows = add_rows(app, &viewport.menus.query);
@@ -218,7 +218,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     }
     let popup = {
         let _style = theme::popup_style(ui);
-        ui.begin_popup(PIE)
+        crate::ui::controls::begin_popup_below(ui, PIE)
     };
     let Some(_popup) = popup else { return };
     if ui.is_key_pressed(Key::Escape) {
@@ -268,7 +268,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
 fn tool_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
         let _style = theme::popup_style(ui);
-        ui.begin_popup(TOOL)
+        crate::ui::controls::begin_popup_below(ui, TOOL)
     };
     let Some(_popup) = popup else { return };
     let Some(id) = viewport.menus.tool else { return };

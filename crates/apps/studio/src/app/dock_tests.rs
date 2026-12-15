@@ -47,7 +47,8 @@ fn every_panel_sits_in_one_region() {
     }
     assert_eq!(Panel::Bench.region(), Region::Side);
     assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a World tool");
-    assert_eq!(Panel::Imports.region(), Region::Drawer, "Imports is one of the drawer's six");
+    assert_eq!(Panel::Review.region(), Region::Drawer, "Review is one of the drawer's five");
+    assert_eq!(Panel::parse("imports"), None, "Imports is a page of the strip, not a panel");
 }
 
 #[test]

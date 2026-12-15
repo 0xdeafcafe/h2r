@@ -122,7 +122,11 @@ update *args:
     [ -n "$dry" ] && flags+=(--dry-run)
     [ "$image" = 0 ] && flags+=(--no-image)
     [ -n "$dir" ] && flags+=(--install "$dir")
-    exec cargo h2 update "${flags[@]}"
+    # Build h2 and h2studio together first: `cargo h2` alone builds h2 with
+    # cli's own features, then h2 update rebuilds the shared crates again
+    # with Studio's added (docs/apps/cli/building.md, "Fast update").
+    cargo build --profile play --locked -p cli -p studio --bin h2 --bin h2studio
+    exec target/play/h2 update "${flags[@]}"
 
 # Prepare Xcode and Rust for Apple TV
 [group('apple')]

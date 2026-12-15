@@ -1049,7 +1049,7 @@ impl App {
             return self.open_doc(Doc::Map);
         }
         if self.browsing().is_some() {
-            return self.error("a browsed map's tags are read-only: open the map to open its tags");
+            return self.error("a browsed map's tags open in place in the Tags tool, not as tabs (tabs are the open map's tags): open the map to open its tags in tabs");
         }
         self.sync_tags();
         let text = format!("{}:{}", fourcc_text(key.group), key.path);

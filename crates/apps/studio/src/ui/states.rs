@@ -113,10 +113,10 @@ pub fn help(ui: &Ui, id: &str, text: &str) {
     ui.same_line();
     let popup = format!("##help-{id}");
     if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     ui.set_item_tooltip("More about this");
-    if let Some(_popup) = ui.begin_popup(&popup) {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
         ui.text(text);
     }
@@ -128,7 +128,8 @@ const SPOKES: usize = 8;
 /// The width of a progress bar beside its step.
 const BAR_WIDTH: f32 = 140.0;
 
-fn spinner(ui: &Ui) {
+/// A spinner a text line high, in the line's flow.
+pub(crate) fn spinner(ui: &Ui) {
     let size = ui.text_line_height();
     let at = ui.cursor_screen_pos();
     ui.dummy([size, size]);

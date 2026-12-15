@@ -23,7 +23,7 @@ use tags::defs::{Record, Str, Val};
 use tags::repo::{Body, LooseTag, Origin, RawRes, Result, TagKey, TagSource};
 
 use super::{SandboxSource, VEHICLE_FLIP, VEHICLE_SEATS, SEAT_PROMPT, sheets};
-use crate::sandbox::{Game, Row};
+use crate::sandbox::Row;
 
 const UNIC: FourCC = FourCC(*b"unic");
 const VEHI: FourCC = FourCC(*b"vehi");
@@ -118,7 +118,7 @@ impl<S: TagSource> SandboxSource<S> {
         let mut keys: Vec<TagKey> = self
             .resolved
             .sources()
-            .filter(|s| s.hud == Game::Halo2)
+            .filter(|s| s.hud.is_host())
             .flat_map(|s| s.roles.values())
             .filter_map(|row| match row {
                 Row::Tag(p) if p.key.group == VEHI => Some(p.key.clone()),

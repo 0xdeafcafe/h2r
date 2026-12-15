@@ -1,0 +1,10 @@
+# A planet whose world the game does not name
+# (docs/engine/native-render/lighting/day-night.md, "How it works"): the
+# solar position by day of the year (the spring equinox's), the latitude
+# whose noon sun is the sky tag's, north set from the tag's sun's side, so
+# the tag's sun stands at noon. Said in the tag rather than left to the
+# default, so every level's world is written down.
+# The `wrld` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): a value counts only with its `own_` bit in flags.
+fields:
+  kind: planet

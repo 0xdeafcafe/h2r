@@ -12,10 +12,10 @@ tag_defs_data::install_for_tests!();
 #[cfg(test)]
 mod test_games;
 
-/// The games whose health and HUD models a sandbox word names
-/// (`game_registry`), as boot registers them: stand-ins with the same
-/// models ([`test_games`]). Idempotent; every test that resolves a model
-/// word calls it first.
+/// The games whose models, store places and campaign levels a sandbox word
+/// or a map name finds (`game_registry`), as boot registers them: stand-ins
+/// with the same answers ([`test_games`]). Idempotent; every test that
+/// resolves a model word or a game of a map calls it first.
 #[cfg(test)]
 pub(crate) fn register_games() {
     test_games::register();

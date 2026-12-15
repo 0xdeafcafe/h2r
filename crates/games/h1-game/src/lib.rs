@@ -2,7 +2,16 @@
 //! code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //! An `owed` reply is the design; its note says what runs instead.
 
-use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre, Store};
+
+/// Halo 1's campaign levels, as a converted map's header names them.
+pub const CAMPAIGN_LEVELS: [&str; 10] = ["a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40"];
+
+/// Whether the map `name` (a header's, any case) is one of Halo 1's
+/// campaign levels.
+pub fn is_campaign_level(name: &str) -> bool {
+    CAMPAIGN_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(name.trim()))
+}
 
 /// Halo: Combat Evolved, model word `halo1`.
 pub struct Halo1;
@@ -22,6 +31,27 @@ impl Game for Halo1 {
 
     fn name(&self) -> &'static str {
         "Halo: Combat Evolved"
+    }
+
+    fn label(&self) -> &'static str {
+        "Halo 1"
+    }
+
+    fn level_word(&self) -> &'static str {
+        "h1"
+    }
+
+    fn words(&self) -> &'static [&'static str] {
+        &["ce", "halo 1", "halo ce"]
+    }
+
+    /// `<store>/halo1/`, its tags under `halo1\`, its maps `halo1_<stem>`.
+    fn store(&self) -> Option<Store> {
+        Some(Store { dir: "halo1", key_prefix: "halo1\\", map_prefix: "halo1_", format: "halo1" })
+    }
+
+    fn campaign_levels(&self) -> &'static [&'static str] {
+        &CAMPAIGN_LEVELS
     }
 
     /// The body does not heal; health packs refill it.

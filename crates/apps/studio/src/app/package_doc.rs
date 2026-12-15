@@ -33,6 +33,9 @@ mod field_patch;
 pub(crate) use field_patch::put_field_patch;
 
 pub(crate) mod archive;
+mod map_fork;
+pub(crate) use map_fork::fork_map;
+pub(crate) mod scenery;
 
 /// The edit target's file under `<data>/packages/`: the package id and a
 /// newline.

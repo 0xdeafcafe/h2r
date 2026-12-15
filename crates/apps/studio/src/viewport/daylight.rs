@@ -243,7 +243,7 @@ impl Daylight {
         let cover = cover_now.map(|(c, _)| c);
         let cover_set = cover_now.is_some_and(|(_, set)| set);
         let dl = theme::paint();
-        dl.add_rect(bar.a, bar.b, theme::faded(theme::PANEL, 0.88)).rounding(6.0).filled(true).build();
+        dl.add_rect(bar.a, bar.b, theme::faded(theme::CANVAS, 0.88)).rounding(6.0).filled(true).build();
         let y = bar.a[1] + (HEIGHT - CONTROL) * 0.5;
         let mut said: Option<Result<(), String>> = None;
 
@@ -366,7 +366,7 @@ impl Daylight {
         // The cycle's speed and type: menus.
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{speed_label} {CHEVRON}"), false, mouse, !scripted);
         if clicked {
-            ui.open_popup("##daylight-speed");
+            crate::ui::controls::open_popup_from(ui, "##daylight-speed", crate::ui::controls::popup_anchor::Rect { min: [x, y], max: b });
         }
         if inside(mouse, [x, y], b) {
             ui.tooltip_text("How many real minutes one whole day lasts while it plays");
@@ -374,7 +374,7 @@ impl Daylight {
         x = b[0] + 6.0;
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{} {CHEVRON}", kind.label()), false, mouse, true);
         if clicked {
-            ui.open_popup("##daylight-kind");
+            crate::ui::controls::open_popup_from(ui, "##daylight-kind", crate::ui::controls::popup_anchor::Rect { min: [x, y], max: b });
         }
         if inside(mouse, [x, y], b) {
             ui.tooltip_text(kind.blurb());
@@ -424,14 +424,14 @@ impl Daylight {
         dl.add_text([x + COVER_WIDTH + 8.0, y + (CONTROL - ui.text_line_height()) * 0.5], theme::FAINT, label);
 
         // The menus.
-        if let Some(_p) = ui.begin_popup("##daylight-speed") {
+        if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
                 if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
                     said = Some(env::set_speed(app, minutes).map(drop));
                 }
             }
         }
-        if let Some(_p) = ui.begin_popup("##daylight-kind") {
+        if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-kind") {
             for k in CycleKind::ALL {
                 if ui.selectable_config(k.label()).selected(k == kind).build() {
                     said = Some(env::set_kind(app, k).map(drop));

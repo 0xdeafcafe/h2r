@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::ffi::CStr;
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui, sys};
+use dear_imgui_rs::{ChildFlags, Key, ListClipper, MouseButton, MouseCursor, StyleVar, Ui, WindowFlags, sys};
 use map::TagId;
 
 use crate::app::byte_map::{self, ByteMap, FindMode, NodeKind, Reading, Tone};
@@ -82,9 +82,26 @@ pub struct BytesView {
     /// The inspector row being typed into, and its text.
     edit: Option<(Reading, String)>,
     note: Option<String>,
+    /// The field tree's width as its splitter left it (0: not dragged).
+    tree_w: f32,
+    /// The side pane shown where only one fits: 0 Fields, 1 Inspector.
+    side: usize,
+    /// Bytes on a grid row this frame: 16, or 8 where 16 do not fit.
+    cols: u32,
+    /// The byte under the pointer, for the column heads next frame.
+    hover: Option<u32>,
+    /// The grid's horizontal scroll, for its column heads.
+    scroll_x: f32,
+    /// The kinds of field this tag has, in legend order.
+    tones: Vec<Tone>,
 }
 
 impl BytesView {
+    /// Bytes on a grid row: 16 until the layout picks 8.
+    fn cols(&self) -> u32 {
+        if self.cols == 8 { 8 } else { ROW }
+    }
+
     fn selection(&self) -> (u32, u32) {
         (self.cursor.min(self.anchor), self.cursor.max(self.anchor))
     }
@@ -121,6 +138,7 @@ impl BytesView {
         self.map = ByteMap::build(doc, id);
         self.built = Some((id, shape, rev));
         self.stale = false;
+        self.tones = tones_of(&self.map);
         if !same_tag {
             *self = BytesView {
                 map: std::mem::take(&mut self.map),
@@ -130,6 +148,9 @@ impl BytesView {
                 find_mode: self.find_mode,
                 big: self.big,
                 diff: self.diff,
+                tree_w: self.tree_w,
+                side: self.side,
+                tones: std::mem::take(&mut self.tones),
                 ..BytesView::default()
             };
             self.high = true;
@@ -346,9 +367,222 @@ fn clipboard(ui: &Ui) -> Option<String> {
     })
 }
 
-/// The lens: the toolbar, the legend, then the field tree, the grid and
-/// the inspector side by side. `extra` draws below the inspector (the
-/// field's details and the tag's data).
+/// The kinds of field `map` has, in legend order: the legend names only
+/// these.
+fn tones_of(map: &ByteMap) -> Vec<Tone> {
+    let mut seen = [false; Tone::ALL.len()];
+    for (i, n) in map.nodes.iter().enumerate() {
+        if n.kind != NodeKind::Element && !n.has_children(i) {
+            let t = n.tone();
+            if let Some(k) = Tone::ALL.iter().position(|&a| a == t) {
+                seen[k] = true;
+            }
+        }
+    }
+    Tone::ALL.into_iter().zip(seen).filter_map(|(t, s)| s.then_some(t)).collect()
+}
+
+/// The gap between two panes, which the field tree's splitter takes.
+const SPLIT: f32 = 5.0;
+/// The field tree's width: before a drag, and its range.
+const TREE_W: f32 = 240.0;
+const TREE_MIN: f32 = 160.0;
+const TREE_MAX: f32 = 420.0;
+/// The inspector's width range.
+const SIDE_MIN: f32 = 260.0;
+const SIDE_MAX: f32 = 440.0;
+/// The grid's inset from its pane's left edge.
+const GRID_PAD: f32 = 8.0;
+/// A key/value row of the inspector, and its copy button.
+const KV_ROW: f32 = 22.0;
+const KV_COPY: f32 = 20.0;
+/// The key column of the inspector's tables.
+const KV_KEY: f32 = 64.0;
+
+/// Where a grid row's parts sit, from the row's left edge: the offset,
+/// `cols` hex cells (a gap after the eighth) and the text column, in
+/// whole characters of the code font.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Geom {
+    /// One character of the code font.
+    cw: f32,
+    /// Hex digits of the offset column.
+    digits: u32,
+    cols: u32,
+}
+
+impl Geom {
+    fn hex0(self) -> f32 {
+        (self.digits + 2) as f32 * self.cw
+    }
+
+    /// The x of cell `k`'s first digit.
+    fn cell(self, k: u32) -> f32 {
+        self.hex0() + 3.0 * self.cw * k as f32 + if k >= 8 { self.cw } else { 0.0 }
+    }
+
+    fn hex_w(self) -> f32 {
+        3.0 * self.cw * self.cols as f32 + if self.cols > 8 { self.cw } else { 0.0 }
+    }
+
+    fn ascii0(self) -> f32 {
+        self.hex0() + self.hex_w() + 2.0 * self.cw
+    }
+
+    fn width(self) -> f32 {
+        self.ascii0() + self.cols as f32 * self.cw
+    }
+
+    /// The byte under `x` (from the row's left edge), in the hex or the
+    /// text column.
+    fn under(self, x: f32) -> Option<u32> {
+        let (cw, hex0) = (self.cw, self.hex0());
+        if x >= hex0 && x < hex0 + self.hex_w() {
+            let mut c = ((x - hex0) / (3.0 * cw)) as u32;
+            if self.cols > 8 && x - hex0 > 3.0 * cw * 8.0 + cw {
+                c = (((x - hex0 - cw) / (3.0 * cw)) as u32).max(8);
+            }
+            return Some(c.min(self.cols - 1));
+        }
+        let a = self.ascii0();
+        if x >= a && x < a + self.cols as f32 * cw {
+            return Some((((x - a) / cw) as u32).min(self.cols - 1));
+        }
+        None
+    }
+}
+
+/// Hex digits for offsets into `size` bytes: at least four, even.
+fn offset_digits(size: u32) -> u32 {
+    let bits = 32 - size.saturating_sub(1).leading_zeros();
+    let need = bits.div_ceil(4).max(4);
+    need + need % 2
+}
+
+/// How the panes share the lens's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Panes {
+    /// The field tree, the grid and the inspector side by side.
+    Three { tree: f32, grid: f32, side: f32 },
+    /// The grid beside one side pane, Fields or Inspector.
+    Two { grid: f32, side: f32 },
+    /// The grid over one side pane.
+    Stacked,
+}
+
+/// The panes for a lens `w` wide and the bytes a row: `need16` and
+/// `need8` are the grid pane's widths at 16 and 8 bytes a row, `tree` the
+/// width the splitter left (0 before a drag). The grid keeps its own
+/// width; the tree and the inspector share the rest, and where both do not
+/// fit one side pane is switched.
+fn fit_panes(w: f32, need16: f32, need8: f32, tree: f32) -> (Panes, u32) {
+    if w >= TREE_MIN + need16 + SIDE_MIN + 2.0 * SPLIT {
+        let room = w - need16 - 2.0 * SPLIT;
+        let dragged = tree > 0.0;
+        let mut t = if dragged { tree } else { TREE_W }.clamp(TREE_MIN, TREE_MAX).min(room - SIDE_MIN);
+        let side = (room - t).min(SIDE_MAX);
+        let mut spare = room - t - side;
+        if !dragged {
+            let more = spare.min(TREE_MAX - t).max(0.0);
+            t += more;
+            spare -= more;
+        }
+        return (Panes::Three { tree: t, grid: need16 + spare, side }, 16);
+    }
+    for (need, cols) in [(need16, 16), (need8, 8)] {
+        if w >= need + SIDE_MIN + SPLIT {
+            return (Panes::Two { grid: need, side: w - need - SPLIT }, cols);
+        }
+    }
+    (Panes::Stacked, if w >= need16 { 16 } else { 8 })
+}
+
+/// The part of a [`pane`] being drawn.
+enum Part {
+    /// The head strip, its screen rect `[x0, y0, x1, y1]`.
+    Head([f32; 4]),
+    Body,
+}
+
+/// The height of a pane's head strip.
+fn head_h() -> f32 {
+    theme::control_h() + 6.0
+}
+
+/// A pane of the lens: a head strip over a body that scrolls on its own,
+/// `pad` its inset. `draw` draws each part.
+fn pane(ui: &Ui, id: &str, size: [f32; 2], pad: [f32; 2], flags: WindowFlags, mut draw: impl FnMut(Part)) {
+    let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    ui.child_window(format!("##bytes-{id}"))
+        .size(size)
+        .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+        .build(ui, || {
+            let [x, y] = ui.cursor_screen_pos();
+            let w = ui.content_region_avail()[0];
+            let hh = head_h();
+            {
+                let dl = ui.get_window_draw_list();
+                dl.add_rect([x, y], [x + w, y + hh], theme::CHROME).filled(true).build();
+                dl.add_line([x, y + hh - 0.5], [x + w, y + hh - 0.5], theme::RULE).build();
+            }
+            draw(Part::Head([x, y, x + w, y + hh]));
+            ui.set_cursor_screen_pos([x, y + hh]);
+            let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
+            ui.child_window(format!("##bytes-{id}-body"))
+                .size([0.0, 0.0])
+                .flags(flags)
+                .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+                .build(ui, || draw(Part::Body));
+        });
+}
+
+/// A pane head's title: Medium, dim, on the strip's centre line.
+fn head_title(ui: &Ui, fonts: &Fonts, r: [f32; 4], title: &str) {
+    let _medium = ui.push_font(fonts.medium);
+    let y = r[1] + ((r[3] - r[1] - ui.text_line_height()) * 0.5).round();
+    ui.get_window_draw_list().add_text([r[0] + 10.0, y], theme::DIM, title);
+}
+
+/// The side pane's switch where only one side pane fits: Fields or
+/// Inspector.
+fn side_switch(ui: &Ui, v: &mut BytesView, r: [f32; 4]) {
+    ui.set_cursor_screen_pos([r[0] + 6.0, r[1] + ((r[3] - r[1] - theme::control_h()) * 0.5).round()]);
+    if let Some(i) = controls::segmented(ui, &["Fields", "Inspector"], "bytes-side", v.side) {
+        v.side = i;
+    }
+}
+
+/// The splitter between the field tree and the grid: a 1 pt rule that
+/// widens under the pointer. How far it was dragged this frame.
+fn splitter(ui: &Ui, h: f32) -> f32 {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.invisible_button("##bytes-split", [SPLIT, h]);
+    let (hot, active) = (ui.is_item_hovered(), ui.is_item_active());
+    if hot || active {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    }
+    let mid = (x + SPLIT * 0.5).floor() + 0.5;
+    theme::splitter_line(&ui.get_window_draw_list(), [mid, y], [mid, y + h], hot, active);
+    if active { ui.io().mouse_delta()[0] } else { 0.0 }
+}
+
+/// A fixed rule between two panes, `size` its room.
+fn pane_rule(ui: &Ui, size: [f32; 2]) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy(size);
+    let dl = ui.get_window_draw_list();
+    if size[0] >= size[1] {
+        let mid = (y + size[1] * 0.5).floor() + 0.5;
+        dl.add_line([x, mid], [x + size[0], mid], theme::RULE).build();
+    } else {
+        let mid = (x + size[0] * 0.5).floor() + 0.5;
+        dl.add_line([mid, y], [mid, y + size[1]], theme::RULE).build();
+    }
+}
+
+/// The lens: the toolbar, the path row, then the field tree, the grid and
+/// the inspector in panes, and the status strip with the legend. `extra`
+/// draws below the inspector (the field's details and the tag's data).
 pub fn draw(
     ui: &Ui,
     app: &App,
@@ -363,116 +597,133 @@ pub fn draw(
         ui.text_disabled("This tag has no bytes here.");
         return;
     }
-    let refusal = byte_map::refusal(doc, id, app.browsing().is_some());
-    toolbar(ui, doc, v, id);
-    legend(ui, v, refusal);
+    let refusal = byte_map::refusal(doc, id);
     v.refresh_changes(doc, id);
-    path_bar(ui, doc, v, id);
-    data_switch(ui, v);
-    let code = ui.push_font(fonts.code);
-    let cw = ui.calc_text_size("0")[0];
-    code.pop();
-    // Offset, 16 cells of three with a gap after eight, a gap, 16 ASCII.
-    let grid_w = cw * (10.0 + 3.0 * ROW as f32 + 1.0 + 2.0 + ROW as f32) + 16.0;
+    toolbar(ui, doc, v, id);
+    path_row(ui, doc, v, id);
+    let cw = {
+        let _code = ui.push_font(fonts.code);
+        ui.calc_text_size("0")[0]
+    };
+    let digits = offset_digits(v.map.size);
+    let geom = |cols| Geom { cw, digits, cols };
+    let scrollbar = ui.clone_style().scrollbar_size();
+    let need = |cols| (geom(cols).width() + 2.0 * GRID_PAD + scrollbar).ceil();
     let [w, h] = ui.content_region_avail();
-    let side = ((w - grid_w) / 2.0).clamp(150.0, 380.0);
-    theme::inset_pane(ui, "##bytes-tree", [side, h], || tree(ui, doc, v, id, fonts));
-    ui.same_line();
-    theme::fixed_pane(ui, "##bytes-grid", [grid_w.min((w - 2.0 * side).max(240.0)), h], || {
-        grid(ui, doc, v, id, fonts, cw, refusal, actions);
-    });
-    ui.same_line();
-    theme::inset_pane(ui, "##bytes-inspector", [0.0, h], || {
-        inspector(ui, doc, v, id, fonts, refusal, actions);
-        extra(actions);
-    });
-}
-
-/// The path bar: the selection's crumbs (a list with its count, an element
-/// by index and title, the field), each selecting its node; at the right
-/// **Copy path** and the change steps, counted as Changes counts them.
-fn path_bar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
-    let crumbs = v.current().map(|i| v.map.crumbs(doc, id, i)).unwrap_or_default();
-    let mut picked = None;
-    if crumbs.is_empty() {
-        controls::readout(ui, "Nothing selected", Some(theme::FAINT));
-    }
-    for (k, c) in crumbs.iter().enumerate() {
-        if k > 0 {
-            ui.same_line();
-            controls::readout(ui, "\u{203a}", Some(theme::FAINT));
-            ui.same_line();
+    let spacing_y = ui.clone_style().item_spacing()[1];
+    // The panes, the item spacing after them and the status strip fill
+    // the height left.
+    let body = (h - FOOT_H - spacing_y).max(160.0).floor();
+    let (panes, cols) = fit_panes(w, need(16), need(8), v.tree_w);
+    v.cols = cols;
+    let g = geom(cols);
+    let inset = theme::space().window_padding;
+    let mut extra = Some(extra);
+    let mut inspector_pane = |ui: &Ui, v: &mut BytesView, size: [f32; 2], switched: bool, actions: &mut Vec<Action>| {
+        pane(ui, "side", size, inset, WindowFlags::empty(), |part| match part {
+            Part::Head(r) if switched => side_switch(ui, v, r),
+            Part::Head(r) => head_title(ui, fonts, r, "Inspector"),
+            Part::Body if switched && v.side == 0 => tree(ui, doc, v, id, fonts),
+            Part::Body => {
+                inspector(ui, doc, v, id, fonts, refusal, actions);
+                if let Some(extra) = extra.take() {
+                    extra(actions);
+                }
+            }
+        });
+    };
+    match panes {
+        Panes::Three { tree: tw, grid: gw, side } => {
+            pane(ui, "tree", [tw, body], inset, WindowFlags::empty(), |part| match part {
+                Part::Head(r) => head_title(ui, fonts, r, "Fields"),
+                Part::Body => tree(ui, doc, v, id, fonts),
+            });
+            ui.same_line_with_spacing(0.0, 0.0);
+            let d = splitter(ui, body);
+            if d != 0.0 {
+                v.tree_w = (tw + d).clamp(TREE_MIN, TREE_MAX);
+            }
+            ui.same_line_with_spacing(0.0, 0.0);
+            grid_pane(ui, doc, v, id, fonts, g, [gw, body], refusal, actions);
+            ui.same_line_with_spacing(0.0, 0.0);
+            pane_rule(ui, [SPLIT, body]);
+            ui.same_line_with_spacing(0.0, 0.0);
+            inspector_pane(ui, v, [side, body], false, actions);
         }
-        if controls::ghost(ui, &c.text, &format!("bytes-crumb-{k}")) {
-            picked = Some(c.node);
+        Panes::Two { grid: gw, side } => {
+            grid_pane(ui, doc, v, id, fonts, g, [gw, body], refusal, actions);
+            ui.same_line_with_spacing(0.0, 0.0);
+            pane_rule(ui, [SPLIT, body]);
+            ui.same_line_with_spacing(0.0, 0.0);
+            inspector_pane(ui, v, [side, body], true, actions);
         }
-    }
-    let n = v.changes.len();
-    let steps = ["\u{2039} change", "change \u{203a}"];
-    let words = format!("{n} {}", if n == 1 { "change" } else { "changes" });
-    let room = ui.calc_text_size(&words)[0]
-        + steps.iter().map(|s| ui.calc_text_size(s)[0] + 16.0).sum::<f32>()
-        + ui.calc_text_size(icon::COPY)[0]
-        + 64.0;
-    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
-    ui.same_line_with_pos((right - room).max(ui.cursor_pos()[0]));
-    if controls::ghost(ui, icon::COPY, "bytes-copy-path")
-        && let Some(addr) = v.selected_addr(doc)
-    {
-        set_clipboard(ui, addr.path.as_str());
-    }
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip("Copy path");
-    }
-    ui.same_line();
-    controls::readout(ui, &words, Some(theme::DIM));
-    for (k, s) in steps.iter().enumerate() {
-        ui.same_line();
-        let forward = k == 1;
-        let none = byte_map::step_change(&v.changes, v.cursor, forward).is_none();
-        let _off = ui.begin_disabled_with_cond(none);
-        if controls::ghost(ui, s, &format!("bytes-change-{k}")) {
-            v.step_change(forward);
+        Panes::Stacked => {
+            let gh = ((body - SPLIT) * 0.55).floor();
+            // The grid, the rule and the side pane touch.
+            let tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
+            grid_pane(ui, doc, v, id, fonts, g, [w, gh], refusal, actions);
+            pane_rule(ui, [w, SPLIT]);
+            drop(tight);
+            inspector_pane(ui, v, [w, (body - gh - SPLIT).max(80.0)], true, actions);
         }
     }
-    if let Some(i) = picked {
-        v.pick_node(i);
+    footer(ui, v, fonts);
+}
+
+/// The toolbar's placer: groups apart by a hairline, the controls of a
+/// group close together, a group or a control that would cross the right
+/// edge on a line of its own.
+struct Flow {
+    edge: f32,
+    end: Option<f32>,
+}
+
+impl Flow {
+    fn new(ui: &Ui) -> Self {
+        Flow { edge: ui.cursor_screen_pos()[0] + ui.content_region_avail()[0], end: None }
+    }
+
+    /// Start a group `width` wide: after a hairline where it fits.
+    fn group(&mut self, ui: &Ui, width: f32) {
+        if let Some(end) = self.end
+            && end + controls::strip_rule_width() + width <= self.edge
+        {
+            controls::strip_rule(ui);
+        }
+    }
+
+    /// The next control of a group, `width` wide, `gap` after the last.
+    fn next(&mut self, ui: &Ui, width: f32, gap: f32) {
+        if let Some(end) = self.end
+            && end + gap + width <= self.edge
+        {
+            ui.same_line_with_spacing(0.0, gap);
+        }
+    }
+
+    /// The control just drawn ends the line so far.
+    fn drew(&mut self, ui: &Ui) {
+        self.end = Some(ui.item_rect_max()[0]);
     }
 }
 
-/// A data reference has two places: its descriptor (size and pointer) and
-/// its bytes. The switch shows for a data field or its bytes and moves the
-/// selection between them.
-fn data_switch(ui: &Ui, v: &mut BytesView) {
-    let Some(i) = v.current() else {
-        return;
-    };
-    let Some(other) = v.map.data_pair(i) else {
-        return;
-    };
-    let on_data = v.map.nodes[i].kind == NodeKind::Payload;
-    let payload = if on_data { i } else { other };
-    let data = format!("Data {} bytes", crate::ui::library::grouped(v.map.nodes[payload].len as usize));
-    ui.align_text_to_frame_padding();
-    controls::readout(ui, "Showing", Some(theme::DIM));
-    ui.same_line();
-    let Some(pick) = controls::segmented(ui, &["Descriptor", &data], "bytes-data-switch", usize::from(on_data)) else {
-        return;
-    };
-    let field = if on_data { other } else { i };
-    let to = if pick == 1 { payload } else { field };
-    if v.map.in_tag(v.map.nodes[to].address) {
-        v.pick_node(to);
-    } else {
-        v.note = Some("the data's bytes lie outside this tag's bytes: tag.bytes reads them as path#data".to_owned());
-    }
-}
-
+/// One toolbar of equal-height controls in three groups: navigate (Go
+/// to), find (as what, the query, previous and next, the count), and the
+/// display (Changes with its count and steps, Big-endian, Bookmark).
 fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
-    ui.set_next_item_width(150.0);
+    let gap = theme::SEGMENT_GAP;
+    let h = theme::control_h();
+    let avail = ui.content_region_avail()[0].max(1.0);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let mut flow = Flow::new(ui);
+
+    // Navigate.
+    let goto_w = 200.0_f32.min(avail);
+    flow.group(ui, goto_w);
+    ui.set_next_item_width(goto_w);
     if ui
         .input_text("##bytes-goto", &mut v.go_to)
-        .hint("Go to: 0x40, +10, parts[1]")
+        .hint("Go to 0x40, +10 or a path")
         .enter_returns_true(true)
         .build()
     {
@@ -484,51 +735,102 @@ fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
             Err(e) => v.go_error = Some(e),
         }
     }
-    ui.same_line();
-    let modes: Vec<&str> = FindMode::ALL.iter().map(|m| m.label()).collect();
-    ui.set_next_item_width(80.0);
-    if ui.combo_simple_string("##bytes-find-as", &mut v.find_mode, &modes) {
-        v.hits.clear();
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("A hex offset (40, 0x40), a move (+10, -10), an address in the tag or a field path; Enter goes");
     }
-    ui.same_line();
-    ui.set_next_item_width(170.0);
-    let enter = ui
-        .input_text("##bytes-find", &mut v.find)
-        .hint("Find hex, text or a value")
-        .enter_returns_true(true)
-        .build();
-    ui.same_line();
-    let again = controls::ghost(ui, &format!("{} Find", icon::SEARCH), "bytes-find-go");
-    // Enter finds anew; the button finds once, then steps to the next.
-    if enter || again && v.hits.is_empty() {
+    flow.drew(ui);
+
+    // Find.
+    let mode = v.find_mode.min(FindMode::ALL.len() - 1);
+    let combo_w = 96.0;
+    let find_w = 200.0_f32.min((avail - combo_w - gap).max(100.0));
+    let note_w = v.find_note.as_deref().map_or(0.0, |n| spacing + ui.calc_text_size(n)[0]);
+    flow.group(ui, combo_w + gap + find_w + 2.0 * (gap + h) + note_w);
+    if let Some(_list) = theme::combo(ui, "bytes-find-as", &format!("as {}", FindMode::ALL[mode].label()), combo_w) {
+        for (k, m) in FindMode::ALL.iter().enumerate() {
+            if ui.selectable_config(format!("{}##bytes-find-as-{k}", m.label())).selected(k == mode).build() {
+                v.find_mode = k;
+                v.hits.clear();
+                v.find_note = None;
+            }
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("What the query is: hex bytes, text or a value");
+    }
+    flow.drew(ui);
+    flow.next(ui, find_w, gap);
+    if theme::search(ui, "bytes-find", "Find hex, text or a value", &mut v.find, find_w) {
+        // A new query: the old hits no longer answer it.
+        v.hits.clear();
+        v.find_note = None;
+    }
+    let enter = (ui.is_item_active() || ui.is_item_deactivated())
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+    flow.drew(ui);
+    if enter {
         find(doc, v, id);
         if let Some(&first) = v.hits.iter().find(|&&h| h >= v.cursor as usize).or(v.hits.first()) {
             v.find_note = Some(format!("{} of {}", v.hits.partition_point(|&x| x < first) + 1, v.hits.len()));
             v.select(first as u32, v.hit_len as u32);
         }
-    } else if again {
-        step_hit(v, true);
     }
-    if !v.hits.is_empty() {
-        ui.same_line();
-        if controls::ghost(ui, "Previous", "bytes-find-prev") {
-            step_hit(v, false);
+    // The steps find first when nothing is found yet, then move.
+    let empty = v.find.trim().is_empty();
+    for (k, (tip, dir)) in [("Previous match", theme::Chevron::Up), ("Next match (Enter in the field finds)", theme::Chevron::Down)]
+        .into_iter()
+        .enumerate()
+    {
+        flow.next(ui, h, gap);
+        let off = ui.begin_disabled_with_cond(empty);
+        if theme::chevron_button(ui, &format!("bytes-find-{k}"), tip, dir) {
+            if v.hits.is_empty() {
+                find(doc, v, id);
+            }
+            step_hit(v, k == 1);
         }
-        ui.same_line();
-        if controls::ghost(ui, "Next", "bytes-find-next") {
-            step_hit(v, true);
+        off.end();
+        flow.drew(ui);
+    }
+    if let Some(note) = v.find_note.clone() {
+        flow.next(ui, ui.calc_text_size(&note)[0], spacing);
+        controls::readout(ui, &note, Some(theme::DIM));
+        flow.drew(ui);
+    }
+
+    // Display: the changes, the byte order, a bookmark.
+    let n = v.changes.len();
+    let changes = if n == 0 { "Changes".to_owned() } else { format!("Changes {}", theme::thousands(n)) };
+    let changes_w = theme::toggle_button_width(ui, Some(icon::DIFF), &changes);
+    let order_w = theme::toggle_button_width(ui, None, "Big-endian");
+    flow.group(ui, changes_w + 2.0 * (gap + h));
+    controls::toggle_button(ui, Some(icon::DIFF), &changes, "bytes-diff", &mut v.diff);
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Mark each byte that differs from the loaded file and list the changed runs");
+    }
+    flow.drew(ui);
+    for (k, (tip, dir)) in [("Previous change", theme::Chevron::Left), ("Next change", theme::Chevron::Right)]
+        .into_iter()
+        .enumerate()
+    {
+        let forward = k == 1;
+        flow.next(ui, h, gap);
+        let none = byte_map::step_change(&v.changes, v.cursor, forward).is_none();
+        let off = ui.begin_disabled_with_cond(none);
+        if theme::chevron_button(ui, &format!("bytes-change-{k}"), tip, dir) {
+            v.step_change(forward);
         }
+        off.end();
+        flow.drew(ui);
     }
-    if let Some(note) = &v.find_note {
-        ui.same_line();
-        controls::readout(ui, note, None);
+    flow.group(ui, order_w + gap + h);
+    controls::toggle_button(ui, None, "Big-endian", "bytes-big", &mut v.big);
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Read and write the values most significant byte first");
     }
-    ui.same_line();
-    controls::toggle(ui, "Changes", "bytes-diff", &mut v.diff);
-    ui.same_line();
-    controls::toggle(ui, "Big-endian", "bytes-big", &mut v.big);
-    ui.same_line();
-    if controls::ghost(ui, "Bookmark", "bytes-bookmark") {
+    flow.drew(ui);
+    flow.next(ui, h, gap);
+    if controls::tool(ui, icon::BOOKMARK_PLUS, "bytes-bookmark", false, false) {
         let (lo, _) = v.selection();
         let label = match v.map.leaf_at(v.map.base + lo) {
             Some(i) => v.map.nodes[i].path.clone(),
@@ -536,8 +838,129 @@ fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
         };
         v.bookmarks.push(Bookmark { tag: id, offset: lo, len: v.sel_len(), label });
     }
-    if let Some(e) = &v.go_error {
-        ui.text_colored(theme::WARN, e);
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Bookmark the selection");
+    }
+    flow.drew(ui);
+}
+
+/// The path row: the selection's crumbs (a list with its count, an element
+/// by index and title, the field), each selecting its node, then **Copy
+/// path**; at the right, for a data reference, which of its two places is
+/// shown.
+fn path_row(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
+    let crumbs = v.current().map(|i| v.map.crumbs(doc, id, i)).unwrap_or_default();
+    let x0 = ui.cursor_pos()[0];
+    let avail = ui.content_region_avail()[0].max(1.0);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let sep_w = ui.calc_text_size("\u{203a}")[0] + 2.0 * spacing;
+    let copy_w = theme::control_h() + spacing;
+    let switch = data_switch_parts(v);
+    let switch_w = switch.as_ref().map_or(0.0, |(_, labels)| {
+        ui.calc_text_size("Showing")[0] + spacing + controls::segmented_width(ui, labels) + 2.0 * spacing
+    });
+    // The switch keeps its place at the right while the crumbs leave it
+    // room; else it takes the next line.
+    let beside = switch_w > 0.0 && switch_w + 160.0 <= avail;
+    let room = avail - copy_w - if beside { switch_w } else { 0.0 };
+    let mut picked = None;
+    ui.align_text_to_frame_padding();
+    if crumbs.is_empty() {
+        controls::readout(ui, "Nothing selected", Some(theme::FAINT));
+    } else {
+        let widths: Vec<f32> =
+            crumbs.iter().map(|c| theme::action_width(ui, &c.text, theme::ButtonKind::Ghost)).collect();
+        // Middle crumbs fold into "…" until the rest fits.
+        let ellipsis_w = ui.calc_text_size(theme::ELLIPSIS)[0] + sep_w;
+        let mut skip = 0;
+        let total = |skip: usize| {
+            let kept: f32 = widths.iter().enumerate().filter(|(k, _)| *k == 0 || *k > skip).map(|(_, w)| w).sum();
+            let n = widths.len() - skip;
+            kept + sep_w * n.saturating_sub(1) as f32 + if skip > 0 { ellipsis_w } else { 0.0 }
+        };
+        while skip + 2 < widths.len() && total(skip) > room {
+            skip += 1;
+        }
+        let last = crumbs.len() - 1;
+        for (k, c) in crumbs.iter().enumerate() {
+            if k > 0 && k <= skip {
+                if k == 1 {
+                    ui.same_line();
+                    controls::readout(ui, "\u{203a}", Some(theme::FAINT));
+                    ui.same_line();
+                    controls::readout(ui, theme::ELLIPSIS, Some(theme::FAINT));
+                }
+                continue;
+            }
+            if k > 0 {
+                ui.same_line();
+                controls::readout(ui, "\u{203a}", Some(theme::FAINT));
+                ui.same_line();
+            }
+            // The last crumb is cut to the room left, whole on hover.
+            let left = x0 + room - ui.cursor_pos()[0];
+            let text = if k == last { controls::fit_text(ui, &c.text, (left - 16.0).max(24.0)) } else { c.text.clone() };
+            if controls::ghost(ui, &text, &format!("bytes-crumb-{k}")) {
+                picked = Some(c.node);
+            }
+            if text != c.text && ui.is_item_hovered() {
+                ui.set_item_tooltip(&c.text);
+            }
+        }
+    }
+    ui.same_line_with_spacing(0.0, spacing);
+    if controls::tool(ui, icon::COPY, "bytes-copy-path", false, false)
+        && let Some(addr) = v.selected_addr(doc)
+    {
+        set_clipboard(ui, addr.path.as_str());
+    }
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip("Copy path");
+    }
+    if let Some((on_data, labels)) = switch {
+        if beside {
+            ui.same_line_with_pos(x0 + avail - switch_w + 2.0 * spacing);
+        }
+        data_switch(ui, v, on_data, &labels);
+    }
+    if let Some(i) = picked {
+        v.pick_node(i);
+    }
+}
+
+/// The Descriptor / Data switch's state for the current node: whether the
+/// data's bytes are shown, and the two labels. None where the node is
+/// not a data reference or its bytes.
+fn data_switch_parts(v: &BytesView) -> Option<(bool, Vec<String>)> {
+    let i = v.current()?;
+    let other = v.map.data_pair(i)?;
+    let on_data = v.map.nodes[i].kind == NodeKind::Payload;
+    let payload = if on_data { i } else { other };
+    let data = format!("Data {} bytes", crate::ui::library::grouped(v.map.nodes[payload].len as usize));
+    Some((on_data, vec!["Descriptor".to_owned(), data]))
+}
+
+/// A data reference has two places: its descriptor (size and pointer) and
+/// its bytes. The switch moves the selection between them.
+fn data_switch(ui: &Ui, v: &mut BytesView, on_data: bool, labels: &[String]) {
+    let Some(i) = v.current() else {
+        return;
+    };
+    let Some(other) = v.map.data_pair(i) else {
+        return;
+    };
+    controls::readout(ui, "Showing", Some(theme::DIM));
+    ui.same_line();
+    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let Some(pick) = controls::segmented(ui, &options, "bytes-data-switch", usize::from(on_data)) else {
+        return;
+    };
+    let (field, payload) = if on_data { (other, i) } else { (i, other) };
+    let to = if pick == 1 { payload } else { field };
+    if v.map.in_tag(v.map.nodes[to].address) {
+        v.pick_node(to);
+    } else {
+        v.note = Some("the data's bytes lie outside this tag's bytes: tag.bytes reads them as path#data".to_owned());
     }
 }
 
@@ -571,37 +994,97 @@ fn step_hit(v: &mut BytesView, forward: bool) {
     }
 }
 
-fn legend(ui: &Ui, v: &BytesView, refusal: Option<&str>) {
-    let list = ui.get_window_draw_list();
-    for (k, t) in Tone::ALL.into_iter().enumerate() {
-        if k > 0 {
-            ui.same_line();
-        }
-        let p = ui.cursor_screen_pos();
-        let s = ui.text_line_height();
-        list.add_rect(p, [p[0] + s, p[1] + s], with_alpha(tone_colour(t), 0.55)).filled(true).build();
-        ui.dummy([s, s]);
-        ui.same_line();
-        ui.text_disabled(t.word());
-    }
+/// The status strip's height.
+const FOOT_H: f32 = theme::ROW_H_COMPACT;
+
+/// The status strip under the panes: the size and the selection, then any
+/// note (a refused edit, a bad Go to, a cut map), and at the right the
+/// legend of the tints, only the kinds this tag has.
+fn footer(ui: &Ui, v: &BytesView, fonts: &Fonts) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(1.0);
+    let h = FOOT_H;
+    let _caption = ui.push_font(fonts.caption);
+    let line = ui.text_line_height();
+    let ty = y + ((h - line) * 0.5).round();
+    let dl = ui.get_window_draw_list();
+    dl.add_line([x - 10.0, y + 0.5], [x + w + 10.0, y + 0.5], theme::RULE).build();
     let (lo, hi) = v.selection();
-    let mut line = format!("{} bytes · selected +{lo:#x}", v.map.size);
+    let mut status = format!("{} bytes \u{b7} +{lo:#x}", crate::ui::library::grouped(v.map.size as usize));
     if hi > lo {
-        line.push_str(&format!("..+{hi:#x} ({} bytes)", hi - lo + 1));
+        status.push_str(&format!("..+{hi:#x}, {} bytes", hi - lo + 1));
     }
-    ui.text_disabled(line);
-    if v.map.truncated {
-        ui.same_line();
-        ui.text_colored(theme::WARN, format!("· the map stops at {} fields", byte_map::MAX_NODES));
+    let status = theme::fit(ui, &status, w);
+    dl.add_text([x, ty], theme::DIM, &status);
+    let mut at = x + ui.calc_text_size(&status)[0];
+    let truncated = v.map.truncated.then(|| format!("the map stops at {} fields", byte_map::MAX_NODES));
+    let notes: Vec<&str> = [v.go_error.as_deref(), v.note.as_deref(), truncated.as_deref()].into_iter().flatten().collect();
+    // The legend: a swatch and a word each, packed from the right.
+    let swatch = (line * 0.6).round();
+    let item_w = |t: &Tone| swatch + 4.0 + ui.calc_text_size(t.word())[0];
+    let legend_gap = 12.0;
+    let mut tips = Vec::new();
+    let note = notes.join(" \u{b7} ");
+    let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + 16.0 };
+    let mut legend_room = (x + w - at - note_w - 16.0).max(0.0);
+    let mut shown = Vec::new();
+    for (k, t) in v.tones.iter().enumerate() {
+        let more = v.tones.len() - k - 1;
+        let tail = if more > 0 { legend_gap + ui.calc_text_size(&format!("+{more}"))[0] } else { 0.0 };
+        let need = item_w(t) + if shown.is_empty() { 0.0 } else { legend_gap };
+        if need + tail > legend_room {
+            tips = v.tones[k..].iter().map(|t| t.word()).collect();
+            break;
+        }
+        legend_room -= need;
+        shown.push(*t);
     }
-    if let Some(why) = refusal {
-        ui.same_line();
-        ui.text_colored(theme::WARN, format!("· read-only: {why}"));
+    let more = (!tips.is_empty()).then(|| format!("+{}", tips.len()));
+    let legend_w: f32 = shown.iter().map(item_w).sum::<f32>()
+        + legend_gap * shown.len().saturating_sub(1) as f32
+        + more.as_ref().map_or(0.0, |m| ui.calc_text_size(m)[0] + if shown.is_empty() { 0.0 } else { legend_gap });
+    let mut lx = x + w - legend_w;
+    for t in &shown {
+        let sy = y + ((h - swatch) * 0.5).round();
+        dl.add_rect([lx, sy], [lx + swatch, sy + swatch], with_alpha(tone_colour(*t), 0.75))
+            .rounding(2.0)
+            .filled(true)
+            .build();
+        dl.add_text([lx + swatch + 4.0, ty], theme::FAINT, t.word());
+        lx += item_w(t) + legend_gap;
     }
-    if let Some(note) = &v.note {
-        ui.same_line();
-        ui.text_colored(theme::WARN, format!("· {note}"));
+    let more_at = lx;
+    if let Some(m) = &more {
+        dl.add_text([lx, ty], theme::FAINT, m);
     }
+    // The note between, cut to its room and whole on hover.
+    let mut note_rect = None;
+    if !note.is_empty() {
+        at += 16.0;
+        let room = (x + w - legend_w - 16.0 - at).max(0.0);
+        let cut = theme::fit(ui, &note, room);
+        dl.add_text([at, ty], theme::WARN, &cut);
+        if cut != note {
+            note_rect = Some(([at, y], [room, h]));
+        }
+    }
+    drop(dl);
+    if let Some((p, s)) = note_rect {
+        ui.set_cursor_screen_pos(p);
+        ui.invisible_button("##bytes-note", s);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip(&note);
+        }
+    }
+    if let Some(m) = &more {
+        ui.set_cursor_screen_pos([more_at, y]);
+        ui.invisible_button("##bytes-legend-more", [ui.calc_text_size(m)[0].max(1.0), h]);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip(tips.join(", "));
+        }
+    }
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([w, h]);
 }
 
 /// The rows the tree shows: every node whose ancestors are open.
@@ -615,13 +1098,17 @@ fn visible(map: &ByteMap, open: &HashSet<usize>) -> Vec<usize> {
     out
 }
 
+/// The field tree: a row a node, a list's elements under it; a field's
+/// row is its tint, its name and its value, cut to the pane.
 fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
     if v.map.nodes.is_empty() {
-        ui.text_wrapped("No definition describes this tag's fields: its bytes are shown unclaimed.");
+        controls::note(ui, "No definition describes this tag's fields: its bytes are shown unclaimed.", Some(theme::DIM));
         return;
     }
     let rows = visible(&v.map, &v.open);
-    let pitch = ui.text_line_height_with_spacing();
+    let line = ui.text_line_height();
+    let pitch = theme::ROW_H_COMPACT;
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
     if v.scroll_tree
         && let Some(n) = v.node
         && let Some(k) = rows.iter().position(|&r| r == n)
@@ -632,54 +1119,67 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
     }
     let mut toggle = None;
     let mut picked = None;
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     for k in ListClipper::new(rows.len()).items_height(pitch).begin(ui).iter() {
         let i = rows[k];
         let n = &v.map.nodes[i];
-        ui.set_cursor_pos_x(4.0 + f32::from(n.depth) * 10.0);
-        if n.has_children(i) {
-            // A drawn triangle (the fonts have no disclosure glyph): down
-            // while the node is open, right while it is shut.
-            let p = ui.cursor_screen_pos();
-            let h = ui.text_line_height();
-            ui.dummy([h * 0.8, h]);
-            let (cx, cy, r) = (p[0] + h * 0.4, p[1] + h * 0.5, h * 0.22);
-            let dl = ui.get_window_draw_list();
-            if v.open.contains(&i) {
-                dl.add_triangle([cx - r, cy - r * 0.6], [cx + r, cy - r * 0.6], [cx, cy + r * 0.8], theme::FAINT).filled(true).build();
+        let indent = f32::from(n.depth) * 12.0;
+        let [x, y] = ui.cursor_screen_pos();
+        let mark = x + indent + 2.0;
+        let selected = v.node == Some(i);
+        if ui
+            .selectable_config(format!("##bytes-node-{i}"))
+            .selected(selected)
+            .size([0.0, pitch])
+            .build()
+        {
+            // A click on the chevron opens or shuts the node; elsewhere it
+            // selects the node.
+            if n.has_children(i) && ui.io().mouse_pos()[0] < mark + 14.0 {
+                toggle = Some(i);
             } else {
-                dl.add_triangle([cx - r * 0.6, cy - r], [cx - r * 0.6, cy + r], [cx + r * 0.8, cy], theme::FAINT).filled(true).build();
+                picked = Some(i);
             }
-            if ui.is_item_clicked() {
+        }
+        let hovered = ui.is_item_hovered();
+        if hovered {
+            ui.set_item_tooltip(format!("{} \u{b7} {} \u{b7} +{:#x}", n.path, n.type_label(), v.map.offset(n.address)));
+            if ui.is_mouse_double_clicked(MouseButton::Left) && n.has_children(i) && ui.io().mouse_pos()[0] >= mark + 14.0 {
                 toggle = Some(i);
             }
+        }
+        let dl = ui.get_window_draw_list();
+        let cy = y + pitch * 0.5;
+        if n.has_children(i) {
+            let dir = if v.open.contains(&i) { theme::Chevron::Down } else { theme::Chevron::Right };
+            theme::chevron(&dl, [mark + 5.0, cy], dir, 6.0, if hovered { theme::TEXT } else { theme::DIM });
         } else {
-            let p = ui.cursor_screen_pos();
-            let s = ui.text_line_height() * 0.5;
-            ui.get_window_draw_list()
-                .add_rect([p[0] + 2.0, p[1] + s * 0.5], [p[0] + 2.0 + s, p[1] + s * 1.5], tone_colour(n.tone()))
+            let s = 7.0;
+            dl.add_rect([mark + 2.0, cy - s * 0.5], [mark + 2.0 + s, cy + s * 0.5], with_alpha(tone_colour(n.tone()), 0.8))
+                .rounding(2.0)
                 .filled(true)
                 .build();
-            ui.dummy([ui.text_line_height() * 0.8, ui.text_line_height()]);
         }
-        ui.same_line();
+        drop(dl);
+        let tx = mark + 16.0;
+        let ty = y + ((pitch - line) * 0.5).round();
         // An element reads by its index and title (`12 reticle_sniper`), as
         // the path bar does; a field by its name and value.
-        let label = if n.kind == NodeKind::Element {
-            v.map.words(doc, id, i)
+        let (name, value) = if n.kind == NodeKind::Element {
+            (v.map.words(doc, id, i), String::new())
         } else {
-            let value = byte_map::value_text(doc, id, n);
-            if value.is_empty() { n.label.clone() } else { format!("{}  {value}", n.label) }
+            (n.label.clone(), byte_map::value_text(doc, id, n))
         };
+        let room = (right - tx - 4.0).max(0.0);
         let bold = (n.kind == NodeKind::Element).then(|| ui.push_font(fonts.bold));
-        if ui.selectable_config(format!("{label}##bytes-node-{i}")).selected(v.node == Some(i)).build() {
-            picked = Some(i);
-        }
+        let shown = theme::fit(ui, &name, room);
+        let name_w = ui.calc_text_size(&shown)[0];
+        ui.get_window_draw_list().add_text([tx, ty], theme::TEXT, &shown);
         drop(bold);
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(format!("{} · {} · +{:#x}", n.path, n.type_label(), v.map.offset(n.address)));
-            if ui.is_mouse_double_clicked(MouseButton::Left) && n.has_children(i) {
-                toggle = Some(i);
-            }
+        let vx = tx + name_w + 8.0;
+        if !value.is_empty() && vx + 24.0 < right {
+            let cut = theme::fit(ui, &value, right - vx - 4.0);
+            ui.get_window_draw_list().add_text([vx, ty], theme::DIM, &cut);
         }
     }
     if let Some(i) = toggle
@@ -692,28 +1192,55 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
     }
 }
 
-/// The byte under the mouse on a row drawn at `origin`, from the hex or
-/// the ASCII columns.
-fn byte_under(mouse: [f32; 2], origin: [f32; 2], cw: f32) -> Option<u32> {
-    let x = mouse[0] - origin[0];
-    let hex0 = 10.0 * cw;
-    let hex_w = 3.0 * ROW as f32 * cw + cw;
-    let ascii0 = hex0 + hex_w + 2.0 * cw;
-    if x >= hex0 && x < hex0 + hex_w {
-        let mut c = ((x - hex0) / (3.0 * cw)) as u32;
-        if x - hex0 > 3.0 * cw * 8.0 + cw {
-            c = (((x - hex0 - cw) / (3.0 * cw)) as u32).max(8);
+/// The grid's pane: its head names the columns (`00` to `0f` over the
+/// cells, `0` to `f` over the text), the column under the pointer lit;
+/// the rows scroll below it.
+#[allow(clippy::too_many_arguments)]
+fn grid_pane(
+    ui: &Ui,
+    doc: &TagDoc,
+    v: &mut BytesView,
+    id: TagId,
+    fonts: &Fonts,
+    g: Geom,
+    size: [f32; 2],
+    refusal: Option<&str>,
+    actions: &mut Vec<Action>,
+) {
+    pane(ui, "grid", size, [GRID_PAD, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, |part| match part {
+        Part::Head(r) => {
+            let x = r[0] + GRID_PAD - v.scroll_x;
+            let _code = ui.push_font(fonts.code);
+            let ty = r[1] + ((r[3] - r[1] - ui.text_line_height()) * 0.5).round();
+            let dl = ui.get_window_draw_list();
+            let _clip = dl.push_clip_rect([r[0], r[1]], [r[2], r[3]], true);
+            let cursor_col = v.cursor % g.cols;
+            let hover_col = v.hover.map(|h| h % g.cols);
+            let ink = |k: u32| {
+                if hover_col == Some(k) {
+                    theme::TEXT
+                } else if cursor_col == k {
+                    theme::DIM
+                } else {
+                    theme::FAINT
+                }
+            };
+            for k in 0..g.cols {
+                dl.add_text([x + g.cell(k), ty], ink(k), format!("{k:02x}"));
+                dl.add_text([x + g.ascii0() + g.cw * k as f32, ty], ink(k), format!("{k:x}"));
+            }
         }
-        return Some(c.min(ROW - 1));
-    }
-    if x >= ascii0 && x < ascii0 + ROW as f32 * cw {
-        return Some((((x - ascii0) / cw) as u32).min(ROW - 1));
-    }
-    None
+        Part::Body => {
+            grid(ui, doc, v, id, fonts, g, refusal, actions);
+            v.scroll_x = ui.scroll_x();
+        }
+    });
 }
 
-fn cell_x(origin: [f32; 2], cw: f32, k: u32) -> f32 {
-    origin[0] + 10.0 * cw + 3.0 * cw * k as f32 + if k >= 8 { cw } else { 0.0 }
+/// The byte under the mouse on a row drawn at `origin`, from the hex or
+/// the text columns.
+fn byte_under(mouse: [f32; 2], origin: [f32; 2], g: Geom) -> Option<u32> {
+    g.under(mouse[0] - origin[0])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -723,57 +1250,73 @@ fn grid(
     v: &mut BytesView,
     id: TagId,
     fonts: &Fonts,
-    cw: f32,
+    g: Geom,
     refusal: Option<&str>,
     actions: &mut Vec<Action>,
 ) {
     let _code = ui.push_font(fonts.code);
-    let rows = v.map.size.div_ceil(ROW) as usize;
+    let cols = g.cols;
+    let cw = g.cw;
+    let rows = v.map.size.div_ceil(cols) as usize;
     let line = ui.text_line_height();
-    let pitch = line + ui.clone_style().item_spacing()[1];
+    // Every row the same height, the text on its centre line.
+    let pitch = (line + 6.0).round();
+    let text_dy = ((pitch - line) * 0.5).round();
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
     if v.scroll_grid {
-        let y = (v.cursor / ROW) as f32 * pitch - ui.window_size()[1] * 0.4;
+        let y = (v.cursor / cols) as f32 * pitch - ui.window_size()[1] * 0.4;
         ui.set_scroll_y(y.max(0.0));
         v.scroll_grid = false;
     }
     let focused = ui.is_window_focused();
     if focused {
         ui.set_next_frame_want_capture_keyboard(true);
-        keys(ui, doc, v, id, refusal, actions);
+        keys(ui, doc, v, id, pitch, refusal, actions);
     }
     if !ui.is_mouse_down(MouseButton::Left) {
         v.dragging = false;
     }
+    v.hover = None;
     let (lo, hi) = v.selection();
     let list = ui.get_window_draw_list();
     let mouse = ui.io().mouse_pos();
-    let ascii0 = 10.0 * cw + 3.0 * ROW as f32 * cw + cw + 2.0 * cw;
+    let [wx, _] = ui.window_pos();
+    let ww = ui.window_size()[0];
+    let ascii0 = g.ascii0();
     let mut clicked: Option<(u32, bool)> = None;
     let mut dragged = None;
     let mut double = None;
     for r in ListClipper::new(rows).items_height(pitch).begin(ui).iter() {
-        let start = r as u32 * ROW;
-        let n = ROW.min(v.map.size - start);
+        let start = r as u32 * cols;
+        let n = cols.min(v.map.size - start);
         let a0 = v.map.base + start;
+        let origin = ui.cursor_screen_pos();
         let Some(now) = doc.read(id, a0, n) else {
-            ui.dummy([ascii0 + ROW as f32 * cw, line]);
+            ui.dummy([g.width(), pitch]);
             continue;
         };
         let file = if v.diff { doc.read_source(id, a0, n) } else { None };
-        let origin = ui.cursor_screen_pos();
-        ui.invisible_button(format!("##bytes-row-{r}"), [ascii0 + ROW as f32 * cw, line]);
+        ui.invisible_button(format!("##bytes-row-{r}"), [g.width(), pitch]);
         let hovered = ui.is_item_hovered();
+        let (top, bottom) = (origin[1], origin[1] + pitch);
+        // A faint stripe on every other row.
+        if r % 2 == 1 {
+            list.add_rect([wx, top], [wx + ww, bottom], theme::white(0.025)).filled(true).build();
+        }
         // While a drag holds the row it began on, the others are found by
         // the mouse's height.
-        let under = mouse[1] >= origin[1] && mouse[1] < origin[1] + pitch;
+        let under = mouse[1] >= top && mouse[1] < bottom;
         if v.dragging
             && under
             && ui.is_mouse_down(MouseButton::Left)
-            && let Some(k) = byte_under(mouse, origin, cw).filter(|&k| k < n)
+            && let Some(k) = byte_under(mouse, origin, g).filter(|&k| k < n)
         {
             dragged = Some(start + k);
         }
-        if hovered && let Some(k) = byte_under(mouse, origin, cw).filter(|&k| k < n) {
+        let mut hover_k = None;
+        if hovered && let Some(k) = byte_under(mouse, origin, g).filter(|&k| k < n) {
+            hover_k = Some(k);
+            v.hover = Some(start + k);
             if ui.is_mouse_clicked(MouseButton::Left) {
                 clicked = Some((start + k, ui.io().key_shift()));
             }
@@ -783,35 +1326,47 @@ fn grid(
             if let Some(i) = v.map.leaf_at(a0 + k) {
                 let node = &v.map.nodes[i];
                 ui.set_item_tooltip(format!(
-                    "{} · {} · {}",
+                    "{} \u{b7} {} \u{b7} {}",
                     node.path,
                     node.type_label(),
                     byte_map::value_text(doc, id, node)
                 ));
             }
         }
-        list.add_text(origin, theme::FAINT, format!("{start:08x}"));
+        let cursor_row = v.cursor / cols == r as u32;
+        let offset_ink = if cursor_row || hovered { theme::DIM } else { theme::FAINT };
+        list.add_text([origin[0], top + text_dy], offset_ink, format!("{start:0w$x}", w = g.digits as usize));
+        // The rules between the offset, the cells and the text.
+        let rule = theme::RULE;
+        let r1 = (origin[0] + g.hex0() - cw).floor() + 0.5;
+        let r2 = (origin[0] + g.hex0() + g.hex_w() + 0.5 * cw).floor() + 0.5;
+        list.add_line([r1, top], [r1, bottom], rule).build();
+        list.add_line([r2, top], [r2, bottom], rule).build();
         let mut last_leaf = None;
         for k in 0..n {
             let off = start + k;
             let a = a0 + k;
-            let x = cell_x(origin, cw, k);
+            let x = origin[0] + g.cell(k);
             let ax = origin[0] + ascii0 + cw * k as f32;
+            let cell = ([x - cw * 0.5, top], [x + cw * 2.5, bottom]);
+            let text_cell = ([ax, top], [ax + cw, bottom]);
+            let fill = |c: [f32; 4]| {
+                list.add_rect(cell.0, cell.1, c).filled(true).build();
+                list.add_rect(text_cell.0, text_cell.1, c).filled(true).build();
+            };
             let leaf = v.map.leaf_at(a);
             if let Some(i) = leaf {
-                // Neighbouring fields alternate in strength so each stands out.
-                let strong = i % 2 == 0;
-                let c = with_alpha(tone_colour(v.map.nodes[i].tone()), if strong { 0.30 } else { 0.18 });
-                list.add_rect([x - cw * 0.5, origin[1]], [x + cw * 2.5, origin[1] + line], c).filled(true).build();
-                list.add_rect([ax, origin[1]], [ax + cw, origin[1] + line], c).filled(true).build();
+                // A quiet tint per kind; neighbouring fields alternate in
+                // strength so each stands apart.
+                fill(with_alpha(tone_colour(v.map.nodes[i].tone()), if i % 2 == 0 { 0.15 } else { 0.08 }));
                 if last_leaf != Some(i) && v.map.nodes[i].address == a {
-                    // A field starts: a rule on its left.
-                    list.add_line([x - cw * 0.5, origin[1]], [x - cw * 0.5, origin[1] + line], theme::FAINT).build();
+                    // A field starts: a hairline on its left.
+                    let lx = (x - cw * 0.5).floor() + 0.5;
+                    list.add_line([lx, top + 3.0], [lx, bottom - 3.0], theme::RULE_STRONG).build();
                 }
                 if v.map.element_starts(a) {
-                    list.add_line([x - cw * 0.5, origin[1]], [x - cw * 0.5, origin[1] + line], theme::ACCENT)
-                        .thickness(2.0)
-                        .build();
+                    let lx = (x - cw * 0.5).floor() + 0.5;
+                    list.add_line([lx, top], [lx, bottom], with_alpha(theme::ACCENT, 0.8)).thickness(1.5).build();
                 }
             }
             last_leaf = leaf;
@@ -820,31 +1375,41 @@ fn grid(
                 p > 0 && (off as usize) < v.hits[p - 1] + v.hit_len
             };
             if hit {
-                let c = with_alpha(theme::WARN, 0.35);
-                list.add_rect([x - cw * 0.5, origin[1]], [x + cw * 2.5, origin[1] + line], c).filled(true).build();
+                fill(with_alpha(theme::WARN, 0.28));
             }
-            if off >= lo && off <= hi {
-                let c = with_alpha(theme::ACCENT, 0.45);
-                list.add_rect([x - cw * 0.5, origin[1]], [x + cw * 2.5, origin[1] + line], c).filled(true).build();
-                list.add_rect([ax, origin[1]], [ax + cw, origin[1] + line], c).filled(true).build();
+            let selected = off >= lo && off <= hi;
+            if selected {
+                fill(with_alpha(theme::ACCENT, 0.30));
             }
-            if off == v.cursor && focused {
-                let cx = if v.high { x } else { x + cw };
-                list.add_line([cx, origin[1] + line - 1.0], [cx + cw, origin[1] + line - 1.0], theme::TEXT)
-                    .thickness(2.0)
-                    .build();
+            let outline = |c: [f32; 4]| {
+                for (a, b) in [cell, text_cell] {
+                    list.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], c).rounding(2.0).build();
+                }
+            };
+            if off == v.cursor {
+                outline(if focused { theme::ACCENT } else { theme::RULE_STRONG });
+                if focused {
+                    let cx = if v.high { x } else { x + cw };
+                    list.add_line([cx, bottom - 3.0], [cx + cw, bottom - 3.0], theme::TEXT).thickness(1.5).build();
+                }
+            } else if hover_k == Some(k) {
+                outline(theme::BOX_HOVER);
             }
             let b = now[k as usize];
             let changed = file.is_some_and(|f| f[k as usize] != b);
             let ink = if changed {
                 theme::WARN
+            } else if selected {
+                theme::TEXT
             } else if leaf.is_none() {
                 theme::FAINT
+            } else if b == 0 {
+                theme::DIM
             } else {
                 theme::TEXT
             };
-            list.add_text([x, origin[1]], ink, format!("{b:02x}"));
-            list.add_text([ax, origin[1]], ink, byte_map::printable(b).to_string());
+            list.add_text([x, top + text_dy], ink, format!("{b:02x}"));
+            list.add_text([ax, top + text_dy], ink, byte_map::printable(b).to_string());
         }
     }
     if let Some((off, extend)) = clicked {
@@ -883,18 +1448,19 @@ fn follow(doc: &TagDoc, v: &mut BytesView, id: TagId, off: u32, actions: &mut Ve
 
 /// The grid's keys: arrows and pages move (Shift extends), hex digits
 /// type over the cursor's nibble, Cmd+C copies the selection as hex and
-/// Cmd+V writes hex at the cursor.
-fn keys(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, refusal: Option<&str>, actions: &mut Vec<Action>) {
+/// Cmd+V writes hex at the cursor. `pitch` is a row's height.
+fn keys(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, pitch: f32, refusal: Option<&str>, actions: &mut Vec<Action>) {
     let io = ui.io();
     let shift = io.key_shift();
     let cmd = io.key_super() || io.key_ctrl();
+    let cols = v.cols();
     let last = v.map.size.saturating_sub(1) as i64;
-    let page = (ui.window_size()[1] / ui.text_line_height_with_spacing()).max(1.0) as i64 * ROW as i64;
+    let page = (ui.window_size()[1] / pitch).max(1.0) as i64 * cols as i64;
     let moves = [
         (Key::LeftArrow, -1),
         (Key::RightArrow, 1),
-        (Key::UpArrow, -(ROW as i64)),
-        (Key::DownArrow, ROW as i64),
+        (Key::UpArrow, -(cols as i64)),
+        (Key::DownArrow, cols as i64),
         (Key::PageUp, -page),
         (Key::PageDown, page),
     ];
@@ -906,10 +1472,10 @@ fn keys(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, refusal: Option<&st
         }
     }
     if ui.is_key_pressed(Key::Home) {
-        v.pick_byte(v.cursor - v.cursor % ROW, shift);
+        v.pick_byte(v.cursor - v.cursor % cols, shift);
     }
     if ui.is_key_pressed(Key::End) {
-        v.pick_byte((v.cursor - v.cursor % ROW + ROW - 1).min(last as u32), shift);
+        v.pick_byte((v.cursor - v.cursor % cols + cols - 1).min(last as u32), shift);
     }
     if ui.is_key_pressed(Key::Escape) {
         v.anchor = v.cursor;
@@ -996,6 +1562,65 @@ fn write_at(
     v.note = None;
 }
 
+/// What a click on a [`kv_row`] did.
+#[derive(Default)]
+struct KvHit {
+    /// The value was clicked.
+    value: bool,
+    /// Its copy button was.
+    copy: bool,
+}
+
+/// One row of the inspector's key/value tables: `key` dim at the left,
+/// `value` in the code font against the right (wrapping from the value
+/// column when longer than a line, never cut), a copy button at the
+/// right edge. `tip` is the value's tooltip.
+fn kv_row(ui: &Ui, fonts: &Fonts, id: &str, key: &str, value: &str, tone: [f32; 4], tip: Option<&str>) -> KvHit {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(KV_KEY + KV_COPY + 40.0);
+    let area = w - KV_KEY - KV_COPY - 6.0;
+    let (cw, line) = {
+        let _code = ui.push_font(fonts.code);
+        (ui.calc_text_size("0")[0], ui.text_line_height())
+    };
+    let per = ((area / cw).floor() as usize).max(4);
+    let chars: Vec<char> = value.chars().collect();
+    let lines: Vec<String> = if chars.is_empty() { vec![String::new()] } else { chars.chunks(per).map(|c| c.iter().collect()).collect() };
+    let h = KV_ROW.max(lines.len() as f32 * line + 6.0);
+    let mut hit = KvHit::default();
+    ui.set_cursor_screen_pos([x + KV_KEY, y]);
+    hit.value = ui.invisible_button(format!("##bytes-kv-{id}"), [area, h]);
+    let hovered = ui.is_item_hovered();
+    if hovered && let Some(t) = tip {
+        ui.set_item_tooltip(t);
+    }
+    {
+        let dl = ui.get_window_draw_list();
+        if hovered {
+            dl.add_rect([x - 4.0, y], [x + w, y + h], theme::HOVER).rounding(theme::CONTROL_R).filled(true).build();
+        }
+        let ky = y + ((KV_ROW - ui.text_line_height()) * 0.5).round();
+        dl.add_text([x, ky], theme::DIM, theme::fit(ui, key, KV_KEY - 8.0));
+        let _code = ui.push_font(fonts.code);
+        let vy = y + ((KV_ROW - line) * 0.5).round();
+        if lines.len() == 1 {
+            let tw = ui.calc_text_size(&lines[0])[0];
+            dl.add_text([x + KV_KEY + area - tw, vy], tone, &lines[0]);
+        } else {
+            for (k, l) in lines.iter().enumerate() {
+                dl.add_text([x + KV_KEY, vy + k as f32 * line], tone, l);
+            }
+        }
+    }
+    ui.set_cursor_screen_pos([x + w - KV_COPY, y + ((KV_ROW - KV_COPY) * 0.5).round()]);
+    hit.copy = theme::icon_button_sized(ui, icon::COPY, &format!("bytes-kv-copy-{id}"), &format!("Copy {key}"), false, KV_COPY);
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([w, h]);
+    hit
+}
+
+/// The inspector: the field under the cursor, the cursor read as every
+/// type, then the bookmarks and the changes, each a section.
 fn inspector(
     ui: &Ui,
     doc: &TagDoc,
@@ -1008,60 +1633,118 @@ fn inspector(
     let (lo, hi) = v.selection();
     let base = v.map.base;
     // The field the cursor is in.
-    if let Some(i) = v.map.leaf_at(base + v.cursor) {
+    if let Some(i) = v.map.leaf_at(base + v.cursor)
+        && theme::fold(ui, "Field##bytes-field", true)
+    {
         let n = v.map.nodes[i].clone();
-        let bold = ui.push_font(fonts.bold);
-        ui.text_wrapped(&n.path);
-        bold.pop();
-        ui.text_disabled(format!("{} · +{:#x} · {} bytes", n.type_label(), v.map.offset(n.address), n.len));
+        {
+            let _bold = ui.push_font(fonts.bold);
+            ui.text_wrapped(&n.path);
+        }
+        controls::readout(
+            ui,
+            &format!("{} \u{b7} +{:#x} \u{b7} {} bytes", n.type_label(), v.map.offset(n.address), n.len),
+            Some(theme::FAINT),
+        );
         let value = byte_map::value_text(doc, id, &n);
         // The whole value, wrapped, never cut; Copy takes all of it.
-        if !value.is_empty() {
-            ui.text_wrapped(&value);
-            if controls::ghost(ui, &format!("{} Copy value", icon::COPY), "bytes-copy-value") {
-                set_clipboard(ui, &value);
-            }
+        if !value.is_empty() && kv_row(ui, fonts, "value", "Value", &value, theme::TEXT, None).copy {
+            set_clipboard(ui, &value);
         }
         if let Some(values) = byte_map::values(doc, id, &n) {
-            three_values(ui, &values);
+            three_values(ui, fonts, &values);
         }
-        if let Some(t) = n.target
-            && v.map.in_tag(t)
-        {
-            let what = if n.count == 1 { "element" } else { "elements" };
-            let words = match n.field().map(|f| &f.kind) {
-                Some(tags::registry::Kind::Data) => format!("Go to the {} bytes", n.count),
-                _ => format!("Go to the {} {what}", n.count),
-            };
-            if controls::ghost(ui, &words, "bytes-follow-pair") {
-                v.open.insert(i);
-                v.go(v.map.offset(t));
+        let mut go = None;
+        let mut open = None;
+        let mut show = false;
+        let mut copy = false;
+        let target = doc.read(id, n.address, n.len).and_then(|bytes| byte_map::reference_target(doc, &n, &bytes));
+        controls::action_group(ui, |row| {
+            if !value.is_empty() {
+                copy = row.action_off("Copy value", "bytes-copy-value", None);
             }
-        }
-        if let Some(bytes) = doc.read(id, n.address, n.len)
-            && let Some(target) = byte_map::reference_target(doc, &n, &bytes)
-        {
-            let name = doc.tag(target).map_or_else(String::new, |t| t.name.clone());
-            if controls::ghost(ui, &format!("Open {name}"), "bytes-open-ref") {
-                actions.push(Action::Tag(TagAction::Select(target)));
+            show = row.action_off("Show in Fields", "bytes-select-field", None);
+            if let Some(t) = n.target
+                && v.map.in_tag(t)
+            {
+                let what = if n.count == 1 { "element" } else { "elements" };
+                let words = match n.field().map(|f| &f.kind) {
+                    Some(tags::registry::Kind::Data) => format!("Go to the {} bytes", n.count),
+                    _ => format!("Go to the {} {what}", n.count),
+                };
+                if row.action_off(&words, "bytes-follow-pair", None) {
+                    go = Some(t);
+                }
             }
+            if let Some(target) = target {
+                let name = doc.tag(target).map_or_else(String::new, |t| t.name.clone());
+                if row.action_off(&format!("Open {name}"), "bytes-open-ref", None) {
+                    open = Some(target);
+                }
+            }
+        });
+        if copy {
+            set_clipboard(ui, &value);
         }
-        if controls::ghost(ui, "Show in Fields", "bytes-select-field") {
+        if show {
             v.pick_node(i);
         }
-        ui.separator();
+        if let Some(t) = go {
+            v.open.insert(i);
+            v.go(v.map.offset(t));
+        }
+        if let Some(target) = open {
+            actions.push(Action::Tag(TagAction::Select(target)));
+        }
     }
     // The cursor read as every type.
-    let at = base + lo;
+    if theme::fold(ui, "Interpretations##bytes-readings", true) {
+        readings(ui, doc, v, id, fonts, refusal, actions);
+        let at = base + lo;
+        let mut hex = false;
+        let mut c = false;
+        controls::action_group(ui, |row| {
+            hex = row.action_off("Copy hex", "bytes-copy-hex", None);
+            c = row.action_off("Copy as C", "bytes-copy-c", None);
+        });
+        if hex && let Some(b) = doc.read(id, at, hi - lo + 1) {
+            set_clipboard(ui, &byte_map::hex_text(&b));
+        }
+        if c && let Some(b) = doc.read(id, at, hi - lo + 1) {
+            let name = v.map.leaf_at(at).map_or_else(|| "bytes".into(), |i| byte_map::c_name(&v.map.nodes[i].path));
+            set_clipboard(ui, &byte_map::c_array(&b, &name));
+        }
+    }
+    bookmarks(ui, v, id, fonts);
+    if v.diff {
+        changes(ui, doc, v, id, fonts, refusal, actions);
+    }
+}
+
+/// The cursor read as each [`Reading`], one key/value row each; a click on
+/// a value opens it for typing, Enter writes it.
+fn readings(
+    ui: &Ui,
+    doc: &TagDoc,
+    v: &mut BytesView,
+    id: TagId,
+    fonts: &Fonts,
+    refusal: Option<&str>,
+    actions: &mut Vec<Action>,
+) {
+    let (lo, hi) = v.selection();
+    let at = v.map.base + lo;
     let room = (hi - lo + 1).max(8).min(v.map.size - lo);
     let bytes = doc.read(id, at, room.min(256)).unwrap_or_default();
-    ui.text_disabled(format!("At +{lo:#x}, {}", if v.big { "big-endian" } else { "little-endian" }));
+    controls::readout(
+        ui,
+        &format!("At +{lo:#x}, {}", if v.big { "big-endian" } else { "little-endian" }),
+        Some(theme::FAINT),
+    );
     let mut commit = None;
     let mut cancel = false;
     for r in Reading::ALL {
         let _id = ui.push_id(r.label());
-        ui.text_disabled(format!("{:<9}", r.label()));
-        ui.same_line_with_pos(80.0);
         let text = if r == Reading::Text {
             byte_map::read_as(r, &bytes[..(hi - lo + 1).min(bytes.len() as u32) as usize], v.big)
         } else {
@@ -1070,7 +1753,11 @@ fn inspector(
         let editing = matches!(&v.edit, Some((er, _)) if *er == r);
         match v.edit.as_mut().filter(|_| editing) {
             Some((_, buf)) => {
+                ui.align_text_to_frame_padding();
+                ui.text_colored(theme::DIM, r.label());
+                ui.same_line_with_pos(KV_KEY + ui.cursor_start_pos()[0]);
                 ui.set_next_item_width(-1.0);
+                let _code = ui.push_font(fonts.code);
                 if ui.input_text("##bytes-edit", buf).enter_returns_true(true).build() {
                     commit = Some((r, buf.clone()));
                 }
@@ -1080,15 +1767,18 @@ fn inspector(
             }
             None => {
                 let shown = text.clone().unwrap_or_else(|| "-".into());
-                if ui.selectable_config(&shown).build() && refusal.is_none() && text.is_some() {
+                let tone = if text.is_some() { theme::TEXT } else { theme::FAINT };
+                let tip = match refusal {
+                    Some(why) => why.to_owned(),
+                    None => format!("Click to write the bytes as {}", r.label()),
+                };
+                let hit = kv_row(ui, fonts, r.label(), r.label(), &shown, tone, Some(&tip));
+                if hit.copy && text.is_some() {
+                    set_clipboard(ui, &shown);
+                }
+                if hit.value && refusal.is_none() && text.is_some() {
                     let start = if r == Reading::Angle { shown.trim_end_matches('°').to_owned() } else { shown };
                     v.edit = Some((r, start));
-                }
-                if ui.is_item_hovered() {
-                    ui.set_item_tooltip(match refusal {
-                        Some(why) => why.to_owned(),
-                        None => format!("Click to write the bytes as {}", r.label()),
-                    });
                 }
             }
         }
@@ -1106,73 +1796,48 @@ fn inspector(
             Err(e) => v.note = Some(e),
         }
     }
-    // Copy the selection.
-    if controls::ghost(ui, "Copy hex", "bytes-copy-hex")
-        && let Some(b) = doc.read(id, at, hi - lo + 1)
-    {
-        set_clipboard(ui, &byte_map::hex_text(&b));
-    }
-    ui.same_line();
-    if controls::ghost(ui, "Copy as C", "bytes-copy-c")
-        && let Some(b) = doc.read(id, at, hi - lo + 1)
-    {
-        let name = v.map.leaf_at(at).map_or_else(|| "bytes".into(), |i| byte_map::c_name(&v.map.nodes[i].path));
-        set_clipboard(ui, &byte_map::c_array(&b, &name));
-    }
-    ui.separator();
-    bookmarks(ui, v, id);
-    if v.diff {
-        changes(ui, doc, v, id, refusal, actions);
-    }
 }
 
-/// The field's Disc, Saved and Draft readings on one line: Saved in the
-/// accent where a package changes it (edited), Draft in amber where it is
-/// unsaved.
-fn three_values(ui: &Ui, values: &byte_map::Values) {
+/// The field's Disc, Saved and Draft readings, a key/value row each:
+/// Saved in the accent where a package changes it (edited), Draft in amber
+/// where it is unsaved. Each value whole, wrapped where long.
+fn three_values(ui: &Ui, fonts: &Fonts, values: &byte_map::Values) {
     let none = "-";
     let disc = values.disc.as_deref().unwrap_or(none);
     let saved = values.saved.as_deref().unwrap_or(disc);
     let edited = saved != disc;
     let unsaved = values.draft != saved;
     let parts = [
-        ("Disc", disc, theme::TEXT),
-        ("Saved", saved, if edited { theme::ACCENT } else { theme::TEXT }),
-        ("Draft", values.draft.as_str(), if unsaved { theme::WARN } else { theme::TEXT }),
+        ("Disc", disc, theme::TEXT, "The map as shipped"),
+        ("Saved", saved, if edited { theme::ACCENT } else { theme::TEXT }, "With the enabled packages"),
+        ("Draft", values.draft.as_str(), if unsaved { theme::WARN } else { theme::TEXT }, "What the tab shows"),
     ];
-    for (k, (word, value, tone)) in parts.into_iter().enumerate() {
-        if k > 0 {
-            ui.same_line();
-        }
-        controls::readout(ui, word, Some(theme::DIM));
-        ui.same_line();
-        let shown = controls::fit_text(ui, value, 90.0);
-        controls::readout(ui, &shown, Some(tone));
-        if shown != value {
-            ui.set_item_tooltip(value);
+    for (word, value, tone, tip) in parts {
+        if kv_row(ui, fonts, word, word, value, tone, Some(tip)).copy {
+            set_clipboard(ui, value);
         }
     }
 }
 
-fn bookmarks(ui: &Ui, v: &mut BytesView, id: TagId) {
-    if !theme::fold(ui, "Bookmarks##bytes-bookmarks", true) {
+/// The places marked this session, each going back on a click.
+fn bookmarks(ui: &Ui, v: &mut BytesView, id: TagId, fonts: &Fonts) {
+    let mine: Vec<(usize, Bookmark)> =
+        v.bookmarks.iter().cloned().enumerate().filter(|(_, b)| b.tag == id).collect();
+    if !theme::fold_count(ui, "Bookmarks##bytes-bookmarks", mine.len(), true) {
         return;
+    }
+    if mine.is_empty() {
+        controls::note(ui, "The bookmark button in the toolbar marks the selection to come back to.", Some(theme::FAINT));
     }
     let mut go = None;
     let mut remove = None;
-    let mine: Vec<(usize, Bookmark)> =
-        v.bookmarks.iter().cloned().enumerate().filter(|(_, b)| b.tag == id).collect();
-    if mine.is_empty() {
-        ui.text_disabled("Bookmark marks the selection to come back to.");
-    }
     for (k, b) in mine {
         let _id = ui.push_id(k);
-        if ui.selectable_config(format!("{}  +{:#x}", b.label, b.offset)).build() {
-            go = Some((b.offset, b.len));
-        }
-        ui.same_line();
-        if controls::ghost(ui, icon::CLOSE, "bytes-bookmark-remove") {
-            remove = Some(k);
+        if let Some(hit) = list_row(ui, fonts, &format!("bytes-bookmark-{k}"), Some(icon::BOOKMARK), &b.label, &format!("+{:#x}", b.offset), Some((icon::CLOSE, "Remove the bookmark"))) {
+            match hit {
+                RowHit::Row => go = Some((b.offset, b.len)),
+                RowHit::Trailing => remove = Some(k),
+            }
         }
     }
     if let Some((o, len)) = go {
@@ -1183,34 +1848,98 @@ fn bookmarks(ui: &Ui, v: &mut BytesView, id: TagId) {
     }
 }
 
+/// What a click on a [`list_row`] hit.
+enum RowHit {
+    Row,
+    Trailing,
+}
+
+/// A row of the inspector's lists: an optional glyph, `label` cut to the
+/// room, `meta` faint in the code font at the right, and an optional
+/// trailing icon button (`glyph`, tooltip).
+fn list_row(
+    ui: &Ui,
+    fonts: &Fonts,
+    id: &str,
+    glyph: Option<&str>,
+    label: &str,
+    meta: &str,
+    trailing: Option<(&str, &str)>,
+) -> Option<RowHit> {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0].max(60.0);
+    let tail = if trailing.is_some() { KV_COPY + 4.0 } else { 0.0 };
+    let mut hit = None;
+    ui.set_cursor_screen_pos([x, y]);
+    if ui.selectable_config(format!("##{id}")).size([w - tail, KV_ROW]).build() {
+        hit = Some(RowHit::Row);
+    }
+    let hovered = ui.is_item_hovered();
+    let line = ui.text_line_height();
+    let ty = y + ((KV_ROW - line) * 0.5).round();
+    let mut tx = x + 2.0;
+    let dl = ui.get_window_draw_list();
+    if let Some(g) = glyph {
+        let _icon = theme::icon_size(ui, 13.0);
+        dl.add_text([tx, y + ((KV_ROW - ui.text_line_height()) * 0.5).round()], theme::DIM, g);
+        tx += ui.calc_text_size(g)[0] + 6.0;
+    }
+    let meta_w = {
+        let _code = ui.push_font(fonts.code);
+        let mw = ui.calc_text_size(meta)[0];
+        dl.add_text([x + w - tail - mw - 4.0, ty], theme::FAINT, meta);
+        mw
+    };
+    let room = (x + w - tail - meta_w - 12.0 - tx).max(0.0);
+    let shown = theme::fit(ui, label, room);
+    dl.add_text([tx, ty], if hovered { theme::TEXT } else { theme::DIM }, &shown);
+    drop(dl);
+    if hovered && shown != label {
+        ui.set_item_tooltip(label);
+    }
+    if let Some((g, tip)) = trailing {
+        ui.set_cursor_screen_pos([x + w - KV_COPY, y + ((KV_ROW - KV_COPY) * 0.5).round()]);
+        if theme::icon_button_sized(ui, g, &format!("{id}-trail"), tip, false, KV_COPY) {
+            hit = Some(RowHit::Trailing);
+        }
+    }
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([w, KV_ROW]);
+    hit
+}
+
 /// The bytes changed from the loaded file, each run with **Revert**.
-fn changes(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, refusal: Option<&str>, actions: &mut Vec<Action>) {
-    if !theme::fold(ui, "Changes from the file##bytes-changes", true) {
-        return;
-    }
+fn changes(
+    ui: &Ui,
+    doc: &TagDoc,
+    v: &mut BytesView,
+    id: TagId,
+    fonts: &Fonts,
+    refusal: Option<&str>,
+    actions: &mut Vec<Action>,
+) {
     v.refresh_changes(doc, id);
-    if v.changes.is_empty() {
-        ui.text_disabled("No byte differs from the loaded file.");
+    if !theme::fold_count(ui, "Changes from the file##bytes-changes", v.changes.len(), true) {
         return;
     }
-    ui.text_disabled(format!("{} changed runs", v.changes.len()));
+    if v.changes.is_empty() {
+        controls::note(ui, "No byte differs from the loaded file.", Some(theme::FAINT));
+        return;
+    }
     let mut go = None;
     let mut revert = None;
+    let revert_button = refusal.is_none().then_some((icon::UNDO, "Revert: write the file's bytes back"));
     for (k, &(o, n)) in v.changes.iter().take(CHANGES_SHOWN).enumerate() {
         let _id = ui.push_id(k);
         let name = v.map.leaf_at(v.map.base + o).map_or_else(|| format!("+{o:#x}"), |i| v.map.nodes[i].path.clone());
-        if ui.selectable_config(format!("{name}  +{o:#x}, {n} bytes")).build() {
-            go = Some((o, n));
-        }
-        if refusal.is_none() {
-            ui.same_line();
-            if controls::ghost(ui, &format!("{} Revert", icon::UNDO), "bytes-revert") {
-                revert = Some((o, n));
-            }
+        match list_row(ui, fonts, &format!("bytes-change-row-{k}"), None, &name, &format!("+{o:#x} \u{b7} {n}"), revert_button) {
+            Some(RowHit::Row) => go = Some((o, n)),
+            Some(RowHit::Trailing) => revert = Some((o, n)),
+            None => {}
         }
     }
     if v.changes.len() > CHANGES_SHOWN {
-        ui.text_disabled(format!("and {} more", v.changes.len() - CHANGES_SHOWN));
+        controls::note(ui, &format!("and {} more", v.changes.len() - CHANGES_SHOWN), Some(theme::FAINT));
     }
     if let Some((o, n)) = go {
         v.select(o, n);
@@ -1258,14 +1987,52 @@ mod tests {
     fn a_click_finds_its_byte_in_both_columns() {
         let cw = 10.0;
         let o = [0.0, 0.0];
-        assert_eq!(byte_under([100.0, 0.0], o, cw), Some(0));
-        assert_eq!(byte_under([130.0, 0.0], o, cw), Some(1));
+        // Eight offset digits and two of gap: the cells start at 100.
+        let g = Geom { cw, digits: 8, cols: 16 };
+        assert_eq!(byte_under([100.0, 0.0], o, g), Some(0));
+        assert_eq!(byte_under([130.0, 0.0], o, g), Some(1));
         // The ninth cell sits after the gap.
-        assert_eq!(byte_under([cell_x(o, cw, 8) + 5.0, 0.0], o, cw), Some(8));
-        assert_eq!(byte_under([cell_x(o, cw, 15) + 5.0, 0.0], o, cw), Some(15));
+        assert_eq!(byte_under([g.cell(8) + 5.0, 0.0], o, g), Some(8));
+        assert_eq!(byte_under([g.cell(15) + 5.0, 0.0], o, g), Some(15));
         let ascii0 = 10.0 * cw + 3.0 * 16.0 * cw + cw + 2.0 * cw;
-        assert_eq!(byte_under([ascii0 + 35.0, 0.0], o, cw), Some(3));
-        assert_eq!(byte_under([5.0, 0.0], o, cw), None, "the offset column");
+        assert_eq!(g.ascii0(), ascii0);
+        assert_eq!(byte_under([ascii0 + 35.0, 0.0], o, g), Some(3));
+        assert_eq!(byte_under([5.0, 0.0], o, g), None, "the offset column");
+        // Eight a row: no gap, the text column right after the cells.
+        let g8 = Geom { cw, digits: 4, cols: 8 };
+        assert_eq!(g8.hex0(), 60.0);
+        assert_eq!(byte_under([g8.cell(7) + 5.0, 0.0], o, g8), Some(7));
+        assert_eq!(byte_under([g8.ascii0() + 75.0, 0.0], o, g8), Some(7));
+        assert_eq!(g8.width(), g8.ascii0() + 80.0);
+    }
+
+    #[test]
+    fn the_bytes_offset_column_is_as_wide_as_the_tag() {
+        assert_eq!(offset_digits(20), 4);
+        assert_eq!(offset_digits(0x1_0000), 4);
+        assert_eq!(offset_digits(0x1_0001), 6);
+        assert_eq!(offset_digits(0x100_0001), 8);
+    }
+
+    /// Three panes where they fit, the grid at its own width; one side
+    /// pane, then eight bytes a row, then the grid over the side pane.
+    #[test]
+    fn the_bytes_panes_fit_the_width() {
+        let (n16, n8) = (600.0, 330.0);
+        let (p, cols) = fit_panes(1400.0, n16, n8, 0.0);
+        assert_eq!(cols, 16);
+        let Panes::Three { tree, grid, side } = p else { panic!("{p:?}") };
+        assert_eq!(grid, n16);
+        assert!((TREE_MIN..=TREE_MAX).contains(&tree) && (SIDE_MIN..=SIDE_MAX).contains(&side), "{p:?}");
+        assert!((tree + grid + side + 2.0 * SPLIT - 1400.0).abs() < 0.01, "{p:?}");
+        // A dragged tree keeps its width; the grid's pane takes the rest.
+        let (p, _) = fit_panes(1400.0, n16, n8, 200.0);
+        let Panes::Three { tree, grid, side } = p else { panic!("{p:?}") };
+        assert_eq!((tree, side), (200.0, SIDE_MAX));
+        assert!(grid > n16);
+        assert!(matches!(fit_panes(900.0, n16, n8, 0.0), (Panes::Two { .. }, 16)));
+        assert!(matches!(fit_panes(700.0, n16, n8, 0.0), (Panes::Two { .. }, 8)));
+        assert_eq!(fit_panes(560.0, n16, n8, 0.0), (Panes::Stacked, 8));
     }
 
     #[test]

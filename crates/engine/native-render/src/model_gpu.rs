@@ -147,25 +147,31 @@ const LIVE_END: &str = "// live-sun-end";
 /// The live sun for built ground, over `shaders::psh::sun_receive_wgsl`'s
 /// block and maps (group 3): the tint and strength the cluster stage
 /// scales its sun by (`xps_dl_sun_scale`), the maps' lit fraction at a
-/// world point, how much of the point the moving map covers, and the
+/// world point blended with the baked share at the moving map's edge, and the
 /// stage's exposure (`xps_dl_expose`).
 const LIVE_WGSL: &str = r#"
-fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>, baked: f32) -> vec4<f32> {
     if (frame.sky_up.w < 0.5) {
-        return vec4<f32>(1.0);
+        return vec4f(vec3f(1.0), baked);
     }
     let tint = vec3<f32>(1.0) + vec3<f32>(xps_sun.info[1].z, xps_sun.info[1].w, xps_sun.info[2].z);
-    return vec4<f32>(tint * (1.0 + xps_sun.info[2].w), xps_sun_shadow_at(w, at, n, 1.5, 0.0));
-}
-
-fn live_cover(w: f32, at: vec3<f32>) -> f32 {
-    if (frame.sky_up.w < 0.5 || xps_sun.off.w == 0.0) {
-        return 0.0;
+    let colour = tint * (1.0 + xps_sun.info[2].w);
+    if (xps_sun.off.w == 0.0 || w >= xps_sun.split.y) {
+        return vec4f(colour, baked);
     }
-    let q = vec4<f32>(at, 1.0);
-    let reach = max(abs(dot(xps_sun.cascade[4], q)), abs(dot(xps_sun.cascade[5], q)));
-    let inside = clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0);
-    return inside * (1.0 - smoothstep(xps_sun.split.x, xps_sun.split.y, w));
+    let r = xps_sun_receiver(n);
+    let fixed_lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, r.xyz, r.w, 1.5, 0.0);
+    let moving = xps_sun_map_sample(1, 2, at, r.xyz, r.w, 1.5, 0.0);
+    // The map's depth anchor moves in steps. Fade within the guaranteed
+    // camera-centred range, even when looking straight along the light.
+    let eye = xps_sun_world(vec4f(0.0), 0.0);
+    let along = abs(dot(at - eye, xps_sun.light.xyz));
+    let depth = clamp((1.0 - along * length(xps_sun.cascade[4].xyz)) / XPS_SUN_EDGE_FADE, 0.0, 1.0);
+    let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
+    let cover = min(moving.y, depth) * (1.0 - fade);
+    // Apply coverage once. Two fully shadowed samples stay dark at the seam.
+    let seen = min(mix(fixed_lit, 1.0, fade), mix(baked, moving.x, cover));
+    return vec4f(colour, seen);
 }
 
 fn live_expose(e: vec3<f32>) -> vec3<f32> {
@@ -294,6 +300,9 @@ pub struct GpuModels {
     model_layout: wgpu::BindGroupLayout,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    // All patches in a terrain group share the same material table.
+    // The frame graph replaces this upload with the group's revision.
+    terrain_materials: HashMap<u16, (Image, wgpu::BindGroup)>,
     white: wgpu::TextureView,
     shader: wgpu::ShaderModule,
     /// Per colour and depth format, and whether it counts overdraw.
@@ -438,6 +447,7 @@ impl GpuModels {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let white = texture(device, queue, &Image::solid([255; 4]));
@@ -455,6 +465,7 @@ impl GpuModels {
             model_layout,
             material_layout,
             sampler,
+            terrain_materials: HashMap::new(),
             white,
             shader,
             pipelines: HashMap::new(),
@@ -543,7 +554,7 @@ impl GpuModels {
     }
 
     fn upload(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         mut model: Model,
@@ -584,8 +595,23 @@ impl GpuModels {
         });
         let mut materials = HashMap::new();
         for m in model.materials() {
-            let view = base_map(m).map_or_else(|| self.white.clone(), |i| texture(device, queue, &i));
-            materials.insert(m, self.material_group(device, &view));
+            let group = match base_map(m) {
+                None => self.material_group(device, &self.white),
+                Some(image) if self.terrain_frequency.is_some() => {
+                    if let Some((cached, binding)) = self.terrain_materials.get(&m)
+                        && std::ptr::eq(&**cached, &*image)
+                    {
+                        binding.clone()
+                    } else {
+                        let view = crate::gpu::texture(device, queue, &image, "native terrain base");
+                        let binding = self.material_group(device, &view);
+                        self.terrain_materials.insert(m, (image, binding.clone()));
+                        binding
+                    }
+                }
+                Some(image) => self.material_group(device, &texture(device, queue, &image)),
+            };
+            materials.insert(m, group);
         }
         GpuModel {
             model,
@@ -893,11 +919,12 @@ mod tests {
     #[test]
     fn the_receiving_source_swaps_the_stand_ins_for_the_live_sun() {
         let source = receive_source().expect("models.wgsl keeps its markers");
-        assert!(SHADER.contains("fn live_sun(") && SHADER.contains("fn live_cover(") && SHADER.contains("fn live_expose("));
+        assert!(SHADER.contains("fn live_sun(") && SHADER.contains("fn live_expose("));
         assert_eq!(source.matches("fn live_sun(").count(), 1);
-        assert_eq!(source.matches("fn live_cover(").count(), 1);
         assert_eq!(source.matches("fn live_expose(").count(), 1);
-        assert!(source.contains("xps_sun_shadow_at(w, at, n, 1.5, 0.0)") && source.contains("fn xps_sun_shadow_at("));
+        assert!(source.contains("xps_sun_map_sample(1, 2, at, r.xyz, r.w, 1.5, 0.0)"));
+        assert!(source.contains("mix(baked, moving.x, cover)"));
+        shaders::validate(&source).expect("built ground with live sun");
         assert!(source.contains(&format!("@group({}) @binding(0)", shaders::psh::SUN_RECEIVE_GROUP)));
     }
 

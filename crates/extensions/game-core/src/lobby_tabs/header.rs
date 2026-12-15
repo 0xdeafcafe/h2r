@@ -167,7 +167,7 @@ fn game_line(m: &dyn GuestMemory, store: Option<&Store>) -> Option<(Option<Strin
     let map = catalogue.all().find(|map| map.id == id)?.name.clone();
     let record = crate::pause_change_map::lobby_variant(m)?;
     if crate::incursion_menu::is_incursion(&record) && crate::incursion_menu::custom(m) {
-        return Some((Some("Incursion on a generated map".into()), map));
+        return Some((Some("Incursion".into()), map));
     }
     let lobby = crate::lobby_start::mode();
     #[cfg(feature = "rules")]

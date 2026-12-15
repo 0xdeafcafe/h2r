@@ -1264,7 +1264,8 @@ pub(crate) fn run_with_theater(
     };
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
-        Some(incursion::Companion::start(&opts.data_root, closer.clone(), lobby.map(|c| c.options))?)
+        let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
+        Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options))?)
     } else {
         None
     };

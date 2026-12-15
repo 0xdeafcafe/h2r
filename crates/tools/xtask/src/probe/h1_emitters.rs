@@ -12,7 +12,9 @@
 //! tint `+0x14` (`h1_contract::shaders::Radiosity`). Prints each shader
 //! with power above zero (`--all`: every shader), its group, power, colour
 //! and tint; a `sotr`'s maps too, since one with no bitmap draws nothing
-//! and lights the bake alone. Every map on the disc when none is named.
+//! and lights the bake alone, and a `senv`'s self-illumination map with
+//! the words before it (its three ramps' on and off colours, from
+//! `+0x19c`). Every map on the disc when none is named.
 
 use anyhow::{Result, anyhow};
 
@@ -43,6 +45,10 @@ const GROUPS: [(&[u8; 4], &str); 9] = [
 const SOTR_MAPS: usize = 0x54;
 const SOTR_MAP_STRIDE: usize = 0x64;
 const SOTR_MAP_ID: usize = 0x1c + 12;
+/// A `senv`'s self-illumination map (`h1_contract::shaders::environment::ILLUMINATION`)
+/// and the start of the words before it the probe prints with it.
+const SENV_ILLUMINATION: usize = 0x254;
+const SENV_SELF_ILLUM: usize = 0x19c;
 
 pub fn run(args: &[String]) -> Result<bool> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -112,6 +118,16 @@ pub fn run(args: &[String]) -> Result<bool> {
                     names.push(if id == u32::MAX { "null".to_string() } else { tag_name(id)? });
                 }
                 println!("    maps: {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
+            }
+            if group == "senv" {
+                let id = u32_at(&data, d + SENV_ILLUMINATION + 12)?;
+                if id != u32::MAX {
+                    let words: Vec<String> = (SENV_SELF_ILLUM..SENV_ILLUMINATION)
+                        .step_by(4)
+                        .map(|o| f32_at(&data, d + o).map(|f| format!("{o:#x}={f:.3}")))
+                        .collect::<Result<_>>()?;
+                    println!("    self-illumination map {}; {}", tag_name(id)?, words.join(" "));
+                }
             }
         }
         println!("  {emitters} of {shaders} shaders have radiosity power above zero");

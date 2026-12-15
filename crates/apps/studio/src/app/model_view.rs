@@ -930,7 +930,7 @@ impl App {
     /// and for a map the Tags tool only browses.
     fn writable_hlmt(&self, setup: &Setup) -> Result<TagId, String> {
         if self.browsing().is_some() {
-            return Err("this scenario is browsed read-only: open it to edit its variants".into());
+            return Err("the Model tab writes variants into the open level, whose World draws them: open this map in the Scenario tool to edit its variants".into());
         }
         setup
             .target

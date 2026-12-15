@@ -95,7 +95,7 @@ fn rename_refusal(old: &str, new: &str) -> Option<&'static str> {
 /// **Rename** writes it, Escape or **Cancel** leaves it as it was. The id
 /// stays, and the popup says so.
 fn rename_popup(ui: &Ui, id: &str, old: &str, name: &mut String, actions: &mut Vec<Action>) {
-    let Some(_popup) = ui.begin_popup(RENAME) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, RENAME) else {
         return;
     };
     if ui.is_window_appearing() {
@@ -124,9 +124,9 @@ fn rename_popup(ui: &Ui, id: &str, old: &str, name: &mut String, actions: &mut V
 pub(super) fn new_package(ui: &Ui, app: &App, name: &mut String, actions: &mut Vec<Action>) {
     if crate::theme::ButtonKind::Secondary.draw(ui, "New package…") {
         name.clear();
-        ui.open_popup("##new-package");
+        crate::ui::controls::open_popup_below(ui, "##new-package");
     }
-    if let Some(_popup) = ui.begin_popup("##new-package") {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##new-package") {
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }

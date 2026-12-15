@@ -417,7 +417,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
     def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
     def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
-    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions and their gaps", R::Row(Row::Imports)),
+    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1, Halo 3 and Campaign Evolved conversions and their gaps", R::Page("imports")),
     // Engine: the game's own parts and the running game.
     def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "Lay out and check game screens", R::Page("ui")),
     def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),

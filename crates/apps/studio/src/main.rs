@@ -800,11 +800,14 @@ impl Win {
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             studio::play::picture::set_display_hz(mhz.div_ceil(1000));
         }
-        // Unbundled, the editor gives its Dock tile the app icon. Run from
-        // ick.app (its launcher sets H2_STUDIO_APP), the bundle's icon stays
+        // Unbundled, the editor gives its Dock tile ick's mark, the icon
+        // ick.app carries. Run from ick.app (its launcher sets
+        // H2_STUDIO_APP), the bundle's icon stays
         // (crates/apps/cli/src/studio_app.rs).
-        if std::env::var_os("H2_STUDIO_APP").is_none() {
-            app_icon::set_dock_icon();
+        if std::env::var_os("H2_STUDIO_APP").is_none()
+            && let Ok(png) = app_icon::ick::png(512)
+        {
+            app_icon::set_dock_icon_png(&png);
         }
         let instance = gfx::instance();
         let surface = instance.create_surface(window.clone())?;

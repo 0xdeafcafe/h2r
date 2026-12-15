@@ -1,4 +1,4 @@
-use super::super::{collision, relink_spills, seam};
+use super::super::{collision, seam};
 use super::*;
 use crate::tests::{above_origin, invented, iso_path};
 use h1_convert::collision::locate;
@@ -76,16 +76,9 @@ fn whole_slot_is_identity_and_an_uncovered_seam_is_rejected() {
 }
 
 #[test]
-fn staging_keeps_split_plane_signed_surface_full_ring_and_spills() {
+fn staging_keeps_split_plane_signed_surface_full_ring_and_overflow() {
     let mut c = floors();
-    c.spill_parents.push(1);
-    c.sections.push(Default::default());
-    c.cluster_placements.push(vec![]);
-    c.acoustics.clusters.push([-1; 2]);
-    c.visibility =
-        crate::visibility::build(vec![], vec![vec![]; 2], &[1], &mut c.collision, c.bounds)
-            .unwrap()
-            .visibility;
+    c.overflow.push((1, Default::default()));
     let slot = Slot {
         full: vec![false],
         clusters: vec![vec![false, true]],
@@ -112,8 +105,7 @@ fn staging_keeps_split_plane_signed_surface_full_ring_and_spills() {
     assert_eq!(b.surfaces[0].plane, 0x8000);
     assert_eq!(b.surface_ring(0), [0, 1, 2, 3]);
     assert_eq!(b.vertices[0].point, [1., 0., 0.]);
-    let bounds = c.bounds;
-    relink_spills(&mut c, &crate::visibility::link_faces(bounds)).unwrap();
+    assert_eq!(c.overflow.len(), 1, "staging keeps the render sections");
     check(&c).unwrap();
 }
 
@@ -155,7 +147,7 @@ fn disc_partition_preserves_whole_members_and_both_seam_sides() {
             let mut selected = source.clone();
             let mut seam = seam::read_all(&roots, &source).unwrap();
             let maps = apply(&slot, &mut selected, &mut seam).unwrap();
-            for (i, c) in selected.iter_mut().enumerate() {
+            for (i, c) in selected.iter().enumerate() {
                 let original = &source[i];
                 let keep = &slot.clusters[i];
                 assert!(expected[i].iter().all(|&k| keep[k]));
@@ -187,8 +179,6 @@ fn disc_partition_preserves_whole_members_and_both_seam_sides() {
                     let after = locate(&c.collision, p).map(|l| c.leaf_clusters[l]);
                     assert_eq!(after, before.filter(|&cluster| keep[cluster as usize]));
                 }
-                let bounds = c.bounds;
-                relink_spills(c, &crate::visibility::link_faces(bounds)).unwrap();
             }
             assert!(fits(selected.iter().zip(&seam.removed).map(|(c, mask)| {
                 cost(&c.collision, mask.iter().filter(|&&v| v).count())
@@ -412,8 +402,9 @@ fn tsavo_crossing(name: &str, faces: usize, corridors: [Option<(usize, &[usize])
         let c = &joined.structure;
         assert_eq!(joined.seam_faces, faces);
         if name == "de" {
-            assert_eq!(c.spill_parents.len(), 69);
-            assert_eq!(c.visibility.portals.len(), 127 + faces + 4 * 69);
+            // 69 sections past their cluster's first: the zone is wide.
+            assert_eq!(c.overflow.len(), 69);
+            assert_eq!(c.visibility.portals.len(), 127 + faces);
         }
         assert!(c.collision.planes.len() <= 0x8000);
         for portal in &paired.portals {

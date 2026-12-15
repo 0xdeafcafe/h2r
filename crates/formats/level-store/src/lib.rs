@@ -10,8 +10,8 @@ pub mod picture;
 mod view;
 
 pub use level::{
-    CLOUDS_FILE, LevelEntry, LevelInfo, LevelKind, MENU_PICTURE, PREVIEW_FILES, RallyPoint, SourceKind, clouds_path,
-    group_text, level_dir, parse_group, preview_path,
+    CLOUDS_FILE, LevelEntry, LevelInfo, LevelKind, MENU_PICTURE, PREVIEW_FILES, RallyPoint, SourceKind, WORLD_FILE, clouds_path,
+    group_text, level_dir, parse_group, preview_path, world_path,
 };
 pub use view::{View, payload_of};
 

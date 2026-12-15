@@ -205,23 +205,40 @@ and 1.5 vertically. A rider uses the vehicle position.
 Leaving, switching controls or dying resets only the unfinished hold.
 The host keeps earned controls, grants one overshield on final capture
 and marks the exit for Studio to open. The HUD and capture continue
-between calls.
+between calls. The solo HUD keeps the instruction at the top of the
+screen and fills the line beneath it while the player holds a control.
+Each active marker names the yard, upper deck or exit and shows metres
+from the living player. A target outside the view gets a directional
+arrow at the edge. The native overlay projects the encounter points
+through the game camera in `game-render/src/hud_overlay/incursion.rs`.
+
+With game audio enabled, an active native crew or bot patrol starts a
+music cue. The first relay capture selects the alternate segment and
+the final capture selects the ending. Each segment plays once. The
+game streams the `10retro` track from the local `05a_deltaapproach` map
+through the music class fader and master volume. A missing track leaves
+the encounter playable. Stopping the encounter or changing maps releases
+its stream (`game-core/src/sound_feed/incursion.rs`).
 
 **Traversal** (`traversal: true`) requires zero Clankers. Omit `arrivals`
 or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
 intent, deploys nobody and refuses redirects.
 
 **Native crews** require `native_ready`. Check `native_refusal` if unavailable.
-Use `traversal: true` to disable the bot pilot, `squad_size: 1`, no arrivals,
+Use `traversal: true` to disable the bot pilot, `squad_size` from 1 to 3
+for the defender count, no arrivals,
 the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
 Use the commit of the last acknowledged portal removal. From the destination's
 original `walk` receipt copy `generation`, `crew` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
 The host checks the live binding, open kit, local player, empty phantom roster
-and idle wave runtime. The two posts face each other across the ramp crest.
-Their fixed slots are `2 * (index - 1)` and the following slot.
+and idle wave runtime. One ally faces the defenders across the ramp crest.
+The ally uses slot `4 * (index - 1)`. The defenders use the next slots
+in order, starting at `native.deck` and spaced 3 world units apart along
++X on the checked landing. The host checks each post's floor and refuses
+placement into a unit or crate.
 
-Start acknowledges both verified members. Stop requires their original
+Start acknowledges the complete verified roster. Stop requires its original
 `commit` even after the next region publishes. It erases only owned squads
 and waits for cleanup. If the reply is lost, check `native.retired` for the
 same epoch, index and commit. A failed cleanup blocks the next start. Retry
@@ -229,20 +246,27 @@ Stop with that same identity after correcting the failure. Each attempt
 checks host authority, slot mapping and salted actor and unit identities.
 An unresolved identity prevents erasure and leaves retirement unconfirmed.
 
-`native.placement` preserves the first verified living pair through retirement.
-It is null until both settle. A lost Start reply can be recovered with status
+`native.placement` preserves the first verified living roster through retirement.
+It is null until all settle. A lost Start reply can be recovered with status
 even after movement or a verified death. Match the receipt to the original
-posts and both identities to the current roster.
+posts and each identity to the current roster.
 
 `native.actors` lists each role, slot, scenario squad,
 palette row, character index, salted actor and unit IDs, team, opposition
 to the local player, position and living state. `native.mobile` stays false.
-During play the host verifies both squads against the actor and object
+During play the host verifies every squad against the actor and object
 pools. A death requires a depleted unit with the original salted ID.
 After that observation its body may disappear. Missing pools, broken
 ownership or an unexplained disappearance fail the encounter and trigger
 cleanup. Only active samples report a current roster. Studio checks the
-receipt, both identities and the living counts on every update.
+receipt, every identity and the living counts on every update.
+
+An ally may transfer squads when boarding a vehicle. `squad` keeps the
+original scenario slot. `rider_squad` records a transfer verified by a
+vehicle parent, occupied seat, reciprocal salted IDs, class and team.
+The host tracks that same pair after dismount. Stop checks the original
+squad for foreign occupants and leaves a transferred ally with the game.
+It never erases the receiving squad.
 
 Native AI uses its own perception. No wave, redirect or patrol order runs.
 Failed placement stops the encounter without substituting a bot.

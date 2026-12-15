@@ -1,6 +1,6 @@
 //! The music editor, the document of an `lsnd` tag
 //! (docs/apps/studio/rich-editors.md, "Music: looping sounds"): it draws
-//! the front tab's looping sound while the Tags tool shows it.
+//! the looping sound of its tab's own address, in the shown map.
 //!
 //! The timeline is the page: one lane per track, every sound the engine
 //! would start under the plan as a bar (an overlay thinner, a fade's tail
@@ -20,7 +20,7 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 
 use crate::app::music::{self, PIECES, Plan, Sequenced, Span};
-use crate::app::{App, Doc, ToolKind};
+use crate::app::App;
 use crate::theme::{self, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
 
@@ -157,34 +157,25 @@ fn span_at(spans: &[Span], p: [f32; 2], x0: f32, width: f32, length: f64, lanes_
     })
 }
 
-/// The looping sound the editor draws: the front tab's while the Tags tool
-/// shows it, else the one selected there.
-pub fn target(app: &App) -> Option<(TagId, String)> {
-    if app.tool != ToolKind::Tags
-        || matches!(app.front_doc(), Some(Doc::Voice | Doc::Forge | Doc::SourceAsset(_)))
-    {
-        return None;
-    }
-    let id = app.front_tag_doc().or(app.shown_tags().selected)?;
-    if app.as_fields(id) {
-        return None;
-    }
-    let entry = app.shown_tags().tag(id)?;
-    (entry.group == music::LSND).then(|| (id, entry.name.clone()))
-}
-
-/// The window, when the front document is a looping sound.
-pub fn window(ui: &Ui, app: &mut App, st: &mut MusicUi) {
-    let Some((id, name)) = target(app) else {
-        return;
-    };
-    let key: Key = (app.shown_map_name().map(str::to_owned), id);
+/// The Wave tab of looping sound `key`: the tag of the tab's own address
+/// in the shown map, never the selection or the front tab. A looping
+/// sound's tracks are read through the shown map's tags, so with no map
+/// that holds it the tab says which to open.
+pub fn window(ui: &Ui, app: &mut App, st: &mut MusicUi, key: &tags::repo::TagKey) {
+    let shown = super::sound::shown_id(app, key);
     super::frame::pane(ui.window("Music###music"), dear_imgui_rs::WindowFlags::empty()).build(|| {
-        ui.text(format!("{} {name}", icon::SOUND));
-        body(ui, app, st, id, key);
+        ui.text(format!("{} {}", icon::SOUND, key.path));
+        let Some(id) = shown else {
+            crate::ui::states::failed(
+                ui,
+                "The looping sound is not in the shown map",
+                "Its tracks are read from a map that holds it: open that map (its Links list the maps)",
+            );
+            return;
+        };
+        body(ui, app, st, id, (app.shown_map_name().map(str::to_owned), id));
     });
 }
-
 
 /// The pieces of `track` that have a sound or a swap, in the engine's order.
 fn present(track: &music::Track, remix: &music::Remix) -> Vec<usize> {

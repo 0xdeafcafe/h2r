@@ -15,7 +15,8 @@ pub(crate) mod character;
 mod tests;
 
 pub(crate) const ELITE_PATH: &str = r"firefight\characters\elite";
-const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
+/// Multiplayer biped used with the kit's campaign Elite behavior.
+pub const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
 
 /// The kit's behavior and the separate biped chosen for its AI. Both
 /// come through every fit attempt, including those which omit a ship.

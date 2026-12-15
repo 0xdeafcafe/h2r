@@ -32,6 +32,8 @@ pub use pane::*;
 pub mod drawer;
 mod page;
 pub use page::*;
+pub mod popup_anchor;
+pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
 mod framing;
 pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
@@ -526,6 +528,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
+    // The list always opens from this button, however it was opened.
+    let anchor = popup_anchor::last_item_rect(ui);
     let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
     if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
@@ -538,38 +542,21 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     if ui.is_popup_open(&list) {
         prepare();
     }
+    popup_anchor::place_next_popup_against(ui, &list, anchor);
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
-    if field_width.is_none()
-        && ui.is_popup_open(&list)
-        && matches!(crate::probe::current_window().as_str(), "##studio-bar" | super::document_tabs::WINDOW)
-    {
-        anchor_below(ui);
-    }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
 }
 
-/// Put the next popup under the last item, left edges level. Dear ImGui
-/// opens a popup at the mouse, where it can cover neighbouring menus in
-/// the bar or strip. Both rows have room below and x is kept clear of
-/// the window's right edge.
-fn anchor_below(ui: &Ui) {
-    let [x, _] = ui.item_rect_min();
-    let [_, y] = ui.item_rect_max();
-    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
-    let room = ui.io().display_size()[0] - wide;
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
-            dear_imgui_rs::sys::ImGuiCond_Always,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
-        );
-    }
+/// Put the next popup against the last item, its button
+/// ([`popup_anchor::place`]): Dear ImGui opens a popup at the mouse, on
+/// top of the button it came from.
+fn anchor_below(ui: &Ui, id: &str) {
+    popup_anchor::place_next_popup_against(ui, id, popup_anchor::last_item_rect(ui));
 }
 
 /// Put the next popup at `at` (screen), its x kept inside the window as
@@ -986,6 +973,19 @@ pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     changed
 }
 
+/// A setting as a [`theme::toggle_button`]: the label inside the control,
+/// lit while `on`; a click flips `on`. Prefer it to a [`switch`] in a
+/// toolbar, where a switch would sit between two words. Whether it was
+/// clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: &mut bool) -> bool {
+    let clicked = theme::toggle_button(ui, glyph, text, id, *on);
+    record(Kind::Toggle, &format!("{text}###{id}"));
+    if clicked {
+        *on = !*on;
+    }
+    clicked
+}
+
 /// A filter chip of a chip row (a type to list): a setting, so it records
 /// as a toggle. `on` draws it selected; whether it was clicked.
 pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
@@ -999,17 +999,30 @@ pub fn filter_chip_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
     theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD + glyph.map_or(0.0, |g| ui.calc_text_size(g)[0] + 4.0)
 }
 
-/// The width of a [`switch`] labelled `text`.
+/// The width of a [`switch`] labelled `text`: the track, the label tight
+/// after it and the clear space it keeps after the label.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
-    SWITCH_W + 8.0 + ui.calc_text_size(text)[0]
+    if text.is_empty() {
+        return SWITCH_W;
+    }
+    SWITCH_W + SWITCH_LABEL_GAP + ui.calc_text_size(text)[0] + SWITCH_TRAIL
 }
 
 /// A switch's track.
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
+/// From the track to its label: tighter than any gap between controls,
+/// so a label reads with its own switch.
+const SWITCH_LABEL_GAP: f32 = 5.0;
+/// The clear space a labelled switch keeps after its label (part of its
+/// hit area), so the next control on the line stands well apart from
+/// the label: with the item spacing after it, at least 14 pt against the
+/// label's 5.
+const SWITCH_TRAIL: f32 = 8.0;
 
-/// A setting switch with a neutral track and a thumb indicating the state.
-/// Returns activation so the caller can apply the change.
+/// A setting switch with a neutral track and a thumb indicating the state,
+/// its label just after the track. Returns activation so the caller can
+/// apply the change.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let h = theme::control_h();
@@ -1035,7 +1048,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
+    dl.add_text([x + SWITCH_W + SWITCH_LABEL_GAP, ty], ink(theme::TEXT), text);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked

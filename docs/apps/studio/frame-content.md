@@ -13,14 +13,39 @@ button expands into the free space between the menus and game status.
 Narrow windows keep the shortcut and shorten the status to **Game**.
 
 Long package names use up to 180 points. Hover for the full name.
-A blue selection fill distinguishes the active tool from neutral hover. [Studio design standards](design-standards.md)
+A violet selection fill distinguishes the active tool from hover. [Studio design standards](design-standards.md)
+
+Surfaces get lighter toward the content, and two regions differ by a
+surface step and a 1 pt line (`theme.rs`):
+
+| Surface | Token | sRGB | Where |
+|---|---|---|---|
+| App background | `BG` | `#080A0E` | the swapchain clear, the empty dock, the gutter between panes |
+| Chrome | `CHROME` (`BAR_BG`) | `#10141A` | the menu bar, the global bar, the home strip, the drawer's tab row |
+| Sidebar, header | `SIDEBAR`, `HEADER` | `#161B23` | tag tree, outliner, inspectors, drawer body; a document's title band and lens bar |
+| Canvas | `CANVAS` (`WindowBg`) | `#1D232D` | a document's body, a page |
+| Card | `CARD`, `CARD_HEAD`, `CARD_LIGHT` | `#272F3B`, `#2D3643`, `#313B4A` | a raised section on the canvas, its 30 pt head band, its top light |
+| Well | `INPUT` (`WELL`), `WELL_HOVER` | `#0D1015`, `#11151B` | inputs, number fields, search, waveforms, hex, code, the terminal, a picture stage, the viewports' clear |
+| Overlay | `POPUP` (`OVERLAY`), `POPUP_HOVER` | `#2B3442`, `#364153` | popups, menus, combo lists, tooltips, toasts, the palette, dialogs |
+| Raised control | `RAISED` (`CONTROL`), hover, press | `#303A49`, `#3A4658`, `#283140` | secondary buttons, combos, field buttons |
+
+Lines are `LINE_SOFT` `#2A323F` (row and cell lines), `RULE` (`LINE`)
+`#384354` (pane edges, splitters at rest, section rules), `RULE_STRONG`
+(`LINE_STRONG`, `CONTROL_BORDER`) `#4D5B72` (card, control and well
+borders, the scrollbar grab) and `CONTROL_BORDER_HOVER` (`LINE_HOVER`)
+`#6F8099` (a border under the pointer, an overlay's border, a hot
+splitter). Text is `TEXT` `#E8EDF4`, `DIM` `#AAB4C3`, `FAINT` `#8E9BAE`
+(meta, AA on every surface but an overlay and a raised control, where meta
+is `DIM`) and `DISABLED` `#5E6979`. Colour with meaning is in
+[design-standards.md](design-standards.md#colour).
 
 | Size | Value |
 |---|---|
-| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
+| Radius | 5 controls, tabs, wells and the focus ring (`CONTROL_R`), 4 checkboxes (`CHECK_R`), 3 slider grabs, 6 child wells and tooltips (`CHILD_R`, `TOOLTIP_R`), 8 cards, popups, menus, combo lists and dialogs (`CARD_R`, `POPUP_R`), 9 chips and badges (`BADGE_R`, a pill), 5 scrollbars; panes and full-width list rows stay square |
+| Cards | 12 apart (`CARD_GAP`), a 30 pt head band (26 compact, `CARD_HEAD_H`), body padding 12 × 10 (10 × 8 compact, `CARD_PAD`) |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
 | Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
@@ -33,7 +58,7 @@ placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
 
-Wells and raised controls have a 1 pt border that brightens under the pointer; focus is a 1 pt accent outline inside the control ([control states](design-standards.md#control-states)). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window.
+Every control keeps a 1 pt border that brightens under the pointer: the primitives paint theirs, and Dear ImGui's own frames, popups and bordered child windows draw theirs in `Border` (`RULE_STRONG`), as `theme::apply` sets; focus is a 2 pt accent ring inside the control ([control states](design-standards.md#control-states)). Native tabs have no face: a 2 pt accent bar marks the selected one. A disabled block is at 50 % (`DISABLED_ALPHA`). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window: 10 rings of `SHADOW` `#030406`, the first at 30 %, each 1 pt wider and 0.5 up and 2 down.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -44,18 +69,18 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` is the brighter raised face with Medium text, `Secondary` and `Danger` are raised and bordered, `Ghost` is a bare toolbar verb |
-| `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
+| `button` | `Primary` is the violet face with Medium white text and an accent border, `Secondary` and `Danger` are raised and bordered, `Ghost` is a bare toolbar verb |
+| `icon_button` | `control_h` square, dim glyph at rest, bright glyph on the selection fill when selected |
 | `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. An open combo keeps its bright border. A combo's name is its preview (`All types`) |
 | `checkbox` | a 16 pt box, a dark tick on a bright fill when on (brighter under the pointer, darker held), the label 8 after |
 | `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
 | `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
-| `group_header` | SemiBold text, then a hairline to the right edge |
+| `group_header` | Medium `DIM` text, then a 1 pt `RULE` to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
 | `kv`, `kv_link`, `key_hint` | label and value rows; key caps |
-| `popup_style` | the popup fill, the strong border, `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
+| `popup_style` | the overlay fill, the overlay border (`CONTROL_BORDER_HOVER`), `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
 
 Breadcrumbs and toolbar menus sit directly on their surface and gain a
 fill on hover. Property values have their own surface inside the inspector.
@@ -157,14 +182,15 @@ reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
-Search ranks matches (`ui/library.rs` `ranked`): exact names, then exact paths
-and name prefixes, then the named type, then where in the path the words are,
-then tags the open level holds. It reads group codes, type words, pasted paths
-(`path.vehicle`, `tag:vehi:path`) and ignores `halo 2`/`h2`.
+Search words match a tag's name, its full path or its type (`ui/library.rs`
+`ranked`). It reads group codes, type words, pasted paths (`path.vehicle`,
+`tag:vehi:path`) and ignores `halo 2`/`h2`. What the matches look like
+follows **View by**:
 
-The line above the results counts matches against the tags
-searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and
-Reveal in tree opens its folders.
+| View by | While words are typed |
+|---|---|
+| Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
+| Type | A ranked list: exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;

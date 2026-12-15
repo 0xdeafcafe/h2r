@@ -1108,10 +1108,10 @@ fn insert_picker(
     const POPUP: &str = "##script-insert";
     if controls::picker(ui, "Insert", "script-insert") {
         *pick = InsertPick { focus: true, ..InsertPick::default() };
-        ui.open_popup(POPUP);
+        crate::ui::controls::open_popup_below(ui, POPUP);
     }
     ui.set_item_tooltip("Search scripts, globals, builtins and names, and put one in at the cursor");
-    let Some(_popup) = ui.begin_popup(POPUP) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPUP) else {
         return;
     };
     let width = 460.0f32.min(ui.main_viewport().work_size()[0] * 0.8);

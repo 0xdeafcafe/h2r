@@ -76,6 +76,16 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+/// The games this crate's tests resolve sandbox words, store folders and
+/// campaign levels through (`game_registry`), registered as the composition
+/// roots register them (`boot::register_level_build`). Idempotent.
+#[cfg(test)]
+pub(crate) fn register_games() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+}
+
 mod animation;
 pub mod assets;
 pub mod base;
@@ -135,6 +145,7 @@ mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_band;
 mod sandbox_health_meter;
+mod sandbox_weapon_icon;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -194,6 +205,8 @@ mod sandbox_tests;
 mod sandbox_weapon_hud_tests;
 #[cfg(test)]
 mod sandbox_zoom_hud_tests;
+#[cfg(test)]
+mod sandbox_weapon_icon_tests;
 #[cfg(test)]
 mod sandbox_vehicle_prompts_tests;
 #[cfg(test)]

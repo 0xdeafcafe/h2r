@@ -55,7 +55,7 @@ game keys. The module inside is plain: `h1_render::world`, never
 | `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | engine |
 | `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | engine |
 | `<game>-runtime` | In-game hooks, script builtins, settings rows, HUD | extensions |
-| `<game>-game` | The game's manifest: its key, name and answer to every capability ([game-capabilities.md](game-capabilities.md)); the one role Halo 2 has (`h2-game`) | engine |
+| `<game>-game` | The game's manifest: its key, names, store place, campaign levels and answer to every capability ([game-capabilities.md](game-capabilities.md)); the one role Halo 2 has (`h2-game`) | engine |
 | `<game>-cli` | The `h2 <game>` commands | apps |
 
 Add a role only when none of these fits, and add it to this table.
@@ -146,14 +146,20 @@ Studio opens imported levels through `studio::app::store_levels::StoreLevels` (`
 scenario BSP's key path as an additional build root. The same path serves
 wide render geometry with the structure's retail collision.
 
-Store addressing uses the `level_store::key::Game` descriptor registry.
-A guest supplies its folder slug, tag-key prefix, label and stored tag
-format. `boot::register_level_build` registers the descriptor before the
-game or Studio reads the store. `Game::all()` searches the built-in folders
+Store addressing uses the `level_store::key::Game` descriptor registry,
+filled from the game registry: each manifest names its store place
+(`game_registry::Store`: folder slug, tag-key prefix, map-name prefix and
+stored tag format; [game-capabilities.md](game-capabilities.md#identity)),
+and `game::sandbox::register_stores`, called by `boot::register_level_build`
+and web-runtime after the games register, hands each to the level store
+before the game or Studio reads it. Halo 1's and Halo 3's descriptors are
+also built into `level_store` (a known gap below); `register_stores` asserts
+they agree with the manifests. `Game::all()` searches the built-in folders
 first, then registered folders. The resolver accepts the folder-qualified
-level name and the corresponding prefixed map name. Campaign Evolved
-registers its descriptor in `campaign_evolved_import::register` and stores Halo 2
-tags ([E10 import](../games/campaign-evolved/import.md)).
+level name and the corresponding prefixed map name. Campaign Evolved's
+manifest names its store, which holds Halo 2 tags
+([E10 import](../games/campaign-evolved/import.md));
+`campaign_evolved_import::register` registers the same descriptor.
 
 To add a game: write `<game>-<role>::finder` with a `Finder`, add its
 `register` to that function, and add its disc or folder to the Open level
@@ -185,6 +191,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `game-core/src/h1_options.rs` and `h1_options_row.rs`: the Sandbox rows and the Game Setup list primitives (`LOBBY_MAP`, `CHANGE_MAP`, `SetupRow`, `insert_row_ordered`) that the lobby, skulls and clankers modules and their tests share; a settings-row seam has to move the row statics, `page` and the Skulls page's `OptionRow` use together, and split the Halo 2 lobby list code out of `h1_options_row` first | rule 2 |
 | Every engine crate that depends on a `games` crate: one `[[exception]]` each in `scripts/crate-domains.toml`, whose `until` names this page | rule 1 |
 | `sim-objects` `MovementModel::{Halo1, Halo3}` (`src/movement.rs`) | rule 2: the sandbox's model words are an enum of two games; the move is a registered key (a string word the steps claim) |
+| `level-store` `key::Game::{Halo1, Halo3}`, `game-core` `map_select::Category::{Halo1, Halo3}`, `hs` `recording::Game`, and `workspace`'s comparisons with `level_store::key::Game::Halo1`/`Halo3` | rule 2: the games are the registry's ([game-capabilities.md](game-capabilities.md#identity)); these readers still name two of them ([What it replaces](game-capabilities.md#what-it-replaces)) |
 | `h1-sim` `Halo1Movement` | every type control but the tread's is ported; the tread type answers its slice's gap after reading the store and the structure the vehicle host lends (`VehicleHost::step_structure`); the biped step is a named gap ([physics.md](../games/h1/physics.md), "What's left"); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
 | `studio` (`src/api/h1_look.rs` reaches `h1-render`'s looks), `editor-core`, `cmd-live` | rule 2 |
 | `cmd-import`'s `scan` and `Kind` (the installer's own detection of the same discs and folders the finders name; `level_catalog_tests` keeps the two equal) | rule 5: the installer should read `level_sources::Registry::find` and keep only the install states |

@@ -35,7 +35,7 @@ before decoding tag payloads and publishes rows through a cursor-based API.
 The [container browser API](../../apps/studio/agent-api/campaign-evolved.md)
 describes its counters, selection and inspection results.
 
-The Imports drawer filters by container, search words, file kind and state.
+The Imports page filters by container, search words, file kind and state.
 Selecting a row opens cached metadata in a read-only source document. **Inspect**
 decodes the selected Halo tag on demand and shows bounded root fields.
 The source browser stays visible, and package files expose metadata while

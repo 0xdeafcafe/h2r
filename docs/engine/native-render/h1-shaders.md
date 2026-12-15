@@ -167,18 +167,45 @@ lists them off the disc.
 The probe volume traces the opaque structure and
 the transparent parts with an explicit `lightmap_emission`
 (`gi_volume::glowing_transparents`), so a lamp strip lights the probes and
-its light is occluded by the level's geometry. The volume has grids only in
+its light is occluded by the level's geometry. Halo 1's bake held its
+lamps faintly (Hang 'Em High's page is no brighter by its strips than
+elsewhere), so the page-mixed stage keeps the traced light where the page
+holds less ([dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
+"Emissive past the page"). The volume has grids only in
 clusters under openness 0.8, so a lamp in an open cluster lights through
 the glow lights alone, which compact patches cast (unshadowed spheres of
-at most 6 units; [dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
-"Probe volume"; [glow-lights.md](lighting/glow-lights.md)). Every other
-shader writes `lightmap_emission` 0, an additive one too (retail's
-`one_add_illum` instances hold 1): it glows on screen and lights no probe.
+at most 6 units; [glow-lights.md](lighting/glow-lights.md)).
 
-Tests: `h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`;
-on the disc `shad_rebuild::hangemhighs_blue_light_carries_its_radiosity_emission`
+A `senv` that draws its own self-illumination map (`+0x254`, through the
+illumination program) with an on colour above zero emits too, though its
+radiosity power is 0 and Halo 1's bake took no light from it
+(`shad::self_illumination_emission`). Hang 'Em High's glowing floor
+panels, `levels\b30\shaders\metal panels generator` (map `metal panels
+generator glow`, plasma on 0.776 1 0.973), are one.
+
+| Halo 1 | `shad` parameter | Value |
+|---|---|---|
+| the three ramps' on colours (`+0x19c` primary, `+0x1d8` secondary, `+0x214` plasma; `SELF_ILLUMINATION_ON`) | `self_illum_color` | the brightest of each channel |
+| the map's lit texels (a channel at 20%, the glow patches' test) | `lightmap_emission` | their brightest channel's mean (`lit_brightness`) times 0.5, spread over the whole surface |
+
+The map's channels mask the ramps rather than colour the light, so no
+`self_illum_map` is named. A base-less `senv` (monitor glow), an
+alpha-tested one and one on the detail program draw without the
+illumination program and emit nothing. Every other shader with power 0
+writes `lightmap_emission` 0, an additive one too (retail's
+`one_add_illum` instances hold 1): it glows on screen and lights no probe.
+`probe h1-emitters --all` prints each `senv`'s self-illumination map and
+the words before it.
+
+Tests: `h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`,
+`a_self_illuminated_senv_emits_its_drawn_glow_where_it_draws_its_map`;
+on the disc `shad_rebuild::hangemhighs_blue_light_carries_its_radiosity_emission`,
+`shad_rebuild::hangemhighs_generator_panels_glow_as_they_draw`
 and `store::hangemhighs_lamp_shad_is_stored_with_its_emission`;
-`native_render::level_world::gi_volume::tests::a_glowing_transparent_strip_is_traced_and_plain_glass_is_not`.
+`native_render::level_world::gi_volume::tests::a_glowing_transparent_strip_is_traced_and_plain_glass_is_not`;
+the census of converted Hang 'Em High by day and at night,
+`game_render::native_world_glue::census::tests::hangemhighs_blue_lamp_lights_its_probes`.
+
 The 0.5 is **S**: how Halo 1's bake scaled power into its pages is not read.
 Glass (`program::glass::clear_instance`) and the as-is groups (`spla`) carry
 no emitter.

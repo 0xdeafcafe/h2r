@@ -1188,7 +1188,7 @@ fn exports_stay_out_of_git_checkouts() {
 }
 
 #[test]
-fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
+fn a_shared_cache_is_browsed_and_edited_beside_the_open_map() {
     let t = Temp::new("browse");
     let (mut app, ..) = app(&t.0);
     // A sibling of the loose map stands in for the disc's shared.map.
@@ -1198,18 +1198,24 @@ fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
     assert_eq!(app.browsing(), Some("shared"));
     let doc = app.shown_tags();
     assert_eq!(doc.tags().len(), 4);
-    assert_eq!(
-        doc.tag(weap_id()).unwrap().access,
-        Access::Read(super::tag_browse::BROWSING)
-    );
+    assert_eq!(doc.tag(weap_id()).unwrap().access, Access::Edit);
     assert_eq!(read_tag(doc, weap_id()).unwrap()["fields"]["speed"], json!(2.5));
     assert_eq!(app.title(), crate::brand::title(app.front_tab_name().as_deref()));
-    // Selecting works; writing is refused, and the open map's edit stays.
+    // Selecting and writing work on the browsed map's own draft; the open
+    // map's edit stays its own.
     tag(&mut app, TagAction::Select(weap_id()));
     assert_eq!(app.shown_tags().selected, Some(weap_id()));
     let a = set_field(app.shown_tags(), weap_id(), "speed", &json!(1.0)).unwrap();
     tag(&mut app, a);
-    assert!(matches!(app.log().last().unwrap().status, editor_core::Status::Error(_)));
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(1.0));
+    assert_eq!(fields(&app)["speed"], json!(5.0));
+    assert!(app.tool_dirty(ToolKind::Tags), "the browsed map's edit is unsaved");
+    // Undo takes the browsed map's step.
+    app.dispatch(Action::SetTool(ToolKind::Tags));
+    app.dispatch(Action::Undo);
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(2.5));
+    app.dispatch(Action::Redo);
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(1.0));
     // Exports read the browsed map.
     let out = t.0.join("shared-blaster.h2tag");
     app.dispatch(Action::TagExport {
@@ -1224,12 +1230,14 @@ fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
         options: ImportOptions::default(),
     });
     assert!(app.last_tag_import.is_none());
-    // Back to the open map, its edit intact.
+    // Back to the open map, its edit intact; the browse is kept aside
+    // with its unsaved edit.
     app.dispatch(Action::BrowseTags(None));
     assert_eq!(app.browsing(), None);
     assert_eq!(fields(&app)["speed"], json!(5.0));
+    assert_eq!(app.browse_unsaved(), ["shared"]);
     // Picking the shared cache in the Maps list browses it in the Tags
-    // tool, with no unsaved-changes prompt.
+    // tool, with no unsaved-changes prompt, and its draft is back.
     app.dispatch(Action::SetTool(ToolKind::Scenario));
     app.dispatch(Action::SelectMap("shared".into()));
     assert!(app.pending().is_none());
@@ -1237,6 +1245,7 @@ fn a_shared_cache_is_browsed_read_only_beside_the_open_map() {
     assert_eq!(app.tool, ToolKind::Tags);
     assert_eq!(app.loaded_map(), Some("example"));
     assert_eq!(fields(&app)["speed"], json!(5.0), "the open scenario keeps its edits");
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(1.0));
 }
 
 #[test]
@@ -1576,4 +1585,38 @@ fn a_field_name_two_fields_share_addresses_neither() {
     set(&mut app, "+0x8", json!(["unaffected_by_gravity"]));
     assert_eq!(app.tags.read(id, WEAP + 4, 2).unwrap(), before, "the other flags field is untouched");
     assert_eq!(fields(&app)["+0x8"], json!(["unaffected_by_gravity"]));
+}
+
+/// Starting a New line on a sound sets its voice up, and the setup's
+/// dataset reads every map of the source through the Tags tool
+/// (`voices::AppLines`). The map shown before comes back whole: the tag a
+/// page has open stays selected and loaded, browsed map or open one.
+#[test]
+fn starting_a_new_line_leaves_the_documents_tag_selected_and_loaded() {
+    let t = Temp::new("new-line-keeps");
+    let (mut app, ..) = app(&t.0);
+    std::fs::write(t.0.join("shared.map"), map()).unwrap();
+    app.maps = vec!["example".into(), "shared".into()];
+    let run_setup = |app: &mut App| {
+        let id = app.new_line_start(Some(r"sound\dialog\multiplayer\games\names\assault"), None, "", "").unwrap();
+        let character = app.voices.new_lines.draft(id).and_then(|d| d.character.clone()).expect("a voice");
+        app.new_line_setup(&character, true, None).unwrap();
+        // Queued, then the dataset read over the maps.
+        app.poll_new_lines();
+        app.poll_new_lines();
+    };
+    // A browsed map's tag.
+    app.dispatch(Action::BrowseTags(Some("shared".into())));
+    tag(&mut app, TagAction::Select(weap_id()));
+    run_setup(&mut app);
+    assert_eq!(app.browsing(), Some("shared"));
+    assert_eq!(app.shown_tags().selected, Some(weap_id()));
+    assert!(app.shown_tags().tag(weap_id()).is_some(), "the tag is loaded");
+    // The open map's tag.
+    app.dispatch(Action::BrowseTags(None));
+    tag(&mut app, TagAction::Select(weap_id()));
+    run_setup(&mut app);
+    assert_eq!(app.browsing(), None);
+    assert_eq!(app.shown_tags().selected, Some(weap_id()));
+    assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(2.5));
 }

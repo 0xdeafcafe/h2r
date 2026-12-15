@@ -350,7 +350,7 @@ the same installer as `h2 import`. **Content → Imports...** lists Halo 1
 and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
 
 Opening a Campaign Evolved container folder starts a read-only background
-inventory in the [Imports drawer](imports.md).
+inventory on the [Imports page](imports.md).
 
 ```text
  Maps   < Get Started

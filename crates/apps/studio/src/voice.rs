@@ -3,7 +3,7 @@
 //! Fish Audio's key in the macOS Keychain ([`key`]), the audio clean-up
 //! ([`audio`]) and the cache of what a voice already said. The clone's
 //! training data is built by [`dataset`] from the user's own disc, and its
-//! model runs in a Python process Studio installs and drives
+//! speech to text runs in whisper.cpp, a process Studio installs and drives
 //! ([`sidecar`]). The pipeline that ties them to the open map's sounds is
 //! `app::announcer` (and `app::voices` for the clone's datasets and
 //! jobs); the agent API's `voice.*` and the Voices window both go through

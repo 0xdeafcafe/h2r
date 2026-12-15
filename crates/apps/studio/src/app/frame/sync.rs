@@ -447,7 +447,7 @@ impl App {
         if self.session.is_open() {
             self.sync_tags();
             if let Some(id) = tag_api::find_tag(&self.tags, &text) {
-                self.tag_browse = None;
+                self.set_browse(None);
                 if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
                     self.error(e);
                     return true;
@@ -479,7 +479,7 @@ impl App {
         match self.open_browse(&map) {
             Ok(mut b) => {
                 b.doc.selected = tag_api::find_tag(&b.doc, &text);
-                self.tag_browse = Some(b);
+                self.set_browse(Some(b));
             }
             Err(e) => self.error(format!("tags: {e}")),
         }

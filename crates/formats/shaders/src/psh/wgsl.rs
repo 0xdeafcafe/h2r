@@ -193,6 +193,18 @@ pub struct PixelOptions {
     /// byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_probe: bool,
+    /// The pass is a world surface's (a structure part that is not water)
+    /// in the marched layer, which may lie on the view's floor mirror: with
+    /// [`Self::ssr_probe`], its marked cube reflections fall back, where
+    /// the march misses, to the view's floor mirror where the fragment lies
+    /// on its plane ([`super::ssr::Floor`]), then the probe, then the cube
+    /// ([`super::ssr::WGSL_FLOOR`]). The module then also declares the
+    /// mirrors ([`super::ssr::LAKE_BINDINGS`]) and the floor row. Without
+    /// [`Self::ssr_probe`] it is no bit. `false` (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_floor: bool,
     /// Stages (bit `i` for stage `i`) whose fetch is the ocean's planar
     /// mirror drawn from the view's own camera (Reflections Planar and
     /// Full, [`super::water_fresnel`]): the first marked stage with a
@@ -723,7 +735,11 @@ fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool,
         let dl_page = {sample};
         let dl_mix = xps_dl_daylight(dl_page.rgb, dl_b, dl_shadow.y);
         dl_detail = dl_mix.w;
-        t{i} = vec4f(mix(dl_live, dl_mix.rgb, dl_detail), dl_page.a);"#)
+        // The page's share hides the live term, the probes' emissive with
+        // it; a glowing surface the bake lit less than the trace keeps the
+        // trace's light (Dynamic's probe volume, "Emissive past the page").
+        let dl_em = xps_dl_emissive_stage(wpos, dl_b);
+        t{i} = vec4f(max(mix(dl_live, dl_mix.rgb, dl_detail), dl_em), dl_page.a);"#)
     } else {
         format!("let dl_lit = select(xps_sun_lit(xps_frag, dl_g), xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye), dot(xps_n, xps_n) > 0.25);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);")
     };
@@ -901,6 +917,27 @@ fn xps_gi_lit(c0: vec3f, c1: vec3f, c2: vec3f, c3: vec3f, n: vec3f) -> vec3f {
     return max(c0 * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (c1 * n.x + c2 * n.y + c3 * n.z), vec3f(0.0));
 }
 
+// The emissive term of the cluster's probe grid at p on unit normal n,
+// times its gain: the light the level's glowing surfaces give p past the
+// opaque world (traced, so no wall passes it). Zero where the cluster has
+// no grid or `dynamic.gi` is off.
+fn xps_dl_emissive(cluster: u32, p: vec3f, n: vec3f) -> vec3f {
+    let total = arrayLength(&xps_dl_clusters);
+    let k = xps_dl_clusters[min(cluster, total - 1u)];
+    if total <= 512u || k.box1.x <= 0.5 {
+        return vec3f(0.0);
+    }
+    let h = xps_dl_clusters[512u];
+    if h.upper.w <= 0.5 || h.ground.w <= 0.5 {
+        return vec3f(0.0);
+    }
+    let dims = k.box1.xyz;
+    let zoff = k.box1.w;
+    let atlas = h.upper.xyz;
+    let g = (p + n * (0.5 * k.box0.w) - k.box0.xyz) / k.box0.w;
+    return h.ground.y * xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
+}
+
 // The cluster's light at world point p on unit normal n, the sun's lit
 // fraction `lit`. Where the cluster has a probe grid the hemisphere and
 // bounce give way to it: the sky's visibility times the open sky's colour,
@@ -927,12 +964,11 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let outdoor = xps_dl_clusters[511u];
             let sun = k.sun.rgb * sun_scale;
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
-            let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
             // The volume never darkens a cluster under half its own ambient
             // (`XPS_GI_FLOOR`): that record already has its floor and the shut
             // share of the sky, which the fill share alone would cut to a
             // quarter of again, and a room lit by no probe term goes black.
-            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + xps_dl_emissive(cluster, p, n);
             e = max(probed, e * XPS_GI_FLOOR);
         }
     }
@@ -952,6 +988,14 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
 // The stage's colour: the cluster's light, exposed, in the page's units.
 fn xps_dl_stage(p: vec3f, n: vec3f, lit: f32) -> vec3f {
     let e = xps_dl_expose(xps_dl_light(u32(max(xps_dl.c.x, 0.0)), p, n, lit));
+    return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
+}
+
+// The probe grid's emissive term alone, exposed, in the page's units: the
+// least light the page-mixed stage keeps where the bake holds less of the
+// level's glowing surfaces than the trace does.
+fn xps_dl_emissive_stage(p: vec3f, n: vec3f) -> vec3f {
+    let e = xps_dl_expose(xps_dl_emissive(u32(max(xps_dl.c.x, 0.0)), p, n));
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
 }
 "#;
@@ -1379,6 +1423,13 @@ const XPS_SUN_EDGE_FADE: f32 = 0.2;
 // map is in. The depth bias is a texel of depth plus the receiver's slope.
 // 1 outside the map.
 fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    let tap = xps_sun_map_sample(k, layer, at, n, slope, offset, lift);
+    return mix(1.0, tap.x, tap.y);
+}
+
+// Keep visibility and edge coverage separate. Built terrain fades to its
+// own ray visibility outside the moving map, while other surfaces fade to 1.
+fn xps_sun_map_sample(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> vec2f {
     let texel = xps_sun.info[k].x;
     let bias = xps_sun.info[k].y;
     // World units per unit of the map's depth.
@@ -1388,7 +1439,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     let y = dot(xps_sun.cascade[4 * k + 1], q);
     let reach = max(abs(x), abs(y));
     if reach >= 1.0 {
-        return 1.0;
+        return vec2f(1.0, 0.0);
     }
     let z = clamp(dot(xps_sun.cascade[4 * k + 2], q) - bias * (1.0 + 1.5 * slope) - lift / per_depth, 0.0, 1.0);
     var scale = 1.0;
@@ -1402,7 +1453,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, -o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(-o, o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, o), layer, z);
-    return mix(1.0, lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
+    return vec2f(lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
 }
 
 // The lit fraction at world point `at`, `w` its clip w, with geometric
@@ -1414,11 +1465,8 @@ fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32
     return xps_sun_pair(w, at, n, offset, lift).x;
 }
 
-// Combined visibility and the additional shade cast by moving objects.
-fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
-    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
-        return vec2f(1.0, 0.0);
-    }
+// Sun-facing normal and the receiver's slope in texels.
+fn xps_sun_receiver(n: vec3f) -> vec4f {
     let l = xps_sun.light.xyz;
     let nl = length(n);
     var unit = vec3f(0.0);
@@ -1431,6 +1479,17 @@ fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
         let c = clamp(dot(unit, l), 0.0, 1.0);
         slope = clamp(sqrt(1.0 - c * c) / max(c, 0.2), 0.0, 4.0);
     }
+    return vec4f(unit, slope);
+}
+
+// Combined visibility and the additional shade cast by moving objects.
+fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
+    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
+        return vec2f(1.0, 0.0);
+    }
+    let receiver = xps_sun_receiver(n);
+    let unit = receiver.xyz;
+    let slope = receiver.w;
     let fixed_lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
     let lit = min(fixed_lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
     let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
@@ -2337,11 +2396,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // An object's marked cube falls back to the live environment probe;
     // a water pass keeps its own mirror.
     let ssr_probe = ssr_used && ssr_planar.is_none() && !ssr_lake && pool.is_none() && options.ssr_probe;
+    // A world surface's also reads the view's floor mirror first.
+    let ssr_floor = ssr_probe && options.ssr_floor;
     // The module reads the march's group: a marked cube or a pool stage.
     let ssr_group = ssr_used || pool.is_some();
     if ssr_group {
         if ssr_lake || pool.is_some() {
             s.push_str(&super::ssr::wgsl_lake());
+        } else if ssr_floor {
+            s.push_str(&super::ssr::wgsl_floor());
         } else if ssr_probe {
             s.push_str(&super::ssr::wgsl_probe());
         } else {
@@ -2475,7 +2538,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 } else {
                     format!("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, {at}, 0.0)")
                 };
-                format!("xps_ssr_fetch_probe({cube}, {probe}, {r})")
+                let fetch = if ssr_floor { "xps_ssr_fetch_floor" } else { "xps_ssr_fetch_probe" };
+                format!("{fetch}({cube}, {probe}, {r})")
             }
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows

@@ -56,7 +56,7 @@ struct State {
 
 pub(crate) fn converted_campaign(m: &dyn GuestMemory) -> bool {
     crate::health::read_map_name(m, &mut [0; 32])
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_ref()))
+        .is_ok_and(|name| h1_game::is_campaign_level(&name))
 }
 
 fn cinematic_active(m: &dyn GuestMemory) -> Result<bool, MemFault> {

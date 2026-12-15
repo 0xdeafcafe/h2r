@@ -113,66 +113,41 @@ pub fn dir(data_root: &std::path::Path) -> std::path::PathBuf {
     data_root.join("bots")
 }
 
-/// The games whose imported levels carry their game in their nav key.
-/// Halo 2's own maps keep their plain name.
-pub const QUALIFIED_GAMES: [&str; 2] = ["halo1", "halo3"];
-
 /// The nav key of the level `name` (the map header's name) of `game`
-/// (`halo1`, `halo3`, or `""`/`halo2` for a Halo 2 map): the one name
-/// every nav, visibility, spots, verified, ghosts and learned file of the
-/// map is keyed by, unique across games. Halo 2's is the plain name; an
-/// imported level's carries its game (`halo1_beavercreek`), as the game
-/// opens it, so Halo 1's Beaver Creek and Halo 2's never share a file.
+/// (a store game's folder, `halo1`, or `""`/`halo2` for a Halo 2 map): the
+/// one name every nav, visibility, spots, verified, ghosts and learned file
+/// of the map is keyed by, unique across games. Halo 2's is the plain name;
+/// an imported level's carries its game (`halo1_beavercreek`,
+/// `level_store::key::Game::map_name`), as the game opens it, so Halo 1's
+/// Beaver Creek and Halo 2's never share a file. The store games are the
+/// registered ones (`level_store::key::Game::all`).
 pub fn nav_key(game: &str, name: &str) -> String {
-    let game = game.trim().to_ascii_lowercase();
-    if QUALIFIED_GAMES.contains(&game.as_str()) {
-        format!("{game}_{name}")
-    } else {
-        name.to_owned()
+    match level_store::key::Game::from_dir(game.trim()) {
+        Some(g) => g.map_name(name),
+        None => name.to_owned(),
     }
 }
 
-/// The nav key of a map as a person or a match file names it: `halo2/x`
-/// and a bare `x` are Halo 2's (`x`), `halo1/x`, `halo1\\x` and `halo1_x`
-/// are Halo 1's level (`halo1_x`), likewise Halo 3's; a `.map` ending and
-/// the edge spaces are dropped. A bare name that both Halo 2 and an
-/// imported level hold is Halo 2's here; `h2 bots nav` refuses it as
-/// ambiguous before any file is written.
+/// The nav key of a map as a person or a match file names it
+/// (`level_store::key::parse_map_ref`): `halo2/x` and a bare `x` are Halo
+/// 2's (`x`), `halo1/x`, `halo1\\x` and `halo1_x` are Halo 1's level
+/// (`halo1_x`), likewise every store game's; a `.map` ending and the edge
+/// spaces are dropped. A bare name that both Halo 2 and an imported level
+/// hold is Halo 2's here; `h2 bots nav` refuses it as ambiguous before any
+/// file is written.
 pub fn nav_key_of(map: &str) -> String {
-    let m = map.trim();
-    let m = match m.len().checked_sub(4).and_then(|at| m.get(at..)) {
-        Some(tail) if tail.eq_ignore_ascii_case(".map") => &m[..m.len() - 4],
-        _ => m,
-    };
-    if let Some((source, bare)) = m.split_once(['/', '\\'])
-        && !bare.is_empty()
-        && !bare.contains(['/', '\\'])
-    {
-        if source.eq_ignore_ascii_case("halo2") {
-            return bare.to_owned();
-        }
-        if let Some(game) = QUALIFIED_GAMES.iter().find(|g| g.eq_ignore_ascii_case(source)) {
-            return nav_key(game, bare);
-        }
+    match level_store::key::parse_map_ref(map) {
+        level_store::key::MapRef::Store(game, bare) => game.map_name(bare),
+        level_store::key::MapRef::Disc(bare) | level_store::key::MapRef::Bare(bare) => bare.to_owned(),
     }
-    for game in QUALIFIED_GAMES {
-        if let Some(prefix) = m.get(..game.len() + 1)
-            && prefix[..game.len()].eq_ignore_ascii_case(game)
-            && prefix.ends_with('_')
-            && m.len() > prefix.len()
-        {
-            return nav_key(game, &m[prefix.len()..]);
-        }
-    }
-    m.to_owned()
 }
 
 /// The nav key of a map read from a source named `key` whose header names
 /// it `header_name`: `key` when it is the qualified key of that name
 /// (`halo1_beavercreek` for `beavercreek`), else the header's own name.
 pub fn source_key(key: &str, header_name: &str) -> String {
-    for game in QUALIFIED_GAMES {
-        let qualified = nav_key(game, header_name);
+    for game in level_store::key::Game::all() {
+        let qualified = game.map_name(header_name);
         if key.eq_ignore_ascii_case(&qualified) {
             return qualified;
         }

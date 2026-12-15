@@ -34,8 +34,12 @@ fn u16_at(b: &[u8], o: usize) -> u16 {
 /// Halo 2 cluster `cluster`'s section of `w`, read from its raw block and
 /// block info as the game's loader reads them (`LoadedBlock::parse`,
 /// `decode_section`, `Section::part_triangles`). A cluster with an empty
-/// section has no parts.
+/// section has no parts. On a wide level the cluster's section is the
+/// `wgeo` tag's ([`Written::wgeo`]), not the `sbsp`'s part table.
 pub fn cluster_section(w: &Written, cluster: usize) -> Result<Vec<ReadPart>> {
+    if let Some(id) = w.wgeo {
+        return wide_cluster_section(w, id, cluster);
+    }
     let clusters = w
         .root
         .fixups
@@ -120,6 +124,54 @@ pub fn cluster_section(w: &Written, cluster: usize) -> Result<Vec<ReadPart>> {
                 .part_triangles(p)
                 .iter()
                 .map(|t| t.map(|i| v.positions[usize::from(i)]))
+                .collect(),
+        })
+        .collect())
+}
+
+/// [`cluster_section`] on a wide level: the cluster's section of the
+/// written `wgeo` tag `id`'s render block (`wgeo::decode_render`), as the
+/// native world reads it.
+fn wide_cluster_section(w: &Written, id: map::TagId, cluster: usize) -> Result<Vec<ReadPart>> {
+    use level_geo::wgeo;
+    let read = |e: String| invalid(format!("cluster {cluster}'s wide section: {e}"));
+    let block = match w.set.tag(id).map(|t| &t.payload) {
+        Some(map::build::TagPayload::Built(b)) => b,
+        _ => return Err(invalid("the written wgeo tag has no payload")),
+    };
+    let root = wgeo::Root::decode(&block.bytes).map_err(|e| read(e.to_string()))?;
+    let raw = block
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Raw(RawRef::Local(r)) if f.offset as usize == wgeo::RAW[0].2 => Some(r.0),
+            _ => None,
+        })
+        .ok_or_else(|| invalid("the written wgeo tag places no render block"))?;
+    let bytes = &w
+        .set
+        .raw
+        .get(raw)
+        .ok_or_else(|| invalid(format!("raw block {raw} is not in the set")))?
+        .bytes;
+    let sections = wgeo::decode_render(bytes, &root.limits).map_err(|e| read(e.to_string()))?;
+    let s = sections
+        .get(cluster)
+        .ok_or_else(|| invalid(format!("no written cluster {cluster}")))?;
+    if s.parts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let v = s.vertices(None).map_err(|e| read(e.to_string()))?;
+    Ok(s.parts
+        .iter()
+        .map(|p| ReadPart {
+            flags: p.flags,
+            material: p.material,
+            triangles: s
+                .part_triangles(p)
+                .unwrap_or_default()
+                .iter()
+                .map(|t| t.map(|i| v.positions[i as usize]))
                 .collect(),
         })
         .collect())

@@ -176,7 +176,7 @@ impl hooks::Feature for AiControl {
 /// The same hold for both callers of the behaviour dispatcher.
 fn behaviour_held(m: &dyn GuestMemory, actor: u32) -> bool {
     crate::health::loaded_map_name(m)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+        .is_ok_and(|name| h1_game::is_campaign_level(&name))
         && actors::by_handle(m, DatumHandle(actor))
             .and_then(|actor| actor.map_or(Ok(false), |actor| timers::held(m, actor)))
             .unwrap_or(false)
@@ -188,7 +188,7 @@ fn rust_score_after(m: &dyn GuestMemory, actor: u32, reference: u32, score: f32)
         return score;
     }
     let converted = crate::health::loaded_map_name(m)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()));
+        .is_ok_and(|name| h1_game::is_campaign_level(&name));
     if !converted {
         return score;
     }
@@ -198,7 +198,7 @@ fn rust_score_after(m: &dyn GuestMemory, actor: u32, reference: u32, score: f32)
 fn is_converted_campaign(call: &hooks::Call<'_>) -> bool {
     let mem = call.ctx.runtime().memory();
     crate::health::loaded_map_name(&*mem)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+        .is_ok_and(|name| h1_game::is_campaign_level(&name))
 }
 
 /// Conversational checks share the original focused-prop awareness thresholds.

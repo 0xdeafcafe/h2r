@@ -2027,3 +2027,45 @@ fn hangemhighs_blue_light_carries_its_radiosity_emission() {
     assert_eq!(rec.at("parameters[0].lightmap_emission"), Some(&Val::Float(emission.power)));
     assert_eq!(rec.at("parameters[0].self_illum_color"), Some(&Val::floats(&emission.colour)));
 }
+
+/// Hang 'Em High's glowing floor panels: `metal panels generator`, a
+/// `senv` with radiosity power 0 drawing its own self-illumination map
+/// (`metal panels generator glow`, plasma on 0.776 1 0.973). Through the
+/// store's route it draws with the illumination program and its `shad`
+/// emits the on colour at the map's lit texels' brightness on the page's
+/// scale (h1-shaders.md, "Radiosity emitters").
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn hangemhighs_generator_panels_glow_as_they_draw() {
+    let h1_iso = std::env::var("H1_ISO").expect("set H1_ISO");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
+    let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let e = disc.map("hangemhigh").cloned().unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
+    let tag = h1.tags().iter().find(|t| t.name == r"levels\b30\shaders\metal panels generator").unwrap();
+    let s = shad::read_h1(&h1, tag).unwrap();
+    let (_, extras) = shad::bindings(&h1, tag, &s);
+    eprintln!("layout {} emission {:?} self-illumination {:?}", s.layout.stem, extras.emission, extras.self_illumination);
+    assert_eq!(extras.emission, None, "power 0");
+    assert!(extras.illumination.is_some(), "drawn with the illumination program");
+    let glow = extras.self_illumination.expect("it glows");
+    assert!(glow.colour[1] == 1.0 && (glow.colour[0] - 0.776).abs() < 1e-3 && (glow.colour[2] - 0.973).abs() < 1e-3, "{glow:?}");
+    assert!(glow.power > 0.25 && glow.power < 0.5, "the lit texels' brightness on the page's scale: {glow:?}");
+    let stems: Vec<(&'static str, TagId)> =
+        shad::LAYOUTS.iter().enumerate().map(|(k, l)| (l.stem, TagId(0xe100_0000 + k as u32))).collect();
+    let fixed: Vec<(shad::Fixed, Bound)> = shad::Fixed::ALL
+        .iter()
+        .enumerate()
+        .map(|(k, &f)| (f, Bound { id: TagId(0xe200_0000 + k as u32), scale: [1.0; 2], lod_offset: 0.0 }))
+        .collect();
+    let lib = shad::Library::new(&stems, &fixed);
+    let maps: HashMap<Role, Bound> = s
+        .maps
+        .iter()
+        .enumerate()
+        .map(|(k, (r, m))| (*r, Bound { id: TagId(0xe300_0000 + k as u32), scale: m.scale, lod_offset: 0.0 }))
+        .collect();
+    let rec = lib.record_with(s.layout, &maps, &extras).unwrap();
+    assert_eq!(rec.at("parameters[0].lightmap_emission"), Some(&Val::Float(glow.power)));
+    assert_eq!(rec.at("parameters[0].self_illum_color"), Some(&Val::floats(&glow.colour)));
+}

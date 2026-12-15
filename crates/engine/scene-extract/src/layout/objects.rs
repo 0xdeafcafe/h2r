@@ -216,6 +216,22 @@ pub fn definition(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     crate::guest::with_object(mem, handle, |_, v| v.definition().ok().map(|d| d.raw()))
 }
 
+/// The definition datum of every live object with a body, in slot order,
+/// from the sim's pool; empty when no object pool reads. An object whose
+/// definition does not read is left out.
+pub fn live_definitions(mem: &dyn GuestRead) -> Vec<u32> {
+    crate::guest::with_objects(mem, |pool| {
+        let Ok(objects) = sim_state::objects(pool) else { return Vec::new() };
+        objects
+            .filter_map(|view| {
+                let view = view.ok()?;
+                (view.body().addr != 0).then_some(())?;
+                view.definition().ok().map(|d| d.raw())
+            })
+            .collect()
+    })
+}
+
 /// Reads object `handle`: its definition, its node matrices (`None` when
 /// the block is empty, misaligned, too long or not finite), its sphere,
 /// and a copy of its lighting.

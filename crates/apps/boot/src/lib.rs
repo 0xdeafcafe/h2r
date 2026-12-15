@@ -147,13 +147,16 @@ pub fn install_tag_definitions() {
 /// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
 /// 1's, which `h1_sim::register` also registers beside its movement step.
 /// And the games' manifests, whose `weapon.dual_wield` answers decide a
-/// build's dual wield (`workspace::sandbox_source`, docs/dev/game-capabilities.md).
+/// build's dual wield (`workspace::sandbox_source`, docs/dev/game-capabilities.md),
+/// and whose store places are the level store's games
+/// (`game::sandbox::register_stores`).
 /// Idempotent.
 pub fn register_level_build() {
     h2_game::register();
     h1_game::register();
     h3_game::register();
     campaign_evolved_game::register();
+    game::sandbox::register_stores();
     h1_sim::drive_facets::register();
     campaign_evolved_import::register();
 }
@@ -332,6 +335,8 @@ fn run_configured(
     h1_game::register();
     h3_game::register();
     campaign_evolved_game::register();
+    // Their store places are the level store's list of games.
+    game::sandbox::register_stores();
     // The games behind the engine's seams (docs/dev/multi-game.md), Halo
     // 2's included: its vehicle update is the `halo2` vehicle step.
     sim_objects::native::register();

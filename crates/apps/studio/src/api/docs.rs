@@ -62,7 +62,8 @@ fn is_open(app: &App, t: ToolKind) -> bool {
         ToolKind::Scenario => app.session.is_open(),
         ToolKind::Playlists => app.hoppers.is_open(),
         ToolKind::UiScreens => app.ui_screens.pick.is_some(),
-        ToolKind::Tags => app.session.is_open(),
+        // A browsed map's tags are open with no map open too.
+        ToolKind::Tags => app.session.is_open() || app.browsing().is_some(),
         ToolKind::Hud => app.hud.session.is_some(),
         ToolKind::Scripts => app.scripts_loaded().is_ok(),
         ToolKind::Textures => app.session.is_open(),
@@ -404,6 +405,13 @@ fn need_open(app: &App, t: ToolKind) -> Result<(), RpcError> {
 fn save(app: &mut App, t: ToolKind) -> Reply {
     need_open(app, t)?;
     match t {
+        // A browsed map's edits with no map open: Save files them alone,
+        // as patches over that map in the edit target.
+        ToolKind::Tags if !app.session.is_open() => {
+            let target = app.patch_package(None);
+            let log = run(app, Action::Save, false)?;
+            Ok(json!({ "saved": true, "edit_target": target, "log": log }))
+        }
         // The bitmaps are the map's: its save encodes the edited images
         // and writes them with the rest (`App::push_bitmap_changes`).
         ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => {

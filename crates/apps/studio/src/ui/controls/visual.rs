@@ -184,10 +184,10 @@ fn hint(ui: &Ui, active: bool, text: &str) {
 fn exact(ui: &Ui, id: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
     let popup = format!("##{id}-exact");
     if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;
@@ -439,10 +439,10 @@ pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
         ui.set_item_tooltip(tip);
     }
     if clicked {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;

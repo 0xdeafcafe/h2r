@@ -55,6 +55,12 @@ fn dilate(src: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
 
 /// `wp` looked at along `view`'s `w`, drawn at [`scale`]'s size.
 pub fn shoot(wp: &Weapon, view: &View) -> Result<Shot> {
+    shoot_sized(wp, view, scale)
+}
+
+/// [`shoot`] at the size `size` gives for the model's width and height in
+/// model units (a glyph's [`scale`], or [`super::fit`] for a box).
+pub fn shoot_sized(wp: &Weapon, view: &View, size: impl Fn(f32, f32) -> (usize, usize)) -> Result<Shot> {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for t in &wp.tris {
         for p in &t.p {
@@ -69,7 +75,7 @@ pub fn shoot(wp: &Weapon, view: &View) -> Result<Shot> {
     if !(eu > 1e-6 && ev > 1e-6) {
         return Err(Error::Empty(wp.label.clone()));
     }
-    let (w, h) = scale(eu, ev);
+    let (w, h) = size(eu, ev);
     let (gw, gh) = (w * SS, h * SS);
     let (kx, ky) = (gw as f32 / eu, gh as f32 / ev);
     let proj = |p: [f32; 3]| ((dot(p, view.u) - lo[0]) * kx, (hi[1] - dot(p, view.v)) * ky, dot(p, view.w));
@@ -193,4 +199,40 @@ pub fn glyph_of(s: &Shot) -> Glyph {
         }
     }
     Glyph::new(s.w, s.h, a)
+}
+
+/// A weapon's silhouette at a size of its own, as coverage rather than
+/// glyph levels (docs/dev/cross-game-data.md, "Weapon icons").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Icon {
+    /// Width in pixels.
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// Share of each pixel the model covers, 0 to 1, row-major.
+    pub cover: Vec<f32>,
+    /// Share of each pixel on a seam, crease or step inside the model, 0 to 1.
+    pub cut: Vec<f32>,
+}
+
+/// The layers of `s` averaged to its size.
+pub fn icon_of(s: &Shot) -> Icon {
+    let n = (SS * SS) as f32;
+    let mut cover = vec![0.0f32; s.w * s.h];
+    let mut cut = vec![0.0f32; s.w * s.h];
+    for gy in 0..s.h {
+        for gx in 0..s.w {
+            let (mut fill, mut lines) = (0.0f32, 0.0f32);
+            for y in 0..SS {
+                for x in 0..SS {
+                    let i = (gy * SS + y) * s.gw + gx * SS + x;
+                    fill += f32::from(u8::from(s.mask[i]));
+                    lines += f32::from(u8::from((s.crease[i] || s.depth_edge[i]) && s.mask[i]));
+                }
+            }
+            cover[gy * s.w + gx] = fill / n;
+            cut[gy * s.w + gx] = (lines / n * 1.6).min(1.0);
+        }
+    }
+    Icon { width: s.w, height: s.h, cover, cut }
 }

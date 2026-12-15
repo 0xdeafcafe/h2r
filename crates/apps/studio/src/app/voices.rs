@@ -8,7 +8,7 @@
 //! (`app::announcer`). docs/apps/studio/voice-cloning.md.
 //!
 //! Everything is written under `<data root>/voices/<character>/`
-//! (datasets, fine-tunes, lines) or the caches dir (the sidecar's venv and
+//! (datasets, fine-tunes, lines) or the caches dir (the sidecar's model and
 //! base weights): never in a checkout, never uploaded.
 
 use std::collections::BTreeMap;
@@ -203,7 +203,7 @@ fn default_launcher() -> Arc<dyn Launcher> {
     Arc::new(crate::voice::sidecar::Managed::default())
 }
 
-/// In a test, never Python: the fake sidecar, not installed.
+/// In a test, never whisper.cpp: the fake sidecar, not installed.
 #[cfg(test)]
 fn default_launcher() -> Arc<dyn Launcher> {
     Arc::new(crate::voice::fake::FakeLauncher::default())
@@ -375,16 +375,22 @@ fn ensure_installed(
 
 /// The source's maps, read through the Tags tool: each map is browsed in
 /// turn (as `tag.browse` does) and its sounds decoded by the audition
-/// (`App::sound_clip`). The map shown before is shown again after.
+/// (`App::sound_clip`). The map shown before is put back after as it was,
+/// its document whole (the tag selected in it, its preview): browsing it
+/// again by name would read a fresh document with nothing selected, and
+/// the tag page open on it would lose its tag.
 pub struct AppLines<'a> {
     app: &'a mut App,
-    before: Option<String>,
+    /// The browsed map shown before, taken whole; `None` when the open
+    /// map was shown.
+    before: Option<super::tag_browse::Browse>,
+    /// Whether a map was browsed here.
+    moved: bool,
 }
 
 impl<'a> AppLines<'a> {
     pub fn new(app: &'a mut App) -> AppLines<'a> {
-        let before = app.browsing().map(str::to_owned);
-        AppLines { app, before }
+        AppLines { app, before: None, moved: false }
     }
 
     fn show(&mut self, map: &str) -> Result<(), String> {
@@ -394,6 +400,10 @@ impl<'a> AppLines<'a> {
             .is_some_and(|n| n.eq_ignore_ascii_case(map))
         {
             return Ok(());
+        }
+        if !self.moved {
+            self.moved = true;
+            self.before = self.app.tag_browse.take();
         }
         self.app.browse_tags(Some(map));
         if self
@@ -410,8 +420,13 @@ impl<'a> AppLines<'a> {
 
 impl Drop for AppLines<'_> {
     fn drop(&mut self) {
-        let before = self.before.take();
-        self.app.browse_tags(before.as_deref());
+        if !self.moved {
+            return;
+        }
+        match self.before.take() {
+            Some(browse) => self.app.tag_browse = Some(browse),
+            None => self.app.browse_tags(None),
+        }
     }
 }
 

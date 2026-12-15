@@ -665,7 +665,7 @@ fn reference_tools(ui: &Ui, f: &'static FieldDef, target: Option<map::TagId>, em
 /// the Transform commands, and Reset.
 #[allow(clippy::too_many_arguments)]
 fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool, id: &str, out: &mut Out) {
-    let Some(_menu) = ui.begin_popup(id) else {
+    let Some(_menu) = crate::ui::controls::begin_popup_below(ui, id) else {
         return;
     };
     let copy = |text: String| Action::Clipboard(ClipAction::Copy(Source::Text(text)));

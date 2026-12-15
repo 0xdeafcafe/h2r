@@ -151,10 +151,6 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
     let screen = ui.io().display_size();
     let width = WIDTH.min(screen[0] - 16.0).max(200.0);
     controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
-    if ui.is_popup_open(LIST) {
-        let [x, y] = ui.cursor_screen_pos();
-        controls::next_popup_at([x, y + theme::control_h() + theme::space().item_spacing[1]], ui);
-    }
     let Some(_popup) = controls::menu(ui, &text, "play-setup", "") else {
         if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
             DRAFT.with(|d| *d.borrow_mut() = None);

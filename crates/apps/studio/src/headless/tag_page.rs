@@ -208,3 +208,49 @@ fn back_restores_the_tag_lens_selection_and_scroll() {
     assert!((app.tag_views.live.scroll.form - scroll).abs() <= 1.0, "the scroll: {} then {scroll}", app.tag_views.live.scroll.form);
     drop(turn);
 }
+
+/// The Bytes lens at a wide, a medium and a narrow window
+/// (docs/apps/studio/bytes-lens.md, "Layout"): its toolbar's controls
+/// drawn, the grid in a pane of its own with the field tree and the
+/// inspector beside it where they fit, and the gate's geometry checks
+/// clean on the lens's windows. One PNG each in
+/// `<temp>/studio-frame-shots/` (`bytes-lens-<w>x<h>.png`).
+#[test]
+fn the_bytes_lens_lays_out_at_each_width() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in [[1920.0, 1080.0], [1280.0, 800.0], [900.0, 640.0]] {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let dir = temp(&format!("bytes-{}", size[0]));
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        h.frames(&mut app, 4).unwrap();
+        open_weapon(&mut h, &mut app);
+        let c = app.frame.chain.cursor.expect("the weapon's link");
+        app.frame.chain.links[c].lens = "bytes".into();
+        h.frames(&mut app, 4).unwrap();
+        let shots = super::frame_shots::out_dir();
+        let _ = std::fs::create_dir_all(&shots);
+        h.screenshot(&mut app, 4, &shots.join(format!("bytes-lens-{}x{}.png", size[0], size[1]))).unwrap();
+        for id in ["###bytes-diff", "###bytes-big"] {
+            assert!(h.scene.find(id).is_ok(), "{size:?}: the toolbar draws {id}");
+        }
+        let has = |name: &str| h.scene.windows.iter().any(|w| w.name.contains(name));
+        assert!(has("##bytes-grid"), "{size:?}: the grid's pane");
+        assert!(has("##bytes-side"), "{size:?}: a side pane");
+        if size[0] >= 1920.0 {
+            assert!(has("##bytes-tree"), "{size:?}: the field tree beside the grid");
+        }
+        let items = h.scene.items.clone();
+        let windows = h.scene.windows.clone();
+        let found: Vec<String> = crate::layout_check::check(&items, &windows, size)
+            .into_iter()
+            .chain(crate::layout_check::check_items(&items, &windows))
+            .filter(|f| f.window.contains("##bytes-"))
+            .map(|f| f.line())
+            .collect();
+        assert!(found.is_empty(), "{size:?}: {found:#?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    drop(turn);
+}

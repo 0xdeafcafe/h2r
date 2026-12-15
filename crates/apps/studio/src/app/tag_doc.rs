@@ -1053,10 +1053,22 @@ impl TagDoc {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
-        let region = self.tag(tag).ok_or("no such tag")?.region();
+        let entry = self.tag(tag).ok_or("no such tag")?;
+        let region = entry.region();
         let l = self.loaded.as_ref().ok_or("no scenario is open")?;
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
+        }
+        if entry.group.0 == *b"shad"
+            && !self.is_grown_room(address)
+            && !address
+                .checked_sub(entry.address)
+                .is_some_and(|offset| u64::from(offset) + u64::from(len) <= u64::from(entry.size))
+        {
+            return Err(
+                "shader field is stored outside this tag's payload; use asset.fork with the field path"
+                    .into(),
+            );
         }
         match region {
             Region::Metadata => {
@@ -1901,19 +1913,6 @@ impl TagDoc {
         self.sealed = true;
     }
 
-    /// Show every tag read-only, saying `why` (a map browsed in the Tags
-    /// tool that the scenario session does not hold, so nothing saves its
-    /// edits).
-    pub fn read_only(&mut self, why: &'static str) {
-        if let Some(l) = self.loaded.as_mut() {
-            for t in &mut l.tags {
-                if t.access == Access::Edit {
-                    t.access = Access::Read(why);
-                }
-            }
-        }
-        self.rev += 1;
-    }
     /// Record that tag `id`, which has no data here, has data in shared
     /// map `map`.
     pub fn set_elsewhere(&mut self, id: TagId, map: &str) {

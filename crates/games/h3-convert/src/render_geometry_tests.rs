@@ -177,15 +177,23 @@ fn disc_guardian_written_sections_read_back_as_converted() {
     let Some(s) = guardian() else { return };
     let w = s.c.written(&disc_halo2_globals()).unwrap();
     let mut total = 0;
-    for (i, section) in s.c.sections.iter().enumerate() {
+    for i in 0..s.c.sections.len() {
         let read = cluster_section(&w, i).unwrap();
         assert!(read.iter().all(|p| p.flags & tags::geometry::PART_FLAG_TRIANGLE_LIST != 0));
         let got: Vec<_> = read.iter().flat_map(|p| p.triangles.iter().copied()).collect();
-        let want: Vec<_> = section
-            .indices
-            .chunks_exact(3)
-            .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
-            .map(|t| [0, 1, 2].map(|k| section.vertices[usize::from(t[k])].position))
+        // Every section of the cluster, in order: one on a retail level,
+        // joined into its wide section on a wide one.
+        let want: Vec<_> = s
+            .c
+            .cluster_sections(i)
+            .into_iter()
+            .flat_map(|section| {
+                section
+                    .indices
+                    .chunks_exact(3)
+                    .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
+                    .map(|t| [0, 1, 2].map(|k| section.vertices[usize::from(t[k])].position))
+            })
             .collect();
         assert_eq!(got.len(), want.len(), "cluster {i}");
         assert!(got == want, "cluster {i}: the read-back triangles differ");

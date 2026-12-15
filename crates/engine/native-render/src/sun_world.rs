@@ -61,8 +61,8 @@ pub const FADE_START: f32 = 70.0;
 pub const STATIC_HALF: f32 = 128.0;
 /// Half the moving map's width, in world units, around the camera.
 pub const MOVING_HALF: f32 = 24.0;
-/// How far towards the sun a moving caster can be and still shadow the
-/// moving map's slice, at most.
+/// Live casters can extend beyond the level mesh (a start pad with
+/// terrain built around it). Their depth range is independent of the BSP.
 const MOVING_REACH: f32 = 64.0;
 /// How many steps of the depth anchor a world's `reach` is (`fit_sphere`).
 const ANCHOR_STEPS: f32 = 4.0;
@@ -186,18 +186,18 @@ fn static_fit(camera: [f32; 3], end: f32, to_sun: [f32; 3], reach: f32) -> Casca
 
 /// The moving map over the camera's near space, drawn with the casters
 /// only.
-fn moving_fit(camera: [f32; 3], end: f32, to_sun: [f32; 3], reach: f32) -> Cascade {
-    fit_sphere(camera, MOVING_HALF, to_sun, reach.min(MOVING_REACH), MOVING_EDGE, end)
+fn moving_fit(camera: [f32; 3], end: f32, to_sun: [f32; 3]) -> Cascade {
+    fit_sphere(camera, MOVING_HALF, to_sun, MOVING_REACH, MOVING_EDGE, end)
 }
 
 /// The two maps over `camera` for a sun towards `to_sun`, drawn whole
 /// from nothing: the static map, then the moving map. `reach` is how far
-/// towards the sun a caster can be and still shadow the view. A frame in
+/// towards the sun a static caster can be and still shadow the view. A frame in
 /// the game takes its maps from [`SunDepth::plan`], which keeps the static
 /// one while it holds.
 pub fn fit(camera: &RenderCamera, to_sun: [f32; 3], reach: f32) -> [Cascade; MAPS] {
     let end = shadow_end(camera);
-    [static_fit(camera.position, end, to_sun, reach), moving_fit(camera.position, end, to_sun, reach)]
+    [static_fit(camera.position, end, to_sun, reach), moving_fit(camera.position, end, to_sun)]
 }
 
 /// The block the programs read (`shaders::psh::SUN_WGSL`, `XpsSun`).
@@ -943,7 +943,7 @@ impl<K: PartialEq> Planner<K> {
             *self = Self { lost: i.lost, ..Self::default() };
             return SunPlan::night();
         }
-        let moving = moving_fit(i.camera, i.end, i.to_light, i.reach);
+        let moving = moving_fit(i.camera, i.end, i.to_light);
         if !i.advance {
             return match &self.live {
                 Some(m) => SunPlan { maps: [m.cascade, moving], layer: m.layer, build: None, casting: true },
@@ -1932,6 +1932,15 @@ mod tests {
         assert!(sets.iter().all(|s| s.contains(&3)), "an unbounded caster is in both");
     }
 
+    #[test]
+    fn a_small_launch_pad_does_not_clip_live_terrain_casters() {
+        let cam = RenderCamera { position: [512.0, 0.0, 0.0], ..camera() };
+        let up = [0.0, 0.0, 1.0];
+        let [_, moving] = fit(&cam, up, 12.8_f32.hypot(12.8));
+        assert!(sphere_meets(&moving.rows, ([512.0, 0.0, 48.0], 1.0)));
+        assert!(!sphere_meets(&moving.rows, ([512.0, 0.0, 80.0], 1.0)));
+    }
+
     /// The static map is the play space around the eye in 1024 texels; the
     /// moving map is a smaller one in 512, finer in the texel.
     #[test]
@@ -2172,9 +2181,9 @@ mod tests {
     fn the_coverage_reports_the_map_and_its_redraw() {
         let at = camera().position;
         let mut planner = Planner::<u32>::default();
-        assert!(planner.coverage(&moving_fit(at, DISTANCE, SUN, 300.0), at).is_none(), "nothing before the first frame");
+        assert!(planner.coverage(&moving_fit(at, DISTANCE, SUN), at).is_none(), "nothing before the first frame");
         planner.plan(input(at, SUN));
-        let moving = moving_fit(at, DISTANCE, SUN, 300.0);
+        let moving = moving_fit(at, DISTANCE, SUN);
         let c = planner.coverage(&moving, at).expect("a map");
         assert_eq!((c.centre, c.half, c.redraw), (at, STATIC_HALF, None));
         assert!((c.texel - 2.0 * STATIC_HALF / EDGE as f32).abs() < 1e-3);

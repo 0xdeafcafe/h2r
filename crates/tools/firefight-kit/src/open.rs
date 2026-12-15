@@ -7,6 +7,8 @@ use map::{CacheType, FourCC, Map, TagQuery};
 use std::io::Cursor;
 use tags::geometry::TagView;
 
+pub use super::ai::ELITE_UNIT;
+
 const SLOTS: usize = firefight::director::SQUAD_SLOTS;
 
 /// No donor packages, carriers, waves or map-library registration. Use the

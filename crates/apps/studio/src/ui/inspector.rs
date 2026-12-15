@@ -721,7 +721,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
 }
 
 /// Route the field panel's commands to the open map, even when the separate
-/// Tags tool has a read-only browse open.
+/// Tags tool shows a browsed map.
 pub(crate) fn tag_action(action: Action) -> Action {
     match action {
         Action::Tag(action) => Action::InspectorTag(action),

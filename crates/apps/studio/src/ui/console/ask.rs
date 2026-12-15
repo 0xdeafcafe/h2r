@@ -114,9 +114,9 @@ pub(super) fn button(
             }
             draft.subject = subject.clone();
         });
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
-    let Some(_box) = ui.begin_popup(&popup) else {
+    let Some(_box) = crate::ui::controls::begin_popup_below(ui, &popup) else {
         return;
     };
     if let Some(view) = &view {

@@ -315,3 +315,34 @@ fn late_arrival_failure_withdraws_the_patrol_and_leaves_capture_open() {
     assert_eq!(hold(&mut e, Some(Zone::Deck), HOLD), 1);
     assert_eq!(e.view()["objective_complete"], true);
 }
+
+#[cfg(feature = "rules")]
+#[test]
+fn guidance_follows_the_live_control_and_replaces_both_choices_at_the_exit() {
+    let mut p = plan();
+    p.sequence = Sequence::Either;
+    let mut e = Encounter::new(p, 1, 1);
+    let view = |e: &Encounter| e.objective.guidance(&e.plan, Some(e.plan.deck));
+    let choices = view(&e).targets;
+    let deck = choices[0].unwrap();
+    assert_eq!((deck.label, deck.at, deck.metres), ("Upper deck", e.plan.deck, Some(0)));
+    let yard = choices[1].unwrap();
+    assert_eq!((yard.label, yard.at), ("Yard", e.plan.yard));
+    hold(&mut e, Some(Zone::Yard), HOLD / 2);
+    assert_eq!(view(&e).capture, Some(0.5));
+    assert_eq!(view(&e).targets, [Some(yard), Some(deck)]);
+    hold(&mut e, Some(Zone::Yard), HOLD / 2);
+    let exit = view(&e);
+    assert_eq!(exit.text, "Proceed to the exit");
+    assert_eq!(exit.capture, None);
+    assert_eq!(exit.targets[0].unwrap().at, e.plan.exit);
+    assert_eq!(exit.targets[1], None);
+
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    let mut e = Encounter::new(p, 1, 1);
+    assert_eq!(view(&e).targets, [Some(deck), None]);
+    hold(&mut e, Some(Zone::Deck), HOLD);
+    assert_eq!(view(&e).targets, [Some(yard), None]);
+    assert_eq!(view(&e).text, "2 of 2 - Hold the yard");
+}
