@@ -21,6 +21,7 @@ pub mod body_access;
 pub mod buoyancy;
 pub mod callout;
 pub mod creature;
+pub mod object_callouts;
 pub mod object_core;
 pub mod object_floats;
 pub mod phmo_floats;
