@@ -342,7 +342,7 @@ pub fn entry(cx: Cx) -> EntryFuture {
                 continue;
             }
             let (container, key) = cx.read(|m| -> R<(u32, u32)> { Ok((m.u32(tree.wrapping_add(0xc))?, m.u32(entry)?)) })?;
-            let shape = children::vcall(&cx, f, container, 0x34, &[key, buffer]).await?;
+            let shape = super::wide::child_shape(&cx, f, container, key, buffer).await?;
             let shape_a = cx.write(|m| -> R<u32> {
                 let shape_a = m.u32(a)?;
                 m.set_u32(collidable, shape)?;
@@ -429,7 +429,7 @@ async fn emit(cx: &Cx, f: Frame, agent: u32, a: u32, b: u32, input: u32, collect
                 m.set_u32(collidable.wrapping_add(8), m.u32(b.wrapping_add(8))?)?;
                 Ok((m.u32(tree.wrapping_add(0xc))?, m.u32(candidate.wrapping_add(C_KEY))?, m.u32(agent.wrapping_add(8))?))
             })?;
-            let shape = children::vcall(cx, f, container, 0x34, &[key, buffer]).await?;
+            let shape = super::wide::child_shape(cx, f, container, key, buffer).await?;
             cx.write(|m| -> R<()> {
                 let key = m.u32(candidate.wrapping_add(C_KEY))?;
                 m.set_u32(collidable.wrapping_add(4), key)?;

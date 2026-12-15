@@ -1,7 +1,7 @@
 # The Havok level-mesh agents
 
 Status: Partly built. The three reversed process calls, the child-list update `0x002e96a0`, the BV-tree agent `0x002ea410` and the sphere welding agent `0x002fb150` are typed entries, and the pair pass runs the BV-tree agent inline. The welding agent `0x002fa2f0` is lifted, compared by its oracle (`sim_physics::weld`).
-Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`, `sphere_weld.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs`, `sphere_weld/tests.rs` and `havok_passes/collide.rs`.
+Code: `crates/engine/engine/src/havok_level_agents/` (`reversed.rs`, `children.rs`, `tree.rs`, `sphere_weld.rs`, `wide.rs`), `crates/engine/engine/src/havok_passes/collide.rs` (`Work::TreeChildren`), `crates/engine/sim-bridge/src/sim_physics.rs` (`install_level_agents`). Tests: the unit tests in `reversed.rs`, `children/tests.rs`, `tree.rs`, `sphere_weld/tests.rs`, `wide/tests.rs` and `havok_passes/collide.rs`.
 Always installed: the physics entries have no switch.
 
 A level-mesh agent pairs a body with a shape that holds many children:
@@ -102,6 +102,23 @@ distance)`, the gap `distance - radii` in its fourth lane and the normal;
 kind 1, or 2 for a non-zero answer, 0 out of reach. The manager's add
 and remove are guest calls.
 
+### On a wide map
+
+A wide structure's guest collision is empty and its MOPP keys its
+collidables as type 7 ([wide-geometry.md](../wide-geometry.md#physics-keys)).
+With a level installed with its collidables, the child-list update and
+the sphere welding agent answer the level shape's two entries themselves
+(`havok_level_agents::wide`):
+
+| Call | When | Here |
+|---|---|---|
+| `[tree]->vt[+0x30](aabb, query)` | the slot holds the level's box query `0x1eea50` | the program `[tree + 0x10]` decoded once per level (`Tree::query_box` under the game's x87 control, its flags to the status word); its keys appended as entry F appends them, the array grown by `0x2d91d0`; then the key pass `0x1eece0` in place (a type 7 key naming a polygon and a published live face kept, any other a gap); then the live faces under the box |
+| `[container]->vt[+0x34](key, buffer)` | a type 7 key, the slot the getter `0x1ef950` | `StructureGeo::polygon(key)` through `structure::build_live_bits`; a key naming nothing or a ring the builder refuses is the empty shape, a gap |
+
+A type 6 key's child, any other shape and a retail map keep the guest
+call. The box query's loop over type 2 keys has nothing to do: no type 2
+key is kept.
+
 ## Interfaces
 
 | Point | Address | Entry |
@@ -160,7 +177,10 @@ The vtables are listed in [havok-step.md](havok-step.md), "Collision agents".
 - The differential has not run against the image yet.
 - The x87 data registers the balanced `fld`/`fstp` pairs leave in empty
   slots, and the x87 last-instruction pointers, are not modelled.
-- A wide level (`StructureGeo`) child: [wide-geometry.md](../wide-geometry.md).
+- On a wide map, the child agents made for a type 7 polygon (sphere, box,
+  convex against a polygon) and the welding agent `0x2fa2f0` over one:
+  the wide test checks the polygons the children are made with, and
+  computes the contact points itself.
 
 ## Related
 

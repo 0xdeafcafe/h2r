@@ -10,13 +10,14 @@
 //! | 2 | x87: `t = input[+8] * [0x45dbbc]`, then `t + input[+8]` (binary32 stores) | [`widen`] |
 //! | 3 | `[A]->vt[+0x18](relative, t + tolerance, aabb)` | a guest call |
 //! | 4 | byte `[0x461f08]` set: every lane of `\|agent[+0x30] - max\|` and then of `\|agent[+0x20] - min\|` (the mask `0x455940`) not above `t` returns at once (eax 1) | [`within`] |
-//! | 5 | the AABB to `agent + 0x20`; a query array on the frame (128 inline words, capacity `0x80000080`); `[B]->vt[+0x30](aabb, query)` | a guest call |
+//! | 5 | the AABB to `agent + 0x20`; a query array on the frame (128 inline words, capacity `0x80000080`); `[B]->vt[+0x30](aabb, query)` | a guest call; on a wide map the level's box query is [`super::wide::query`] |
 //! | 6 | byte `[0x480398]` set: the linear walk (stale children destroyed and removed in place, then new keys inserted at their query index); clear: the merge (the keys sorted by `0x2e9360`, the children and keys merged into a LIFO array `0x2e93e0`, the agent's array regrown when short and overwritten, the LIFO array freed `0x2e9480`) | [`linear`], [`merge`], [`sort`] |
-//! | 7 | a new key: the container `[[B] + 0xc]`'s `vt[+0x34](key, buffer)`, then the filter `[input + 4]`'s `vt[0](out, input, A, collidable, container, key)`; its byte set: the create callback `(A, collidable, input, [agent + 8])` (`0x2e90f0` inline: `[[input] + 0x18c + 4 (32 type(A) + type(B))]`), clear: the empty agent `0x4805a4` (`0x301a40` inline) | [`child`], [`create`] |
+//! | 7 | a new key: the container `[[B] + 0xc]`'s `vt[+0x34](key, buffer)`, then the filter `[input + 4]`'s `vt[0](out, input, A, collidable, container, key)`; its byte set: the create callback `(A, collidable, input, [agent + 8])` (`0x2e90f0` inline: `[[input] + 0x18c + 4 (32 type(A) + type(B))]`), clear: the empty agent `0x4805a4` (`0x301a40` inline) | [`child`], [`create`]; on a wide map a type 7 key's shape is [`super::wide::child_shape`] |
 //! | 8 | the query array's storage freed when it grew (`[0x480118]->vt[+0x14]`) | [`update`] |
 //!
 //! The array regrowth `0x2d9160` is [`reserve`] over the memory system's
-//! two virtuals. Every virtual is a guest call.
+//! two virtuals. Every virtual is a guest call but the level shape's two on
+//! a wide map ([`super::wide`]).
 use guest_layout::entry::{Cx, EntryError, EntryFuture, FpEffect, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
@@ -74,7 +75,7 @@ pub const FRAME_BYTES: u32 = KEYS + 4 * INLINE;
 type R<T> = Result<T, MemFault>;
 
 /// The guest's words, for a journal.
-struct GuestWords<'a>(&'a dyn GuestMemory);
+pub(super) struct GuestWords<'a>(pub(super) &'a dyn GuestMemory);
 
 impl Words for GuestWords<'_> {
     fn get(&self, addr: u32) -> Option<u32> {
@@ -325,7 +326,7 @@ pub async fn child(cx: &Cx, k: Make, q: u32) -> Result<u32, EntryError> {
     let f = k.frame;
     let (collidable, out, shape_buffer) = (f.at(COLLIDABLE), f.at(OUT), f.at(SHAPE));
     let key = cx.read(|m| m.u32(q))?;
-    let shape = vcall(cx, f, k.container, 0x34, &[key, shape_buffer]).await?;
+    let shape = super::wide::child_shape(cx, f, k.container, key, shape_buffer).await?;
     cx.write(|m| -> R<()> {
         m.set_u32(collidable.wrapping_add(4), key)?;
         m.set_u32(collidable, shape)
@@ -453,7 +454,7 @@ pub async fn update(cx: &Cx, top: u32, agent: u32, a: u32, b: u32, input: u32, c
         m.set_u32(query.wrapping_add(8), NOT_OWNED | INLINE)?;
         m.u32(b)
     })?;
-    vcall(cx, f, tree, 0x30, &[aabb, query]).await?;
+    super::wide::query(cx, f, tree, aabb, query).await?;
     let (is_linear, container, manager) = cx.write(|m| -> R<(bool, u32, u32)> {
         let linear = m.u8(LINEAR)? != 0;
         let container = m.u32(tree.wrapping_add(0xc))?;
