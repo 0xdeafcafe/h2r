@@ -876,6 +876,10 @@ points! { ALL;
     /// (`engine::havok_rebuild`); the deactivation `0x0030cc60` it called
     /// is the shell's, so the lifted function is pruned.
     HAVOK_ISLAND_REBUILD @ 0x001c_50c0: [fn() ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// The physics component array (`[0x51e9b8]`, `0xa0` bytes, 512 in
+    /// retail) from the system allocator `[0x468758]`, called by the
+    /// physics initialiser `0x1c25a0` (`sim_objects::physics_components`).
+    PHYSICS_COMPONENTS_INITIALIZE @ 0x001c_ec30: [fn() ret 0]; "docs/engine/sim-havok/havok-runtime.md";
     /// Wake every body of a physics component (`0x30bc60` on each body
     /// row), so a sleeping island re-collides. Retail pairs it with
     /// `OBJECT_WAKE` in the wake at `0x1ed340`.

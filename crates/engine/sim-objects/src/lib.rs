@@ -67,6 +67,7 @@ pub mod lights;
 pub mod mover_record;
 pub mod movement;
 pub mod phase;
+pub mod physics_components;
 pub mod placement_respawn;
 pub mod poses_crate;
 pub mod projectile;
