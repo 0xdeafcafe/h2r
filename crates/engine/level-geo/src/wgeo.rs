@@ -11,7 +11,8 @@
 //! blocks are defined; the other two references are reserved and none.
 //! [`Root::admit`] refuses a root that places a block the build has no
 //! reader for: [`GeoCaps::BUILT`] reads `render`, refuses `collision` until
-//! its hit readers and its physics are on and `path_refs` until its hit
+//! its hit readers, its physics and its guest plane readers are on and
+//! `path_refs` until its hit
 //! readers are, and no build reads a reserved one. The `collision` block's
 //! codec is `sim_collision::bsp::wide` (`encode_collision`,
 //! `decode_collision`): `sim-collision` depends on this crate, not the
@@ -192,7 +193,8 @@ impl Root {
     /// Whether a build with `caps` reads every block this root places
     /// (docs/engine/wide-geometry.md, "Admission"): the `render` block needs
     /// [`GeoCaps::render`], the `collision` block [`GeoCaps::collision`],
-    /// [`GeoCaps::hit_readers`] and [`GeoCaps::physics`], the `path_refs`
+    /// [`GeoCaps::hit_readers`], [`GeoCaps::physics`] and
+    /// [`GeoCaps::guest_planes`], the `path_refs`
     /// block [`GeoCaps::collision`] and [`GeoCaps::hit_readers`] (its reader
     /// is the sector of a wide hit); the two reserved references have no
     /// block defined, so no build reads one that is not none.
@@ -200,7 +202,7 @@ impl Root {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
         }
-        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.physics) {
+        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.physics && caps.guest_planes) {
             return Err(Error::Unread("collision"));
         }
         if self.path_refs != RawRef::NONE && !(caps.collision && caps.hit_readers) {
@@ -695,6 +697,7 @@ mod tests {
             collision: true,
             hit_readers: true,
             physics: true,
+            guest_planes: true,
             decals: true,
         };
         let e = root.admit(&all).unwrap_err();
@@ -752,9 +755,16 @@ mod tests {
             collision: true,
             hit_readers: true,
             physics: true,
+            guest_planes: true,
             ..GeoCaps::BUILT
         };
         assert_eq!(root.admit(&with), Ok(()));
+        // The portal sphere test without its wide arm refuses it too.
+        let no_planes = GeoCaps {
+            guest_planes: false,
+            ..with
+        };
+        assert_eq!(root.admit(&no_planes), Err(Error::Unread("collision")));
         // The same root through its bytes, as the loader reads it.
         let read = Root::decode(&root.encode()).unwrap();
         assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("collision")));

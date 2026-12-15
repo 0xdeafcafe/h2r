@@ -91,6 +91,15 @@ order:
    the byte `0x03`, then that render block as a geometry block in step 2.
    A retail map has none, so its hash is the same as without this step.
 
+The hash is a key for drawn geometry, not for play: the 3D viewer draws a
+mod from its base map's art when the two hashes agree
+([maps-sharing.md](maps-sharing.md)), and Live shows it in a package's
+summary. Peers and the store agree on a map by its `MapId`, which covers
+every layer's bytes ([Identity](#identity-mapid)). So a wide map's `wgeo`
+collision and path refs blocks, which are not drawn, are not in it; the
+`sbsp` bytes of step 1 still carry its emptied guest collision and its
+type 7 MOPP.
+
 Integers are little-endian. A map with no BSP entries hashes no bytes.
 Placement edits and metadata appended past every tag change none of
 these bytes, so an editor package reports its base's geometry and the 3D
