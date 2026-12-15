@@ -549,7 +549,11 @@ is the tree Havok's queries are built on. The twin writes the program
 program still holds retail keys has its keys dropped as gaps.
 
 On a wide map (a level installed with its collidables) every level key is
-answered in Rust (`sim_collision_bridge::mopp::wide_keys`):
+answered in Rust (`sim_collision_bridge::mopp::wide_keys`), by one
+answer, `sim_collision::wide_level::KeyAnswer` and `keeps` (guest-free, in
+the crate that holds the collidables and the live faces, so the bridge and
+the native level agents reach it with no new dependency; each caller logs
+the gap a dropped key is):
 
 | Key | Key pass `0x1eece0`, the ray's `level_key` | Child getter `0x1ef950`, the ray's `level_child` |
 |---|---|---|

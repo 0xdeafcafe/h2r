@@ -26,7 +26,7 @@ use super::ray::callbacks::empty_shape;
 use crate::glue::Memory;
 use crate::preflight::CollisionMemory;
 use runtime::GuestFault;
-use sim_collision::live_faces::{self, Lookup};
+use sim_collision::live_faces;
 use sim_collision::wide_level::{self, StructureGeo, physics};
 use sim_havok::mem::{Journal, Words};
 use sim_havok::structure::build_live_bits;
@@ -38,34 +38,14 @@ pub fn active() -> Option<Arc<StructureGeo>> {
     wide_level::structure_geo()
 }
 
-/// What a level key is on a wide map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Answer {
-    /// Type 7, naming a collidable with a polygon.
-    Polygon,
-    /// Type 6, a live face still published.
-    Live,
-    /// Type 6, a live face gone or edited.
-    Stale,
-    /// Type 7, naming no collidable with a polygon: the program and the
-    /// collidables disagree.
-    Unknown,
-    /// Any other type, which names guest geometry a wide map does not
-    /// have.
-    Foreign(u32),
-}
+/// What a level key is on a wide map: one definition, in `sim-collision`
+/// beside the collidables and the live faces it reads, which the native
+/// level agents in `engine` share.
+pub use sim_collision::wide_level::KeyAnswer as Answer;
 
 /// What `key` is on a wide map whose collidables are `geo`.
 pub fn answer(geo: &StructureGeo, key: u32) -> Answer {
-    match physics::key_type(key) {
-        physics::KEY_TYPE if geo.polygon(key).is_some() => Answer::Polygon,
-        physics::KEY_TYPE => Answer::Unknown,
-        live_faces::KEY_TYPE => match live_faces::face(key) {
-            Lookup::Live(_) => Answer::Live,
-            Lookup::Stale => Answer::Stale,
-        },
-        kind => Answer::Foreign(kind),
-    }
+    Answer::of(geo, key)
 }
 
 /// Whether the level's filter keeps `key` on a wide map: a type 7 key
@@ -74,19 +54,7 @@ pub fn answer(geo: &StructureGeo, key: u32) -> Answer {
 /// dropped and logged once as a gap: the level's program was not written
 /// over the collidables.
 pub fn keeps(geo: &StructureGeo, key: u32) -> bool {
-    match answer(geo, key) {
-        Answer::Polygon | Answer::Live => true,
-        Answer::Stale => false,
-        Answer::Unknown => logging::gap!(
-            false,
-            "physics: wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped",
-            geo.len()
-        ),
-        Answer::Foreign(kind) => logging::gap!(
-            false,
-            "physics: level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped"
-        ),
-    }
+    wide_level::keeps(geo, key).unwrap_or_else(|reason| logging::gap!(false, "physics: {reason}"))
 }
 
 struct View<'a, M>(&'a M);
