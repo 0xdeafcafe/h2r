@@ -198,6 +198,7 @@ mod tests {
             dirs: vec![level_sources::MapDir {
                 path: PathBuf::from("h3x"),
                 maps: vec![loose("armory", head(1)), loose("halo2map", h2), loose("sandbox", head(1))],
+                tocs: Vec::new(),
             }],
         };
         let mut r = Registry::new();
