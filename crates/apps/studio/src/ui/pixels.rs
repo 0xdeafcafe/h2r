@@ -678,8 +678,8 @@ fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let (role, _) = app.bitmap_role(&tag);
     let mut pick = None;
     let title = match &users {
-        Ok(u) if u.is_empty() => "In use \u{b7} nothing in the map".to_owned(),
-        Ok(u) => format!("In use \u{b7} {}", u.len()),
+        // The count names its scope: what draws the bitmap in the shown map.
+        Ok(u) => crate::ui::tags::preview::drawn_by(u.len(), ("object or model", "objects and models"), app.shown_map_name()),
         Err(_) => "In use \u{b7} no map open".to_owned(),
     };
     controls::readout(ui, &title, Some(theme::TEXT));

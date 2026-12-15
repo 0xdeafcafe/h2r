@@ -102,7 +102,7 @@ Shaded is not the game's look: no shader program, combiner, blend, alpha, specul
 ┌ Pixels ─────────────────────────────────────────────────────────────────────┐
 │ (✎)(▭)(▮)(⌖) │ (↶)(↷) │ [Size ▓▓▓░░] [Hardness ▓▓▓▓░] ■                   │
 │ 59 images  [▣][▣][▣][▣] … 0 · 256 x 256 · Dxt5   1 · 64 x 64 · Dxt1 …          │
-│ ┌ Fit 1:1 (Colour|Alpha|Both) UV 64% ──────────┐ ┌ In use · 3              ┐ │
+│ ┌ Fit 1:1 (Colour|Alpha|Both) UV 64% ──────────┐ ┌ Drawn by 3 … in ascension┐ │
 │ │                                              │ │ (Mapping|Shaded|Render…)│ │
 │ │                                              │ │ Bump map: lit normals   │ │
 │ │                                              │ │ [crate_a…] Next         │ │

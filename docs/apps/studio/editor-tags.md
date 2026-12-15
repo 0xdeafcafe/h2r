@@ -328,7 +328,12 @@ animation. A preview that cannot draw shows **No preview** and the reason
 as a sentence inside the well, never an empty box (`tag_preview::no_preview`);
 a shader's failed render is a Failed band with the reason where the picture
 goes, and its textures, colours and vectors stay under it
-(`fields/shader.rs` `preview`).
+(`fields/shader.rs` `preview`). A count of what draws the tag names its
+scope (`tag_preview::drawn_by`: **Drawn by 3 objects in ascension**), so
+it is not read as a count of placements or references. While the draft
+holds a list grown since the last save, which the edited map cannot place
+yet, a Stale band **Behind the draft** stands over the picture
+(`tag_preview::behind_draft`); every other edit is drawn at once.
 
 ### The windows and the panel
 
