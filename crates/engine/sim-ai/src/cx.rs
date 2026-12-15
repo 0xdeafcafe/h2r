@@ -59,20 +59,17 @@ impl AiCx<'_> {
     }
 
     /// The actor in the slot `h` names (the low word, no salt compare, as retail
-    /// indexes the array).
+    /// indexes the array). A free slot is a gap at the caller and the guest's stale
+    /// element ([`crate::slots`]).
+    #[track_caller]
     pub fn actor(&self, h: sim_world::Handle) -> &crate::records::Actor {
-        match self.ai.actors.handle_at(h.index()).and_then(|a| self.ai.actors.get(a)) {
-            Some(a) => a,
-            None => panic!("sim-ai: actor slot {:#x} is free", h.index()),
-        }
+        crate::slot!(self.ai, actors, h.raw())
     }
 
     /// As [`AiCx::actor`], writable.
+    #[track_caller]
     pub fn actor_mut(&mut self, h: sim_world::Handle) -> &mut crate::records::Actor {
-        let Some(a) = self.ai.actors.handle_at(h.index()) else {
-            panic!("sim-ai: actor slot {:#x} is free", h.index());
-        };
-        self.ai.actors.get_mut(a).expect("a handle just read is live")
+        crate::slot_mut!(self.ai, actors, h.raw())
     }
 
     /// Reads the block at the guest pointer `addr` (a pointer argument), through the host.

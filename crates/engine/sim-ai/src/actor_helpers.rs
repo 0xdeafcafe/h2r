@@ -318,10 +318,7 @@ pub async fn f1e12b0(cx: &mut AiCx<'_>, actor: Handle, bits: u32) -> bool {
         return false;
     }
     let mut current = {
-        let Some(h) = cx.ai.swarms.handle_at(other as u16) else {
-            panic!("sim-ai: swarm slot {:#x} is free", other & 0xffff);
-        };
-        cx.ai.swarms.get(h).expect("live").object()
+        crate::slot!(cx.ai, swarms, other).object()
     };
     while current != NONE {
         let object = current;

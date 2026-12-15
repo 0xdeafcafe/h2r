@@ -171,19 +171,15 @@ fn root(sum: f32) -> f32 {
 }
 
 /// The vocalisation `raw` names, taken as retail takes it: by the handle's low word with no salt compare. A free
-/// slot is where retail reads whatever the array holds: a named crash.
+/// slot is a gap at the caller and the guest's stale element ([`crate::slots`]).
+#[track_caller]
 fn vocalisation(ai: &Ai, raw: u32) -> &Vocalisation {
-    match ai.vocalisations.handle_at(raw as u16).and_then(|h| ai.vocalisations.get(h)) {
-        Some(v) => v,
-        None => panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(ai, vocalisations, raw)
 }
 
+#[track_caller]
 fn vocalisation_mut(ai: &mut Ai, raw: u32) -> &mut Vocalisation {
-    let Some(h) = ai.vocalisations.handle_at(raw as u16) else {
-        panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff);
-    };
-    ai.vocalisations.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(ai, vocalisations, raw)
 }
 
 /// The address of the dialogue globals' entry `entry` in the guest, which the callees are passed.
@@ -217,8 +213,7 @@ pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
                         cx.obj_mut(speaker).set_field(held, NONE);
                     }
                 }
-                let h = cx.ai.vocalisations.handle_at(at as u16).expect("the vocalisation was just read");
-                let _ = cx.ai.vocalisations.free(h);
+                crate::slots::delete(&mut cx.ai.vocalisations, "vocalisation", at);
             }
             at = next;
         }

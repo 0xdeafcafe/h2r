@@ -193,10 +193,7 @@ pub async fn f1e13f0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     if other == NONE {
         return false;
     }
-    let swarm = match cx.ai.swarms.handle_at(other as u16).and_then(|h| cx.ai.swarms.get(h)) {
-        Some(s) => s,
-        None => panic!("sim-ai: swarm slot {:#x} is free", other & 0xffff),
-    };
+    let swarm = crate::slot!(cx.ai, swarms, other);
     let mut current = swarm.object();
     while current != NONE {
         let next = {
@@ -590,9 +587,7 @@ pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
     }
     let clump = cx.actor(actor).clump();
     if clump != NONE {
-        let slot = clump as u16;
-        let Some(h) = cx.ai.clumps.handle_at(slot) else { panic!("sim-ai: clump slot {slot:#x} is free") };
-        let c = cx.ai.clumps.get_mut(h).expect("live");
+        let c = crate::slot_mut!(cx.ai, clumps, clump);
         c.set_actors(c.actors().wrapping_add(1));
     }
     f1e1a00(cx, actor, 1).await;
@@ -694,10 +689,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
         }
         let slot = word(at + 2) as isize as usize;
         let joint = u32::from_le_bytes([refs[at + 4], refs[at + 5], refs[at + 6], refs[at + 7]]);
-        let Some(h) = cx.ai.joints.handle_at(joint as u16) else {
-            panic!("sim-ai: joint slot {:#x} is free", joint & 0xffff);
-        };
-        let j = cx.ai.joints.get_mut(h).expect("live");
+        let j = crate::slot_mut!(cx.ai, joints, joint);
         j.bytes[slot * 12 + 4..slot * 12 + 8].copy_from_slice(&NONE.to_le_bytes());
         j.bytes[slot * 12 + 8..slot * 12 + 10].copy_from_slice(&1u16.to_le_bytes());
         let mut refs = cx.actor(actor).joint_refs();
@@ -717,21 +709,13 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     // The prop references: let go of each, free its track and itself.
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let slot = pr as u16;
-        let next = {
-            let Some(h) = cx.ai.prop_refs.handle_at(slot) else {
-                panic!("sim-ai: prop reference slot {slot:#x} is free");
-            };
-            cx.ai.prop_refs.get(h).expect("live").next()
-        };
+        let next = crate::slot!(cx.ai, prop_refs, pr).next();
         f1e2150(cx, pr, actor).await;
-        let h = cx.ai.prop_refs.handle_at(slot).expect("the reference is still live");
-        let track = cx.ai.prop_refs.get(h).expect("live").track();
+        let track = crate::slot!(cx.ai, prop_refs, pr).track();
         if track != NONE {
-            let th = cx.ai.tracks.handle_at(track as u16).expect("the track is live");
-            let _ = cx.ai.tracks.free(th);
+            crate::slots::delete(&mut cx.ai.tracks, "track", track);
         }
-        let _ = cx.ai.prop_refs.free(h);
+        crate::slots::delete(&mut cx.ai.prop_refs, "prop reference", pr);
         pr = next;
     }
     cx.actor_mut(actor).set_prop_refs(NONE);
@@ -804,8 +788,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
         let n = cx.ai.globals.active_actors();
         cx.ai.globals.set_active_actors(n.wrapping_sub(1));
     }
-    let h = cx.ai.actors.handle_at(actor.index()).expect("the actor is still live");
-    let _ = cx.ai.actors.free(h);
+    crate::slots::delete(&mut cx.ai.actors, "actor", actor.raw());
 }
 
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
@@ -1252,12 +1235,8 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             if reference == NONE {
                 break 'noted;
             }
-            let rh = match cx.ai.prop_refs.handle_at(reference as u16) {
-                Some(h) => h,
-                None => panic!("sim-ai: prop reference slot {:#x} is free", reference & 0xffff),
-            };
             let (track, perception) = {
-                let r = cx.ai.prop_refs.get(rh).expect("live");
+                let r = crate::slot!(cx.ai, prop_refs, reference);
                 (r.track(), r.o18())
             };
             if track == NONE {
@@ -1272,7 +1251,7 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             }
             x::ai::f264210(cx, reference, actor).await;
             let (track, prop_raw, level) = {
-                let r = cx.ai.prop_refs.get(rh).expect("live");
+                let r = crate::slot!(cx.ai, prop_refs, reference);
                 (r.track(), r.prop(), r.o24())
             };
             let seen = crate::notices::prop_at(cx, prop_raw).o25() != 0;
@@ -1467,8 +1446,9 @@ pub(crate) enum PositionRecord {
     Track(u32),
 }
 
-pub(crate) fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
-    let r = cx.ai.prop_refs.get(reference).expect("the reference is live");
+#[track_caller]
+pub(crate) fn position_record(cx: &AiCx, reference: u32) -> PositionRecord {
+    let r = crate::slot!(cx.ai, prop_refs, reference);
     let kind = r.o18();
     let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
         Some(w) => *w,
@@ -1541,15 +1521,11 @@ pub async fn f1e23c0(cx: &mut AiCx<'_>, actor: Handle) {
     }
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
-            Some(h) => h,
-            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
-        };
         let (next, track) = {
-            let r = cx.ai.prop_refs.get(reference).expect("live");
+            let r = crate::slot!(cx.ai, prop_refs, pr);
             (r.next(), r.track())
         };
-        let at = position_record(cx, reference);
+        let at = position_record(cx, pr);
         {
             let (bytes, base) = record_bytes(cx, at);
             bytes[base + 0x28..base + 0x2c].copy_from_slice(&NONE.to_le_bytes());
@@ -1605,15 +1581,11 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     }
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
-            Some(h) => h,
-            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
-        };
         let (next, track) = {
-            let r = cx.ai.prop_refs.get(reference).expect("live");
+            let r = crate::slot!(cx.ai, prop_refs, pr);
             (r.next(), r.track())
         };
-        let at = position_record(cx, reference);
+        let at = position_record(cx, pr);
         let from = {
             let (bytes, base) = record_bytes(cx, at);
             let f = |o: usize| f32::from_le_bytes([bytes[base + o], bytes[base + o + 1], bytes[base + o + 2], bytes[base + o + 3]]);

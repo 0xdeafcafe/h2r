@@ -131,10 +131,7 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
     let mut count: i16 = 0;
     let clump = cx.actor(actor).clump();
     if clump != NONE {
-        let Some(c) = cx.ai.clumps.handle_at(clump as u16) else {
-            panic!("sim-ai: clump slot {:#x} is free", clump & 0xffff);
-        };
-        let mut cursor = cx.ai.clumps.get(c).expect("live").first_actor();
+        let mut cursor = crate::slot!(cx.ai, clumps, clump).first_actor();
         while cursor != NONE {
             let at = cursor;
             let (next, unit, target) = {
@@ -155,16 +152,12 @@ pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Cand
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
         let handle = pr;
-        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
-            Some(h) => h,
-            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
-        };
         let (next, prop, level, object) = {
-            let r = cx.ai.prop_refs.get(reference).expect("live");
+            let r = crate::slot!(cx.ai, prop_refs, pr);
             (r.next(), r.prop(), r.o24(), r.object())
         };
+        let at = position_record(cx, pr);
         pr = next;
-        let at = position_record(cx, reference);
         if crate::notices::prop_at(cx, prop).o23() != 0 {
             continue;
         }
