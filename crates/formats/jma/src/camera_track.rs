@@ -244,11 +244,25 @@ pub struct Imported {
 /// Yaw or roll below this, in degrees, is not reported.
 const DROP_DEGREES: f32 = 0.5;
 
-/// The camera node's frames as control points: one a frame, its position
-/// (world units, in the marker's frame when one is named) and the pitch of
-/// its forward axis. Frames whose pitch falls are turned round so it
-/// rises.
-pub fn import(jma: &Jma, o: &ImportOptions) -> Result<Imported, String> {
+/// A camera node's frames as [`camera_frames`] reads them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frames {
+    pub node: String,
+    pub marker: Option<String>,
+    /// The frames read, in this order.
+    pub frames: Vec<usize>,
+    /// The rotations were read as conjugates.
+    pub conjugated: bool,
+    /// One a frame: the node's position (world units, in the marker's
+    /// frame when one is named) and the rotation it turns by.
+    pub poses: Vec<([f32; 3], [f32; 4])>,
+}
+
+/// The camera node's frames as [`ImportOptions`] picks them: its position
+/// and rotation at each, in the marker's frame when one is named. Both
+/// [`import`] (a camera track's points) and a cinematic's animation shot
+/// read a JMA through this.
+pub fn camera_frames(jma: &Jma, o: &ImportOptions) -> Result<Frames, String> {
     let names = || jma.nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ");
     let node = match &o.node {
         Some(name) => jma.node(name).ok_or_else(|| format!("no node {name:?} (nodes: {})", names()))?,
@@ -269,7 +283,7 @@ pub fn import(jma: &Jma, o: &ImportOptions) -> Result<Imported, String> {
     if marker == Some(node) {
         return Err("the camera node cannot be its own marker".into());
     }
-    let mut frames = match &o.frames {
+    let frames = match &o.frames {
         Some(list) => list.clone(),
         None => (0..jma.frames.len()).collect(),
     };
@@ -280,16 +294,55 @@ pub fn import(jma: &Jma, o: &ImportOptions) -> Result<Imported, String> {
         return Err("the file has no frames".into());
     }
     let conjugate = o.conjugate.unwrap_or_else(|| jma.conjugated());
+    let poses = frames
+        .iter()
+        .map(|&f| {
+            let (mut position, mut rotation) = jma.model(f, node, conjugate);
+            if let Some(m) = marker {
+                let (mp, mr) = jma.model(f, m, conjugate);
+                let back = conj(mr);
+                position = rotate(back, [position[0] - mp[0], position[1] - mp[1], position[2] - mp[2]]);
+                rotation = normalise(crate::mul(back, rotation));
+            }
+            (position, rotation)
+        })
+        .collect();
+    Ok(Frames {
+        node: jma.nodes[node].name.clone(),
+        marker: marker.map(|m| jma.nodes[m].name.clone()),
+        frames,
+        conjugated: conjugate,
+        poses,
+    })
+}
+
+/// The yaw, pitch and roll (radians, as a placement or a camera point
+/// holds them: `Rz(yaw) · Ry(−pitch) · Rx(roll)`) of a rotation whose
+/// forward axis is +x and left axis +y.
+pub fn yaw_pitch_roll(rotation: [f32; 4]) -> [f32; 3] {
+    let forward = rotate(rotation, [1.0, 0.0, 0.0]);
+    let left = rotate(rotation, [0.0, 1.0, 0.0]);
+    let yaw = forward[1].atan2(forward[0]);
+    let pitch = forward[2].clamp(-1.0, 1.0).asin();
+    // The left and up axes before the roll: Rz(yaw) · Ry(−pitch) of +y and +z.
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let level = [-sy, cy, 0.0];
+    let up = [-cy * sp, -sy * sp, cp];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    [yaw, pitch, dot(left, up).atan2(dot(left, level))]
+}
+
+/// The camera node's frames as control points: one a frame, its position
+/// (world units, in the marker's frame when one is named) and the pitch of
+/// its forward axis. Frames whose pitch falls are turned round so it
+/// rises.
+pub fn import(jma: &Jma, o: &ImportOptions) -> Result<Imported, String> {
+    let read = camera_frames(jma, o)?;
+    let mut frames = read.frames;
     let mut points = Vec::with_capacity(frames.len());
     let mut dropped = Vec::new();
-    for &f in &frames {
-        let (mut position, mut rotation) = jma.model(f, node, conjugate);
-        if let Some(m) = marker {
-            let (mp, mr) = jma.model(f, m, conjugate);
-            let back = conj(mr);
-            position = rotate(back, [position[0] - mp[0], position[1] - mp[1], position[2] - mp[2]]);
-            rotation = normalise(crate::mul(back, rotation));
-        }
+    for (&f, &(position, rotation)) in frames.iter().zip(&read.poses) {
         let forward = rotate(rotation, [1.0, 0.0, 0.0]);
         let pitch = forward[2].atan2(forward[0].hypot(forward[1]));
         // Straight up or down the forward axis has no heading.
@@ -310,11 +363,11 @@ pub fn import(jma: &Jma, o: &ImportOptions) -> Result<Imported, String> {
     }
     Ok(Imported {
         points,
-        node: jma.nodes[node].name.clone(),
-        marker: marker.map(|m| jma.nodes[m].name.clone()),
+        node: read.node,
+        marker: read.marker,
         frames,
         reversed,
-        conjugated: conjugate,
+        conjugated: read.conjugated,
         dropped,
     })
 }
