@@ -122,12 +122,18 @@ impl Tree {
     /// The rows on view: the roots, and the children of each folder in
     /// `open`, depth first.
     pub fn rows(&self, open: &HashSet<String>) -> Vec<Row> {
+        self.rows_where(|path| open.contains(path))
+    }
+
+    /// The rows on view: the roots, and the children of each folder whose
+    /// path `open` answers true for, depth first.
+    pub fn rows_where(&self, open: impl Fn(&str) -> bool) -> Vec<Row> {
         let mut out = Vec::new();
         let mut stack: Vec<Row> = self.roots.iter().rev().map(|&node| Row { node, depth: 0 }).collect();
         while let Some(row) = stack.pop() {
             out.push(row);
             if let Node::Folder { path, children, .. } = &self.nodes[row.node]
-                && open.contains(path)
+                && open(path.as_str())
             {
                 stack.extend(children.iter().rev().map(|&node| Row { node, depth: row.depth + 1 }));
             }
@@ -178,6 +184,61 @@ impl Tree {
     /// The index among `rows` of the tag at `address`.
     pub fn position(&self, rows: &[Row], address: &str) -> Option<usize> {
         rows.iter().position(|r| matches!(&self.nodes[r.node], Node::Tag { address: a, .. } if a == address))
+    }
+}
+
+/// Which folders of a tag tree are open, kept across frames, as the
+/// outliner keeps its groups (`ui/outliner/tree.rs`, `TreeState`). With no
+/// filter it is the user's own set. While a filter is typed the tree is
+/// built from the matches only, so every folder holds one, and every folder
+/// is open save those closed since the filter changed. Clearing the filter
+/// brings the user's set back as it was.
+#[derive(Clone, Debug, Default)]
+pub struct Folds {
+    open: HashSet<String>,
+    closed_in_filter: HashSet<String>,
+    filter: String,
+}
+
+impl Folds {
+    /// Take the filter's words; a new filter reopens every match's folders.
+    pub fn set_filter(&mut self, filter: &str) {
+        let filter = filter.trim();
+        if filter != self.filter {
+            self.filter = filter.to_owned();
+            self.closed_in_filter.clear();
+        }
+    }
+
+    pub fn filtering(&self) -> bool {
+        !self.filter.is_empty()
+    }
+
+    /// Whether the folder at `path` is open as the tree draws it.
+    pub fn is_open(&self, path: &str) -> bool {
+        if self.filtering() { !self.closed_in_filter.contains(path) } else { self.open.contains(path) }
+    }
+
+    /// A click on a folder's row: open it if shut, shut it if open. While
+    /// filtering it changes the filter's set, not the user's.
+    pub fn toggle(&mut self, path: &str) {
+        let set = if self.filtering() { &mut self.closed_in_filter } else { &mut self.open };
+        if !set.remove(path) {
+            set.insert(path.to_owned());
+        }
+    }
+
+    /// Open these folders for good (a tag brought to the front elsewhere).
+    pub fn reveal(&mut self, folders: impl IntoIterator<Item = String>) {
+        for folder in folders {
+            self.closed_in_filter.remove(&folder);
+            self.open.insert(folder);
+        }
+    }
+
+    /// The rows of `tree` on view.
+    pub fn rows(&self, tree: &Tree) -> Vec<Row> {
+        tree.rows_where(|path| self.is_open(path))
     }
 }
 
@@ -242,6 +303,49 @@ mod tests {
         assert_eq!(names("objects"), ["rifle.weap"]);
         assert_eq!(t.under("scenarios\\multi\\zanzibar")[0].2, "tag:scnr:scenarios/multi/zanzibar/zanzibar");
         assert!(t.under("nowhere").is_empty());
+    }
+
+    /// A filtered tree in folder order: only the matches, every folder on
+    /// their paths open, none without a match; a folder shut while
+    /// filtering stays shut until the filter changes, and clearing it gives
+    /// back the folders the user had open.
+    #[test]
+    fn a_filter_in_folder_order_opens_the_matches_folders_and_hides_the_rest() {
+        let all = Tree::build(&sample());
+        let mut folds = Folds::default();
+        folds.toggle("scenarios");
+        let labels = |t: &Tree, f: &Folds| f.rows(t).into_iter().map(|r| label(t, r)).collect::<Vec<_>>();
+        assert_eq!(labels(&all, &folds), ["objects (1)", "scenarios (3)", " multi (3)", "globals.matg"]);
+
+        // `lockout` matches by name; the tree holds the matches only.
+        let hits: Vec<Tag> = sample().into_iter().filter(|t| t.path.contains("lockout")).collect();
+        let found = Tree::build(&hits);
+        folds.set_filter("lockout");
+        assert_eq!(
+            labels(&found, &folds),
+            ["scenarios (2)", " multi (2)", "  lockout (2)", "   lockout.sbsp", "   lockout.scnr"]
+        );
+        // Collapsing while filtering hides that folder's rows only.
+        folds.toggle("scenarios\\multi\\lockout");
+        assert!(!folds.is_open("scenarios\\multi\\lockout") && folds.is_open("scenarios\\multi"));
+        assert_eq!(labels(&found, &folds), ["scenarios (2)", " multi (2)", "  lockout (2)"]);
+        // A changed filter opens everything again.
+        folds.set_filter("lockout ");
+        assert!(!folds.is_open("scenarios\\multi\\lockout"), "the same words keep the fold");
+        folds.set_filter("lock");
+        assert!(folds.is_open("scenarios\\multi\\lockout"));
+
+        // Clearing it restores the user's own folders.
+        folds.set_filter("");
+        assert_eq!(labels(&all, &folds), ["objects (1)", "scenarios (3)", " multi (3)", "globals.matg"]);
+        assert!(!folds.is_open("scenarios\\multi"));
+        // A reveal while filtering opens the folders for good.
+        folds.set_filter("rifle");
+        folds.toggle("objects");
+        folds.reveal(folders_of("objects\\weapons\\rifle\\rifle"));
+        assert!(folds.is_open("objects"));
+        folds.set_filter("");
+        assert!(folds.is_open("objects") && folds.is_open("objects\\weapons\\rifle"));
     }
 
     #[test]
