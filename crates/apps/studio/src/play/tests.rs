@@ -1405,6 +1405,34 @@ fn discovery_prefers_the_child_then_the_unique_matching_map() {
     assert!(app.pairing.resolver.current().is_none());
 }
 
+/// The link's timeout rule (`play::link_watch`): a reconnect whose new link
+/// answers is waiting, not lost, however long the game stays busy; only an
+/// answer-less stretch of `GIVE_UP` gives it up.
+#[test]
+fn a_reconnect_that_answers_waits_past_the_give_up_limit() {
+    let (_t, game, mut app, mut play) = paired("link-waits", "example", SessionKind::Local);
+    play.finder = finder_for(&[&game]);
+    until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
+    play.on_event(&mut app, Event::Lost("no answer in 10s".into()));
+    let t0 = Instant::now();
+    assert_eq!(play.link_view(&app).state.name(), "reconnecting");
+    // The new link connects: the game answers, and stays busy loading.
+    play.on_event(&mut app, Event::Connected);
+    let view = play.link_view(&app);
+    assert_eq!(view.state.name(), "waiting");
+    assert_eq!(view.text, "Waiting for the game…");
+    assert_eq!(play.recovery(&app).name(), "waiting");
+    assert_eq!(app.pairing.live_link.waits, 1);
+    // It answers 40 s in: still waited for 5 s later, past the old limit.
+    app.pairing.live_link.answered = Some(t0 + Duration::from_secs(40));
+    play.reconnect(&mut app, t0 + Duration::from_secs(45));
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }), "given up while answering");
+    // Then nothing for GIVE_UP: given up.
+    play.reconnect(&mut app, t0 + Duration::from_secs(40) + super::link_watch::GIVE_UP);
+    assert!(matches!(play.conn, Conn::Lost(_)));
+    assert_eq!(app.pairing.live_link.given_up, 1);
+}
+
 #[test]
 fn reconnect_keeps_acknowledged_edits_only_for_the_same_identity() {
     let (_t, game, mut app, mut play) = paired("reconnect", "example", SessionKind::Local);

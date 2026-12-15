@@ -42,8 +42,10 @@ One game session per Studio instance, launched or connected locally or through a
   connected to a game it did not start.
   The `link` object in `game.status` contains `state`, the pill's
   `text` and its `why` tooltip (string or null). Its states are
-  `no_game`, `found`, `connecting`, `reconnecting`, `viewing`, `editing`, `blocked`,
-  `other_map` and `lost`. The top-level `state` continues to report the
+  `no_game`, `found`, `connecting`, `reconnecting`, `waiting` (the link
+  dropped and the new one answers while the game is busy: never given up
+  while it answers, [game-view.md](../game-view.md#a-slow-game-is-waited-for)),
+  `viewing`, `editing`, `blocked`, `other_map` and `lost`. The top-level `state` continues to report the
   socket connection. When a game omits an optional method, `link.unavailable`
   lists the affected features and methods. `link.issues` is an array of
   `{kind,text,target}` rows. The kinds are `waiting`, `reload`,
@@ -331,16 +333,22 @@ One game session per Studio instance, launched or connected locally or through a
   the World's line is empty until it clears), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
   the link's last poll minus the frame's), `events` (the `picture`
-  events the game sent) and `stream` (the game's id for the
-  subscription; it stays the same when the panel pops out or snaps back). Reading it takes the newest frame, so the numbers
+  events the game sent), `stream` (the game's id for the
+  subscription; it stays the same when the panel pops out or snaps back),
+  `input_to_frame_ms`, `hitches`, `hitch_max_ms` and `gap_ms` (the
+  latency counters, [game-view.md](../game-view.md#live-camera-and-latency)).
+  `live` is `{camera, link}`: the editor camera's own connection (moves
+  sent, superseded, refused, round trip, frames drawn predicted) and the
+  link's answers, reconnects and waits (same section). Reading it takes the newest frame, so the numbers
   are those of a reader that polls once per call.
   `game.snapshot {out?}` takes the newest frame and writes it as a PNG at
   the size the game published (default under the output directory,
   `game/<map>.png`), answering `{path, width, height, frame, tick}`. It is
   `REFUSED` with no picture, with no frame yet, after a failed or closed
   picture, and for a path inside a Git checkout. The picture is opened when
-  the session learns the game offers `render.picture.open`, and again when
-  the game closed it; it ends with the session.
+  the session learns the game offers `render.picture.open`, and again a
+  second after it closed or failed while the link is up; it ends with the
+  session.
   `game.wait_frame {timeout_ms, level?, after_frames?, min_tick?}` waits for a
   real picture without polling: the first frame (frames taken past 0),
   with `after_frames` (the `frames` of an earlier answer, exclusive) a

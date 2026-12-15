@@ -550,7 +550,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     if !link.unavailable.is_empty() {
         status["link"]["unavailable"] = json!(link.unavailable);
     }
-    if let crate::play::LinkState::Reconnecting { since } = &link.state {
+    if let crate::play::LinkState::Reconnecting { since } | crate::play::LinkState::Waiting { since } = &link.state {
         status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
     }
     Ok(status)

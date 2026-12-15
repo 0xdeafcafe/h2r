@@ -252,9 +252,11 @@ window.
   live, so the World moves at the display rate with the simulation
   unmounted and while it plays. The game's tick (30 Hz) and vblank are
   untouched. The camera reaches the render thread as `render.view.live`
-  (answered on the connection, never waiting for a guest frame); the
-  first pose of a game and a pose after a refusal go by `render.view`
-  (`play::camera::Sync::step`). The frame-scene design is
+  (answered on the connection, never waiting for a guest frame), on a
+  connection of its own; the first pose of a game and a pose after a
+  refusal go by `render.view` on the pairing's link
+  (`play::camera::Sync::step`,
+  [Live camera and latency](#live-camera-and-latency)). The frame-scene design is
   [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
   "The live camera".
 - **Local on a Mac: shared GPU surfaces.** Studio asks first for
@@ -705,7 +707,8 @@ otherwise                       ─> none (the picture, or the idle card)
 |---|---|
 | starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>` |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
-| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s, `auto::Backoff`) |
+| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
+| waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
 | crashed | `The game crashed` (a signal) or `The game stopped` (a code), the reason with the exit's own words taken off (`crash_reason`), then `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101` and the restarts spent on one dim line |
@@ -768,10 +771,10 @@ A retry keeps the last attempt's reason: `Play::retry_rest` moves `start_failure
 A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_rest` starts nothing while it holds, and the screen reads `stopped` whatever an earlier exit or failure said. **Start live view**, a new start (`game.start`, Play) or another map ends it. The screen replaces the picture until the level's own frame shows (`world_cut`, which also starts over when the link drops), so no frame of an earlier map or game is drawn behind it.
 
 `game.status`' `recovery` is the same state:
-`{state: none|starting|retrying|restarting|reconnecting|lost|crashed|failed|load_failed|stopped, ...}`
+`{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
 with `starting {level, step, steps, elapsed_ms, slow, load}`, `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
-due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `lost`,
+due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
 max_restarts, gave_up, log, tail, report}`. Tests:
 `studio::play::recovery::tests`, `studio::play::crash_report::tests`,
@@ -817,7 +820,7 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 | `stalled` | a retry was asked and after 8 s no process has started for it; Try again is on |
 | `waiting_for_map` | connected; the level's first frame has not come |
 | `live` | connected and the level's own frame shows |
-| `reconnecting` | the link dropped; the game may still run; Studio retries for 30 s |
+| `reconnecting` | the link dropped; the game may still run; Studio retries while the game answers, and for 30 s after its last answer (a waiting link is this phase too) |
 | `lost` | the link was given up |
 | `exited` | the process ended, or the start failed with no game left |
 | `load_failed` | the start failed while the game runs on: the level fell back to its menu |
@@ -968,6 +971,61 @@ If load updates stop for two seconds the pane can warn again. The transport
 age in `game.status` always measures the actual frame age
 (`ui::game_view::FrameWait`).
 
+### Live camera and latency
+
+The editor camera feels local: Studio moves the view at once, the game's
+picture catches up, and a slow game makes frames late but never piles up
+input.
+
+```
+ Studio (UI thread)                        game
+ fly input â> session camera ââ¬â Sync::step â latest slot â> camera thread
+                              â                (newest wins)   render.view.live
+                              â                                (connection read,
+                              â                                 answered at once)
+                              ââ World draw: newest frame, warped from the
+                                 frame's camera to the camera now
+                                 (play::predict)  <ââ surface/ring <ââ present
+```
+
+| Piece | Rule | Code |
+|---|---|---|
+| Camera moves | `render.view.live` goes on a connection of its own, one move in flight; a move not yet sent is replaced by the newer, never queued (`play::latest::Latest`). The placement (`render.view`) stays on the pairing's link, and the moves wait on the link until the game has answered it (`LiveCamera::placed`), so a move never reaches a game before its view. A refused move (no placed view: a map change released it) places the view again. A broken connection is opened again after 1 s. | `play/camera_link.rs` |
+| Pad | `input.pad` by `Link::call_latest`: one waiting, the newest | `play/input.rs` |
+| Frames | the newest published frame, always (`take_newest`); frames skipped are counted, never queued | `play/picture.rs` |
+| Prediction | until the game's frame of the new pose comes, the newest frame is redrawn as seen from the camera now: a 12 Ã 12 grid over the pane, each point sampled along the new camera's ray at an assumed depth of 16 wu in the frame that was drawn (`PictureCamera` in every frame). A turn is exact; a move is right at that depth. Not guessed: Spartan, captured input, a frame with no camera, a move over 8 wu or a turn over 1.2 rad. The lens stays the frame's (a lens change waits for the game's frame). The overlays and the tools draw and pick with the camera now. | `play/predict.rs`, `ui/game_view.rs` `draw_picture` |
+
+`game.status` reads the timing:
+
+| Field | Says |
+|---|---|
+| `picture.input_to_frame_ms` | the newest camera or input send to the first frame taken that the game drew after it |
+| `picture.hitches`, `picture.hitch_max_ms` | gaps of 250 ms or more between frames taken while the camera or input was being sent (`picture::HITCH`), since the pane came back on screen, and the longest |
+| `picture.gap_ms` | the gap before the newest frame taken |
+| `live.camera` | `connection` (`own`, `placing` until the placement is answered, `reopening`, `link` with no own game), `sent`, `superseded` (moves replaced before they went), `refused`, `timeouts` (no answer in 2 s), `rtt_ms`, `rtt_max_ms`, `failed`, `predicted_draws` (World frames drawn warped) |
+| `live.link` | `waiting`, `answer_age_ms` (since the link last answered), `reconnects`, `waits`, `given_up`, `picture_reopens` |
+
+`view.stats`' `render_view` has the same `hitches`, `hitch_max_ms` and
+`gap_ms`. Tests: `studio::play::latest::tests`,
+`studio::play::camera_link::tests`, `studio::play::predict::tests`.
+
+### A slow game is waited for
+
+A world reload or a level load can hold the game for many seconds. The
+link survives it (`play/link_watch.rs`):
+
+| Event | The link |
+|---|---|
+| one call with no answer in 10 s | that call fails alone; the connection stays (`link::CALL_TIMEOUT`) |
+| a map reload with no answer | the link reconnects to check the map's identity |
+| reconnecting, the new link answers (its status, a refusal while it loads) | `waiting`: `Waiting for the gameâ¦`, never given up while it answers; paired again by itself once the load ends and `edit.map` answers |
+| reconnecting, no answer for 30 s | given up: `lost` (`link_watch::gives_up`, from the later of the drop and the last answer) |
+| the picture's open unanswered (10 s), refused while loading, or the picture closed | opened again 1 s after it died while the link is up and the game is out of its load, surface first (`Play::drive_picture`); a timeout is not a refusal of the surface |
+
+The link's `state` is `waiting` (`LinkState::Waiting`) and the World's
+`recovery` is `waiting {why, elapsed_ms, load}`. Tests:
+`studio::play::link_watch::tests`.
+
 ### Input
 
 Input goes to a launched game only, and only while the panel holds it.
@@ -991,7 +1049,8 @@ Input goes to a launched game only, and only while the panel holds it.
   are digital) adds to the keyboard: the buttons together, the larger
   stick and pull. A changed state is sent as `input.pad` (one step, held
   until the next) at most once per game tick (30 Hz); an unchanged one is
-  not sent ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
+  not sent, and one not yet sent is replaced by the newer
+  (`Link::call_latest`: a busy game never gets a backlog of held keys) ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
   The click that captures is not a shot: mouse buttons count once all
   have been up.
 - Release sends one neutral pad, so no key is left held in the game.
