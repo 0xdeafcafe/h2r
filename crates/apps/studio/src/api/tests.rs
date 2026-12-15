@@ -65,6 +65,7 @@ mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
 mod camera_track_tests;
+mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -633,6 +634,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        m::CINE_NEW
+        | m::CINE_SAVE
+        | m::CINE_SHOT_IMPORT
+        | m::CINEMATIC_POINT_ADD
+        | m::CINEMATIC_POINT_REMOVE
+        | m::CINEMATIC_FLAG_ADD
+        | m::CINEMATIC_FLAG_SET
+        | m::CINEMATIC_FLAG_REMOVE
+        | m::CINEMATIC_TITLE_SET
+        | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");

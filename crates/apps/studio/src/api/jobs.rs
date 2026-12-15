@@ -15,15 +15,15 @@ impl Provider for JobApi {
             def(
                 m::DEVICE_BUILD,
                 "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","id?":"integer, required to cancel"}"#,
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","id?":"integer, required to cancel"}"#,
                 r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
                 r#"{"op":"status"}"#,
             ),
             def(
                 m::DEVICES_LIST,
-                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps and packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); custom maps are listed with `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
+                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps (`<data>/maps`) and content packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3, custom); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); a custom map goes by its package name (device.build `custom`), and `custom` lists what goes with it (its manifest, the files that names and the newest lightmap bundle of each BSP) and the bytes; a map that cannot go (stale, missing a file, no manifest) and a content package have `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
                 r#"{"refresh?":"boolean","wait?":"boolean"}"#,
-                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels}]","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
+                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels,custom}] (origin: disc|store|map|package; custom: {name,map,files:[{file,bytes}],lightmaps:[{file,bytes}],bytes}|null)","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
                 r#"{}"#,
             ),
             def(
@@ -127,7 +127,7 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
 
 fn device(app: &mut App, p: &P<'_>) -> Reply {
     use crate::device_build::{Action, Options, Target, checkout};
-    use crate::device_discovery::{Destination, destination};
+    use crate::device_discovery::{Destination, custom_picks, destination};
     let invalid = |why| err(code::INVALID_PARAMS, why);
     let refused = |why| err(code::REFUSED, why);
     let job = &mut app.device_build;
@@ -135,7 +135,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     let allowed: &[&str] = match op {
         "preview" | "start" => &[
             "op", "target", "action", "device", "iso", "mappack", "halo1", "halo3", "team",
-            "external", "screen", "carry",
+            "external", "screen", "carry", "custom",
         ],
         "open" => &["op", "target"],
         "cancel" => &["op", "id"],
@@ -205,6 +205,21 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     "Use Apple data transfer for extra discs with an external build.",
                 ));
             }
+            let custom: Vec<String> = match p.get("custom") {
+                None => Vec::new(),
+                Some(v) => v
+                    .as_array()
+                    .and_then(|a| a.iter().map(|s| s.as_str().map(str::to_owned)).collect())
+                    .ok_or_else(|| invalid("custom must be a list of custom map names"))?,
+            };
+            if !custom.is_empty() && !target.takes_iso(action) {
+                return Err(invalid("This recipe does not take custom maps."));
+            }
+            if !custom.is_empty() && external {
+                return Err(invalid(
+                    "A Separate ISO build carries no custom maps. Use Bundled, or Data after installing.",
+                ));
+            }
             let mut opts = Options {
                 target,
                 device: p.opt_str("device")?.unwrap_or_default().into(),
@@ -212,6 +227,8 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 mappack: p.opt_str("mappack")?.unwrap_or_default().into(),
                 halo1: p.opt_str("halo1")?.unwrap_or_default().into(),
                 halo3: p.opt_str("halo3")?.unwrap_or_default().into(),
+                custom: Vec::new(),
+                custom_data: String::new(),
                 team: p.opt_str("team")?.unwrap_or_default().into(),
                 // Only a local user can choose where private keys are created.
                 signing_dir: String::new(),
@@ -226,6 +243,12 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     destination(found, target, &opts.device).map_err(refused)?
             {
                 opts.device = id;
+            }
+            // Custom maps go by name, each checked against the last look: one
+            // it no longer lists is missing, a stale one is refused with why.
+            if let Some(data) = custom_picks(found, &custom).map_err(refused)? {
+                opts.custom = custom;
+                opts.custom_data = data.display().to_string();
             }
             if p.bool("carry")? {
                 let found = found.ok_or_else(|| {

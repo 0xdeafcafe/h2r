@@ -1,6 +1,6 @@
 //! Game setup's pages and tools (docs/apps/studio/game-setup.md): the
-//! Skulls, Campaigns and Game variants pages of the Game setup document
-//! on the Engine bench, Game content (one list of game types, scripts,
+//! Skulls, Campaigns and Game variants tabs on the Engine bench, each a
+//! page of its own, Game content (one list of game types, scripts,
 //! variants, map variants and films), the game type page's Variants and
 //! Map setup lenses, and the Firefight and Siege editors of the Map home.
 //! Every
@@ -18,7 +18,7 @@ use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_content::{Row, RowKind, SavedVariant};
 use crate::app::game_setup::game_variants::{Picker, Resolve, VariantsEdit, VariantsPage};
-use crate::app::game_setup::{Check, MapMode, Saved, SetupAction, SetupPage};
+use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::ui::controls;
@@ -103,24 +103,6 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, r
         send(actions, SetupAction::Save(what));
     }
     clicked
-}
-
-/// The switch at the head of the Game setup list: Game content (the
-/// game types, scripts, variants, map variants and films) and the pages.
-pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-    let mut labels: Vec<&str> = vec!["Game content"];
-    labels.extend(SetupPage::ALL.iter().map(|p| p.label()));
-    let on = if app.game_setup.hub {
-        0
-    } else {
-        1 + SetupPage::ALL.iter().position(|p| *p == app.game_setup.page).unwrap_or(0)
-    };
-    match controls::segmented(ui, &labels, "setup-page", on) {
-        Some(0) => send(actions, SetupAction::Hub(true)),
-        Some(i) => send(actions, SetupAction::Page(SetupPage::ALL[i - 1])),
-        None => {}
-    }
-    ui.spacing();
 }
 
 // ---- Skulls ----
@@ -540,6 +522,7 @@ fn row_icon(kind: RowKind) -> &'static str {
         RowKind::Variant => icon::LAYERS,
         RowKind::MapVariant => icon::FLAG,
         RowKind::Film => icon::PLAY,
+        RowKind::Clip => icon::PLAY,
     }
 }
 
@@ -550,6 +533,7 @@ fn kind_plural(kind: RowKind) -> &'static str {
         RowKind::Variant => "Game variants",
         RowKind::MapVariant => "Map variants",
         RowKind::Film => "Films",
+        RowKind::Clip => "Clips",
     }
 }
 
@@ -577,7 +561,7 @@ pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     ui.set_item_tooltip("Read the scripts, variants, map variants and films again");
     theme::section(ui, "Elsewhere");
     if controls::ghost(ui, "Playlists", "content-playlists") {
-        actions.push(Action::Row(crate::ui::content_rows::Row::Playlists));
+        actions.push(Action::OpenPage("playlists".into()));
     }
     ui.set_item_tooltip("The playlist file: each entry a map and a game variant");
 }
@@ -585,10 +569,8 @@ pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// Game content's rows: a row each, its title and where it comes from,
 /// with what it sets underneath. Selecting one shows it in the detail.
 pub fn content_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let kind = app.game_setup.content_kind;
     let query = app.game_setup.content_query.clone();
-    let rows: Vec<Row> =
-        app.game_content_cached().iter().filter(|r| kind.is_none_or(|k| r.kind == k) && r.matches(&query)).cloned().collect();
+    let rows: Vec<Row> = app.game_content_shown();
     if rows.is_empty() {
         states::empty(ui, if query.trim().is_empty() { "Nothing of this kind yet" } else { "Nothing matches the search" });
         return;
@@ -609,9 +591,18 @@ pub fn content_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// and usage, then its actions, each off with its reason when it cannot
 /// run now.
 pub fn content_detail(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let pick = app.game_setup.content_pick.clone();
-    let Some(row) = pick.and_then(|id| app.game_content_cached().iter().find(|r| r.id == id).cloned()) else {
-        states::empty(ui, "Select a row to see where it comes from, what it sets and where it is used");
+    // The inspector follows the rows shown: a pick the search or the kind
+    // hides shows nothing, and offers no action on it.
+    let Some(row) = app.game_content_selected() else {
+        let hidden = app.game_setup.content_pick.is_some();
+        states::empty(
+            ui,
+            if hidden {
+                "The selected row is not among the results: clear the search or show its kind"
+            } else {
+                "Select a row to see where it comes from, what it sets and where it is used"
+            },
+        );
         return;
     };
     ui.text_colored(theme::ACCENT, row_icon(row.kind));

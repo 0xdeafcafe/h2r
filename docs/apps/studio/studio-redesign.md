@@ -123,14 +123,12 @@ second editor inside it. The scenario's primary view is the Scenario home;
 its **Fields**, **Bytes**, **Live** and **Patches** lenses are the tag
 editor's, as for any tag, and going back to the Scenario tab leaves them.
 
-**Scope is shown on the tag.** The sheet's edit line reads **Editing
-inside <map>** or **Editing in n maps**; the scope chip after it reads
-**This scenario** for a tag opened from a scenario and **All scenarios** for one
-opened from Tags; a click switches it
-([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag that one map
-alone holds says so beside the chip (**This scenario only**, or **Only in
-ascension** from Tags): an edit reaches that map alone whatever the
-scope.
+**Scope is shown on the tag.** The head's write chip names the package
+and the maps an edit reaches: **<map> only** for a tag opened from a
+scenario, **all n maps** for one opened from Tags (**1 map** when one map
+alone holds it: an edit reaches that map alone whatever the scope).
+**Tag actions** switches it (**This scenario only**, **All scenarios**;
+[tag-editing.md](tag-editing.md#the-tag-sheet)).
 
 **The homes look different.** The strip's switch reads **World** (the
 scenario's glyph, while a map is open) and **Tags** (the library glyph),
@@ -164,7 +162,7 @@ zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_ti
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
 
 **Scope marks.** A tag edited for this scenario carries no chip: the tag
-head under the strip already reads **Editable for <map> only**. A shared
+head under the strip already reads **<map> only** on its write chip. A shared
 tag (opened from Tags) keeps an **All scenarios** chip in the warning
 colour, since an edit to it reaches every map that uses it.
 
@@ -201,7 +199,7 @@ a glyph.
 |---|---|---|
 | What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
-| Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the sheet's edit line beside the scope chip | `Index::reach` (`App::sharing_text`) |
+| Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
 | Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
@@ -787,6 +785,7 @@ maps = "multiplayer"
 | `sky-preset` | one 3D sky preset YAML (`content/sky/tags/<name>.skyp.yaml`, `sky_light::preset::SkyPreset`); `maps` names the levels whose own sky it is, each entry `[game:]map[#slot,...]` (`content::package::SkyRoute`: the game `h1`, `h2` or `h3` and the scenario's sky index; a bare name is every game and sky; empty is picker-only) | no tag: the game resolves the map's own preset ([3d-sky note](../../engine/native-render/notes/2026-12-07-3d-sky.md), "Presets"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
+| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`workspace::cinematic::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | no tag yet: checked by `workspace::cinematic`, it changes no map; Studio compiles it to the cutscene script it times and plays | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record | the boot list reads script-based entries in manifest order | sim |
@@ -854,7 +853,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags
@@ -1730,7 +1729,7 @@ edit mode's keymap in `app/mesh_tool.rs`, a text field) and is in the
 table for the sheet and the check.
 
 ```
- global ─┬─ scene ─┬─ viewport   (the mouse is over it)
+ global ─┬─ scene ─┬─ viewport   (the mouse is over it, or its window has the focus)
          │         ├─ outliner   (the Scene list has the focus)
          │         └─ mesh-edit  (a mesh is open)
          ├─ fields      (a field panel has the focus)
@@ -1749,6 +1748,15 @@ twice in a context and a silent shadow, and the test
 mode's keys hide the level's: its Cmd+R is the loop cut, so the
 console's command form stays shut while a mesh is open, and the level's
 copy, paste, duplicate and delete stand down.
+
+The level's keys run only while a level page is in front (World, its
+Scripts, its Cinematics): behind a link page, a document, Home or the
+Tags home the keys go to the focused panel or everywhere's rows. The placement edits (copy,
+cut, paste, duplicate, delete, snap to ground) need more: World in front
+and its viewport or Scene list holding the keys
+(`App::placement_edit_refusal`, which the Edit menu's Delete, Duplicate
+and Snap to ground share). Elsewhere they are off and the selection
+waits for the return to World.
 
 | Keys | Where | Does |
 |---|---|---|

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tags::registry::Registry;
 
 use super::kinds;
-use super::shell::{Body, LinkPage, Page, Scope, ScopeState, tool_for};
+use super::shell::{Body, Dest, LinkPage, Page, Scope, ScopeState, tool_for};
 use super::tag_api::set_field;
 use super::tag_tests::{self, weap_id};
 use super::*;
@@ -1041,7 +1041,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::World, Page::Tags, Page::Scripts, Page::Cinematics, Page::Doc(kit)]
+        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1125,7 +1125,8 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
     assert_eq!(app.page_body(app.front_page()), Body::Bench);
     let (keys, lit) = strip(&app);
-    assert_eq!(keys, ["world", "tags", "scripts", "cinematics", "vr"]);
+    let map = app.loaded_map().unwrap().to_owned();
+    assert_eq!(keys, ["world".to_owned(), format!("scripts:{map}"), format!("cinematics:{map}"), "tags".into(), "vr".into()]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
     assert_eq!(app.frame_view()["body"], "bench");
 
@@ -1261,7 +1262,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     assert!(bare.open_page("world").is_err(), "World needs a level");
 }
 
-/// Home is `frame.home`. Workspace > Home shows Home; a jump from Home to
+/// Home is `frame.home`. Go > Get Started shows Home; a jump from Home to
 /// the editor that leaves Home's layout behind draws the front tab's page,
 /// and the description says so.
 #[test]
@@ -1326,4 +1327,223 @@ fn a_level_that_lands_late_does_not_take_the_front() {
     assert!(docs(&app).contains(&Doc::Map), "the level's tab opens");
     assert_eq!(app.front_doc(), Some(Doc::Playlists));
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+}
+
+/// One asset, one tab: a page key (a review's tag), a field (a Problems
+/// row's finding), a document and a queued route all land on the same tab.
+#[test]
+fn the_same_tag_opens_one_tab_from_every_route() {
+    let t = Temp::new("go-same-tab");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    let asset = {
+        let tag = app.tags.tag(kit_id()).unwrap();
+        format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+    };
+    app.go(Dest::Key(asset.clone())).unwrap();
+    assert_eq!(app.front_doc(), Some(kit));
+    let tabs = app.tabs().len();
+    let routes = [
+        Dest::Field { asset: asset.clone(), field: "count".into() },
+        Dest::Doc(kit),
+        Dest::Key(asset.clone()),
+    ];
+    for dest in routes {
+        app.dispatch(Action::FocusDoc(Doc::Map));
+        assert_eq!(app.front_page(), Page::World);
+        app.go(dest.clone()).unwrap();
+        assert_eq!(app.front_doc(), Some(kit), "{dest:?}");
+        assert_eq!(app.tabs().len(), tabs, "{dest:?} opened no second tab");
+    }
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.dispatch(Action::Go(Dest::Key(asset)));
+    assert_eq!((app.front_doc(), app.tabs().len()), (Some(kit), tabs));
+    // A tag the open level lacks is refused, nothing opened.
+    assert!(app.go(Dest::Key("tag:weap:objects\\nothing".into())).is_err());
+    assert_eq!(app.tabs().len(), tabs);
+}
+
+/// A route that edits the level brings World forward over whatever is in
+/// front: a tab, the Tags home, Scripts. A level tool comes with it, as a
+/// pick in the viewport asks. With no level, the Tags home shows.
+#[test]
+fn routes_that_edit_the_level_bring_world_forward() {
+    let t = Temp::new("go-world");
+    let mut app = level_app(&t.0);
+    app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Tag(kit_id())));
+    app.go(Dest::Level).unwrap();
+    assert_eq!(app.front_page(), Page::World);
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    app.go(Dest::Tool(ToolKind::Scenario)).unwrap();
+    assert_eq!((app.front_page(), app.tool), (Page::World, ToolKind::Scenario));
+
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+    app.dispatch(Action::Go(Dest::Level));
+    assert_eq!(app.front_page(), Page::World);
+
+    let scripts = app.page_key(Page::Scripts);
+    app.open_page(&scripts).unwrap();
+    assert_eq!(app.front_page(), Page::Scripts);
+    app.go(Dest::Level).unwrap();
+    assert_eq!(app.front_page(), Page::World, "Scripts gives way to World");
+
+    let mut bare = App::new();
+    bare.set_data_root(t.0.join("bare"));
+    bare.go(Dest::Level).unwrap();
+    assert_eq!(bare.front_page(), Page::Tags);
+}
+
+/// The level's Scripts and Cinematics are keyed by the level: the open
+/// one's keys open them, another level's are refused.
+#[test]
+fn scripts_and_cinematics_are_keyed_by_the_open_level() {
+    let t = Temp::new("go-level-keys");
+    let mut app = level_app(&t.0);
+    for page in [Page::Scripts, Page::Cinematics] {
+        let key = app.page_key(page);
+        let (word, map) = key.split_once(':').expect("a level's key names it");
+        assert_eq!(Some(map), app.loaded_map());
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page);
+        assert!(app.open_page(&format!("{word}:elsewhere")).is_err(), "{word} of a level not open");
+        assert_eq!(app.front_page(), page);
+    }
+}
+
+/// The keyboard's way through the strip: the next and the previous page,
+/// wrapping, and Close page on a tab; World stays.
+#[test]
+fn the_strip_steps_and_closes_from_the_keyboard() {
+    let t = Temp::new("go-step");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    let strip = app.strip_pages();
+    assert_eq!(strip.last(), Some(&Page::Doc(kit)));
+    app.step_page(true).unwrap();
+    assert_eq!(app.front_page(), strip[0], "the last page wraps to the first");
+    app.step_page(false).unwrap();
+    assert_eq!(app.front_page(), Page::Doc(kit), "and back");
+    for _ in 0..strip.len() {
+        app.step_page(true).unwrap();
+    }
+    assert_eq!(app.front_page(), Page::Doc(kit), "a full turn comes home");
+
+    app.close_front_page().unwrap();
+    assert!(!app.tabs().iter().any(|t| t.doc == kit));
+    app.go(Dest::Level).unwrap();
+    assert!(app.close_front_page().is_err(), "World is pinned");
+    assert_eq!(app.front_page(), Page::World);
+}
+
+/// Films and clips open through the same keys: a film's key brings
+/// Captures forward, a clip that is not listed is refused in words.
+#[test]
+fn films_and_clips_open_by_key() {
+    let t = Temp::new("go-films");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let film = t.0.join("data/films/none.film");
+    app.open_page(&format!("{}:{}", super::films::FILM, film.display())).unwrap();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Films));
+    let e = app.open_page("clip:0-1:nowhere").unwrap_err();
+    assert!(e.contains("films.clips.list"), "{e}");
+}
+
+/// The deep links write no focus of their own: Problems rows, reviews,
+/// viewport picks, a field's references, the chain's hops and the Rules
+/// rows go through the one resolver (`App::go`, `App::open_page`,
+/// `App::hop_to`). The old writers stay at zero: a tool switch, the
+/// setup-page switch, the lens hop beside the resolver, a direct tool
+/// write.
+#[test]
+fn deep_links_write_no_focus_of_their_own() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let read = |rel: &str| std::fs::read_to_string(src.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    let old = [
+        concat!("Action::", "SetTool("),
+        concat!("Action::", "Show(Surface"),
+        concat!("self.", "tool = "),
+        concat!("app.", "tool = "),
+        concat!(".set_", "tool("),
+    ];
+    let deep_links = [
+        "app/problems.rs",
+        "app/review.rs",
+        "fields.rs",
+        "ui.rs",
+        "ui/tags.rs",
+        "ui/level_assets.rs",
+        "ui/frame.rs",
+        "ui/content_rows.rs",
+        "ui/game_setup.rs",
+        "app/game_setup.rs",
+        "app/game_setup/game_content.rs",
+        "app/game_setup/game_type.rs",
+    ];
+    let mut found = Vec::new();
+    for rel in deep_links {
+        for (n, line) in read(rel).lines().enumerate() {
+            for writer in old.iter().filter(|w| line.contains(**w)) {
+                found.push(format!("{rel}:{}: {writer}", n + 1));
+            }
+        }
+    }
+    // The setup-page switch and the lens hop are gone from the crate.
+    let gone = [concat!("Setup", "Page"), concat!("hop", "_lens")];
+    let mut stack = vec![src.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for word in gone.iter().filter(|w| text.contains(**w)) {
+                    found.push(format!("{}: {word}", path.display()));
+                }
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "focus written beside the resolver");
+}
+
+/// Save and Undo resolve from the page in front: a page that edits no
+/// document saves nothing of the changed level behind it, Strings saves
+/// its own drafts, and an Undo there brings the level's editor forward
+/// before it steps.
+#[test]
+fn save_and_undo_follow_the_page_in_front() {
+    use super::commands::MenuCommand;
+    use super::string_drafts::DraftKey;
+    let t = Temp::new("visible-save");
+    let mut app = app(&t.0);
+    let first = count(&app);
+    set(&mut app, kit_id(), "count", json!(first + 1));
+    assert_eq!(app.visible_doc(), Some(Doc::Map));
+    for key in ["session", "devices", "strings"] {
+        app.open_page(key).unwrap();
+        assert_eq!(app.visible_doc(), None, "{key}");
+        assert!(app.save_action().is_err(), "{key} saves nothing of the level");
+        assert!(MenuCommand::Save.item(&app).action.is_none(), "{key}: File > Save is off");
+    }
+    let draft = DraftKey { map: "alpha".into(), language: "English".into(), id: "x".into(), package: String::new() };
+    app.string_drafts.set(draft, "words".into());
+    // Another group in view: the draft is not the page's to save.
+    let shown = |language: &str| super::string_drafts::DraftGroup { map: "alpha".into(), language: language.into(), package: String::new() };
+    app.string_drafts.listed = Some(shown("French"));
+    assert!(app.save_action().is_err(), "Strings saves only the group it lists");
+    app.string_drafts.listed = Some(shown("English"));
+    assert_eq!(app.save_action(), Ok(Action::SaveStrings), "Strings saves its drafts");
+    assert_eq!(MenuCommand::Save.item(&app).action, Some(Action::SaveStrings));
+
+    app.open_page("session").unwrap();
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), first, "the level's step is taken");
+    assert_eq!(app.front_page(), Page::World, "and the level is in sight");
 }

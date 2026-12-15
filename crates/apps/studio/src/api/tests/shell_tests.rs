@@ -450,7 +450,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     }
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
     let file = file["items"].as_array().unwrap();
-    assert!(file.iter().all(|r| r["menu"] == "File") && file.iter().any(|r| r["id"] == "new-map"));
+    assert!(file.iter().all(|r| r["menu"] == "File") && file.iter().any(|r| r["id"] == "open-source"));
     let found = call(&mut api, &mut app, m::SHELL_MENUS, json!({"match": "grid"}));
     assert!(found["items"].as_array().unwrap().iter().any(|r| r["id"] == "snap-grid"));
     let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "Nonsense"})).unwrap_err();
@@ -591,35 +591,66 @@ fn shell_dialogs_open_and_close_each_dialog() {
     assert!(unknown.message.contains("new-map"), "{}", unknown.message);
 }
 
-/// A Game setup tab has one id form and its title; `shell.focus` takes
-/// the tab as `doc` or as `tab`.
+/// Skulls, Campaigns, Game variants, Playlists and the rules script are
+/// tabs of their own, one of each, each opened by its key with nothing in
+/// it; `shell.focus` takes a tab as `doc` or as `tab`.
 #[test]
-fn game_setup_tabs_have_one_id_and_calls_take_doc_or_tab() {
-    use crate::app::game_setup::SetupPage;
-    let t = Temp::new("shell-setup-tab");
+fn every_rules_entry_is_a_tab_of_its_own() {
+    let t = Temp::new("shell-setup-tabs");
     let mut app = app(&t);
-    app.game_setup.page = SetupPage::Variants;
-    assert_eq!(app.doc_id(Doc::GameSetup), "game-setup:game-variants");
-    assert_eq!(app.doc_title(Doc::GameSetup), "Game variants");
+    let keys = ["skulls", "campaigns", "game-variants", "playlists", "rules"];
+    for key in keys {
+        app.open_page(key).unwrap();
+        let front = app.front_doc().expect("a tab in front");
+        assert_eq!(app.doc_key(front), key);
+        assert_eq!(app.front_page(), crate::app::shell::Page::Doc(front));
+        app.open_page(key).unwrap();
+        assert_eq!(app.tabs().iter().filter(|t| app.doc_key(t.doc) == key).count(), 1, "{key} twice is one tab");
+    }
+    let strip: Vec<String> = app.strip_pages().into_iter().map(|p| app.page_key(p)).collect();
+    for key in keys {
+        assert!(strip.iter().any(|k| k == key), "{key} is on the strip: {strip:?}");
+    }
+    assert_eq!(app.doc_title(Doc::GameVariants), "Game variants");
+    assert_eq!(app.doc_id(Doc::Skulls), "skulls");
+    // Closed, a tab leaves the strip; the menu row brings it back.
+    app.dispatch(Action::CloseDoc(Doc::Campaigns));
+    assert!(!app.tabs().iter().any(|t| t.doc == Doc::Campaigns));
+    app.dispatch(Action::OpenPage("campaigns".into()));
+    assert_eq!(app.front_doc(), Some(Doc::Campaigns));
     let mut api = Api::new();
     let none = api.call(&mut app, m::SHELL_FOCUS, json!({})).unwrap_err();
     assert_eq!(none.code, code::INVALID_PARAMS);
-    let by_tab = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"tab": "map"}));
-    let by_doc = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "map"}));
+    let by_tab = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"tab": "skulls"}));
+    let by_doc = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "skulls"}));
     assert_eq!(by_tab["front"], by_doc["front"]);
 }
 
-/// The Game setup tab's unsaved mark is the page shown's, not any page's.
+/// Each Game setup tab keeps its own edits and mark: edit Skulls, visit
+/// Campaigns, edit and save the campaign, and Skulls comes back with the
+/// same unsaved set.
 #[test]
-fn game_setup_tab_mark_follows_the_page_shown() {
-    use crate::app::game_setup::{SetupPage, skulls::SkullsEdit};
-    let t = Temp::new("shell-setup-mark");
+fn skulls_stay_dirty_across_a_campaign_save() {
+    use crate::app::game_setup::skulls::SkullsEdit;
+    let t = Temp::new("shell-setup-dirty");
     let mut app = app(&t);
-    app.game_setup.page = SetupPage::Skulls;
+    let mut api = Api::new();
+    app.open_page("skulls").unwrap();
     app.game_setup.skulls.apply(SkullsEdit::Name("Changed".into())).unwrap();
-    assert!(app.doc_dirty(Doc::GameSetup));
-    app.game_setup.page = SetupPage::Variants;
-    assert!(!app.doc_dirty(Doc::GameSetup), "the variants page has no edits");
+    assert!(app.doc_dirty(Doc::Skulls));
+    assert!(!app.doc_dirty(Doc::Campaigns) && !app.doc_dirty(Doc::GameVariants));
+    app.open_page("campaigns").unwrap();
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo1", "map": "a10"}}));
+    assert!(app.doc_dirty(Doc::Campaigns));
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "c", "name": "c"}));
+    call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "c"}));
+    assert!(!app.doc_dirty(Doc::Campaigns));
+    assert_eq!(app.front_doc(), Some(Doc::Campaigns));
+    app.open_page("skulls").unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Skulls));
+    assert!(app.doc_dirty(Doc::Skulls), "the skull set's edits wait in its own tab");
+    let list = call(&mut api, &mut app, m::SKULLS_LIST, json!({}));
+    assert_eq!(list["name"], "Changed", "{list}");
 }
 
 /// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
@@ -637,6 +668,147 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "outliner"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
     assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+}
+
+/// Every Rules row is a tab from `shell.menu`: Game content (and Game
+/// variants, Game content showing the variants), Skulls, Campaigns,
+/// Playlists and the game type page; Game content's title, key and mark
+/// are its own.
+#[test]
+fn shell_menu_opens_every_rules_row_as_a_tab() {
+    use crate::app::game_setup::game_content::RowKind;
+    let t = Temp::new("shell-menu-rules");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for (id, key) in [
+        ("game-modes", "game-content"),
+        ("skulls", "skulls"),
+        ("campaigns", "campaigns"),
+        ("playlists", "playlists"),
+        ("rules-script", "rules"),
+    ] {
+        call(&mut api, &mut app, m::SHELL_MENU, json!({"item": id}));
+        let front = app.front_doc().unwrap_or_else(|| panic!("{id}: a tab in front"));
+        assert_eq!(app.doc_key(front), key, "{id}");
+    }
+    assert_eq!(app.doc_title(Doc::GameContent), "Game content");
+    assert!(!app.doc_dirty(Doc::GameContent));
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "game-variants"}));
+    assert_eq!(app.front_doc(), Some(Doc::GameContent));
+    assert_eq!(app.game_setup.content_kind, Some(RowKind::Variant));
+    assert_eq!(app.tabs().iter().filter(|t| t.doc == Doc::GameContent).count(), 1);
+    // Closed, Game content leaves the strip and its hold.
+    app.dispatch(Action::CloseDoc(Doc::GameContent));
+    assert!(!app.game_setup.hub && !app.tabs().iter().any(|t| t.doc == Doc::GameContent));
+}
+
+/// The game type page is one tab keyed by its game type; another game
+/// type replaces the script through the editor's dirty check.
+#[test]
+fn the_game_type_page_is_keyed_by_its_game_type() {
+    use crate::app::game_setup::game_type::Lens;
+    let t = Temp::new("shell-game-type");
+    let mut app = app(&t);
+    let first = crate::app::rules_edit::starters()[0].0.clone();
+    let key = format!("game-type:{first}");
+    app.open_page(&key).unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    assert_eq!(app.doc_key(Doc::Rules), key);
+    app.open_page(&key).unwrap();
+    assert_eq!(app.tabs().iter().filter(|t| t.doc == Doc::Rules).count(), 1);
+    // A changed script marks the tab, and another game type waits on it.
+    let text = format!("{}\n", app.rules.text);
+    app.rules.set_text(text);
+    assert!(app.game_type_dirty(Lens::Script) && app.doc_dirty(Doc::Rules));
+    app.open_page("game-type:Firefight (built in)").unwrap();
+    assert_eq!(app.doc_key(Doc::Rules), key, "waits on Save, Discard or Cancel");
+    assert!(app.rules.replacing.is_some());
+}
+
+/// A request for another game type over an edited script is held whole:
+/// the lens and the page stay until the script's question is answered.
+/// Cancel puts back the page and lens; Discard opens the request on the
+/// lens it asked for. A closed edited script reopens to ask.
+#[test]
+fn a_game_type_request_waits_whole_on_the_scripts_question() {
+    use crate::app::game_setup::game_type::Lens;
+    use crate::app::rules_edit::Resolve;
+    let t = Temp::new("shell-game-type-held");
+    let mut app = app(&t);
+    let first = crate::app::rules_edit::starters()[0].0.clone();
+    app.open_page(&format!("game-type:{first}")).unwrap();
+    let text = format!("{}\n", app.rules.text);
+    app.rules.set_text(text);
+    app.open_page("skulls").unwrap();
+    // The edited script's tab was closed: its text stays.
+    app.rules.opened = false;
+
+    let open = app.game_type_open("Firefight (built in)", None, Lens::Variants, false).unwrap();
+    assert!(!open, "waits on Save, Discard or Cancel");
+    assert_eq!(app.front_doc(), Some(Doc::Rules), "the edited script reopens to ask");
+    assert!(app.rules.opened && app.rules.replacing.is_some());
+    assert_eq!(app.game_setup.game_type.lens, Lens::Script, "the lens waits with the request");
+    assert_eq!(app.rules.title, first);
+
+    app.rules_resolve(Resolve::Cancel).unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Skulls), "Cancel puts back the page");
+    assert_eq!((app.game_setup.game_type.lens, app.rules.title.clone()), (Lens::Script, first.clone()));
+    assert!(app.game_setup.game_type.held.is_none() && app.rules.dirty());
+
+    app.game_type_open("Firefight (built in)", None, Lens::Variants, false).unwrap();
+    app.rules_resolve(Resolve::Discard).unwrap();
+    assert_eq!(app.rules.title, "Firefight (built in)");
+    assert_eq!(app.game_setup.game_type.lens, Lens::Variants, "the request opens on its lens");
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    assert!(app.game_setup.game_type.held.is_none());
+}
+
+/// Game content's inspector follows the rows shown: a pick the search or
+/// the kind hides has no inspector, and comes back with its row.
+#[test]
+fn the_game_content_inspector_follows_the_filtered_rows() {
+    use crate::app::game_setup::game_content::RowKind;
+    let t = Temp::new("shell-content-filter");
+    let mut app = app(&t);
+    app.open_page("game-content").unwrap();
+    let row = app.game_content_shown().into_iter().next().expect("the built-in game types are listed");
+    app.game_setup.content_pick = Some(row.id.clone());
+    assert_eq!(app.game_content_selected().map(|r| r.id), Some(row.id.clone()));
+
+    app.game_setup.content_query = "no row is called this".into();
+    assert!(app.game_content_shown().is_empty());
+    assert_eq!(app.game_content_selected(), None, "no inspector for a hidden row");
+    app.game_setup.content_query.clear();
+    assert_eq!(app.game_content_selected().map(|r| r.id), Some(row.id.clone()), "it comes back");
+
+    let other = RowKind::ALL.into_iter().find(|k| *k != row.kind).unwrap();
+    app.game_setup.content_kind = Some(other);
+    assert_eq!(app.game_content_selected(), None, "nor for a row of a kind not shown");
+}
+
+/// A tab that holds its own edits closes through the one unsaved-edits
+/// list: Cancel keeps it, Discard drops the edits and closes it.
+#[test]
+fn closing_a_dirty_setup_tab_asks_first() {
+    use crate::app::Answer;
+    use crate::app::game_setup::skulls::SkullsEdit;
+    use crate::app::pending_edits::PendingEdit;
+    let t = Temp::new("shell-setup-close");
+    let mut app = app(&t);
+    app.open_page("skulls").unwrap();
+    app.game_setup.skulls.apply(SkullsEdit::Name("Changed".into())).unwrap();
+    app.dispatch(Action::CloseDoc(Doc::Skulls));
+    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![PendingEdit::Doc(Doc::Skulls)]));
+    app.resolve(Answer::Cancel);
+    assert!(app.tabs().iter().any(|t| t.doc == Doc::Skulls) && app.doc_dirty(Doc::Skulls));
+    app.dispatch(Action::CloseDoc(Doc::Skulls));
+    app.resolve(Answer::Discard);
+    assert!(!app.tabs().iter().any(|t| t.doc == Doc::Skulls));
+    assert!(!app.doc_dirty(Doc::Skulls), "Discard dropped the set's edits");
+    // A clean tab closes at once.
+    app.open_page("campaigns").unwrap();
+    app.dispatch(Action::CloseDoc(Doc::Campaigns));
+    assert!(app.pending_list().is_none() && !app.tabs().iter().any(|t| t.doc == Doc::Campaigns));
 }
 
 /// Every Content row runs from `shell.menu`: the rows of the open
@@ -797,6 +969,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let pages = [
         "session", "rendering", "objects", "devices", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
+        "playlists", "rules", "skulls", "campaigns", "game-variants",
     ];
     for page in pages {
         for _ in 0..2 {
@@ -818,7 +991,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": page}));
         assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")), "{closed}");
     }
-    for page in ["ui", "hud"] {
+    for page in ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-variants"] {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"tab": page}));
         assert_eq!(closed["closed"], true, "{closed}");

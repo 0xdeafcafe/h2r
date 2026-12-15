@@ -420,6 +420,11 @@ pub struct Frame {
     pub level_fit: Option<(scenario_edit::geometry::Camera, f32, bool)>,
     /// The World picture's aspect as the last frame drew it.
     pub picture_aspect: Option<f32>,
+    /// The World's viewport or its Outliner had the keys at the last
+    /// frame (`ui.rs` `shortcuts` sets it from the keys' context): the
+    /// keys' and the Edit menu's placement edits need it
+    /// (`App::placement_edit_refusal`).
+    pub placement_keys: bool,
     /// The open level whose scenario the chain has started at.
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.

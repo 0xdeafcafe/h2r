@@ -1,14 +1,21 @@
 //! The one unsaved-edits list (`app/pending_edits.rs`): Quit, Restart, a
-//! map change and Close scenario hold for string drafts, the environment
-//! and a typed water height as for a dirty tool; Save all keeps a row that
-//! did not save, and Studio stays open.
+//! map change and Close scenario hold for string drafts, the open map's
+//! Firefight and Siege layouts, the environment and a typed water height as
+//! for a dirty tool; Save all keeps a row that did not save, and Studio
+//! stays open; Review opens the row's own draft or says why it cannot.
 use std::path::PathBuf;
 
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
-use super::super::string_drafts::DraftKey;
-use super::{PendingEdit, leaves_map};
-use crate::app::{Action, Answer, App, Doc, ToolKind};
+use super::super::game_setup::MapMode;
+use super::super::game_setup::firefight::FirefightEdit;
+use super::super::game_setup::game_type::Lens;
+use super::super::game_setup::siege::SiegeEdit;
+use super::super::level_tab::LevelTab;
+use super::super::string_drafts::{DraftGroup, DraftKey};
+use super::{Draft, Item, PendingEdit, PendingList, leaves_map, strings_failure};
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, Answer, App, Doc, ToolKind, Unsaved};
 
 struct Temp(PathBuf);
 impl Temp {
@@ -170,18 +177,26 @@ fn a_typed_water_height_holds_quit() {
     assert!(app.water.height_draft.is_none());
 }
 
+/// The rules script's row of the held list.
+fn rules_row(app: &App) -> PendingEdit {
+    let held = rows(app);
+    held.iter()
+        .find(|e| matches!(e, PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. })))
+        .cloned()
+        .unwrap_or_else(|| panic!("no rules row: {held:?}"))
+}
+
 #[test]
 fn a_failed_save_keeps_its_row_and_studio_open() {
     let t = Temp::new("save-fails");
     let mut app = app_with(&t);
     app.rules.text.push_str(" changed");
     app.dispatch(Action::Quit);
-    let before = rows(&app);
-    assert!(before.iter().any(|e| matches!(e, PendingEdit::Draft(n) if n == "Rules script")), "{before:?}");
+    let rules = rules_row(&app);
+    assert!(rules.saves_here(), "Save all is offered for the script");
     app.resolve(Answer::Save);
     assert!(!app.should_quit(), "a row that did not save keeps Studio open");
     let list = app.pending_list().expect("the list stays");
-    let rules = PendingEdit::Draft("Rules script".into());
     assert!(list.edits.contains(&rules));
     assert!(list.failure(&rules).is_some(), "the row says why");
     // Cancel then leaves the draft as it was.
@@ -190,15 +205,175 @@ fn a_failed_save_keeps_its_row_and_studio_open() {
 }
 
 #[test]
-fn review_cancels_the_exit_and_keeps_the_edit() {
-    let t = Temp::new("review");
+fn review_opens_the_script_on_the_game_type_page() {
+    let t = Temp::new("review-rules");
     let mut app = app_with(&t);
-    app.string_drafts.set(draft("alpha", "en"), "Hi".into());
+    app.rules.text.push_str(" changed");
+    app.game_setup.game_type.lens = Lens::Variants;
+    app.dispatch(Action::Quit);
+    let rules = rules_row(&app);
+    let PendingEdit::Draft(Draft { page, item: Item::Rules { title, .. }, .. }) = &rules else { unreachable!() };
+    assert_eq!(page.as_deref(), Some("rules"));
+    assert_eq!(*title, app.rules.title);
+    app.review_pending(&rules);
+    assert!(app.pending().is_none() && !app.should_quit());
+    assert_eq!(app.front_page(), Page::Doc(Doc::Rules));
+    assert_eq!(app.game_setup.game_type.lens, Lens::Script, "the script, not the lens left in front");
+    assert!(app.rules.dirty());
+}
+
+#[test]
+fn review_opens_the_strings_page_on_the_rows_group() {
+    let t = Temp::new("review");
+    let mut app = two_maps(&t);
+    let package = app.patch_package(None);
+    let key = DraftKey { package: package.clone(), ..draft("alpha", "fr") };
+    app.string_drafts.set(key, "Salut".into());
     app.dispatch(Action::Quit);
     let row = rows(&app).remove(0);
     app.review_pending(&row);
     assert!(app.pending().is_none() && !app.should_quit());
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Strings));
+    let group = DraftGroup { map: "alpha".into(), language: "fr".into(), package };
+    assert_eq!(app.string_drafts.show, Some(group), "the page shows that map, language and package");
     assert_eq!(app.string_drafts.len(), 1);
+}
+
+#[test]
+fn a_review_that_cannot_open_keeps_the_list_and_says_why() {
+    let t = Temp::new("review-refused");
+    let mut app = app_with(&t);
+    // Strings of a map that is not open: the Strings page cannot list them.
+    app.string_drafts.set(draft("alpha", "en"), "Hi".into());
+    app.dispatch(Action::Quit);
+    let row = rows(&app).remove(0);
+    app.review_pending(&row);
+    assert_eq!(app.pending(), Some(&Action::Quit), "the exit still waits");
+    let list = app.pending_list().expect("the dialog stays");
+    let why = list.review_failure(&row).expect("the row says why");
+    assert!(why.contains("alpha"), "{why}");
+    assert!(app.string_drafts.show.is_none());
+
+    // An animation of a map not open, and a shader override of a tag the
+    // open map does not hold: each says what to do, and where it is saved.
+    let anim = PendingEdit::Draft(Draft {
+        label: "Animation · wave".into(),
+        page: None,
+        item: Item::Animation { doc: 1, map: Some("beta".into()) },
+    });
+    let key = crate::app::shader_override::Key { tag: map::TagId(0xdead), pass: 2, implementation: 0 };
+    let shader = PendingEdit::Draft(Draft {
+        label: "Shader override · gone · pass 2".into(),
+        page: None,
+        item: Item::Shader { key, name: "gone".into() },
+    });
+    assert!(!anim.saves_here() && !shader.saves_here());
+    assert!(anim.saved_by().is_some() && shader.saved_by().is_some());
+    for edit in [anim, shader.clone()] {
+        app.pending = Some((Action::Quit, Unsaved::List(PendingList { edits: vec![edit.clone()], ..Default::default() })));
+        app.review_pending(&edit);
+        let list = app.pending_list().expect("the dialog stays");
+        assert!(list.review_failure(&edit).is_some(), "{edit:?}");
+    }
+    let why = app.pending_list().and_then(|l| l.review_failure(&shader)).unwrap().to_owned();
+    assert!(why.contains("open its map") && why.contains("pass 2"), "{why}");
+}
+
+/// Each shader override draft is a row of its own, named by its tag and
+/// pass, and each Pixels draft a row with its tag that the list can save.
+#[test]
+fn shader_and_pixels_drafts_are_rows_by_their_own_identity() {
+    let t = Temp::new("drafts-identity");
+    let mut app = app_with(&t);
+    for pass in [0, 1] {
+        let key = crate::app::shader_override::Key { tag: map::TagId(0xbeef), pass, implementation: 0 };
+        app.shader_overrides.set_draft(key, format!("// pass {pass}"));
+    }
+    app.dispatch(Action::Quit);
+    let shaders: Vec<_> = rows(&app)
+        .into_iter()
+        .filter_map(|e| match e {
+            PendingEdit::Draft(Draft { item: Item::Shader { key, name }, label, .. }) => Some((key.pass, name, label)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shaders.len(), 2, "{shaders:?}");
+    assert_eq!(shaders[0].0, 0);
+    assert_eq!(shaders[1].2, format!("Shader override · {} · pass 1", shaders[1].1));
+    let pixels = PendingEdit::Draft(Draft { label: "Pixels · bitm:a".into(), page: None, item: Item::Pixels { tag: "bitm:a".into() } });
+    assert!(pixels.saves_here(), "Save writes it as the bench does");
+}
+
+/// A Firefight layout (another home team) and a Siege layout (a goal)
+/// edited on `alpha`, with the map itself untouched.
+fn edit_layouts(app: &mut App) -> (PendingEdit, PendingEdit) {
+    app.firefight_edit(FirefightEdit::Home(1)).unwrap();
+    app.siege_tool().apply(SiegeEdit::Goal(Some(0))).unwrap();
+    assert!(!app.tool_dirty(ToolKind::Scenario), "the layouts alone");
+    (
+        PendingEdit::MapMode { map: "alpha".into(), mode: MapMode::Firefight },
+        PendingEdit::MapMode { map: "alpha".into(), mode: MapMode::Siege },
+    )
+}
+
+#[test]
+fn a_map_change_lists_the_open_maps_firefight_and_siege_layouts() {
+    let t = Temp::new("layouts");
+    let mut app = two_maps(&t);
+    let (firefight, siege) = edit_layouts(&mut app);
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert_eq!(rows(&app), [firefight.clone(), siege.clone()]);
+    assert!(firefight.saves_here() && siege.saves_here());
+    assert_eq!(firefight.label(&app), "Firefight layout · alpha");
+
+    // Cancel keeps the map and both layouts.
+    app.resolve(Answer::Cancel);
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(app.firefight_dirty() && app.game_setup.siege.dirty());
+
+    // Review brings the layout's own editor forward and the map stays.
+    app.dispatch(Action::SelectMap("beta".into()));
+    app.review_pending(&siege);
+    assert!(app.pending().is_none());
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert_eq!(app.level_tab(), Some(LevelTab::Siege));
+
+    // Discard drops both, and beta's tools start afresh.
+    app.dispatch(Action::SelectMap("beta".into()));
+    app.resolve(Answer::Discard);
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(app.map_mode_rows(None).is_empty());
+    assert_eq!(app.firefight_tool().map.as_deref(), Some("beta"));
+    assert_eq!(app.siege_tool().map.as_deref(), Some("beta"));
+}
+
+#[test]
+fn a_layout_that_does_not_save_keeps_its_map_open() {
+    let t = Temp::new("layouts-save");
+    let mut app = two_maps(&t);
+    let (firefight, siege) = edit_layouts(&mut app);
+
+    // The row's own Save: with no edit target it does not save, and says why.
+    app.dispatch(Action::SelectMap("beta".into()));
+    app.save_pending_row(&siege);
+    assert_eq!(app.loaded_map(), Some("alpha"), "the original map stays open");
+    let list = app.pending_list().expect("the list stays");
+    assert_eq!(list.edits, [firefight.clone(), siege.clone()]);
+    assert!(list.failure(&siege).is_some());
+    assert!(list.failure(&firefight).is_none(), "the other row was not saved");
+
+    // Save all: neither saves, the map stays and both say why.
+    app.resolve(Answer::Save);
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    let list = app.pending_list().expect("the list stays");
+    assert!(list.failure(&firefight).is_some() && list.failure(&siege).is_some());
+    assert!(app.firefight_dirty() && app.game_setup.siege.dirty());
+    app.resolve(Answer::Cancel);
+
+    // Quit asks about them too, keyed by their map.
+    app.dispatch(Action::Quit);
+    let held = rows(&app);
+    assert!(held.contains(&firefight) && held.contains(&siege), "{held:?}");
 }
 
 #[test]
@@ -227,4 +402,53 @@ fn leaving_the_map_matches_what_drops_its_edits() {
     ] {
         assert_eq!(leaves_map(&app, &action), action.discards(&app).is_some(), "{action:?}");
     }
+}
+
+#[test]
+fn a_string_group_that_saves_in_part_keeps_its_row_and_names_the_string_that_failed() {
+    let t = Temp::new("strings-partial");
+    let mut app = app_with(&t);
+    app.string_drafts.set(draft("alpha", "en"), "Hi".into());
+    // Over the game's 255 UTF-16 units: strings.draft.save keeps it.
+    let long = DraftKey { id: "0x08000002".into(), ..draft("alpha", "en") };
+    app.string_drafts.set(long.clone(), "x".repeat(256));
+    app.dispatch(Action::Quit);
+    assert_eq!(rows(&app), [PendingEdit::Strings {
+        map: "alpha".into(),
+        language: "en".into(),
+        package: "scratch".into(),
+        count: 2,
+    }]);
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    let list = app.pending_list().expect("the list stays");
+    // The same group, one draft fewer, still says why and which string.
+    let left = PendingEdit::Strings { map: "alpha".into(), language: "en".into(), package: "scratch".into(), count: 1 };
+    assert_eq!(list.edits, [left.clone()]);
+    let why = list.failure(&left).expect("the row keeps its reason");
+    assert!(why.starts_with("0x08000002: "), "{why}");
+    assert_eq!(app.string_drafts.len(), 1);
+    assert!(app.string_drafts.get(&long).is_some());
+}
+
+#[test]
+fn a_row_is_its_group_whatever_it_counts() {
+    let group = |map: &str, count| PendingEdit::Strings {
+        map: map.into(),
+        language: "en".into(),
+        package: "scratch".into(),
+        count,
+    };
+    assert!(group("alpha", 3).same_row(&group("alpha", 1)));
+    assert!(!group("alpha", 1).same_row(&group("beta", 1)));
+    assert!(PendingEdit::font("a").same_row(&PendingEdit::font("a")));
+    let list = PendingList { edits: vec![group("alpha", 1)], failed: vec![(group("alpha", 3), "why".into())], review: None };
+    assert_eq!(list.failure(&group("alpha", 1)), Some("why"));
+    assert_eq!(list.failure(&group("beta", 1)), None);
+    // The reply's reason names the first string that failed and counts the rest.
+    let one = serde_json::json!({"failed": [{"id": "0x08000002", "error": "too long"}]});
+    assert_eq!(strings_failure(&one).as_deref(), Some("0x08000002: too long"));
+    let two = serde_json::json!({"failed": [{"id": "0x1", "error": "a"}, {"id": "0x2", "error": "b"}]});
+    assert_eq!(strings_failure(&two).as_deref(), Some("0x1: a (and 1 more)"));
+    assert_eq!(strings_failure(&serde_json::json!({"failed": []})), None);
 }

@@ -6,7 +6,9 @@
 //! every map load (`game_render::sky_light_package::ensure`), so a map
 //! loads at its own time of day, paired or not.
 //!
-//! One JSON file a map: `<data root>/environment/<map>.json` ([`path`]).
+//! One JSON file a map: `<data root>/environment/<map>.json` ([`path`]),
+//! naming the package it was saved for (`"package"`, Studio's edit target;
+//! absent in a file saved before the field).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -119,6 +121,10 @@ impl SkyChoice {
 /// A map's environment as saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvDoc {
+    /// The local package the save is for (`"package"`): the edit target
+    /// when Studio saved it. `None` in a file saved before the field, or
+    /// in a doc not yet saved.
+    pub package: Option<String>,
     /// The sky the map is seen under (`"sky"`: `original` or `3d`).
     pub sky: SkyChoice,
     /// The sky preset picked (`"sky": {"preset": "delta_halo"}`, a
@@ -175,6 +181,7 @@ pub struct EnvDoc {
 impl Default for EnvDoc {
     fn default() -> Self {
         Self {
+            package: None,
             sky: SkyChoice::Original,
             preset: None,
             edits: Vec::new(),
@@ -195,9 +202,13 @@ impl Default for EnvDoc {
 
 impl EnvDoc {
     /// The file's JSON: the sky as the pick and the edits when the host
-    /// resolves it ([`Self::resolved`]), else as the bodies.
+    /// resolves it ([`Self::resolved`]), else as the bodies. `package`
+    /// only when the doc names one.
     pub fn json(&self) -> Value {
         let mut v = self.json_without_sky_parts();
+        if let Some(id) = &self.package {
+            v["package"] = json!(id);
+        }
         if !self.resolved {
             v["bodies"] = crate::sky3d::json(&self.bodies);
         }
@@ -314,6 +325,11 @@ impl EnvDoc {
             None | Some(Value::Null) => d.exposure,
             Some(e) => crate::exposure::ExposureDoc::from_json(e)?,
         };
+        let package = match v.get("package") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(_) => return Err("package is a package id".into()),
+        };
         let mut night = crate::night::Set::new();
         match v.get("night") {
             None | Some(Value::Null) => {}
@@ -325,6 +341,7 @@ impl EnvDoc {
             Some(_) => return Err("night is {dial: number}".into()),
         }
         let doc = Self {
+            package,
             exposure,
             night,
             sky,
@@ -655,6 +672,19 @@ mod tests {
         let cloudy = EnvDoc { kind: CycleKind::Scripted, clouds: clouds.clone(), ..EnvDoc::default() };
         assert_eq!(cloudy.cloud_cover(), Some(0.8));
         assert_eq!(cloudy.start(), Start { clouds, ..Start::default() });
+    }
+
+    #[test]
+    fn the_package_is_written_when_named_and_an_old_file_reads_without_it() {
+        let old = EnvDoc::from_json(&json!({"cycle": "cycle", "start_hour": 7.0})).unwrap();
+        assert_eq!((old.package.as_deref(), old.start_hour), (None, 7.0), "a file from before the field");
+        assert!(old.json().get("package").is_none(), "no package, no field");
+        let named = EnvDoc { package: Some("my-map".to_owned()), ..old };
+        assert_eq!(named.json()["package"], "my-map");
+        assert_eq!(EnvDoc::parse(&named.to_text()).unwrap(), named);
+        for bad in [json!({"package": 3}), json!({"package": ""})] {
+            assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -241,6 +241,7 @@ impl crate::app::App {
             None => json!("retake"),
             Some(Landed::Compiled) => json!("compiled"),
             Some(Landed::Pending(why)) => json!({"pending": why}),
+            Some(Landed::Document) => json!("document"),
         };
         self.cinematics.game = Some(Ok(format!(
             "{}: take {} saved ({} ticks)",
