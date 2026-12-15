@@ -32,7 +32,7 @@ type Opened = std::collections::BTreeSet<String>;
 const LENSES: [&str; 5] = ["primary", "data", "bytes", "live", "changes"];
 
 /// The documents of the strip besides the map and its tags.
-const DOCS: [Doc; 11] = [
+const DOCS: [Doc; 10] = [
     Doc::Playlists,
     Doc::Ui,
     Doc::Hud,
@@ -41,7 +41,6 @@ const DOCS: [Doc; 11] = [
     Doc::Forge,
     Doc::Skulls,
     Doc::Campaigns,
-    Doc::GameVariants,
     Doc::GameContent,
     Doc::Package,
 ];
