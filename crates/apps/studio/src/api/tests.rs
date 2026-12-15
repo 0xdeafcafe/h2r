@@ -1016,7 +1016,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
         }
         // The grip's Draft draws the weapon's first-person model: the map
@@ -3692,7 +3692,7 @@ fn methods_describe_their_params_results_and_examples() {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
-    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_RENDER, m::MODEL_CHECK] {
+    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
 }

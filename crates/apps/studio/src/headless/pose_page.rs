@@ -101,6 +101,33 @@ fn shot(h: &mut Headless, app: &mut App, name: &str) {
     eprintln!("pose shot: {}", path.display());
 }
 
+/// The left column holds what it shows: it does not scroll (so no ⌄ cue at
+/// its foot), and when it does, the widgets past its foot are named.
+fn left_column_fits(h: &Headless, name: &str) {
+    // A child window is named `<parent>/<name>_<id>`.
+    let column = h.scene.windows.iter().find(|w| w.name.contains("/##pose-left_")).expect("the left column").clone();
+    let below: Vec<String> = h
+        .scene
+        .items
+        .iter()
+        .filter(|i| (i.window == column.name || i.window.starts_with(&format!("{}/", column.name))) && i.rect[3] > column.inner[3] + 0.5)
+        .map(|i| format!("{} in {} to {}", i.label, i.window, i.rect[3]))
+        .collect();
+    let deeper: Vec<String> = h
+        .scene
+        .windows
+        .iter()
+        .filter(|w| w.name.starts_with(&format!("{}/", column.name)) && w.rect[3] > column.inner[3] + 0.5)
+        .map(|w| format!("{} to {}", w.name, w.rect[3]))
+        .collect();
+    assert!(
+        column.scroll_max[1] <= 1.0,
+        "{name}: the left column scrolls {} past its foot ({}): widgets {below:?}, windows {deeper:?}",
+        column.scroll_max[1],
+        column.inner[3]
+    );
+}
+
 fn close(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
     (0..3).all(|k| (a[k] - b[k]).abs() <= within)
 }
@@ -156,11 +183,15 @@ fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
         // list shows starts above the list's top.
         {
             let list = h.scene.windows.iter().find(|l| l.name.contains("##anim-skeleton")).expect("the Skeleton tree").clone();
+            // A row's hit box reaches over the item spacing to the next row
+            // (`theme::row_press_box`), which it draws nothing in: the row
+            // above the top one may keep that much in view, unseen.
+            let reach = crate::theme::Density::Compact.space().item_spacing[1];
             let shown: Vec<[f32; 4]> = h
                 .scene
                 .items
                 .iter()
-                .filter(|i| i.window == list.name && i.label.contains("anim-node-") && i.rect[3] > list.inner[1] + 0.5)
+                .filter(|i| i.window == list.name && i.label.contains("anim-node-") && i.rect[3] - reach > list.inner[1] + 0.5)
                 .map(|i| i.rect)
                 .collect();
             let first = shown.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min);
@@ -273,6 +304,7 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     app.pose_pick(&longest.0, longest.1.object).unwrap();
     eprintln!("the longest name: {} on {}", longest.1.name, longest.0);
     shot(h, app, "pose-long-name");
+    left_column_fits(h, "pose-long-name");
 
     // Master Chief again, then another map shown in the Tags tool.
     let chief = rows.iter().find(|(m, r)| m == "lockout" && r.group == "bipd" && r.name.contains("masterchief")).cloned().unwrap();

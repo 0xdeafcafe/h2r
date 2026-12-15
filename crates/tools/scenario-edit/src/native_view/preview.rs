@@ -528,26 +528,62 @@ fn bound_base_map<R: Read + Seek>(
         })
 }
 
-/// Whether a resolved material lays its surface down blended over what is
-/// behind it: the first pass of its first level of detail enables alpha
-/// blending with an additive (`ONE` or `SRCALPHA` onto `ONE`) or an alpha
-/// (`SRCALPHA` onto `INVSRCALPHA`) blend (Xbox `D3DBLEND` values). An
+/// What the preview reads of a material's shader to judge whether its
+/// surface is see-through: the template it is built from, and the first
+/// pass of its first level of detail's `ALPHABLENDENABLE`, `SRCBLEND` and
+/// `DESTBLEND` (Xbox `D3DBLEND` values).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShaderFacts {
+    /// The shader template's (`stem`) tag path.
+    pub template: Option<String>,
+    /// The first pass's blend states, `None` when the material does not
+    /// resolve or has no pass.
+    pub first_pass: Option<FirstPass>,
+    /// Why the material did not resolve.
+    pub error: Option<String>,
+}
+
+/// One pass's blend states, each `None` when the pass does not set it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FirstPass {
+    pub alpha_blend: Option<u32>,
+    pub src: Option<u32>,
+    pub dst: Option<u32>,
+}
+
+impl ShaderFacts {
+    /// The facts of `shader` (a `shad` tag).
+    fn read<R: Read + Seek>(map: &mut Map<R>, lib: &mut tags_material::ShaderLibrary, shader: TagId) -> Self {
+        let template = lib.shader(shader).ok().map(|s| s.template.id).and_then(|t| map.tag(t).ok()?.name.clone());
+        match lib.material(shader, None) {
+            Ok(m) => Self { template, first_pass: first_pass(&m), error: None },
+            Err(e) => Self { template, first_pass: None, error: Some(e.to_string()) },
+        }
+    }
+
+    /// Whether the surface is laid down over what is behind it: its first
+    /// pass blends it ([`blends`]), or its template is a transparent one
+    /// ([`transparent_template`]) whatever its first pass does.
+    pub fn see_through(&self) -> bool {
+        self.first_pass.is_some_and(|p| blends(p.alpha_blend, p.src, p.dst))
+            || self.template.as_deref().is_some_and(transparent_template)
+    }
+}
+
+/// A resolved material's first pass of its first level of detail. An
 /// opaque surface's first pass writes without blending; its later passes
 /// (a self-illumination glow, a decal) blend over it and keep it opaque.
-fn surface_blends(material: &tags_material::Material) -> bool {
-    let Some(imp) = material
+fn first_pass(material: &tags_material::Material) -> Option<FirstPass> {
+    let imp = material
         .layers
         .iter()
         .filter(|l| l.lod == 0)
         .flat_map(|l| &l.passes)
-        .find_map(|p| p.implementations.first())
-    else {
-        return false;
-    };
+        .find_map(|p| p.implementations.first())?;
     let state = |name: &str| {
         imp.render_states.iter().rev().find(|r| tags::shader::render_state_name(r.state) == Some(name)).map(|r| r.value)
     };
-    blends(state("ALPHABLENDENABLE"), state("SRCBLEND"), state("DESTBLEND"))
+    Some(FirstPass { alpha_blend: state("ALPHABLENDENABLE"), src: state("SRCBLEND"), dst: state("DESTBLEND") })
 }
 
 /// Whether a shader template (`stem`) is one of the transparent kind:
@@ -557,13 +593,132 @@ fn transparent_template(name: &str) -> bool {
     name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("transparent"))
 }
 
-/// [`surface_blends`]'s test on one pass's `ALPHABLENDENABLE`, `SRCBLEND`
-/// and `DESTBLEND`.
+/// Whether one pass's `ALPHABLENDENABLE`, `SRCBLEND` and `DESTBLEND` lay
+/// its surface over what is behind it: blending on, additive (`ONE` or
+/// `SRCALPHA` onto `ONE`) or alpha (`SRCALPHA` onto `INVSRCALPHA`).
 fn blends(enable: Option<u32>, src: Option<u32>, dst: Option<u32>) -> bool {
     const ONE: u32 = 1;
     const SRCALPHA: u32 = 0x302;
     const INVSRCALPHA: u32 = 0x303;
     enable == Some(1) && matches!((src, dst), (Some(ONE | SRCALPHA), Some(ONE)) | (Some(SRCALPHA), Some(INVSRCALPHA)))
+}
+
+/// An Xbox `D3DBLEND` value's name (`SRCALPHA`), `None` for one it does
+/// not know.
+pub fn blend_name(value: u32) -> Option<&'static str> {
+    Some(match value {
+        0 => "ZERO",
+        1 => "ONE",
+        0x300 => "SRCCOLOR",
+        0x301 => "INVSRCCOLOR",
+        0x302 => "SRCALPHA",
+        0x303 => "INVSRCALPHA",
+        0x304 => "DESTALPHA",
+        0x305 => "INVDESTALPHA",
+        0x306 => "DESTCOLOR",
+        0x307 => "INVDESTCOLOR",
+        0x308 => "SRCALPHASAT",
+        0x8001 => "CONSTANTCOLOR",
+        0x8002 => "INVCONSTANTCOLOR",
+        0x8003 => "CONSTANTALPHA",
+        0x8004 => "INVCONSTANTALPHA",
+        _ => return None,
+    })
+}
+
+/// How the preview draws a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartView {
+    /// Drawn solid.
+    Opaque,
+    /// One the geometry marks transparent: left out.
+    Transparent,
+    /// One whose shader is see-through ([`ShaderFacts::see_through`]):
+    /// left out.
+    SeeThrough,
+}
+
+impl PartView {
+    pub fn name(self) -> &'static str {
+        match self {
+            PartView::Opaque => "opaque",
+            PartView::Transparent => "transparent",
+            PartView::SeeThrough => "see_through",
+        }
+    }
+}
+
+/// One drawn part of a render model's section, with its material's shader
+/// and what the preview makes of it (`model.parts`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartRow {
+    pub region: Option<String>,
+    pub permutation: Option<String>,
+    /// The permutation's highest-detail section, and the part in it.
+    pub section: usize,
+    pub part: usize,
+    /// The part's kind (`tags::geometry::Part::kind`; 4 transparent).
+    pub kind: u16,
+    pub index_count: u16,
+    /// The render model's material, and its shader's tag and path.
+    pub material: u16,
+    pub shader: Option<TagId>,
+    pub shader_name: Option<String>,
+    pub facts: ShaderFacts,
+    pub view: PartView,
+}
+
+/// Every drawn part of the render model `mode`, each region's every
+/// permutation (its highest-detail section), with its shader's facts and
+/// how the preview draws it.
+pub fn parts<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, mode: TagId) -> Result<Vec<PartRow>, String> {
+    let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut lib = tags_material::ShaderLibrary::read(map).map_err(|e| format!("the shaders do not read: {e}"));
+    let mut facts: HashMap<u16, (Option<TagId>, Option<String>, ShaderFacts)> = HashMap::new();
+    let mut out = Vec::new();
+    for region in &geo.regions {
+        for perm in &region.permutations {
+            let Some(section) = perm.best_section() else { continue };
+            let Some(s) = geo.sections.get(section) else { continue };
+            for (i, part) in s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()) {
+                let (shader, shader_name, f) = facts
+                    .entry(part.material)
+                    .or_insert_with(|| {
+                        let Some(shader) = geo.materials.get(usize::from(part.material)).map(|m| m.shader.id) else {
+                            return (None, None, ShaderFacts { error: Some("no such material".into()), ..ShaderFacts::default() });
+                        };
+                        let name = map.tag(shader).ok().and_then(|t| t.name.clone());
+                        let f = match lib.as_mut() {
+                            Ok(lib) => ShaderFacts::read(map, lib, shader),
+                            Err(e) => ShaderFacts { error: Some(e.clone()), ..ShaderFacts::default() },
+                        };
+                        (Some(shader), name, f)
+                    })
+                    .clone();
+                let view = if part.kind == load::PART_TRANSPARENT {
+                    PartView::Transparent
+                } else if f.see_through() {
+                    PartView::SeeThrough
+                } else {
+                    PartView::Opaque
+                };
+                out.push(PartRow {
+                    region: region.name.clone(),
+                    permutation: perm.name.clone(),
+                    section,
+                    part: i,
+                    kind: part.kind,
+                    index_count: part.index_count,
+                    material: part.material,
+                    shader,
+                    shader_name,
+                    facts: f,
+                    view,
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn finish<R: Read + Seek>(
@@ -605,13 +760,7 @@ fn finish_cached<R: Read + Seek>(
             let Some(lib) = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok()).as_mut() else {
                 return false;
             };
-            if lib.material(shader, None).is_ok_and(|resolved| surface_blends(&resolved)) {
-                return true;
-            }
-            // A transparent template whose first pass lays down no blend
-            // (a plasma shield's mask) is see-through all the same.
-            let template = lib.shader(shader).ok().map(|s| s.template.id);
-            template.and_then(|t| map.tag(t).ok()?.name.clone()).is_some_and(|name| transparent_template(&name))
+            ShaderFacts::read(map, lib, shader).see_through()
         })
     };
     let (kept, moved): (Vec<ModelDraw>, Vec<ModelDraw>) = model.draws.drain(..).partition(|d| !see_through(d.material));
@@ -1693,6 +1842,13 @@ mod tests {
         assert!(transparent_template("shaders\\shader_templates\\transparent\\lit\\transparent_lit_alpha_blend_two_change_color"));
         assert!(!transparent_template("shaders\\shader_templates\\opaque\\tex_bump_env"));
         assert!(!transparent_template("shaders\\shader_templates\\opaque\\transparent_looking_name"));
+        let facts = |template: &str, pass: Option<FirstPass>| ShaderFacts { template: Some(template.into()), first_pass: pass, error: None };
+        let unblended = Some(FirstPass { alpha_blend: Some(0), src: Some(1), dst: Some(0) });
+        assert!(facts("shaders\\shader_templates\\transparent\\plasma_shield", unblended).see_through());
+        assert!(!facts("shaders\\shader_templates\\opaque\\tex_bump", unblended).see_through());
+        let additive = Some(FirstPass { alpha_blend: Some(1), src: Some(1), dst: Some(1) });
+        assert!(facts("shaders\\shader_templates\\opaque\\illum", additive).see_through());
+        assert_eq!((blend_name(0x302), blend_name(0x306), blend_name(7)), (Some("SRCALPHA"), Some("DESTCOLOR"), None));
     }
 
     #[test]

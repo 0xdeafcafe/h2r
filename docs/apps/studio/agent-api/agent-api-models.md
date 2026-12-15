@@ -51,6 +51,18 @@ several tags is `INVALID_PARAMS` with the candidates.
   the node count; the render model's markers (`mode +0x58`, name and
   node); the object's change-colour count; and for a `weap` its
   `first_person` entries with their `model` and `animations` and paths.
+- `model.parts {tag}`: every drawn part of the object's render model (or
+  of a `mode` named directly), each region's every permutation at its
+  highest-detail section: `region`, `permutation`, `section`, `part`, the
+  part's `kind` (4 is transparent), `indices`, `material`, the material's
+  `shader` and `shader_name`, the shader's `template` (its `stem` path),
+  `first_pass` (`alpha_blend`, `src`, `dst` of the first pass of LOD 0,
+  blends by `D3DBLEND` name, or `null` when the material does not
+  resolve, with `error`), and `preview`: `opaque` (model.render draws it
+  solid), `transparent` (the geometry's own transparent part, left out) or
+  `see_through` (a shader that blends its first pass or has a transparent
+  template, left out). It names the part a preview draws as a slab
+  (`preview::parts`, `ShaderFacts` in `native_view/preview.rs`).
 - `model.collision_from_render {render, target?, materials?}`: replace
   a collision BSP with polygons made from the current mesh of a render
   section. Open both with `geometry.open` and pass their target ids
@@ -159,7 +171,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   pass of its first LOD additive or alpha blended: a shield, a glow), or
   whose template is filed under `shaders\shader_templates\transparent\`
   (a plasma shield), is left out like the geometry's own transparent
-  parts, rather than drawn solid; a model of only such parts draws them (`surface_blends` in
+  parts, rather than drawn solid; a model of only such parts draws them (`ShaderFacts::see_through` in
   `native_view/preview.rs`). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.

@@ -431,6 +431,26 @@ fn pogo_on_a_map_the_kit_cannot_go_into_is_refused_by_name() {
     assert_eq!(r["pogo"], Value::Null);
 }
 
+/// `model.parts` lists the stick's render model's drawn parts, each with
+/// its shader and how the preview draws it; an unknown tag is invalid.
+#[test]
+fn parts_lists_each_drawn_part_with_its_shader_and_how_the_preview_draws_it() {
+    let (_d, mut app, mut api) = court("parts", &content_kit::fixture::kitted().bytes);
+    let r = call(&mut api, &mut app, m::MODEL_PARTS, json!({"tag": "pogo_unsc", "map": "court"}));
+    assert!(r["render_model"].is_string(), "{r}");
+    let parts = r["parts"].as_array().unwrap();
+    assert!(!parts.is_empty(), "{r}");
+    for p in parts {
+        assert!(matches!(p["preview"].as_str(), Some("opaque" | "transparent" | "see_through")), "{p}");
+        assert!(p["shader"].is_string() || p.get("error").is_some(), "a shader or why not: {p}");
+        assert!(p["region"].is_string() || p["region"].is_null());
+    }
+    // The stick draws: some part of it is solid.
+    assert!(parts.iter().any(|p| p["preview"] == "opaque"), "{r}");
+    let (c, _) = refusal(api.call(&mut app, m::MODEL_PARTS, json!({"tag": "no_such_thing"})));
+    assert_eq!(c, code::INVALID_PARAMS);
+}
+
 #[test]
 fn an_unknown_tag_or_view_is_invalid() {
     let (_d, mut app, mut api) = court("bad", &content_kit::fixture::kitted().bytes);
@@ -536,4 +556,35 @@ fn standalone_mode_is_checkable_and_missing_pose_is_refused() {
 #[test]
 fn a_multiplayer_representation_draws_the_entry_the_engine_gives_it() {
     assert_eq!([0, 1, 2, 3].map(super::weapon_entry), [0, 1, 0, 1]);
+}
+
+/// `model.parts` on the disc's containment door (04b_floodlab), the one
+/// the Pose page's preview drew with a black slab: prints each part, its
+/// shader, template and first-pass blend, and holds that the shield's own
+/// shader (`...\shaders\door_tron_lg_containment_shield`) is left out of
+/// the preview, not drawn solid.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_model_parts_of_the_containment_shield() {
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let d = Dir::new("parts-disc");
+    let mut app = App::new();
+    app.set_data_root(d.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut api = Api::new();
+    let r = call(&mut api, &mut app, m::MODEL_PARTS, json!({"tag": "door_tron_lg_containment_shield", "map": "04b_floodlab"}));
+    for p in r["parts"].as_array().unwrap() {
+        eprintln!("{p}");
+    }
+    let shield: Vec<&Value> = r["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["shader_name"].as_str().is_some_and(|n| n.ends_with("shaders\\door_tron_lg_containment_shield")))
+        .collect();
+    assert!(!shield.is_empty(), "the shield's shader draws a part: {r}");
+    assert!(shield.iter().all(|p| p["preview"] != "opaque"), "the shield is left out of the preview: {shield:?}");
 }
