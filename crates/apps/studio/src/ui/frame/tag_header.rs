@@ -485,9 +485,16 @@ impl Studio {
                     .build();
             }
             if ui.selectable_config("New tag\u{2026}###tag-head-new").build() {
-                // The one New tag flow, prefilled from this tag (C10).
-                let scope = here.clone().map_or(crate::app::assets::NewTagScope::Repository, crate::app::assets::NewTagScope::Map);
-                crate::ui::new_tag::open(app, scope);
+                // The one New tag flow, seeded from this link (C10): the
+                // scope its edits write to, its type and its folder, not the
+                // map loaded behind it.
+                let scope = match &l.scope {
+                    Scope::Level(map) => crate::app::assets::NewTagScope::Map(map.clone()),
+                    Scope::Everywhere => crate::app::assets::NewTagScope::Repository,
+                };
+                let folder = key.path.rsplit_once('\\').map(|(folder, _)| format!("{folder}\\"));
+                let context = crate::app::assets::NewTagContext { package: None, folder, group: Some(key.group) };
+                crate::ui::new_tag::open_with(app, scope, context);
             }
             crate::ui::bring::strip(ui, app, &tag);
             if let Some(t) = &entry {

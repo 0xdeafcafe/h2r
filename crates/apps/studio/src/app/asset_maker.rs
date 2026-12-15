@@ -14,7 +14,8 @@ use sha2::{Digest, Sha256};
 use super::App;
 use super::assets::CopyRefusal;
 use super::bitmap_import::import_bitmap;
-use super::sound_import::{import_sound, package_dir};
+use super::new_asset::{Made, check_target};
+use super::sound_import::import_sound;
 use super::image_gen::GenInput;
 use super::textures::BitmapAction;
 use crate::asset_maker::code::{self, Described};
@@ -142,6 +143,7 @@ impl App {
         ));
         self.maker.sets.push(LikeSet {
             id,
+            key: req.bitmap.clone(),
             bitmap: slot.bitmap,
             image: slot.image,
             traits,
@@ -151,6 +153,7 @@ impl App {
             dir,
             original,
             sheet: None,
+            sheet_error: None,
             kept: None,
         });
         Ok(id)
@@ -196,8 +199,10 @@ impl App {
             candidates.push(c);
         }
         let mut sheet = set.sheet.clone();
-        let mut sheet_error = None;
-        if !running && !pictures.is_empty() && sheet.is_none() {
+        // A sheet that failed is not built again each frame: Retry preview
+        // (`make_like_retry_sheet`) asks for it.
+        let mut sheet_error = set.sheet_error.clone();
+        if !running && !pictures.is_empty() && sheet.is_none() && sheet_error.is_none() {
             let built = std::fs::read(&set.original)
                 .map_err(|e| e.to_string())
                 .and_then(|b| bitmap_edit::decode_png(&b).map_err(|e| e.to_string()))
@@ -214,8 +219,15 @@ impl App {
             }
             if let Some(s) = self.maker.set_mut(set.id) {
                 s.sheet = sheet.clone();
+                s.sheet_error = sheet_error.clone();
             }
         }
+        let sheet_state = match (&sheet, &sheet_error) {
+            (Some(_), _) => "ready",
+            (None, Some(_)) => "failed",
+            (None, None) if !running && pictures.is_empty() => "none",
+            (None, None) => "pending",
+        };
         let state = if running {
             "running"
         } else if pictures.is_empty() {
@@ -235,9 +247,44 @@ impl App {
             "original": {"path": set.original.display().to_string(), "note": "the asset's own picture: shown beside the candidates, never sent to a generator"},
             "candidates": candidates,
             "sheet": sheet.map(|p| p.display().to_string()),
+            "sheet_state": sheet_state,
             "sheet_error": sheet_error,
             "kept": set.kept,
         }))
+    }
+
+    /// Retry preview: the next `make_like_report` builds set `id`'s sheet
+    /// again after it failed.
+    pub fn make_like_retry_sheet(&mut self, id: u64) {
+        if let Some(s) = self.maker.set_mut(id) {
+            s.sheet_error = None;
+        }
+    }
+
+    /// The newest set made like image `image` of `bitmap` (as the Make
+    /// window names it), not another image's.
+    pub fn make_like_latest(&self, bitmap: &str, image: usize) -> Option<u64> {
+        self.maker.sets.iter().rev().find(|s| s.key == bitmap && s.image == image).map(|s| s.id)
+    }
+
+    /// The window's Keep: [`Self::make_like_keep`], refused when set `id`
+    /// was made like another image than `like`, the one the window is on.
+    pub fn make_like_keep_for(
+        &mut self,
+        like: (&str, usize),
+        id: u64,
+        candidate: usize,
+        package: &str,
+        tag: &str,
+    ) -> Result<Value, CopyRefusal> {
+        let set = self.maker.set(id).ok_or_else(|| CopyRefusal::Params(format!("no set {id}")))?;
+        if (set.key.as_str(), set.image) != like {
+            return Err(refused(format!(
+                "set {id} was made like {} image {}, not {} image {}: make candidates for this image first",
+                set.key, set.image, like.0, like.1
+            )));
+        }
+        self.make_like_keep(id, candidate, package, tag)
     }
 
     /// The owner's Keep: candidate `candidate` of set `id` into the local
@@ -334,6 +381,7 @@ impl App {
             params,
             started: Instant::now(),
             script_mtime: std::fs::metadata(script).and_then(|m| m.modified()).ok(),
+            script_sha256: std::fs::read(script).ok().map(|b| sha256(&b)),
             state: CodeState::Running(rx),
             kept: None,
         });
@@ -372,10 +420,36 @@ impl App {
         .ok_or_else(|| "no run: make.code.run starts one".to_owned())
     }
 
-    /// The owner's Keep of a finished run: the script, its parameter values
-    /// and a provenance record go into the package's `generators/` folder,
-    /// and the output is imported as a bitmap or sound item for `tag`.
-    pub fn make_code_keep(&mut self, id: u64, package: &str, tag: &str) -> Result<Value, CopyRefusal> {
+    /// The newest run of `script`, not another script's.
+    pub fn make_code_latest(&self, script: &Path) -> Option<u64> {
+        self.maker.runs.iter().rev().find(|r| r.script.as_path() == script).map(|r| r.id)
+    }
+
+    /// The window's Keep: [`Self::make_code_keep`], refused when run `id`
+    /// makes another kind than `want`, the maker the window has chosen.
+    pub fn make_code_keep_as(
+        &mut self,
+        want: Made,
+        id: u64,
+        package: &str,
+        tag: &str,
+        replace: bool,
+    ) -> Result<Value, CopyRefusal> {
+        let run = self.maker.run(id).ok_or_else(|| CopyRefusal::Params(format!("no run {id}")))?;
+        let makes = if run.described.output == "wav" { Made::Sound } else { Made::Bitmap };
+        if makes != want {
+            return Err(refused(format!("run {id} makes a {}, not a {}", made_word(makes), made_word(want))));
+        }
+        self.make_code_keep(id, package, tag, replace)
+    }
+
+    /// The owner's Keep of a finished run: the output is imported as a
+    /// bitmap or sound item for `tag`, and the script, its parameter values
+    /// and a provenance record go into the asset's own recipe folder
+    /// ([`recipe_dir`]), both or neither ([`keep_staged`]). A recipe
+    /// already there is refused unless `replace`; a script edited since the
+    /// run is refused (run it again).
+    pub fn make_code_keep(&mut self, id: u64, package: &str, tag: &str, replace: bool) -> Result<Value, CopyRefusal> {
         for r in &mut self.maker.runs {
             r.poll();
         }
@@ -386,34 +460,49 @@ impl App {
             CodeState::Running(_) => return Err(refused(format!("run {id} is still running"))),
         };
         let (script, name, params, kind) = (run.script.clone(), run.name.clone(), run.params.clone(), run.described.output.clone());
+        let ran = run.script_sha256.clone();
         check_code_name(&name).map_err(CopyRefusal::Params)?;
-        let data = self.data_root();
-        let dir = package_dir(&data, package)?;
-        let gens = dir.join("generators");
-        std::fs::create_dir_all(&gens).map_err(|e| CopyRefusal::Failed(format!("{}: {e}", gens.display())))?;
-        let ext = script.extension().and_then(|e| e.to_str()).unwrap_or("py");
-        let kept_script = gens.join(format!("{name}.{ext}"));
         let bytes = std::fs::read(&script).map_err(|e| CopyRefusal::Failed(format!("{}: {e}", script.display())))?;
-        let w = |p: &Path, b: &[u8]| std::fs::write(p, b).map_err(|e| CopyRefusal::Failed(format!("{}: {e}", p.display())));
-        w(&kept_script, &bytes)?;
-        let params_file = gens.join(format!("{name}.params.json"));
-        w(&params_file, serde_json::to_string_pretty(&params).expect("plain data").as_bytes())?;
-        let mut out = if kind == "wav" {
-            import_sound(&data, &made.output.path, package, tag, None)?
-        } else {
-            import_bitmap(&data, &made.output.path, package, tag)?
-        };
+        let digest = sha256(&bytes);
+        if ran.as_deref() != Some(digest.as_str()) {
+            return Err(refused(format!(
+                "{} changed since run {id}: run it again, then Keep what it makes",
+                script.display()
+            )));
+        }
+        let data = self.data_root();
+        let made_as = if kind == "wav" { Made::Sound } else { Made::Bitmap };
+        // Where the import and the recipe go, checked before anything is written.
+        let target = check_target(&data, package, made_as, tag).map_err(refused)?;
+        let dir = recipe_dir(&target.dir, &target.file);
+        let rel = dir.strip_prefix(&target.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+        let ext = script.extension().and_then(|e| e.to_str()).unwrap_or("py");
+        let (script_file, params_file) = (format!("{name}.{ext}"), format!("{name}.params.json"));
         let record = json!({
             "kind": "h2recomp generated by script",
-            "note": "Original art written by a generator script, kept with the package so the asset can be remade: python3 generators/<name>.py --out DIR --params <name>.params.json",
+            "note": format!("Original art written by a generator script, kept with the package so the asset can be remade: python3 {rel}/{script_file} --out DIR --params {rel}/{params_file}"),
             "tag": tag,
-            "script": format!("generators/{name}.{ext}"),
-            "script_sha256": sha256(&bytes),
+            "script": format!("{rel}/{script_file}"),
+            "script_sha256": digest,
             "params": params,
             "output": made.output.json(),
         });
-        w(&gens.join(format!("{name}.generator.json")), serde_json::to_string_pretty(&record).expect("plain data").as_bytes())?;
-        out["generator"] = json!({"script": kept_script.display().to_string(), "params": params_file.display().to_string()});
+        let files = [
+            (script_file.clone(), bytes),
+            (params_file.clone(), serde_json::to_string_pretty(&params).expect("plain data").into_bytes()),
+            (format!("{name}.generator.json"), serde_json::to_string_pretty(&record).expect("plain data").into_bytes()),
+        ];
+        let output = made.output.path.clone();
+        let mut out = keep_staged(&dir, &files, replace, || match made_as {
+            Made::Sound => import_sound(&data, &output, package, tag, None),
+            Made::Bitmap => import_bitmap(&data, &output, package, tag),
+        })?;
+        let kept_script = dir.join(&script_file);
+        out["generator"] = json!({
+            "dir": dir.display().to_string(),
+            "script": kept_script.display().to_string(),
+            "params": dir.join(&params_file).display().to_string(),
+        });
         if let Some(r) = self.maker.run_mut(id) {
             r.kept = Some(json!({"package": package, "tag": tag, "script": kept_script.display().to_string()}));
         }
@@ -486,6 +575,81 @@ pub fn check_code_name(name: &str) -> Result<(), String> {
         return Err(format!("name: lowercase letters, digits, - and _, not {name:?}"));
     }
     Ok(())
+}
+
+/// `bitmap` or `sound`.
+pub fn made_word(made: Made) -> &'static str {
+    match made {
+        Made::Bitmap => "bitmap",
+        Made::Sound => "sound",
+    }
+}
+
+/// The recipe folder of the asset whose source is `file` (`bitmaps/rust.png`)
+/// in the package at `package`: `generators/bitmaps/rust/`. One asset's
+/// own, as no two items of a package share a source file
+/// ([`super::new_asset::package_room`]).
+pub fn recipe_dir(package: &Path, file: &str) -> PathBuf {
+    package.join("generators").join(Path::new(file).with_extension(""))
+}
+
+/// Writes `files` (name, bytes) as the folder `dir` together with `import`:
+/// both or neither. The files go to a staging folder beside `dir`, the
+/// import runs, and only then does the staging folder become `dir`, so a
+/// refused or failed import leaves `dir` and what was in it as they were.
+/// An existing `dir` is refused unless `replace`.
+pub(crate) fn keep_staged<T>(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    replace: bool,
+    import: impl FnOnce() -> Result<T, CopyRefusal>,
+) -> Result<T, CopyRefusal> {
+    use CopyRefusal::{Failed, Refused};
+    use std::fs;
+    if dir.exists() && !replace {
+        return Err(Refused(format!(
+            "{} holds another asset's recipe: choose another tag, or replace it",
+            dir.display()
+        )));
+    }
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) else {
+        return Err(Failed(format!("{}: not a recipe folder", dir.display())));
+    };
+    let staging = parent.join(format!(".{name}.staging"));
+    let old = parent.join(format!(".{name}.replaced"));
+    let _ = fs::remove_dir_all(&staging);
+    let staged = (|| -> Result<(), CopyRefusal> {
+        fs::create_dir_all(&staging).map_err(|e| Failed(format!("{}: {e}", staging.display())))?;
+        for (file, bytes) in files {
+            let path = staging.join(file);
+            fs::write(&path, bytes).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
+        }
+        Ok(())
+    })();
+    let out = match staged.and_then(|()| import()) {
+        Ok(out) => out,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+    };
+    // The import is in: the staged recipe takes the folder.
+    let _ = fs::remove_dir_all(&old);
+    let replacing = dir.exists();
+    let stayed = |e: std::io::Error| {
+        Failed(format!("the output was imported, but its recipe stayed at {}: {e}", staging.display()))
+    };
+    if replacing {
+        fs::rename(dir, &old).map_err(stayed)?;
+    }
+    if let Err(e) = fs::rename(&staging, dir) {
+        if replacing {
+            let _ = fs::rename(&old, dir);
+        }
+        return Err(stayed(e));
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(out)
 }
 
 /// A kind of asset the Make window's table lists
@@ -609,6 +773,13 @@ impl MakerCell {
         self.needs.iter().filter(|n| n.required && !n.met).map(|n| n.what).collect()
     }
 
+    /// Whether the image source not being ready is one of [`Self::missing`]:
+    /// the window says the source's own state for it (checking, signed out,
+    /// the check failed) with its fix.
+    pub fn source_missing(&self) -> bool {
+        self.needs.iter().any(|n| n.what == SOURCE && n.required && !n.met)
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "kind": self.kind.id(),
@@ -639,7 +810,7 @@ struct Facts {
 
 const PACKAGE: &str = "a local package to keep into";
 const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and python3, for Make with code";
-const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
+pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
 const NO_GENERATOR: &str = "Studio has no generator for it";
@@ -766,8 +937,89 @@ impl App {
         if let Some(why) = cell.none {
             return Err(format!("{} by {}: {why}", kind.label(), route.label()));
         }
+        // Another maker starts clean: no draft values, verdict or line of
+        // the last one carry over to it.
+        if self.maker.ui.chosen != Some((kind, route)) {
+            let m = &mut self.maker.ui;
+            m.values.clear();
+            m.pending_run = false;
+            m.replace_recipe = false;
+            m.line.clear();
+            m.check.clear();
+        }
         self.maker.ui.chosen = Some((kind, route));
         Ok(cell)
+    }
+
+    /// The Classic makers' import from a file (**Import PNG…**, **Import
+    /// WAV…**, **Choose model source…**): `file` into `package` (the edit
+    /// target when empty) as a `kind` item for `tag` (from the file's name
+    /// when empty), as the Browser's import and a dropped file do. A sound
+    /// or a model opens its source. What it says once done.
+    pub fn make_import(&mut self, kind: MakeKind, file: &Path, package: &str, tag: &str) -> Result<String, String> {
+        use super::assets::{CreateAsset, DropKind};
+        let words = |e: CopyRefusal| match e {
+            CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
+        };
+        let drop = match kind {
+            MakeKind::Bitmap => DropKind::Bitmap,
+            MakeKind::Sound => DropKind::Sound,
+            MakeKind::Model => DropKind::Model,
+            other => return Err(format!("{} is not made from a file", other.label())),
+        };
+        let package = Some(package.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .or_else(|| self.edit_target())
+            .ok_or("Choose a package to import into")?;
+        let tag = Some(tag.trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| drop.tag(file));
+        let file = file.to_owned();
+        let reply = match drop {
+            DropKind::Bitmap => {
+                let reply = import_bitmap(&self.data_root(), &file, &package, &tag).map_err(words)?;
+                self.refresh_package_document();
+                reply
+            }
+            DropKind::Sound => self.create_asset(CreateAsset::Sound { file, tag, class: None }, &package).map_err(words)?,
+            DropKind::Model => self.create_asset(CreateAsset::Model { file, tag }, &package).map_err(words)?,
+        };
+        Ok(format!("Imported as {} in {package}", reply["tag"].as_str().unwrap_or("an item")))
+    }
+
+    /// Material by Classic's **Open block-out materials**: block-out mode on
+    /// over the level, a brush picked so its bench shows Material by face
+    /// role. What it says once open.
+    pub fn make_open_blockout_materials(&mut self) -> Result<String, String> {
+        if !self.blockout.on && !self.blockout_toggle(true) {
+            return Err("Block-out needs a map open: open or start one first".into());
+        }
+        if self.blockout.selected.is_none() {
+            let first = self.blockout.doc().and_then(|d| d.brushes.first()).map(|b| b.id.clone());
+            match first {
+                Some(id) => self.blockout_pick(&id),
+                None => return Ok("Block-out is on: draw a brush, then its bench sets Material by face role".into()),
+            }
+        }
+        Ok("The brush's bench sets Material by face role".into())
+    }
+
+    /// Material by AI maker's **Open concepts**: the Review panel, on the
+    /// newest concept board when there is one. What it says once open.
+    pub fn make_open_concepts(&mut self) -> String {
+        let newest = self
+            .reviews
+            .items()
+            .iter()
+            .rev()
+            .find(|i| matches!(i.kind, super::review::Kind::ConceptSet))
+            .map(|i| i.id);
+        self.reviews.focus = true;
+        match newest {
+            Some(id) => {
+                self.reviews.selected = Some(id);
+                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+            }
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+        }
     }
 }
 
@@ -833,6 +1085,66 @@ mod tests {
         assert_eq!(shader.missing(), vec!["New tag offers shad"]);
         assert_eq!(ai.json()["missing"], json!([SOURCE]));
         assert_eq!(ai.json()["state"], "needs");
+    }
+
+    #[test]
+    fn each_asset_has_its_own_recipe_folder() {
+        let p = Path::new("/p");
+        assert_eq!(recipe_dir(p, "bitmaps/rust.png"), Path::new("/p/generators/bitmaps/rust"));
+        assert_ne!(recipe_dir(p, "bitmaps/rust.png"), recipe_dir(p, "bitmaps/moss.png"));
+        assert_ne!(recipe_dir(p, "bitmaps/rust.png"), recipe_dir(p, "sounds/rust.wav"));
+    }
+
+    fn files(text: &str) -> Vec<(String, Vec<u8>)> {
+        vec![("gen.py".to_owned(), text.as_bytes().to_vec()), ("gen.params.json".to_owned(), b"{}".to_vec())]
+    }
+
+    fn listing(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_recipe_and_its_import_are_kept_together_or_not_at_all() {
+        let t = tempfile::tempdir().unwrap();
+        let gens = t.path().join("generators/bitmaps");
+        let dir = gens.join("rust");
+        // A new asset: the recipe lands with the import.
+        let out = keep_staged(&dir, &files("first"), false, || Ok::<_, CopyRefusal>(7)).unwrap();
+        assert_eq!(out, 7);
+        assert_eq!(std::fs::read_to_string(dir.join("gen.py")).unwrap(), "first");
+        assert_eq!(listing(&gens), ["rust"], "no staging folder is left");
+
+        // Another asset's recipe is there: refused before anything runs.
+        let mut ran = false;
+        let r = keep_staged(&dir, &files("second"), false, || {
+            ran = true;
+            Ok::<_, CopyRefusal>(())
+        });
+        assert!(matches!(r, Err(CopyRefusal::Refused(ref why)) if why.contains("another asset's recipe")), "{r:?}");
+        assert!(!ran);
+        assert_eq!(std::fs::read_to_string(dir.join("gen.py")).unwrap(), "first");
+
+        // Replacing, and the import fails: the old recipe stays whole.
+        let r = keep_staged(&dir, &files("second"), true, || Err::<(), _>(CopyRefusal::Failed("disk full".into())));
+        assert!(matches!(r, Err(CopyRefusal::Failed(_))), "{r:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("gen.py")).unwrap(), "first");
+        assert_eq!(listing(&dir), ["gen.params.json", "gen.py"]);
+        assert_eq!(listing(&gens), ["rust"]);
+
+        // Replacing, and the import is refused: the same.
+        let r = keep_staged(&dir, &files("second"), true, || Err::<(), _>(CopyRefusal::Refused("tag exists".into())));
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_to_string(dir.join("gen.py")).unwrap(), "first");
+
+        // Replacing, and the import is in: the new recipe takes the folder whole.
+        std::fs::write(dir.join("stale.txt"), b"old").unwrap();
+        keep_staged(&dir, &files("second"), true, || Ok::<_, CopyRefusal>(())).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("gen.py")).unwrap(), "second");
+        assert_eq!(listing(&dir), ["gen.params.json", "gen.py"]);
+        assert_eq!(listing(&gens), ["rust"]);
     }
 
     #[test]

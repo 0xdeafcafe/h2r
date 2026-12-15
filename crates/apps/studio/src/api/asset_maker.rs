@@ -32,9 +32,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_RESULT,
-        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. A failed candidate carries the generator's `error` and `why`",
+        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. `sheet_state` is pending, ready, failed (with `sheet_error`; it is built again only after the window's Retry preview) or none (no candidate made a picture). A failed candidate carries the generator's `error` and `why`",
         r#"{"set?":"integer","scale?":"integer (1 to 8)"}"#,
-        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","kept":"object|null"}"#,
+        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","sheet_state":"pending|ready|failed|none","sheet_error":"string|null","kept":"object|null"}"#,
         r#"{"scale":1}"#,
     ),
     def(
@@ -74,9 +74,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_KEEP,
-        "The owner's Keep (refused to the Chat): a finished run's script, parameter values and a <name>.generator.json (script digest, params, output) into the package's generators/ folder, and its output imported as a bitmap (png) or sound (wav) item for `tag`, so the asset is remade from the script",
-        r#"{"id":"integer","package":"string","tag":"string"}"#,
-        r#"{"package":"string","tag":"string","generator":"{script, params}"}"#,
+        "The owner's Keep (refused to the Chat): a finished run's output imported as a bitmap (png) or sound (wav) item for `tag`, and its script, parameter values and a <name>.generator.json (script digest, params, output) in the asset's own recipe folder, generators/<source file without extension>/ (generators/bitmaps/rust/ for bitmaps/rust.png), so the asset is remade from the script. Both are written or neither: a failed import leaves the folder as it was. A recipe already in that folder is REFUSED unless `replace`; a script edited since the run is REFUSED (run it again)",
+        r#"{"id":"integer","package":"string","tag":"string","replace?":"bool"}"#,
+        r#"{"package":"string","tag":"string","generator":"{dir, script, params}"}"#,
         r#"{"id":1,"package":"mine","tag":"ui\\made"}"#,
     ),
 ];
@@ -310,5 +310,6 @@ fn code_result(app: &mut App, p: &P) -> Reply {
 }
 
 fn code_keep(app: &mut App, p: &P) -> Reply {
-    app.make_code_keep(p.u64("id")?, p.str("package")?, p.str("tag")?).map_err(super::import::copy_error)
+    let replace = if p.has("replace") { p.bool("replace")? } else { false };
+    app.make_code_keep(p.u64("id")?, p.str("package")?, p.str("tag")?, replace).map_err(super::import::copy_error)
 }

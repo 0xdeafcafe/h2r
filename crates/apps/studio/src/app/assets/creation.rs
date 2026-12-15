@@ -70,6 +70,35 @@ impl NewTagScope {
             Self::Screens => "Main menu",
         }
     }
+
+    /// The scopes New tag offers under **Applies to** when it opens on this
+    /// one: every scenario or one map for a data tag (this map, and the one
+    /// loaded), this one alone for a screen or HUD tag.
+    pub fn choices(&self, loaded: Option<&str>) -> Vec<NewTagScope> {
+        match self {
+            Self::Screens | Self::Hud(_) => vec![self.clone()],
+            Self::Repository | Self::Map(_) => {
+                let mut out = vec![Self::Repository];
+                if let Self::Map(map) = self {
+                    out.push(Self::Map(map.clone()));
+                }
+                if let Some(map) = loaded
+                    && !out.contains(&Self::Map(map.to_owned()))
+                {
+                    out.push(Self::Map(map.to_owned()));
+                }
+                out
+            }
+        }
+    }
+
+    /// A choice under **Applies to**: `All scenarios`, `alpha only`.
+    pub fn choice_label(&self) -> String {
+        match self {
+            Self::Map(map) => format!("{map} only"),
+            other => other.label().to_owned(),
+        }
+    }
 }
 
 /// What an entry point knows when it opens New tag
@@ -105,6 +134,35 @@ pub(crate) struct NewTagMade {
     pub unopened: Option<String>,
 }
 
+impl NewTagMade {
+    /// The tag written to `package` that did not open, for New tag to show
+    /// with **Open again** and **Reveal in package**; `None` once it opened.
+    pub fn written(&self, package: &str) -> Option<NewTagWritten> {
+        let why = self.unopened.clone()?;
+        let dir = Path::new(self.reply["dir"].as_str().unwrap_or(""));
+        Some(NewTagWritten {
+            package: package.to_owned(),
+            tag: self.reply["tag"].as_str().unwrap_or("").to_owned(),
+            item: format!("item:{package}:{}", self.reply["item"]),
+            file: dir.join(self.reply["source"].as_str().unwrap_or("")),
+            why,
+        })
+    }
+}
+
+/// A New tag in its package that did not open: where it is and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewTagWritten {
+    pub package: String,
+    /// `tag:<group>:<path>`.
+    pub tag: String,
+    /// `item:<package>:<index>`, the address it opens by.
+    pub item: String,
+    /// Its source file in the package.
+    pub file: PathBuf,
+    pub why: String,
+}
+
 /// How a written item is brought forward: [`App::go`] outside tests.
 type Opener = fn(&mut App, Dest) -> Result<(), String>;
 
@@ -116,8 +174,14 @@ pub(crate) struct NewTagDraft {
     pub destination: crate::app::new_asset::PackageDraft,
     /// The search of the tag type picker.
     pub query: String,
-    /// What was last checked, and why it cannot be created.
+    /// What was last checked, and why it cannot be created: a refusal of
+    /// the inputs, which turns Create off until they change.
     pub checked: Option<(String, Option<String>)>,
+    /// Why the last check or write failed (a disk or package error, not
+    /// the inputs): they stay as they are and **Retry** checks again.
+    pub failure: Option<String>,
+    /// The tag Create wrote that did not open.
+    pub written: Option<NewTagWritten>,
 }
 
 impl NewTagDraft {
@@ -141,6 +205,8 @@ impl NewTagDraft {
             destination: Default::default(),
             query: String::new(),
             checked: None,
+            failure: None,
+            written: None,
         }
     }
 }
@@ -345,6 +411,17 @@ impl App {
             self.error(why.clone());
         }
         Ok(NewTagMade { reply, unopened })
+    }
+
+    /// New tag's **Open again** for a tag it wrote that did not open.
+    pub(crate) fn new_tag_open_again(&mut self, written: &NewTagWritten) -> Result<(), String> {
+        self.go(Dest::Key(written.item.clone()))
+            .map_err(|why| format!("{} is in {} but did not open: {why}", written.tag, written.package))
+    }
+
+    /// New tag's **Reveal in package**: the written tag's source file.
+    pub(crate) fn new_tag_reveal(&mut self, written: &NewTagWritten) {
+        self.reveal_path(&written.file.display().to_string());
     }
 
     /// Bring the item `reply` names forward through `open`, and name its
