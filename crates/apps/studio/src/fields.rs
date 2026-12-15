@@ -2742,6 +2742,7 @@ mod tests {
             reserved: false,
             axes: Vec::new(),
             view: None,
+            range: None,
         };
         let key = show_as_key(weap, "", 0x6);
         assert_eq!(shown_as(&settings, &key, &word, 7), View::Hex);

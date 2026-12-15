@@ -1,4 +1,4 @@
-//! The Make window (docs/apps/studio/asset-makers.md): the capability
+//! The Make page (docs/apps/studio/asset-makers.md): the capability
 //! table of each kind by its Classic and AI maker, then the maker chosen
 //! in it. Nothing generates before a maker is chosen and asked; Keep comes
 //! after the preview. The bitmap's two makers are built: "Make one like
@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::{Ui};
 use serde_json::Value;
 
 use super::controls::{self, ViewState};
@@ -19,9 +19,9 @@ use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 
-/// `dialogs`: file pickers may open (off under test).
-pub fn window(ui: &Ui, app: &mut App, dialogs: bool) {
-    // A run finished or an edited script seen, even with the window shut.
+/// A run finished or an edited script seen, even with the page shut: run
+/// every frame.
+pub fn tick(app: &mut App) {
     if let Some(id) = app.make_code_tick() {
         if let Some(run) = app.maker.runs.last()
             && run.script == std::path::Path::new(&app.maker.ui.script)
@@ -31,18 +31,13 @@ pub fn window(ui: &Ui, app: &mut App, dialogs: bool) {
         }
         app.maker.ui.line = format!("the script changed: run {id} started");
     }
-    if !app.maker.ui.open {
-        return;
-    }
+}
+
+/// The Make page's body (`LinkPage::Make`, docs/apps/studio/frame.md,
+/// "Tool pages"). `dialogs`: file pickers may open (off under test).
+pub fn page(ui: &Ui, app: &mut App, dialogs: bool) {
     app.imagegen.poll();
-    let mut open = true;
-    let view = ui.main_viewport().work_size();
-    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
-    ui.window("Make###asset-make")
-        .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app, dialogs));
-    app.maker.ui.open = open;
+    body(ui, app, dialogs);
 }
 
 /// A field across the window, `hint` shown while it is empty.

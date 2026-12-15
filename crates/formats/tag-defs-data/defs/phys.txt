@@ -1,6 +1,6 @@
 # Retail phys fields matched by offset and stride to the Xbox layout.
 group phys 0x74 align 8
-  0x0 f32 radius
+  0x0 f32 radius min=0
   0x4 f32 moment_scale
   0x8 f32 mass
   0xc f32[3] center_of_mass axes=x|y|z
@@ -42,5 +42,5 @@ group phys 0x74 align 8
     0x5e pad 0x2
     0x60 f32 friction_parallel_scale
     0x64 f32 friction_perpendicular_scale
-    0x68 f32 radius
+    0x68 f32 radius min=0
     0x6c pad 0x14

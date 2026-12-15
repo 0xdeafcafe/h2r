@@ -1286,6 +1286,7 @@ fn grid(
     let mut clicked: Option<(u32, bool)> = None;
     let mut dragged = None;
     let mut double = None;
+    let cells_key = ui.get_id("##bytes-cells").raw();
     for r in ListClipper::new(rows).items_height(pitch).begin(ui).iter() {
         let start = r as u32 * cols;
         let n = cols.min(v.map.size - start);
@@ -1392,8 +1393,13 @@ fn grid(
                     let cx = if v.high { x } else { x + cw };
                     list.add_line([cx, bottom - 3.0], [cx + cw, bottom - 3.0], theme::TEXT).thickness(1.5).build();
                 }
-            } else if hover_k == Some(k) {
-                outline(theme::BOX_HOVER);
+            } else {
+                // The hover outline eases in and out (theme::motion).
+                let key = theme::motion::salted(cells_key, off as u32);
+                if hover_k == Some(k) || theme::motion::live(key) {
+                    let t = theme::motion::hover_key(ui, key, hover_k == Some(k));
+                    outline(theme::faded(theme::BOX_HOVER, t));
+                }
             }
             let b = now[k as usize];
             let changed = file.is_some_and(|f| f[k as usize] != b);

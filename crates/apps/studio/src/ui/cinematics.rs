@@ -737,9 +737,7 @@ pub fn document(
         | WindowFlags::NO_SCROLL_WITH_MOUSE
         | WindowFlags::NO_BACKGROUND;
     let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    ui.window("##cine-document")
-        .flags(flags)
-        .position([rect[0], rect[1]], Condition::Always)
+    crate::ui::controls::anchored_window(ui, "##cine-document", crate::ui::controls::Host::rect(rect), crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .size([rect[2], rect[3]], Condition::Always)
         .build(|| {
             paint(ui, &r);

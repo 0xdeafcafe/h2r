@@ -595,6 +595,32 @@ fn shell_dialogs_open_and_close_each_dialog() {
     assert!(unknown.message.contains("new-map"), "{}", unknown.message);
 }
 
+/// Each tool is a page of the strip (docs/apps/studio/frame.md, "Tool
+/// pages"): `shell.dialog {id}` and `shell.open {page}` open its one tab,
+/// a second open brings the same tab forward, and `shell.dialog {id,
+/// open: false}` closes it.
+#[test]
+fn shell_dialog_and_open_bring_each_tool_page_forward() {
+    use crate::app::shell::{LinkPage, Page, TOOL_PAGES};
+    let t = Temp::new("shell-tool-pages");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for page in TOOL_PAGES {
+        let id = page.key();
+        let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
+        assert_eq!(opened["open"], true, "{id}");
+        assert_eq!(app.front_page(), Page::Link(page), "{id}");
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+        let again = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": id}));
+        assert_eq!(again["page"], id, "{id}");
+        assert_eq!(app.strip_pages().into_iter().filter(|p| *p == Page::Link(page)).count(), 1, "{id}: one tab");
+        let closed = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id, "open": false}));
+        assert_eq!(closed["open"], false, "{id}");
+        assert!(!app.link_page_open(page), "{id}");
+    }
+    assert!(LinkPage::ALL.iter().filter(|p| p.is_tool()).count() == TOOL_PAGES.len());
+}
+
 /// Skulls, Campaigns, Game variants, Playlists and the rules script are
 /// tabs of their own, one of each, each opened by its key with nothing in
 /// it; `shell.focus` takes a tab as `doc` or as `tab`.
@@ -1003,7 +1029,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let pages = [
-        "session", "rendering", "objects", "devices", "imports", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
+        "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
         "playlists", "rules", "skulls", "campaigns", "game-variants",
     ];
     for page in pages {
@@ -1021,7 +1047,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     }
 
-    for page in ["session", "rendering", "objects", "devices", "imports", "vr", "strings", "fonts", "films"] {
+    for page in ["session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films"] {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": page}));
         assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")), "{closed}");

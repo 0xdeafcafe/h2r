@@ -153,6 +153,9 @@ impl App {
             .enumerate()
             .filter_map(|(i, doc)| {
                 let id = i as u64 + 1;
+                if self.anim.posing.contains(&id) {
+                    return None;
+                }
                 let status = self.anim_doc_status(id).ok()?;
                 if !(status.edited || (!status.source_clip && status.saved.is_none())) {
                     return None;
@@ -189,6 +192,7 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, doc)| doc.graph == graph && doc.retail_index.is_none())
+            .filter(|(i, _)| !self.anim.posing.contains(&(*i as u64 + 1)))
             .map(|(i, _)| i as u64 + 1)
             .collect()
     }
@@ -264,6 +268,16 @@ impl App {
             retail_index: None,
             clip,
         }))
+    }
+
+    /// Start the Pose page's one-frame base document on the graph's
+    /// skeleton: the page keys its bones at frame 0, and undo is this
+    /// document's. It is the page's alone, so it is not one of the graph's
+    /// drafts nor an unsaved edit ([`super::Anim::posing`]).
+    pub fn anim_new_pose(&mut self, id: TagId, name: &str) -> Result<u64, AnimError> {
+        let doc = self.anim_new(id, name, 1)?;
+        self.anim.posing.insert(doc);
+        Ok(doc)
     }
 
     /// Start a separate document from the decoded retail animation.
@@ -367,6 +381,7 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, d)| d.retail_index.is_none())
+            .filter(|(i, _)| !self.anim.posing.contains(&(*i as u64 + 1)))
             .map(|(i, d)| {
                 (
                     i as u64 + 1,

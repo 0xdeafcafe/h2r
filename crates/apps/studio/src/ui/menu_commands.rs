@@ -155,7 +155,7 @@ impl Studio {
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
             Chat => self.toggle_chat(),
-            CheatSheet => interact::toggle_sheet(),
+            CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.
             Back => frame::step(app, false),

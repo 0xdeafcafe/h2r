@@ -19,7 +19,7 @@ const INDENT: f32 = 16.0;
 const GUTTER: f32 = 8.0;
 
 #[derive(Default)]
-pub(super) struct Skeleton {
+pub(crate) struct Skeleton {
     pub query: String,
     pub filter: NodeFilter,
     pub collapsed: BTreeSet<usize>,

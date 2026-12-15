@@ -14,10 +14,8 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
     let space = density.space();
     let size = ui.io().display_size();
     let _canvas = ui.push_style_color(StyleColor::WindowBg, theme::BG);
-    ui.window("ick components###studio-components")
-        .position([0.0; 2], Condition::Always)
+    super::anchored_window(ui, "ick components###studio-components", super::Host { pos: [0.0; 2], size }, super::Anchor::TopLeft, [0.0, 0.0], WindowFlags::NO_DECORATION)
         .size(size, Condition::Always)
-        .flags(WindowFlags::NO_DECORATION | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_DOCKING)
         .build(|| {
             theme::section(ui, "ick controls");
             note(ui, &format!(

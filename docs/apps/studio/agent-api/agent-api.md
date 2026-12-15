@@ -164,6 +164,11 @@ the redraw mode, as View > Performance shows them:
 [agent-api-perf.md](agent-api-perf.md). Measure with
 `h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
 
+## studio.threads
+
+CPU per thread name since the last call:
+[agent-api-perf.md](agent-api-perf.md#studiothreads).
+
 ## studio.update and studio.restart
 
 Whether Studio's own executable, or the `h2` of the game it started, is
@@ -283,7 +288,7 @@ Each tab has its own undo stack:
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true), the `scope` shown and the `body` the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:imports`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with World pinned first while a level is open and the link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `vr`, `films`, `packages`, `strings`, `fonts`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
+| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true), the `scope` shown and the `body` the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:imports`, or a tool's `page:make`, `page:image-editor`, `page:model-editor`, `page:history`, `page:clouds`, `page:shortcuts`, `page:new-asset`, `page:generate-lightmaps`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with World pinned first while a level is open and the link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `vr`, `films`, `packages`, `strings`, `fonts` and the tools' `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
 | `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab` (`doc` names the same), brings that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
 | `shell.state` | `tool` (the tool shown) and each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, an `empty` the window draws as nothing (a panel beside it asks for the same thing) adds `quiet: true`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
 | `shell.capture {size?, scale?, frames?, out?, chat?, menu?, components?, items?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the windows drawn), `panels` (each docked panel with its `rect` and `width`), `items` (each labelled widget with its `label`, `window` and `rect`; `items: false` leaves them out), `body` (as `shell.tabs`), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so the provider chooser or conversation has painted ([studio-chat.md](../studio-chat.md)). `REFUSED` in the window (one Dear ImGui context per process): use `h2studio --serve`; `NO_GPU` with no renderer |
@@ -308,7 +313,7 @@ In the window `shell.capture` waits for the window to draw three frames after th
 
 | Method | Does |
 |---|---|
-| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `new-map`, `new-asset`, `imports` (the Imports page, open while it is in front), `new-tag`, and the window's own `scenarios` (the picker), `open-package` and `about` (ick's About window, [native-menu.md](../native-menu.md#about)); `window` marks the three only the Studio window draws |
+| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `play-setup`, `command-bar`, `new-map`, `imports` (the Imports page, open while it is in front), `new-tag`; the tools, each a page of the strip that its id opens and closes (`new-asset`, `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `generate-lightmaps`, open while their tab is in the strip, [frame.md](../frame.md#tool-pages)); and the window's own `scenarios` (the picker), `open-package` and `about` (ick's About window, [native-menu.md](../native-menu.md#about)); `window` marks the three only the Studio window draws |
 | `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name); press its Build with `map.new`. The window's own popups queue for its next frame and are `REFUSED` without a window. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
 
 The window's buttons run the same switches
@@ -459,6 +464,7 @@ shown.
 | [agent-api-media.md](agent-api-media.md) | Image generation, reviews, content checks, the announcer and voice methods. |
 | [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, game setup (skulls, campaigns, Firefight and Siege), new maps, game type markers and block-out pieces. |
 | [agent-api-models.md](agent-api-models.md) | `model.*`, model poses, and the planned `model.colors`, `model.emblem` and `custom.*`. |
+| [agent-api-pose.md](agent-api-pose.md) | `pose.*`: the Pose page as calls (open a character, pose its bones, mirror, presets, the mouth, render). |
 | [agent-api-sweep.md](agent-api-sweep.md) | `check.sweep`: one content check over many items as a job, a picture or a named failure each and a contact sheet (`held-weapons`). |
 
 ## Methods
@@ -673,6 +679,33 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 ### Pictures into a package
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package).
+
+### Extract
+
+The Extract page as two calls (`crates/apps/studio/src/api/extract.rs`;
+[extract.md](../extract.md)). Both work on the map in front: the open
+level, or the map the Tags tool browses.
+
+| Method | Params | Result |
+|---|---|---|
+| `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
+| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+
+- **Picking.** `tags` lists names as the Tags tool writes them
+  (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
+  `tags`, `query` (words of the path; a folder is its words) and
+  `kinds` (`sound`, `model`, `bitmap`, `strings`, `scenario`) filter
+  every tag Extract writes. A tag of another group is in `skipped`, with
+  why.
+- **`out`.** A folder; the default is `<data>/extract/<map>`. Each tag
+  writes under its own path there (`objects/weapons/rifle/rifle.glb`).
+- **`options`.** The keys are in [extract.md](../extract.md#interfaces). An
+  unknown key or word is `INVALID_PARAMS`, naming the keys.
+
+```sh
+h2 studio extract.plan '{"kinds":["model"],"query":"warthog"}'
+h2 studio extract.run '{"tags":["bipd:objects\\characters\\masterchief\\masterchief"],"options":{"animations":["combat:rifle:idle"],"obj":true}}'
+```
 
 ### Errors
 

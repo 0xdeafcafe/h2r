@@ -463,10 +463,20 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Objects => "Objects: the paired game's object table, pools and memory",
         LinkPage::Devices => "Devices: build, install and debug apps for Apple devices, Quest and Xbox",
         LinkPage::Imports => "Imports: Halo 1, Halo 3 and Campaign Evolved conversions and their gaps",
+        LinkPage::Pose => "Pose: pose a character's bones and face and see it drawn",
+        LinkPage::Extract => "Extract: tags out as glb, wav, png and json files",
         LinkPage::Films => "Captures: the films and screenshots of this machine's game",
         LinkPage::Packages => "Packages: the packages the open scenario writes to",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
+        LinkPage::Make => "Make: each kind's Classic and AI makers, and the one chosen",
+        LinkPage::ImageEditor => "Image editor: generate and edit a bitmap's picture",
+        LinkPage::ModelEditor => "Model editor: the model section in edit mode",
+        LinkPage::History => "History: the project's commits, branches and restores",
+        LinkPage::Clouds => "Clouds: the open scenario's cloud layers",
+        LinkPage::Shortcuts => "Keyboard shortcuts: every key, from the one shortcut table",
+        LinkPage::NewPicture => "New picture: make a picture with Codex and keep it in a package",
+        LinkPage::GenerateLightmaps => "Generate lightmaps: bake this map, some maps or every map, and the queue's progress",
     }
 }
 

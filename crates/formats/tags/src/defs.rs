@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub mod attrs;
 pub mod skeleton;
 pub mod value;
-pub use attrs::{FieldView, Title, Unit};
+pub use attrs::{FieldView, Range, Title, Unit};
 pub use value::*;
 
 #[cfg(test)]
@@ -158,6 +158,8 @@ pub struct FieldDef {
     pub axes: Vec<String>,
     /// `view=<word>`: how a rich editor shows the field.
     pub view: Option<FieldView>,
+    /// `min=`, `max=`, `step=`: the values a numeric field may take.
+    pub range: Option<Range>,
     /// `runtime=1`: the game writes this field while it plays, so a decoded
     /// copy of the tag (docs/engine/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
@@ -643,6 +645,19 @@ impl Defs {
                     Some(Unit::from_word(w).ok_or_else(|| err(format!("unknown unit={w}")))?)
                 }
             };
+            let range = Range::parse(
+                params.get("min").map(String::as_str),
+                params.get("max").map(String::as_str),
+                params.get("step").map(String::as_str),
+                match kind {
+                    Kind::Int { bytes, signed, .. } => Some((bytes, signed)),
+                    _ => None,
+                },
+            )
+            .map_err(&err)?;
+            if range.is_some() && !numeric {
+                return Err(err("min, max and step need a numeric field".into()));
+            }
             let axes = match params.get("axes") {
                 None => Vec::new(),
                 Some(v) => {
@@ -716,6 +731,7 @@ impl Defs {
                 unit,
                 axes,
                 view,
+                range,
                 runtime: match params.get("runtime").map(String::as_str) {
                     None => false,
                     Some("1") => true,
@@ -1098,6 +1114,13 @@ impl StructDef {
             }
             if let Some(u) = f.unit {
                 let _ = write!(out, " unit={}", u.word());
+            }
+            if let Some(r) = f.range {
+                for (key, v) in [("min", r.min), ("max", r.max), ("step", r.step)] {
+                    if let Some(x) = v {
+                        let _ = write!(out, " {key}={x}");
+                    }
+                }
             }
             if !f.axes.is_empty() {
                 let _ = write!(out, " axes={}", f.axes.join("|"));

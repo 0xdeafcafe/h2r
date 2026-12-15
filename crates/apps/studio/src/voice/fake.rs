@@ -300,7 +300,11 @@ impl LineSource for FakeLines {
         Ok(m.sounds
             .iter()
             .enumerate()
-            .filter(|(_, (name, _))| super::dataset::is_dialogue(name))
+            .filter(|(_, (name, _))| {
+                // A stored tag (`halo1\sound\dialog\...`) is one under its prefix.
+                super::dataset::is_dialogue(name)
+                    || name.split_once('\\').is_some_and(|(_, rest)| super::dataset::is_dialogue(rest))
+            })
             .map(|(i, (name, _))| DialogueSound {
                 id: i as u32,
                 name: name.clone(),

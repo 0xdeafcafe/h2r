@@ -64,6 +64,28 @@ The window draws on demand (`perf::Redraw`, `main.rs`):
 A queued agent request wakes the loop at once (`server::set_waker`).
 `H2_STUDIO_REDRAW=continuous` draws every turn instead.
 
+## `studio.threads`
+
+CPU per thread name, as the game's [`host.threads`](../../../extensions/agent/agent-api-host.md#hostthreads)
+gives it (`crates/apps/studio/src/api/perf.rs`, `Threads`; sampling in
+`crates/extensions/agent-proto/src/host_threads.rs`). Studio answers calls
+between frames, so the call never waits out a window: it keeps the previous
+snapshot and answers the CPU since the previous call. The first call takes
+the snapshot and answers `UNAVAILABLE`; so does a host that cannot list its
+threads (neither macOS nor Linux). No params.
+
+```
+h2 studio studio.threads    # starts the window: UNAVAILABLE
+# ... do the thing being measured ...
+h2 studio studio.threads    # the CPU since that call
+```
+
+| Result | |
+|---|---|
+| `window_ms` | wall time since the previous call |
+| `process_cpu_percent` | whole process over the window; 100 is one core |
+| `threads` | `[{name, count, cpu_percent, cpu_ms}]` by thread name (`"(unnamed)"` for none), costliest first, rows under 0.1% left out |
+
 ## Related
 
 - [agent-api.md](agent-api.md): the editor API.

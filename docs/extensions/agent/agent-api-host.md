@@ -305,6 +305,25 @@ gameplay windows after loading; a stale sample can survive a gap in ticks.
 The CPU fields exclude sleeping; the wall field shows the pace the host
 sustained.
 
+### `host.threads`
+
+`h2 agent hostthreads [MS]`; params `{"window_ms": N}` (1 to 10000, default
+1000). It takes each thread's CPU time, waits the window on the connection
+thread (the game keeps ticking), and takes it again
+([`crates/extensions/agent-proto/src/host_threads.rs`](../../../crates/extensions/agent-proto/src/host_threads.rs),
+registered in `host_metrics.rs`). macOS reads `proc_pidinfo`
+(`PROC_PIDLISTTHREADS`, then `PROC_PIDTHREADINFO` per thread); Linux reads
+`/proc/self/task/*/stat` and `comm`. Other platforms answer `UNAVAILABLE`.
+
+| Field | Meaning |
+|---|---|
+| `window_ms` | Wall time between the two samples |
+| `process_cpu_percent` | Whole-process CPU over the window; 100 is one core. `null` without a process clock |
+| `threads` | `[{name, count, cpu_percent, cpu_ms}]` grouped by thread name (`"(unnamed)"` for none), costliest first; rows under 0.1% are left out. `count` is the threads of that name alive at the end; a thread that ended in the window counts nothing |
+
+`studio.threads` gives the same view for Studio
+([agent-api-perf.md](../../apps/studio/agent-api/agent-api-perf.md#studiothreads)).
+
 ### `host.memory`
 
 `h2 agent hostmemory` reads the process watchdog. `h2 agent hostmemory report`

@@ -61,12 +61,12 @@ group matg 0x304 align 16 retail=0x284
     0x8c f32 jump_stand
     0x90 f32 jump_storey
     0x94 f32 jump_tower
-    0x98 f32 max_jump_down_height_down
-    0x9c f32 max_jump_down_height_step
-    0xa0 f32 max_jump_down_height_crouch
-    0xa4 f32 max_jump_down_height_stand
-    0xa8 f32 max_jump_down_height_storey
-    0xac f32 max_jump_down_height_tower
+    0x98 f32 max_jump_down_height_down min=0
+    0x9c f32 max_jump_down_height_step min=0
+    0xa0 f32 max_jump_down_height_crouch min=0
+    0xa4 f32 max_jump_down_height_stand min=0
+    0xa8 f32 max_jump_down_height_storey min=0
+    0xac f32 max_jump_down_height_tower min=0
     0xb0 f32[2] hoist_step
     0xb8 f32[2] hoist_crouch
     0xc0 f32[2] hoist_stand
@@ -192,10 +192,10 @@ group matg 0x304 align 16 retail=0x284
     0x104 f32 normal_target_leading
     0x108 f32 hard_target_leading
     0x10c f32 imposs_target_leading
-    0x110 f32 easy_overcharge_chance
-    0x114 f32 normal_overcharge_chance
-    0x118 f32 hard_overcharge_chance
-    0x11c f32 imposs_overcharge_chance
+    0x110 f32 easy_overcharge_chance min=0 max=1
+    0x114 f32 normal_overcharge_chance min=0 max=1
+    0x118 f32 hard_overcharge_chance min=0 max=1
+    0x11c f32 imposs_overcharge_chance min=0 max=1
     0x120 f32 easy_special_fire_delay
     0x124 f32 normal_special_fire_delay
     0x128 f32 hard_special_fire_delay
@@ -234,13 +234,13 @@ group matg 0x304 align 16 retail=0x284
     0x1e4 f32 normal_major_upgrade_many
     0x1e8 f32 hard_major_upgrade_many
     0x1ec f32 imposs_major_upgrade_many
-    0x1f0 f32 easy_player_vehicle_ram_chance
-    0x1f4 f32 normal_player_vehicle_ram_chance
-    0x1f8 f32 hard_player_vehicle_ram_chance
-    0x1fc f32 imposs_player_vehicle_ram_chance
+    0x1f0 f32 easy_player_vehicle_ram_chance min=0 max=1
+    0x1f4 f32 normal_player_vehicle_ram_chance min=0 max=1
+    0x1f8 f32 hard_player_vehicle_ram_chance min=0 max=1
+    0x1fc f32 imposs_player_vehicle_ram_chance min=0 max=1
     0x200 pad 0x84
   0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1-convert/src/globals.rs:21,227
-    0x0 i16 maximum_count -- V maximum carried; h1-convert/src/globals.rs:231
+    0x0 i16 maximum_count min=0 -- V maximum carried; h1-convert/src/globals.rs:231
     0x2 pad 0x2
     0x4 tagref throwing_effect groups=effe -- D the throw's effect; the Halo 3 conversion fills it for slots 0 and 1
     0xc pad 0x10
@@ -269,10 +269,10 @@ group matg 0x304 align 16 retail=0x284
     0xd6 pad 0x2
     0xd8 f32 refraction_amount
     0xdc f32 distance_falloff
-    0xe0 f32[3] tint_color view=rgb -- retail reference, RGB float triplet
+    0xe0 f32[3] tint_color view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0xec f32 hyper_stealth_refraction
     0xf0 f32 hyper_stealth_distance_falloff
-    0xf4 f32[3] hyper_stealth_tint_color view=rgb -- retail reference, RGB float triplet
+    0xf4 f32[3] hyper_stealth_tint_color view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0x100 u8[8] unused_bitmap_reference reserved=1 -- V null on Xbox, no cache fixup
   0x110 block interface 0x98 align 8 -- E 0x001482e8 picks the wgtz for the scenario type (scnr +0x10); ui.md:34,51
     0x0 u8[8] spinner_reference reserved=1 -- V null on Xbox, no cache fixup
@@ -336,10 +336,10 @@ group matg 0x304 align 16 retail=0x284
     0x88 f32 maximum_stun_time
     0x8c pad 0x8
     0x94 f32[2] first_person_idle_time
-    0x9c f32 first_person_skip_fraction
+    0x9c f32 first_person_skip_fraction min=0 max=1
     0xa0 pad 0x10
     0xb0 tagref coop_respawn_effect
-    0xb8 i32 binoculars_zoom_count
+    0xb8 i32 binoculars_zoom_count min=0
     0xbc f32[2] binoculars_zoom_range
     0xc4 u8[8] binoculars_zoom_in_sound_reference reserved=1 -- V null on Xbox, no cache fixup
     0xcc u8[8] binoculars_zoom_out_sound_reference reserved=1 -- V null on Xbox, no cache fixup
@@ -359,10 +359,10 @@ group matg 0x304 align 16 retail=0x284
     0xb8 u32 third_person_variant_string_id reserved=1 -- V unused on Xbox, no string fixup
   0x140 block falling_damage 0x68 align 4
     0x0 pad 0x8
-    0x8 f32[2] harmful_falling_distance
+    0x8 f32[2] harmful_falling_distance min=0
     0x10 tagref falling_damage
     0x18 pad 0x8
-    0x20 f32 maximum_falling_distance
+    0x20 f32 maximum_falling_distance min=0
     0x24 tagref distance_damage
     0x2c tagref vehicle_environment_collision_damage_effect
     0x34 tagref vehicle_killed_unit_damage_effect
@@ -389,7 +389,7 @@ group matg 0x304 align 16 retail=0x284
     # medium, large), +0x10c u32 Halo 3 inheritance flags, +0x110 i16[2] first underwater proxy.
     0x0 string name -- V; h1-objects/src/base.rs:25
     0x4 string parent_name -- h1_convert::materials::sheet::PARENT_NAME
-    0x8 i16 parent_index reserved=1 -- V indexes parent_name in this material table, -1 at the root
+    0x8 i16 parent_index reserved=1 min=-1 -- V indexes parent_name in this material table, -1 at the root
     0xa flags16 flags bits=flammable|biomass
     0xc enum16 old_material_type values=dirt|sand|stone|snow|wood|metal_hollow|metal_thin|metal_thick|rubber|glass|force_field|grunt|hunter_armor|hunter_skin|elite|jackal|jackal_energy_shield|engineer_skin|engineer_force_field|flood_combat_form|flood_carrier_form|cyborg_armor|cyborg_energy_shield|human_armor|human_skin|sentinel|monitor|plastic|water|leaves|elite_energy_shield|ice|hunter_shield
     0xe i16 inheritance_depth reserved=1 -- V number of parent links to the root
@@ -423,7 +423,7 @@ group matg 0x304 align 16 retail=0x284
     0x10 u8[8] team_colors_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
     0x18 u8[8] team_names_reference reserved=1 -- V null on Xbox, no cache fixup
   0x160 block profile_colors 0xc align 4
-    0x0 f32[3] color view=rgb -- retail reference, RGB float triplet
+    0x0 f32[3] color view=rgb min=0 max=1 -- retail reference, RGB float triplet
   0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1-convert/src/globals.rs:331
   0x170 block start_levels 0x8 align 4 -- E 0x19c270: one element whose block lists the levels the game starts; boot/src/level_boot.rs:93; content/src/campaign_list.rs:9
     0x0 block levels 0x108 align 4 -- E 0x19c270; content/src/campaign_list.rs:42
@@ -610,7 +610,7 @@ group matg 0x304 align 16 retail=0x284
   0x2e4 tagref h3_script_damage groups=jpt! beside=falling_damage -- D engine extension: Halo 3 matg falling_damage `script_damage`
   0x2ec tagref h3_distance_damage groups=jpt! beside=falling_damage -- D engine extension: Halo 3 matg falling_damage `distance_damage`
   0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), the slots past Halo 2's: element 0 is slot 2 (brute spike), element 1 slot 3 (firebomb); Halo 2's grenades block holds slots 0 and 1 (human fragmentation, covenant plasma)
-    0x0 i16 maximum_count -- D Halo 3 grenades +0x0
+    0x0 i16 maximum_count min=0 -- D Halo 3 grenades +0x0
     0x2 pad 0x2 -- Alignment between the H3 extension count and throwing effect
     0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4
     0xc tagref equipment groups=eqip -- D Halo 3 grenades +0x24, the pickup

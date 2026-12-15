@@ -104,7 +104,8 @@ impl Game for Halo1 {
     }
 }
 
-// app: boot, web-runtime, h2-tools
+// app: boot::register_games (every main: h2, h2studio; register_level_build, the run),
+// web-runtime::content::register_games, h2-tools games_cmd::register
 h2_game::register(); h1_game::register(); h3_game::register(); campaign_evolved_game::register();
 game::sandbox::register_stores(); // boot, web-runtime: the level store's games are the registry's
 ```

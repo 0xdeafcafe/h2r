@@ -1160,6 +1160,12 @@ impl Row<'_> {
             out["value"] = degrees_json(&out["raw"]);
             out["file_value"] = degrees_json(&out["file_value"]);
         }
+        // The definition's range, and whether the value is outside it:
+        // flagged, never clamped (app/field_range.rs).
+        out["range"] = crate::app::field_range::json(f);
+        out["out_of_range"] = json!(
+            crate::app::field_range::outside(f, &crate::app::field_range::numbers(&tag_api::value(doc, tag, at, f))).is_some()
+        );
         out["mark"] = json!(mark(self).id());
         if axis(f, 0).is_some() {
             out["axes"] = Value::Array((0..).map_while(|i| axis(f, i)).map(Value::from).collect());

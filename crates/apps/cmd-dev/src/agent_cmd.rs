@@ -98,6 +98,7 @@ pub(crate) static HELP: Help = Help {
             ("hostperf", "host.perf: the newest host perf line"),
             ("hostmemory [report]", "host.memory: footprint, peak, queue sizes, reports"),
             ("hostmetrics", "host.metrics: tick cost, CPU and RSS"),
+            ("hostthreads [MS]", "host.threads: CPU per thread name over a window (default 1000 ms)"),
             ("hostaudit", "host.audit: coverage and attribution so far"),
             ("postmortem --pid <N>", "explain memory growth offline, from a process's recording"),
             ("postmortem [FILE]", "the same, from a saved recording (see h2 mem)"),
@@ -797,6 +798,13 @@ fn parse_call(words: &[String]) -> Result<(String, Value)> {
                 Some(_) => bail!("hostmemory takes only the optional argument report"),
             },
         ),
+        "hostthreads" => (
+            method::HOST_THREADS,
+            match arg {
+                None => Value::Null,
+                Some(_) => json!({ "window_ms": number(arg, "hostthreads")? }),
+            },
+        ),
         "query" => (method::WORLD_QUERY, json_arg(arg)?),
         "loads" => (
             method::LOAD_TIMELINE,
@@ -1157,6 +1165,8 @@ mod tests {
         assert_eq!(c("hostmemory report"), ("host.memory".into(), json!({"report": true})));
         assert_eq!(c("hostperf"), ("host.perf".into(), Value::Null));
         assert_eq!(c("hostmetrics"), ("host.metrics".into(), Value::Null));
+        assert_eq!(c("hostthreads"), ("host.threads".into(), Value::Null));
+        assert_eq!(c("hostthreads 250"), ("host.threads".into(), json!({"window_ms": 250})));
         assert_eq!(c("ui"), ("ui.screen".into(), Value::Null));
         assert_eq!(c("render"), ("render.stats".into(), Value::Null));
         assert_eq!(c("flatmem"), ("profile.memory".into(), Value::Null));

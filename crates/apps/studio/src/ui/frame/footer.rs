@@ -360,6 +360,8 @@ fn activity(ui: &Ui, app: &mut App, room: Cell, work: &Work) -> f32 {
     }
     if clicked && imports {
         app.imports_show(true, None);
+    } else if clicked && lead.key == "extract" {
+        app.extract_show();
     } else if clicked {
         app.frame.drawer = Some(Drawer::Jobs);
         app.jobs.focus = Some(lead.key.clone());
@@ -387,7 +389,14 @@ fn work_tip(ui: &Ui, work: &Work, imports: bool) {
             }
             ui.dummy([TIP_W, ui.text_line_height() + 4.0]);
         }
-        ui.text_colored(theme::FAINT, if imports { "Click to open Imports" } else { "Click to open Jobs" });
+        let opens = if imports {
+            "Click to open Imports"
+        } else if work.lead().key == "extract" {
+            "Click to open Extract"
+        } else {
+            "Click to open Jobs"
+        };
+        ui.text_colored(theme::FAINT, opens);
     });
 }
 
@@ -495,10 +504,8 @@ mod tests {
         let bounds = layout(row, [100.0; 5], slot.reserve());
         for _ in 0..2 {
             h.draw(|ui| {
-                ui.window("##drawer-row")
+                crate::ui::controls::anchored_window(ui, "##drawer-row", crate::ui::controls::Host { pos: row.pos, size: row.size }, crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], WindowFlags::NO_DECORATION)
                     .size(row.size, Condition::Always)
-                    .position(row.pos, Condition::Always)
-                    .flags(WindowFlags::NO_DECORATION)
                     .build(|| draw_slot(ui, &mut app, bounds.status, slot));
             })
             .unwrap();

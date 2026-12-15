@@ -17,7 +17,7 @@
 //! list neither commits the typed text nor closes the list
 //! ([`Open::press`]); the text is committed by a later click elsewhere if
 //! the press chose nothing.
-use dear_imgui_rs::{Condition, Key, MouseButton, WindowFlags};
+use dear_imgui_rs::{Key, MouseButton, WindowFlags};
 use map::TagId;
 use tags::registry::Field;
 
@@ -264,9 +264,7 @@ impl Cx<'_, '_> {
                 | WindowFlags::NO_NAV
                 | WindowFlags::NO_DOCKING;
             let open = &*open;
-            ui.window(format!("##string-ids-{:x}-{a:x}", self.tag.0))
-                .flags(flags)
-                .position(open.anchor, Condition::Always)
+            crate::ui::controls::anchored_window(ui, &format!("##string-ids-{:x}-{a:x}", self.tag.0), crate::ui::controls::Host::point(open.anchor), crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], flags)
                 .build(|| {
                     // Over the panel that holds the box, even once it is
                     // clicked (a plain window falls behind it).

@@ -42,7 +42,9 @@ use super::kinds::{self, Editor};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
+mod tool_pages;
 mod view;
+pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
@@ -451,6 +453,9 @@ pub struct Tabs {
     /// The link pages open in the strip, in the order they opened, each
     /// with the link it was last on ([`App::sync_pages`]).
     links: Vec<(LinkPage, super::frame::Link)>,
+    /// Each tool page's switch and tab as last synced
+    /// ([`App::sync_tool_pages`]).
+    tools: tool_pages::Seen,
     /// The level open in flight (its load generation) and the page in
     /// front once it started: landing, the map's tab comes to the front
     /// only while that page still is ([`App::sync_tool_tabs`]).
