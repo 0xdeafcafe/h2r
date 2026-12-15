@@ -28,7 +28,10 @@ part tables (`h1_campaign::structure::Prepared::write_wide`; the path is
 the multiplayer converter's,
 [multiplayer-structure.md](../multiplayer/multiplayer-structure.md)).
 The BSP's notes say which path it took and why. A collision BSP past a
-`u16` field is refused by name (`h1_convert::collision::past_u16`).
+`u16` field is refused by name (`h1_convert::collision::past_u16`): the
+campaign's pathfinding (`pathfind::generate`) and instanced geometry MOPP
+(`Instances::level_mopp`) read the `u16` form. A multiplayer level takes
+the wide form instead.
 
 ### Placed bipeds
 

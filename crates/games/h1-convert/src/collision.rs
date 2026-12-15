@@ -698,12 +698,99 @@ pub fn wide(src: &CollisionBsp) -> Result<level_geo::wide_bsp::WideBsp> {
     })
 }
 
-/// [`convert`]'s refusal of `src` for map `map`, named for what stops the
-/// level: when the BSP is past a `u16` field and its [`wide`] form
-/// converts, the refusal says the wide form is there and that the
-/// converter's steps after it (the leaf triangles, the scenery merged into
-/// the BSP, the placement and bounds checks, the MOPP and the `sbsp`
-/// collision block) read Halo 2's `u16` form. Any other error is `e`.
+/// A structure's converted collision BSP: Halo 2's `u16` form when every
+/// index fits, else the neutral wide form ([`wide`]), which the level
+/// carries in its `wgeo` tag while its `sbsp` keeps the empty collision
+/// header a wide twin keeps (docs/engine/wide-geometry.md, "The neutral
+/// entry").
+#[derive(Clone, Debug, PartialEq)]
+pub enum LevelBsp {
+    Retail(Bsp),
+    Wide(level_geo::wide_bsp::WideBsp),
+}
+
+impl LevelBsp {
+    /// The BSP as the tree checks and walks read it.
+    pub fn tree(&self) -> &dyn Tree {
+        match self {
+            Self::Retail(b) => b,
+            Self::Wide(w) => w,
+        }
+    }
+
+    /// The wide form; none on a retail level.
+    pub fn wide(&self) -> Option<&level_geo::wide_bsp::WideBsp> {
+        match self {
+            Self::Retail(_) => None,
+            Self::Wide(w) => Some(w),
+        }
+    }
+
+    /// The `u16` form; none on a wide level.
+    pub fn retail(&self) -> Option<&Bsp> {
+        match self {
+            Self::Retail(b) => Some(b),
+            Self::Wide(_) => None,
+        }
+    }
+
+    /// Each surface's collision material (`u16::MAX` none).
+    pub fn materials(&self) -> Vec<u16> {
+        match self {
+            Self::Retail(b) => b.surfaces.iter().map(|s| s.material).collect(),
+            Self::Wide(w) => w.surfaces.iter().map(|s| s.material).collect(),
+        }
+    }
+
+    /// The level's `wgeo` collision on a wide level ([`wide_collision`]);
+    /// none on a retail one.
+    pub fn wgeo(&self) -> std::result::Result<Option<level_geo::entry::Wgeo>, String> {
+        match self {
+            Self::Retail(_) => Ok(None),
+            Self::Wide(w) => wide_collision(w.clone()).map(Some),
+        }
+    }
+
+    /// The structure's MOPP code (`sbsp+0x1e0`): over the structure
+    /// surfaces keyed by index on a retail level
+    /// ([`crate::convert::structure_mopp`]), over the collidables keyed
+    /// type 7 on a wide one, as the twin writes it (the `wgeo`
+    /// collision's MOPP).
+    pub fn mopp(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::Retail(b) => crate::convert::structure_mopp(b),
+            Self::Wide(_) => match self.wgeo() {
+                Ok(Some(w)) => w.collision.map(|c| c.mopp).ok_or(Error::Invalid("the wide collision wrote no MOPP")),
+                Ok(None) => Err(Error::Invalid("the wide collision wrote no wgeo")),
+                Err(e) => Err(Error::CollisionWide(e)),
+            },
+        }
+    }
+}
+
+/// `src` converted for a level: Halo 2's `u16` form ([`convert`]), or past
+/// a `u16` field the neutral wide form ([`wide`]) under the same bounds
+/// ([`check_bounds`]). A BSP the wide form refuses too is refused with
+/// [`convert`]'s error.
+pub fn convert_level(src: &CollisionBsp) -> Result<LevelBsp> {
+    match convert(src) {
+        Ok(b) => Ok(LevelBsp::Retail(b)),
+        Err(e @ Error::TooBig { .. }) => {
+            let w = wide(src).map_err(|_| e)?;
+            check_bounds(&w)?;
+            Ok(LevelBsp::Wide(w))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// A campaign BSP's refusal of `src` for map `map`, named for what stops
+/// it: when the BSP is past a `u16` field and its [`wide`] form converts,
+/// the refusal says the wide form is there and that the campaign's steps
+/// after it (its pathfinding, `pathfind::generate`, and its instanced
+/// geometry's MOPP, `Instances::level_mopp`) read Halo 2's `u16` form. A
+/// multiplayer level takes the wide form ([`convert_level`]). Any other
+/// error is `e`.
 pub fn past_u16(map: &str, src: &CollisionBsp, e: Error) -> Error {
     if !matches!(e, Error::TooBig { .. }) {
         return e;
@@ -713,10 +800,9 @@ pub fn past_u16(map: &str, src: &CollisionBsp, e: Error) -> Error {
             map,
             "collision",
             format!(
-                "{e}: the BSP converts to the wide form (collision::wide) and its wgeo collision writes \
-                 (collision::wide_collision), but the leaf triangles, the scenery merge, the placement and \
-                 bounds checks, the MOPP and the sbsp collision block read Halo 2's u16 form \
-                 (docs/engine/wide-geometry.md, \"The neutral entry\")"
+                "{e}: the BSP converts to the wide form (collision::wide), but a campaign BSP's \
+                 pathfinding (pathfind::generate) and instanced geometry MOPP (Instances::level_mopp) \
+                 read Halo 2's u16 form (docs/engine/wide-geometry.md, \"The neutral entry\")"
             ),
         ),
         Err(_) => e,
@@ -795,6 +881,27 @@ mod wide_tests {
         let w = wide(&far).unwrap();
         check_bounds(&w).unwrap();
         assert_eq!(locate(&w, [0.5, 0.5, 0.5]), Some(0));
+    }
+
+    /// A level whose BSP fits stays in the `u16` form; past a `u16` field it
+    /// takes the wide form, whose MOPP is the `wgeo` collision's (type 7
+    /// keys, as the twin writes them).
+    #[test]
+    fn a_level_past_a_u16_field_converts_to_the_wide_form_with_its_mopp() {
+        assert!(matches!(convert_level(&crate::tests::room()).unwrap(), LevelBsp::Retail(_)));
+        let mut far = crate::tests::room();
+        let last = far.vertices.len() - 1;
+        far.vertices.resize(70_001, far.vertices[last]);
+        far.edges[0].start_vertex = 70_000;
+        let level = convert_level(&far).unwrap();
+        let LevelBsp::Wide(w) = &level else { panic!("the wide form") };
+        assert_eq!(w, &wide(&far).unwrap());
+        assert!(level.retail().is_none());
+        assert_eq!(level.tree().leaf_count(), far.leaves.len());
+        assert_eq!(level.materials().len(), far.surfaces.len());
+        let code = level.mopp().unwrap();
+        assert!(!code.is_empty());
+        assert_eq!(code, level.wgeo().unwrap().unwrap().collision.unwrap().mopp);
     }
 
     /// What the wide form still holds in a narrower field is refused by name.
