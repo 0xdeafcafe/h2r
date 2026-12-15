@@ -521,7 +521,26 @@ pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
 /// ([`bodies_after_tint`], the condition `SkyDraw::encode_sky` takes for its
 /// after-the-tint path: a cut sky, the last stage laying the bodies).
 pub fn night_sky_now() -> bool {
-    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| bodies_after_tint(&t))
+    crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && plan_tint().is_some_and(|t| bodies_after_tint(&t))
+}
+
+/// The tint the sky's planning decides by ([`night_sky_now`],
+/// `sky_bodies::painted_sun_off`): the noted one, else the tint for the live
+/// sun from the tag's, the one the sky stage and the world stage resolve
+/// (`sky_draw::bodies_tint`, `GpuWorld::sun_frame`). The plan runs on the
+/// game's thread while the render thread walks a frame, and each walk clears
+/// the noted light and tint at its start until its world stage notes them
+/// again: a plan that read the notes alone in that window took the divided
+/// path at dusk, the bodies clipped red towards the sun and blue away from it,
+/// and flickered between the two paths frame to frame.
+pub fn plan_tint() -> Option<crate::atmosphere::SkyTint> {
+    plan_tint_of(crate::atmosphere::noted_tint(), crate::sun_live::noted_tag(), crate::sun_live::light)
+}
+
+fn plan_tint_of(
+    noted: Option<crate::atmosphere::SkyTint>, tag: Option<[f32; 3]>, light: impl FnOnce([f32; 3]) -> crate::day_cycle::Light,
+) -> Option<crate::atmosphere::SkyTint> {
+    noted.or_else(|| tag.map(|tag| crate::atmosphere::tint(light(tag).to_sun, tag)))
 }
 
 /// What the draw threads saw this frame (`render.environment`'s
@@ -971,6 +990,32 @@ mod tests {
         assert_eq!(night_planned(), Some(true));
         note_night_planned(false);
         assert_eq!(night_planned(), Some(false));
+    }
+
+    /// A plan made while the walk has cleared its notes (the start of a walk,
+    /// before its world stage notes the sun) decides as a plan made after
+    /// them: at dusk both lay the bodies after the tint, so the path never
+    /// flips frame to frame and a body is never divided by a dusk tint.
+    #[test]
+    fn the_plan_decides_dusk_whether_or_not_the_walk_has_noted_its_tint() {
+        use crate::day_cycle::Light;
+        let tag = [0.5, 0.0, 0.866_025_4];
+        for elevation in [6.0f32, 4.0, 2.0, 0.5, 0.0, -1.0, -4.0, -10.0] {
+            let (s, c) = elevation.to_radians().sin_cos();
+            let dusk = [c * 0.6, c * 0.8, s];
+            let noted = crate::atmosphere::tint(dusk, tag);
+            let walked = plan_tint_of(Some(noted), Some(tag), |_| unreachable!("a noted tint is taken as it is"));
+            let cleared = plan_tint_of(None, Some(tag), |t| {
+                assert_eq!(t, tag);
+                Light::sun(dusk)
+            });
+            assert_eq!(walked, cleared, "{elevation} degrees");
+            let t = cleared.expect("a tag gives a tint");
+            assert!(bodies_after_tint(&t), "{elevation} degrees: the dusk tint takes something off a body");
+            let rows = std::iter::once(t.zenith).chain(t.toward).chain(t.away).chain(std::iter::once(t.glow));
+            assert!(rows.flatten().all(|v| v.is_finite() && v >= 0.0), "{elevation} degrees: {t:?}");
+        }
+        assert_eq!(plan_tint_of(None, None, |_| unreachable!()), None, "no sun noted ever: no tint");
     }
 
     /// A shared triangle edge is blended once: a 50% texel on a quad's

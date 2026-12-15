@@ -2252,9 +2252,15 @@ fn load_ready(
                 logging::info!(target: "native_world", "{} BSP {}: the level's sky names no sun; Dynamic draws the sky term and local lights alone until a bundle names one", key.map, key.index);
             }
             match sky {
-                Ok(missing) => {
-                    if *missing > 0 {
-                        logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm or animated frames); they draw retail's page under Dynamic", key.map, key.index);
+                Ok(_) => {
+                    // Every lit surface off Dynamic, once each by its shader's name.
+                    for (material, why) in set.sky_gaps() {
+                        let name = shader_name(&mut map, &layer3.shaders, material);
+                        logging::gap!((), "{} BSP {}: {name} is not lit by Dynamic ({why}); it draws retail's lightmap page under Dynamic", key.map, key.index);
+                    }
+                    for material in native_render::level_world::vertex_lit_materials(&layer3.implementations, native.iter().copied()) {
+                        let name = shader_name(&mut map, &layer3.shaders, material);
+                        logging::gap!((), "{} BSP {}: {name} is not lit by Dynamic (a per-vertex lit placement: its pass reads the baked vertex colour, which has no Dynamic arm); it draws retail's vertex light under Dynamic", key.map, key.index);
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
@@ -2540,6 +2546,14 @@ fn top_rejections(refused: &Refused) -> Vec<(String, usize)> {
 /// The coverage of one load on stderr: how many materials (and parts)
 /// draw natively, then one line per reason the rest stay on the guest,
 /// most parts first, with a material that has it.
+/// The tag name of material `material`'s shader, else its index.
+fn shader_name<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, shaders: &[TagId], material: u16) -> String {
+    shaders
+        .get(usize::from(material))
+        .and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone()))
+        .unwrap_or_else(|| format!("material {material}"))
+}
+
 fn log_coverage<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     world: &World,
@@ -3272,6 +3286,15 @@ mod tests {
         let unlit = Layer3Materials::group(&mut menu, &shaders, false, &modes);
         assert_eq!(unlit.shaders, shaders);
         assert_eq!(unlit.implementations, [3, 3]);
+    }
+
+    /// Only the natively drawn per-vertex lit materials are named as off
+    /// Dynamic: a per-pixel one takes the arm, a guest one is not drawn here.
+    #[test]
+    fn the_per_vertex_lit_native_materials_are_the_dynamic_gaps() {
+        let implementations = [0, 1, 1, 3, 1];
+        let native: HashSet<u16> = [0, 2, 3, 4].into_iter().collect();
+        assert_eq!(native_render::level_world::vertex_lit_materials(&implementations, native.iter().copied()), [2, 4]);
     }
 
     #[test]
