@@ -2,7 +2,7 @@
 //! bitmap tag, with the bitmap wrapped on an object beside it. The tool
 //! strip runs along the top (the brush wraps to a second row when narrow);
 //! the image fills the pane with the UV wires of the model in edit mode
-//! over it, fitted until zoomed by hand; **In use** sits beside it (below
+//! over it, at 1:1 when it fits and fitted when not, until zoomed by hand; **In use** sits beside it (below
 //! it when the two cannot both keep their width, [`layout`]): the bitmap on
 //! an object of the map that uses it, or on a shape, turned by a drag; the
 //! layers, the mips and the file are folds under them. Every button calls the `App::pixels_*`
@@ -76,6 +76,13 @@ fn layout(avail: [f32; 2], gap: f32) -> Layout {
     }
 }
 
+/// The zoom an image opens at, and keeps until zoomed by hand: 1:1 when
+/// the whole image fits the room, else [`fit_zoom`]. A small image is
+/// never blown up.
+fn open_zoom(room: [f32; 2], w: u32, h: u32) -> f32 {
+    fit_zoom(room, w, h).min(1.0)
+}
+
 /// The zoom that shows all of a `w` x `h` image in `room`.
 fn fit_zoom(room: [f32; 2], w: u32, h: u32) -> f32 {
     ((room[0] - 4.0) / w.max(1) as f32)
@@ -119,9 +126,11 @@ pub struct PixelsUi {
     image: Option<((u64, usize, Channels), Arc<Picture>)>,
     /// The mip chain's pictures at a revision.
     mips: Option<(u64, Vec<Arc<Picture>>)>,
-    /// The zoom was set by hand: otherwise the image stays fitted as the
-    /// pane resizes.
+    /// The zoom was set by hand: otherwise the image keeps its open zoom
+    /// (or its fit, after **Fit**) as the pane resizes.
     manual_zoom: bool,
+    /// **Fit** was asked: the image fills the room, a small one too.
+    fit: bool,
     /// The **In use** picker's search.
     find: String,
 }
@@ -162,6 +171,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         st.viewed = Some(want.clone());
         app.bitmap_preview.recall(&want);
         st.manual_zoom = false;
+        st.fit = false;
         st.find.clear();
         st.image = None;
         st.mips = None;
@@ -326,6 +336,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     // The view row: Fit and 1:1, the channels, the UV wires, the scale.
     if controls::ghost(ui, "Fit", "px-zoom-fit") {
         st.manual_zoom = false;
+        st.fit = true;
     }
     ui.same_line();
     if controls::ghost(ui, "1:1", "px-zoom-1") {
@@ -347,7 +358,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     ui.text_disabled(format!(
         "{:.0}%{}",
         app.pixels.zoom * 100.0,
-        if st.manual_zoom { "" } else { " fit" }
+        if st.manual_zoom || app.pixels.zoom == 1.0 { "" } else { " fit" }
     ));
     if app.pixels.show_wires {
         app.pixels_wires();
@@ -389,7 +400,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     // zoom past the well grows it.
     let room = ui.content_region_avail();
     if !st.manual_zoom {
-        app.pixels.zoom = fit_zoom(room, w, h);
+        app.pixels.zoom = if st.fit { fit_zoom(room, w, h) } else { open_zoom(room, w, h) };
     }
     let zoom = app.pixels.zoom;
     let size = [w as f32 * zoom, h as f32 * zoom];
@@ -940,6 +951,15 @@ mod tests {
         }
         assert!(fit_zoom([900.0, 900.0], 256, 256) > fit_zoom([300.0, 900.0], 256, 256));
         assert_eq!(fit_zoom([900.0, 900.0], 1, 1), 32.0);
+    }
+
+    /// An image opens at 1:1 when it fits, fitted when it does not.
+    #[test]
+    fn an_image_opens_at_one_to_one_when_it_fits() {
+        assert_eq!(open_zoom([900.0, 900.0], 256, 256), 1.0);
+        assert_eq!(open_zoom([900.0, 900.0], 1, 1), 1.0, "never blown up");
+        let z = open_zoom([300.0, 900.0], 1024, 256);
+        assert!(z < 1.0 && 1024.0 * z <= 300.0, "{z}");
     }
 
     #[test]
