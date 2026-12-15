@@ -428,7 +428,16 @@ fn pose_words_follow_halo_1s_vehicle_pose() {
         gear: 0,
         suspension: vec![10, 40],
     };
-    assert_eq!(tail.events, vec![posed, StepEvent::Animate]);
+    assert_eq!(tail.events, vec![posed.clone(), StepEvent::Animate]);
+
+    // A flier's flight word is Halo 2's thrust by the driver's power: 0
+    // empty, half at half power.
+    for (power, want) in [(0.0, 0.0), (0.5, 0.3125)] {
+        let input = Input { attached: true, control: Control { power: [power, 0.0], ..Control::default() }, ..Input::default() };
+        let tail = ran(step(&mut o, &words(Type::Flying), &t, Some(&p), &[], &input, &mut Plane::ground(0.0)));
+        let Some(StepEvent::Pose { flight, .. }) = tail.events.first() else { panic!("a pose: {:?}", tail.events) };
+        assert_eq!(*flight, want);
+    }
 
     // No graph, no pose and no animation.
     let tail = ran(step(&mut o, &words(Type::Turret), &bare(), Some(&p), &[], &input, &mut Plane::ground(0.0)));
