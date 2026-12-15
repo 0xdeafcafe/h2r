@@ -32,6 +32,7 @@ pub(crate) mod spatial;
 pub(crate) mod visit;
 pub(crate) mod unit_aim;
 mod weld;
+pub mod weld_leaves;
 mod weapon_slots;
 mod broadphase;
 mod motion;
@@ -254,6 +255,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
     ("engine::sim_physics::world", world::GUEST_CALLS),
+    ("engine::sim_physics::weld_leaves", weld_leaves::GUEST_CALLS),
 ];
 
 /// Physics segments also installed by the object bodies in sim-native.

@@ -162,6 +162,27 @@ fn commit_step(
     }
 }
 
+/// A weld leaf from `leaf`: a guest call is made with the leaf's esp, ecx
+/// and arguments already set, its return token where retail has its return
+/// address, and the leaf resumes when it returns; a return goes to the
+/// leaf's caller.
+fn leaf_step(cpu: &mut CpuAbi, ctx: &mut ExecCtx, leaf: engine::sim_physics::weld_leaves::Leaf) -> Result<TransferAbi, GuestFault> {
+    use engine::sim_physics::weld_leaves::{self, Leaf};
+    match leaf {
+        Leaf::Done { target } => Ok(TransferAbi::ret(target)),
+        Leaf::Call { target, then } => {
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), target, "physics.weld.leaf", move |cpu, ctx| {
+                let leaf = {
+                    let mut mem = ctx.memory();
+                    weld_leaves::resume(then, cpu, &mut mem)?
+                };
+                leaf_step(cpu, ctx, leaf)
+            })
+        }
+    }
+}
+
 /// A world entry's frame replay when its model takes the state, else the
 /// original.
 fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
@@ -241,6 +262,24 @@ fn install_physics(b: &mut Builder) {
         .context_only()
         .replaces_guest()
         .after_feature("sim-submix");
+    // The weld pass's leaves, whole: Rust kernels whose only guest calls
+    // are the memory system's virtuals and the array growth, each made at
+    // retail's esp with the leaf resumed on its return (`leaf_step`), so
+    // their lifted bodies leave the lift
+    // (docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    for &point in engine::sim_physics::weld_leaves::POINTS {
+        b.raw()
+            .implement(point, PHYSICS, |cpu, ctx, pc| {
+                let leaf = {
+                    let mut mem = ctx.memory();
+                    engine::sim_physics::weld_leaves::enter(pc, cpu, &mut mem)?
+                };
+                leaf_step(cpu, ctx, leaf)
+            })
+            .context_only()
+            .replaces_guest()
+            .after_feature("sim-submix");
+    }
     // The convex agent's process call: a declined call runs the lifted
     // original. Ordered as the other world entries.
     let convex = &points::HAVOK_CONVEX_PROCESS;
@@ -474,6 +513,12 @@ mod tests {
         for point in [&points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CLOSEST_QUERY] {
             assert!(plan.chains[&point.base].implement.as_ref().unwrap().replaces_guest(), "{:?}", point.name);
         }
+        // The weld leaves are Rust whole: no resume sites, no lifted body.
+        for point in engine::sim_physics::weld_leaves::POINTS {
+            let hook = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(hook.label, PHYSICS);
+            assert!(hook.replaces_guest() && hook.continuation_sites().0.is_empty(), "{:?}", point.name);
+        }
         // The broadphase batch is one implementation; both motion methods
         // and the MOPP box query keep their observer pairs.
         let chain = &plan.chains[&points::HAVOK_BROADPHASE_BATCH.base];
@@ -498,9 +543,9 @@ mod tests {
         assert!(chain.implement.is_none() && chain.before.len() == 1);
         assert_eq!(
             plan.chains.len(),
-            // 14 physics arms, the contact listener and the four lifecycle
-            // drivers.
-            PHYSICS_PORTS.len() + 14 + 1 + 4,
+            // 14 physics arms, the weld leaves, the contact listener and the
+            // four lifecycle drivers.
+            PHYSICS_PORTS.len() + 14 + engine::sim_physics::weld_leaves::POINTS.len() + 1 + 4,
             "unexpected extra chains"
         );
     }

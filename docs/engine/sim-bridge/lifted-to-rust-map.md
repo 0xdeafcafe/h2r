@@ -952,3 +952,7 @@ The differential (`sim_object_callouts/tests.rs`) runs each lifted body against 
 ## Physics component pool
 
 `0x1cec30`, the physics component array's setup, is a typed entry marked `replaces_guest` (`sim_bridge::sim_physics_components`, its `TYPED` row; point `PHYSICS_COMPONENTS_INITIALIZE`) over `sim_objects::physics_components::initialize`, at `sim_objects::limits::PHYSICS_LIMITS` (`RETAIL`: 512 components). Its one guest call is the system allocator `0x11ca20` (`ecx` `[0x468758]`, the bytes on the stack, `ret 4`); `0x16b5f0` is `DatumArray::initialize_contiguous`. [havok-runtime.md](../sim-havok/havok-runtime.md), "The component pool", has the sequence, the limit and the differential (`sim_physics_components/tests.rs`).
+
+## Weld pass leaves
+
+The weld pass's seven leaves are typed entries marked `replaces_guest` (`sim_bridge::sim_physics`, `leaf_step`) over `engine::sim_physics::weld_leaves`: `0x2da730` (`HAVOK_ROTATE`), `0x2f97e0` (`HAVOK_WELD_TEST`), `0x2f9b40` (`HAVOK_WELD_ASSIGN`), `0x2f9c10` (`HAVOK_WELD_ARRAY_NEW`), `0x2f9ca0` (`HAVOK_WELD_ARRAY_FREE`), `0x2f9e80` (`HAVOK_WELD_PUSH`) and `0x2fa0d0` (`HAVOK_WELD`). Their guest calls are the memory system's virtuals `[vt+0x14]`, `[vt+0x24]`, `[vt+0x28]` and the array growth `0x2d91d0`, each at retail's `ESP`. [havok-collide.md](../sim-havok/havok-collide.md), "The weld pass", has the record, the stale-bytes rule and the differential (`weld_leaves_differential.rs`).
