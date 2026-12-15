@@ -9,6 +9,16 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+/// What boot registers before any game starts: the games whose health and
+/// HUD models a sandbox word names (`game_registry`). Idempotent; a test
+/// that resolves a model word calls it first.
+#[cfg(test)]
+pub(crate) fn register_games() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+}
+
 // Build and load: `crate::fallback`, `crate::tier`, `stamp_path` and the
 // rest are `recomp`'s.
 pub use recomp::*;

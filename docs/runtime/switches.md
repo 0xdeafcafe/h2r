@@ -400,7 +400,7 @@ person reading a process environment can tell what set them.
 
 | Switch | What |
 |---|---|
-| `H2_HEALTH_MODEL` | `halo1` or `halo2`: debug override of the health model chosen per map (`crates/extensions/game-core/src/health.rs`). |
+| `H2_HEALTH_MODEL` | a registered health model's word (`halo1`, `halo2`): debug override of the health model chosen per map; another word is ignored with a warning naming the registered ones (`crates/extensions/game-core/src/health.rs`). |
 | `H2_BOT_AIM_MODEL` | `code` or `net`: the aim model for bots whose tuning names none; anything else keeps `code` (`crates/live/bots/src/tuning.rs`). |
 | `H2_PHANTOM_LOBBY` | `0`: phantom bots join only a running game and leave when it ends, not the lobby ([bots.md](../live/bots/bots.md)). |
 | `H2_ANIM_GRAPH_TRACE` | `1`: print each animation manager graph bind (`mgr+0x68`: the manager, graph, writer, owning object and whether it names a live `jmad`), and stop by name when a bad graph reaches the action lookup `1cc2f0` (`crates/engine/engine/src/sim_anim/manager/graph_trace.rs`, [animation-manager.md](../engine/sim-anim/animation-manager.md#graph-lookup)). |

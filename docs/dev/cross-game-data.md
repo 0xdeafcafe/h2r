@@ -26,7 +26,7 @@ rule that must hold: no code, in any crate, names two games.
 | A new game costs | a converter, steps, and a fix for each mix that breaks | a converter, steps, a sandbox file |
 | A gap in a mix is found | by playing it | by the build, listed per object |
 | A gap is closed | by a field and a branch for that pair of games | by the ladder below, the same for every pair |
-| Engine knows games | `MovementModel::Halo3`, `TagFormat::Halo1`, `HudStyle::Halo3`, `h3_` fields | a model word a game registers |
+| Engine knows games | `MovementModel::Halo3`, `TagFormat::Halo1`, `h3_` fields | a model word a game registers |
 
 ## Terms
 
@@ -411,7 +411,7 @@ the facet's home, not by the tag's source format.
 |---|---|
 | each step's maths and its own state store | `MovementModel::{Halo1,Halo2,Halo3}`: a model is a registered word |
 | each game's needs and what its HUD parts mean | `claims(format: TagFormat)` on every step trait: the registry routes by home |
-| each game's shader families and frame stages | `HudStyle::{Halo1,Halo3}` and the sensor constants: `hud.sensor` is data |
+| each game's shader families and frame stages | `HudStyle`'s game arms and the sensor constants: a HUD model a game registers, its sensor from the HUD layout data (built, [game-capabilities.md](game-capabilities.md#health-and-hud-models)) |
 | the converter | `sandbox::Game`: `health`, `hud` and `movement` are model words |
 
 `TagFormat` stays as a tag's provenance for tools (`bipd·h3` in Studio) and
@@ -423,7 +423,6 @@ for a shader family's claim. The simulation stops reading it.
 |---|---|---|---|
 | Halo 1's and Halo 2's HUDs swap at game start from a manifest | `game_core::hud_swap` | a third HUD needs a third manifest field | `unit.hud` and `weapon.hud` at build; the swap stays only for packaged maps |
 | The health widget is added or removed by which game `health` is | `workspace::sandbox_health` | one widget, one game's layout | `hud.parts`, a need of the model |
-| The sensor centre is a constant per HUD style | `hud_swap::Sensor`, `HALO3_SENSOR` | an enum arm per game | `hud.sensor` |
 | The Elite row carries camera and vitality overrides | `sandbox::Elite`, `EliteDoc` | fields for one borrowed unit | rung 4 for a borrowed role |
 | The match carries one game's movement numbers in the globals | the `matg` movement extension, `steps::MovementTable`, `movement::Data::globals` | one block per game, bipeds only | `unit.movement`, rungs 2 and 4 |
 | Globals parts are four struct fields | `sandbox::GlobalSheets`, `sandbox_globals` | a new part is a new field and branch | `globals.*` facets with an axis each |
@@ -440,7 +439,7 @@ it replaces in the same branch.
 |---|---|---|---|---|
 | 0 | Registry and report (built) | the facet catalogue as data (`facets.yaml`), `h2 sandbox explain <mix>`, the home table beside `formats` (`ImageEntry::homes`) | nothing | the report of today's mixes matches what the patches did, one difference named (`sandbox_the_ladder_fills_todays_mixes_as_the_patches_did`) |
 | 1 | HUD references (built) | the ladder for `unit.hud` and `weapon.hud`, `homes` and `donors` in the sandbox files | `Sandbox::unit_huds`, `Sandbox::weapon_huds`, `Elite::hud` (`player.elite.hud`) | the HUD tests pass on the ladder (`sandbox_unit_hud_tests`, `sandbox_weapon_hud_tests`, the Elite HUD test in `level_sandbox_tests`) |
-| 2 | HUD parts and sensor | `hud.parts`, `hud.sensor`, `hud.alarms` in the sandbox files | `sandbox_health`, the sensor constants, `HudStyle`'s game arms | `hud.render` of each mix in Studio |
+| 2 | HUD parts and sensor (sensor built: the HUD model's `SensorCentre`, `Layout` reading `content/modes/hud-layouts.yaml`; `HudStyle` names no game) | `hud.parts`, `hud.alarms` in the sandbox files | `sandbox_health` | `hud.render` of each mix in Studio |
 | 3 | Globals | `globals.*` with axes | `GlobalSheets`' fields, the level-game test for materials | `sandbox_globals_tests` |
 | 4 | Unit feel | fills for `unit.movement`, `.vitality`, `.melee`, `.camera`; `donors` in the sandbox files | the `matg` movement block, `MovementTable`, `Data::globals`, `Elite::{camera,vitality}` | the headless behaviour suite per Gameplay |
 | 5 | Model words and one router: replaced by [game-capabilities.md](game-capabilities.md), "Migration" | registered models, `needs`, routing by home | the three game enums, every `claims(format)` | `cargo xtask crate-graph layers --check`, a grep for game names in engine crates |

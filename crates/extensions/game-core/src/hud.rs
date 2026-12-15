@@ -1,13 +1,15 @@
-//! Which HUD a game shows: the `hud` of the sandbox the loaded level's
-//! image was built for (docs/games/h1/asset-store.md, "Settings"), Halo 2's
-//! for a level served from its own file. No setting of the player's
-//! decides it.
+//! Which HUD a game shows: the HUD model the `hud` word of the sandbox the
+//! loaded level's image was built for names (docs/games/h1/asset-store.md,
+//! "Settings"; docs/dev/game-capabilities.md), the host's for a level served
+//! from its own file. No setting of the player's decides it.
 //!
-//! The game-start observer publishes the active style. The loaded
+//! A word is a registered game's key, and what its HUD model does (where
+//! the sensor centres, which energy weapon HUDs it prefers) is the
+//! `game_registry::Hud` that game registers; nothing here asks which game
+//! it is. The game-start observer publishes the active style. The loaded
 //! map's tag index supplies the matching weapon HUD for the Pogo Stick.
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use hooks::{BuildError, Builder, Manifest};
 
@@ -26,22 +28,12 @@ static POGO: Mutex<PogoHud> = Mutex::new(PogoHud {
     battery: [None; SEATS],
 });
 
+/// The stick's kit definition and the weapon HUD it draws through: the
+/// style's energy weapon HUDs first, then the host's.
 fn energy_hud(style: HudStyle, mut find: impl FnMut(&str) -> Option<u32>) -> Option<(u32, u32)> {
     let source = find(&format!(r"{}\pogo", pogo::FOLDER))?;
-    let preferred: &[&str] = match style {
-        HudStyle::Halo1 => &[
-            r"halo1\weapons\plasma rifle\plasma rifle_h1_weapon_hud",
-            r"halo1\weapons\plasma pistol\plasma pistol_h1_weapon_hud",
-        ],
-        HudStyle::Halo3 => &[
-            r"halo3\ui\chud\sword_h3_hud",
-            r"halo3\ui\chud\plasma_rifle_h3_hud",
-            r"halo3\ui\chud\plasma_pistol_h3_hud",
-        ],
-        HudStyle::Halo2 => &[],
-    };
-    let common = [r"ui\hud\plasma_sword", r"ui\hud\pr_hud", r"ui\hud\pp_test"];
-    let native = preferred.iter().chain(&common).find_map(|path| find(path))?;
+    let host = HudStyle::host().model.energy_huds;
+    let native = style.model.energy_huds.iter().chain(host).find_map(|path| find(path))?;
     Some((source, native))
 }
 
@@ -74,44 +66,51 @@ pub fn pogo_battery(user: u32) -> Option<(u32, u32, f32)> {
     Some((source, native, hud.battery.get(user as usize)?.unwrap_or_default()))
 }
 
-/// A HUD style.
+/// The host's HUD model when no host is registered: its own sensor table
+/// and no energy HUD.
+const HOST_MODEL: game_registry::Hud = game_registry::Hud { sensor: game_registry::SensorCentre::Host, energy_huds: &[] };
+
+/// The host's own sensor table (V: (41, -42), (31, -31)), the layout a style
+/// whose word has none takes.
+const HOST_LAYOUT: hud_kit_core::layout::Profile =
+    hud_kit_core::layout::Profile { sensor: [41, -42], split_sensor: [31, -31], pogo_offset: [0, 0], score_offset: [0, 0] };
+
+/// A HUD style: the word a sandbox names a HUD model by, its game's name and
+/// the model that game registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HudStyle {
-    Halo1,
-    Halo2,
-    Halo3,
+pub struct HudStyle {
+    /// The model word (`halo3`); empty for the host's with no host
+    /// registered.
+    pub word: &'static str,
+    /// The name of the game whose HUD it is.
+    pub game: &'static str,
+    pub model: game_registry::Hud,
 }
 
 impl HudStyle {
+    /// The style the word `word` names: a registered game's HUD model
+    /// (`game_registry::hud_model`).
+    pub fn of(word: &str) -> Option<Self> {
+        let (game, model) = game_registry::hud_model(word.trim())?;
+        Some(Self { word: game.key(), game: game.name(), model })
+    }
+
+    /// The host's style: what a level served from its own file shows.
+    pub fn host() -> Self {
+        game_registry::host()
+            .and_then(|g| Some(Self { word: g.key(), game: g.name(), model: g.hud()? }))
+            .unwrap_or(Self { word: "", game: "the host", model: HOST_MODEL })
+    }
+
+    /// The HUD layout under the style's word (`content/modes/hud-layouts.yaml`);
+    /// the host's own table for a word with none.
     pub fn layout(self) -> hud_kit_core::layout::Profile {
-        let name = match self {
-            HudStyle::Halo1 => "halo1",
-            HudStyle::Halo2 => "halo2",
-            HudStyle::Halo3 => "halo3",
-        };
-        hud_kit_core::layout::Profile::named(name).expect("built-in HUD layout")
+        hud_kit_core::layout::Profile::named(self.word).unwrap_or(HOST_LAYOUT)
     }
-    fn code(self) -> u8 {
-        match self {
-            HudStyle::Halo1 => 1,
-            HudStyle::Halo2 => 2,
-            HudStyle::Halo3 => 3,
-        }
-    }
-    fn from_code(c: u8) -> Option<HudStyle> {
-        match c {
-            1 => Some(HudStyle::Halo1),
-            2 => Some(HudStyle::Halo2),
-            3 => Some(HudStyle::Halo3),
-            _ => None,
-        }
-    }
+
+    /// How the log names it: `Halo 3`.
     pub fn name(self) -> &'static str {
-        match self {
-            HudStyle::Halo1 => "Halo 1",
-            HudStyle::Halo2 => "Halo 2",
-            HudStyle::Halo3 => "Halo 3",
-        }
+        self.game
     }
 }
 
@@ -119,55 +118,69 @@ impl HudStyle {
 #[cfg(test)]
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// The style of the game started last; 0 before any.
-static ACTIVE: AtomicU8 = AtomicU8::new(0);
+/// The style of the game started last; none before any.
+static ACTIVE: RwLock<Option<HudStyle>> = RwLock::new(None);
 
-/// The style the map `name` (the cache header's) shows: its image's
-/// sandbox's `hud` ([`crate::sandbox::loaded`]); Halo 2's for a level
-/// served from its own file.
+fn active() -> Option<HudStyle> {
+    *ACTIVE.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn set_active(s: Option<HudStyle>) {
+    *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = s;
+}
+
+/// The style the map `name` (the cache header's) shows: the model its
+/// image's sandbox's `hud` names ([`crate::sandbox::loaded`]); the host's
+/// for a level served from its own file.
 pub fn style_for_map(name: &str) -> HudStyle {
     style_of(crate::sandbox::loaded(name).as_ref())
 }
 
-/// The style of a level built as `built` (`None`: its own file).
+/// The style of a level built as `built` (`None`: its own file). A word no
+/// registered game has a HUD model for shows the host's, said.
 pub fn style_of(built: Option<&crate::sandbox::Built>) -> HudStyle {
-    if built.is_some_and(|b| b.halo1_hud) {
-        HudStyle::Halo1
-    } else if built.is_some_and(|b| b.halo3_hud) {
-        HudStyle::Halo3
-    } else {
-        HudStyle::Halo2
-    }
+    let Some(b) = built else { return HudStyle::host() };
+    HudStyle::of(&b.hud).unwrap_or_else(|| {
+        let host = HudStyle::host();
+        logging::warn!(
+            target: "hud", "sandbox {}: hud {:?} names no registered HUD model; {}'s HUD shows",
+            b.sandbox, b.hud, host.name()
+        );
+        host
+    })
 }
 
 /// A game is starting on map `name`: its style from now on.
 pub fn start(name: &str) -> HudStyle {
     clear_pogo();
     let s = style_for_map(name);
-    ACTIVE.store(s.code(), Ordering::SeqCst);
+    set_active(Some(s));
     s
 }
 
-/// The style of the game in progress (Halo 2's before any game).
+/// The style of the game in progress (the host's before any game).
 pub fn style() -> HudStyle {
-    HudStyle::from_code(ACTIVE.load(Ordering::SeqCst)).unwrap_or(HudStyle::Halo2)
+    active().unwrap_or_else(HudStyle::host)
 }
 
 /// The style in force, as a machine snapshot keeps it
-/// (docs/runtime/snapshot/snapshots.md): one byte, 0 before any game. It is not
-/// picked again from the loaded map at a load, because the choice counts
-/// only from a game start and may have changed since the saved one.
+/// (docs/runtime/snapshot/snapshots.md): its word, empty before any game. It
+/// is not picked again from the loaded map at a load, because the choice
+/// counts only from a game start and may have changed since the saved one.
 pub fn save_state() -> Vec<u8> {
-    vec![ACTIVE.load(Ordering::SeqCst)]
+    active().map(|s| s.word.as_bytes().to_vec()).unwrap_or_default()
 }
 
-/// Puts [`save_state`]'s byte back.
+/// Puts [`save_state`]'s word back; a word no registered game has a HUD
+/// model for changes nothing.
 pub fn load_state(bytes: &[u8]) -> Result<(), String> {
-    match bytes {
-        [0] => ACTIVE.store(0, Ordering::SeqCst),
-        [c] if HudStyle::from_code(*c).is_some() => ACTIVE.store(*c, Ordering::SeqCst),
-        _ => return Err(format!("hud: {} bytes, not a style", bytes.len())),
+    if bytes.is_empty() {
+        set_active(None);
+        return Ok(());
     }
+    let word = std::str::from_utf8(bytes).map_err(|_| format!("hud: {} bytes, not a model word", bytes.len()))?;
+    let s = HudStyle::of(word).filter(|s| s.word == word).ok_or_else(|| format!("hud: {word:?} is not a registered HUD model"))?;
+    set_active(Some(s));
     Ok(())
 }
 
@@ -176,7 +189,7 @@ pub struct Hud;
 
 impl hooks::Feature for Hud {
     fn manifest(&self) -> Manifest {
-        Manifest::new("hud", "Which HUD a game shows: Halo 1's or Halo 2's")
+        Manifest::new("hud", "Which HUD a game shows: the HUD model of the loaded level's sandbox")
             .doc("docs/games/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -199,16 +212,22 @@ impl hooks::Feature for Hud {
     }
 }
 
+/// The style a word names, the games registered (tests).
+#[cfg(test)]
+pub(crate) fn test_style(word: &str) -> HudStyle {
+    crate::register_games();
+    HudStyle::of(word).unwrap_or_else(|| panic!("{word} names no HUD model"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn built(hud: bool) -> crate::sandbox::Built {
+    fn built(hud: &str) -> crate::sandbox::Built {
         crate::sandbox::Built {
-            sandbox: if hud { "halo1" } else { "halo2" }.into(),
-            halo1_health: hud,
-            halo1_hud: hud,
-            halo3_hud: false,
+            sandbox: hud.into(),
+            health: if hud == "halo1" { "halo1" } else { "halo2" }.into(),
+            hud: hud.into(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),
@@ -216,31 +235,41 @@ mod tests {
     }
 
     #[test]
-    fn a_level_shows_its_images_sandboxs_hud_and_the_rest_halo2s() {
-        crate::sandbox::record("hud_gulch", Some(built(true)));
-        assert_eq!(style_for_map("HUD_Gulch "), HudStyle::Halo1);
-        crate::sandbox::record("hud_gulch", Some(built(false)));
-        assert_eq!(style_for_map("hud_gulch"), HudStyle::Halo2, "Halo 2's sandbox");
+    fn a_level_shows_its_images_sandboxs_hud_and_the_rest_the_hosts() {
+        crate::register_games();
+        crate::sandbox::record("hud_gulch", Some(built("halo1")));
+        assert_eq!(style_for_map("HUD_Gulch "), test_style("halo1"));
+        crate::sandbox::record("hud_gulch", Some(built("halo2")));
+        assert_eq!(style_for_map("hud_gulch"), test_style("halo2"), "Halo 2's sandbox");
         crate::sandbox::record("hud_gulch", None);
-        assert_eq!(style_for_map("hud_gulch"), HudStyle::Halo2, "its own file");
-        assert_eq!(style_for_map("03a_oldmombasa"), HudStyle::Halo2);
+        assert_eq!(style_for_map("hud_gulch"), test_style("halo2"), "its own file");
+        assert_eq!(style_for_map("03a_oldmombasa"), HudStyle::host());
+        assert_eq!(HudStyle::host(), test_style("halo2"));
     }
 
     #[test]
     fn a_halo3_sandbox_shows_halo3s_hud() {
-        let b = crate::sandbox::Built {
-            sandbox: "halo3".into(),
-            halo1_health: false,
-            halo1_hud: false,
-            halo3_hud: true,
-            movement: String::new(),
-            game: "halo3".into(),
-            formats: Default::default(),
-        };
-        crate::sandbox::record("hud_h3", Some(b));
-        assert_eq!(style_for_map("hud_h3"), HudStyle::Halo3);
-        assert_eq!(HudStyle::Halo3.name(), "Halo 3");
+        crate::sandbox::record("hud_h3", Some(built("halo3")));
+        let s = style_for_map("hud_h3");
+        assert_eq!(s, test_style("halo3"));
+        assert_eq!(s.name(), "Halo 3");
+        assert_eq!(s.model.sensor, game_registry::SensorCentre::Layout);
         crate::sandbox::record("hud_h3", None);
+    }
+
+    /// Each HUD word's model, as today's sandboxes have them: Halo 1's
+    /// sensor at the map's centre, Halo 2's its own table, Halo 3's its
+    /// layout's; each word's layout is its own.
+    #[test]
+    fn each_hud_word_names_its_games_model() {
+        use game_registry::SensorCentre::*;
+        for (word, sensor) in [("halo1", Map), ("halo2", Host), ("halo3", Layout)] {
+            let s = test_style(word);
+            assert_eq!((s.word, s.model.sensor), (word, sensor));
+            assert_eq!(Some(s.layout()), hud_kit_core::layout::Profile::named(word), "{word}");
+        }
+        assert_eq!(test_style("halo3").layout().sensor, [33, -35]);
+        assert!(HudStyle::of("campaign-evolved").is_none(), "no HUD of its own");
     }
 
     #[test]
@@ -253,10 +282,11 @@ mod tests {
             r"halo1\weapons\plasma rifle\plasma rifle_h1_weapon_hud" => Some(14),
             _ => None,
         };
-        assert_eq!(energy_hud(HudStyle::Halo3, find), Some((11, 13)));
-        assert_eq!(energy_hud(HudStyle::Halo1, find), Some((11, 14)));
-        assert_eq!(energy_hud(HudStyle::Halo2, |_| None), None);
-        POGO.lock().unwrap().definitions = energy_hud(HudStyle::Halo2, find);
+        assert_eq!(energy_hud(test_style("halo3"), find), Some((11, 13)));
+        assert_eq!(energy_hud(test_style("halo1"), find), Some((11, 14)));
+        assert_eq!(energy_hud(test_style("halo2"), find), Some((11, 12)));
+        assert_eq!(energy_hud(test_style("halo2"), |_| None), None);
+        POGO.lock().unwrap().definitions = energy_hud(test_style("halo2"), find);
         set_pogo(0, Some(0.0));
         set_pogo(1, Some(1.0));
         assert_eq!(pogo_battery(0), Some((11, 12, 0.0)));
@@ -271,32 +301,30 @@ mod tests {
     #[test]
     fn the_style_counts_from_the_next_start() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        crate::sandbox::record("hud_a30", Some(built(true)));
-        assert_eq!(start("hud_a30"), HudStyle::Halo1);
-        crate::sandbox::record("hud_a30", Some(built(false)));
-        assert_eq!(style(), HudStyle::Halo1, "the game in progress keeps it");
-        assert_eq!(start("hud_a30"), HudStyle::Halo2);
-        assert_eq!(style(), HudStyle::Halo2);
+        crate::register_games();
+        crate::sandbox::record("hud_a30", Some(built("halo1")));
+        assert_eq!(start("hud_a30"), test_style("halo1"));
+        crate::sandbox::record("hud_a30", Some(built("halo2")));
+        assert_eq!(style(), test_style("halo1"), "the game in progress keeps it");
+        assert_eq!(start("hud_a30"), test_style("halo2"));
+        assert_eq!(style(), test_style("halo2"));
     }
 
     #[test]
     fn a_snapshot_keeps_the_style_in_force() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        crate::sandbox::record("hud_snap", Some(built(true)));
+        crate::register_games();
+        crate::sandbox::record("hud_snap", Some(built("halo1")));
         start("hud_snap");
         let bytes = save_state();
-        assert_eq!(bytes, vec![1]);
+        assert_eq!(bytes, b"halo1");
         start("hud_lockout");
         load_state(&bytes).unwrap();
-        assert_eq!(
-            style(),
-            HudStyle::Halo1,
-            "the saved game's style"
-        );
-        assert!(load_state(&[4]).is_err());
-        assert!(load_state(&[]).is_err());
-        assert_eq!(style(), HudStyle::Halo1, "bad bytes change nothing");
-        load_state(&[0]).unwrap();
-        assert_eq!(save_state(), vec![0]);
+        assert_eq!(style(), test_style("halo1"), "the saved game's style");
+        assert!(load_state(b"halo4").is_err());
+        assert!(load_state(&[0xff]).is_err());
+        assert_eq!(style(), test_style("halo1"), "bad bytes change nothing");
+        load_state(&[]).unwrap();
+        assert_eq!(save_state(), Vec::<u8>::new());
     }
 }

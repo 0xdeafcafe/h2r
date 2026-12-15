@@ -13,7 +13,7 @@ decision 2); damage, shield and physics code stay Halo 2's.
 
 | Part | How |
 |---|---|
-| Which model | each game start sets it from the loaded level's sandbox (`health::model_for_map`, the image's `health`, [asset-store.md](../h1/asset-store.md) "Settings"); a Halo 1 sandbox gets Halo 1's |
+| Which model | each game start sets it from the loaded level's sandbox (`health::model_for_map`, the image's `health` word, [asset-store.md](../h1/asset-store.md) "Settings"), resolved to the game's registered model (`game_registry::health_model`, [game-capabilities.md](../../dev/game-capabilities.md#health-and-hud-models)); Halo 1's says the body does not heal |
 | No regeneration | `before`/`after` hooks on the damage update undo a rise in a player biped's health |
 | Health packs | retail already has them; the converter writes an `eqip` of type 5 |
 | Meter | a widget the build adds to each player HUD, drawn with the HUD's other widgets |
@@ -420,17 +420,17 @@ At every game start the feature sets the model of the loaded level's image
 (`model_for_map`); `set_mode` holds until set again and is read on the next
 object update; `mode()` is the model in force.
 
-`H2_HEALTH_MODEL=halo1|halo2` is a debug override that forces a model on
-every map; the boot logs `health: DEBUG OVERRIDE ...`. Use it to try the
+`H2_HEALTH_MODEL=<word>` (a registered health word: `halo1`, `halo2`) is a
+debug override that forces a model on every map; the boot logs `health: DEBUG OVERRIDE ...`. Use it to try the
 model on a retail level (which has no meter). `H2_FEATURES` with `h1-health`
-off leaves Halo 2's model everywhere.
+off leaves the host's model everywhere.
 
 ### What it logs
 
-- `health: hooks installed via feature plan at 0xd5de0 (regeneration), 0xd6790 (health pack log); model now Halo 2`
-- each game start: `health: game start: Halo 1 model ...: no body regeneration; the health meter is in a converted Halo 1 map's HUD`
-- the first held regeneration of a game: `health: Halo 1 model: held a player's body at 0.412 (Halo 2 would have regenerated it to 0.430); said once per game`
-- each pack: `health: health pack: object 0x..., a player's body at 0.300, restored to full (Halo 1 model)`
+- `health: hooks installed via feature plan at 0xd5de0 (regeneration), 0xd6790 (health pack log); model now Halo 2's model (halo2)`
+- each game start: `health: game start: Halo: Combat Evolved's model (halo1) ...: no body regeneration; the health meter is the one the build fitted to the player's HUD`, or `...: the body heals`
+- the first held regeneration of a game: `health: Halo: Combat Evolved's model (halo1): held a player's body at 0.412 (the host's update would have regenerated it to 0.430); said once per game`
+- each pack: `health: health pack: object 0x..., a player's body at 0.300, restored to full (Halo: Combat Evolved's model (halo1))`
 - a pack a body can't use: `health: health pack refused: object 0x..., a player's body at 1.000 (full or dead; the pack stays)`, once per body until a pack restores one (the game asks every tick the body stands on it)
 
 ## What the converter must write
@@ -488,7 +488,7 @@ the Halo 2 assets setting the player is Halo 2's biped.
   interface, with the strip (92 x 8) 2 pixels above the shield meter (128 x 32).
 
 To check in a run, play a map with `health: halo1` on the Halo 2 HUD and on
-the Halo 3 HUD; stderr shows `health: game start: Halo 1 model ...`.
+the Halo 3 HUD; stderr shows `health: game start: Halo: Combat Evolved's model (halo1) ...`.
 
 - Halo 2: bottom left, a band in the shield's blue (the Elite's purple)
   runs up the plate's left end, over its top and down its right end, one

@@ -2,7 +2,7 @@
 //! code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //! An `owed` reply is the design; its note says what runs instead.
 
-use game_registry::{Capability, Game, Reply};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
 
 /// Halo 3, model word `halo3`.
 pub struct Halo3;
@@ -22,6 +22,22 @@ impl Game for Halo3 {
 
     fn name(&self) -> &'static str {
         "Halo 3"
+    }
+
+    /// None while its own model is owed (`unit.health`): `halo3.sandbox.yaml`
+    /// names `health: halo2`, and a level built under `health: halo3` runs
+    /// the host's model with a warning naming the word (`game_core::health`).
+    fn health(&self) -> Option<Health> {
+        None
+    }
+
+    /// The sensor at Halo 3's `sensor_origin` in Halo 2's frame, the `halo3`
+    /// HUD layout's (`h3_convert::hud::sensor_centre`).
+    fn hud(&self) -> Option<Hud> {
+        Some(Hud {
+            sensor: SensorCentre::Layout,
+            energy_huds: &[r"halo3\ui\chud\sword_h3_hud", r"halo3\ui\chud\plasma_rifle_h3_hud", r"halo3\ui\chud\plasma_pistol_h3_hud"],
+        })
     }
 
     #[deny(clippy::wildcard_enum_match_arm)]
@@ -54,10 +70,11 @@ impl Game for Halo3 {
             Capability::VehicleDetach => Reply::own("h3-sim Halo3Detach"),
             Capability::Machines => Reply::own("h3-sim machine rules"),
             Capability::Hud => Reply::own("planned from its chdt into nhdt (h3-convert hud.rs)"),
-            Capability::HudDualWield => Reply::host("Halo 2's dual panels; not checked on a converted HUD").owed(),
+            Capability::HudDualWield => Reply::own(
+                "its wield gates kept and a single crosshair split at the aim (h3-convert hud.rs wield, plan_weapon)",
+            ),
             Capability::HudHealth => {
-                Reply::derive("the build's health meter fit (workspace::sandbox_health); not checked on Halo 3's HUD")
-                    .owed()
+                Reply::derive("the build's health meter fit under its shield border (workspace::sandbox_health)")
             }
         }
     }
