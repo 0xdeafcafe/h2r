@@ -583,6 +583,11 @@ impl Studio {
         }
         let mut actions = Vec::new();
         self.service_window_menu(app, &mut actions);
+        // Save left edits a package cannot hold (placements): Export map...
+        // for them, once (`App::save_to_edit_target`).
+        if app.take_export_offer() {
+            self.save_map_dialog(app, &mut actions);
+        }
         // A copy's text goes to the system clipboard; the drag and focus
         // of the frame before are whole (`ui::interact`).
         if let Some(text) = app.take_clipboard_text() {
@@ -1222,7 +1227,7 @@ impl Studio {
             return;
         }
         if let Some(p) = self.save_path_dialog(app) {
-            actions.push(Action::SaveMapAs(p));
+            actions.push(Action::ExportMap(p));
         }
     }
 
@@ -1940,13 +1945,27 @@ impl Studio {
             if !others.is_empty() {
                 ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
             }
+            // Edits a package cannot hold: Save would leave them, so the
+            // prompt offers Export map... for them (`App::save_to_edit_target`).
+            let beyond = match (tool, app.save_target()) {
+                (Surface::Scene, SaveTarget::EditTarget(Some(id))) => {
+                    Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
+                }
+                _ => None,
+            };
+            if let Some((id, kinds)) = &beyond {
+                ui.text_disabled(format!(
+                    "Its {} cannot be saved in {id}, which holds tag edits and level geometry only. Export map... writes the whole map with them.",
+                    kinds.join(", ")
+                ));
+            }
             drop(wrap);
             ui.spacing();
             let answer = controls::action_group(ui, |row| {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
                 let save = match tool {
-                    Surface::Scene if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
+                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
                         row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save)
                     }
                     Surface::Scene => {

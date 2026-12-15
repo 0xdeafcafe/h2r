@@ -445,8 +445,10 @@ Some things are shown but cannot be changed, with the reason shown:
 counts and addresses (use Add/Remove to change a block) and scenario
 fields (use the Scenario tool for placements).
 
-Every change is an undo step (one drag is one step). **Save**
-and **Export map...** write your tag edits and placement edits together. The Scenario tool's
+Every change is an undo step (one drag is one step). **Export map...**
+writes your tag edits and placement edits together. **Save** on the edit
+target holds the tag edits; it names placement edits as not saved and
+opens **Export map...** for them. The Scenario tool's
 `*` shows when the map has unsaved edits of either kind.
 
 ### Export and import a tag

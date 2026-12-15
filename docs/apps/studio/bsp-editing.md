@@ -180,7 +180,7 @@ Scenario home's Environment tool ([light-lens.md](light-lens.md)).
 
 | Map's home | Save does |
 |---|---|
-| A file saved before | `Action::Save`, the whole map |
+| A file Save As wrote (`doc.save_as`; Export map writes a copy and leaves Save where it was) | `Action::Save`, the whole map |
 | A map package | `Action::Save` into it |
 | The disc (edit target) | a `map-patch` item in the edit target (else `scratch`) |
 

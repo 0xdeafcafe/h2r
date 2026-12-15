@@ -827,6 +827,9 @@ impl App {
         }
         let before = self.logged;
         self.run(action);
+        // A Save that left edits a package cannot hold says so in its
+        // refusal: the caller gets that, and the window opens no dialog.
+        self.take_export_offer();
         let new = (self.logged - before).min(self.log.len() as u64) as usize;
         let lines = &self.log[self.log.len() - new..];
         let errors: Vec<String> = lines

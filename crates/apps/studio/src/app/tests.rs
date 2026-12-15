@@ -696,20 +696,77 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
 }
 
 #[test]
-fn save_rewrites_the_last_standalone_output() {
+fn export_map_writes_a_copy_and_save_keeps_its_destination() {
     let t = Temp::new("save-standalone");
     let map = t.map("example", &fixture::fixture());
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
+    let before = app.save_target();
     let output = t.0.join("mine.map");
     move_flag(&mut app, 7.0);
-    app.dispatch(Action::SaveMapAs(output.clone()));
-    assert_eq!(app.save_target(), SaveTarget::File(output.clone()));
+    app.dispatch(Action::ExportMap(output.clone()));
+    assert_eq!(app.save_target(), before, "the export is a copy, not the next Save's file");
     let first = std::fs::read(&output).unwrap();
     move_flag(&mut app, 9.0);
     app.dispatch(Action::Save);
+    assert_eq!(std::fs::read(&output).unwrap(), first, "Save leaves the exported copy alone");
+    assert_eq!(std::fs::read(&map).unwrap(), fixture::fixture());
+
+    // Save As is what moves the destination.
+    let mine = t.0.join("save-as.map");
+    app.dispatch(Action::SaveMapAs(mine.clone()));
+    assert_eq!(app.save_target(), SaveTarget::File(mine.clone()));
+    let saved = std::fs::read(&mine).unwrap();
+    move_flag(&mut app, 5.0);
+    app.dispatch(Action::Save);
     assert!(!app.is_dirty());
-    assert_ne!(std::fs::read(output).unwrap(), first);
+    assert_ne!(std::fs::read(&mine).unwrap(), saved);
+    assert_eq!(std::fs::read(output).unwrap(), first);
+}
+
+#[test]
+fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
+    let t = Temp::new("save-placement");
+    let map = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(map.clone()));
+    move_flag(&mut app, 7.0);
+    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+        panic!("a disc map saves to the edit target: {:?}", app.save_target());
+    };
+
+    // Save does not claim the move: it names it and asks for Export map.
+    app.dispatch(Action::Save);
+    let said = match app.status() {
+        Some(Status::Error(m)) => m.clone(),
+        other => panic!("Save claimed success: {other:?}"),
+    };
+    assert!(said.starts_with("Not saved") && said.contains("placements"), "{said}");
+    assert!(said.contains(&id) && said.contains("Export map"), "{said}");
+    assert!(app.take_export_offer());
+    assert!(!app.take_export_offer(), "the window opens it once");
+    assert!(app.is_dirty(), "the move is still unsaved");
+    assert_eq!(app.session.edits_beyond_lines(), ["placements"]);
+
+    // Reopened as it is on disk, the flag is where the disc has it, as
+    // Save said: nothing claimed the move.
+    let mut reopened = app_with(&t);
+    reopened.dispatch(Action::OpenSource(map.clone()));
+    assert!((flag_x(&reopened) - 7.0).abs() > 1e-6);
+
+    // Quitting: Save leaves the move, so the question stays and says why;
+    // Export map writes it and Quit goes on.
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit());
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    assert_eq!(app.pending(), Some(&Action::Quit), "the move is not saved, so the question stays");
+    let out = t.0.join("exported.map");
+    app.resolve(Answer::SaveAs(out.clone()));
+    assert!(app.should_quit());
+    let mut check = app_with(&t);
+    check.dispatch(Action::OpenSource(out));
+    assert!((flag_x(&check) - 7.0).abs() < 1e-6, "the export holds the move");
     assert_eq!(std::fs::read(map).unwrap(), fixture::fixture());
 }
 

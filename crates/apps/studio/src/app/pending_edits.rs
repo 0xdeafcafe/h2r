@@ -665,7 +665,20 @@ impl App {
             }
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
         }
-        if self.tool_dirty(tool) { Err("the save failed: the Log says why".into()) } else { Ok(()) }
+        let beyond = match (tool, self.save_target()) {
+            (ToolKind::Scenario | ToolKind::Textures, SaveTarget::EditTarget(_)) => self.session.edits_beyond_lines(),
+            _ => Vec::new(),
+        };
+        if !self.tool_dirty(tool) {
+            Ok(())
+        } else if !beyond.is_empty() {
+            Err(format!(
+                "its {} cannot be saved in a package: File > Export map... writes them with the whole map",
+                beyond.join(", ")
+            ))
+        } else {
+            Err("the save failed: the Log says why".into())
+        }
     }
 
     /// Drop one row's edits.

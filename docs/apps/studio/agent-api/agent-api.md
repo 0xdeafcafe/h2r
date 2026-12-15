@@ -301,8 +301,8 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 | Call | Writes |
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
-| `doc.save` on a base map | nothing new: the edits are already lines in the edit target (`app::edit_target`); returns `{saved: true, edit_target}` |
-| `doc.save` on another map | the target `App::save_target` chooses: the open package, the last standalone output (**Export map...**) or the edit target |
+| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`) and the level geometry goes in as its map patch; returns `{saved: true, edit_target}`. Edits a package cannot hold (placements first, `Session::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
+| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
 
 Saves to an unset edit target and structural edits through `tag.block.*` answer `NO_TARGET`. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
 

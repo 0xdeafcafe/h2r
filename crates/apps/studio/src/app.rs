@@ -319,8 +319,13 @@ pub enum Action {
     SaveVoiceClip { file: PathBuf, clip: String },
     /// **Keep** on a take of a new line: its sound goes to the edit target.
     KeepNewLine { draft: u64, take: usize },
-    /// **Export map...**: write the edited map as a whole `.map` file.
+    /// Save As: write the edited map as a whole `.map` file and make that
+    /// file the map's Save destination (`doc.save_as`, and Save once a
+    /// file is the destination).
     SaveMapAs(PathBuf),
+    /// **Export map...**: write the edited map as a whole `.map` file, a
+    /// copy. Save keeps its destination.
+    ExportMap(PathBuf),
     /// The answer to the first-edit picker.
     ChooseEditTarget(EditChoice),
     /// Open the first-edit picker with no change held: **Add to project**
@@ -1687,7 +1692,7 @@ impl App {
                 ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
             },
             Answer::SaveAs(path) => match tool {
-                ToolKind::Scenario => self.run(Action::SaveMapAs(path)),
+                ToolKind::Scenario => self.run(Action::ExportMap(path)),
                 ToolKind::Playlists => self.run(Action::SaveHopperAs(path)),
                 ToolKind::Hud => self.run(Action::HudSaveAs(path)),
                 ToolKind::Textures => self.run(Action::SaveMapAs(path)),
@@ -1825,6 +1830,7 @@ impl App {
                     self.saved_path = Some(path);
                 }
             }
+            Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
                 self.save_to_target(action);
             }
@@ -2817,21 +2823,93 @@ impl App {
                     self.game_maps_stale = true;
                 }
             }
-            SaveTarget::EditTarget(Some(id)) => {
-                self.sync_edit_lines();
-                self.info(format!("the edits are lines in {id}"));
-                // Level geometry is no edit line: it goes in as a map patch
-                // (docs/apps/studio/bsp-editing.md, "Saving").
-                if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
-                    self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
-                }
-            }
+            SaveTarget::EditTarget(Some(id)) => self.save_to_edit_target(&id),
             SaveTarget::EditTarget(None) => {
                 self.edits.picker.get_or_insert_with(Picker::default);
             }
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
         self.light_bake_saved();
+    }
+
+    /// **Export map...**: the whole map to `path`, a copy; Save keeps its
+    /// destination. A map whose Save goes to an edit target has no other
+    /// home for its placements, so there the copy counts as saved; a map
+    /// with a file or map package of its own stays unsaved until Save
+    /// writes there.
+    fn export_map(&mut self, path: &Path) {
+        self.push_bitmap_changes();
+        if let Some(why) = self.save_refusal(path) {
+            return self.error(why);
+        }
+        let n = match self.session.export_to(path) {
+            Ok(n) => n,
+            Err(e) => return self.error(e.to_string()),
+        };
+        let home = match self.save_target() {
+            SaveTarget::File(file) => Some(file.display().to_string()),
+            SaveTarget::Package(dir) => Some(dir.display().to_string()),
+            SaveTarget::EditTarget(_) | SaveTarget::Nothing => None,
+        };
+        match home {
+            Some(home) => self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display())),
+            None => {
+                self.session.mark_saved();
+                self.info(format!("exported {} ({n} bytes)", path.display()));
+            }
+        }
+    }
+
+    /// File > Save for a map with no home of its own: the tag edits are
+    /// lines in package `id`, and the level geometry goes in as its map
+    /// patch (docs/apps/studio/bsp-editing.md, "Saving"). The other edits
+    /// (`Session::edits_beyond_lines`: placements first) are neither, so
+    /// Save names them as not saved and asks the window for Export map...
+    /// The map counts as saved only when the package holds every edit.
+    fn save_to_edit_target(&mut self, id: &str) {
+        let mut held = Vec::new();
+        let mut missed = Vec::new();
+        match self.journal_edit_lines() {
+            Ok(j) => {
+                if j.lines > 0 {
+                    held.push(if j.lines == 1 { "1 tag edit".to_owned() } else { format!("{} tag edits", j.lines) });
+                }
+                if !j.held {
+                    missed.push(match j.skipped.first() {
+                        Some(why) => format!("a tag change no edit line can say ({why})"),
+                        None => "the tag changes (edits do not go to a package here)".to_owned(),
+                    });
+                }
+            }
+            Err(e) => missed.push(format!("the tag edits ({e})")),
+        }
+        if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
+            match self.save_bsp(Some(id)) {
+                Ok(saved) => held.push(format!("the level geometry ({})", saved.patch.unwrap_or(saved.to))),
+                Err(e) => missed.push(format!("the level geometry ({e})")),
+            }
+            self.push_geometry_changes();
+        }
+        let beyond = self.session.edits_beyond_lines();
+        let map = self.session.map_name().unwrap_or("the map").to_owned();
+        if beyond.is_empty() && missed.is_empty() {
+            self.session.mark_saved();
+            return self.info(if held.is_empty() {
+                format!("{id} holds every edit of {map}")
+            } else {
+                format!("saved {} in {id}", held.join(" and "))
+            });
+        }
+        let mut not = missed;
+        if !beyond.is_empty() {
+            not.push(format!(
+                "{map}'s {}: {id} holds tag edits and level geometry only, so Export map... writes them with the whole map",
+                beyond.join(", ")
+            ));
+            self.offer_export();
+        }
+        let wrote = if held.is_empty() { String::new() } else { format!("saved {} in {id}. ", held.join(" and ")) };
+        self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 
     /// Save the open map as a map package, as the scenario crate writes it

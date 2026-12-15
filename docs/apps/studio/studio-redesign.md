@@ -520,7 +520,8 @@ A disc asset opens editable. Without an edit target, field writes stay
 in the document and support undo. **Package field...** in the tag header
 saves one changed field into a local package. Each patch has its own
 map selection. Structural changes, such as growing a block, require an
-edit target. **Export map...** writes a whole map for use outside the game.
+edit target. **Export map...** writes a whole map for use outside the game,
+a copy: Save keeps its destination (`Action::ExportMap`).
 
 With an edit target set, Studio also journals changes to that package. The tag editor holds the bytes
 (`TagDoc`); after every write, undo and redo `app::edit_lines` says what
