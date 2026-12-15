@@ -11,9 +11,11 @@
 //! request names (`[4408f8+4k]`, `[46fc30+4i]`). Its one caller is the
 //! lifted `c98a0`, which reads `al`.
 //!
-//! `1103a0` runs as its kernel ([`super::anim_state::name_allowed`]),
-//! with no frame of its own: its `c7070` call is made at this kernel's
-//! `ESP` (`E-48`), not at retail's `E-74`. Every other callee is a guest
+//! `1103a0` and `10f430` run as their kernels
+//! ([`super::anim_state::name_allowed`], [`super::anim_notice::notice`]),
+//! with no frame of their own: their guest calls (`c7070`; `1cd070`,
+//! `113740`, `1cc0a0`, `ba350`, `113410`) are made at this kernel's `ESP`
+//! (`E-48`), not at retail's deeper one. Every other callee is a guest
 //! call at retail's `ESP` and registers. Floats are retail's scalar SSE.
 
 use guest_layout::Datum;
@@ -54,8 +56,6 @@ pub mod addr {
     pub const CHANNEL_START: u32 = 0x001c_bb50;
     /// `1cbcb0 (eax, ecx, edx; block, name, a) -> al`, `ret 0xc`.
     pub const BLOCK_START: u32 = 0x001c_bcb0;
-    /// `10f430 (eax flags; seven words) -> al`, `ret 0x1c`.
-    pub const NOTICE: u32 = 0x0010_f430;
     /// `1dbc80 (eax name, ebx passed on; graph, out, three words, 0, 0, 0)`,
     /// `ret 0x20`: the graph's entry for a name.
     pub const GRAPH_FIND: u32 = 0x001d_bc80;
@@ -164,8 +164,7 @@ pub async fn slot_request<H: Callout>(h: &mut H, e: u32, k: u32, args: [u32; 6])
         let flags = if request == NONE { 2 } else { 0xe };
         let parent_free = h.read_u32(body.wrapping_add(0x14)) == NONE || h.read_u16(body.wrapping_add(0x1fc)) == 0xffff;
         let block_name = if parent_free && channel_name != NONE { channel_name } else { PROBE };
-        let g = GuestCall::new(addr::NOTICE).eax(flags).args([unit, block_name, PROBE, PROBE, name, 0, 0]);
-        notice = h.call("unit request notice 10f430", g).await.eax as u8;
+        notice = super::anim_notice::notice(h, None, flags, unit, [block_name, PROBE, PROBE, name, 0, 0]).await as u8;
     }
     if request == NONE {
         return notice;

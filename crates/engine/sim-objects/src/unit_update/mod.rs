@@ -30,6 +30,9 @@
 //! | `10dc70`, `10eaf0`, `10ee70`, `10eea0`, `110fc0`, `111010`, `113910`, `10ee20`, `10eef0` | [`anim_leaves`], over guest memory or a [`Callout`](crate::callout::Callout) host | [`anim_leaves`] |
 //! | `1103a0` | [`anim_state::name_allowed`], over a [`Callout`](crate::callout::Callout) host | [`anim_state`] |
 //! | `10ff40` | [`anim_request::slot_request`], over a [`Callout`](crate::callout::Callout) host | [`anim_request`] |
+//! | `114330` | [`anim_request::channel_restart`], over a [`Callout`](crate::callout::Callout) host | [`anim_request`] |
+//! | `10f430` (with `1137b0`) | [`anim_notice::notice`], over a [`Callout`](crate::callout::Callout) host | [`anim_notice`] |
+//! | `cd0c0` | [`weapon_add::add_weapon`], over a [`Callout`](crate::callout::Callout) host | [`weapon_add`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -58,6 +61,7 @@ use crate::{ObjectCore, ObjectRecord};
 pub mod aim;
 pub mod anim;
 pub mod anim_leaves;
+pub mod anim_notice;
 pub mod anim_request;
 pub mod anim_state;
 pub mod camo;

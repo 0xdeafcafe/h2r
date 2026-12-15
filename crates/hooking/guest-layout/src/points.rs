@@ -3562,6 +3562,9 @@ points! { ALL;
     UNIT_ANIM_SLOT_REQUEST @ 0x0010_ff40: [fn(slot: ecx, unit: stack 0, a: stack 1, b: stack 2, out: stack 3, c: stack 4, d: stack 5) -> al ret 24], Hot; "docs/engine/sim-objects/object-update.md";
     /// The graph's `10000551` restarted on the unit's channel `C+dc`.
     UNIT_ANIM_CHANNEL_RESTART @ 0x0011_4330: [fn(unit: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The animation notice: the request `a1..a6` of the object's animation
+    /// block, with `flags`; `al` whether it started.
+    UNIT_ANIM_NOTICE @ 0x0010_f430: [fn(flags: eax, object: stack 0, a1: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6) -> al ret 28], Hot; "docs/engine/sim-objects/object-update.md";
     /// The unit takes a weapon in the way `mode` (0 to 7) names; `al` whether
     /// it did.
     UNIT_ADD_WEAPON @ 0x000c_d0c0: [fn(unit: stack 0, weapon: stack 1, mode: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";

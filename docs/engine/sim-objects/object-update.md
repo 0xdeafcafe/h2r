@@ -566,10 +566,11 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `111010` | `UNIT_OVERLAY_ALLOWS` | `(unit: ecx) -> al`; `ret`. Called from `111650` only | typed entry, run directly; `c7070` its guest call |
 | `10ee20` | `ANIM_BLOCK_DONE` | `(block: ecx) -> al`; `ret`. Called from `111650` and the biped's post state `113e40` | typed entry, run directly by `111650` and `113e40`; `e6800` inline |
 | `10eef0` | `UNIT_DEFAULT_ANIM_NAME` | `(unit: eax, byte: dl, arg: stack 0) -> eax`; `ret 4`. Called from `111650` and the vehicle's `ea8e0` | typed entry, run directly by `111650`; `10f630` inline, `1ce180` its guest call |
-| `1103a0` | `UNIT_ANIM_NAME_ALLOWED` | `(unit: stack 0, name: stack 1, byte: stack 2) -> al`; `ret 0xc`. Called from `111650` and the lifted `10ff40` | typed entry (`unit_update::anim_state`), run directly by `111650`; `c7070` its guest call |
-| `10ff40` | `UNIT_ANIM_SLOT_REQUEST` | `(slot: ecx; unit, a, b, out, c, d: stack) -> al`; `ret 0x18`. Called from the lifted `c98a0` | typed entry (`unit_update::anim_request`); `1103a0` run as its kernel, seven guest calls |
+| `1103a0` | `UNIT_ANIM_NAME_ALLOWED` | `(unit: stack 0, name: stack 1, byte: stack 2) -> al`; `ret 0xc`. Called from `111650` and `10ff40` | typed entry (`unit_update::anim_state`), run directly by `111650` and `10ff40`; `c7070` its guest call |
+| `10ff40` | `UNIT_ANIM_SLOT_REQUEST` | `(slot: ecx; unit, a, b, out, c, d: stack) -> al`; `ret 0x18`. Called from the lifted `c98a0` | typed entry (`unit_update::anim_request`); `1103a0` and `10f430` run as their kernels, six guest calls |
 | `114330` | `UNIT_ANIM_CHANNEL_RESTART` | `(unit: eax)`; `ret`. Called from `111650` (a guest call), `hs_runtime`, the lifted `1101e0` and `113410` | typed entry (`unit_update::anim_request`); `1dbc80` and `1cb410` its guest calls |
 | `cd0c0` | `UNIT_ADD_WEAPON` | `(unit, weapon, mode: stack) -> al`; `ret 0xc`. Called from the unit update's weapon refresh (a guest call), the grenade port, the AI spawn and lifted code | typed entry (`unit_update::weapon_add`, `sim_bridge::sim_units::requests`); `101640` as Rust, fourteen guest calls |
+| `10f430` | `UNIT_ANIM_NOTICE` | `(flags: eax; object, a1..a6: stack) -> al`; `ret 0x1c`. Called from `111650` and `10ff40` (run directly), `hs_runtime`, the biped kernels (over the biped host, `biped::notice`) and lifted code | typed entry (`unit_update::anim_notice`); `1137b0` as Rust (`biped::notice::speed_of`), five guest calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

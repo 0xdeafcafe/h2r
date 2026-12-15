@@ -1,16 +1,18 @@
-//! The unit animation requests' entries (`sim_units::anim_leaves`): the
-//! slot request `10ff40` and the channel restart `114330`, each against its lifted body on one memory
-//! (`crate::lifted_diff`; needs `H2_XBE`, else the test passes without
-//! running). The lifted side runs the lifted `1103a0` inside it, the typed
-//! side its kernel; every other callee (`c7070`, `c8fc0`, `e70b0`,
-//! `e4050`, `1c6390`, `1cbb50`, `10f430`, `1cbcb0`) is a seeded stub on
-//! both sides. The two must agree on the callout log, `al`, the bytes
-//! popped, the MXCSR and x87 state, the out byte and the body.
+//! The unit animation requests' entries (`sim_units::anim_leaves`,
+//! `sim_units::requests`): the slot request `10ff40`, the channel restart
+//! `114330`, the notice `10f430` and the add weapon `cd0c0`, each against
+//! its lifted body on one memory (`crate::lifted_diff`; needs `H2_XBE`, else
+//! the test passes without running). In `10ff40` the lifted side runs the
+//! lifted `1103a0` and `10f430` inside it, the typed side their kernels;
+//! every other callee is a seeded stub on both sides. The two must agree on
+//! the callout log, `al` (`eax` for `10f430`), the bytes popped, the MXCSR
+//! and x87 state, the out byte, the frame words and the body.
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_balanced, put, putf};
 use guest_layout::entry::{Cx, EntryFuture, Regs};
 use guest_layout::points;
 use lifted::image::Image;
+use sim_objects::unit_update::anim_notice::addr as na;
 use sim_objects::unit_update::anim_request::addr;
 
 use super::super::anim_leaves;
@@ -73,6 +75,9 @@ fn world(r: &mut Rng) -> Option<Writes> {
     set(a + 0x1c, &r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 3.0f32.to_bits(), f32::NAN.to_bits()]).to_le_bytes());
     let overlays = [0x0600_008c, 0x0600_008c, 0x0a00_022d, 0x0500_0024, 0x0800_001c, 0x0700_005c, 0x55, NONE];
     set(a + 0x7c, &r.pick(&overlays).to_le_bytes());
+    // The notice's earlier name and flag byte.
+    set(a + 0x6c, &[r.pick(&[0, 0x10, 0xef]) as u8]);
+    set(a + 0x70, &r.pick(&[NONE, 0x55, 0x0700_0101]).to_le_bytes());
     // The channels block: bit 7 of its first byte, the channel `+dc`, the
     // name `+a4` and flag `+b0`.
     let c = C_OFF;
@@ -97,6 +102,14 @@ fn world(r: &mut Rng) -> Option<Writes> {
         put(&mut w, addr::REQUEST_NAMES + 4 * i, image_word(addr::REQUEST_NAMES + 4 * i)?);
     }
     put(&mut w, addr::RATE_SCALE, image_word(addr::RATE_SCALE)?);
+    // The notice's image words: its name table, speeds and split byte.
+    for i in 0..8 {
+        put(&mut w, na::NAME_TABLE + 4 * i, image_word(na::NAME_TABLE + 4 * i)?);
+    }
+    for at in [na::K_BASE, na::K_SLOW, na::K_ZERO] {
+        put(&mut w, at, image_word(at)?);
+    }
+    w.push((na::SPLIT_FLAG, vec![r.pick(&[0, 0, 1]) as u8]));
     Some(w)
 }
 
@@ -126,7 +139,11 @@ fn the_typed_slot_request_matches_10ff40() {
             stub(addr::CHANNEL_COPY, 0, 0, &mut r),
             stub(addr::CHANNEL_START, 6, 0x18, &mut r),
             stub(addr::BLOCK_START, 3, 0xc, &mut r),
-            stub(addr::NOTICE, 7, 0x1c, &mut r),
+            stub(na::START, 5, 0x14, &mut r),
+            stub(na::RESET, 0, 0, &mut r),
+            stub(na::BUSY, 0, 0, &mut r),
+            stub(na::RATE, 1, 4, &mut r),
+            stub(na::UPDATE, 1, 4, &mut r),
         ];
         let stack = [UNIT, r.pick(&[0, 0x11]), r.pick(&[0, 0x22]), OUT, r.pick(&[0, 0x33]), r.pick(&[0, 0x44])];
         let case = Case {
@@ -273,6 +290,65 @@ mod add_weapon {
                 watch: &[(BODY, BODY_SIZE), (STACK + 4, 4), (s + 0x20, 0x40)],
             };
             check_balanced(&format!("cd0c0 seed {seed}"), &case, &e_add, 0xff);
+        }
+    }
+}
+
+// `10f430`.
+
+mod notice {
+    use super::*;
+
+    const PROBE: u32 = 0x0700_0101;
+
+    fn e_notice(cx: Cx) -> EntryFuture {
+        Box::pin(anim_leaves::notice_entry(cx))
+    }
+
+    #[test]
+    fn the_typed_notice_matches_10f430() {
+        if Image::get().is_none() {
+            return;
+        }
+        let slow_or_cut = [0x0900_0020, 0x0900_06b2, 0x0a00_0014, 0x0900_0016, 0x0400_000c, 0x55];
+        for seed in 1..=800u32 {
+            let mut r = Rng::new(seed);
+            let Some(mut writes) = world(&mut r) else { return };
+            // The table's names, to map `a4` onto the block name.
+            let k = r.next() % 4;
+            let Some(table_name) = image_word(na::NAME_TABLE + 8 * k) else { return };
+            let Some(table_block) = image_word(na::NAME_TABLE + 8 * k + 4) else { return };
+            let block_name = r.pick(&[NONE, table_block, 0x0900_0015, 0x0400_000c, 0x66, 0x77]);
+            put(&mut writes, BODY + A_OFF + 0x7c, block_name);
+            let before = r.pick(&[NONE, PROBE, 0x11, 0x22]);
+            put(&mut writes, BODY + A_OFF + 0x70, before);
+            let a1 = r.pick(&[PROBE, PROBE, before, 0x11, 0x0900_0101]);
+            let a4 = match r.next() % 4 {
+                0 => PROBE,
+                1 => table_name,
+                2 => block_name,
+                _ => r.pick(&slow_or_cut),
+            };
+            let a5 = r.pick(&[0, 0.5f32.to_bits(), 2.0f32.to_bits(), (-1.0f32).to_bits(), f32::NAN.to_bits()]);
+            let a6 = r.pick(&[0, 1, 0x100, 0xffff_ff00]);
+            let stack = [UNIT, a1, r.next(), r.next(), a4, a5, a6];
+            let stubs = [
+                Stub::new(na::START, 5, 0x14, r.pick(&[0, 1, 0x100, 0x2_0001])),
+                Stub::new(na::RESET, 0, 0, r.next()),
+                Stub::new(na::BUSY, 0, 0, r.pick(&[0, 1, 0x100])),
+                Stub::new(na::RATE, 1, 4, r.next()),
+                Stub::new(na::UPDATE, 1, 4, r.next()),
+            ];
+            let regs = Regs { eax: r.pick(&[2, 0xe, 0x0401, 0x1234_5602]), ..Default::default() };
+            let case = Case {
+                point: 0x0010_f430,
+                writes: &writes,
+                regs,
+                stack: &stack,
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE), (STACK - 4, 4), (STACK + 4, 0x1c)],
+            };
+            check_balanced(&format!("10f430 seed {seed}"), &case, &e_notice, u32::MAX);
         }
     }
 }
