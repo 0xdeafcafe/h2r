@@ -15,9 +15,12 @@
 //! | `bb430` (`OBJECT_CLUSTER_OBJECTS`) | stack: lists, count, clusters, capacity, out; `ret 14` | `ax` | `mark_walks::cluster_objects` | none |
 //! | `bec70` (`OBJECT_MARK`) | `eax` object; `ret` | `al` | `mark_walks::mark_object` | none |
 //! | `13c5a0` (`OBJECT_MARKER_CHILDREN`) | `esi` object, `eax` name, stack: a, b; `ret 8` | `eax` | `mark_walks::marker_children` | `b8d30`, `b9a90`, `b8ee0` |
+//! | `1a54a0` (`AIM_TARGET_CANDIDATES`) | stack: params, cluster, point, direction, a, candidates, b; `ret 1c` | `eax` | `mark_walks::aim_candidates` | `14a6d0`, `1a56c0` |
+//! | `14b6a0` (`PLAYERS_BSP_SWITCH`) | `ret` | `eax` | `mark_walks::players_bsp_switch` | `b9dd0`, `b75a0`, `168f40`, `df5f0`, `6b380`, `1c7e70`, `14e0f0`, `152340` |
+//! | `b67c0` (`OBJECTS_INITIALIZE`) | `ret` | `eax` | `object_storage::initialize` at `LIMITS`; a raised pool's marks installed (`marks::install`), else `marks::reset` | `d4830`, `1088e0`, `bffa0`, `16b570`, `123dd0`, `163ba0`, `11c9c0`, `296270` |
 //!
 //! `collect` runs `collect_gate` as Rust; both read `sim_objects::limits::LIMITS`.
-//! The marks readers (`bb050` and the last three) take each object's
+//! The marks readers (`bb050` and the last five) take each object's
 //! mark from `sim_objects::marks::current()` (docs/engine/sim-objects/object-update.md,
 //! "Visit marks").
 //!
@@ -33,6 +36,7 @@ use sim_objects::limits::LIMITS;
 use sim_objects::mark_walks::{self, MarkerRegs};
 use sim_objects::marks;
 use sim_objects::object_callouts;
+use sim_objects::object_storage;
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -44,7 +48,7 @@ mod tests;
 pub const LABEL: &str = "walk callouts: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 9] = [
+pub const REPLACED: [&points::Point; 12] = [
     &points::OBJECT_REPLICATED_TRANSFORM,
     &points::OBJECT_TYPE_NEW,
     &points::WEAPONS_DEFERRED_FIRE,
@@ -54,6 +58,9 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::OBJECT_CLUSTER_OBJECTS,
     &points::OBJECT_MARK,
     &points::OBJECT_MARKER_CHILDREN,
+    &points::AIM_TARGET_CANDIDATES,
+    &points::PLAYERS_BSP_SWITCH,
+    &points::OBJECTS_INITIALIZE,
 ];
 
 /// The fixed guest functions the kernels call.
@@ -61,7 +68,7 @@ pub const GUEST_CALLS: &[u32] = &object_callouts::GUEST_CALLS;
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
 pub const TYPED: TypedEntries =
-    TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, &mark_walks::GUEST_CALLS], install };
+    TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, &mark_walks::GUEST_CALLS, &object_storage::GUEST_CALLS], install };
 
 /// The objects array's and a tag entry's data pointer.
 const DATA: u32 = 0x44;
@@ -192,7 +199,41 @@ pub async fn marker_children_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 8))
 }
 
-/// The nine run no guest body.
+/// `1a54a0 (params, cluster, point, direction, a, candidates, b) -> eax`;
+/// `ret 1c`.
+pub async fn aim_candidates_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = Host::new(&cx);
+    let eax = mark_walks::aim_candidates(&mut host, &marks::current(), e.esp, e.ecx).await;
+    Ok(Ret::new(eax, 28))
+}
+
+/// `14b6a0`; `ret`.
+pub async fn players_bsp_switch_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = Host::new(&cx);
+    let eax = mark_walks::players_bsp_switch(&mut host, &marks::current(), e.esp).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `b67c0`; `ret`: the pool at [`LIMITS`]. A raised pool's marks are
+/// installed; retail's pool uses retail's array.
+pub async fn objects_initialize_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = Host::new(&cx);
+    let made = object_storage::initialize(&mut host, &LIMITS, e.esp, e.ecx).await;
+    match made.marks {
+        Some(m) => {
+            if let Err(why) = marks::install(m) {
+                logging::gap!((), "objects initialize b67c0: the raised pool's marks did not install ({why:?})");
+            }
+        }
+        None => marks::reset(),
+    }
+    Ok(Ret::new(made.eax, 0))
+}
+
+/// The twelve run no guest body.
 fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::OBJECT_REPLICATED_TRANSFORM, LABEL, |cx| -> EntryFuture { Box::pin(replicated_transform_entry(cx)) })
@@ -206,5 +247,14 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::OBJECT_MARK, LABEL, |cx| -> EntryFuture { Box::pin(mark_object_entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::OBJECT_MARKER_CHILDREN, LABEL, |cx| -> EntryFuture { Box::pin(marker_children_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::AIM_TARGET_CANDIDATES, LABEL, |cx| -> EntryFuture { Box::pin(aim_candidates_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::PLAYERS_BSP_SWITCH, LABEL, |cx| -> EntryFuture { Box::pin(players_bsp_switch_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::OBJECTS_INITIALIZE, LABEL, |cx| -> EntryFuture { Box::pin(objects_initialize_entry(cx)) })
         .replaces_guest();
 }

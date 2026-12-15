@@ -39,8 +39,6 @@ pub mod row_flags {
 
 /// A row with no clip mask.
 pub const NO_MASK: u16 = u16::MAX;
-/// Object slots the guest's stamps cover.
-pub const MAX_OBJECT_INDEX: u32 = 2048;
 /// Clip masks the guest has room for, and the clusters one reaches.
 pub const MASK_LIMIT: u16 = 512;
 pub const MASK_ORDINALS: u32 = 128;
@@ -170,7 +168,8 @@ impl Walk<'_> {
     /// `0x00133050` for one reference.
     fn add(&mut self, cluster: u16, ordinal: u32, handle: u32, skip: bool, force: bool) -> Result<(), Decline> {
         let index = handle & 0xffff;
-        if index >= MAX_OBJECT_INDEX {
+        // A slot past the installed marks has no stamp to write.
+        if index >= sim_objects::marks::current().slots {
             return Err(Decline::layout());
         }
         if let Some(&i) = self.current.get(&index) {

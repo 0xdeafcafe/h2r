@@ -1,4 +1,4 @@
-//! The nine typed entries against their lifted bodies (`crate::lifted_diff`;
+//! The twelve typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides, the type
 //! slots and the collector's passes at addresses the world's tables name;
@@ -142,6 +142,12 @@ fn retail_esp(target: u32) -> u32 {
         mark_walks::MARKER_TRANSFORMS => STACK - mark_walks::MARKER_CHILDREN_FRAME - 0xc - 4,
         mark_walks::DETACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 4,
         mark_walks::ATTACH => STACK - mark_walks::MARKER_CHILDREN_LOOP_FRAME - 0xc - 4,
+        mark_walks::CONE_FLOOD => AIM_S - 0x10 - 0x1c - 4,
+        mark_walks::AIM_CANDIDATE => AIM_S - 0x10 - 0x2c - 4,
+        mark_walks::WORLD_POSITION | mark_walks::PLAYER_NEXT | mark_walks::SWITCH_PLAYER | mark_walks::SWITCH_AFTER => SWITCH_T - 4,
+        mark_walks::SET_POSITION => SWITCH_T - 0xc - 4,
+        mark_walks::POINT_TEST | mark_walks::SWITCH_MOVE => SWITCH_T - 0x10 - 4,
+        mark_walks::UNIT_PLACEMENT => SWITCH_T - 8 - 4,
         t => panic!("no retail ESP for {t:#x}"),
     }
 }
@@ -700,4 +706,270 @@ fn the_typed_marker_children_matches_13c5a0() {
         }] += 1;
     }
     assert!(reached.iter().all(|&n| n > 100), "the cases reach every path ({reached:?})");
+}
+
+/// `1a54a0`'s params, players array and its rows and bitmap.
+const AIM_PARAMS: u32 = 0x0060_d000;
+const PLAYERS_AT: u32 = 0x0060_d100;
+const PLAYER_ROWS: u32 = 0x0060_d200;
+const PLAYER_BITS: u32 = 0x0060_d400;
+const PLAYER_ROW: u32 = 0x30;
+/// `1a54a0`'s `S`: the clusters at `+10`, the objects at `+410`.
+const AIM_S: u32 = STACK - mark_walks::AIM_CANDIDATES_FRAME;
+
+#[test]
+fn the_typed_aim_candidates_matches_1a54a0() {
+    let mut r = Rng::new(0x001a_54a0);
+    // Closed (range or angle not above zero), nothing listed, a walk to
+    // the end, a walk the count ends.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+            // A parent below the slot, so every chain ends.
+            let parent = if slot > 0 && r.next() % 3 == 0 { handle(r.next() % slot) } else { NONE };
+            put(&mut w, body(slot) + 0x14, parent);
+        }
+        let floats = [0, 0x8000_0000, 0x3f80_0000, 0x4000_0000, 0xbf80_0000, 0x7fc0_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb];
+        // Now and then every float zero, negative or NaN: closed.
+        let closed = r.next() % 6 == 0;
+        for k in 0..8 {
+            let v = if closed {
+                r.pick(&[0, 0x8000_0000, 0xbf80_0000, 0x7fc0_0000])
+            } else if r.next() % 3 == 0 { r.pick(&floats) } else { r.pick(&[0x3f80_0000, 0x3e80_0000, 0x4120_0000, 0x3fc9_0fdb]) };
+            put(&mut w, AIM_PARAMS + 4 * k, v);
+        }
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_COLLIDEABLE, HEADS_A, mark_walks::LIST_COLLIDEABLE, ARRAY_A);
+        cluster_list(&mut w, &mut r, mark_walks::HEADS_OTHER, HEADS_B, mark_walks::LIST_OTHER, ARRAY_B);
+        // The players: up to four rows, each a unit or none.
+        put(&mut w, guest_layout::global::PLAYERS.base, PLAYERS_AT);
+        put(&mut w, PLAYERS_AT + 0x24, PLAYER_ROW);
+        put(&mut w, PLAYERS_AT + 0x44, PLAYER_ROWS);
+        put(&mut w, PLAYERS_AT + 0x38, r.pick(&[0, 1, 2, 4, 4]));
+        put(&mut w, PLAYERS_AT + 0x48, PLAYER_BITS);
+        put(&mut w, PLAYER_BITS, r.next() & 0xf);
+        for row in 0..4 {
+            put(&mut w, PLAYER_ROWS + row * PLAYER_ROW + 0x2c, if r.next() % 4 == 0 { NONE } else { handle(r.next() % 8) });
+        }
+        w.push((AIM_S, vec![0; 0x20]));
+        junk(&mut w, AIM_S + 0x410, 0x40, &mut r);
+        junk(&mut w, STACK - 8, 8, &mut r);
+        let pair = |r: &mut Rng| r.pick(&[0, 1, 2, 3]) | (r.pick(&[0, 1, 2, 3]) << 16);
+        let flooded = r.pick(&[0, 1, 2, 3, 4, 0x8000, 0x0001_0002]);
+        let answers = leak((0..8).map(|_| Answer { eax: r.pick(&[0, 1, 5, 0x3f, 0x40, 0x41, NONE]), effect: None }).collect());
+        let stubs = [
+            Stub { effect: Some((AIM_S + 0x10, pair(&mut r))), second: Some((AIM_S + 0x14, pair(&mut r))), ..Stub::new(mark_walks::CONE_FLOOD, 7, 28, flooded) },
+            Stub { script: answers, ..Stub::new(mark_walks::AIM_CANDIDATE, 11, 44, 0) },
+        ];
+        let stack = [AIM_PARAMS, r.pick(&[3, 0xffff, 0x0001_0005]), r.next(), r.next(), r.next(), r.next(), r.next()];
+        let case = Case {
+            point: points::AIM_TARGET_CANDIDATES.base,
+            writes: &w,
+            regs: Regs { ecx: r.next(), ..regs() },
+            stack: &stack,
+            stubs: &stubs,
+            watch: &[
+                (VISIT_MARKS, 0x20),
+                (VISIT_ACTIVE, 8),
+                (STACK - 8, 8),
+                (STACK + 4, 28),
+                (AIM_S, 0x18),
+                (AIM_S + 0x410, 0x40),
+            ],
+        };
+        let name = format!("1a54a0 case {case_no}");
+        let (ret, calls) = typed(&name, &case, &aim_candidates_fn);
+        check_balanced(&name, &case, &aim_candidates_fn, u32::MAX);
+        let walked = calls.iter().filter(|c| c.target == mark_walks::AIM_CANDIDATE).count();
+        reached[match (calls.is_empty(), walked) {
+            (true, _) => 0,
+            (false, 0) => 1,
+            _ if ret.eax as i32 >= 0x40 => 3,
+            _ => 2,
+        }] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+}
+
+fn aim_candidates_fn(cx: Cx) -> EntryFuture {
+    Box::pin(aim_candidates_entry(cx))
+}
+
+fn players_bsp_switch_fn(cx: Cx) -> EntryFuture {
+    Box::pin(players_bsp_switch_entry(cx))
+}
+
+/// `14b6a0`'s player globals, scenario, its switch records, points and
+/// other points, and the player rows (`0x21c` each).
+const SWITCH_GLOBALS: u32 = 0x0060_e000;
+const SCENARIO_AT: u32 = 0x0060_e100;
+const SWITCHES: u32 = 0x0060_e200;
+const SWITCH_POINTS: u32 = 0x0060_e400;
+const OTHER_POINTS: u32 = 0x0060_e600;
+const SWITCH_ROWS: u32 = 0x0062_0000;
+const SWITCH_ROW: u32 = 0x21c;
+/// `14b6a0`'s `T`.
+const SWITCH_T: u32 = STACK - mark_walks::BSP_SWITCH_FRAME;
+
+#[test]
+fn the_typed_players_bsp_switch_matches_14b6a0() {
+    let mut r = Rng::new(0x0014_b6a0);
+    // No switch pending, a switch with no shift and one player, a shift
+    // that moves, the other players placed.
+    let mut reached = [0usize; 4];
+    for case_no in 0..1500 {
+        let mut w = world();
+        let generation = r.next();
+        put(&mut w, VISIT_ACTIVE, r.next());
+        put(&mut w, VISIT_ACTIVE + 4, generation);
+        for slot in 0..8 {
+            let marked = if r.next() % 5 == 0 { generation.wrapping_add(1) } else { r.next() };
+            put(&mut w, VISIT_MARKS + 4 * slot, marked);
+            let parent = if slot > 0 && r.next() % 3 == 0 { handle(r.next() % slot) } else { NONE };
+            put(&mut w, body(slot) + 0x14, parent);
+        }
+        let switch = r.pick(&[0xffff, 0, 1, 1]);
+        let count = r.pick(&[0, 1, 2, 4, NONE]);
+        put(&mut w, guest_layout::global::PLAYER_GLOBALS.base, SWITCH_GLOBALS);
+        put(&mut w, SWITCH_GLOBALS, count);
+        put(&mut w, SWITCH_GLOBALS + 0xa4, switch | (r.next() << 16));
+        put(&mut w, SWITCH_GLOBALS + 0xa8, (0xec00 << 16) | r.pick(&[0, 1, 2]));
+        put(&mut w, guest_layout::global::SCENARIO.base, SCENARIO_AT);
+        put(&mut w, SCENARIO_AT + 0x134, SWITCHES);
+        put(&mut w, SCENARIO_AT + 0x1e4, SWITCH_POINTS);
+        put(&mut w, SCENARIO_AT + 0x10c, OTHER_POINTS);
+        // Switch records 0 and 1, 14 bytes each: `+0` an other point (no
+        // none: retail reads it unchecked), `+6`..`+c` points or none.
+        for k in 0..14 {
+            let v = if k % 7 == 0 { r.pick(&[0, 1, 2]) } else { r.pick(&[0xffff, 0, 1, 2]) };
+            put16(&mut w, SWITCHES + 2 * k, v as u16);
+        }
+        // Points 0 to 2 of each table.
+        for k in 0..3 * 0x38 / 4 {
+            putf(&mut w, SWITCH_POINTS + 4 * k, r.float());
+        }
+        for k in 0..3 * 0x44 / 4 {
+            putf(&mut w, OTHER_POINTS + 4 * k, r.float());
+        }
+        put(&mut w, 0x0046_86c4, r.next());
+        putf(&mut w, 0x0045_dbc0, 1.0);
+        put(&mut w, guest_layout::global::PLAYERS.base, PLAYERS_AT);
+        put(&mut w, PLAYERS_AT + 0x24, SWITCH_ROW);
+        put(&mut w, PLAYERS_AT + 0x44, SWITCH_ROWS);
+        put(&mut w, PLAYERS_AT + 0x38, r.pick(&[0, 1, 3, 3]));
+        put(&mut w, PLAYERS_AT + 0x48, PLAYER_BITS);
+        put(&mut w, PLAYER_BITS, r.next() & 7);
+        for row in 0..3 {
+            put(&mut w, SWITCH_ROWS + row * SWITCH_ROW + 0x2c, if r.next() % 4 == 0 { NONE } else { handle(r.next() % 8) });
+            junk(&mut w, SWITCH_ROWS + row * SWITCH_ROW + 0x28, 4, &mut r);
+        }
+        junk(&mut w, SWITCH_T + 0x10, 0x3c, &mut r);
+        let t = SWITCH_T;
+        let world_position = Stub { effect: Some((t + 0x20, r.float().to_bits())), second: Some((t + 0x24, r.float().to_bits())), ..Stub::new(mark_walks::WORLD_POSITION, 0, 0, r.next()) };
+        let tests = leak((0..6).map(|_| Answer { eax: r.pick(&[0, 0, 1, 0x100, 0x101]), effect: Some((t + 0x30, r.float().to_bits())) }).collect());
+        let nexts = leak(
+            (0..4)
+                .map(|i| Answer { eax: if i < 3 && r.next() % 4 != 0 { 1 } else { 0x200 }, effect: Some((t + 0x34, (0xec00 << 16) | r.pick(&[0, 1, 2]))) })
+                .collect(),
+        );
+        let stubs = [
+            world_position,
+            Stub::new(mark_walks::SET_POSITION, 3, 12, r.next()),
+            Stub { script: tests, ..Stub::new(mark_walks::POINT_TEST, 4, 16, 0) },
+            Stub { effect: Some((t + 0x18, r.float().to_bits())), second: Some((t + 0x2c, r.float().to_bits())), ..Stub::new(mark_walks::UNIT_PLACEMENT, 2, 8, r.next()) },
+            Stub { script: nexts, ..Stub::new(mark_walks::PLAYER_NEXT, 0, 0, 0) },
+            Stub::new(mark_walks::SWITCH_PLAYER, 0, 0, r.next()),
+            Stub::new(mark_walks::SWITCH_MOVE, 4, 16, r.next()),
+            Stub::new(mark_walks::SWITCH_AFTER, 0, 0, r.next()),
+        ];
+        let rows: Vec<(u32, u32)> = (0..3).map(|row| (SWITCH_ROWS + row * SWITCH_ROW + 0x28, 4)).collect();
+        let mut watch = vec![(VISIT_MARKS, 0x20), (VISIT_ACTIVE, 8), (SWITCH_GLOBALS + 0xa4, 4), (t + 0x10, 0x3c)];
+        watch.extend(rows);
+        for slot in 0..8 {
+            watch.push((body(slot) + 0x14, 4));
+        }
+        let case = Case { point: points::PLAYERS_BSP_SWITCH.base, writes: &w, regs: regs(), stack: &[], stubs: &stubs, watch: &watch };
+        let name = format!("14b6a0 case {case_no}");
+        let calls = both(&name, &case, &players_bsp_switch_fn);
+        let moved = calls.iter().any(|c| c.target == mark_walks::SET_POSITION);
+        let placed = calls.iter().any(|c| c.target == mark_walks::UNIT_PLACEMENT);
+        reached[if switch == 0xffff {
+            0
+        } else if placed {
+            3
+        } else if moved {
+            2
+        } else {
+            1
+        }] += 1;
+        assert_eq!(calls.last().map(|c| c.target), Some(mark_walks::SWITCH_AFTER), "{name}: 152340 ends the pass");
+    }
+    assert!(reached.iter().all(|&n| n > 50), "the cases reach every path ({reached:?})");
+}
+
+fn objects_initialize_fn(cx: Cx) -> EntryFuture {
+    Box::pin(objects_initialize_entry(cx))
+}
+
+/// `b67c0`'s game-state block, the array and heap its stubs answer.
+const STATE_BLOCK: u32 = 0x0064_0000;
+const STATE_USED: u32 = 0x100;
+const STATE_SPAN: u32 = 0x2400;
+
+/// `b67c0` at retail's limits against the lifted body, which runs its
+/// two `1cabc0` calls in the interpreter: the block's image (the phase
+/// state cleared, the cursor), the globals it sets, the marks' words
+/// cleared, the size words and `1cabc0`'s argument slots. `163ba0` is
+/// called at two frames, so the case holds the calls' values, not their
+/// `ESP` (the unit tests in `sim_objects::object_storage` hold the
+/// reserves).
+#[test]
+fn the_typed_objects_initialize_matches_b67c0() {
+    use sim_objects::object_storage as storage;
+    let mut r = Rng::new(0x000b_67c0);
+    for case_no in 0..40 {
+        let mut w = Writes::new();
+        put(&mut w, guest_layout::global::GAME_STATE_BASE.base, STATE_BLOCK);
+        put(&mut w, guest_layout::global::GAME_STATE_USED.base, STATE_USED + 4 * (r.next() % 16));
+        put(&mut w, guest_layout::global::GAME_STATE_TOP.base, 0x1_4000);
+        put(&mut w, guest_layout::global::GAME_STATE_ALLOCATOR.base, r.next());
+        junk(&mut w, STATE_BLOCK, STATE_SPAN, &mut r);
+        junk(&mut w, 0x004d_e2d0, 0x30, &mut r);
+        junk(&mut w, 0x004d_e300, 0x2000, &mut r);
+        junk(&mut w, STACK - 0x140, 0x140, &mut r);
+        let named = leak((0..4).map(|_| Answer { eax: r.next(), effect: None }).collect());
+        let stubs = [
+            Stub::new(storage::OBJECT_STATE_NEW, 0, 0, r.next()),
+            Stub::new(storage::OBJECT_TYPES_INITIALIZE, 0, 0, r.next()),
+            Stub::new(storage::LIGHTS_INITIALIZE, 0, 0, r.next()),
+            Stub::new(storage::DATA_NEW, 3, 12, r.next()),
+            Stub::new(storage::POOL_NEW, 1, 4, r.next()),
+            Stub::new(storage::SIZE_CRC, 1, 4, r.next()),
+            Stub::new(storage::STRING_FORMAT, 3, 0, r.next()),
+            Stub { script: named, ..Stub::new(storage::DATA_NEW_NAMED, 1, 4, 0) },
+        ];
+        let case = Case {
+            point: points::OBJECTS_INITIALIZE.base,
+            writes: &w,
+            regs: Regs { ecx: r.next(), ..regs() },
+            stack: &[],
+            stubs: &stubs,
+            watch: &[
+                (STATE_BLOCK, STATE_SPAN),
+                (guest_layout::global::GAME_STATE_USED.base, 4),
+                (points::OBJECTS.base, 4),
+                (0x004d_e2d0, 0x30),
+                (0x004d_e300, 0x2000),
+                (STACK - 4, 4),
+                (STACK - storage::CLUSTERS_ENTRY, 0x10),
+                (STACK - storage::CLUSTERS_ENTRY - 0x104, 4),
+            ],
+        };
+        check_balanced(&format!("b67c0 case {case_no}"), &case, &objects_initialize_fn, u32::MAX);
+    }
 }

@@ -3819,6 +3819,37 @@ points! { ALL;
     OBJECT_UNPARENT @ 0x000b_9a90: [fn(object: ebx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// A child attaches to a parent (`eax` and `a` as `13c5a0` passes them).
     OBJECT_ATTACH @ 0x000b_8ee0: [fn(marker: eax, parent: stack 0, a: stack 1, child: stack 2) ret 12]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The aim assist's candidate walk: the objects in the clusters a cone from `cluster` reaches and the players' root parents, each passed to `AIM_TARGET_CANDIDATE`; the candidate count.
+    AIM_TARGET_CANDIDATES @ 0x001a_54a0: [fn(params: stack 0, cluster: stack 1, point: stack 2, direction: stack 3, a: stack 4, candidates: stack 5, b: stack 6) -> eax ret 28]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// One object of the candidate walk: the candidate count after it.
+    AIM_TARGET_CANDIDATE @ 0x001a_56c0: [fn(params: stack 0, object: stack 1, point: stack 2, direction: stack 3, range: stack 4, width: stack 5, scale: stack 6, a: stack 7, candidates: stack 8, count: stack 9, b: stack 10) -> eax ret 44]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The players' pass after a structure switch: each player's root object moves by the switch record's shift, the other players are placed by the switching one, every player's `+2a` word becomes none.
+    PLAYERS_BSP_SWITCH @ 0x0014_b6a0: [fn() -> eax ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A unit's placement for the players' pass: `out` and the two words (the second a height).
+    UNIT_PLACEMENT @ 0x000d_f5f0: [fn(unit: eax, out: ecx, a: stack 0, height: stack 1) ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The next player of an iterator (`+4` the array, `+8` the handle, `+c` the index); `al` 0 at the end.
+    PLAYER_ITERATOR_NEXT @ 0x0006_b380: [fn(iterator: esi) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The players' pass calls it for each other player before it moves (`edi` the loaded structure word `[4686c4]`).
+    PLAYERS_BSP_SWITCH_PLAYER @ 0x001c_7e70: [fn(player: eax, bsp: edi) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The players' pass moves another player by the switching player's unit, to `point`, facing `facing` (or none).
+    PLAYERS_BSP_SWITCH_MOVE @ 0x0014_e0f0: [fn(player: stack 0, unit: stack 1, point: stack 2, facing: stack 3) ret 16]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The players' pass ends with it.
+    PLAYERS_BSP_SWITCH_AFTER @ 0x0015_2340: [fn() -> eax ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    // The object pool's storage (docs/engine/sim-objects/object-update.md, "Object storage").
+    /// `objects_initialize`: the objects array, the body heap, the phase state, the marks' words, the handle table and the two cluster tables.
+    OBJECTS_INITIALIZE @ 0x000b_67c0: [fn() -> eax ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// The first of `objects_initialize`'s calls: `0x354` bytes from the game-state allocator.
+    OBJECT_STATE_NEW @ 0x000d_4830: [fn() ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// Copies the object type descriptors' pointers from `0x468630` to `0x4e0330`.
+    OBJECT_TYPES_INITIALIZE @ 0x0010_88e0: [fn() ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// `data_new`: a named datum array of `count` elements from an allocator object.
+    DATA_NEW @ 0x0016_b570: [fn(count: eax, allocator: edi, name: stack 0, size: stack 1, flags: stack 2) -> eax ret 12]; "docs/hooking/guest-layout/datum_new.md";
+    /// `game_state_pool_new`: a memory pool of `bytes` bumped from the game-state block.
+    GAME_STATE_POOL_NEW @ 0x0012_3dd0: [fn(bytes: eax, name: stack 0) -> eax ret 4]; "docs/retail/engine-map/shell.md";
+    /// Formats into a buffer of `capacity` bytes (cdecl, more arguments after `format`); `eax` the buffer.
+    STRING_FORMAT @ 0x0011_c9c0: [fn(buffer: esi, capacity: edi, format: stack 0) -> eax ret 0]; "docs/engine/sim-objects/object-update.md";
+    /// A datum array named after `name`, `count` elements of `element + 0xc` bytes, from the game-state allocator.
+    DATA_NEW_NAMED @ 0x0029_6270: [fn(name: eax, count: ebx, element: stack 0) -> eax ret 4]; "docs/engine/sim-objects/object-update.md";
 }
 
 /// The point at `base`, if the table names one.
