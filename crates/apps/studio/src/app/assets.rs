@@ -1011,6 +1011,9 @@ impl App {
         if self.find_doc(&self.doc_id(Doc::Tag(id))) == Some(Doc::Tag(id)) {
             self.fields_only.insert(id);
             self.focus_doc(Doc::Tag(id));
+            // The field panel in the work area and the header, under the
+            // selected tab, whatever lens the tag's link remembered.
+            self.bench_follows(Doc::Tag(id));
         }
     }
 
@@ -1058,6 +1061,8 @@ impl App {
                 // Open shows the tag in its group's editor again.
                 self.fields_only.remove(&id);
                 self.open_doc(Doc::Tag(id));
+                // The tab, the header and the work area name this tag.
+                self.bench_follows(Doc::Tag(id));
             }
             None => self.error(format!("{text} is not in the open scenario")),
         }

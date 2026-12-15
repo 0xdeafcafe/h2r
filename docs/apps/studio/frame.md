@@ -702,6 +702,13 @@ bench edits with ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
 
+Every open that puts a tag in front (a Browser row, Go to, `shell.open`,
+**Open as fields**) brings the Bench to it as a tab click does
+(`App::bench_follows`): the selected tab, the header and the work area
+name one document. A link already on the tag (one a row or reference
+hopped to) is kept; Open as fields sets its lens to Fields, whatever lens
+an earlier visit left.
+
 Raw Halo 1 maps open as read-only references. Their tabs list the source
 placements and assets available for that job. Shared bitmap data and BSPs
 without editable geometry expose their tag fields.

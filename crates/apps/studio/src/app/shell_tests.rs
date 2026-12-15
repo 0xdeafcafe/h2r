@@ -1547,3 +1547,43 @@ fn save_and_undo_follow_the_page_in_front() {
     assert_eq!(count(&app), first, "the level's step is taken");
     assert_eq!(app.front_page(), Page::World, "and the level is in sight");
 }
+
+/// An open brings the bench to the tag it puts in front, as a tab click
+/// does: the selected tab, the header's link and the work area's lens name
+/// one document. Open as fields shows the field panel also for a tag whose
+/// link remembered another lens on an earlier visit.
+#[test]
+fn an_open_brings_the_bench_to_the_tag_in_front() {
+    let t = Temp::new("open-bench");
+    let mut app = app(&t.0);
+    let asset = |app: &App, id: TagId| {
+        let tag = app.tags.tag(id).unwrap();
+        format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+    };
+    // The tag the header's link addresses, and its lens.
+    let bench = |app: &App| -> Option<(TagId, String)> {
+        let link = app.frame.chain.current()?;
+        let super::graph::Address::Tag { key, .. } = &link.address else {
+            return None;
+        };
+        let id = app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path)?.id;
+        Some((id, link.lens.clone()))
+    };
+    let (weap, kit) = (asset(&app, weap_id()), asset(&app, kit_id()));
+
+    app.dispatch(Action::OpenAsset { asset: weap.clone(), map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
+    assert_eq!(bench(&app).map(|b| b.0), Some(weap_id()));
+
+    app.dispatch(Action::OpenFields { asset: kit.clone(), map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+    assert_eq!(bench(&app), Some((kit_id(), "fields".to_owned())));
+
+    // Back to the weapon, then the weapon as fields: its remembered link
+    // takes the field panel.
+    app.dispatch(Action::OpenAsset { asset: weap.clone(), map: None });
+    assert_eq!(bench(&app).map(|b| b.0), Some(weap_id()));
+    app.dispatch(Action::OpenFields { asset: weap, map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
+    assert_eq!(bench(&app), Some((weap_id(), "fields".to_owned())));
+}
