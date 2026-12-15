@@ -583,6 +583,19 @@ The projectile step `0xf8eb0` calls six leaves that are typed entries over `sim_
 
 The attachment slot (`+14c`) indexes eight-byte entries at the body plus the signed word `+11e`; the table's size in bytes is the signed word `+11c`, shifted right by 3 as a logical 32-bit shift. The differential (`sim_projectile_leaves/tests.rs`) covers the slot, size and offset edges, NaN components in the perpendicular, and every root in the parent chain.
 
+## Unit callouts
+
+Four functions in the unit windows that Rust called as guest functions are typed entries marked `replaces_guest` (`sim_bridge::sim_units::kernels`, in the `TYPED` row of `sim_units`). The unit update runs the first two as Rust through `UnitHost`'s defaults; the damage report and the damage instance still reach the other two as guest calls, which the entries answer.
+
+| Entry | Kernel | Guest callouts left |
+|---|---|---|
+| `0xd0080` seat facing (`eax` unit, `esi` its `desired_facing`) | `unit_update::seat_facing::seat_facing`: the actor's or the image's facing, the wander's yaw (`+2d8`) and rate (`+2dc`) stepped by one draw of the game's random stream at 53 bits, then the facing turned about `[[4687b0]]` in retail's SSE order | `0x1e3370` (the actor's facing; `UnitHost::actor_facing`) |
+| `0x110ab0` weapon hold (stack: unit; `al`), with `0xc70b0` inline | `unit_update::weapon_hold::weapon_hold`: the overlay and channel names against the two switches' case labels, the weapons' rounds and the animation block's bit | none |
+| `0xcc010` contact test (stack: object, vector; `al`), with `0x10f630` inline | `unit_update::contact::contact_test`, over a `Callout` host; it writes its argument slot and kept word as retail does | `0xbadc0` |
+| `0xca0b0` damage response (stack: object, report) | `unit_update::damage_response::damage_response`, over a `Callout` host, every local at retail's offset in its `0xc8`-byte frame (the flag byte and the team word are read back as dwords) | `0xb9dd0`, `0xd6660`, `0xba300`, `0xd6c80`, `0x176780`, `0xbadc0`, `0x153d10`, `0xd0e60`, `0xc98a0`, `0x15cbf0`, `0xca700`, `0x1147e0`, `0xc86e0`, `0x1c95d0`, `0x1c9c80`, `0x1c9e10`, `0xcaa60` |
+
+`c70b0` leaves the lift (`110ab0` was its one caller); `10f630` keeps its other lifted callers. The differential (`sim_units/tests/kernels_diff.rs`) runs each lifted body alone against its entry, every callee a seeded stub on both sides, and compares the callee log (registers, stack words and `xmm0` each reads), the objects, the answer, the frame bytes retail keeps and the x87 stack; the control and state differentials (`sim_units/tests.rs`) run `d0080` and `110ab0` inline in `c49b0` and `c58f0`.
+
 ## Projectile tree
 
 Five more callees of the projectile step `0xf8eb0` are typed entries over their own kernels (`sim_bridge::sim_projectile_tree`, one differential per body in `sim_projectile_tree/tests.rs`). Each runs its guest callees through `Rt` (the damage callees' host), in a frame that is retail's where a callee reads it:

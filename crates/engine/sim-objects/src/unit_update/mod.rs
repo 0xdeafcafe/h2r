@@ -23,6 +23,10 @@
 //! | `111650` (K2) | [`animation_state`] | [`anim`] |
 //! | `10f720`, `1143d0`, `113d20`, `113d60`, `d1540`, `cffc0`, `d0d20`, `d0c10`, `d1080` | [`leaves`] | [`leaves`] |
 //! | `b9fc0`, `1420f0`, `11d000`, `11ce20`, `1201a0`, `11f0d0` | [`world`] | [`world`] |
+//! | `d0080` | [`seat_facing::seat_facing`] | [`seat_facing`] |
+//! | `110ab0`, `c70b0` | [`weapon_hold::weapon_hold`] | [`weapon_hold`] |
+//! | `cc010` (with `10f630`) | [`contact::contact_test`], over a [`Callout`](crate::callout::Callout) host | [`contact`] |
+//! | `ca0b0` | [`damage_response::damage_response`], over a [`Callout`](crate::callout::Callout) host | [`damage_response`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -52,7 +56,9 @@ pub mod aim;
 pub mod anim;
 pub mod camo;
 pub mod clamp;
+pub mod contact;
 pub mod control;
+pub mod damage_response;
 pub mod detach;
 pub mod dialogue;
 pub(crate) mod fx;
@@ -60,10 +66,12 @@ pub mod idle;
 pub mod leaves;
 pub mod light;
 pub mod movement;
+pub mod seat_facing;
 pub mod seats;
 pub mod state;
 pub mod team;
 pub mod timers;
+pub mod weapon_hold;
 pub mod world;
 
 #[cfg(test)]
@@ -345,8 +353,28 @@ pub trait UnitHost {
         panic!("unit_update: this host does not answer the vehicle seat's control")
     }
     /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
-    /// written into the unit's `desired_facing`.
-    async fn seat_facing(&mut self, unit: Datum);
+    /// written into the unit's `desired_facing` ([`seat_facing::seat_facing`]).
+    async fn seat_facing(&mut self, unit: Datum)
+    where
+        Self: Sized,
+    {
+        seat_facing::seat_facing(self, unit).await
+    }
+    /// `1e3370(eax actor, ecx &desired_facing, esi &desired_facing, edi
+    /// body) -> al`: the actor writes the unit's desired facing; whether it
+    /// did.
+    async fn actor_facing(&mut self, _unit: Datum, _actor: Datum) -> bool {
+        panic!("unit_update: this host does not answer 1e3370")
+    }
+    /// The image's constants `d0080` reads.
+    fn facing_constants(&self) -> seat_facing::Constants {
+        panic!("unit_update: this host does not answer the seat facing's constants")
+    }
+    /// The game's random stream (`[[4e7408]]`): the seed becomes
+    /// `seed * 0x19660d + 0x3c6ef35f`, and the draw is its high sixteen bits.
+    fn random_draw(&mut self) -> u32 {
+        panic!("unit_update: this host does not answer the random stream")
+    }
     /// The animation graph's answer for `10f720`: `1daea0` resolves the
     /// graph `graph`'s element `packed` to its entry, and the entry's
     /// marker list (`+0x4c` count, `+0x50` words of a kind and a value) is
@@ -371,8 +399,14 @@ pub trait UnitHost {
     /// `d6660(effect)` then `d7b80(&it, unit, -1, -1, -1, 0)`: builds the
     /// effect's notice and runs it on the unit.
     async fn delay_notice(&mut self, unit: Datum, effect: Datum);
-    /// `110ab0(unit) -> al`: whether the unit's weapons are held back.
-    async fn weapon_ready(&mut self, unit: Datum) -> bool;
+    /// `110ab0(unit) -> al`: whether the unit's weapons are held back
+    /// ([`weapon_hold::weapon_hold`]).
+    async fn weapon_ready(&mut self, unit: Datum) -> bool
+    where
+        Self: Sized,
+    {
+        weapon_hold::weapon_hold(self, unit)
+    }
     /// `189210(name, unit, {none, line, fraction, 0})`: starts the idle
     /// pose's line; `name` is the image's immediate at `c5c04`.
     async fn idle_pose_start(&mut self, unit: Datum, line: u32, fraction: f32);

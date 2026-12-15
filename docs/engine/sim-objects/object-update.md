@@ -404,6 +404,10 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `c6810` | `UNIT_CAMO_UPDATE` | `(unit: eax)`; `ret` | segment |
 | `c50a0` | `UNIT_LIGHT_UPDATE` | `(unit: eax)`; `ret` | segment |
 | `111650` | `UNIT_ANIMATION_STATE` | `(unit: stack 0, record: stack 1) -> al`; `ret 8`. Called by the vehicle update among others, not by `c6b30` | segment |
+| `d0080` | `UNIT_SEAT_FACING` | `(unit: eax, facing: esi)`; `ret`. Called from `c49b0` | typed entry (`sim_bridge::sim_units::kernels::seat_facing_entry`) |
+| `110ab0` | `UNIT_WEAPON_HOLD` | `(unit: stack 0) -> al`; `ret 4`. Called from `c58f0` and the AI | typed entry (`sim_bridge::sim_units::kernels::weapon_hold_entry`) |
+| `cc010` | `UNIT_CONTACT_TEST` | `(object: stack 0, vector: stack 1) -> al`; `ret 8`. Called from the damage instance `d7b80` | typed entry (`sim_bridge::sim_units::kernels::contact_test_entry`) |
+| `ca0b0` | `UNIT_DAMAGE_RESPONSE` | `(object: stack 0, report: stack 1)`; `ret 8`. Called from the damage report `d9640` | typed entry (`sim_bridge::sim_units::kernels::damage_response_entry`) |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

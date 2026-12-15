@@ -27,6 +27,10 @@ impl Fx {
     pub(crate) fn fld(&mut self, v: f32) {
         ok(abi::ld_f32(&mut self.0, v.to_bits()));
     }
+    /// `fild dword`.
+    pub(crate) fn fild(&mut self, v: i32) {
+        ok(abi::ld_int(&mut self.0, i64::from(v)));
+    }
     /// `fld st(i)`.
     pub(crate) fn fld_st(&mut self, i: u32) {
         ok(abi::ld_st(&mut self.0, i));
