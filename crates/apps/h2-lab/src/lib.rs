@@ -513,15 +513,15 @@ mod tests {
 
         // The CLI was built in h2recomp, since renamed h2r: the binary's own
         // checkout wins, and so does the current directory's.
-        assert_eq!(pick_repo(None, Some(&exe), gone.clone(), None).unwrap(), real);
+        assert_eq!(pick_repo(None, Some(exe.as_path()), gone.clone(), None).unwrap(), real);
         assert_eq!(
-            pick_repo(None, None, gone.clone(), Some(&checkout.join("target"))).unwrap(),
+            pick_repo(None, None, gone.clone(), Some(checkout.join("target").as_path())).unwrap(),
             real
         );
         let none = pick_repo(None, Some(std::path::Path::new("/usr/bin/h2-lab")), gone.clone(), None);
         let message = none.unwrap_err().to_string();
         assert!(message.contains(&*gone.to_string_lossy()) && message.contains("--repo"));
-        let env = pick_repo(Some(gone.clone()), Some(&exe), gone.clone(), None);
+        let env = pick_repo(Some(gone.clone()), Some(exe.as_path()), gone.clone(), None);
         assert!(env.unwrap_err().to_string().contains("H2_REPO_ROOT"));
         std::fs::remove_dir_all(&scratch).unwrap();
     }
