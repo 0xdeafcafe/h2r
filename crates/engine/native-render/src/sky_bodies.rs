@@ -364,7 +364,13 @@ pub fn sun_on_spin(bodies: &[Placed], tag: [f32; 3], hours: f32) -> Option<[f32;
     spin_of(bodies).map(|s| {
         let angle = spin_angle(Some(hours));
         let noon = noon_sun(&s, tag);
-        let turned = unit(rotate(noon, s.axis, angle));
+        // The day turns about the axis taken on the tag sun's side, as
+        // `day_cycle::World::ring` turns about its axis at the tag's yaw: a
+        // band's axis has no sign of its own, and one read pointing away from
+        // the tag turned this sun backwards, against the world's, the two
+        // passing each other at noon.
+        let axis = if dot(tag, s.axis) < 0.0 { scale(s.axis, -1.0) } else { s.axis };
+        let turned = unit(rotate(noon, axis, angle));
         let tag = unit(tag);
         let k = cross(noon, tag);
         let sin = dot(k, k).sqrt();
@@ -1319,6 +1325,27 @@ mod tests {
         assert!(angle(ten, rotate(flat, bodies[0].axis, spin_angle(Some(10.5)))) > 0.05, "pulled between");
         // Midnight: the sun under the floor, straight through the ring's centre.
         assert!(sun_on_spin(&bodies, tag, 0.0).unwrap()[2] < -0.9);
+    }
+
+    /// The day turns the sun the world's way whichever way the ring's axis was
+    /// read: a band's axis pointing away from the tag's sun turned the 3D sky's
+    /// sun backwards against `day_cycle::World::sun_at`, the two passing each
+    /// other at noon.
+    #[test]
+    fn the_spin_turns_the_worlds_way_whichever_way_the_rings_axis_points() {
+        let off = sky_light::sky3d::SUN_OFF_PLANE_DEGREES;
+        let tag = unit([0.2, 0.0, 1.0]);
+        let world = crate::day_cycle::World { axis: Some(0.0), tilt: Some(off), ..crate::day_cycle::World::of_kind(crate::day_cycle::Kind::Ring) };
+        let read = ring();
+        let flipped = Placed { axis: scale(read.axis, -1.0), ..read };
+        assert!(dot(tag, flipped.axis) < 0.0, "the flipped band's axis points away from the tag's sun");
+        for h in [6.5f32, 9.0, 15.0, 17.5] {
+            let (want, _) = world.sun_at(tag, h);
+            for bodies in [vec![read], vec![flipped]] {
+                let sun = sun_on_spin(&bodies, tag, h).unwrap();
+                assert!(angle(sun, want) < 0.05, "{h}: {sun:?} the world's {want:?} (axis {:?})", bodies[0].axis);
+            }
+        }
     }
 
     /// The sun's orbit: whatever the tag's sun and however the ring lies,
