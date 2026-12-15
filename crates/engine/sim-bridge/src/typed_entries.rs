@@ -90,6 +90,7 @@ pub const ALL: &[&TypedEntries] = &[
     &crate::sim_decal_build::TYPED,      // 0x17ee20
     &crate::sim_physics_components::TYPED, // 0x1cec30
     &crate::sim_vehicle_forces::TYPED,   // 0x206090
+    &crate::sim_havok_heap::TYPED,       // 0x22c830
 ];
 
 /// The label of the typed entry that replaces the body at `entry`, if one does.

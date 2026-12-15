@@ -970,6 +970,10 @@ points! { ALL;
     /// push and pop on any pool's descriptor.
     HAVOK_ALLOC @ 0x0022_c300: [fn(pool: ecx, size: stack 0, tag: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_FREE @ 0x0022_c320: [fn(pool: ecx, block: stack 0, size: stack 1, tag: stack 2) ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The class pool's allocate (vtable `0x00457620` slot `+0x10`): a
+    /// typed entry at the heap's page limit
+    /// (`sim_bridge::sim_havok_heap`; havok-step.md, "Page limit").
+    HAVOK_CLASS_ALLOC @ 0x0022_c830: [fn(pool: ecx, size: stack 0, tag: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_FREE @ 0x002d_7090: [fn(pool: ecx, block: stack 0, request: stack 1) ret 8], Hot; "docs/engine/sim-havok/havok-step.md";
     /// The world broadphase's batch update, the sweep's virtual at slot

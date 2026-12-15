@@ -369,6 +369,17 @@ impl ClassPages {
     }
 }
 
+/// The page limit the heap was made at: the usable size `0x00146b30`
+/// stores below the heap's base ([`ClassPages::of_heap`]). `None` with no
+/// heap, an unreadable word or a size no limit gives.
+pub fn pages_in_effect(j: &Journal) -> Option<ClassPages> {
+    let base = j.get(crate::heap::BASE_GLOBAL)?;
+    if base == 0 {
+        return None;
+    }
+    ClassPages::of_heap(j.get(base.wrapping_sub(crate::heap::HEADER))?)
+}
+
 /// `0x0022c830`: the class pool's allocation, free list first, then the
 /// bump page, carving a page's worth of free blocks for small classes.
 /// The call counter moves even when the answer is null.
@@ -493,15 +504,25 @@ pub struct System {
     pub directory: u32,
     pub classes: u32,
     pub borrowed: u32,
+    /// The class pool's page limit [`System::allocate`] and
+    /// [`System::free`] run under.
+    pub pages: ClassPages,
 }
 
 impl System {
+    /// The pools, under retail's page limit.
     pub fn read(j: &Journal) -> Option<Self> {
+        Self::read_in(j, ClassPages::RETAIL)
+    }
+
+    /// The pools, under `pages`.
+    pub fn read_in(j: &Journal, pages: ClassPages) -> Option<Self> {
         Some(Self {
             mode: j.get(l::POOL_MODE)?,
             directory: j.get(l::DIRECTORY_POOL)?,
             classes: j.get(l::CLASS_POOL)?,
             borrowed: j.get(l::BORROWED_POOL)?,
+            pages,
         })
     }
 
@@ -509,7 +530,7 @@ impl System {
     /// class pool, then the borrowed directory pool; a null from both
     /// reaches the overflow object, which declines.
     pub fn allocate(&self, j: &mut Journal, size: u32) -> Option<u32> {
-        self.allocate_in(j, size, ClassPages::RETAIL)
+        self.allocate_in(j, size, self.pages)
     }
 
     /// [`System::allocate`] with the class pool under `pages`.
@@ -533,7 +554,7 @@ impl System {
     /// `0x00147320`: the pool whose address range holds `ptr` takes it back.
     /// Ranges compare signed, as retail's `jg`/`jge` do.
     pub fn free(&self, j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
-        self.free_in(j, ptr, size, ClassPages::RETAIL)
+        self.free_in(j, ptr, size, self.pages)
     }
 
     /// [`System::free`] with the class pool under `pages`: a block on a

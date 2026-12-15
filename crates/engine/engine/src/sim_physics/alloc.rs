@@ -51,12 +51,12 @@ fn model(point: u32, call: &Call, g: &Guest) -> Option<Outcome> {
         0x0022_c320 => mem::directory_free(&mut j, call.pool, a0)?,
         // lifo_allocate(request)
         0x002d_7020 => {
-            let sys = System::read(&j)?;
+            let sys = System::read_in(&j, pages(&j))?;
             mem::lifo_allocate(&sys, &mut j, call.pool, a0)?
         }
         // lifo_free(block, request)
         0x002d_7090 => {
-            let sys = System::read(&j)?;
+            let sys = System::read_in(&j, pages(&j))?;
             mem::lifo_free(&sys, &mut j, call.pool, a1)?;
             0
         }
@@ -94,4 +94,11 @@ pub(super) fn run(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi>
     c.eax = out.eax;
     c.eflags_defined &= !ARITH;
     g.ret(c, cleanup(pc))
+}
+
+/// The page limit the heap was made at; a heap whose header names none
+/// (no heap yet, or a fixture without one) runs under retail's, which
+/// is what every heap but a raised one is.
+fn pages(j: &Journal) -> mem::ClassPages {
+    mem::pages_in_effect(j).unwrap_or(mem::ClassPages::RETAIL)
 }

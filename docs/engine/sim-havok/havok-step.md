@@ -378,15 +378,22 @@ pressure comparisons are retail's bit for bit. The digest walks the
 counters and the free lists by pointer, not the pages, so it covers pages
 past the counters as they are.
 
-Before a raised limit can run in the game, these still hold `0x76` or
-`0xf0340` as immediates and stay lifted: the class allocate `0x22c830`,
-the dispatcher free `0x147320`, and the store's import
-(`sim_havok::heap::Heap::import`, which accepts retail's size only). The
-model covers the first two (`class_allocate_in`, `System::free_in`); each
-needs a typed entry that never falls back to the lifted body. The
-`sim.pools` numbers that decide the limit are `havok.peak_pages` against
-`page_limit` and `havok.pressure` (`at_level_2`, `evictions`, `teardowns`)
-on the heavy maps
+The routes that hold `0x76` or `0xf0340` as immediates run at the limit
+the heap was made at, read from its header (`mem::pages_in_effect`; a
+header that names none is a `gap`, logged once, and retail's limit):
+
+| Route | Where |
+|---|---|
+| class allocate `0x22c830` | typed entry `sim_bridge::sim_havok_heap::class_allocate_entry` (point `HAVOK_CLASS_ALLOC`) over `class_allocate_in`; a call the model declines is a `gap` and answers 0 |
+| LIFO push and pop `0x2d7020`, `0x2d7090` | `sim_physics/alloc.rs`, `System::read_in` at the header's limit (retail's when it names none) |
+
+Still lifted with retail's values: the dispatcher free `0x147320` and the
+store's import (`sim_havok::heap::Heap::import`, which accepts retail's
+size only).
+
+The `sim.pools` numbers that decide the limit are `havok.peak_pages`
+against `page_limit` and `havok.pressure` (`at_level_2`, `evictions`,
+`teardowns`) on the heavy maps
 ([agent-api-world.md](../../extensions/agent/agent-api-world.md),
 "`sim.pools`").
 
