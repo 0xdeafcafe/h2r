@@ -226,3 +226,78 @@ func TestLinkedMissionsShareHalo2Split(t *testing.T) {
 		t.Errorf("unexpected split of %d units: %v", len(units), held)
 	}
 }
+
+func TestModeReplayIdentity(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"game":"halo3","mode":"mp","source":"halo3/halo3_guardian.json","map":"halo3_guardian","material":"guardian_metal_a","area":10,"faction":"forerunner","basis":"context"}
+`
+	if err := os.WriteFile(filepath.Join(dir, "game.jsonl"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := collectSplit(dir, "halo3", "mp")
+	if err := a.validate(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "cells.json")
+	if err := writeJSON(path, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadSplit(path, "halo3", "mp"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"", "sp"} {
+		if _, err := loadSplit(path, "halo3", mode); err == nil {
+			t.Errorf("accepted mismatched mode %q", mode)
+		}
+	}
+	a.Mode = "sp"
+	if err := a.validate(); err == nil {
+		t.Fatal("relabeled aggregate accepted")
+	}
+}
+
+func TestCampaignReturnsStayTogether(t *testing.T) {
+	for _, pair := range [][3]string{
+		{"halo1", "a10", "halo1_d40"}, {"halo1", "halo1_a50", "halo1_d20"}, {"halo1", "b40", "c40"},
+		{"halo2", "01a_tutorial", "01b_spacestation"}, {"halo2", "05a_deltaapproach", "05b_deltatowers"},
+		{"halo3", "halo3_040_voi", "halo3_050_floodvoi"},
+	} {
+		game := pair[0]
+		for _, mode := range []string{"sp", "mp"} {
+			prefix := "game/" + game + "/" + mode + "/"
+			units := splitUnits(game, []string{prefix + pair[1], prefix + pair[2], prefix + "other"})
+			if (mode == "sp" && len(units) != 2) || (mode == "mp" && len(units) != 3) {
+				t.Errorf("wrong split for %v %s: %v", pair, mode, units)
+			}
+		}
+	}
+}
+
+func TestModeReportsDirectSupportWithoutChangingScoring(t *testing.T) {
+	dir := t.TempDir()
+	data := `{"game":"halo2","mode":"mp","source":"halo2/a.json","map":"a","material":"human metal","area":8,"faction":"human","basis":"token"}
+{"game":"halo2","mode":"mp","source":"halo2/a.json","map":"a","material":"human panel ext","area":4,"faction":"human","basis":"token"}
+{"game":"halo2","mode":"mp","source":"halo2/a.json","map":"a","material":"human floor ext metal","area":2,"faction":"human","basis":"token"}
+{"game":"halo2","mode":"mp","source":"halo2/b.json","map":"b","material":"human metal","area":8,"faction":"human","basis":"token"}
+{"game":"halo2","mode":"mp","source":"halo2/b.json","map":"b","material":"human panel ext","area":4,"faction":"human","basis":"token"}
+`
+	if err := os.WriteFile(filepath.Join(dir, "game.jsonl"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := collectSplit(dir, "halo2", "mp")
+	if err := a.validate(); err != nil {
+		t.Fatal(err)
+	}
+	report := reportFor(a)
+	support := report["support"].(map[string]string)
+	direct := report["direct_context_groups"].(map[string]int)
+	if len(direct) != 6 || direct["human/open"] != 1 || support["human/open"] != "trained" ||
+		direct["human/covered"] != 0 || support["human/covered"] != "indirect_only" ||
+		support["covenant/open"] != "absent" {
+		t.Fatalf("unexpected training evidence %v %v", direct, support)
+	}
+	if len(report["profiles"].(map[string]map[string]vec)["human"]) != 2 ||
+		report["test_game"].(dict)["group_cells"] != 2 || report["unsupported_holdout_cells"] != 0 {
+		t.Fatal("indirect cells lost predictions or scoring")
+	}
+}

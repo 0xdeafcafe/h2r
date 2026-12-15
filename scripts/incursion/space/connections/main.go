@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"container/heap"
 	"crypto/sha256"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -163,7 +165,7 @@ func (g graph) measure(v station) row {
 			owner[e.to] = len(nodes)
 		}
 	}
-	r := row{Game: "halo2", Map: g[root].Map, BSP: g[root].BSP, Degree: len(neighbors), Branch: len(neighbors) >= 3}
+	r := row{Game: g[root].Game, Map: g[root].Map, BSP: g[root].BSP, Degree: len(neighbors), Branch: len(neighbors) >= 3}
 	// Two distinct portals to two different neighbours that rejoin without
 	// using the root form a local cycle in the floor graph.
 	for i := 1; i < len(nodes); i++ {
@@ -317,8 +319,9 @@ func (g graph) extract(out *json.Encoder) error {
 }
 
 func convert(in io.Reader, out io.Writer, game string, unique bool) error {
-	if game != "" && game != "halo2" {
-		return fmt.Errorf("only -game halo2 is supported")
+	explicit := game
+	if game != "" && !supported(game) {
+		return fmt.Errorf("expected -game halo1|halo2|halo3")
 	}
 	groups := map[group]graph{}
 	var order []group
@@ -333,10 +336,13 @@ func convert(in io.Reader, out io.Writer, game string, unique bool) error {
 			return fmt.Errorf("line %d: %w", line, err)
 		}
 		if s.Game == "" {
-			s.Game = game
+			s.Game = explicit
 		}
-		if s.Game != "halo2" {
-			return fmt.Errorf("line %d: expected halo2, pass -game halo2 for untagged captures", line)
+		if game == "" && line == 1 {
+			game = s.Game
+		}
+		if !supported(game) || s.Game != game {
+			return fmt.Errorf("line %d: expected one game %q, pass -game halo1|halo2|halo3 for untagged captures", line, game)
 		}
 		if strings.TrimSpace(s.Map) == "" || s.BSP < 0 || s.Sector < 0 || s.Index < 0 || len(s.Ring) < 3 || len(s.Links) != len(s.Ring) {
 			return fmt.Errorf("line %d: invalid sector", line)
@@ -374,12 +380,20 @@ func convert(in io.Reader, out io.Writer, game string, unique bool) error {
 	return nil
 }
 func main() {
+	batch := flag.Bool("fit-inputs", false, "produce mode-split scalar stations from the private inventory")
 	unique := flag.Bool("unique-floors", false, "exclude every floor ring repeated across map or BSP boundaries")
-	game := flag.String("game", "", "source game for untagged Studio records (halo2)")
+	game := flag.String("game", "", "source game for untagged Studio records (halo1, halo2 or halo3)")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *batch {
+		if err := prepare(os.Getenv("RUSH_KEEP"), os.Getenv("TMPDIR"), *game); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := convert(os.Stdin, os.Stdout, *game, *unique); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -442,4 +456,248 @@ func excludeShared(groups map[group]graph) int {
 		}
 	}
 	return count
+}
+
+func supported(game string) bool { return game == "halo1" || game == "halo2" || game == "halo3" }
+
+type entry struct {
+	Custom bool   `json:"custom,omitempty"`
+	Game   string `json:"game,omitempty"`
+	Map    string `json:"map"`
+	Mode   string `json:"mode"`
+	Status string `json:"status"`
+}
+type coverage struct {
+	entry
+	State    string `json:"state"`
+	Issue    string `json:"issue,omitempty"`
+	Broken   int    `json:"reported_broken_sectors"`
+	Sectors  int    `json:"sectors"`
+	Floors   int    `json:"floors"`
+	Kept     int    `json:"unique_floors"`
+	Stations int    `json:"stations"`
+	Runs     int    `json:"runs"`
+}
+type count struct {
+	BSP, Sectors, Links *int
+	Broken              []int
+	Present             *bool
+}
+
+func capture(dir, game, name string, report *coverage) (graph, error) {
+	prefix := filepath.Join(dir, name)
+	if _, err := os.Stat(prefix + ".partial"); err == nil {
+		return nil, fmt.Errorf("capture in progress")
+	}
+	b, err := os.ReadFile(prefix + ".counts")
+	if err != nil {
+		return nil, fmt.Errorf("missing or unreadable .counts")
+	}
+	var receipts []count
+	if json.Unmarshal(b, &receipts) != nil || receipts == nil {
+		return nil, fmt.Errorf("invalid .counts")
+	}
+	var total int
+	seen := map[[2]int]bool{}
+	by := map[int]count{}
+	for _, r := range receipts {
+		if r.BSP == nil || *r.BSP < 0 || by[*r.BSP].BSP != nil || r.Sectors == nil || *r.Sectors < 0 || r.Links == nil || *r.Links < 0 || r.Present == nil || (!*r.Present && *r.Sectors != 0) {
+			return nil, fmt.Errorf("invalid or duplicate BSP receipt")
+		}
+		for _, b := range r.Broken {
+			k := [2]int{*r.BSP, b}
+			if b < 0 || b >= *r.Sectors || seen[k] {
+				return nil, fmt.Errorf("invalid broken sector list")
+			}
+			seen[k] = true
+			report.Broken++
+		}
+		total += *r.Sectors - len(r.Broken)
+		by[*r.BSP] = r
+	}
+	file, err := os.Open(prefix + ".jsonl")
+	if err != nil {
+		return nil, fmt.Errorf("missing or unreadable .jsonl")
+	}
+	defer file.Close()
+	var result graph
+	lines := bufio.NewScanner(file)
+	lines.Buffer(make([]byte, 4096), 4<<20)
+	for lines.Scan() {
+		var decoded struct {
+			sector
+			Floor  *bool
+			Center []float64
+		}
+		s := &decoded.sector
+		s.Index, s.BSP, s.Sector = -1, -1, -1
+		if json.Unmarshal(lines.Bytes(), &decoded) != nil || decoded.Floor == nil || len(decoded.Center) != 3 || s.Map != name || (s.Game != "" && s.Game != game) || s.Index != len(result) || len(s.Ring) < 3 || len(s.Ring) != len(s.Links) {
+			return nil, fmt.Errorf("invalid row or source at index %d", len(result))
+		}
+		s.Floor = *decoded.Floor
+		copy(s.Center[:], decoded.Center)
+		s.Game = game
+		r, found := by[s.BSP]
+		key := [2]int{s.BSP, s.Sector}
+		if !found || s.Sector < 0 || s.Sector >= *r.Sectors || seen[key] {
+			return nil, fmt.Errorf("unknown or duplicate sector at index %d", s.Index)
+		}
+		seen[key] = true
+		for _, l := range s.Links {
+			if l < 0 || l >= *r.Links {
+				return nil, fmt.Errorf("invalid link at index %d", s.Index)
+			}
+		}
+		result = append(result, *s)
+	}
+	if err := lines.Err(); err != nil {
+		return nil, err
+	}
+	if len(result) != total {
+		return nil, fmt.Errorf("received %d of %d sectors", len(result), total)
+	}
+	return result, nil
+}
+
+func replaceFile(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".stations-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func prepare(keep, tmp, game string) error {
+	if !supported(game) || keep == "" || tmp == "" {
+		return fmt.Errorf("require -game halo1|halo2|halo3, RUSH_KEEP and TMPDIR")
+	}
+	root := filepath.Join(keep, "corpus", "full")
+	out := filepath.Join(root, "paths", game)
+	dir := filepath.Join(tmp, "navstudy-"+game)
+	if game == "halo2" {
+		dir = filepath.Join(tmp, "navstudy")
+	}
+	inventory, err := os.ReadFile(filepath.Join(root, game+"-inventory.json"))
+	if err != nil {
+		return err
+	}
+	var maps []entry
+	if json.Unmarshal(inventory, &maps) != nil || len(maps) == 0 {
+		return fmt.Errorf("missing or invalid inventory")
+	}
+	sort.Slice(maps, func(i, j int) bool { return maps[i].Map < maps[j].Map })
+	groups := map[group]graph{}
+	report := struct {
+		Game      string            `json:"game"`
+		Inventory string            `json:"inventory_sha256"`
+		Custom    int               `json:"custom_maps_excluded"`
+		Removed   int               `json:"shared_floor_sectors_removed"`
+		Maps      []*coverage       `json:"maps"`
+		Hashes    map[string]string `json:"stations_sha256"`
+	}{Game: game, Inventory: fmt.Sprintf("%x", sha256.Sum256(inventory)), Hashes: map[string]string{}}
+	records := map[string]*coverage{}
+	var order []group
+	for _, m := range maps {
+		if (m.Game != "" && m.Game != game) || m.Map == "" || m.Map == "." || m.Map == ".." || filepath.Base(m.Map) != m.Map || records[m.Map] != nil || m.Status == "" {
+			return fmt.Errorf("invalid or duplicate inventory map %q", m.Map)
+		}
+		r := &coverage{entry: m, State: "skipped"}
+		records[m.Map] = r
+		report.Maps = append(report.Maps, r)
+		if m.Custom {
+			report.Custom++
+			r.State = "custom_excluded"
+			continue
+		}
+		if m.Status != "ok" {
+			continue
+		}
+		if m.Mode != "mp" && m.Mode != "sp" {
+			return fmt.Errorf("unsupported mode for %q", m.Map)
+		}
+		sectors, err := capture(dir, game, m.Map, r)
+		if err != nil {
+			r.State = "unavailable"
+			r.Issue = err.Error()
+			continue
+		}
+		r.State = "no_stations"
+		r.Sectors = len(sectors)
+		for _, s := range sectors {
+			k := group{m.Map, s.BSP}
+			if len(groups[k]) == 0 {
+				order = append(order, k)
+			}
+			groups[k] = append(groups[k], s)
+			if s.Floor {
+				r.Floors++
+			}
+		}
+	}
+	report.Removed = excludeShared(groups)
+	sort.Slice(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		return a.level < b.level || a.level == b.level && a.bsp < b.bsp
+	})
+	files := map[string]*bytes.Buffer{"mp": {}, "sp": {}}
+	for _, k := range order {
+		r := records[k.level]
+		for _, s := range groups[k] {
+			if s.Floor {
+				r.Kept++
+			}
+		}
+		var raw bytes.Buffer
+		if err := groups[k].extract(json.NewEncoder(&raw)); err != nil {
+			return err
+		}
+		enc := json.NewEncoder(files[r.Mode])
+		dec := json.NewDecoder(&raw)
+		next := map[string]int{}
+		for dec.More() {
+			var s row
+			if err := dec.Decode(&s); err != nil {
+				return err
+			}
+			if s.Map != r.Map || s.Game != game || s.BSP != k.bsp || s.Step != next[s.Run] || s.Run == "" || s.Area <= 0 {
+				return fmt.Errorf("invalid or duplicate station for %s", r.Map)
+			}
+			next[s.Run]++
+			if err := enc.Encode(struct {
+				row
+				Mode string `json:"mode"`
+			}{s, r.Mode}); err != nil {
+				return err
+			}
+			r.Stations++
+			r.State = "ok"
+		}
+		r.Runs += len(next)
+	}
+	for _, mode := range []string{"sp", "mp"} {
+		b := files[mode].Bytes()
+		report.Hashes[mode] = fmt.Sprintf("%x", sha256.Sum256(b))
+		if err := replaceFile(filepath.Join(out, mode, "stations.jsonl"), b); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "%s %s: %d stations\n", game, mode, bytes.Count(b, []byte("\n")))
+	}
+	b, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	return replaceFile(filepath.Join(out, "coverage.json"), append(b, '\n'))
 }

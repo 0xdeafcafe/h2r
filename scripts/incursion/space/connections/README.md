@@ -2,7 +2,7 @@
 
 Feed complete Studio `nav.pathfinding` sector pages as JSONL. Add the source
 map to each sector and keep non-floor sectors in the input so that ambiguous
-links are identifiable. Use one game per capture. Untagged captures require
+links are identifiable. Use one game per capture. The extractor accepts halo1, halo2 and halo3. Untagged captures require
 the explicit source flag. Conflicting game labels fail.
 
 ```sh
@@ -87,3 +87,49 @@ connectivity, local area and which paths are available. The retained set
 will underrepresent shared places and may contain very few runs for a map.
 Translated copies, minor geometric differences and coincident scalar
 measurements can still occur across folds.
+
+## Preparing a game inventory for training
+
+Run one command per game from the repository root. The command accepts
+`halo1`, `halo2` or `halo3`.
+
+```sh
+scripts/incursion/space/connections/fit-inputs.sh halo2
+```
+
+The wrapper uses the Go standard library with `main.go -game halo2 -fit-inputs`.
+It reads `$RUSH_KEEP/corpus/full/<game>-inventory.json`, an array containing
+one entry per map with `map`, `mode` (sp or mp) and `status`. Only `ok`
+official maps are sampled. Entries marked `custom: true` remain in coverage as `custom_excluded` and increment `custom_maps_excluded`. They cannot contribute or remove floors. An optional game tag must agree. Raw Studio captures stay
+in `$TMPDIR/navstudy` for Halo 2, `$TMPDIR/navstudy-halo1` for Halo 1 and
+`$TMPDIR/navstudy-halo3` for Halo 3. Use the exact inventory map name for
+each file pair.
+
+* `<map>.counts` contains Studio's BSP summaries. Broken indices must be
+  distinct, in range and absent from the capture.
+* `<map>.jsonl` contains every remaining sector exactly once in global
+  index order. Map identity, game when tagged, link bounds, BSP membership
+  and counts must agree. A `.partial` file marks an unfinished capture.
+* Missing or invalid pairs are recorded as unavailable and excluded as
+  whole maps. Missing inventories, duplicate map IDs and unsupported modes
+  on eligible entries fail the invocation.
+
+All validated maps enter one shared-floor exclusion pass **before** splitting
+by mode. Rerun after new captures arrive, since later maps can remove floors
+from earlier ones. This operation checks exact floor duplication and
+station identity. It does not discard independently encountered stretches
+with equal scalar measurements.
+
+Each successful invocation replaces both `sp/stations.jsonl` and
+`mp/stations.jsonl` in `$RUSH_KEEP/corpus/full/paths/<game>/`, even when
+one split is empty. Each row carries the game and mode. The last file
+written is `coverage.json`. Check its inventory and station SHA-256 values,
+per-map states, broken sector counts, run totals and retained floor counts
+before training. An empty split or unavailable map supplies no evidence.
+The standalone overlap command above is scoped to Halo 2.
+
+A multiplayer floor can therefore remove the matching campaign floor, and
+a campaign floor can remove the matching multiplayer floor. This deliberate
+whole-title check compares exact floor signatures only. It passes no
+learned labels, targets or fitted weights between modes. The separate
+`nav.bots` multiplayer dataset does not enter this native-floor check.

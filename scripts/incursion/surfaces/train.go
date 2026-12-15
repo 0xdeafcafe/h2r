@@ -23,6 +23,7 @@ type dict = map[string]any
 type vec = [4]float64
 type row struct {
 	Game, Map, Material, Source, Text, Faction, ID string
+	Mode, Basis                                    string
 	Area                                           float64
 }
 
@@ -215,6 +216,7 @@ func evaluate(samples []sample, m network, base vec) any {
 type aggregate struct {
 	Version int                `json:"version"`
 	Game    string             `json:"game,omitempty"`
+	Mode    string             `json:"mode,omitempty"`
 	Table   map[string]*sample `json:"table"`
 	Keys    []string           `json:"keys"`
 	Groups  [2][]string        `json:"groups"`
@@ -231,6 +233,10 @@ func validGame(game string) bool {
 }
 
 func collectFor(dir, game string) aggregate {
+	return collectSplit(dir, game, "")
+}
+
+func collectSplit(dir, game, mode string) aggregate {
 	sources := map[string]string{}
 	counts := map[string]int{}
 	seen := map[string]bool{}
@@ -243,6 +249,9 @@ func collectFor(dir, game string) aggregate {
 	if game != "" {
 		version = 2
 		paths = paths[:1]
+		if mode != "" {
+			version = 3
+		}
 	}
 	for typ, path := range paths {
 		b, e := os.ReadFile(filepath.Join(dir, path))
@@ -259,6 +268,9 @@ func collectFor(dir, game string) aggregate {
 			var r row
 			if e := json.Unmarshal(line, &r); e != nil {
 				panic(fmt.Sprintf("%s:%d %v", path, i+1, e))
+			}
+			if typ == 0 && (r.Mode != mode || mode != "" && r.Game != game) {
+				panic(fmt.Sprintf("%s:%d unexpected game or mode", path, i+1))
 			}
 			if game != "" {
 				if r.Game != game {
@@ -289,6 +301,12 @@ func collectFor(dir, game string) aggregate {
 					continue
 				}
 				group = "game/" + strings.ToLower(r.Game+"/"+r.Map)
+				if mode != "" {
+					group = "game/" + game + "/" + mode + "/" + strings.ToLower(r.Map)
+					if f >= 0 && r.Basis != "token" && r.Basis != "context" {
+						panic(fmt.Sprintf("%s:%d missing faction evidence", path, i+1))
+					}
+				}
 				id = group + "/" + strings.ToLower(strings.ReplaceAll(r.Material, "\\", "/"))
 				amount = r.Area
 			} else {
@@ -358,18 +376,29 @@ func collectFor(dir, game string) aggregate {
 		sources[path] = digest(b)
 	}
 	sort.Strings(keys)
-	return aggregate{version, game, table, keys, groups, counts, sources}
+	return aggregate{version, game, mode, table, keys, groups, counts, sources}
 }
 
 var groupID = regexp.MustCompile(`^(game/[a-z0-9_-]+/[a-z0-9_-]+|concept/(book|h2|h3))$`)
+var splitGroupID = regexp.MustCompile(`^game/halo[123]/(sp|mp)/[a-z0-9_-]+$`)
 
 func (a aggregate) validate() error {
+	pattern := groupID
+	version := 2
+	prefix := "game/" + a.Game + "/"
+	if a.Mode != "" {
+		if !validGame(a.Game) || (a.Mode != "sp" && a.Mode != "mp") || a.Counts["game.jsonl/invalid"] != 0 || a.Counts["game.jsonl/duplicates"] != 0 {
+			return fmt.Errorf("invalid split surface aggregate")
+		}
+		pattern, version = splitGroupID, 3
+		prefix += a.Mode + "/"
+	}
 	if a.Game != "" {
-		if a.Version != 2 || !validGame(a.Game) || len(a.Hashes) != 1 || a.Hashes["game.jsonl"] == "" || len(a.Groups[1]) != 0 {
+		if a.Version != version || !validGame(a.Game) || len(a.Hashes) != 1 || a.Hashes["game.jsonl"] == "" || len(a.Groups[1]) != 0 {
 			return fmt.Errorf("invalid single-game surface aggregate")
 		}
 		for _, g := range a.Groups[0] {
-			if !strings.HasPrefix(g, "game/"+a.Game+"/") {
+			if !strings.HasPrefix(g, prefix) {
 				return fmt.Errorf("group %q does not belong to %s", g, a.Game)
 			}
 		}
@@ -394,7 +423,7 @@ func (a aggregate) validate() error {
 	for t, gs := range a.Groups {
 		for _, g := range gs {
 			_, duplicate := groupRows[g]
-			if duplicate || !groupID.MatchString(g) || kind(g) != t || a.Hashes[sources[t]] == "" {
+			if duplicate || !pattern.MatchString(g) || kind(g) != t || a.Hashes[sources[t]] == "" {
 				return fmt.Errorf("invalid group %q", g)
 			}
 			groupRows[g] = 0
@@ -440,6 +469,10 @@ func load(path string) (aggregate, error) {
 }
 
 func loadFor(path, game string) (aggregate, error) {
+	return loadSplit(path, game, "")
+}
+
+func loadSplit(path, game, mode string) (aggregate, error) {
 	var a aggregate
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -448,8 +481,8 @@ func loadFor(path, game string) (aggregate, error) {
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, err
 	}
-	if a.Game != game {
-		return a, fmt.Errorf("surface replay game %q does not match requested game %q", a.Game, game)
+	if a.Game != game || a.Mode != mode {
+		return a, fmt.Errorf("surface replay %q/%q does not match requested %q/%q", a.Game, a.Mode, game, mode)
 	}
 	return a, a.validate()
 }
@@ -462,8 +495,27 @@ func splitUnits(game string, groups []string) [][]string {
 	index := map[string]int{}
 	for _, g := range groups {
 		id := g
+		// In campaign-only fits group return visits to the same settings.
+		// Both native and converted surveys can carry a game prefix.
+		prefix := "game/" + game + "/sp/"
+		if strings.HasPrefix(g, prefix) {
+			stem := strings.TrimPrefix(strings.TrimPrefix(g, prefix), game+"_")
+			switch game + "/" + stem {
+			case "halo1/a10", "halo1/d40":
+				id = "autumn"
+			case "halo1/a50", "halo1/d20":
+				id = "cruiser"
+			case "halo1/b40", "halo1/c40":
+				id = "control-room"
+			case "halo3/040_voi", "halo3/050_floodvoi":
+				id = "voi"
+			}
+			if game == "halo2" {
+				id = "game/halo2/" + stem
+			}
+		}
 		if game == "halo2" {
-			switch g {
+			switch id {
 			case "game/halo2/01a_tutorial", "game/halo2/01b_spacestation":
 				id = "01ab"
 			case "game/halo2/05a_deltaapproach", "game/halo2/05b_deltatowers":
@@ -542,10 +594,14 @@ func reportFor(a aggregate) dict {
 		trainN[t]++
 	}
 	support := map[string]string{}
+	direct := map[string]int{}
 	unsupported := 0
 	if a.Game != "" {
 		for cell, c := range coverage {
+			direct[cell] = int(c["direct_context_groups"])
 			switch {
+			case a.Mode != "" && c["train_groups"] > 0 && direct[cell] == 0:
+				support[cell] = "indirect_only"
 			case c["train_groups"] > 0:
 				support[cell] = "trained"
 			case c["holdout_groups"] > 0:
@@ -555,11 +611,16 @@ func reportFor(a aggregate) dict {
 			}
 		}
 		if len(train) == 0 {
-			return dict{"game": a.Game, "available": false, "reason": "no eligible material rows", "support": support, "counts": counts, "sha256": sources}
+			unavailable := dict{"game": a.Game, "available": false, "reason": "no eligible material rows", "support": support, "counts": counts, "sha256": sources}
+			if a.Mode != "" {
+				unavailable["mode"] = a.Mode
+				unavailable["direct_context_groups"] = direct
+			}
+			return unavailable
 		}
 		scored := test[:0]
 		for _, s := range test {
-			if support[key(s.Cell)] == "trained" {
+			if coverage[key(s.Cell)]["train_groups"] > 0 {
 				scored = append(scored, s)
 			} else {
 				unsupported++
@@ -587,7 +648,7 @@ func reportFor(a aggregate) dict {
 	profiles := map[string]map[string]vec{}
 	for f, n := range names {
 		for k, name := range contexts {
-			if a.Game != "" && support[key(f*2+k)] != "trained" {
+			if a.Game != "" && coverage[key(f*2+k)]["train_groups"] == 0 {
 				continue
 			}
 			if profiles[n] == nil {
@@ -612,9 +673,14 @@ func reportFor(a aggregate) dict {
 			}
 		}
 		method := "One game only. Input is one-hot forerunner covenant human open covered with trailing bias. Hidden tanh 10 with trailing bias. Readout softmax 4. Full-batch cross entropy, 750 steps. Equal training map-cell weights. Whole maps held out by seeded SHA256 ordering. Mean absolute differences per supported map-cell-role vs training mean. No concept data. Hash covers only selected game rows with LF terminators."
-		if a.Game == "halo2" {
+		if a.Game == "halo2" || a.Mode != "" {
 			report["split_units"] = splitUnits(a.Game, groups[0])
 			method += " Linked missions share a split unit ordered by its earliest seeded member. Hold out the first fifth of units rounded up when at least two exist."
+		}
+		if a.Mode != "" {
+			report["mode"] = a.Mode
+			report["direct_context_groups"] = direct
+			method = "Independent " + a.Game + "/" + a.Mode + " fit. " + method + " Indirect-only cells use ambiguous training mass and remain in predictions and scoring."
 		}
 		report["method"] = method
 		report["heuristics"] = "Unique map/material area for known factions. Exclude sky, volumes, water, glass and decals. Token priority light, panel, masonry, metal. Missing or conflicting context hints give half mass to both settings. Direct counts exclude such rows. Omit cells without training support from predictions and evaluation. Shared shaders can recur across maps."
@@ -635,11 +701,16 @@ func writeJSON(path string, value any) error {
 
 func main() {
 	game := flag.String("game", "", "isolate material surveys for halo1, halo2 or halo3")
+	mode := flag.String("mode", "", "require isolated sp or mp material rows for the selected game")
 	dir := flag.String("corpus", ".", "directory containing source JSONL files")
 	replay := flag.String("replay", "", "fit from aggregate JSON instead of reading source rows")
 	save := flag.String("save", "", "write the aggregate JSON before fitting")
 	flag.Parse()
 	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "mode" && (!validGame(*game) || (*mode != "sp" && *mode != "mp")) {
+			fmt.Fprintln(os.Stderr, "-mode requires -game and must be sp or mp")
+			os.Exit(2)
+		}
 		if f.Name == "game" && !validGame(*game) {
 			fmt.Fprintln(os.Stderr, "-game must be halo1, halo2 or halo3")
 			os.Exit(2)
@@ -648,10 +719,10 @@ func main() {
 	var a aggregate
 	if *replay != "" {
 		var err error
-		a, err = loadFor(*replay, *game)
+		a, err = loadSplit(*replay, *game, *mode)
 		check(err)
 	} else {
-		a = collectFor(*dir, *game)
+		a = collectSplit(*dir, *game, *mode)
 		check(a.validate())
 	}
 	if *save != "" {

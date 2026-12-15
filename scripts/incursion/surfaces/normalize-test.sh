@@ -44,8 +44,8 @@ jq -n '
    materials:map({shader:(split("/")|join("\\")),area:1,triangles:2,share:(1/$n)})}
 ' > "$work/halo3/halo3_guardian.json"
 jq -c -f "$filter" "$work/halo3/halo3_guardian.json" | jq -se '
-  length==15 and (map(.area)|add)==17 and (map(.triangles)|add)==34 and
-  (((map(.share)|add)-1)|fabs)<0.000001 and
+  length==13 and (map(.area)|add)==15 and (map(.triangles)|add)==30 and
+  (((map(.share)|add)-15/17)|fabs)<0.000001 and
   ([.[] | select(.material|endswith("\\guardian_metal_b"))|select(.basis=="context")]
     | length==1 and .[0].area==3 and .[0].triangles==6) and
   ([.[] | select(.faction!="unknown")] | length==5 and
@@ -55,3 +55,98 @@ jq '.map="other"' "$work/halo3/halo3_guardian.json" > "$work/halo3/other.json"
 cp "$work/halo3/halo3_guardian.json" "$work/halo2/halo3_guardian.json"
 jq -c -f "$filter" "$work/halo3/other.json" "$work/halo2/halo3_guardian.json" |
   jq -se 'all(.[]; .basis!="context")' >/dev/null
+
+# A reused level name supplies no Halo 3 evidence. Exclude stains and decals
+# even with faction and role tokens, then group actual shader partitions.
+jq -n '
+  ["halo3/levels/multi/lockout/shaders/metal_plate@page0",
+   "halo3/levels/shared/shaders/covenant/metal_panel@page4",
+   "halo3/levels/shared/shaders/covenant/metal_panel@vertex",
+   "halo3/levels/shared/decals/human/metal_panel@page0",
+   "halo3/levels/shared/stains/forerunner_metal@vertex"] |
+  {map:"halo3_lockout", failed:0, truncated:false, area:5,
+   materials:map({shader:(split("/")|join("\\")),area:1,triangles:2,share:0.2})}
+' > "$work/halo3/halo3_lockout.json"
+jq -c --arg mode mp -f "$filter" "$work/halo3/halo3_lockout.json" | jq -se '
+  length==2 and all(.[];.mode=="mp") and
+  any(.[]; .faction=="covenant" and .area==2 and .triangles==4) and
+  any(.[]; .faction=="unknown" and .area==1)
+' >/dev/null
+
+# Check both public call shapes on local Ark finishes, shared overlays and
+# unrelated paths. The original lighting partition is not a new material.
+jq -n '
+  "halo3/levels/solo/070_waste/shaders/" as $dir |
+  (["waste_metal_a@none","waste_metal_a@page0","waste_metal_a@vertex",
+    "waste_panel_wall_diagonal@page1","waste_ext_alcove_panel@none",
+    "panel_ext_005_strut@page1","waste_metal_finger@page0","waste_metal_bowlspike@page0",
+    "waste_int_light_basic@none","terrain/000_cliff@page0","waste_panel_trim_blue_light@none"]
+    | map($dir+.)) + ["halo3/levels/solo/100_citadel/shaders/waste_metal_a@page0",
+                      "halo3/levels/shared/decals/stains/forerunner_stains/water_04_big@page0",
+                      "halo3/levels/shared/decals/human/damage/scorch_sm@vertex",
+                      "halo3/fx/decals/impact_explosion/sand@none"] |
+  length as $n |
+  {map:"halo3_070_waste", failed:0, truncated:false, area:$n,
+   materials:map({shader:(split("/")|join("\\")),area:1,triangles:2,share:(1/$n)})}
+' > "$work/halo3/halo3_070_waste.json"
+jq -c -f "$filter" "$work/halo3/halo3_070_waste.json" > "$work/ark.jsonl"
+jq -c --arg mode sp -f "$filter" "$work/halo3/halo3_070_waste.json" | jq -c 'del(.mode)' > "$work/ark-mode.jsonl"
+cmp "$work/ark.jsonl" "$work/ark-mode.jsonl"
+jq -se '
+  length==10 and (map(.area)|add)==12 and
+  all(.[]; .material|test("decal|stain|@")|not) and
+  ([.[] | select(.faction!="unknown")] | length==4 and all(.[];.faction=="forerunner" and .basis=="context")) and
+  any(.[]; .area==3 and .triangles==6 and .faction=="forerunner")
+' "$work/ark.jsonl" >/dev/null
+jq '.map="other"' "$work/halo3/halo3_070_waste.json" > "$work/halo3/other.json"
+jq -c -f "$filter" "$work/halo3/other.json" | jq -se 'all(.[]; .faction=="unknown")' >/dev/null
+
+# One positive and one close exclusion per setting. The two mixed settings
+# allow only explicit faction evidence. Keep unlisted and borrowed paths out.
+while read -r dir stem label positive negative; do
+  file="$work/halo3/halo3_$stem.json"
+  jq -n --arg scope "$dir" --arg s "$stem" --arg p "$positive" --arg n "$negative" '
+    ("halo3/levels/"+$scope+"/"+$s+"/shaders/") as $prefix |
+    [$prefix+$p,$prefix+$n,"halo3/levels/multi/another/shaders/metal_floor",
+     $prefix+"lights/metal_wall", $prefix+"terrain/concrete_wall"] |
+    {map:("halo3_"+$s),failed:0,truncated:false,area:length,
+     materials:map({shader:(split("/")|join("\\")),area:1,triangles:2,share:0.2})}
+  ' > "$file"
+  jq -c -f "$filter" "$file" | jq -se --arg label "$label" --arg positive "$positive" '
+    length==5 and ([.[] | select(.faction!="unknown")] |
+      length==1 and .[0].faction==$label and
+      (.[0].material|split("\\")|join("/")|endswith("/"+$positive)))
+  ' >/dev/null || { echo "unexpected structural evidence for $stem" >&2; exit 1; }
+done <<'LOCATIONS'
+dlc armory human concrete_poured_wall_02_blue metal_doodad_a
+dlc bunkerworld human bunker_concrete_ext bunker_metal_boiler
+multi chill forerunner metal_bridge metal_blue
+dlc chillout forerunner chillout_metal_dark chillout_metal_light
+multi construct forerunner panel_platform panel_light_platform
+multi cyberdyne human metal_rail panel_generic
+multi deadlock human concrete_wall deadlock_concrete_wall_a_rubble
+dlc descent covenant d_panel_g_blue d_for_panels_generator
+dlc docks human concrete/concrete_subwall_dark metals/conveyor_belt
+dlc fortress forerunner panel_wall_alcove panel_pipe_simple
+dlc ghosttown human brick_wall brick_wall_rubble
+multi isolation forerunner panel_floor flood_panel_floor
+dlc lockout human metal_walkway metal_plate
+dlc midship covenant panel_floor glass_panel_floor
+multi riverworld forerunner tower_metal_wall metal_floor
+multi salvation forerunner tile_hall metal_plate
+dlc sandbox forerunner stone_wall stone_ground
+multi shrine forerunner stone_pillar sand_stone_pillar
+dlc sidewinder forerunner panel_ramp metal_red
+multi snowbound covenant cov_metal_wall metal_wall
+dlc spacecamp human metal_rail metal_red
+dlc warehouse human metal_roof metal_red
+multi zanzibar human zan_metal_factory_ibeam metal_red
+solo 010_jungle human concrete/concrete_wall_waterline_ext metal_wall
+solo 020_base human hb_metal_arch_unwrap_a hb_metal_hvac2
+solo 030_outskirts human concrete_bridge panel_wall
+solo 040_voi human factory_metal_roof panel_wall
+solo 050_floodvoi human factory_metal_roof flood_panel_wall
+solo 100_citadel forerunner panel_hall_floor panel_floor
+solo 110_hc covenant fs_cov_metal_strips_narrow panel_wall
+solo 120_halo forerunner control_room_metal_wall metal_wall
+LOCATIONS
