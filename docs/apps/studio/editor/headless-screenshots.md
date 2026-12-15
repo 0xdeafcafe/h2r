@@ -68,7 +68,7 @@ stack and matched by ID. The hooks record only headless renders. Set
 `H2_EDITOR_PROBE=1` to print every window and widget the last frame drew.
 
 ```
-h2-editor --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
+h2studio --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
   --do 'click View; hover Rotate gizmo' --crop View --crop 'win:##Menu' --screenshot menu-view.png
 ```
 

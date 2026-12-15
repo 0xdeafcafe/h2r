@@ -22,6 +22,7 @@ crate_tree(
         "//crates/apps/h2-tools:src",
         "//crates/apps/studio-proto:src",
         "//crates/extensions/agent-proto:src",
+        "//crates/runtime/recomp:src",
         "//crates/tools/perf-cli:src",
     ],
 )
@@ -34,6 +35,7 @@ crate_tree(
         "//crates/apps/h2-tools:src",
         "//crates/apps/studio-proto:src",
         "//crates/extensions/agent-proto:src",
+        "//crates/runtime/recomp:src",
         "//crates/tools/perf-cli:src",
     ],
 )

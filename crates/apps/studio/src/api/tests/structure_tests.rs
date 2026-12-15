@@ -198,7 +198,7 @@ fn a_dropped_mesh_is_checked_by_what_is_open() {
     assert_eq!(app.structure_package().as_deref(), Some("yard"));
     let does = app.drop_check(&drop("yard2.glb"), &window).unwrap();
     assert!(does.starts_with("ask: a new map from yard2.glb, or replace the structure of yard."), "{does}");
-    assert!(does.contains("every edit made to it in Studio is lost"), "{does}");
+    assert!(does.contains("every edit made to it in ick is lost"), "{does}");
     // Applying it asks; nothing is built.
     app.mesh_drop(t.path("yard2.glb"));
     assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));

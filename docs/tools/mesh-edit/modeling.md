@@ -1,4 +1,4 @@
-# Modeling: mesh, BSP and texture editing in h2-editor
+# Modeling: mesh, BSP and texture editing in h2studio
 
 Status: Partly built. The mesh kernel (slice 1), the in-place
 geometry path (slices 2 and 3, for clusters, instanced definitions and

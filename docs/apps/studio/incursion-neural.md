@@ -8,7 +8,7 @@ Switch: none.
 ## Choose how to start
 
 **Direct play** uses `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
-uses the local Open kit and packed navigation. A matching `h2-editor`
+uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
 

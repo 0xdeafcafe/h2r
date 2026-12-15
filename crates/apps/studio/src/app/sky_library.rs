@@ -120,7 +120,7 @@ fn local_packages(root: &Path) -> Vec<(String, PathBuf)> {
 /// package (a preset of a shipped name stands in its place), then the
 /// drafts held for this package. `Err` when there is no shipped package.
 pub fn read(app: &App) -> Result<Library, String> {
-    let dir = super::sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and Studio runs outside a checkout")?;
+    let dir = super::sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and ick runs outside a checkout")?;
     let mut presets = package::load_dir(&dir);
     let mut origin: BTreeMap<String, Origin> =
         presets.items.iter().map(|l| (l.name.clone(), Origin { package: None, dir: dir.clone(), overrides: false })).collect();
@@ -549,7 +549,7 @@ pub fn new(app: &mut App, from: &str, name: &str, label: &str, maps: Option<Vec<
             preset.family = Some(f.label().replace(' ', "").to_ascii_lowercase());
         }
     }
-    let text = source_text(&format!("# {label}: a copy of {from}, made in Studio (sky.new).\n"), &preset)?;
+    let text = source_text(&format!("# {label}: a copy of {from}, made in ick (sky.new).\n"), &preset)?;
     let id = package_id(name);
     let data = root(app);
     package_doc::new(&data, &id, &format!("Sky: {label}"))?;

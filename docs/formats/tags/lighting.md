@@ -108,7 +108,8 @@ Evaluation is the coefficient/basis dot product for each channel, without
 clamping or normalisation. `0x00023ca0` also contracts nine-term arrays to
 per-vertex RGB. This does not recover all precomputed-transfer, visibility,
 probe selection or material-shading behaviour. `0x00022cf0` selects nearby
-probes and interpolates; reproducing its full selection algorithm is deferred.
+probes and interpolates; its port is `engine::render::prt` (`probe::sample`,
+[native-objects-prt.md](../../engine/native-render/objects/native-objects-prt.md)).
 
 The preliminary disc scan found 147 probes in 26 groups; all stored rotations
 were zero. The final Rust finite-value and bounds checks pass for all 147 probes.

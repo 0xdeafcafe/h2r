@@ -1,10 +1,12 @@
 //! The Cinematics timeline as tracks of items (docs/apps/studio/cinematics.md,
 //! "The timeline panel"): what the panel draws and `cine.read`'s `tracks`, made
 //! from the set piece and the scenario's cutscene blocks alone. No UI: the
-//! view's zoom, pan, snap and in and out range ([`View`]), the ruler's
-//! steps and labels ([`ruler_step`], [`ruler_label`]), the transport's
-//! timecode ([`timecode`]) and Studio's play in a range ([`play_at`]) are
-//! numbers the panel and the tests read.
+//! view's zoom, pan, snap, in and out range and time display ([`View`]), the
+//! ruler's steps and labels ([`ruler_step`], [`ruler_label_in`]), the
+//! transport's times ([`time_in`]), the overview bar's window
+//! ([`overview_window`], [`view_of_window`]), a pinch's zoom
+//! ([`pinch_factor`]) and Studio's play in a range ([`play_at`]) are numbers
+//! the panel and the tests read.
 //!
 //! | Track | Items | From |
 //! |---|---|---|
@@ -286,7 +288,41 @@ pub fn tracks(piece: &SetPiece, flags: &[Flag], source: Option<&str>) -> Vec<Tra
     out
 }
 
-/// The zoom, pan and snap of the timeline, and its in and out range.
+/// How the transport and the ruler write a time: the timecode
+/// (`00:01.15`), frames (`45f`, a frame a tick) or seconds (`1.50s`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeDisplay {
+    #[default]
+    Timecode,
+    Frames,
+    Seconds,
+}
+
+impl TimeDisplay {
+    /// The next in the transport's toggle: timecode, frames, seconds.
+    pub fn next(self) -> Self {
+        match self {
+            TimeDisplay::Timecode => TimeDisplay::Frames,
+            TimeDisplay::Frames => TimeDisplay::Seconds,
+            TimeDisplay::Seconds => TimeDisplay::Timecode,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TimeDisplay::Timecode => "timecode",
+            TimeDisplay::Frames => "frames",
+            TimeDisplay::Seconds => "seconds",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [TimeDisplay::Timecode, TimeDisplay::Frames, TimeDisplay::Seconds].into_iter().find(|d| d.name() == s)
+    }
+}
+
+/// The zoom, pan and snap of the timeline, its in and out range (the work
+/// area) and how it writes times.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     /// Points a tick.
@@ -297,11 +333,12 @@ pub struct View {
     /// The in and out points Studio's play keeps to ([`play_at`]), set on
     /// the ruler; `None` plays the whole cutscene.
     pub range: Option<(u32, u32)>,
+    pub time: TimeDisplay,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 0.0, pan: 0.0, snap: true, range: None }
+        Self { zoom: 0.0, pan: 0.0, snap: true, range: None, time: TimeDisplay::Timecode }
     }
 }
 
@@ -455,6 +492,64 @@ pub fn timecode(tick: u32) -> String {
 /// A length or a start in a list's note: seconds to a tenth (`1.5s`).
 pub fn seconds(tick: u32) -> String {
     format!("{:.1}s", tick as f32 / TPS as f32)
+}
+
+/// A time as `display` writes it: the [`timecode`], frames (`45f`) or
+/// seconds to a hundredth (`1.50s`).
+pub fn time_in(tick: u32, display: TimeDisplay) -> String {
+    match display {
+        TimeDisplay::Timecode => timecode(tick),
+        TimeDisplay::Frames => format!("{tick}f"),
+        TimeDisplay::Seconds => format!("{:.2}s", tick as f32 / TPS as f32),
+    }
+}
+
+/// A ruler label as `display` writes it: [`ruler_label`] for the
+/// timecode, the frame count, or seconds (to a tenth where the labels are
+/// closer than a second).
+pub fn ruler_label_in(tick: u32, major: u32, display: TimeDisplay) -> String {
+    match display {
+        TimeDisplay::Timecode => ruler_label(tick, major),
+        TimeDisplay::Frames => format!("{tick}"),
+        TimeDisplay::Seconds if major % TPS == 0 => format!("{}s", tick / TPS),
+        TimeDisplay::Seconds => format!("{:.1}s", tick as f32 / TPS as f32),
+    }
+}
+
+/// The overview bar's window: the visible ticks of `view` (`width` points
+/// of canvas) as `[left, right]` points along a bar `bar` points wide that
+/// holds the whole cutscene of `ticks`, held inside the bar.
+pub fn overview_window(view: &View, ticks: u32, width: f32, bar: f32) -> [f32; 2] {
+    if !view.ready() || bar <= 0.0 {
+        return [0.0, bar.max(0.0)];
+    }
+    let per = bar / ticks.max(1) as f32;
+    let a = (view.pan * per).clamp(0.0, bar);
+    let z = ((view.pan + width / view.zoom) * per).clamp(a, bar);
+    [a, z]
+}
+
+/// The view whose visible ticks are the overview's window `[left, right]`
+/// (points along a `bar` wide bar for `ticks`): the window's drag pans, an
+/// end's drag zooms. The zoom keeps to the view's limits.
+pub fn view_of_window(view: &View, [a, z]: [f32; 2], ticks: u32, width: f32, bar: f32) -> View {
+    if bar <= 0.0 || width <= 0.0 {
+        return *view;
+    }
+    let per = ticks.max(1) as f32 / bar;
+    let (from, to) = (a.min(z) * per, a.max(z) * per);
+    let mut next = *view;
+    next.zoom = (width / (to - from).max(1.0)).clamp(view.zoom_min(ticks, width), ZOOM_MAX);
+    next.pan = from;
+    next.clamp_pan(ticks, width);
+    next
+}
+
+/// The zoom factor of a trackpad pinch of `delta` (the window's
+/// magnification: positive spreads the fingers), held to between a half
+/// and double a frame.
+pub fn pinch_factor(delta: f32) -> f32 {
+    if !delta.is_finite() { 1.0 } else { (1.0 + delta).clamp(0.5, 2.0) }
 }
 
 /// The zoom slider's place for `zoom`: 0 all the way out

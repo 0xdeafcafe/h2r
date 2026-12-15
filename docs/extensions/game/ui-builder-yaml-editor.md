@@ -45,7 +45,7 @@ install (`docs::installed`).
 A tool or test that runs without boot
 installs the checkout's `content/ui` through the same reader
 (`docs::install_checkout`, which `h2 ui preview`, `h2 ui sheet`,
-`h2 ui export-yaml` and `h2-editor` call through
+`h2 ui export-yaml` and `h2studio` call through
 `boot::packages::install_ui_docs_for_tool`, and which game-core's own tests
 and a crate's with game-core's `testing` feature run on the first ask).
 

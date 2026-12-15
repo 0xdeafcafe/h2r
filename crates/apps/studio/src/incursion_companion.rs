@@ -55,7 +55,7 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         (7..=64).contains(&sha.len())
             && sha.bytes().all(|c| c.is_ascii_hexdigit())
             && sha.bytes().any(|c| c != b'0'),
-        "Incursion requires a known h2-editor build revision"
+        "Incursion requires a known h2studio build revision"
     );
     let hello = format!(
         "incursion-native-v3 {} {} {} {} {sha}\n",

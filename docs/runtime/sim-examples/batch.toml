@@ -3,7 +3,7 @@
 # three maps by five seeds: fifteen matches.
 out = "results/aggressive-vs-base"
 match = "lockout-2v2.toml"
-maps = ["lockout", "midship", "ascension"]
+maps = ["halo2/lockout", "halo2/midship", "halo2/ascension"]
 seeds = [1, 2, 3, 4, 5]
 mode = "versus"
 

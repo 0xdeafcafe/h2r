@@ -99,7 +99,7 @@ pub const NO_H2_MARK: &str = "no h2 binary";
 /// Where the `h2` binary is: the one given, else `$H2_BIN`, else the `h2`
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
 /// after `cargo build -p cli --bin h2`), first beside the file a symlinked
-/// editor resolves to (`~/.cargo/bin/h2-editor` pointing into a checkout's
+/// editor resolves to (`~/.cargo/bin/h2studio` pointing into a checkout's
 /// `target/release`), so a stale or dangling `h2` beside the link never
 /// wins over the engine built with this editor, else cargo's install directory
 /// (`~/.cargo/bin/h2`, where `cargo install` puts it), else `h2` on the
@@ -568,7 +568,7 @@ impl Launch {
             "--level".to_owned(),
             if self.disc_level { format!("halo2/{}", self.level) } else { self.level.clone() },
             "--title".to_owned(),
-            format!("Halo 2 - {} (h2-editor)", self.level),
+            format!("Halo 2 - {} (h2studio)", self.level),
         ];
         if self.editor {
             // The World is the game's picture: the game presents at the
@@ -799,9 +799,9 @@ pub(super) fn menu_reason_in(log: &str) -> Option<String> {
     })
 }
 
-/// The editor's scratch for a launch: `$TMPDIR/h2-editor-play-<pid>`.
+/// The editor's scratch for a launch: `$TMPDIR/h2studio-play-<pid>`.
 pub fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("h2-editor-play-{}", std::process::id()))
+    std::env::temp_dir().join(format!("h2studio-play-{}", std::process::id()))
 }
 
 /// The socket a launched game opens: in the agent's cache directory, where
@@ -857,7 +857,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let h2 = dir.join("h2");
         std::fs::write(&h2, b"").unwrap();
-        let exe = dir.join("h2-editor");
+        let exe = dir.join("h2studio");
         if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
             return; // $H2_BIN wins over the editor's directory
         }
@@ -867,7 +867,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A symlinked editor (`~/.cargo/bin/h2-editor` into a checkout's
+    /// A symlinked editor (`~/.cargo/bin/h2studio` into a checkout's
     /// `target/release`) runs the `h2` built beside the file it points to,
     /// not a dangling or stale `h2` beside the link.
     #[cfg(unix)]
@@ -880,11 +880,11 @@ mod tests {
         let (build, bin) = (dir.join("target/release"), dir.join("bin"));
         std::fs::create_dir_all(&build).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(build.join("h2-editor"), b"").unwrap();
+        std::fs::write(build.join("h2studio"), b"").unwrap();
         std::fs::write(build.join("h2"), b"").unwrap();
-        std::os::unix::fs::symlink(build.join("h2-editor"), bin.join("h2-editor")).unwrap();
+        std::os::unix::fs::symlink(build.join("h2studio"), bin.join("h2studio")).unwrap();
         std::os::unix::fs::symlink(dir.join("gone/h2"), bin.join("h2")).unwrap();
-        let found = super::find_h2_from(None, Some(&bin.join("h2-editor")));
+        let found = super::find_h2_from(None, Some(&bin.join("h2studio")));
         assert_eq!(found, Some(std::fs::canonicalize(build.join("h2")).unwrap()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -898,10 +898,10 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("h2-find-dangling-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("h2-editor"), b"").unwrap();
+        std::fs::write(dir.join("h2studio"), b"").unwrap();
         let link = dir.join("h2");
         std::os::unix::fs::symlink(dir.join("gone/h2"), &link).unwrap();
-        let found = super::locate_h2_from(None, Some(&dir.join("h2-editor")));
+        let found = super::locate_h2_from(None, Some(&dir.join("h2studio")));
         // Whatever else the machine has, the dangling link is never the answer.
         if let Some(f) = &found {
             assert_ne!(f.path, link);
@@ -1279,7 +1279,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             "{line}"
         );
         assert!(!args.iter().any(|a| a == "--editor"));
-        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not Studio's");
+        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not ick's");
         let l = Launch { map_dir: None, ..l };
         assert!(!l.command().2.iter().any(|(k, _)| k == "H2_MAP_DIR"));
     }

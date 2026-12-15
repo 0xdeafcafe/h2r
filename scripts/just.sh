@@ -169,3 +169,16 @@ h2_size_warning() {
     echo "just: no map pack disc (disc/mappack.iso, mappack= or H2_MAPPACK): the disc's own maps only."
   fi
 }
+
+# Copies target/release/<bin> for each bin into $1, through a temporary file
+# and a rename, so a running h2 or h2studio is never overwritten in place.
+h2_install_bins() {
+  local dir=$1 bin
+  shift
+  mkdir -p "$dir"
+  for bin in "$@"; do
+    cp "target/release/$bin" "$dir/.$bin.new"
+    mv -f "$dir/.$bin.new" "$dir/$bin"
+    echo "installed $dir/$bin"
+  done
+}

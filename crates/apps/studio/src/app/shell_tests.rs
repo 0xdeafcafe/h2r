@@ -47,7 +47,7 @@ pub(crate) struct Temp(pub PathBuf);
 impl Temp {
     pub(crate) fn new(tag: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("h2-editor-shell-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("h2studio-shell-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)

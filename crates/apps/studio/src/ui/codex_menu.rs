@@ -78,7 +78,7 @@ fn sign_button(ui: &Ui, app: &mut App, st: &Status) {
                 Err(e) => Err(e.message),
             });
         }
-        ui.set_item_tooltip("Runs `codex logout`: Studio forgets nothing, Codex does");
+        ui.set_item_tooltip("Runs `codex logout`: ick forgets nothing, Codex does");
     } else {
         if controls::action_off(ui, "Sign in", "bar-codex-sign-in", None) {
             app.new_asset.codex_note = Some(match app.codex.sign_in() {

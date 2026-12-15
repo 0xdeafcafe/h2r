@@ -60,7 +60,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     let name = app.session.map_name().unwrap_or("map").to_ascii_lowercase();
     let map = map_of(scenario).map_err(|e| err(code::FAILED, e))?;
     let plan = siege_layout::plan(&map, &recipe).map_err(|e| err(code::REFUSED, e))?;
-    let description = format!("Siege on {name}, labels only, planned in Studio.");
+    let description = format!("Siege on {name}, labels only, planned in ick.");
     let doc = siege_layout::document(&name, &plan, &description);
     let written = match out {
         Some(path) => {

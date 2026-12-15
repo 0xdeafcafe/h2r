@@ -283,11 +283,11 @@ impl App {
             Ok(found) => found,
             Err(why) => match parse(SESSION_LAST_GOOD) {
                 Ok(Some(good)) => {
-                    self.error(format!("Studio session was damaged ({why}); the last good copy was used"));
+                    self.error(format!("ick session was damaged ({why}); the last good copy was used"));
                     Some(good)
                 }
                 _ => {
-                    self.error(format!("Studio session was not restored: {why}"));
+                    self.error(format!("ick session was not restored: {why}"));
                     None
                 }
             },
@@ -343,7 +343,7 @@ impl App {
         plan.tabs = snap["level_tabs"].as_object().map_or(0, serde_json::Map::len);
         match snap["tool"].as_str() {
             Some(title) if ToolKind::ALL.iter().any(|t| t.title() == title) => plan.tool = Some(title.to_owned()),
-            Some(title) => plan.left_out.push(format!("The {title} tool, which this Studio does not have.")),
+            Some(title) => plan.left_out.push(format!("The {title} tool, which this ick does not have.")),
             None => {}
         }
         if let Some(source) = &plan.source
@@ -498,7 +498,7 @@ impl App {
         if !other_alive
             && let Err(why) = content::store::write_atomic(&path, std::process::id().to_string().as_bytes())
         {
-            self.error(format!("Studio could not write its run marker: {why}"));
+            self.error(format!("ick could not write its run marker: {why}"));
         }
         // A journal the last run left is set aside for recovery, and this
         // run's unsaved text is journaled (`draft_journal`).

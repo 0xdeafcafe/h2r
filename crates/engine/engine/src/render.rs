@@ -49,6 +49,9 @@ pub mod level_light;
 /// An object's two LOD fades by camera distance (`0x0004baf0`).
 pub mod object_fade;
 
+/// The per-view PRT build of an object (`0x00023690`).
+pub mod prt;
+
 /// The engine's dynamic lights.
 pub mod light {
     use super::*;

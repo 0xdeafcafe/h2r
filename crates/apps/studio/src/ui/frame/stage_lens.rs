@@ -34,7 +34,7 @@ const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
 /// the capture is of (a change of it drops the capture).
 fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    let none = (!paired).then_some("Needs a paired game: Draft is ick's own render.");
     let picked = if ui.content_region_avail()[0] >= NARROW_STRIP {
         controls::segmented_off(ui, &LABELS, &[None, none, none], "stage-view", on)
     } else {

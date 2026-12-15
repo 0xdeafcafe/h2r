@@ -101,14 +101,14 @@ impl std::fmt::Display for Refused {
                 endpoint,
             } => write!(
                 f,
-                "Studio's game at {endpoint} is running: stop it (game.stop) before connecting to another"
+                "ick's game at {endpoint} is running: stop it (game.stop) before connecting to another"
             ),
             Self::Busy {
                 origin: Origin::Connected,
                 endpoint,
             } => write!(
                 f,
-                "Studio is connected to the game at {endpoint}: disconnect it (game.disconnect) first"
+                "ick is connected to the game at {endpoint}: disconnect it (game.disconnect) first"
             ),
         }
     }
@@ -264,7 +264,7 @@ impl Resolver {
         match &self.current {
             Some(s) if s.rights().stop => Ok(()),
             Some(_) => {
-                Err("Studio did not start this game: disconnect from it instead of stopping it")
+                Err("ick did not start this game: disconnect from it instead of stopping it")
             }
             None => Err("there is no game session to stop"),
         }
@@ -275,7 +275,7 @@ impl Resolver {
         match &self.current {
             Some(s) if s.rights().replace_map => Ok(()),
             Some(_) => Err(
-                "this game was not started by Studio, so its map is not Studio's to replace: open its map in Studio, or stop being connected and start a managed game",
+                "this game was not started by ick, so its map is not ick's to replace: open its map in ick, or stop being connected and start a managed game",
             ),
             None => Ok(()),
         }

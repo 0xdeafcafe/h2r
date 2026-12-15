@@ -403,7 +403,7 @@ pub fn skulls_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     ui.spacing();
     let mut facts = vec![if card.gold { "Gold: makes the game harder" } else { "Silver: for fun" }];
     if card.ours {
-        facts.push("Ours: its effect is Studio's code, not the game's");
+        facts.push("Ours: its effect is ick's code, not the game's");
     }
     if card.multiplayer {
         facts.push("A multiplayer game may turn it on");
@@ -1076,7 +1076,7 @@ fn ff_map_page(
             theme::cell_right(ui, &flag.to_string());
         }
     }
-    controls::note(ui, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it", None);
+    controls::note(ui, "Whether a pod or a drop ship reaches a drop is found when the kit builds: ick does not preview it", None);
     theme::section(ui, "Crates");
     let pick = t.item.clone().or_else(|| items.first().cloned());
     let width = ui.content_region_avail()[0];

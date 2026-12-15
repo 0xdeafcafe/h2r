@@ -159,6 +159,10 @@ struct ModelCoverage {
     /// (`cinematic_pass::is_model_reflection`): the cinematic's tint
     /// draws it from a variant ([`Tinted`]).
     reflective: bool,
+    /// The model's PRT stream, which layer 5's draws of a shader without
+    /// flag bit 0 add (`frame.rs`, `plan.rs`): `None` for a model without a
+    /// PRT block, the cause when its raw block did not read.
+    prt: Option<Result<Arc<tags::model::PrtGeometry>, String>>,
 }
 
 /// The Halo 1 cinematic's model reflection tint on the resident models.
@@ -3160,6 +3164,7 @@ fn load_model_tinted(
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
         display_parts, view_sections, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        prt: geo.prt.clone().map(|prt| prt.map(Arc::new)),
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1, h3 };
     Ok((cpu, cover, geo))

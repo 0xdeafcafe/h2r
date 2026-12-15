@@ -6,7 +6,7 @@
 //! source, and draws the card's camera offscreen through `view.snapshot`'s
 //! renderer, the level alone (Art layers, no labels) at 880x828. With no
 //! wgpu adapter it answers `NO_GPU`; nothing else stands in for the
-//! picture. `h2 h1 cards` calls it on `h2-editor --serve`. `halo2` names the
+//! picture. `h2 h1 cards` calls it on `h2studio --serve`. `halo2` names the
 //! Halo 2 disc the built map takes its `default.xbe` and shared maps from.
 
 use std::path::PathBuf;

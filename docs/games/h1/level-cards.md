@@ -35,7 +35,7 @@ stem.
 ```text
 content/halo1/cards/<stem>.card.yaml   (kind = "card" items of the halo1 package)
         |
-h2 h1 cards ── spawns h2-editor --serve ── card.list ── card.render {level}
+h2 h1 cards ── spawns h2studio --serve ── card.list ── card.render {level}
                                                            |
               workspace::card::build_native: the set's sandbox tables,
               resolved against <data>/tags, level_ref, target_of(native),
@@ -47,13 +47,13 @@ h2 h1 cards ── spawns h2-editor --serve ── card.list ── card.render 
 h2 h1 cards copies it to workspace::card::destinations(<data>, stem, kind)
 ```
 
-1. `h2 h1 cards` (`h1_cards::render`) starts `h2-editor --serve` on a socket
+1. `h2 h1 cards` (`h1_cards::render`) starts `h2studio --serve` on a socket
    of its own (beside `h2`, else on `PATH`), or talks to a running editor
    with `--socket`.
 2. `card.list` reads the game's set (`app::assets::read_set`), its `card`
    items (`workspace::card::cards_of`), and for each card whether the store
    has the Halo 1 level and its kind (`workspace::card::store_kind`). An
-   entry the store has that does not read here (an `h2-editor` built
+   entry the store has that does not read here (an `h2studio` built
    before the import's store format, a missing Halo 2 base manifest) is
    answered in `store_error`, and `h2 h1 cards` stops naming it rather than
    calling the level missing.
@@ -138,7 +138,7 @@ draws a 4x substitute kept from the 880x828 source in its place
 ## Rules and limits
 
 - No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it, as it does when the editor is lost.
-- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2-editor` binary that built it: a Halo 1 campaign level builds under the store campaign slot's limit (`0x2800_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
+- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2studio` binary that built it: a Halo 1 campaign level builds under the store campaign slot's limit (`0x2800_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
 - A level the store lacks is skipped and said, or an error when `--only` names it.
 - `card.render` replaces Studio's open source; over unsaved edits it is refused unless `discard` (`h2 h1 cards` passes it only to the editor it started).
 

@@ -627,7 +627,7 @@ impl App {
             (Some(p), _) if !p.is_empty() => Ok(Rules::paths(p)),
             (_, Some(c)) => Ok(Rules::of(c)),
             _ => Err(VoiceError::Invalid(format!(
-                "character: {character:?} is not one Studio knows ({}); pass paths to name its tags",
+                "character: {character:?} is not one ick knows ({}); pass paths to name its tags",
                 CHARACTERS
                     .iter()
                     .map(|c| c.id)

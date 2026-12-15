@@ -154,7 +154,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
             super::codex_menu::section(ui, app);
         }
     } else if provider == "claude" {
-        ui.text_wrapped("Claude draws vector shapes. Studio renders them to PNG.");
+        ui.text_wrapped("Claude draws vector shapes. ick renders them to PNG.");
     }
 
     theme::section(ui, "What to make");
@@ -339,7 +339,7 @@ fn result(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>, off: Opt
     match r["state"].as_str() {
         Some("running") => {
             let seconds = r["seconds"].as_u64().unwrap_or(0);
-            let source = r["source"].as_str().unwrap_or("Studio");
+            let source = r["source"].as_str().unwrap_or("ick");
             controls::readout(ui, &format!("Drawing with {source} · {seconds} s"), None);
         }
         Some("failed") => {

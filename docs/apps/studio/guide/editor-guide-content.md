@@ -101,7 +101,7 @@ move, resize or retype its widgets.
     inside a Git checkout, so pictures of your disc's art never end up in
     a repository.
 
-To open the editor straight on a screen: `h2-editor --ui-screen
+To open the editor straight on a screen: `h2studio --ui-screen
 signin-code/code-wrong --ui-press up,right`.
 
 ### Generating an image
@@ -349,7 +349,7 @@ shaders' colours (art is drawn in its own colours, text in light blue),
 and text other than numbers (a text shows its string ID's name in angle
 brackets).
 
-To open the editor straight on a HUD: `h2-editor --hud-map lockout --hud
+To open the editor straight on a HUD: `h2studio --hud-map lockout --hud
 masterchief`; add `--hud-widget <name>` to select a widget by its name.
 
 ## 9. Tags: every field of a tag

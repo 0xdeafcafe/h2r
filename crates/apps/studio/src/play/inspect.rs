@@ -94,7 +94,7 @@ impl Play {
                 }
                 Ask::Speed(i) => {
                     if !self.own_game() {
-                        state.note = Some("the speed is for Studio's own game: the game here is not its own".into());
+                        state.note = Some("the speed is for ick's own game: the game here is not its own".into());
                         continue;
                     }
                     let i = i.min(SPEEDS.len() - 1);

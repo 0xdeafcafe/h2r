@@ -446,7 +446,7 @@ mod tests {
     /// do for a reference already cleared.
     #[test]
     fn a_reference_row_has_four_buttons_and_clear_is_one_step() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -525,7 +525,7 @@ mod tests {
     /// after it when a reference left the cursor on its own line).
     #[test]
     fn a_reference_rows_drawn_id_is_the_target_the_api_names() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-id-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-id-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -548,7 +548,7 @@ mod tests {
     /// the format's empty value (`0xffffffff`) and keeps the kind word.
     #[test]
     fn a_reserved_zero_has_no_clear_and_clear_keeps_the_formats_empty_value() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-reference-zero-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-reference-zero-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

@@ -341,7 +341,7 @@ pub fn checkout() -> Result<PathBuf, String> {
         })
         .map(Path::to_path_buf)
         .ok_or_else(|| {
-            "Open Studio from the h2recomp checkout containing the root justfile.".into()
+            "Open ick from the h2recomp checkout containing the root justfile.".into()
         })
 }
 

@@ -14,12 +14,12 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
     let space = density.space();
     let size = ui.io().display_size();
     let _canvas = ui.push_style_color(StyleColor::WindowBg, theme::BG);
-    ui.window("Studio components###studio-components")
+    ui.window("ick components###studio-components")
         .position([0.0; 2], Condition::Always)
         .size(size, Condition::Always)
         .flags(WindowFlags::NO_DECORATION | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_DOCKING)
         .build(|| {
-            theme::section(ui, "Studio controls");
+            theme::section(ui, "ick controls");
             note(ui, &format!(
                 "{density:?}   ·   {:.0} pt controls   ·   {:.0} × {:.0} pt pane inset   ·   {:.0} pt section gap",
                 space.control_h, space.window_padding[0], space.window_padding[1], space.section_gap,

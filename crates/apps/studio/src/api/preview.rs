@@ -70,7 +70,7 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","what":"weapon|object|animation|ui
 const METHODS: &[MethodDef] = &[
     def(
         m::GAME_PREVIEW,
-        "Preview the front document (or doc) in game. A variant boots Studio's own game with its current record; a script reloads into Studio's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a game.result job id",
+        "Preview the front document (or doc) in game. A variant boots ick's own game with its current record; a script reloads into ick's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a game.result job id",
         r#"{"doc?":"string (tab id, without what)","what?":"weapon|object|animation|ui|hud|sound","target?":"string","animation?":"string","player?":"integer","seconds?":"number","pos?":"[x,y,z]","distance?":"number","keep?":"boolean","ticks?":"integer","view?":"render|screen","out?":"string","edits?":"send|skip"}"#,
         r#"{"id?":"integer","state?":"sending|running","requested?":"boolean"}"#,
         r#"{"what":"weapon","target":"objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}"#,
@@ -122,7 +122,7 @@ pub(crate) fn paired(app: &App) -> Result<(Endpoint, bool), RpcError> {
     let s = app.pairing.published.as_ref().ok_or_else(|| {
         err(
             code::REFUSED,
-            "previews run in the editor window or h2-editor --serve: pair with a game first",
+            "previews run in the editor window or h2studio --serve: pair with a game first",
         )
     })?;
     if s["state"] != "connected" {

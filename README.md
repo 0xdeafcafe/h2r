@@ -53,12 +53,14 @@ cargo h2 play disc/halo2.iso
 
 The first run compiles the game from your disc. You only pay for that once per build. WASD to move, mouse to look, Enter for A, Escape for Start and Cmd+F for fullscreen.
 
-If you'd like `h2` on your `PATH`, install it and the offline tools from the checkout.
+If you'd like `h2` and Studio on your `PATH`, install them and the offline tools from the checkout. `cargo h2 update` builds `h2` and `h2studio` in the checkout's own target, copies both into `~/.cargo/bin` and builds the game from your disc.
 
 ```sh
-cargo install --locked --path crates/apps/cli
+cargo h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
+
+After a pull, `h2 update --pull` rebuilds only what changed, updates the game image only when the recompiler or its inputs changed, and reinstalls both (`--dry-run` says what would rebuild). See [Fast update](docs/apps/cli/building.md#fast-update).
 
 | To start | Command |
 |---|---|
@@ -170,7 +172,7 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 ## Studio
 
-[Studio](docs/README.md#studio) is the editor. It's a native Rust app (`h2-editor`, built with Dear ImGui) and the level you're looking at in **World** is the actual game.
+[Studio](docs/README.md#studio) is ick (the binary is `h2studio`, launched with `h2 studio`), the editor. It's a native Rust app built with Dear ImGui, and the level you're looking at in **World** is the actual game.
 
 Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 
@@ -180,12 +182,7 @@ Run `h2 studio`. From a checkout, `cargo h2 studio` builds the editor beside `h2
 cargo h2 studio
 ```
 
-To install both into `~/.cargo/bin`, build them in one go (the crates they share compile once) and copy them across.
-
-```sh
-cargo h2-all --release
-cp target/release/h2 target/release/h2-editor ~/.cargo/bin/
-```
+To install both into `~/.cargo/bin`, run `cargo h2 update` once in the checkout. After that, `h2 update --pull` keeps both current, building them in one go so the crates they share compile once. With [just](https://github.com/casey/just): `just update` (the same), `just install-studio` (a full release build of both) or `just install` (`h2` alone).
 
 ![Studio’s Motion editor showing the Warthog from Outskirts, its suspension rig and the scenario’s tags](docs/images/readme/studio.png)
 

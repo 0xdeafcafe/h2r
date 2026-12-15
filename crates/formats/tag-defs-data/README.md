@@ -12,7 +12,7 @@ here, an edit rebuilds this crate and the binaries that install it.
 
 | Who | How |
 |---|---|
-| `h2`, `h2-editor` | `boot::install_tag_definitions()` at the top of `main` |
+| `h2`, `h2studio` | `boot::install_tag_definitions()` at the top of `main` |
 | a game run (`h2host`, `h2uwp`, `menu_cpu`) | `boot`'s run path calls the same |
 | `h2-tools`, `h2-lab`, `studio-web`, `tags_gen` | `tags::defs::install(tag_defs_data::FILES)` at startup |
 | `h2-web`, `web-runtime` | the same, in `h2_web::registry()` and `h2rt_init` |

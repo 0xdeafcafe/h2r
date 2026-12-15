@@ -267,7 +267,7 @@ opens there run inline and a call answers with the level in.
 
 ## Starting
 
-A plain start (`h2-editor` with no document named and no scripted step)
+A plain start (`h2studio` with no document named and no scripted step)
 shows the window first. Its first turn opens the sources (the disc, the
 Map Pack, Halo 1) and then restores the last session or the restart's
 level (`Startup::run` in `main.rs`); the level reads on the worker. A

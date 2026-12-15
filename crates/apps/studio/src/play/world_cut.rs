@@ -151,7 +151,7 @@ mod tests {
         let mut paused = at(Phase::Gameplay, Some("campaign"), 50);
         paused.paused = true;
         held.observe(&paused, false);
-        assert!(held.shows(51), "Studio's held start shows its first level frame");
+        assert!(held.shows(51), "ick's held start shows its first level frame");
     }
 
     #[test]
