@@ -108,6 +108,10 @@ pub struct OwnDrive {
     /// Its wheels' circumference, the length a wheel's spin turns over
     /// once (0 when it has none).
     pub wheel_circumference: f32,
+    /// Its points are its physics bodies' spheres, not contact points (a
+    /// flier with none of its own): a maker lays the donor's points out in
+    /// them instead.
+    pub bodies: bool,
 }
 
 /// Reads a tag through the build's source.

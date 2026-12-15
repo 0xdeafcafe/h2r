@@ -491,7 +491,7 @@ impl<S: TagSource> SandboxSource<S> {
             let points = self.body_points(&phmo, &nodes).map_err(|e| fail(self, e))?;
             let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
             let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
-            return Ok(OwnDrive { kind, mass, points, root_node, suspension: Vec::new(), wheel_circumference });
+            return Ok(OwnDrive { kind, mass, points, root_node, suspension: Vec::new(), wheel_circumference, bodies: true });
         }
         let mut points = Vec::with_capacity(contacts.len());
         for (i, (what, p)) in contacts.iter().enumerate() {
@@ -518,7 +518,7 @@ impl<S: TagSource> SandboxSource<S> {
         let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
         let suspension = self.graph_suspension(tag, &points, &groups, &nodes).map_err(|e| fail(self, e))?;
         let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
-        Ok(OwnDrive { kind, mass, points, root_node, suspension, wheel_circumference })
+        Ok(OwnDrive { kind, mass, points, root_node, suspension, wheel_circumference, bodies: false })
     }
 
     /// A vehicle's own graph's suspension animations (its model's `jmad`,
