@@ -546,6 +546,10 @@ pub struct TagDoc {
     /// The tabs that answered **Edit both** for shared data
     /// ([`Self::allow_shared`]), asked once per tab.
     shared_ok: std::collections::BTreeSet<TagId>,
+    /// The `(address, length)` of every metadata write a tab made into data
+    /// another tag holds, by the writing tag: a changed byte there is the
+    /// writer's change as well as the holder's ([`Self::is_changed`]).
+    shared_writes: BTreeMap<TagId, std::collections::BTreeSet<(u32, u32)>>,
 }
 
 impl Default for TagDoc {
@@ -591,6 +595,7 @@ impl TagDoc {
             block_ops: std::collections::VecDeque::new(),
             origins: BTreeMap::new(),
             shared_ok: Default::default(),
+            shared_writes: BTreeMap::new(),
         }
     }
 
@@ -836,6 +841,7 @@ impl TagDoc {
         self.sealed = true;
         self.error = None;
         self.shared_ok.clear();
+        self.shared_writes.clear();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -1040,7 +1046,10 @@ impl TagDoc {
         }
     }
 
-    fn check(&self, tag: TagId, address: u32, len: u32) -> Result<Region, String> {
+    /// Whether `tag` may write `len` bytes at `address`, and the region they
+    /// are in. A write it allows into data another tag holds (the tab
+    /// answered **Edit both**) is noted as `tag`'s too.
+    fn check(&mut self, tag: TagId, address: u32, len: u32) -> Result<Region, String> {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
@@ -1065,6 +1074,11 @@ impl TagDoc {
                         names.join(", "),
                         if names.len() == 1 { "it" } else { "them" }
                     ));
+                }
+                let shared = !others.is_empty();
+                drop(others);
+                if shared {
+                    self.shared_writes.entry(tag).or_default().insert((address, len));
                 }
             }
             Region::Bsp(space) if address - space.virtual_base < 16 => {
@@ -1995,16 +2009,23 @@ impl TagDoc {
             .collect()
     }
 
-    /// Any byte in the tag's own payload differs from the source.
+    /// Any byte in the tag's own payload differs from the source, or any
+    /// byte its tab wrote into data another tag holds: a shared change is
+    /// every owner's (docs/apps/studio/editor-tags.md, "The document").
     pub fn is_changed(&self, id: TagId) -> bool {
         let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
             return false;
         };
-        l.overlay.get(&t.region()).is_some_and(|bytes| {
+        let own = l.overlay.get(&t.region()).is_some_and(|bytes| {
             bytes
                 .range(t.address..)
                 .next()
                 .is_some_and(|(&a, _)| a - t.address < t.size)
+        });
+        own || self.shared_writes.get(&id).is_some_and(|ranges| {
+            l.overlay.get(&Region::Metadata).is_some_and(|bytes| {
+                ranges.iter().any(|&(at, len)| bytes.range(at..).next().is_some_and(|(&a, _)| a - at < len))
+            })
         })
     }
     /// The addresses in the tag's own payload whose byte differs from the
