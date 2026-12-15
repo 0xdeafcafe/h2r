@@ -386,7 +386,8 @@ impl Chip<'_> {
             tx += size[0] + DOT_GAP;
         }
         let end = x + w - CHIP_PAD - if self.chevron { DOT_GAP + CHEVRON } else { 0.0 };
-        let shown = theme::fit_middle(ui, self.text, (end - tx).max(0.0));
+        // Measured in the font it is drawn in, as `width` measured it.
+        let shown = theme::caption_fit_middle(ui, self.text, (end - tx).max(0.0) + 0.5);
         theme::caption_text(ui, &dl, [tx, (mid - theme::CAPTION_SIZE * 0.5).round() - 1.0], theme::TEXT, &shown);
         if self.chevron {
             theme::chevron_on(&dl, [x + w - CHIP_PAD - CHEVRON * 0.5, mid], theme::Chevron::Down, 3.5, theme::DIM);

@@ -876,6 +876,8 @@ impl Studio {
     /// The tag page's status bar in `r`: `CHROME`, a line on its top.
     fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        // 24 high: under ImGui's least window size (32) without this.
+        let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::CHROME);
         let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
         let mut click = None;
@@ -1397,13 +1399,16 @@ impl Studio {
         // The field sheet is data: the compact density.
         let _dense = theme::density(ui, theme::Density::Compact);
         // Its panes stand on the document's edge (`grid::EDGE`).
-        let mut padding = theme::space().window_padding;
+        let inner = theme::space().window_padding;
+        let mut padding = inner;
         padding[0] = super::tags::grid::EDGE;
-        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
+        let _pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            // Only this window takes it, not its panes and popups.
-            drop(pad);
+            // Only this window takes it, not its panes and popups: they
+            // get the density's padding back, pushed and popped inside the
+            // window so the scopes close in order.
+            let _inner = ui.push_style_var(StyleVar::WindowPadding(inner));
             super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;

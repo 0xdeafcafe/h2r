@@ -1126,6 +1126,14 @@ pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
     }
 }
 
+/// `text` cut in the middle to `max` points as the caption font measures
+/// it ([`fit_middle`] in [`caption_text`]'s font), so a chip measured with
+/// [`caption_width`] keeps its words whole in that width.
+pub(crate) fn caption_fit_middle(ui: &Ui, text: &str, max: f32) -> String {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    fit_middle(ui, text, max)
+}
+
 /// Caption-font text on a draw list.
 pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -3094,6 +3102,12 @@ thread_local! {
     static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+/// Whether a number box holds the keys, what is typed in it (tests).
+#[cfg(test)]
+pub(crate) fn number_typing() -> Option<String> {
+    NUMBER_EDIT.with(|e| e.borrow().as_ref().map(|(_, t)| t.clone()))
+}
+
 /// What a press on a number box at rest has become.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scrub {
@@ -3247,7 +3261,14 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
             .into_iter()
             .find(|(k, _)| ui.is_key_pressed(*k))
             .map(|(_, up)| number_step(up, shift));
-        if let Some(step) = step {
+        if ui.is_key_pressed(Key::Tab) {
+            // Tab commits what is typed as it moves on, whether or not the
+            // focus has left the box by the time it is read.
+            if text.trim() != n.rest.trim() {
+                changed |= (n.typed)(&text);
+            }
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
+        } else if let Some(step) = step {
             // Step from what is typed, then take the keys back next frame
             // with the stepped value selected.
             let from = (n.parse)(&text).unwrap_or(n.value);
@@ -3683,19 +3704,29 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     }
     let left = gutter + 20.0;
     let room = (right - left).max(0.0);
+    // The label keeps its words: the note goes first, then the label is
+    // cut at its end; what was cut or dropped is the row's tooltip.
     let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + 6.0);
-    let label_room = if note_w > 0.0 && room - note_w >= room * 0.6 { room - note_w } else { room };
-    let lw = {
+    let (lw, cut) = {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-        let label = fit(ui, row.label, label_room);
+        let label = fit(ui, row.label, room);
         dl.add_text([left, ty], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), &label);
-        ui.calc_text_size(&label)[0]
+        (ui.calc_text_size(&label)[0], label != row.label)
     };
-    if let Some(note) = row.note
-        && left + lw + note_w <= right
-    {
-        caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+    let mut dropped = false;
+    if let Some(note) = row.note {
+        if !cut && left + lw + note_w <= right {
+            caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+        } else {
+            dropped = true;
+        }
+    }
+    if hovered && (cut || dropped) {
+        match row.note {
+            Some(note) => ui.tooltip_text(format!("{}  {note}", row.label)),
+            None => ui.tooltip_text(row.label),
+        }
     }
     clicked
 }
