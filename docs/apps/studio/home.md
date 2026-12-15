@@ -26,7 +26,7 @@ without knowing about tags, packages or scenarios.
  [ Lockout ] [ Midship ] [ Zanzibar ] ...
 
  More
- Devices · Packages · Game content · Tag repo · Disc and maps
+ Devices · Packages · Game content · Tag library · Disc and maps
 ```
 
 | Part | Does |
@@ -39,7 +39,7 @@ without knowing about tags, packages or scenarios.
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below). Each is one two-line target: its title, its description 5 pt under it, equal 10 pt insets above and below, a chevron at the right, then a hairline (`ui/workspace.rs` `destination`) |
+| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Disc and maps** (the Maps page below). Each is one two-line target: its title, its description 5 pt under it, equal 10 pt insets above and below, a chevron at the right, then a hairline (`ui/workspace.rs` `destination`) |
 
 ### Continue
 

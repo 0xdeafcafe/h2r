@@ -112,7 +112,7 @@ footer drawer or a second library.
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
-| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag repo** |
+| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
 **One editor per tag.** A tag opens the same editor from either home, in

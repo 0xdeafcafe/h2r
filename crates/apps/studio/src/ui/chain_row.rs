@@ -361,7 +361,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     // The top row: the search, the tabs, and Close level at the right.
     let full = ui.content_region_avail()[0];
     // The search takes the focus as the picker opens, unless there are no
-    // levels to search: then Choose source has it (`source_setup`).
+    // levels to search: then Choose disc or map has it (`source_setup`).
     if ui.is_window_appearing() && (scene || !state.query.trim().is_empty() || !app.level_catalog("").tabs.is_empty()) {
         ui.set_keyboard_focus_here();
     }

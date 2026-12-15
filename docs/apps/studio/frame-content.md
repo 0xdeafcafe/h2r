@@ -73,7 +73,7 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 ### Content menu
 
 **Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag repo, Strings, Fonts, Captures), **Game
+Lightmaps), **Library** (Tag library, Strings, Fonts, Captures), **Game
 content** (Game content, Game variants, Clips, Playlists, Skulls,
 Campaigns) and **Sources** (Games, Imports). Each row shows its
 explanation, or why it is off, and the page in front is marked
@@ -129,9 +129,11 @@ filters of `library.list`).
 
 The Tags home lays out from the top left: the heading, the search and its
 filters, then the rows, with no centred block (an index still building is
-a heading and a wrapped line from the same corner). With no tag repository
-the heading says so, the reason follows dimmed, and **Set up repository**
-opens Home on Set up Tags (`App::frame.home_extract`); with a level open,
+a heading and a wrapped line from the same corner). With no tag library
+the heading says **No tag library yet**, a line says what it is for and that
+New tag works without it, and the **Set up tag library** link opens Home on
+Set up tag library (`App::frame.home_extract`); the bench beside holds the
+one primary **Set up tag library…**; with a level open,
 **Browse this level's tags** beside it opens Scenario tags, which needs no
 repository. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each

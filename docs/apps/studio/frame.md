@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag repo** and **Disc and maps**.
+Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
 **Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
@@ -98,7 +98,7 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
-| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag repo, Strings, Fonts, Captures. Game content: Game content (game types, scripts, variants, map variants and films), Game variants, Clips, Playlists, Skulls, Campaigns. Sources: Games, Imports |
+| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag library, Strings, Fonts, Captures. Game content: Game content (game types, scripts, variants, map variants and films), Game variants, Clips, Playlists, Skulls, Campaigns. Sources: Games, Imports |
 | Engine (bar) | Interface: UI, HUD, VR. Live game: Session, Rendering, Objects |
 
 Rules scripts, Firefight, Siege, cinematics and Place water are command
@@ -174,7 +174,7 @@ of each page; opening one that is open brings it forward.
 | Engine > VR | `vr` | no headset: the VR page's own state |
 | Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
-| Content > Tag repo | `tags` | the Tags home, indexing or empty |
+| Content > Tag library | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Content > Skulls, Campaigns, Playlists; the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Content > Game content, Game variants | `game-content`, `game-content:variant` | Game content, every row or only the variants |
@@ -374,7 +374,7 @@ stack use the full work area. The Drawer uses the space above its row when it is
 
 The Scenario home's **Scenario tags** tool shows the tags of the current map, and
 the Scenario tags column beside a tag on the Bench
-([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag repo**
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag library**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Go → World** goes back to the scenario.
 In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
