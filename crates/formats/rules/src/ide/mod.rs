@@ -4,7 +4,7 @@
 //! ranges and a formatter (whole or by range).
 //!
 //! Pure over source text, like the rest of the crate: Live's
-//! `POST /v1/rules/ide`, `h2 rules lsp` and the web editor share it.
+//! `POST /v1/game-types/ide`, `h2 rules lsp` and the web editor share it.
 //! Positions are the Language Server Protocol's: a 0-based line and a
 //! UTF-16 `character`, and the result types serialize with LSP field names.
 //! Every feature tolerates broken source: the lexer and parser recover
