@@ -27,19 +27,28 @@ in and awake. Substitute a Bonjour name for the example `lab-mac`.
 h2 lab host install --name lab-mac   # or target/release/h2-lab host install ...
 ```
 
-On the driving Mac, use the single-use code printed by install. If it
-expires, issue another on the host with `h2 lab host pair-code`.
-A new pairing replaces the previous driver.
+Install checks the paths the LaunchAgent names, repairs a broken install
+(boots out a job launchd gave up on and loads it again) and prints the
+code only once the host serves. On the driving Mac, use the single-use
+code printed by install. If it expires, issue another on the host with
+`h2 lab host pair-code`; it refuses while the host is down. A new pairing
+replaces the previous driver.
 
 ```sh
 h2 lab pair lab-mac 'PAIRING_CODE'
 h2 lab status --host lab-mac
 ```
 
+When install or `pair-code` exits nonzero, read its diagnosis (launchd's
+state and last exit, the likely cause, the stderr tail) and fix that
+cause; `h2 lab host status` shows the same fields. Rerun install rather
+than calling `launchctl` by hand.
+
 Use `--host NAME` explicitly when choosing a remote host. The default
 comes from `H2_LAB_HOST` when set. On the playing Mac, `--host local`
 uses the private socket. `h2 lab host status` instead checks the local
-LaunchAgent's installation and process state.
+LaunchAgent: installed, loaded, running, serving, its LAN addresses,
+launchd's state and last exit, and the stderr tail when it does not serve.
 
 ## Check the shared host
 
