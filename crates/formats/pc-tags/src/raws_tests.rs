@@ -706,3 +706,143 @@ fn a_p8_page_named_with_no_palette_or_two_is_refused_to_vista() {
     let e = to_pc_with_palettes(&x.tag, PcKind::Vista, None, Some(&none), &mut reader(&made)).unwrap_err().to_string();
     assert!(e.contains("no render info"), "{e}");
 }
+
+/// Two section infos (elements 0 and 1 of the instance block) naming one
+/// resource table node, as a tree read from a cache file names one node
+/// for tables of the same bytes; raws 0 and 1.
+fn shared_table_tag(a: &EncodedSection, b: &EncodedSection) -> LooseTag {
+    assert_eq!(a.resources, b.resources, "the test's tables are the same bytes");
+    let p = &SBSP_INSTANCE;
+    let mut root = node(p.root, 1, vec![(p.block, Value::Block(1))]);
+    put32(&mut root.bytes, p.block as usize, 2);
+    let (r0, r1) = (p.raw, p.element + p.raw);
+    let mut info = node(
+        p.element,
+        2,
+        vec![(r0, Value::Raw(0)), (r0 + 0x10, Value::Block(2)), (r1, Value::Raw(1)), (r1 + 0x10, Value::Block(2))],
+    );
+    for (r, s) in [(r0 as usize, a), (r1 as usize, b)] {
+        put32(&mut info.bytes, r + 4, s.block.len() as u32);
+        put32(&mut info.bytes, r + 8, s.section_size);
+        put32(&mut info.bytes, r + 0xc, s.resource_size);
+        put32(&mut info.bytes, r + 0x10, s.resources.len() as u32);
+    }
+    let mut table = node(0x10, a.resources.len() as u32, Vec::new());
+    table.bytes = a.resources.iter().flat_map(BlockResource::encode).collect();
+    tag(p.group, vec![root, info, table], vec![local(&a.block), local(&b.block)])
+}
+
+/// Element `i`'s section as the tree names it: its block (from `store`)
+/// and its own table node, sizes and resources.
+fn element_section(t: &LooseTag, i: u32, store: &HashMap<[u8; 32], Vec<u8>>) -> EncodedSection {
+    let t = tree(t);
+    let at = SBSP_INSTANCE.element * i + SBSP_INSTANCE.raw;
+    let info = &t.nodes[1];
+    let field = |o: u32| info.fields.iter().find(|(f, _)| *f == o).map(|(_, v)| v.clone());
+    let (Some(Value::Raw(r)), Some(Value::Block(n))) = (field(at), field(at + 0x10)) else {
+        panic!("element {i} names a raw and a table");
+    };
+    let table = &t.nodes[n as usize];
+    assert_eq!(word(&info.bytes, at as usize + 0x10), table.count, "the table count");
+    let resources = table
+        .bytes
+        .chunks_exact(BlockResource::SIZE)
+        .map(|e| {
+            let offset = word(e, 0xc);
+            BlockResource {
+                kind: match e[0] {
+                    0 => ResourceKind::Block,
+                    1 => ResourceKind::Data,
+                    _ => ResourceKind::VertexBuffer,
+                },
+                unknown_1: e[1],
+                unknown_2: half(e, 2),
+                field_offset: half(e, 4),
+                secondary: half(e, 6),
+                size: word(e, 8),
+                offset: (offset != u32::MAX).then_some(offset),
+            }
+        })
+        .collect();
+    let block = store[&t.raws[r as usize].hash].clone();
+    assert_eq!(word(&info.bytes, at as usize + 4) as usize, block.len(), "the block size");
+    EncodedSection {
+        block,
+        resources,
+        section_size: word(&info.bytes, at as usize + 8),
+        resource_size: word(&info.bytes, at as usize + 0xc),
+    }
+}
+
+#[test]
+fn infos_sharing_a_table_node_each_convert_against_the_table_as_read() {
+    // Same stream types and sizes, other vertices: one table, two blocks
+    // whose Vista tables are again the same bytes.
+    let a = structure_section();
+    let b = section(&[
+        (0x01, 12, bytes_of(&[7.0f32, 6.0, 5.0, 4.0, 3.0, 2.0], f32::to_le_bytes)),
+        (0x18, 8, bytes_of(&[0.5f32, 0.5, 0.0, 1.0], f32::to_le_bytes)),
+        (0x1b, 12, frames()),
+    ]);
+    let xbox = shared_table_tag(&a, &b);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&a.block, &b.block]))).unwrap();
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    for (i, s) in [(0, &a), (1, &b)] {
+        let got = element_section(&pc.tag, i, &made);
+        assert_eq!(got, pc_geometry::to_pc(s).unwrap(), "element {i} reads back as its Vista section");
+    }
+    assert_eq!(tree(&pc.tag).nodes.len(), 3, "the Vista tables are the same bytes: still one node");
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+}
+
+#[test]
+fn infos_sharing_a_table_node_whose_new_tables_differ_get_a_node_each() {
+    // One table (one 12-byte stream of two vertices each), but a float
+    // position stays 12 bytes a vertex on Vista and a tangent frame
+    // becomes 36: the Vista tables differ.
+    let a = section(&[(0x01, 12, bytes_of(&[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0], f32::to_le_bytes))]);
+    let b = section(&[(0x1b, 12, frames())]);
+    let xbox = shared_table_tag(&a, &b);
+    let mut store = store_of([&a.block, &b.block]);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(pc.made.iter().map(|(_, b)| b)));
+    assert_eq!(tree(&pc.tag).nodes.len(), 4, "element 1 gets a table node of its own");
+    for (i, s) in [(0, &a), (1, &b)] {
+        let got = element_section(&pc.tag, i, &store);
+        assert_eq!(got, pc_geometry::to_pc(s).unwrap(), "element {i} reads back as its Vista section");
+    }
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(back.made.iter().map(|(_, b)| b)));
+    for (i, s) in [(0, &a), (1, &b)] {
+        assert_eq!(element_section(&back.tag, i, &store), *s, "element {i} comes back to the Xbox");
+    }
+}
+
+#[test]
+fn infos_sharing_a_raw_and_a_table_share_the_new_ones() {
+    // Two blocks of the same bytes are one raw in a tree read from a
+    // cache file, and their tables one node.
+    let a = structure_section();
+    let xbox = shared_table_tag(&a, &a);
+    let one_raw = {
+        let mut t = xbox.clone();
+        if let Body::Tree(tree) = &mut t.body {
+            tree.raws.truncate(1);
+            let at = SBSP_INSTANCE.element + SBSP_INSTANCE.raw;
+            for (o, v) in &mut tree.nodes[1].fields {
+                if *o == at {
+                    *v = Value::Raw(0);
+                }
+            }
+        }
+        t
+    };
+    let mut store = store_of([&a.block]);
+    let pc = to_pc(&one_raw, PcKind::Vista, &mut reader(&store)).unwrap();
+    store.extend(store_of(pc.made.iter().map(|(_, b)| b)));
+    assert_eq!(tree(&pc.tag).raws.len(), 1, "the same new block: still one raw");
+    for i in 0..2 {
+        assert_eq!(element_section(&pc.tag, i, &store), pc_geometry::to_pc(&a).unwrap());
+    }
+}
