@@ -853,10 +853,14 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
     assert!(app.dialog_open("imports"));
-    // Lightmaps brings the World's Environment tool on its Bake section.
+    // Lightmaps brings the World's Environment tool on the map's
+    // lightmaps section: a shipped map has no Bake section, so it is
+    // Lightmaps (`bounce`, `App::lightmaps_section`).
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "lightmaps"}));
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
-    assert_eq!(app.env_tab.now, "bake");
+    assert!(app.light_bake_custom_map().is_none(), "the test's level is a shipped map");
+    assert_eq!(app.env_tab.now, "bounce");
+    assert!(app.lightmaps_shown());
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
     assert!(app.frame.home);
     let mut blank = App::new();
@@ -887,11 +891,14 @@ fn shell_capture_opens_a_ribbon_in_the_capture_only() {
     let t = Temp::new("ribbon");
     let mut app = app(&t);
     let mut api = Api::new();
-    let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"unknown"}));
-    assert_eq!(code_of(invalid), code::INVALID_PARAMS);
+    // The bar has no Rules menu (game types are Content > Game content).
+    for menu in ["unknown", "rules"] {
+        let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu": menu}));
+        assert_eq!(code_of(invalid), code::INVALID_PARAMS, "{menu}");
+    }
     let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"content","chat":100}));
     assert_eq!(code_of(mixed), code::INVALID_PARAMS);
-    for name in ["content", "engine", "rules", "closed"] {
+    for name in ["content", "engine", "closed"] {
         let mut args = json!({"size":[900,640],"out":t.path("ribbon.png")});
         if name != "closed" {
             args["menu"] = json!(name);

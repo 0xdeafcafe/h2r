@@ -766,7 +766,7 @@ impl App {
             },
             Dest::Level => self.open_world(),
             Dest::Hop { address, lens } => {
-                self.hop_lens_to(address, &lens);
+                self.hop_to(address, &lens);
                 Ok(())
             }
         }
@@ -855,7 +855,7 @@ impl App {
     /// One hop along the chain from the bench in front, the bench open on
     /// `lens` (a reference followed in a tag, a row of a tag list): Home
     /// gives way and a link page it lands on joins the strip.
-    pub fn hop_lens_to(&mut self, address: Address, lens: &str) {
+    pub fn hop_to(&mut self, address: Address, lens: &str) {
         self.frame.home = false;
         let ask = self.frame.repository.then_some("repository");
         let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), ask);

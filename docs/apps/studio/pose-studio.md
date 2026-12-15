@@ -14,7 +14,11 @@ by hand or by a sound's lip-sync curve, and see it drawn. **Tools > Pose**
 opens it, a full-width page of the strip (`page:pose`). The pose is a
 one-frame animation document on the graph's skeleton (`App::anim_new_pose`),
 so every edit is one undo step of it and the Animation window's code poses,
-samples and composes it; the page forks none of it.
+samples and composes it; the page forks none of it. Its steps are the
+graph's document's: the head's **Undo** and **Redo**, Cmd+Z with the page
+in front and `pose.undo` all take the graph's newest step
+(`Action::UndoDoc` on `Doc::Tag(graph)`, `EditOwner::Doc`,
+[studio-flow.md](studio-flow.md#shared-patterns)).
 
 ## How it works
 
@@ -132,8 +136,6 @@ call the functions the page's controls call and share its state.
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
 - Brows have no slider: brow bones are posed with the dials.
-- Undo and redo are the head's buttons and `pose.undo`; the page binds no
-  ⌘Z of its own.
 - A pose is kept while Studio runs, per map and object; it is not saved as
   an animation.
 - The list covers the source's maps (disc or maps folder); levels of the

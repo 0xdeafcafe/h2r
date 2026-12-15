@@ -1347,8 +1347,14 @@ fn the_same_tag_opens_one_tab_from_every_route() {
     let t = Temp::new("go-same-tab");
     let mut app = level_app(&t.0);
     let kit = Doc::Tag(kit_id());
+    // The key is read from a probe with its tags loaded (`sync_tags`): the
+    // app the routes run in is the level just opened, its tag list not yet
+    // read, as a review's or Problems' key finds it.
     let asset = {
-        let tag = app.tags.tag(kit_id()).unwrap();
+        let probe = Temp::new("go-same-tab-probe");
+        let mut probe = level_app(&probe.0);
+        probe.sync_tags();
+        let tag = probe.tags.tag(kit_id()).unwrap();
         format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
     };
     app.go(Dest::Key(asset.clone())).unwrap();

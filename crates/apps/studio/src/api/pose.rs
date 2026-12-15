@@ -211,6 +211,8 @@ fn bone_json(app: &App, i: usize, depth: usize, face: Option<&FacePose>) -> Valu
 }
 
 fn open(app: &mut App, p: &P) -> Reply {
+    // The rows are read from the map file; the tag list names them.
+    app.sync_tags();
     let rows = app.pose_characters().map_err(|e| err(code::FAILED, e))?;
     let characters: Vec<Value> = rows
         .iter()
