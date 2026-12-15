@@ -18,6 +18,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest, abi};
+use sim_objects::limits::LIMITS;
 
 pub const GUEST_CALLS: &[u32] = &[
     0xa9640,
@@ -69,7 +70,10 @@ const COLLECT_TABLE: u32 = 0x0044_0578;
 const PHASE_STATE: u32 = 0x004d_e2f4;
 const HEAP_STATE: u32 = 0x004d_e2ec;
 const STACK_PROBE: u32 = 0x0032_0560;
-const COLLECT_FRAME: u32 = 0x2a04;
+/// The bytes `bf380`'s stack probe reserves: its frame
+/// (`ObjectLimits::collect_frame`) less the four pushed registers. Retail
+/// `2a04`.
+const COLLECT_FRAME: u32 = LIMITS.collect_frame() - 0x10;
 
 /// `[[OBJECTS]+44]`: `ecx` the array, `edx` its data, as every one of
 /// these bodies loads them first.
@@ -760,13 +764,14 @@ fn free_datum(c: &mut CpuAbi) -> Result<Next> {
 /// After the stack probe, `bf1c0`, a pass's `pre` and its `main`.
 pub(super) const COLLECT_SITES: [u32; 4] = [0xbf38a, 0xbf449, 0xbf48a, 0xbf4b1];
 
-/// `bf380`; `ret`. Frame `2a04` from the probe; after its pushes (`ebx`,
-/// `ebp`, `esi`, `edi`) the done byte is `[esp+13]`, the scratch at
-/// `[esp+214]` (`2800` bytes) and the handle buffer at `[esp+14]` (`200`
+/// `bf380`; `ret`. Frame `2a04` from the probe (`LIMITS.collect_frame()`
+/// less the four pushes); after its pushes (`ebx`, `ebp`, `esi`, `edi`)
+/// the done byte is `[esp+13]`, the scratch at `[esp+214]`
+/// (`LIMITS.collect_scratch`, retail `2800` bytes) and the handle buffer at `[esp+14]` (`200`
 /// entries). `ebp` is the mode: from phase state `+1`/`+2` when a
 /// collection was asked (`+2` clear gives 1, else 0), else 3 when the
 /// heap's free bytes (`[4de2ec]`) or the free slots (`800` less the
-/// array's active count) are at or under `cccc` or `66`, else the end
+/// array's active count) are at or under `cccc` or `66` (`LIMITS`' shares), else the end
 /// (no collection) when the state's word `+4` is below `32`, else 2. Each pass of the table at
 /// `440578` (`edi`) runs while `bf1c0` (`eax` mode, `esi` the done byte)
 /// says yes: a pass whose type bits hold the mode (and, gated, only once
@@ -811,15 +816,15 @@ pub(super) fn collect(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
             }
             c.ecx = g.u32(c.edx.wrapping_add(0x2c))?;
             c.ecx = arithmetic(c, c.ecx, c.eax, true);
-            arithmetic(c, c.ecx, 0xcccc, true);
-            if c.ecx as i32 <= 0xcccc {
+            arithmetic(c, c.ecx, LIMITS.collect_heap_free, true);
+            if c.ecx as i32 <= LIMITS.collect_heap_free as i32 {
                 return collect_start(c, g, Some(3));
             }
             c.eax = g.u32(points::OBJECTS.base)?;
             c.ecx = g.u32(c.eax.wrapping_add(0x3c))?;
-            c.edx = arithmetic(c, 0x800, c.ecx, true);
-            arithmetic(c, c.edx, 0x66, true);
-            if c.edx as i32 <= 0x66 {
+            c.edx = arithmetic(c, LIMITS.slots, c.ecx, true);
+            arithmetic(c, c.edx, LIMITS.collect_slots_free, true);
+            if c.edx as i32 <= LIMITS.collect_slots_free as i32 {
                 return collect_start(c, g, Some(3));
             }
             let count = g.u16(c.esi.wrapping_add(4))?;
@@ -864,7 +869,7 @@ pub(super) fn collect(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
             c.eax = g.u32(c.edi)?;
             logic(c, c.eax, SIGN);
             if c.eax != 0 {
-                push(c, g, 0x2800)?;
+                push(c, g, LIMITS.collect_scratch)?;
                 c.ecx = c.esp.wrapping_add(0x218);
                 push(c, g, c.ecx)?;
                 push(c, g, c.ebp)?;
@@ -930,7 +935,7 @@ fn collect_main(c: &mut CpuAbi, g: &mut Guest) -> Result<Next> {
     push(c, g, c.edx)?;
     c.eax = c.esp.wrapping_add(0x1a);
     push(c, g, c.eax)?;
-    push(c, g, 0x2800)?;
+    push(c, g, LIMITS.collect_scratch)?;
     c.ecx = c.esp.wrapping_add(0x224);
     push(c, g, c.ecx)?;
     push(c, g, c.ebp)?;
