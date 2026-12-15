@@ -188,6 +188,7 @@ pub mod ui_screens;
 pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
+pub mod voice_inventory;
 pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;

@@ -501,6 +501,8 @@ pub mod method {
     pub const VOICE_CHARACTERS: &str = "voice.characters";
     pub const VOICE_DATASET_BUILD: &str = "voice.dataset.build";
     pub const VOICE_DATASET_STATUS: &str = "voice.dataset.status";
+    // What the sources hold for voice datasets, read only (api/voice_inventory.rs).
+    pub const VOICE_INVENTORY: &str = "voice.inventory";
     pub const VOICE_CLONE_TRAIN: &str = "voice.clone.train";
     pub const VOICE_CLONE_SAY: &str = "voice.clone.say";
     // The Voices batch: many lines at once (api/voice_clone.rs).

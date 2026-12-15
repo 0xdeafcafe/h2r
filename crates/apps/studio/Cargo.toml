@@ -33,7 +33,7 @@ native = [
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -197,6 +197,8 @@ ark-install = { path = "../ark-install", optional = true }
 level-sources = { path = "../../tools/level-sources", optional = true }
 h1-store = { path = "../../games/h1-store", optional = true }
 h3-map = { path = "../../games/h3-map", optional = true }
+# voice.inventory reads a stored sound's payload (src/app/voice_inventory.rs).
+tag-writers = { workspace = true, optional = true }
 # The Navigation layers (src/app/bot_nav.rs): the bots' nav cache files,
 # their builder, their spot files and the superbounce formats. `boot`
 # already depends on both, so they add no crate to the build.
