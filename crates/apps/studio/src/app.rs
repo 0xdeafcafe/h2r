@@ -25,6 +25,7 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
