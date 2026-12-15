@@ -133,6 +133,7 @@ pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_changes;
 pub mod tag_checkpoint;
+pub mod tag_shared;
 pub mod tag_structure;
 pub mod tag_view;
 pub mod assets;
@@ -2627,6 +2628,8 @@ impl App {
         let Some(action) = self.gate_tag_action(action) else {
             return;
         };
+        // Held for the tab's Edit both when it meets shared data.
+        let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
         let r = match action {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
@@ -2670,7 +2673,12 @@ impl App {
         };
         match r {
             Ok(()) => self.push_tag_patches(),
-            Err(e) => self.error(e),
+            Err(e) => {
+                if let Some(a) = &held {
+                    self.hold_shared(a, &e);
+                }
+                self.error(e)
+            }
         }
     }
 
