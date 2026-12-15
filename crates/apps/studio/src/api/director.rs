@@ -68,16 +68,16 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high-road share by travel along either fork road, moving vehicle share, foot exploration, yard interest, lookout or deck interest, revisits). Replay each layout with geometry using index and plan.design. The counts field gives cumulative patches and instances for compose and the latest host receipt during play. Live journey_counts includes the canyon and all gates. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Owner start requires a paired game. Source neural requires a seed and runs live traversal with no opponents or Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
-        r#"{"action?":"status|check|compose|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,shape?:[u8;8]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","observe_only?":"boolean","traversal?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","journey?":"[{index,signals,plan,report,policy,attempt,rejections,seam_checked}]","counts?":"{patches,instances} offline or host receipt live","journey_counts?":"{patches,instances}","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
+        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high-road share by travel along either fork road, moving vehicle share, foot exploration, yard interest, lookout or deck interest, revisits). Replay each layout with geometry using index and plan.design. The counts field gives cumulative patches and instances for compose and the latest host receipt during play. Live journey_counts includes the canyon and all gates. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Owner start requires a paired game. Source neural requires a seed. It defaults to traversal. Set population to native and omit traversal to request local native crews on a prepared host. Neither neural mode runs a Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
+        r#"{"action?":"status|check|compose|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,shape?:[u8;8]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","population?":"native","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","journey?":"[{index,signals,plan,report,policy,attempt,rejections,seam_checked}]","counts?":"{patches,instances} offline or host receipt live","journey_counts?":"{patches,instances}","mode?":"observe_only|traversal|native|opposing_bot_pilot","native?":"boolean","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
         m::INCURSION_OBS,
         "Read the latest Incursion observation for this run. REFUSED without a matching active run.",
         r#"{"run":"string"}"#,
-        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","signals?":"[number;6]","history?":"[design]","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|native|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","signals?":"[number;6]","history?":"[design]","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
         r#"{"run":"example"}"#,
     ),
     def(
@@ -263,7 +263,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         Some("geometry") => &["index", "design", "model"],
         Some("check") => &["all", "preferences"],
         Some("compose") => &["seed", "signals"],
-        Some("start") => &["source", "seed", "observe_only", "traversal"],
+        Some("start") => &["source", "seed", "observe_only", "traversal", "population"],
         _ => &[],
     };
     if let Some(key) = p.as_object().and_then(|obj| {
@@ -369,6 +369,22 @@ fn incursion_options(p: &Value) -> Result<crate::director::live::Config, RpcErro
         Some(Value::Bool(value)) => *value,
         _ => return Err(invalid("observe_only must be a boolean")),
     };
+    let native = match p.get("population") {
+        None => false,
+        Some(pop)
+            if pop == "native"
+                && neural_seed.is_some()
+                && p.get("traversal").is_none()
+                && !observe_only =>
+        {
+            true
+        }
+        Some(_) => {
+            return Err(invalid(
+                "population must be native with source neural and no traversal or observation override",
+            ));
+        }
+    };
     let traversal = match p.get("traversal") {
         None => neural_seed.is_some(),
         Some(Value::Bool(value)) => *value,
@@ -381,6 +397,7 @@ fn incursion_options(p: &Value) -> Result<crate::director::live::Config, RpcErro
         return Err(invalid("traversal needs live play, omit observe_only"));
     }
     Ok(crate::director::live::Config {
+        native,
         observe_only,
         traversal,
         scripted,
@@ -1202,6 +1219,22 @@ mod tests {
                 "{p}"
             );
         }
+        let mut native =
+            json!({"action":"start","source":"neural","seed":42,"population":"native"});
+        let cfg = incursion_options(&native).unwrap();
+        assert!(cfg.native && cfg.traversal && !cfg.scripted && !cfg.observe_only);
+        assert_eq!(
+            incursion(&mut app, &native).unwrap_err().code,
+            code::REFUSED
+        );
+        for value in [json!(false), json!(true)] {
+            native["traversal"] = value;
+            assert!(incursion_options(&native).is_err());
+        }
+        assert!(incursion_options(&json!({"source":"scripted","population":"native"})).is_err());
+        assert!(
+            incursion_options(&json!({"source":"neural","seed":42,"population":"bots"})).is_err()
+        );
         for seed in [0, u32::MAX] {
             let mut start = json!({"action":"start","source":"neural","seed":seed});
             if seed != 0 {

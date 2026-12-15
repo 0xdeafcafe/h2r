@@ -1086,3 +1086,89 @@ fn a_squad_at_a_point_the_kit_or_the_radius_cannot_hold_casts_nothing() {
         assert!(calls.is_empty(), "{p:?}");
     }
 }
+
+/// The open kit authors no zone, base or order: a squad placed at a point
+/// names no zone, and its hunt is the players made known to it.
+#[test]
+fn a_squad_at_a_point_may_have_no_zone_and_hunts_with_no_order_on_an_open_kit() {
+    let spot = plateau_spot(1.0, None);
+    let mut kit = layout();
+    kit.zones.clear();
+    kit.bases.clear();
+    kit.hunt_orders.clear();
+    let open = kit.clone();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    let no_zone = Placement { zone: ::firefight::NO_ZONE, ..placement_at(spot) };
+    let (result, calls, m) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, no_zone, spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.25)),
+    );
+    result.unwrap();
+    assert_eq!(
+        calls[casts(&calls)..],
+        [
+            GuestCall::new(points::AI_SQUAD_PLACE.base).eax(3).args([1, u32::MAX, 0, 1]),
+            GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5),
+        ]
+    );
+    // The squad record names no zone.
+    let squad = SQUADS + 0x74;
+    assert_eq!((m.u16(squad + 0x36).unwrap(), m.u16(squad + 0x38).unwrap()), (0, 0xffff));
+
+    // A squad with no zone and no point is refused before the engine, and
+    // so is a zone the kit does not have.
+    for (placement, why) in [
+        (Placement { zone: ::firefight::NO_ZONE, ..placement(0, 0, 0) }, "a squad with no zone is placed at a point"),
+        (placement(0, 0, 0), "the kit has no zone 0"),
+    ] {
+        let kit = open.clone();
+        let (result, calls, _) = drive(
+            scenario(),
+            move |cx| {
+                let kit = kit.clone();
+                Box::pin(async move { place_squad(&cx, &kit, placement).await })
+            },
+            returns(0),
+        );
+        assert_eq!(result.unwrap_err().to_string(), why);
+        assert!(calls.is_empty());
+    }
+
+    // The hunt: no order is given, and the squad is told of the players.
+    let mut m = with_players(scenario());
+    m.put_u32(PLAYER_DATA + 2 * 0x21c + 0x2c, 0x1234_0007);
+    let kit = open.clone();
+    let (result, calls, _) = drive(
+        m,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { hunt(&cx, &kit, 1, 0).await })
+        },
+        returns(0),
+    );
+    result.unwrap();
+    assert_eq!(calls, [GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0007])]);
+}
+
+#[test]
+fn the_play_volume_is_the_loaded_structures_world_box() {
+    const SBSP: u32 = 0xc_0000;
+    let mut m = scenario();
+    // No structure loaded: no volume.
+    assert_eq!(world_box(&m), None);
+    m.put_u32(0x004e_0348, SBSP).map(SBSP, 0x220);
+    for (k, v) in [-32.0f32, -224.0, -32.0, 1312.0, 224.0, 160.0].into_iter().enumerate() {
+        m.put_f32(SBSP + 0x1ec + 4 * k as u32, v);
+    }
+    assert_eq!(world_box(&m), Some([[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]]));
+    // A box with no size on an axis, or one that is not finite, is none.
+    m.put_f32(SBSP + 0x1ec + 8, 160.0);
+    assert_eq!(world_box(&m), None);
+    m.put_f32(SBSP + 0x1ec + 8, f32::NAN);
+    assert_eq!(world_box(&m), None);
+}

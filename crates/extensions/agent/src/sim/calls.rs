@@ -108,6 +108,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
+mod incursion;
+pub use incursion::{IncursionCall, IncursionRegion, incursion_commit, submit_incursion};
+
 use super::edits::{PreparedMapReload, ReservedMapReload, active_options, refused, replay_options};
 use agent_proto::{ObjectId, RpcError, code};
 use guest_layout::{GuestMemory, MemFault};
@@ -174,6 +177,8 @@ pub fn at_rest() -> bool {
     AT_REST.load(Ordering::SeqCst)
 }
 
+pub const INCURSION_TEAM_TEST: u32 = 0x001d_f560;
+
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -195,6 +200,9 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::GAME_TICK.base,
     guest_layout::points::AI_SQUAD_PLACE.base,
     guest_layout::points::AI_SET_TEAM.base,
+    guest_layout::points::AI_ERASE.base,
+    INCURSION_TEAM_TEST,
+    guest_layout::points::SIM_COLLISION_QUERY.base,
     // GameStep::Call targets supplied by the game transition producers.
     guest_layout::points::OPTIONS_NEW.base,
     guest_layout::points::OPTIONS_QUEUE.base,
@@ -403,6 +411,7 @@ fn forge_axes(frame: &::forge::Frame) -> ([f32; 3], [f32; 3]) {
 /// One piece of work for the game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Call {
+    Incursion(IncursionCall),
     /// Move a player's unit and/or turn it and the player's view.
     Teleport {
         /// The player's salted handle.
@@ -1705,6 +1714,7 @@ async fn run_call(
     ticket: Option<u64>,
 ) -> Result<Outcome, EntryError> {
     match *call {
+        Call::Incursion(ref task) => Ok(task.run(cx.clone(), scratch).await),
         Call::Animation { unit, path, overlay } => {
             crate::probe::animation::lookup(cx, scratch, unit, path, overlay).await
         }

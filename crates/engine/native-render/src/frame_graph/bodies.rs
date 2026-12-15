@@ -77,11 +77,11 @@ impl Uploaded {
 
     /// Gives GPU model `index` the light a vertex `light`, unless it holds
     /// that change of it already.
-    fn light(&mut self, index: u32, light: &bodies::ModelLight) {
+    fn light(&mut self, index: u32, light: &bodies::ModelLight, formation: &bodies::Formation) {
         if self.lights.iter().any(|&(i, rev)| i == index && rev == light.rev) {
             return;
         }
-        if self.gpu.set_vertex_light(&self.device, index, &light.light) {
+        if self.gpu.set_vertex_light(&self.device, index, &formation.tagged(light)) {
             self.lights.retain(|&(i, _)| i != index);
             self.lights.push((index, light.rev));
         }
@@ -160,13 +160,14 @@ impl BodyStage {
                 held.gpu.lighting = group.lighting;
                 held.gpu.terrain_frequency = group.terrain_frequency;
                 held.gpu.built = group.built;
+                held.gpu.formation = [group.formation.front, group.formation.strength];
                 held.gpu.depth_offset = group.depth_offset;
                 // A model's light moves without its mesh: only the light's
                 // buffer is made again.
                 for light in &group.lights {
                     if let Some(model) = self.set.models.get(light.model) {
                         let index = held.index_of(&target.queue, model);
-                        held.light(index, light);
+                        held.light(index, light, &group.formation);
                     }
                 }
             }

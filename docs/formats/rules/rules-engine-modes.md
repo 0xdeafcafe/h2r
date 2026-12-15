@@ -121,7 +121,7 @@ tuning and tables (`firefight::script::load` builds it from a validated
 |---|---|
 | Phases | `phase`: warmup, spawning, fighting, cleanup, intermission, bonus round, done; `on tick` moves them |
 | Waves and rounds | `wave_index()` reads the `waves` and `squads` tables; `start_wave` announces with `ff_round` and `ff_wave`; a cleared wave pauses for its gap; the last wave of a round starts the next round, the bonus round (`ff_bonus`) or the end |
-| Squads | `place_next` picks a free `ff_slots` record and a zone (`pick_zone`), then `place_squad_at`, `ff_drop_squad` (pod or ship) and `ff_ship_*`; `observe_squads` reads `squad_alive` |
+| Squads | `place_next` picks a free `ff_slots` record and a zone (`pick_zone`), then `place_squad_at`, `ff_drop_squad` (pod or ship) and `ff_ship_*`; `observe_squads` reads `squad_alive`; with no `ff_drop` record (`zoneless`) it places none and takes the squads an operator places as the wave |
 | Lives | a shared pool (`pool_0`, `pool_1`) or each player's own (`remaining_lives`), spent in `respawn_players` with `ff_respawn` and shown with `ff_lives` or `ff_team_lives`; a bonus per round (`round_bonus`); a side with none alive or coming back is out (`check_defeat`) |
 | Score | `on actor_kill` and `on actor_assist` weigh the class value by difficulty and every skull in exact thousandths, then `ff_score`; `on kill` scores a player kill with two teams |
 | Skulls | the set's scheduled skulls (`enable_skull`), the bonus round's, and Iron |

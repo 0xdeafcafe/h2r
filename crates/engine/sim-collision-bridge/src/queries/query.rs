@@ -1,7 +1,10 @@
 //! Whole collision query (entry J). All marks and result bytes are planned in
 //! private storage before any is written. The installed entry ([`query`])
 //! and the agent's read-only trace use the same walk.
-use sim_collision::hulls::{Hull, HullHit};
+use sim_collision::{hulls::HullHit, live_floor};
+#[cfg(test)]
+use sim_collision::hulls::Hull;
+#[cfg(test)]
 use sim_collision::patches::Set as PatchSet;
 use sim_collision::{Hit, Outcome, Segment};
 use sim_collision::bsp::NONE;
@@ -264,6 +267,21 @@ impl Record {
         true
     }
 
+    // Only the surface changes. Unmatched hits inside a managed strip
+    // must not borrow a key from a different storey.
+    fn bind_floor(&mut self, floors: &[live_floor::Floor], hit: live_floor::Hit) -> bool {
+        let point = std::array::from_fn(|i| f32::from_bits(self.word(8 + 4 * i)));
+        let mut managed = false;
+        for floor in floors {
+            if floor.matches(hit, point) {
+                self.put(0x50, u32::from(floor.surface));
+                return true;
+            }
+            managed |= floor.contains_xy(point);
+        }
+        managed
+    }
+
     fn set_position(&mut self, pos: [u32; 3]) {
         for (i, x) in pos.into_iter().enumerate() {
             self.put(8 + i as u32 * 4, x);
@@ -271,60 +289,34 @@ impl Record {
     }
 }
 
-/// The extra arm beside the structure: the live hulls ([`sim_collision::hulls`])
-/// and the terrain patches ([`sim_collision::patches`]), consulted after the
-/// structure and the objects. A hit nearer than what the structure or an
-/// object gave (`record` word 4) is the hit, written as a structure hit
-/// with no surface (`+0x4c`, `+0x50`, `+0x54` as a miss leaves them, the
-/// default material). Whether it was taken.
-fn extra_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<bool, Bail> {
+// Keep the winning source until the guest's position arithmetic finishes.
+struct Extra {
+    hit: live_floor::Hit,
+    snapshot: Option<Arc<live_floor::Snapshot>>,
+}
+
+fn extra_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<Option<Extra>, Bail> {
     let hulls = sim_collision::hulls::current();
     let patches = sim_collision::patches::current();
     if hulls.is_none() && patches.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
-    let f = |w: u32| f32::from_bits(w);
-    let limit = f(record.word(4));
-    let Some(hit) = extra_nearest(
+    let Some(hit) = live_floor::nearest(
         hulls.as_deref().map(Vec::as_slice),
         patches.as_deref(),
-        ray.start.map(f),
-        ray.delta.map(f),
-        limit,
+        ray.start.map(f32::from_bits),
+        ray.delta.map(f32::from_bits),
+        f32::from_bits(record.word(4)),
     ) else {
-        return Ok(false);
+        return Ok(None);
     };
-    let material = g.u16(DEFAULT_MATERIAL)?;
-    record.write_extra(&hit, material);
-    Ok(true)
+    record.write_extra(&hit.1, g.u16(DEFAULT_MATERIAL)?);
+    let snapshot = hulls.as_ref().zip(patches.as_ref()).and_then(|(h,p)| {
+        live_floor::current().filter(|s| s.owns(h,p))
+    });
+    Ok(Some(Extra { hit, snapshot }))
 }
 
-/// Hulls first with `limit`, then patches with the hull's fraction as the
-/// limit; the nearer of the two.
-fn extra_nearest(
-    hulls: Option<&[Hull]>,
-    patches: Option<&PatchSet>,
-    start: [f32; 3],
-    delta: [f32; 3],
-    limit: f32,
-) -> Option<HullHit> {
-    let hull = hulls.and_then(|h| sim_collision::hulls::segment(h, start, delta, limit));
-    let bound = hull.map_or(limit, |h| h.fraction);
-    let patch = patches.and_then(|p| sim_collision::patches::segment(p, start, delta, bound));
-    nearest(hull, patch)
-}
-
-/// The lower fraction of the two; the hull on a tie.
-fn nearest(hull: Option<HullHit>, patch: Option<HullHit>) -> Option<HullHit> {
-    match (hull, patch) {
-        (Some(h), Some(p)) => Some(if p.fraction < h.fraction { p } else { h }),
-        (h, p) => h.or(p),
-    }
-}
-
-/// The segment that looks for the level under a live hit at `at`: straight
-/// down from [`BENEATH_LIFT`] above it for [`BENEATH_REACH`], with the
-/// query's own flags less [`BENEATH_OFF`].
 fn beneath_ray(ray: &Ray, at: [f32; 3]) -> Ray {
     Ray {
         start: [at[0], at[1], at[2] + BENEATH_LIFT].map(f32::to_bits),
@@ -551,15 +543,26 @@ fn plan_with(
             )?;
         }
     }
-    let extra = live && ray.flags & 1 != 0 && extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
+    let extra = if live && ray.flags & 1 != 0 {
+        extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?
+    } else {
+        None
+    };
     // Whatever wrote over the wide hit (an instance, a liquid, an object,
     // a live hull) leaves none.
-    let mut wide = wide.filter(|p| !extra && p.stands(&record));
-    record.set_position(ray.position(&mut env, record.word(4))?);
-    if extra && ray.flags & PATHFINDING != 0 {
-        wide = beneath(cpu, g, world, &ray, &mut record);
-    }
-    if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !extra {
+    let mut wide = wide.filter(|p| extra.is_none() && p.stands(&record));
+    let position = ray.position(&mut env, record.word(4))?;
+    record.set_position(position);
+    if let Some(extra) = extra {
+        let managed = (ray.flags & PATHFINDING != 0 || ray.flags == 0x800001)
+            && extra.snapshot.is_some_and(|s| {
+                index == 0 && s.structure == structure && s.bsp == addr
+                    && record.bind_floor(&s.floors, extra.hit)
+            });
+        if !managed && ray.flags & PATHFINDING != 0 {
+            wide = beneath(cpu, g, world, &ray, &mut record);
+        }
+    } else if ray.flags & RELOCATE != 0 && record.word(0) != 0 {
         // An instance hit on a wide definition BSP holds its model leaf
         // beside the record, not at `+0x4c`.
         let wide_leaf = wide.as_ref().filter(|_| record.word(0) == 3).map(|p| p.hit.leaf);
@@ -658,11 +661,26 @@ mod extra_tests {
     use super::*;
     use sim_collision::patches::Grid;
 
-    fn hit(fraction: f32, nz: f32) -> HullHit {
-        HullHit {
-            fraction,
-            plane: [0.0, 0.0, nz, 1.0],
-        }
+    #[test]
+    fn only_a_matching_live_hit_gives_the_record_a_surface() {
+        let (source, hit) = live_floor::nearest(None, Some(&ground()), START, DOWN, 1.).unwrap();
+        let floor = live_floor::Floor {
+            surface: 37,
+            quad: [[0.,0.,2.],[2.,0.,2.],[2.,2.,2.],[0.,2.,2.]],
+            faces: vec![(source,hit.plane)],
+        };
+        let mut record = Record([0; RECORD_SIZE]);
+        record.write_extra(&hit, 4);
+        record.set_position([1f32,1.,2.].map(f32::to_bits));
+        let floors = [floor];
+        assert!(record.bind_floor(&floors, (live_floor::Source::Hull(0),hit)));
+        assert_eq!(record.word(0x50), NONE);
+        assert!(record.bind_floor(&floors, (source,hit)));
+        assert_eq!(record.word(0x50), 37);
+        assert_eq!(record.word(0x3c), NONE);
+        assert_eq!(record.word(0x40), NONE);
+        assert_eq!(record.word(0x10), 2f32.to_bits());
+        assert_eq!(record.plane(), hit.plane.map(f32::to_bits));
     }
 
     /// The box `[0, 4]^2` in x and y, `[bottom, top]` in z.
@@ -689,19 +707,14 @@ mod extra_tests {
     const DOWN: [f32; 3] = [0.0, 0.0, -20.0];
 
     #[test]
-    fn nearest_picks_the_lower_fraction() {
-        let (h, p) = (hit(0.5, 1.0), hit(0.25, -1.0));
-        assert_eq!(nearest(Some(h), Some(p)), Some(p));
-        assert_eq!(nearest(Some(p), Some(h)), Some(p));
-        assert_eq!(nearest(Some(h), None), Some(h));
-        assert_eq!(nearest(None, Some(p)), Some(p));
-        assert_eq!(nearest(None, None), None);
+    fn nearest_takes_the_hull_on_a_tie() {
+        let hulls = [slab(1., 2.)];
+        let (source, _) = live_floor::nearest(Some(&hulls), Some(&ground()), START, DOWN, 1.).unwrap();
+        assert_eq!(source, live_floor::Source::Hull(0));
     }
 
-    #[test]
-    fn nearest_takes_the_hull_on_a_tie() {
-        let (h, p) = (hit(0.5, 1.0), hit(0.5, -1.0));
-        assert_eq!(nearest(Some(h), Some(p)), Some(h));
+    fn extra_nearest(hulls: Option<&[Hull]>, patches: Option<&PatchSet>, start: [f32;3], delta: [f32;3], limit: f32) -> Option<HullHit> {
+        live_floor::nearest(hulls, patches, start, delta, limit).map(|(_, hit)| hit)
     }
 
     #[test]

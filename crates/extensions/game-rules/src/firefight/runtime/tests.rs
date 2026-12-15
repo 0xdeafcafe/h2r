@@ -1657,7 +1657,7 @@ fn the_kit_reply_names_the_ships_paths_and_pods() {
     let (m, _) = guest(true, 1);
     let mut layout = guest::read_kit(&m).unwrap().unwrap();
     // A kit with no ship and no pod says so: nothing listed, nothing counted.
-    assert!(kit_ships(&layout).is_empty());
+    assert!(kit_ships(&layout, false).is_empty());
     assert_eq!(kit_pods(&layout), wire::KitPods::default());
     assert!(kit_reply(&m).unwrap().ships.is_empty());
     // The Phantom is parked with a path in one of two zones; the Pelican is
@@ -1666,7 +1666,7 @@ fn the_kit_reply_names_the_ships_paths_and_pods() {
     layout.ships = [Some(3), Some(4)];
     layout.paths = vec![Some(path([Some([1.0; 3]), None])), None, Some(path([Some([2.0; 3]), None]))];
     assert_eq!(
-        kit_ships(&layout),
+        kit_ships(&layout, false),
         [
             wire::KitShip { kind: wire::ShipKind::Phantom, ready: true, zones_with_path: 2 },
             wire::KitShip { kind: wire::ShipKind::Pelican, ready: false, zones_with_path: 0 },
@@ -1674,11 +1674,170 @@ fn the_kit_reply_names_the_ships_paths_and_pods() {
     );
     // A kind that is not parked is not listed, whatever its paths.
     layout.ships = [None, Some(4)];
-    assert_eq!(kit_ships(&layout).len(), 1);
+    assert_eq!(kit_ships(&layout, false).len(), 1);
     layout.pods = vec![1, 2];
     layout.flood_pods = vec![3];
     layout.player_pods = vec![4, 5, 6, 7];
     let fall = guest::PodFall { top: [0.0; 3], ground: [0.0; 3] };
     layout.falls = vec![None, Some(fall), Some(fall)];
     assert_eq!(kit_pods(&layout), wire::KitPods { squad: 3, player: 4, falls: 2 });
+}
+
+/// A squad placed at a point or dropped to one may name no zone (the log's
+/// `NO_ZONE`), and a drop to a point is the log's `drop_squad_at`, with the
+/// ship its arrival names.
+#[test]
+fn a_wire_drop_at_a_point_is_the_logs_drop_squad_at_and_needs_no_zone() {
+    use ::firefight::{Arrival, NO_ZONE, ShipKind, Spot};
+    let wired = |name: &str, body: serde_json::Value| {
+        let mut object = serde_json::Map::new();
+        object.insert(name.to_string(), body);
+        command(serde_json::from_value(serde_json::Value::Object(object)).unwrap())
+    };
+    let spot = Spot::from_world([400.0, 50.0, 3.0], None, None).unwrap();
+    assert_eq!(
+        wired(
+            "place_squad_at_point",
+            json!({"slot": 1, "class": "elite", "count": 3, "weapon_tier": 0, "at": [400.0, 50.0, 3.0]})
+        ),
+        Ok(Command::PlaceSquad {
+            slot: 1,
+            class: "elite".into(),
+            count: 3,
+            zone: NO_ZONE,
+            weapon_tier: 0,
+            at: Some(spot),
+        })
+    );
+    let drop = |more: serde_json::Value| {
+        let mut body = json!({"slot": 2, "class": "elite", "count": 3, "weapon_tier": 1, "at": [400.0, 50.0, 3.0]});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        wired("drop_squad_at_point", body)
+    };
+    let want = |zone, arrival, ship| {
+        Ok(Command::DropSquadAt {
+            slot: 2,
+            class: "elite".into(),
+            count: 3,
+            zone,
+            weapon_tier: 1,
+            arrival,
+            ship,
+            at: spot,
+        })
+    };
+    assert_eq!(drop(json!({})), want(NO_ZONE, Arrival::Auto, ShipKind::Phantom));
+    assert_eq!(drop(json!({"zone": 2, "arrival": "pod"})), want(2, Arrival::Pod, ShipKind::Phantom));
+    assert_eq!(drop(json!({"arrival": "pelican"})), want(NO_ZONE, Arrival::Pelican, ShipKind::Pelican));
+    assert_eq!(
+        drop(json!({"arrival": "ship", "ship": "pelican"})),
+        want(NO_ZONE, Arrival::Ship, ShipKind::Pelican)
+    );
+    assert_eq!(
+        drop(json!({"arrival": "phantom", "ship": "pelican"})),
+        Err(Refused::Invalid(
+            "drop_squad: the arrival is by the phantom and `ship` names the pelican".into()
+        ))
+    );
+    assert_eq!(
+        drop(json!({"radius": 0.5})),
+        Err(Refused::Invalid(
+            "drop_squad: 3 actors do not fit within 0.5 world units of the point, which holds 1".into()
+        ))
+    );
+}
+
+const SBSP: u32 = 0x10a0_0000;
+
+/// The fixture as the open kit leaves a map: no drop zone and no order,
+/// and the structure's world box as the play volume.
+fn open_map(m: &mut FakeGuest) {
+    pair(m, SCNR + 0x168, 0, 0);
+    pair(m, SCNR + 0x240, 0, 0);
+    m.put_u32(0x004e_0348, SBSP).map(SBSP, 0x220);
+    for (k, v) in [-32.0f32, -224.0, -32.0, 1312.0, 224.0, 160.0].into_iter().enumerate() {
+        m.put_f32(SBSP + 0x1ec + 4 * k as u32, v);
+    }
+}
+
+#[test]
+fn the_kit_reply_of_an_open_kit_says_so_and_gives_the_play_volume() {
+    let (mut m, _) = guest(true, 1);
+    let zoned = kit_reply(&m).unwrap();
+    assert!(!zoned.open);
+    assert_eq!(zoned.volume, None, "the fixture loads no structure");
+    open_map(&mut m);
+    let open = kit_reply(&m).unwrap();
+    assert!(open.kit && open.open);
+    assert!(open.zones.is_empty() && open.bases.is_empty() && open.hunt_orders.is_empty());
+    assert_eq!(open.slots[0], Some(0));
+    assert_eq!(open.classes.len(), 2);
+    assert_eq!(open.volume, Some([[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]]));
+    // A parked ship is ready once the volume is read: it flies to a point
+    // with no path.
+    let mut layout = guest::read_kit(&m).unwrap().unwrap();
+    layout.ships = [Some(3), None];
+    let phantom = |ready| wire::KitShip { kind: wire::ShipKind::Phantom, ready, zones_with_path: 0 };
+    assert_eq!(kit_ships(&layout, true), [phantom(true)]);
+    assert_eq!(kit_ships(&layout, false), [phantom(false)]);
+}
+
+#[test]
+fn an_open_kit_starts_and_takes_squads_at_points_with_no_zone() {
+    let (shared, _) = shared(false);
+    let (mut m, _) = guest(true, 1);
+    open_map(&mut m);
+    assert_eq!(
+        shared.lock().start(&mut m, false),
+        "firefight: on on firefight-probe as Host: 0 zones, actors on team 3"
+    );
+    shared.lock().post_tick(&mut m, &[]);
+    // A zone is refused by number, at a point or not: the kit has none.
+    for value in [
+        json!({"command": {"place_squad": {"slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0}}}),
+        json!({"command": {"place_squad_at_point": {"slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0, "at": [8.0, 0.0, 0.0]}}}),
+        json!({"command": {"drop_squad_at_point": {"slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0, "at": [8.0, 0.0, 0.0]}}}),
+    ] {
+        let e = shared.lock().command(wire_command(value)).unwrap_err();
+        assert_eq!(e, Refused::Invalid("the kit has no zone 0 (it has 0)".into()));
+    }
+    let placed = shared
+        .lock()
+        .command(wire_command(json!({
+            "command": {"place_squad_at_point": {"slot": 0, "class": "elite", "count": 2, "weapon_tier": 0, "at": [8.0, 0.0, 0.0]}},
+            "director": "hold"
+        })))
+        .unwrap()
+        .appended
+        .unwrap();
+    let dropped = shared
+        .lock()
+        .command(wire_command(json!({
+            "command": {"drop_squad_at_point": {"slot": 0, "class": "elite", "count": 2, "weapon_tier": 0, "arrival": "phantom", "at": [8.0, 0.0, 0.0]}}
+        })))
+        .unwrap()
+        .appended
+        .unwrap();
+    let work = shared.lock().pre_tick(&mut m).expect("the entries are due");
+    let spot = ::firefight::Spot::from_world([8.0, 0.0, 0.0], None, None).unwrap();
+    let placement = crate::actor_net::squads::Placement {
+        slot: 0,
+        character: 0,
+        count: 2,
+        zone: ::firefight::NO_ZONE,
+        team: 3,
+        weapon_tier: 0,
+        at: Some(spot),
+    };
+    // The fixture parks no ship, so the drop is on foot around its point.
+    assert_eq!(
+        work.calls,
+        [
+            (placed.seq, Call::Squad(SquadOp::Place(placement))),
+            (placed.seq, Call::Squad(SquadOp::Hunt { slot: 0, base: 0 })),
+            (dropped.seq, Call::Squad(SquadOp::Place(placement))),
+            (dropped.seq, Call::Squad(SquadOp::Hunt { slot: 0, base: 0 })),
+        ]
+    );
+    assert_eq!(work.sight, None);
 }

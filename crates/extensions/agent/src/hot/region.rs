@@ -2,6 +2,9 @@
 //! staged bytes before taking either world lock. Only the game thread
 //! publishes collision, so no simulation step sees half a region.
 
+mod navigation;
+pub use navigation::{Walk, walk};
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -75,10 +78,20 @@ fn authorize(
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Wire {
+    #[serde(deserialize_with = "requested_walk")]
+    walk: Option<navigation::Request>,
     patches: Vec<Value>,
     instances: Vec<Value>,
     remove_patches: Vec<String>,
     remove_instances: Vec<String>,
+}
+
+// Absent is ordinary traversal. An explicit null or partial request
+// must never silently downgrade a native transaction.
+fn requested_walk<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<navigation::Request>, D::Error> {
+    navigation::Request::deserialize(d).map(Some)
 }
 
 fn decode(mut p: Value, conn: ConnId, stages: &Stages) -> Result<(Wire, Option<u64>), RpcError> {
@@ -104,6 +117,7 @@ fn decode(mut p: Value, conn: ConnId, stages: &Stages) -> Result<(Wire, Option<u
 }
 
 struct Changes {
+    walk: Option<navigation::Request>,
     patches: Vec<patches::Patch>,
     instances: Vec<instances::Instance>,
     remove_patches: Vec<String>,
@@ -156,6 +170,7 @@ impl Wire {
             instances.push(instance);
         }
         Ok(Changes {
+            walk: self.walk,
             patches,
             instances,
             remove_patches: self.remove_patches,
@@ -167,12 +182,24 @@ impl Wire {
 type Aabb = ([f32; 3], [f32; 3]);
 
 impl Changes {
+    #[cfg(test)]
     fn apply(
         self,
         epoch: u64,
         terrain: &mut patches::Set,
         objects: &mut instances::Set,
     ) -> Result<(Value, Vec<Aabb>), String> {
+        self.apply_checked(epoch, terrain, objects, |_, _| Ok(()))
+            .map(|(r, m, _)| (r, m))
+    }
+
+    fn apply_checked<T>(
+        self,
+        epoch: u64,
+        terrain: &mut patches::Set,
+        objects: &mut instances::Set,
+        check: impl FnOnce(&patches::Set, &instances::Set) -> Result<T, String>,
+    ) -> Result<(Value, Vec<Aabb>, T), String> {
         let (mut ground, mut built) = (terrain.clone(), objects.clone());
         ground.at_epoch(epoch);
         built.at_epoch(epoch);
@@ -193,6 +220,8 @@ impl Changes {
         for instance in self.instances {
             built.put(instance)?;
         }
+
+        let prepared = check(&ground, &built)?;
 
         // All fallible work is over. Wake around changed solids on both
         // sides of the swap, including replacements and removals.
@@ -217,6 +246,7 @@ impl Changes {
                 "live_patches": terrain.len(), "live_instances": objects.len(),
             }),
             moved,
+            prepared,
         ))
     }
 }
@@ -257,12 +287,21 @@ pub(super) fn add_methods<S>(
         let mut stages = stages.lock().unwrap_or_else(|e| e.into_inner());
         let (wire, stage) = decode(p, ctx.conn, &stages)?;
         let changes = wire.check().map_err(invalid)?;
+        let pending = with(&g, |g| {
+            navigation::Pending::read(g, ctx.map_epoch, &changes)
+        })
+        .map_err(invalid)?;
         let (reply, moved) = {
             let mut terrain = patches::lock();
             let mut objects = instances::lock();
             let before = (terrain.state_rev(), objects.rev());
-            let result = changes
-                .apply(ctx.map_epoch, &mut terrain, &mut objects)
+            let (mut reply, moved, prepared) = changes
+                .apply_checked(
+                    ctx.map_epoch,
+                    &mut terrain,
+                    &mut objects,
+                    |ground, built| pending.map(|p| p.check(ground, built)).transpose(),
+                )
                 .map_err(invalid)?;
             if before.0 != terrain.state_rev() {
                 patches::publish_collision(&terrain);
@@ -270,7 +309,12 @@ pub(super) fn add_methods<S>(
             if before.1 != objects.rev() {
                 instances::publish_collision(&objects);
             }
-            result
+            let nonce = crate::sim::calls::incursion_commit(ctx.edit_epoch(), ctx.at.map_ticks);
+            reply["commit"] = json!(nonce);
+            if let Some(walk) = navigation::publish(prepared, ctx.map_epoch, nonce) {
+                reply["walk"] = json!(walk);
+            }
+            (reply, moved)
         };
         if let Some(id) = stage {
             stages.bufs.remove(&id);

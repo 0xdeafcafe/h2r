@@ -1,9 +1,7 @@
 //! Two banks fold in over a passage. The slot between the blades continues
 //! the axis of the walk, with the key visible deep inside it on the return.
 
-use super::super::{
-    BED, EDGE, FLOOR, Face, Hull, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH,
-};
+use super::super::{BED, FLOOR, Face, Hull, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 impl Layout {
     pub(super) fn spire(&self, kit: &mut Kit) {
@@ -48,6 +46,14 @@ impl Layout {
                     [26., -4., 5., 0.3, 4.15],
                 ],
             ));
+            // The low bank has lost the upper half of its outer fin.
+            // Break it across the same sloping faces, leaving the inside
+            // bearing and the opening below the key untouched.
+            let end = if s > 0. {
+                [26., -4.85, -0.75, 5.95, 7.45]
+            } else {
+                [17.25, -7.325, 2.625, 7.825, 12.2]
+            };
             crown.0.push(fold(
                 s,
                 PANEL,
@@ -55,7 +61,7 @@ impl Layout {
                 &[
                     [-4., -10., 6., 13.1, 17.8],
                     [8.5, -9.8, 6., 9.7, 16.95],
-                    [26., -4.85, -0.75, 5.95, 7.45],
+                    end,
                 ],
             ));
             // Leave daylight beyond the key. Opposite rakes cut the
@@ -72,24 +78,17 @@ impl Layout {
                 ],
             ));
         }
-        // Bridge the two corbels inside the notch. Only the small,
-        // undercut throat of the key carries light.
+        // Set the bridge back into the shadow between the two corbels.
         crown.0.push(fold(
             1.,
-            TECH,
+            SLOT,
             0.,
             &[
-                [17.6, -3.2, 5., -1.15, 1.15],
-                [22.2, -4.4, 6.4, -3.75, 3.75],
-                [31., -0.8, 4., -0.65, 0.65],
+                [17.6, -1.8, 6.4, -1.15, 1.15],
+                [22.2, -3., 7.8, -3.75, 3.75],
+                [31., 0.6, 5.4, -0.65, 0.65],
             ],
         ));
-        crown.cut(
-            LIGHT,
-            [-3.38, -2.7],
-            1.,
-            &[[-0.35, 17.82], [0.35, 17.82], [0.24, 18.00], [-0.24, 18.00]],
-        );
         foot.place(kit, "plinth", at, 0.);
         crown.place(kit, "crown", at, 0.);
     }
@@ -143,7 +142,6 @@ fn fold(side: f32, skin: &str, rake: f32, stations: &[[f32; 5]]) -> Hull {
         for i in 0..low.len() {
             let j = (i + 1) % low.len();
             let finish = match (skin, i) {
-                (PANEL | MASS, 6) => EDGE,
                 (PANEL | MASS, 0 | 3) => SLOT,
                 (PANEL, 4 | 8) => MASS,
                 _ => skin,

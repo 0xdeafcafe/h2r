@@ -154,7 +154,7 @@ fn a_malformed_recipe_is_refused_by_name() {
                     value: Value::Text("wide".into()),
                 },
             ],
-            "kit or probe",
+            "probe or open",
         ),
         (
             vec![FieldWrite {
@@ -559,4 +559,28 @@ fn an_edit_that_touches_neither_leaves_the_stamp() {
     doc.title = "Renamed".into();
     doc.description = "a note".into();
     assert_eq!(doc.ground_stamp(&counts()).unwrap(), was);
+}
+
+#[test]
+fn an_open_recipe_reads_back_with_its_mode_open() {
+    let r = recipe();
+    let open = r.to_recipe_open(true);
+    assert_eq!(GroundRecipe::of(&open).unwrap(), Some(r.clone()));
+    assert_eq!(GroundRecipe::mode_of(&open), Some(GroundMode::Open));
+    assert_eq!(GroundRecipe::mode_of(&r.to_recipe()), Some(GroundMode::Kit));
+    assert_eq!(GroundRecipe::mode_of(&kit()), None);
+    let mut doc = draft();
+    doc.recipes = vec![open];
+    assert_eq!(doc.ground_mode().unwrap(), Some(GroundMode::Open));
+    // Rewriting its recipe keeps it open; the probe is the probe.
+    let kept = doc.with_ground(Some(with_classes()));
+    assert_eq!(kept.ground_mode().unwrap(), Some(GroundMode::Open));
+    assert_eq!(kept.ground_recipe().unwrap(), Some(with_classes()));
+    let probe = doc.with_ground(Some(GroundRecipe { probe: true, ..recipe() }));
+    assert_eq!(probe.ground_mode().unwrap(), Some(GroundMode::Probe));
+    // The stamp tells the open kit from the kit.
+    let mut plain = draft();
+    plain.recipes = vec![r.to_recipe()];
+    assert_eq!(plain.ground_mode().unwrap(), Some(GroundMode::Kit));
+    assert_ne!(doc.ground_stamp(&counts()).unwrap(), plain.ground_stamp(&counts()).unwrap());
 }

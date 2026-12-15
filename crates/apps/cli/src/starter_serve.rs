@@ -202,10 +202,16 @@ pub fn playable(level: &str) -> Option<&'static str> {
 /// a failed build is the error, never another map. Call before the process
 /// starts threads of its own: it sets an environment variable.
 pub fn prepare_level(who: &str, level: &str, disc: &Path, data: &Path, want_variant: bool) -> Result<Option<Prepared>> {
+    prepare(who, level, disc, data, want_variant, false)
+}
+
+/// Reserve the native directory before imports start workers. The base
+/// stays separate, and native::prepare fills this directory after imports.
+pub(crate) fn prepare(who: &str, level: &str, disc: &Path, data: &Path, want_variant: bool, native: bool) -> Result<Option<Prepared>> {
     let Some(name) = playable(level) else {
         return Ok(None);
     };
-    let ours = dir(name, data);
+    let ours = if native && name == INCURSION { native::directory(data) } else { dir(name, data) };
     if let Some(theirs) = std::env::var_os("H2_MAP_DIR").filter(|v| !v.is_empty()) {
         bail!(
             "--level {name} serves its map from {} through H2_MAP_DIR, but H2_MAP_DIR is already {}: unset it, or play another level",
@@ -222,7 +228,7 @@ pub fn prepare_level(who: &str, level: &str, disc: &Path, data: &Path, want_vari
     );
     // SAFETY: called before the run starts any thread of its own; the
     // build's workers are idle.
-    unsafe { std::env::set_var("H2_MAP_DIR", &served.dir) };
+    unsafe { std::env::set_var("H2_MAP_DIR", &ours) };
     let variant = if want_variant {
         Some(write_variant(name, &served.dir).with_context(|| format!("the {name} game variant was not written"))?)
     } else {
@@ -230,6 +236,8 @@ pub fn prepare_level(who: &str, level: &str, disc: &Path, data: &Path, want_vari
     };
     Ok(Some(Prepared { level: served.level, variant }))
 }
+
+pub(crate) mod native;
 
 #[cfg(test)]
 mod tests {

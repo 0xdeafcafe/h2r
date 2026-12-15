@@ -35,6 +35,8 @@ struct FrameUniform {
     bounce: [f32; 4],
     /// The sun's colour times power, `w` 1 where there is a built light.
     sun: [f32; 4],
+    /// Per-channel jamb positions and remaining lifetimes, in that order.
+    formation: [[f32; 4]; 2],
 }
 
 impl FrameUniform {
@@ -100,7 +102,7 @@ struct GpuModel {
 }
 
 /// A vertex's own light as the stream holds it: the share of the sky it
-/// sees, the share of the sun it sees, a spare byte and alpha 1
+/// sees, the share of the sun it sees, the formation channel (off) and alpha 1
 /// (`models.wgsl`, `fs_main`).
 pub fn vertex_light(sky: f32, sun: f32) -> [u8; 4] {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -308,6 +310,7 @@ pub struct GpuModels {
     /// The light a vertex with its own light draws with ([`BuiltLight`]);
     /// `None` lights every vertex by `lighting`.
     pub built: Option<BuiltLight>,
+    pub(crate) formation: [[f32; 4]; 2],
     /// The pass that reads the live sun, made the first time a built light
     /// asks for it.
     receive: Option<Receive>,
@@ -460,6 +463,7 @@ impl GpuModels {
             lighting: Lighting::DEFAULT,
             terrain_frequency: None,
             built: None,
+            formation: [[0.0; 4]; 2],
             receive: None,
             receiving: false,
             depth_offset: None,
@@ -675,6 +679,7 @@ impl GpuModels {
             sky_down,
             bounce,
             sun,
+            formation: self.formation,
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);

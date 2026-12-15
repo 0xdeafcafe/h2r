@@ -498,6 +498,12 @@ pub fn build_over_with(
             brushed,
             sky: template.sky_for(kind),
             volume: template.volume.map(|v| v.bounds()),
+            live_surfaces: if template.name == "incursion" && req.name == "incursion"
+                && kind == Kind::Multiplayer && mesh.is_none() {
+                Some(pathfind::incursion::append)
+            } else {
+                None
+            },
         },
     )?;
 

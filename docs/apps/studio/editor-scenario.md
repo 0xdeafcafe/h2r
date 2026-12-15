@@ -393,26 +393,47 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 A new map plays from its tags as they are: the Game tab starts it by name with
 no package or build step ([game-view.md](game-view.md), "Which level the game opens").
 
-**Played with no Studio.** `h2 play --level incursion` builds the starter
+**Direct play.** `h2 play --level incursion` builds the starter
 over the disc with the same `starter_map::build` as Studio's `map.new`.
 `crates/apps/cli/src/starter_serve.rs` saves the map as
 `<data>/incursion-map/coagulation.map` beside a stamp of the build version,
-template and disc. A matching stamp skips the build. `H2_MAP_DIR` serves
-that directory for the base level. A pre-existing override or failed build
-stops the launch.
+template and disc. A matching stamp skips the build. A pre-existing
+`H2_MAP_DIR` override or a failed build stops the launch.
 
-The default game starts one human on a private loopback System Link host.
-It plays Team Slayer with unlimited lives, no time or score limit and
-friendly fire off. The driver and defenders start each life with the same
-battle rifle as the pad pickup, including defenders who join during play.
-The drive starts without defenders, and only
+Default private play and `--endless` serve
+`<data>/incursion-native-map/coagulation.map` through `H2_MAP_DIR`.
+`crates/apps/cli/src/starter_serve/native.rs` adds the local Open kit to
+the starter and packs navigation. One player joins a private loopback
+Team Slayer host with unlimited lives, no time or score limit and friendly
+fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
+Director headlessly over the game's own local agent socket. Both binaries
+must carry the same known Git revision from `app::BuildInfo`. Direct play
+refuses a mismatch before opening the window or attaching the Director.
+On shutdown, Studio waits up to seven seconds for the Director's final
+result. The CLI reports a failed exit or forces termination after eight
+seconds. A closed game connection is expected only when the game reports
+a normal end. Any separate cleanup failure still fails the launch command.
 [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
-request patrols.
+own the native squad slots. Firefight waves stay off. Lab jobs such as
+`h2 lab run --level incursion --serve` leave the Director to the lab client.
+Explicit variants, explicit time limits, editor sessions, `h2 run` and
+`h2 serve` use the plain starter.
 
-`--endless` keeps these defaults, including on `h2 lab run --level incursion --serve`.
-An explicit variant or time limit follows the normal level boot.
-`h2 run` and `h2 serve` with `H2_LEVEL=incursion` build the same map
-without the private host or variant ([switches.md](../../runtime/switches.md)).
+**Offline validation.** Use a local Halo 2 disc image, a writable scratch
+directory and an installed data root with the extracted `tags` tree,
+including the `03a_oldmombasa` class properties. Leave `H2_MAP_DIR` unset.
+
+```sh
+h2 play "$H2_DISC" --level incursion --prepare-only --data "$ISOLATED_DATA" --kit-data "$INSTALLED_DATA"
+```
+
+This runs the same map preparation and validation without importing tags,
+building the game image, starting a game or requiring an editor. The kit
+root defaults to `--data`. Repeat the command with the same paths to check
+for `verified cached` and the same input digest. A hit checks the served
+file digest, map checksum, installed class and all 16 slots. A missing or
+damaged native output triggers a rebuild. Host readiness and actual actor
+placement require a running game.
 
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names

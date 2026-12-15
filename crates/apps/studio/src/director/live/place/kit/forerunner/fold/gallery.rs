@@ -5,7 +5,7 @@
 //! ae2a51dd8260f6805038f78dd6314fe6c84d65f9cc5ef7ee206b099da6cd6df5
 //! 723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f
 
-use super::super::{BED, EDGE, Hull, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+use super::super::{BED, Hull, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 // Clip the convex stone to the chord's end planes. Its lateral projection
 // is an interval whose extrema are original vertices or edge crossings.
@@ -84,8 +84,10 @@ impl Layout {
                 (self.ground_height(u + 2., y) - (a[2] + b[2]) * 0.5).min(0.) - 3.
             };
             let mut section = Section::default();
-            let base = root(-outer - 2.);
-            let wall = outer + 1.6;
+            // The bay beyond the sky shaft has lost its inner facing.
+            // Set the rock cut and roof bearing back together.
+            let wall = outer + if start == 36 { 3. } else { 1.6 };
+            let base = root(-wall - 0.4);
             let back = wall + 8. + 9. * relief;
             // The landscape precedes the cut. Excavate loose fragments
             // that would break through the lining, leaving the bedrock
@@ -118,13 +120,13 @@ impl Layout {
             if end {
                 portal(&mut section, -s, start == 20, wall, h, base);
             }
-            plinth(&mut section, -s, outer, base);
+            plinth(&mut section, -s, outer, wall, base);
             if enclosed {
                 // Hold the bank behind a continuous battered foot. The
                 // daylight cut passes between the stands, above the toe.
                 let sill = root(inner + 1.);
                 section.cut(
-                    TECH,
+                    SLOT,
                     [
                         if start == 32 { 0.1 } else { 0. },
                         if start == 44 { 3.9 } else { 4. },
@@ -137,7 +139,7 @@ impl Layout {
                         [inner + 1.6, h - 1.9],
                     ],
                 );
-                plinth(&mut section, s, inner, sill);
+                plinth(&mut section, s, inner, inner + 1.6, sill);
             }
 
             // Even the open intervals between cantilevers have their
@@ -191,21 +193,6 @@ impl Layout {
             if enclosed {
                 buttress(&mut section, s, stand, inner, h);
             }
-            // One narrow seam returns along the back of the first deep
-            // recess beyond the sky shaft, behind the overhanging knee.
-            if start == 36 {
-                section.cut(
-                    LIGHT,
-                    [0.34, stand[0] - 0.16],
-                    -s,
-                    &[
-                        [wall - 0.09, 2.45],
-                        [wall + 0.08, 2.45],
-                        [wall + 0.08, 2.61],
-                        [wall - 0.09, 2.61],
-                    ],
-                );
-            }
             section.on_grade(kit, &format!("fold.{start}"), [u, a[1], a[2] - BED], slope);
         }
     }
@@ -242,15 +229,15 @@ fn portal(section: &mut Section, side: f32, entry: bool, wall: f32, h: f32, base
     );
 }
 
-fn plinth(section: &mut Section, side: f32, foot: f32, base: f32) {
+fn plinth(section: &mut Section, side: f32, foot: f32, wall: f32, base: f32) {
     section.cut(
         MASS,
         [0., 4.],
         side,
         &[
             [foot, base],
-            [foot + 2.1, base],
-            [foot + 2.1, 2.12],
+            [wall + 0.5, base],
+            [wall + 0.5, 2.12],
             [foot + 0.8, 2.12],
             [foot, 0.74],
         ],
@@ -324,7 +311,7 @@ fn shell(
     );
     for (side, edge) in [(-s, wall), (s, lip)] {
         section.cut(
-            EDGE,
+            MASS,
             skin,
             side,
             &[

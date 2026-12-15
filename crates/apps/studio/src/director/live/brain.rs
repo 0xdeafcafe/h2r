@@ -26,6 +26,8 @@ pub struct Config {
     pub run_id: String,
     pub observe_only: bool,
     pub traversal: bool,
+    /// Use the open kit for two native squads. Keep the pilot disabled.
+    pub native: bool,
     pub scripted: bool,
     pub neural_seed: Option<u32>,
     pub dir: PathBuf,
@@ -48,6 +50,8 @@ impl Config {
     pub(super) fn mode(&self) -> &'static str {
         if self.observe_only {
             "observe_only"
+        } else if self.native {
+            "native"
         } else if self.traversal {
             "traversal"
         } else {

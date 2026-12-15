@@ -70,7 +70,9 @@ The convex solids an editor puts in the level without a map build (`world.instan
 
 The game resolves each starter material through `content/blockout/materials.yaml` (`blockout_build::Starter`). It reads the shader from the running map first, then the set's disc map. Both reads use `instance_draw::picture_from` (`picture_index` over `load::shader_bitmaps`, then `decode_first`). The texture repeats every 2.56 world units along the face's dominant axes (`instance_models::uv`).
 
-On Incursion the BSP worker loads the Forerunner starter set except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens the donor map once and hands the pictures off with the world.
+On Incursion the BSP worker loads the human wall panel and all Forerunner starter materials except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens each donor map once and hands the pictures off with the world.
+
+Only live Incursion instances using `starter/human_wall` take olive field paint. The load worker keeps the original `nm_panel_bluegrey` image for terrain. For panels, `instance_draw::field_paint` replaces its hue with `#5B5F45`, preserving panel joints and stains through the source brightness. Bare metal, trim, concrete, floors, direct shader paths and other maps keep their original bindings.
 
 The game holds Incursion's live bodies until it has a current world to draw. At that world's first frame boundary, instances and terrain receive the same image revision. A swap keeps the old world's bindings until the replacement draws.
 
@@ -78,9 +80,23 @@ Other materials load on first use, one thread per material. Workers queue result
 
 The bodies' stage draws one picture a material: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's other maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The picture is the shader's base map (the first bitmap `load::is_base_map_name` takes). A `detail_blend` template's base map is a tint and blend mask laid over the whole level by the structure's own texture coordinates (Coagulation's ground), which a face tiled by world position cannot place, so there the picture is the first detail map after it (the next bitmap that is no default, bump or fade map), times twice the base map's mean colour, as the level's pass draws detail times base times two (`instance_draw::tinted`; tests `a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map`, `a_detail_is_tinted_by_twice_its_base_maps_mean_colour`).
 
-A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, a spare byte and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
+A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, the formation channel (zero by default) and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
 
 Where the built light says `receive` and the device has the sun's resources, the pass is a second pipeline whose shader has the live sun in the stand-ins' place (`model_gpu::receive_source`: `live_sun`, `live_cover`, `live_expose` over `shaders::psh::sun_receive_wgsl`, group 3): the sun takes the sun block's tint, strength and exposure, and the moving map's lit fraction stands in for the baked sun share where that map covers the fragment. The terrain patches and the `quick` instances use it.
+
+### Incursion passage formation
+
+In a local Incursion run, `game_render::instance_draw::formation` tracks `live.N.ground.cx.cy` IDs by map generation. Adding a single unseen destination (1 through 4) to its visible predecessor releases dust once at the separating gate. The first snapshot, the canyon, batch restores, gate removals, repeated IDs and texture or lighting changes cannot start it. Removing either place cancels the effect.
+
+`instance_models::Built::vertices` keeps each solid's range in the combined quick model. On a vertex light upload, `bodies::Formation::tagged` puts a channel in the blue byte of the upload copy. The shared bake keeps its original values.
+
+Only the outgoing gate's three removable webs (`live.P.web.0:0` through `live.P.web.2:0`) and the upper jambs of `live.P.cut.7:0` receive dust. The jambs sit eight world units before the join. Terrain supplies the trigger and keeps its usual shading.
+
+`models.wgsl` darkens two small pockets under the arch and catches the existing light on falling grains. Two uniform rows hold the fixed jamb positions and remaining lifetimes. The dust fades out within 0.6 seconds, when the shader bypasses the effect entirely.
+
+The pass keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
+
+Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
 
 ## Terrain patches
 

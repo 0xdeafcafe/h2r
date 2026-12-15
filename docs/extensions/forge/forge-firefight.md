@@ -276,6 +276,9 @@ maps.
 pub fn retail_classes() -> &'static [&'static str];   // grunt, jackal, drone, brute, hunter
 pub struct GroundClass { pub name: String, pub donor: MapRef }
 pub struct GroundRecipe { pub kit_version: u32, pub home: u8, pub probe: bool, pub classes: Vec<GroundClass> }
+pub enum GroundMode { Kit, Probe, Open }   // the recipe parameter `mode`: "kit", "probe", "open"
+impl GroundRecipe { pub fn mode_of(recipe: &Recipe) -> Option<GroundMode>; pub fn to_recipe_open(&self, open: bool) -> Recipe; }
+impl ForgeDoc { pub fn ground_mode(&self) -> Result<Option<GroundMode>>; }   // Open builds firefight_kit::Mode::Open
 
 // crates/tools/firefight-kit/src/ground.rs
 pub fn build_with(base: &[u8], base_name: &str, labels: &Labels, recipe: &Recipe,
