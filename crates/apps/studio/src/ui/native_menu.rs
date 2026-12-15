@@ -590,6 +590,11 @@ mod tests {
         let all = items(&menus);
         let menu_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).map(|(m, _)| *m);
         assert_eq!(menu_of("quit"), Some(crate::brand::PRODUCT));
+        // About opens ick's own window (`ui::about`) on every host, not
+        // AppKit's panel.
+        assert_eq!(menu_of("about"), Some(crate::brand::PRODUCT));
+        let about = all.iter().find(|(_, i)| i.entry.id() == Some("about")).unwrap();
+        assert!(matches!(about.1.entry.run(), Some(Run::Window(WindowItem::About))));
         // File owns open, save, export and Close scenario.
         for id in ["open-source", "save", "export-map", "close-scenario"] {
             assert_eq!(menu_of(id), Some("File"), "{id}");

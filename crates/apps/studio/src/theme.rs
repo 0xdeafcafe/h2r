@@ -3538,6 +3538,12 @@ pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
+/// [`push_title`]'s SemiBold at `size`: the About photo's caption strip
+/// (`ui::about`), which scales with the frame.
+pub(crate) fn push_title_at(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
+    ui.push_font_with_size(TITLE_FONT.with(Cell::get), size)
+}
+
 /// Push the Medium font while the token lives: an active tab's label, as
 /// the document tabs'. `None`, and the current font, before [`load_fonts`].
 pub(crate) fn push_medium(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {

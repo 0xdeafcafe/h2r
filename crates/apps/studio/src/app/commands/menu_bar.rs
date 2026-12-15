@@ -16,6 +16,7 @@ use crate::app::App;
 /// key and place are its catalogue row's ([`catalogue::window`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WindowItem {
+    About,
     NewMap,
     NewAsset,
     OpenSource,
@@ -64,6 +65,7 @@ pub(crate) enum WindowItem {
 
 impl WindowItem {
     pub const ALL: &'static [Self] = &[
+        Self::About,
         Self::NewMap,
         Self::NewAsset,
         Self::OpenSource,
