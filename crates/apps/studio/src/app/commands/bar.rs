@@ -366,6 +366,18 @@ pub(crate) fn field_rows(app: &App, text: &str, values: bool, limit: usize) -> V
         .collect()
 }
 
+/// Whether each of `terms` (lower case) starts a word of `hay`: at its
+/// start or after a character that is not a letter or digit, so "save as"
+/// finds "Save as" and "doc.save_as" but a sentence finds no row by
+/// letters scattered through its description.
+fn starts_words(terms: &[String], hay: &str) -> bool {
+    let hay = hay.to_lowercase();
+    terms.iter().all(|term| {
+        hay.match_indices(term.as_str())
+            .any(|(at, _)| hay[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+    })
+}
+
 /// The bar's rows for `text`: with a tag open, its fields first
 /// ([`field_rows`], at most `limit`), then the other kinds ranked
 /// together, at most `limit`.
@@ -404,6 +416,13 @@ pub(crate) fn command_rows(
     let mut ranked: Vec<(i32, BarEntry)> = exact.into_iter().map(|entry| (EXACT, entry)).collect();
     let score = |entry: &BarEntry, base: i32| -> Option<i32> {
         if !mode.includes(entry.kind) {
+            return None;
+        }
+        // Several words are a phrase, not letters to scatter: each must
+        // start a word of the row ([`starts_words`]).
+        if query.terms().len() > 1
+            && !starts_words(query.terms(), &format!("{} {} {}", entry.label, entry.detail, entry.shortcut))
+        {
             return None;
         }
         let relevance = if entry.shortcut.is_empty() {
@@ -667,5 +686,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Rifle", "Rifle case", "Rifle barrel", "Battle rifle"]
         );
+    }
+}
+
+#[cfg(test)]
+mod phrase_tests {
+    use super::*;
+
+    /// Several words find a row only when each starts one of its words:
+    /// a sentence for the agent lists no method by scattered letters.
+    #[test]
+    fn several_words_each_start_a_word_of_the_row() {
+        let terms = |q: &str| q.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
+        assert!(starts_words(&terms("save as"), "Save as File"));
+        assert!(starts_words(&terms("doc save"), "doc.save_as"));
+        assert!(starts_words(&terms("scene out"), "Scene outliner Open editor"));
+        assert!(!starts_words(&terms("scene outliner"), "cine.set Edit a cutscene's set piece"));
+        let app = App::new();
+        let rows = || {
+            vec![
+                BarEntry::new("menu:save-as".into(), "command", "Save as", "File", BarTarget::Disabled),
+                BarEntry::new(
+                    "method:make.code.keep".into(),
+                    "method",
+                    "make.code.keep",
+                    "The owner's Keep (refused to the Chat): a finished run's output imported as a tag",
+                    BarTarget::Disabled,
+                ),
+            ]
+        };
+        let list = |q: &str| {
+            command_rows(&app, q, false, rows, &[], 20, &mut CommandSources::default())
+                .into_iter()
+                .filter(|r| matches!(r.kind, "command" | "method"))
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(list("make the grunts on the bridge more aggressive").is_empty());
+        assert_eq!(list("save as"), ["menu:save-as"]);
+        // One word still matches by letters ("brfl" finds "battle_rifle").
+        assert_eq!(list("mck"), ["method:make.code.keep"]);
     }
 }

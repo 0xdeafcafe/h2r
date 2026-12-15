@@ -190,6 +190,12 @@ fn layout(entries: &[Value], expanded: &HashSet<Section>, ask: Option<AskAt>) ->
             .filter(|(_, e)| Section::of(text(e, "kind")) == section)
             .map(|(i, _)| i)
             .collect();
+        // With the Ask row first the text is a message: the API's methods
+        // wait behind one "Show N API methods" row.
+        if section == Section::Methods && ask == Some(AskAt::First) && !expanded.contains(&section) {
+            items.push(Item::More { section, hidden: rows.len() });
+            continue;
+        }
         items.push(Item::Header { section, count: rows.len() });
         let cap = match section {
             _ if alone || expanded.contains(&section) => usize::MAX,
@@ -909,8 +915,10 @@ impl PaletteUi {
         theme::inset_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
             // Give wrapped actions their actual height, including optional
             // sound and clipboard controls. The preview scrolls below them.
+            // The Ask row's preview reads heading, text, then its verb at the
+            // foot ([`Self::ask_preview`]).
             self.quick = self.actions(ui, app, settled);
-            if self.selected().is_some() || self.on_ask() {
+            if self.selected().is_some() {
                 ui.separator();
             }
             theme::fixed_pane(ui, "##palette-preview-body", [0.0, ui.content_region_avail()[1].max(theme::row_h())], || {
@@ -923,9 +931,6 @@ impl PaletteUi {
     /// The pane's action row: buttons for the selected row's kind, each
     /// one an action Studio already has.
     fn actions(&mut self, ui: &Ui, app: &mut App, settled: bool) -> Option<Quick> {
-        if self.on_ask() {
-            return self.ask_actions(ui);
-        }
         let at = self.selected()?;
         let entry = &self.entries[at];
         let id = text(entry, "id");
@@ -1032,7 +1037,14 @@ impl PaletteUi {
                         false
                     }
                     Item::Entry(e) => entry_row(ui, &self.entries[e], i, selected, &words, open_map.as_deref()),
-                    Item::More { hidden, .. } => more_row(ui, i, selected, hidden),
+                    Item::More { section, hidden } => {
+                        let label = if section == Section::Methods && self.ask == Some(AskAt::First) {
+                            format!("Show {hidden} API methods")
+                        } else {
+                            format!("{hidden} more")
+                        };
+                        more_row(ui, i, selected, &label)
+                    }
                     Item::Ask => ask_row(ui, i, selected, &self.query, &app_link),
                 };
                 if hit {
@@ -1046,7 +1058,8 @@ impl PaletteUi {
                     ui.set_scroll_here_y(0.5);
                 }
             }
-            if let Some(note) = cut_note(self.entries.len()) {
+            // Under the Ask row the note would read as the agent's.
+            if let Some(note) = cut_note(self.entries.len()).filter(|_| self.ask.is_none()) {
                 ui.text_disabled(note);
             }
         });
@@ -1293,8 +1306,8 @@ impl PaletteUi {
         quick
     }
 
-    /// The Ask row's preview: the text, where it goes and where the reply
-    /// shows, and what stands in its way.
+    /// The Ask row's preview: the heading, the text, where it goes and
+    /// where the reply shows, what stands in its way, and its verb at the foot.
     fn ask_preview(&mut self, ui: &Ui, app: &App) {
         ui.text_colored(theme::ACCENT, icon::SPARKLES);
         ui.same_line();
@@ -1314,6 +1327,8 @@ impl PaletteUi {
                 _ => "Enter runs the first result, which names the text: pick this row to send it instead.",
             });
         }
+        ui.spacing();
+        self.quick = self.ask_actions(ui);
     }
 
     /// The bar after the Ask row sent `text`: how the send goes, where the
@@ -1560,8 +1575,8 @@ fn entry_row(
     clicked
 }
 
-/// A capped section's `N more` row.
-fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
+/// A capped section's `N more` row (or `Show N API methods`).
+fn more_row(ui: &Ui, i: usize, selected: bool, label: &str) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let height = theme::row_h();
     let clicked = controls::ListRow::new(&format!("##palette-more-{i}"), selected)
@@ -1570,7 +1585,7 @@ fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     if ui.is_item_visible() {
         let ty = y + ((height - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list()
-            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, format!("{hidden} more"));
+            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, label);
     }
     clicked
 }
@@ -1886,6 +1901,15 @@ mod tests {
         // The Ask row's header leaves a section alone whole.
         let tags = rows(&["tag"; 30]);
         assert_eq!(layout(&tags, &HashSet::new(), Some(AskAt::First)).len(), 33);
+        // With the Ask row first, the API's methods wait behind one row;
+        // after the results they list as a capped section.
+        let methods = rows(&["method"; 12]);
+        let first = layout(&methods, &HashSet::new(), Some(AskAt::First));
+        assert_eq!(first[2..], [Item::More { section: Section::Methods, hidden: 12 }]);
+        let shown = layout(&methods, &HashSet::from([Section::Methods]), Some(AskAt::First));
+        assert_eq!(shown.len(), 2 + 1 + 12);
+        let last = layout(&methods, &HashSet::new(), Some(AskAt::Last));
+        assert_eq!(last[0], Item::Header { section: Section::Methods, count: 12 });
     }
 
     #[test]

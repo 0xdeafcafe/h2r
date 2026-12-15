@@ -1806,7 +1806,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     h.studio.open_chat();
     settle(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
-    assert!(has(&h, "##agent-bar"), "the start view has the bar's row");
+    assert!(has(&h, "Ask in the command bar###agent-bar"), "the start view has the bar's button");
     assert!(!has(&h, "##agent-draft"), "no text box of its own");
 
     let sentence = "make the grunts on the bridge more aggressive";
@@ -1904,6 +1904,11 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     // Now the bar knows: its Ask row says the message waits for a sign-in.
     open(&mut h, &mut app, "and add a second wave");
     shot(&mut h, &mut app, &dir, "16-signed-out-bar-known-1440");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    // A message some API methods hold every word of: they wait behind
+    // one "Show N API methods" row under the Ask row.
+    open(&mut h, &mut app, "open the map");
+    shot(&mut h, &mut app, &dir, "17-ask-first-methods-hidden-1440");
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     drop(turn);
 }
