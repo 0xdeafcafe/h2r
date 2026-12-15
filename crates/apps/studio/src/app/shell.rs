@@ -640,11 +640,27 @@ impl App {
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            Doc::Ui => match &self.ui_screens.pick {
-                Some(Pick::Native { screen, state }) => format!("{screen} / {state}"),
-                Some(Pick::Retail { tag, .. }) => tag.clone(),
-                None => "UI".to_owned(),
-            },
+            // The tab's mark is every screen's edits: the title names the
+            // edited screens other than the one shown.
+            Doc::Ui => {
+                let (shown, screen) = match &self.ui_screens.pick {
+                    Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
+                    Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
+                    None => ("UI".to_owned(), None),
+                };
+                let others: Vec<String> = self
+                    .ui_screens
+                    .edit
+                    .dirty_screens()
+                    .into_iter()
+                    .filter(|s| Some(s.as_str()) != screen)
+                    .collect();
+                match others.as_slice() {
+                    [] => shown,
+                    [one] => format!("{shown} · {one} changed"),
+                    more => format!("{shown} · {} screens changed", more.len()),
+                }
+            }
             Doc::Hud => self
                 .hud
                 .session

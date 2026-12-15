@@ -26,7 +26,7 @@ use live_proto::hopper::{HOPPERS, MAX_DESCRIPTION, MAX_NAME, MAX_RECORDS, MAX_ST
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
-use crate::app::panel_state::Panel;
+use crate::app::panel_state::{Fix, Panel, State};
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
@@ -81,32 +81,6 @@ fn title_of(h: &EditHopper) -> String {
 /// The file commands, where the file was read and where Save writes it,
 /// and the 16 playlists.
 pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs: bool, actions: &mut Vec<Action>) {
-    // No file open: the page's one empty state, here, with the three ways
-    // to start, each named; the panes beside it wait quietly.
-    if !app.hoppers.is_open() {
-        states::empty(ui, crate::app::panel_state::PLAYLISTS_EMPTY);
-        controls::action_group(ui, |row| {
-            if row.primary_action_off("Open playlist file...", "playlist-empty-open", None)
-                && let Some(p) = open_dialog(dialogs)
-            {
-                actions.push(Action::OpenHopper(p));
-            }
-            row.ui().set_item_tooltip("A multiplayer_hopper.dat: a console image or a downloaded envelope");
-        });
-        controls::action_group(ui, |row| {
-            if row.action_off("Start from the default lineup", "playlist-empty-default", None) {
-                actions.push(Action::NewDefaultHopper);
-            }
-            row.ui().set_item_tooltip("The playlists a Live server serves before a file is published");
-        });
-        controls::action_group(ui, |row| {
-            if row.ghost("New blank file", "playlist-empty-new") {
-                actions.push(Action::NewHopper);
-            }
-            row.ui().set_item_tooltip("Every playlist empty");
-        });
-        return;
-    }
     let file = [
         ToolItem::new(Mark::Font(icon::PLUS), "playlist-new", "A blank file: every playlist empty"),
         ToolItem::new(
@@ -117,7 +91,7 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         ToolItem::new(
             Mark::Font(icon::FOLDER_OPEN),
             "playlist-open",
-            "Open a multiplayer_hopper.dat (a console image or a downloaded envelope)",
+            "Open a multiplayer_hopper.dat: the file a console caches or Live serves",
         ),
     ];
     match controls::icon_toolbar(ui, &[file.as_slice()]) {
@@ -139,10 +113,14 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         .map(Format::describe)
         .unwrap_or_default();
     let opened = match app.hoppers.path() {
-        Some(p) => format!("{} {}  ({form})", icon::FILE, p.display()),
-        None => format!("{} not saved yet  ({form})", icon::FILE),
+        Some(p) => format!("{} {}", icon::FILE, p.display()),
+        None => format!("{} Not saved yet", icon::FILE),
     };
     controls::note(ui, &opened, None);
+    // How the file is stored is a detail of the name, on its hover.
+    if !form.is_empty() {
+        ui.set_item_tooltip(format!("Stored as a {form}: Save writes it back the same way"));
+    }
     // Where Save writes: the one place `App::save_playlist_item` writes,
     // read again only when the target or the file changes (it reads the
     // packages).
@@ -199,18 +177,27 @@ fn fill(n: usize) -> f32 {
     (n as f32 / MAX_RECORDS as f32).clamp(0.0, 1.0)
 }
 
-/// A thin bar `width` wide filled to `fraction`; `tip` is its tooltip.
-fn share_bar(ui: &Ui, width: f32, fraction: f32, tip: &str) {
+/// The bar's thickness: thick enough to compare two by eye.
+const SHARE_BAR_H: f32 = 6.0;
+
+/// A share `width` wide: a bar filled to `fraction`, then its number
+/// (`shown`, `12.5%`) in a well at the right as wide as `widest`, so a
+/// column of them lines up; `tip` is its tooltip.
+fn share_bar(ui: &Ui, width: f32, fraction: f32, shown: &str, widest: &str, tip: &str) {
     let h = theme::CONTROL_H_COMPACT;
     ui.dummy([width, h]);
     let [x, y] = ui.item_rect_min();
-    let (top, bottom) = (y + (h - 4.0) * 0.5, y + (h + 4.0) * 0.5);
+    let well = ui.calc_text_size(widest)[0].max(ui.calc_text_size(shown)[0]);
+    let track = (width - well - 6.0).max(8.0);
+    let (top, bottom) = (y + ((h - SHARE_BAR_H) * 0.5).round(), y + ((h + SHARE_BAR_H) * 0.5).round());
     let dl = theme::paint();
-    dl.add_rect([x, top], [x + width, bottom], theme::BG).rounding(2.0).filled(true).build();
+    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(2.0).filled(true).build();
     if fraction > 0.0 {
-        let end = x + (width * fraction).max(2.0);
-        dl.add_rect([x, top], [end.min(x + width), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+        let end = x + (track * fraction).max(2.0);
+        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
     }
+    let text_w = ui.calc_text_size(shown)[0];
+    dl.add_text([x + width - text_w, y + ((h - ui.text_line_height()) * 0.5).round()], theme::DIM, shown);
     ui.set_item_tooltip(tip);
 }
 
@@ -232,18 +219,13 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
     }
     let name = title_of(h);
     let left = x + 34.0;
-    // The name before the meter: a list too narrow for both keeps the
-    // name whole and drops the meter (`name_keeps_room`).
-    let bar = 44.0;
-    if !unused && name_keeps_room(ui.calc_text_size(&name)[0], right - left, bar + 8.0) {
-        let (top, bottom) = (y + (height - 4.0) * 0.5, y + (height + 4.0) * 0.5);
-        dl.add_rect([right - bar, top], [right, bottom], theme::BG).rounding(2.0).filled(true).build();
-        let end = right - bar + (bar * fill(h.records.len())).max(2.0);
-        dl.add_rect([right - bar, top], [end.min(right), bottom], theme::faded(theme::ACCENT, 0.6))
-            .rounding(2.0)
-            .filled(true)
-            .build();
-        right -= bar + 8.0;
+    // Its entries as a count, faint at the right: a number the title
+    // keeps its room beside, where a bar with no key would crowd it.
+    if !unused {
+        let count = h.records.len().to_string();
+        let w = theme::caption_width(ui, &count);
+        theme::caption_text(ui, &dl, [right - w, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::FAINT, &count);
+        right -= w + 8.0;
     }
     let number = format!("{:>2}", h.index + 1);
     theme::caption_text(ui, &dl, [x + 8.0, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &number);
@@ -252,13 +234,6 @@ fn playlist_row(ui: &Ui, h: &EditHopper, selected: bool, bad: bool) -> bool {
     dl.add_text([left, y + ((height - ui.text_line_height()) * 0.5).round()], colour, &title);
     theme::nav_ring(ui);
     clicked
-}
-
-/// Whether a row `room` wide still shows a name `name_w` wide whole beside
-/// a meter `meter` wide: the meter is drawn only then, so a narrow list
-/// never cuts three names down to the same `Team…`.
-fn name_keeps_room(name_w: f32, room: f32, meter: f32) -> bool {
-    name_w <= room - meter
 }
 
 /// A hopper type's short name ("unranked teams"), from [`TYPES`].
@@ -349,10 +324,13 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             ui.same_line_with_spacing(0.0, 12.0);
             controls::mark_badge(ui, Mark::Font(icon::USERS), &type_name(h.hopper_type), theme::ACCENT);
             ui.same_line_with_spacing(0.0, 8.0);
+            let entries = format!("{}/{MAX_RECORDS}", h.records.len());
             share_bar(
                 ui,
-                90.0,
+                120.0,
                 fill(h.records.len()),
+                &entries,
+                &format!("{MAX_RECORDS}/{MAX_RECORDS}"),
                 &format!("{} of {MAX_RECORDS} entries", h.records.len()),
             );
         }
@@ -515,7 +493,8 @@ const MAP_MIN: f32 = 130.0;
 const VARIANT_MIN: f32 = 150.0;
 /// The Weight column: the number alone, under its heading.
 const WEIGHT_W: f32 = 56.0;
-const CHANCE_W: f32 = 56.0;
+/// The Chance column: a bar and its share to one decimal (`100.0%`).
+const CHANCE_W: f32 = 104.0;
 const NUMBER_W: f32 = 24.0;
 
 /// How the entries table lays out at `avail` points: the pickers side by
@@ -593,7 +572,8 @@ fn entries_table(
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
             let chance = chances.get(i).copied().unwrap_or(0.0) as f32;
-            share_bar(ui, ui.content_region_avail()[0], chance, &format!("{:.1}% of the matches", 100.0 * chance));
+            let percent = format!("{:.1}%", 100.0 * chance);
+            share_bar(ui, ui.content_region_avail()[0], chance, &percent, "100.0%", &format!("{percent} of the matches"));
             ui.table_next_column();
             if wide {
                 row_tools(ui, i, n, &mut op);
@@ -839,8 +819,10 @@ pub fn inspector(
                 }
             }
         }
+        // The disc the presets resolve against is away: a band that wraps,
+        // with the command that opens one.
         if let Some(note) = &note {
-            ui.text_disabled(note);
+            states::draw(ui, &State::stale_with(note.as_str(), Fix::OpenSource), false);
         }
         if let Some(p) = preset.and_then(|i| PRESETS.get(i)) {
             let r = presets::resolve(p, view.catalog, view.baseline);
@@ -1074,8 +1056,7 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
 mod tests {
     use super::*;
 
-    /// Blind review #41 and #46: a removed playlist's row keeps its name,
-    /// and a narrow row drops the meter before it cuts the name.
+    /// Blind review #41: a removed playlist's row keeps its name.
     #[test]
     fn a_row_keeps_the_playlists_name() {
         let f = live_proto::hopper::HopperFile::default_set();
@@ -1083,8 +1064,6 @@ mod tests {
         assert_eq!(title_of(&hs[0]), "Rumble Pit");
         model::clear_playlist(&mut hs[0]);
         assert_eq!(title_of(&hs[0]), "Rumble Pit \u{b7} removed on save");
-        assert!(name_keeps_room(80.0, 200.0, 52.0), "room for both");
-        assert!(!name_keeps_room(100.0, 140.0, 52.0), "the meter goes, the name stays");
     }
 
     #[test]

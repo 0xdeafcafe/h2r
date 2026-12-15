@@ -60,16 +60,21 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut Map
     // draft can still be named a file and saved.
     let count = match &app.font_edit.list {
         Err(e) => {
-            let detail = format!(
-                "Halo 2's fonts are files under maps/fonts, not tags: open a disc image or a maps folder. ({e})"
-            );
+            // One instruction: with nothing open the reason is the hint
+            // itself; an open source that failed says why.
+            let detail = if app.font_edit.origin.is_none() {
+                "Halo 2's fonts are files under maps/fonts, not tags: open a disc image, a maps folder or a font file.".to_owned()
+            } else {
+                format!("The fonts could not be read: {e}")
+            };
             controls::view_state(ui, ViewState::NoSource, "No fonts to read", &detail, None);
             None
         }
         Ok(l) if l.is_empty() => {
-            controls::view_state(
+            controls::view_state_marked(
                 ui,
                 ViewState::Empty,
+                theme::type_glyph::fonts_page().0,
                 "This folder holds no fonts",
                 "Halo 2's fonts sit in maps/fonts, beside font_table.txt.",
                 None,
@@ -167,9 +172,9 @@ fn header(ui: &Ui, app: &mut App, dialogs: bool) {
     ];
     let shown: &[HeadAction<'_>] = if open.is_some() { &actions } else { &[] };
     let clicked = controls::page_header(ui, &PageHead {
-        glyph: (icon::PENCIL_RULER, theme::DIM),
+        glyph: theme::type_glyph::fonts_page(),
         title: &title,
-        kind: "font",
+        kind: "",
         path: &path,
         write,
         actions: shown,

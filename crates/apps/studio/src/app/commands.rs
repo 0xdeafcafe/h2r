@@ -894,7 +894,7 @@ impl App {
         let lines = &self.log[self.log.len() - new..];
         let errors: Vec<String> = lines
             .iter()
-            .filter(|l| l.status.is_error())
+            .filter(|l| l.status.is_error() && !l.notice)
             .map(|l| l.status.text().to_owned())
             .collect();
         if !errors.is_empty() {
@@ -913,10 +913,10 @@ impl App {
     }
 
     /// The lines logged since the count was `before`, each with whether it
-    /// is an error.
+    /// is an error (a notice is not: the change it follows is done).
     pub(super) fn logged_since(&self, before: u64) -> Vec<(bool, String)> {
         let new = (self.logged - before).min(self.log.len() as u64) as usize;
-        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error(), l.status.text().to_owned())).collect()
+        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error() && !l.notice, l.status.text().to_owned())).collect()
     }
 
     /// The log's count of lines, for [`Self::logged_since`].

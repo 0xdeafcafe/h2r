@@ -448,6 +448,22 @@ fn sample_traced<M: Memory, J: Collide<M>>(
     Ok(!failed)
 }
 
+/// `0x0014ac60(record, hit)` for a caller outside the object sample (the
+/// decal shade, [`super::decal`]): the return address `ret` and the two
+/// arguments written at `entry` as the call pushes them, then the walk on
+/// guest memory below `entry`. It asks entry J nothing.
+pub(crate) fn structure_hit<M: Memory>(
+    g: &mut M,
+    store: &Store,
+    fpu: Fpu,
+    [entry, ret, record, hit]: [u32; 4],
+) -> Result<bool, GuestFault> {
+    let no_query = |_: &mut M, _: u32| -> Result<bool, GuestFault> { unreachable!("lightmap: 0x0014ac60 makes no collision query") };
+    let mut r = Run::new(g, store, fpu, no_query);
+    push_args(&mut r, entry, ret, &[record, hit])?;
+    ray::structure_hit(&mut r, entry, record, hit)
+}
+
 /// A call's return address at `entry` and its arguments above.
 pub fn push_args<M: Memory, J: Collide<M>>(
     r: &mut Run<'_, M, J>,

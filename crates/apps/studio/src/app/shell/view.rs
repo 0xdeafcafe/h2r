@@ -695,6 +695,8 @@ impl App {
             Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
+            // Edited screens of ours with no checkout to save into.
+            Page::Doc(Doc::Ui) if self.ui_save_off().is_some() => Err(self.ui_save_off().expect("checked")),
             _ => self
                 .visible_doc()
                 .and_then(|doc| self.doc_save_action(doc))
@@ -881,7 +883,7 @@ impl App {
         Ok(())
     }
 
-    /// The Tags home in front (Content > Tag repo, the strip's Tags):
+    /// The Tags home in front (Content > Tag library, the strip's Tags):
     /// Home gives way, and a link that is not a tag of every map leaves
     /// the chain.
     pub fn show_tags_home(&mut self) {

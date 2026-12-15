@@ -160,7 +160,10 @@ Every edit the window makes is an `Action` on the `App`
 `App::dispatch`es them (an action that would drop unsaved edits waits for
 the prompt). The API turns calls into the same actions and
 `App::perform`s them: the action runs through the same `App::run`, and
-the caller gets the log lines it wrote or why it failed. An action that
+the caller gets the log lines it wrote or why it failed. A notice line
+(`App::notice`: the action was done, and the line says what of it is not
+kept, such as a tag change no package line can say) is one of the lines,
+not a failure. An action that
 would drop unsaved edits is refused (`UNSAVED`) unless the call passes
 `"discard": true`; the API never holds one for a prompt.
 

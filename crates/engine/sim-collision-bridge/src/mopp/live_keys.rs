@@ -4,7 +4,7 @@
 //!
 //! Retail runs the filter `0x001ef3e0` on every key and shifts the rejected
 //! ones out (`0x001eecf5..0x001eed2b`). This keeps the keys
-//! [`level_key`] keeps, in order, and, when the call comes from the level's
+//! [`crate::mopp::ray::callbacks::level_key`] keeps, in order, and, when the call comes from the level's
 //! box query (return address [`BOX_QUERY_RETURN`]), appends the type 6 keys
 //! of the faces the query box meets. The filter itself never sees a type 6
 //! key: its jump table covers types 1 to 5.
@@ -19,6 +19,13 @@
 //! allocator model hands the whole pass back to the guest, writing nothing,
 //! and counts in [`sim_collision::live_faces::Stats::declined`].
 //!
+//! On a wide map (a level installed with its collidables,
+//! [`wide_keys::active`]) the pass is answered whatever is held
+//! ([`filter_wide`]): the keys [`wide_keys::keeps`] keeps (type 7 keys that
+//! name a collidable, live faces), then the live faces under the box. It
+//! never hands back: retail's filter would read a type 7 key through its
+//! jump table, and a retail key names guest geometry a wide map lacks.
+//!
 //! Registers, from `pop edi; ret 4`: ESP past the return address and one
 //! argument; EBX, EBP, ESI, EDI as they entered; EAX the kept key count; ECX,
 //! EDX scratch (left as they were); the flags as the loop leaves them.
@@ -26,11 +33,13 @@
 
 use crate::glue::{Memory, logic_flags, sub_flags};
 use crate::mopp::boxq::grow;
-use crate::mopp::ray::callbacks::level_key;
+use crate::mopp::ray::callbacks::level_key_in;
+use crate::mopp::wide_keys;
 use crate::preflight::CollisionMemory;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_collision::layout::mopp_box as l;
 use sim_collision::live_faces;
+use sim_collision::wide_level::StructureGeo;
 
 /// Where `0x001eea50`, the level's box query, resumes after the pass.
 pub const BOX_QUERY_RETURN: u32 = 0x001e_ea78;
@@ -51,7 +60,7 @@ struct Plan {
     live: Vec<u32>,
 }
 
-fn plan(c: &CpuAbi, g: &impl Memory) -> Option<Plan> {
+fn plan(c: &CpuAbi, g: &impl Memory, mut keep: impl FnMut(u32) -> Option<bool>) -> Option<Plan> {
     let array = c.esi;
     let ret = g.u32(c.esp).ok()?;
     let data = g.u32(array.wrapping_add(l::DATA)).ok()?;
@@ -65,7 +74,7 @@ fn plan(c: &CpuAbi, g: &impl Memory) -> Option<Plan> {
     for i in 0..size {
         let key = g.u32(data.wrapping_add(i.wrapping_mul(4))).ok()?;
         original.push(key);
-        if level_key(g, key).ok()? {
+        if keep(key)? {
             kept.push(key);
         }
     }
@@ -98,10 +107,34 @@ fn put(g: &mut impl CollisionMemory, at: u32, words: &[u32]) -> Result<(), Guest
     Ok(())
 }
 
+/// The flags the loop's last compare leaves: the index met the size (an
+/// empty array's `test eax, eax`); then EAX the kept count and `ret 4`.
+fn finish(
+    c: &mut CpuAbi,
+    g: &mut impl CollisionMemory,
+    original: usize,
+    kept: u32,
+) -> Result<TransferAbi, GuestFault> {
+    if original == 0 {
+        logic_flags(c, 0);
+    } else {
+        sub_flags(c, kept, kept, 32);
+    }
+    c.eax = kept;
+    g.ret(c, 4)
+}
+
+/// Writes a planned pass. On a retail map (`wide` false) an array that
+/// cannot be written, or a grow off the allocator model, hands the pass
+/// back (`Ok(None)`) with the array as the guest left it. On a wide map
+/// the pass is always answered: an array that cannot be written is
+/// answered empty where its size can be, and a grow that fails leaves the
+/// kept keys without the live ones, each a gap logged once.
 fn commit(
     c: &mut CpuAbi,
     g: &mut impl CollisionMemory,
     p: Plan,
+    wide: bool,
 ) -> Result<Option<TransferAbi>, GuestFault> {
     let kept = p.kept.len() as u32;
     let size_at = p.array.wrapping_add(l::SIZE);
@@ -109,7 +142,15 @@ fn commit(
     if (removed || !p.live.is_empty())
         && !(g.writable(p.data, 4 * kept.max(1)) && g.writable(size_at, 4))
     {
-        return Ok(None);
+        if !wide {
+            return Ok(None);
+        }
+        logging::gap!(
+            (),
+            "physics: the level key pass cannot write its array {:#010x} on a wide map; answered empty",
+            p.array
+        );
+        return empty(c, g, p.array, p.original.len()).map(Some);
     }
     // Retail's shift, then its size: written first so the grow below sees
     // the filtered array, as retail's append does.
@@ -124,6 +165,12 @@ fn commit(
                     g.write_bytes(at, &word.to_le_bytes(), 1)?;
                 }
             }
+            Err(_) if wide => logging::gap!(
+                (),
+                "physics: the level key array {:#010x} cannot grow by {} live keys on a wide map; they are left out",
+                p.array,
+                p.live.len()
+            ),
             Err(_) => {
                 put(g, p.data, &p.original)?;
                 put(g, size_at, &[p.original.len() as u32])?;
@@ -131,31 +178,71 @@ fn commit(
             }
         }
     }
-    // The loop's last compare: the index met the size (an empty array's
-    // `test eax, eax`).
-    if p.original.is_empty() {
-        logic_flags(c, 0);
-    } else {
-        sub_flags(c, kept, kept, 32);
+    finish(c, g, p.original.len(), kept).map(Some)
+}
+
+/// A wide map's pass answered with no keys: the size 0 where it can be
+/// written, EAX 0.
+fn empty(
+    c: &mut CpuAbi,
+    g: &mut impl CollisionMemory,
+    array: u32,
+    original: usize,
+) -> Result<TransferAbi, GuestFault> {
+    let size_at = array.wrapping_add(l::SIZE);
+    if g.writable(size_at, 4) {
+        put(g, size_at, &[0])?;
     }
-    c.eax = kept;
-    g.ret(c, 4).map(Some)
+    finish(c, g, original, 0)
 }
 
 fn filter(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result<Option<TransferAbi>, GuestFault> {
-    match plan(c, &*g) {
-        Some(p) => commit(c, g, p),
+    let planned = {
+        let mem = &*g;
+        plan(c, mem, |key| level_key_in(mem, None, key).ok())
+    };
+    match planned {
+        Some(p) => commit(c, g, p, false),
         None => Ok(None),
     }
 }
 
-/// `0x001eece0` at its entry. `Ok(None)` when no face is held, before any
-/// read; otherwise the pass is answered, or handed back (counted) with
-/// nothing written.
+/// The pass on a wide map whose collidables are `geo`: the keys
+/// [`wide_keys::keeps`] keeps, in order, then from the box query the live
+/// faces under its box. Always answered: the lifted pass, whose filter
+/// would read a type 7 key through retail's jump table, never runs. An
+/// array that cannot be read is answered empty, a gap logged once.
+pub fn filter_wide(
+    c: &mut CpuAbi,
+    g: &mut impl CollisionMemory,
+    geo: &StructureGeo,
+) -> Result<TransferAbi, GuestFault> {
+    let Some(p) = plan(c, &*g, |key| Some(wide_keys::keeps(geo, key))) else {
+        logging::gap!(
+            (),
+            "physics: the level key pass cannot read its array {:#010x} on a wide map; answered empty",
+            c.esi
+        );
+        return empty(c, g, c.esi, 0);
+    };
+    match commit(c, g, p, true)? {
+        Some(t) => Ok(t),
+        // `commit` answers every wide pass.
+        None => empty(c, g, c.esi, 0),
+    }
+}
+
+/// `0x001eece0` at its entry. On a wide map the pass is always answered
+/// ([`filter_wide`]). On a retail map `Ok(None)` when no face is held,
+/// before any read; otherwise the pass is answered, or handed back
+/// (counted) with nothing written.
 pub fn level_keys(
     c: &mut CpuAbi,
     g: &mut impl CollisionMemory,
 ) -> Result<Option<TransferAbi>, GuestFault> {
+    if let Some(geo) = wide_keys::active() {
+        return filter_wide(c, g, &geo).map(Some);
+    }
     if !live_faces::any() {
         return Ok(None);
     }
@@ -166,9 +253,9 @@ pub fn level_keys(
     Ok(answer)
 }
 
-/// [`level_keys`] without the held-face gate: the filtering and, from the
-/// box query, whatever faces are held. The differential compares this with
-/// the lifted pass.
+/// [`level_keys`] on a retail map without the held-face gate: the
+/// filtering and, from the box query, whatever faces are held. The
+/// differential compares this with the lifted pass.
 pub fn filter_only(
     c: &mut CpuAbi,
     g: &mut impl CollisionMemory,
@@ -457,6 +544,49 @@ mod tests {
         assert_eq!((c.esp, c.eax), (SP, 0));
         assert_eq!(live_faces::stats().declined, before + 1);
         hulls::publish(Vec::new());
+    }
+
+    #[test]
+    fn on_a_wide_map_the_pass_keeps_the_wide_keys_then_the_faces_its_box_meets() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        hulls::publish(vec![cube()]);
+        let geo = crate::mopp::wide_keys::tests::level();
+        let mut g = level();
+        let (min, max) = ([-1.0; 3], [3.0; 3]);
+        put_box(&mut g, min, max);
+        let live = faces(min, max);
+        let (a, b) = (0xe000_0000, sim_collision::wide_level::physics::pack(0x1_0002).unwrap());
+        let mut c = enter(&mut g, BOX_QUERY_RETURN, &[a, b], 8);
+        let t = filter_wide(&mut c, &mut g, &geo).unwrap();
+        assert_eq!(t.target_pc, BOX_QUERY_RETURN);
+        let mut want = vec![a, b];
+        want.extend(&live);
+        assert_eq!(keys_of(&g), want);
+        assert_eq!((c.eax, c.esp, c.esi, c.ebx), (2, SP + 8, ARRAY, AABB));
+        hulls::publish(Vec::new());
+    }
+
+    #[test]
+    fn on_a_wide_map_a_stale_live_key_goes_and_the_order_stays() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        hulls::publish(Vec::new());
+        let geo = crate::mopp::wide_keys::tests::level();
+        let mut g = level();
+        let stale = live_faces::key(0xfff0, 3);
+        let mut c = enter(&mut g, ORIENTED_QUERY_RETURN, &[0xe000_0002, stale, 0xe000_0000], 8);
+        let t = filter_wide(&mut c, &mut g, &geo).unwrap();
+        assert_eq!(t.target_pc, ORIENTED_QUERY_RETURN);
+        assert_eq!(keys_of(&g), [0xe000_0002, 0xe000_0000]);
+        assert_eq!(c.eax, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "of type 1 on a wide map")]
+    fn on_a_wide_map_a_retail_key_in_the_pass_is_a_gap() {
+        let geo = crate::mopp::wide_keys::tests::level();
+        let mut g = level();
+        let mut c = enter(&mut g, ORIENTED_QUERY_RETURN, &[PLAIN, 0xe000_0000], 8);
+        let _ = filter_wide(&mut c, &mut g, &geo);
     }
 
     #[test]

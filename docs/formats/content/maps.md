@@ -85,6 +85,11 @@ order:
    - a block in a shared cache: the byte `0x02`, the `u32` raw pointer
      word (file selector in the top two bits, offset below), then the
      `u32` block size.
+3. Then, when the BSP is a wide twin's (its sections in its `wgeo`
+   tag's render block, `level_geo::store::render_block`;
+   [wide-geometry.md](../../engine/wide-geometry.md#what-the-guest-keeps)):
+   the byte `0x03`, then that render block as a geometry block in step 2.
+   A retail map has none, so its hash is the same as without this step.
 
 Integers are little-endian. A map with no BSP entries hashes no bytes.
 Placement edits and metadata appended past every tag change none of

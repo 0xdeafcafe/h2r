@@ -366,6 +366,12 @@ state/capabilities/feedback entries at 0x409b6c/0x409994/0x409bdf with a timelin
 motion since the last one. `sync_input` refreshes every handle's last state
 with `InputManager::peek_state`, not `get_state`, so that bookkeeping does not
 count as the game reading the pad (docs/platform/input/input.md).
+The direct mouse look turn rides with the read: `input_get_state` takes it
+(`InputManager::take_look`), hands it to the input tap after the packet
+(`InputTap::look`), and gives what is left to the look sink
+(`Xapi::set_look_sink`, `game_core::mouse_look`) with the guest's memory, in
+that read; `a_direct_turn_reaches_the_sink_once_with_its_read_and_replays_from_the_log`
+tests it (docs/platform/input/input.md, "Mouse look").
 The existing retry, disconnected snapshot, event pinning and memory-fault
 tests remain applicable. These tests prove service semantics; observing
 0x124c36's consumer and 0x2a9470..0x2a9550's Armory pitch gates during a retail

@@ -76,6 +76,7 @@ the refusal's text):
 | Fields of any tag in the ordinary metadata whose group has a layout | Editable: fixed-length patches in place. |
 | Counts, addresses, raw pointers and sizes, BSP descriptors | Shown only: changing them by hand corrupts the map. Blocks change through add / remove / duplicate. |
 | The scenario tag | The field panel shows the source values through `scnr.txt`. The Scenario tool owns edits. Placement and palette blocks link to Scene. |
+| A block or data that lies in another tag's own bytes (the map stores it once for two tags, such as two shaders' parameters) | Refused, naming the other tag (`TagDoc::sharer`): the write would be the other tag's change in the dirty marks, the diff and the package, and reach both tags in the game. |
 | Tags in a structure BSP region (`sbsp`, `ltmp`) | Editable in place through their layouts. Child block addresses resolve in the same region. The tree row identifies the BSP. |
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
 | Tags of a browsed map | Read-only: only the open map saves. |
@@ -414,7 +415,7 @@ below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover
 shows the kinds the field takes and why it cannot be changed.
 
 Click the value to choose a tag. **Open** and **Clear** wrap together
-in a narrow pane. **More** holds **Import...** in the Tags tool.
+in a narrow pane. **More** holds **Import...** in the Tags tool; an empty reference keeps its slot blank, so **Open** and **Clear** stay in one column down the form.
 See `fields/reference.rs`.
 
 | Button | What it does | Off when |

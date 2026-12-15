@@ -490,6 +490,9 @@ instruction boundaries those stages hook mid-function, and
 ([skulls.md](../../extensions/game/skulls.md)), and `ai_gates::instruction_entries` the
 multiplayer gate of `ai_initialize_for_new_map` that the `firefight`
 feature answers on a kit map ([firefight.md](../../formats/firefight/firefight.md#the-host-runtime)).
+`hit_sites::instruction_entries` lists the sites where lifted code reads a
+level hit's surface word, and their targets, which the readers of a wide
+hit answer ([wide-geometry.md](../../engine/wide-geometry.md#the-readers-of-a-hits-surface)).
 The composition root registers the lists with the image builder
 (`boot::register_image_entries`, calling `recomp::register_retail_entries`)
 before anything builds, stamps, loads or analyses the image: `h2`'s

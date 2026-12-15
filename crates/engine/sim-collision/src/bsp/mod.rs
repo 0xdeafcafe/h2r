@@ -19,6 +19,14 @@
 //! that is not ordinary, or a ring that does not close is marked, and a
 //! query that reaches it bails to the lifted code, which then reads what
 //! retail reads.
+//!
+//! [`wide`] writes and reads these arrays as a `wgeo` collision block
+//! (docs/engine/wide-geometry.md, "The `wgeo` tag"), and
+//! [`Bsp::from_wide`] builds a queryable BSP from one with no guest bytes
+//! behind it ([`Origin::Wide`]).
+//!
+//! [`volume`] runs the volume search on a wide BSP, which has no guest
+//! bytes for the bridge's register-level port to walk.
 use crate::Bail;
 use crate::mem::GuestRead;
 use sim_core::det::Fp;
@@ -31,9 +39,12 @@ pub mod point;
 mod ring;
 pub mod segment;
 mod store;
+pub mod volume;
+pub mod wide;
 #[cfg(test)]
 mod wide_leaf_tests;
 pub use crate::store::Column;
+pub use wide::{WideBsp, WideEdge, WideVertex, decode_collision, encode_collision};
 
 /// A child word with this bit set is a leaf (`0xffff_ffff`: none, solid).
 pub const LEAF: u32 = 0x0080_0000;
@@ -71,6 +82,10 @@ pub const BAD_PLANE: u8 = 1;
 pub const BAD_CHILD: [u8; 2] = [2, 4];
 /// A projection row or axis the decoder could not fix.
 pub const BAD: u8 = 0xff;
+/// [`Surface::flags`] bit 3: a breakable surface, whose state is bit
+/// [`Surface::breakable`] of the guest's per-structure breakable mask (the
+/// vector test's `0x10` query bit skips it; the ring test reads the mask).
+pub const SURFACE_BREAKABLE: u8 = 8;
 
 /// An internal node: the guest's `u16 plane`, then the back and front
 /// children as 24-bit signed words.
@@ -218,9 +233,26 @@ impl Consts {
     }
 }
 
+/// Where a [`Bsp`]'s arrays came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Decoded from the guest's eight blocks ([`Bsp::decode`]), or mapped
+    /// from the cache file of such a decode.
+    Guest,
+    /// Built from a `wgeo` collision block ([`Bsp::from_wide`]): no guest
+    /// bytes back it. Its header is all zero (the counts of the empty
+    /// header the guest keeps, no block pointers), so [`Bsp::block_addr`]
+    /// and [`Bsp::plane_addr`] name no guest memory, and a hit carries no
+    /// guest plane word ([`Hit::plane`](segment::Hit::plane)).
+    Wide,
+}
+
 pub struct Bsp {
+    /// The guest pointer the engine names the BSP by; on a wide BSP the
+    /// name it was built with ([`Bsp::from_wide`]), 0 for none.
     addr: u32,
     header: [u32; HEADER_WORDS],
+    origin: Origin,
     mapped_overhead: usize,
     pub nodes: Column<Node>,
     pub planes: Column<[u32; 4]>,
@@ -245,6 +277,7 @@ impl std::fmt::Debug for Bsp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Bsp")
             .field("addr", &format_args!("{:#010x}", self.addr))
+            .field("origin", &self.origin)
             .field("nodes", &self.nodes.len())
             .field("planes", &self.planes.len())
             .field("leaves", &self.leaves.len())
@@ -317,6 +350,20 @@ fn ref_flags((sse, x87): (u32, u16)) -> u8 {
     (sse & 3) as u8 | ((x87 & 3) as u8) << 4
 }
 
+/// A reference's [`Ref::row`] and [`Ref::flags`] for plane `plane`, flipped
+/// or not, as the matcher picks them under the image's zero: `2 * axis +
+/// (positive != flip)` and the pick's flags, or [`BAD`] and 0 when the
+/// plane is out of range or the zero is not ordinary (`zero_ok`).
+fn ref_row(planes: &[[u32; 4]], plane: u32, flip: bool, zero: u32, zero_ok: bool) -> (u8, u8) {
+    match planes.get(plane as usize) {
+        Some(p) if zero_ok => {
+            let k = pick([p[0], p[1], p[2]], zero);
+            (2 * k.axis as u8 + u8::from(k.positive != flip), ref_flags(k.flags))
+        }
+        _ => (BAD, 0),
+    }
+}
+
 impl Bsp {
     /// The eight `{count, pointer}` pairs at `addr`.
     pub fn read_header(g: &impl GuestRead, addr: u32) -> Result<[u32; HEADER_WORDS], Bail> {
@@ -334,6 +381,15 @@ impl Bsp {
         &self.header
     }
 
+    pub fn origin(&self) -> Origin {
+        self.origin
+    }
+
+    /// Built from a `wgeo` collision block ([`Origin::Wide`]).
+    pub fn is_wide(&self) -> bool {
+        self.origin == Origin::Wide
+    }
+
     /// The guest address of block `i`'s records.
     pub fn block_addr(&self, i: usize) -> u32 {
         self.header[2 * i + 1]
@@ -347,14 +403,17 @@ impl Bsp {
     }
 
     /// Every guest byte range the decode read: the header and the eight
-    /// blocks.
+    /// blocks. None for a wide BSP, which read no guest bytes.
     pub fn sources(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        std::iter::once((self.addr, HEADER_BYTES)).chain((0..8).map(|i| {
-            (
-                self.header[2 * i + 1],
-                self.header[2 * i].wrapping_mul(block::STRIDE[i]),
-            )
-        }))
+        let ranges = if self.is_wide() { 0 } else { 1 + 8 };
+        std::iter::once((self.addr, HEADER_BYTES))
+            .chain((0..8).map(|i| {
+                (
+                    self.header[2 * i + 1],
+                    self.header[2 * i].wrapping_mul(block::STRIDE[i]),
+                )
+            }))
+            .take(ranges)
     }
 
     /// Whether `[addr, addr + len)` overlaps anything the decode read.
@@ -363,14 +422,19 @@ impl Bsp {
             .any(|(a, n)| crate::mem::overlaps(addr, len, a, n))
     }
 
-    /// The hash of every source byte at decode time.
+    /// The hash of every source byte at decode time; of a wide BSP, of its
+    /// columns as the collision block held them.
     pub fn source_hash(&self) -> u64 {
         self.hash
     }
 
     /// Re-read every source range and compare its hash with the one taken
-    /// at decode: false when guest memory under the BSP changed.
+    /// at decode: false when guest memory under the BSP changed. A wide
+    /// BSP has no guest source, so nothing under it can change.
     pub fn verify(&self, g: &impl GuestRead) -> bool {
+        if self.is_wide() {
+            return true;
+        }
         let mut h = HASH_SEED;
         for (a, n) in self.sources() {
             match g.bytes(a, n as usize) {
@@ -561,13 +625,7 @@ impl Bsp {
             .iter()
             .map(|b| {
                 let (plane, flip) = boundary::widen_plane(half(b, 0));
-                let (row, flags) = match planes.get(plane as usize) {
-                    Some(p) if zero_ok => {
-                        let k = pick([p[0], p[1], p[2]], consts.zero);
-                        (2 * k.axis as u8 + u8::from(k.positive != flip), ref_flags(k.flags))
-                    }
-                    _ => (BAD, 0),
-                };
+                let (row, flags) = ref_row(&planes, plane, flip, consts.zero, zero_ok);
                 Ref {
                     plane,
                     node: boundary::widen_child(half(b, 2)),
@@ -660,6 +718,7 @@ impl Bsp {
             mapped_overhead: 0,
             addr,
             header,
+            origin: Origin::Guest,
             nodes,
             planes: planes.into(),
             axis: axis.into(),

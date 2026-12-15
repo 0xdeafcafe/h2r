@@ -21,10 +21,10 @@ use sim_world::{Handle, Pool};
 use crate::actors::{ActorIter, f1e46c0};
 use crate::cx::AiCx;
 use crate::limits::Limits;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::foreign;
 use crate::fp;
-use crate::records::{AiGlobals, PLAYER_SLOTS, SightCache, Track};
+use crate::records::{AiGlobals, SightCache, Track};
 use crate::x;
 
 const NONE: u32 = u32::MAX;
@@ -54,8 +54,29 @@ pub const PORTS: &[Port] = &[
     (0x1c9f30, "top::f1c9f30"),
 ];
 
-/// Functions of this module called from outside the AI: the hooks are another lane's.
-pub const ENTRIES: &[Entry] = &[];
+/// Functions of this module called from outside the AI: the two that walk the player slots for the
+/// players' lifted functions (`14b5ea`, `14b612`) and the lifted object deletion (`1c9f30`, at `1ca11f`), so the slots past the
+/// guest's two are emptied and forget a deleted object as the guest's are. The other hooks are another lane's.
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1c7fe0, Sig::new(&[], 0, RetKind::None), thunk_1c7fe0).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8390, Sig::new(&[Reg::Edi], 0, RetKind::None), thunk_1c8390).replaces_guest().reads_no_tags(),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1c7fe0<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c7fe0(cx);
+        Ret::none()
+    })
+}
+
+fn thunk_1c8390<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1c8390(cx, args.edi());
+        Ret::none()
+    })
+}
 
 /// `data_next_index` (`16bc00`) over a pool: the first live slot at or after `from`, below the
 /// array's high water mark; none for a negative `from` too.
@@ -225,26 +246,28 @@ pub fn f1c7f80(cx: &mut AiCx, _unused: u32) {
     cx.ai.sight_cache.set_compare(0x25dd30);
 }
 
-/// `1c7fe0`: every player slot holds no player, no near object and no timer.
+/// `1c7fe0`: every player slot holds no player, no near object and no timer. Retail empties its block's two
+/// (`mov ecx, 2`); here every slot of the store.
 pub fn f1c7fe0(cx: &mut AiCx) {
-    for i in 0..PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         s.set_player(NONE);
         s.set_near_object(NONE);
         s.set_near_timer(0);
-        cx.ai.player_slots.set_slot(i, &s);
+        cx.ai.set_player_slot(i, &s);
     }
 }
 
-/// `1c8390` (`edi` an object): each player slot whose near object is this one forgets it.
+/// `1c8390` (`edi` an object): each player slot whose near object is this one forgets it. Retail looks at
+/// its block's two (`mov ecx, 2`); here every slot of the store.
 pub fn f1c8390(cx: &mut AiCx, object: u32) {
-    for i in 0..PLAYER_SLOTS {
-        let mut s = cx.ai.player_slots.slot(i);
+    for i in 0..cx.ai.player_slot_count() {
+        let mut s = cx.ai.player_slot(i);
         if s.near_object() == object {
             s.set_near_object(NONE);
             s.set_near_word(-1);
             s.set_near_timer(0);
-            cx.ai.player_slots.set_slot(i, &s);
+            cx.ai.set_player_slot(i, &s);
         }
     }
 }
@@ -972,15 +995,15 @@ mod tests {
     fn the_player_slots_empty_and_forget_an_object() {
         let (_, _, f) = with_cx(on, None, |cx| {
             f1c7fe0(cx);
-            let mut s = cx.ai.player_slots.slot(0);
+            let mut s = cx.ai.player_slot(0);
             assert_eq!((s.player(), s.near_object(), s.near_timer()), (NONE, NONE, 0));
             s.set_near_object(0x1234);
             s.set_near_timer(9);
-            cx.ai.player_slots.set_slot(0, &s);
+            cx.ai.set_player_slot(0, &s);
             f1c8390(cx, 0x4321);
-            assert_eq!(cx.ai.player_slots.slot(0).near_object(), 0x1234);
+            assert_eq!(cx.ai.player_slot(0).near_object(), 0x1234);
             f1c8390(cx, 0x1234);
-            let s = cx.ai.player_slots.slot(0);
+            let s = cx.ai.player_slot(0);
             assert_eq!((s.near_object(), s.near_word(), s.near_timer()), (NONE, -1, 0));
         });
         drop(f);

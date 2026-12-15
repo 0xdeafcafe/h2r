@@ -30,13 +30,14 @@ pub mod patches;
 pub mod pill;
 pub mod queries;
 mod store;
+pub mod wide_level;
 mod world;
 
 #[cfg(any(test, feature = "synth"))]
 pub mod synth;
 
 pub use bsp::segment::{Hit, Outcome, Segment};
-pub use bsp::{Bsp, Consts};
+pub use bsp::{Bsp, Consts, Origin};
 pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
 pub use world::{

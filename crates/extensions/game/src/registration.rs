@@ -970,6 +970,10 @@ pub fn register_late_for_profile(
     #[cfg(not(feature = "gpu"))]
     let pointer_output = None;
     crate::pointer_tap::install_tap(xa, Box::new(crate::pointer_tap::InputPointer::new(pointer_output)));
+    // Direct mouse look (mouse_look.rs, docs/platform/input/input.md "Mouse
+    // look"): each read's turn goes to player control, and the keyboard pad
+    // reports turns in place of right-stick deflection.
+    crate::mouse_look::install_sink(xa);
     // H2_AGENT=<socket>: the agent API (agent_methods.rs, docs/extensions/agent/agent-api.md).
     let agent = match i.agent {
         // Over TCP (the Xbox app) a refused port must not stop the game:

@@ -16,6 +16,13 @@
 //!
 //! Every array's valid byte (`+0x29`) is mirrored too: the map's disposal clears it (`1c7b20`).
 //!
+//! The player slots past the guest's two (`Ai::more_player_slots`) are mirrored to their home in guest
+//! memory when the hooks mapped one ([`set_more_player_slots_home`]): a crossing in reads the home, a
+//! crossing out writes it, so a lifted caller of `1c8180` reads and writes any player's slot through the
+//! address it answers. With no home (a harness) the crossing leaves them as the store holds them. A hook's
+//! callout also lends them to the process's store for the guest call ([`lend_more_player_slots`]), so an
+//! entry the callee reaches sees them either way.
+//!
 //! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed). The
 //! recorded animation (`[0x4f5724]`) is imported and scattered for its valid byte and the slots a
 //! reset frees, but never marked dirty by a restore: `sim_players::screen::Playbacks` fills it.
@@ -24,6 +31,7 @@
 //! import leaves the Rust side empty and the scatter writes nothing there.
 
 use std::any::Any;
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use guest_layout::{DatumArray, Fault, Field, Mem, MemMut, Off, RecordImage, Span};
@@ -927,6 +935,9 @@ impl Ai {
         }
         block!(globals, at::GLOBALS);
         block!(player_slots, at::PLAYER_SLOTS);
+        // The slots past the guest's two, from their home: what a lifted caller of `1c8180` or the
+        // players' delete and swap wrote there since the last crossing out.
+        read_home(m, more_player_slots_home(), &mut self.more_player_slots);
         pool!(actors, "actors", name::ACTOR, at::ACTORS);
         pool!(props, "props", name::PROP, at::PROPS);
         pool!(prop_refs, "prop references", name::PROP, at::PROP_REFS);
@@ -1042,6 +1053,7 @@ impl Ai {
         scatter_pool(m, at::RECORDED, &self.recorded)?;
         scatter_block(m, at::GLOBALS, &self.globals, &mut self.watched.blocks[0])?;
         scatter_block(m, at::PLAYER_SLOTS, &self.player_slots, &mut self.watched.blocks[1])?;
+        write_home(m, more_player_slots_home(), &self.more_player_slots);
         scatter_block(m, at::DIALOGUE, &self.dialogue, &mut self.watched.blocks[2])?;
         scatter_block(m, at::PATH_REFS, &self.path_refs, &mut self.watched.blocks[3])?;
         scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals, &mut self.watched.blocks[4])?;
@@ -1154,6 +1166,10 @@ impl Ai {
         );
         self.globals.write(&mut w);
         self.player_slots.write(&mut w);
+        w.u32(self.more_player_slots.len() as u32);
+        for s in &self.more_player_slots {
+            s.write(&mut w);
+        }
         self.cs_context.write(&mut w);
         self.dialogue.write(&mut w);
         self.path_refs.write(&mut w);
@@ -1194,6 +1210,13 @@ impl Ai {
         );
         ai.globals = AiGlobals::read(&mut r)?;
         ai.player_slots = PlayerSlots::read(&mut r)?;
+        // The slots past the guest's two: as many as this store's limits make.
+        if r.u32()? as usize != ai.more_player_slots.len() {
+            return Err(RestoreError::Corrupt { kind: kind::AI, what: "player slots past the guest's two" });
+        }
+        for s in &mut ai.more_player_slots {
+            *s = PlayerSlot::read(&mut r)?;
+        }
         ai.cs_context = CsContext::read(&mut r)?;
         ai.dialogue = DialogueGlobals::read(&mut r)?;
         ai.path_refs = PathRefs::read(&mut r)?;
@@ -1277,6 +1300,124 @@ pub static AI: LazyLock<Shared> = LazyLock::new(Shared::default);
 /// The state, whatever a panicked holder left.
 pub fn lock(a: &Mutex<Ai>) -> MutexGuard<'_, Ai> {
     a.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Before a hook's guest call: the store's player slots past the guest's two go to the process's
+/// store ([`AI`]), which a hook holds empty while it runs. An entry the callee reaches takes that store
+/// and reads the guest's for the rest, so it sees every player's slot; what it writes there comes
+/// back with [`take_back_more_player_slots`]. (The AI row lends its whole store for a callout.)
+pub fn lend_more_player_slots(ai: &Ai) {
+    lock(&AI).more_player_slots.clone_from(&ai.more_player_slots);
+}
+
+/// After a hook's guest call: the player slots past the guest's two as the process's store holds them
+/// now ([`lend_more_player_slots`]).
+pub fn take_back_more_player_slots(ai: &mut Ai) {
+    ai.more_player_slots.clone_from(&lock(&AI).more_player_slots);
+}
+
+/// Where the player slots past the guest's two live in guest memory, 0 for nowhere
+/// (docs/engine/sim-ai/ai-port-plan.md, "Fixed counts"): a block `sim-bridge` maps at install
+/// (`sim_ai_entries::install`). A lifted caller of `1c8180` keeps the slot address it answers and
+/// reads and writes the slot through it, so every slot needs a guest address: slots 0 and 1 are the
+/// guest's block (`[0x4f55cc]`), slot `2 + k` is the home's `k`th. Layout: [`HOME_MAGIC`] once a
+/// crossing out wrote the slots, then [`HOME_SLOTS`] slots of `0x1c` bytes.
+static MORE_PLAYER_SLOTS_HOME: AtomicU32 = AtomicU32::new(0);
+
+/// Slots the home holds: `Limits::GAME`'s past the guest's two.
+pub const HOME_SLOTS: usize = crate::Limits::GAME.player_slots as usize - GUEST_PLAYER_SLOTS;
+
+/// The home's first word once a crossing out has written its slots ("Aips"): before that its zeroed
+/// bytes are no slots, and a crossing in leaves the store's as they are.
+pub const HOME_MAGIC: u32 = 0x7370_6941;
+
+/// The home's bytes: the magic word and [`HOME_SLOTS`] slots.
+pub const HOME_BYTES: u32 = (4 + HOME_SLOTS * PlayerSlot::SIZE) as u32;
+
+/// Sets the home's address (0: none). The hooks call it once they have mapped it.
+pub fn set_more_player_slots_home(addr: u32) {
+    MORE_PLAYER_SLOTS_HOME.store(addr, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The home's address, 0 when the hooks mapped none.
+pub fn more_player_slots_home() -> u32 {
+    MORE_PLAYER_SLOTS_HOME.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The guest address of player slot `i` in the home at `home`: none for slots 0 and 1 (the guest's
+/// block), for no home, and for a slot past [`HOME_SLOTS`].
+pub fn home_slot_at(home: u32, i: usize) -> Option<u32> {
+    let k = i.checked_sub(GUEST_PLAYER_SLOTS)?;
+    (home != 0 && k < HOME_SLOTS).then(|| home + 4 + (k * PlayerSlot::SIZE) as u32)
+}
+
+/// Reads the home at `home` into `slots` (the store's own, slot 2 first): true when it did. With no
+/// home, no magic word yet or a fault the slots stay as the store holds them.
+pub fn read_home<M: Mem + ?Sized>(m: &M, home: u32, slots: &mut [PlayerSlot]) -> bool {
+    let n = slots.len().min(HOME_SLOTS);
+    if home == 0 || n == 0 {
+        return false;
+    }
+    let mut bytes = vec![0u8; 4 + n * PlayerSlot::SIZE];
+    if m.read_bytes(home, &mut bytes).is_err() {
+        return false;
+    }
+    if u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) != HOME_MAGIC {
+        return false;
+    }
+    for (s, b) in slots.iter_mut().zip(bytes[4..].chunks_exact(PlayerSlot::SIZE)) {
+        *s = PlayerSlot::from_retail(b);
+    }
+    true
+}
+
+/// Writes `slots` (the store's own, slot 2 first) and the magic word to the home at `home`, when its
+/// bytes differ. A fault (a memory without the hooks' arena: a harness in a process whose plan mapped
+/// one elsewhere) logs once and writes nothing.
+pub fn write_home<M: MemMut + ?Sized>(m: &mut M, home: u32, slots: &[PlayerSlot]) {
+    let n = slots.len().min(HOME_SLOTS);
+    if home == 0 || n == 0 {
+        return;
+    }
+    let mut image = Vec::with_capacity(4 + n * PlayerSlot::SIZE);
+    image.extend_from_slice(&HOME_MAGIC.to_le_bytes());
+    for s in &slots[..n] {
+        image.extend_from_slice(&s.to_retail());
+    }
+    let mut now = vec![0u8; image.len()];
+    if m.read_bytes(home, &mut now).is_ok() && now == image {
+        return;
+    }
+    if let Err(f) = m.write_bytes(home, &image) {
+        logging::log_once!(warn, target: "sim-ai", "the player slots' home at {home:#x} is not mapped here ({f:?})");
+    }
+}
+
+/// The engine's mode word (`[[0x4e6948]+8]`), none when there is no engine or a fault.
+fn engine_mode_in<M: Mem + ?Sized>(m: &M) -> Option<u32> {
+    let engine = global(m, 0x004e_6948).ok()?;
+    if engine == 0 {
+        return None;
+    }
+    global(m, engine.wrapping_add(8)).ok()
+}
+
+/// The AI part of the players' delete `14c540` (`eax` the player, at its entry) and of each side of
+/// the swap `14c320` (`ebx` the old handle, as it calls `158000` just before), for the slots in the
+/// home at `home`: in a game whose engine mode is 1, each slot that holds `player` holds none
+/// ([`crate::notices::forget_player`]). The lifted bodies do the same to slots 0 and 1 (`[eax]`,
+/// `[eax + 0x1c]`); the next crossing in reads the home into the store.
+pub fn forget_player_at_home<M: MemMut + ?Sized>(m: &mut M, home: u32, player: u32) {
+    if engine_mode_in(&*m) != Some(1) {
+        return;
+    }
+    let mut slots = vec![PlayerSlot::empty(); HOME_SLOTS];
+    if !read_home(&*m, home, &mut slots) {
+        return;
+    }
+    if crate::notices::forget_player(&mut slots, player) {
+        write_home(m, home, &slots);
+    }
 }
 
 /// The world's AI store, kind 8 (`World::attach`).

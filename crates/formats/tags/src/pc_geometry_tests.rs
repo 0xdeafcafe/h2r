@@ -714,3 +714,65 @@ fn vista_render_model_sections_read_with_the_pc_kinds() {
         "no render model section with a raw block in {dir}"
     );
 }
+
+#[test]
+fn water_quads_and_vista_triangles_are_each_others_inverse() {
+    // Two quads of an invented 3 by 2 grid, corners around each quad.
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let triangles = quads_to_triangles(&quads).unwrap();
+    assert_eq!(triangles, [0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5]);
+    assert_eq!(triangles_to_quads(&triangles).unwrap(), quads);
+    assert!(quads_to_triangles(&quads[..6]).is_err(), "not whole quads");
+    assert!(triangles_to_quads(&triangles[..9]).is_err(), "not whole pairs");
+    // A pair that does not share the diagonal b-d is not a quad.
+    let mut apart = triangles.clone();
+    apart[4] = 2;
+    assert!(triangles_to_quads(&apart).is_err());
+}
+
+/// A water section: u16 `indices` at `+0x20` and one float position
+/// stream of `n` vertices.
+fn water(indices: &[u16], n: usize) -> EncodedSection {
+    let positions: Vec<f32> = (0..n).flat_map(|i| [i as f32, 1.0, -0.5 * i as f32]).collect();
+    let indices = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+    section(
+        &STRUCTURE_SECTION,
+        vec![res(ResourceKind::Block, 0x20, 2, indices)],
+        &[(0x01, 12, f32s(&positions))],
+    )
+}
+
+fn index_block(e: &EncodedSection) -> (Vec<u16>, u32) {
+    let data = open(e).unwrap();
+    let ix = data
+        .resource(ResourceKind::Block, WATER_INDICES, 0)
+        .unwrap()
+        .chunks_exact(2)
+        .map(|c| u16_at(c, 0))
+        .collect();
+    (ix, u32_at(&data.section, usize::from(WATER_INDICES)))
+}
+
+#[test]
+fn a_water_section_changes_its_indices_and_keeps_its_stream() {
+    let quads = [0u16, 3, 4, 1, 1, 4, 5, 2];
+    let xbox = water(&quads, 6);
+    let pc = water_to_pc(&xbox).unwrap();
+    assert_eq!(
+        index_block(&pc),
+        (vec![0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5], 12),
+        "six indices a quad, and the struct's count follows"
+    );
+    assert_eq!(streams(&pc), streams(&xbox), "float positions are copied");
+    assert_eq!(water_from_pc(&pc).unwrap(), xbox);
+    // The ordinary conversion leaves indices alone.
+    assert_eq!(index_block(&to_pc(&xbox).unwrap()), (quads.to_vec(), 8));
+}
+
+#[test]
+fn vista_water_triangles_that_are_not_quads_are_refused() {
+    let pc = water(&[0, 3, 1, 1, 4, 3], 6);
+    assert!(water_from_pc(&pc).is_err());
+    let odd = water(&[0, 3, 1], 6);
+    assert!(water_from_pc(&odd).is_err());
+}

@@ -413,10 +413,9 @@ server's copy:
   Live server serves before any file is published) and **Open** (either
   form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
-  publishes), then the 16 playlists as painted rows: number, title, a bar
-  of how full it is (dropped, never the name, when the row is too narrow
-  for both: `name_keeps_room`), and a mark on those that would not save;
-  a removed playlist keeps its name (`Rumble Pit · removed on save`), and
+  publishes), then the 16 playlists as painted rows: number, title, its entry
+  count faint at the right, and a mark on those that would not save; a
+  removed playlist keeps its name (`Rumble Pit · removed on save`), and
   the tooltip gives the whole title, kind and entry count. The document
   header's **Save** writes that form as a `playlist` item in the edit
   target: the open file's own item when it is one there, else a new
@@ -427,24 +426,23 @@ server's copy:
   `package_doc::document_place`). **File > Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
-  keep its built-in playlists). With no file open the list is the page's
-  one empty state (`panel_state::PLAYLISTS_EMPTY`), with **Open playlist
-  file...**, **Start from the default lineup** and **New blank file**;
-  the panes beside it wait quietly, the tab says **Playlists**, and File >
-  Save is off with the reason Save playlist file gives (`Open a playlist
-  file first`, `shell::NO_PLAYLIST_FILE`).
-- **Entries** (centre): a type badge and a bar of the entries used, the
-  playlist's title (15 bytes) and description (127 bytes), each with its
-  `used/max` byte budget beside it (UTF-8 bytes, so an accented letter
-  takes two), and its entries. Text past the room stays as typed, with
-  why Save waits and **Shorten to "..."** offering what fits; Save
-  refuses it until it fits, and `playlist.set` refuses it whole
-  (`PlaylistEdit::text_refusal`), never cutting it short. An empty title
-  says **Enter a playlist title** beside the field. Then the entries,
+  keep its built-in playlists). With no file open the entries pane asks
+  for one, once; the list and the inspector wait quietly, the tab says
+  **Playlists**, and File > Save is off with the reason Save playlist file
+  gives (`Open a playlist file first`, `shell::NO_PLAYLIST_FILE`).
+- **Entries** (centre): a type badge and a bar of the entries used with
+  its count (`3/100`), the playlist's title (15 bytes) and description
+  (127 bytes), each with its `used/max` byte budget beside it (UTF-8
+  bytes, so an accented letter takes two), and its entries. Text past the
+  room stays as typed, with why Save waits and **Shorten to "..."**
+  offering what fits; Save refuses it until it fits, and `playlist.set`
+  refuses it whole (`PlaylistEdit::text_refusal`), never cutting it short.
+  An empty title says **Enter a playlist title** beside the field. Then the entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
   numbers without a disc), the game variant, the weight (1..1000) as a bar
   with its number alone under the **Weight** heading, the resulting
-  chance as a share bar, and the row's icons (move up, move down,
+  chance as a 6 pt share bar with its percentage to one decimal in a well
+  at its right (`ui::playlists::share_bar`), and the row's icons (move up, move down,
   duplicate, remove). The map and variant pickers fill their columns,
   each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
   `ui/playlists.rs`); a pane too narrow for both side by side stacks them
@@ -470,9 +468,9 @@ server's copy:
 ```text
  Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector
  (+)(✦)(📂)            Title        [ Team Slayer                ]    Start from a preset
- 1  Social Slayer ▓▓░  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
- 2  Team Slayer   ▓▓▓  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
- 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
+ 1  Social Slayer   4  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
+ 2  Team Slayer     8  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
+ 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░ 25.0%  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
                        (+)                                        (📂) │ (📦)(↻)
 ```
 

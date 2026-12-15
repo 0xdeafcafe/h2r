@@ -888,7 +888,7 @@ pub struct NativeWorld {
     /// The game's world's parts, when this world draws it
     /// (`level_world::GameWorldDraw`); `None` for a load whose game world
     /// compiled nothing, or that has none.
-    game_parts: Option<Vec<(Owner, u8)>>,
+    game_parts: Option<Vec<(Owner, u32)>>,
     /// The frame's object shadow casters and the map epoch of their caster
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
@@ -897,7 +897,7 @@ pub struct NativeWorld {
 
 /// Each part's bounds centre, the layered draws' and the transparents',
 /// for a layer drawn back to front ([`back_to_front`]).
-fn part_centres(world: &World) -> HashMap<(Owner, u8), [f32; 3]> {
+fn part_centres(world: &World) -> HashMap<(Owner, u32), [f32; 3]> {
     let centre = |b: &native_render::world::Aabb| -> [f32; 3] {
         std::array::from_fn(|i| (b.min[i] + b.max[i]) * 0.5)
     };
@@ -919,11 +919,11 @@ fn part_centres(world: &World) -> HashMap<(Owner, u8), [f32; 3]> {
 struct DrawnLayer {
     layer: u8,
     constants: native_render::fog_gpu::LayerSamples,
-    selected: Vec<(Owner, u8)>,
+    selected: Vec<(Owner, u32)>,
     fogs: layers_load::Fogs,
     /// Each part's bounds centre, for a layer drawn back to front
     /// ([`layers_load::TRANSPARENT_LAYER`]): empty for the others.
-    centres: HashMap<(Owner, u8), [f32; 3]>,
+    centres: HashMap<(Owner, u32), [f32; 3]>,
     /// The parts left out when the set was bound, as `layer N: material
     /// M: cause` with how many.
     refused: BTreeMap<String, usize>,
@@ -937,7 +937,7 @@ impl DrawnLayer {
 
     /// The parts to draw seen from `eye`: back to front by their bounds
     /// centres for a sorted layer, else in the set's order.
-    fn order(&self, eye: [f32; 3]) -> std::borrow::Cow<'_, [(Owner, u8)]> {
+    fn order(&self, eye: [f32; 3]) -> std::borrow::Cow<'_, [(Owner, u32)]> {
         if self.centres.is_empty() {
             return std::borrow::Cow::Borrowed(&self.selected);
         }
@@ -951,11 +951,11 @@ impl DrawnLayer {
 /// (docs/engine/engine/render-loop.md, layer 15 "drawn in back-to-front
 /// order").
 pub fn back_to_front(
-    selected: &[(Owner, u8)],
-    centres: &HashMap<(Owner, u8), [f32; 3]>,
+    selected: &[(Owner, u32)],
+    centres: &HashMap<(Owner, u32), [f32; 3]>,
     eye: [f32; 3],
-) -> Vec<(Owner, u8)> {
-    let distance = |k: &(Owner, u8)| {
+) -> Vec<(Owner, u32)> {
+    let distance = |k: &(Owner, u32)| {
         centres.get(k).map_or(f32::INFINITY, |c| {
             (0..3).map(|i| (c[i] - eye[i]).powi(2)).sum::<f32>()
         })
@@ -970,9 +970,9 @@ pub fn back_to_front(
 fn unbound_parts(
     layer: u8,
     plan: &StaticLayer,
-    selected: &[(Owner, u8)],
+    selected: &[(Owner, u32)],
 ) -> BTreeMap<String, usize> {
-    let bound: std::collections::HashSet<&(Owner, u8)> = selected.iter().collect();
+    let bound: std::collections::HashSet<&(Owner, u32)> = selected.iter().collect();
     let mut out = BTreeMap::new();
     for (k, (_, _, _, m)) in &plan.parts {
         if !bound.contains(k) {

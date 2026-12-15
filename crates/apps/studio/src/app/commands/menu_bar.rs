@@ -397,7 +397,7 @@ mod tests {
         let mut app = App::new();
         app.window_menus.enabled.push(WindowItem::OpenSource);
         let rows = entries(&app);
-        let row = rows.iter().find(|row| row.label == "Open disc or scenario...").unwrap();
+        let row = rows.iter().find(|row| row.label == "Open disc or map...").unwrap();
         assert_eq!(row.shortcut, "Cmd+O");
         let BarTarget::Method { name, params } = &row.target else {
             panic!("missing window action")

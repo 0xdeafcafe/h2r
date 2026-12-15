@@ -266,7 +266,7 @@ serves before anything is published.
 ![The Playlists tool with the default lineup's Team Slayer playlist: the 16 playlists on the left, its entries in the middle, presets and variant sources on the right](../../../images/editor/hopper-playlist.jpg)
 
 - **Playlists** (left): **New**, **Default lineup**, **Open...**,
-  the file's path and form, then the 16
+  the file's path (hover it for how the file is stored), then the 16
   playlists. Hover over one for its type and number of entries; one that
   wouldn't save has a warning mark.
 
@@ -292,7 +292,8 @@ serves before anything is published.
   ***Advanced: raw fields**, opened.*
 
 Map names come from your disc. Without a disc, maps show as numbers
-(`map id 3`) and presets can't be used.
+(`map id 3`) and presets can't fill a playlist: the Inspector says so under
+the preset list, with **Open a disc or scenario...**.
 
 ### Edit a playlist
 

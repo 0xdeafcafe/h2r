@@ -4,11 +4,12 @@
 //! Little-endian, no padding. Threads are written in slot order with their
 //! frames; the pool's allocation cursor and next salt are part of the
 //! state because they decide the next thread's slot and handle.
-use super::thread::{Category, Dest, Frame, Pool, THREAD_CAPACITY, Thread};
+use super::limits::{LimitError, RETAIL_THREADS, VmLimits};
+use super::thread::{Category, Dest, Frame, Pool, Thread};
 
 /// The most slots a saved pool may declare: a thread handle's index is 16
 /// bits wide. The VM's own limit is checked on import.
-const MAX_SLOTS: usize = 1 << 16;
+const MAX_SLOTS: usize = VmLimits::CEILING.thread_slots;
 use super::value::Cell;
 use crate::Datum;
 
@@ -28,6 +29,13 @@ pub enum StateError {
     Corrupt(&'static str),
     /// A state for a scenario with another global count.
     Globals { found: usize, expected: usize },
+    /// The scenario is past the runtime's limits: refused at load.
+    Limits(LimitError),
+}
+impl From<LimitError> for StateError {
+    fn from(e: LimitError) -> Self {
+        Self::Limits(e)
+    }
 }
 impl std::fmt::Display for StateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,6 +46,7 @@ impl std::fmt::Display for StateError {
             Self::Globals { found, expected } => {
                 write!(f, "script state has {found} globals, the scenario has {expected}")
             }
+            Self::Limits(e) => write!(f, "{e}"),
         }
     }
 }
@@ -234,7 +243,7 @@ impl VmState {
             return Err(StateError::Trailing);
         }
         Ok(Self {
-            pool: Pool { slots, free_scan_start, next_salt, capacity: THREAD_CAPACITY },
+            pool: Pool { slots, free_scan_start, next_salt, capacity: RETAIL_THREADS },
             globals,
             enabled,
             host_strings,

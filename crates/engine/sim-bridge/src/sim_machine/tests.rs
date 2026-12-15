@@ -226,8 +226,10 @@ fn stubs(s: &Scene) -> Vec<Stub> {
     ]
 }
 
+/// The lifted update still calls the group set `1071e0`: both sides keep
+/// it a stub.
 fn entry(cx: Cx) -> EntryFuture {
-    Box::pin(update_entry(cx))
+    Box::pin(update_entry_with(cx, Leaves::Guest))
 }
 
 fn scenes() -> Vec<(&'static str, Scene)> {

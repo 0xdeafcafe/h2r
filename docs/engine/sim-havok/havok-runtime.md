@@ -1,7 +1,8 @@
 # Havok at run time: world, bodies and contacts
 
 Status: Reference. Code: `crates/live/live-telemetry/src/havok.rs`,
-`crates/live/live-telemetry/src/havok_agents.rs`. Switch: none.
+`crates/live/live-telemetry/src/havok_agents.rs`,
+`crates/engine/sim-objects/src/physics_components.rs`. Switch: none.
 
 How the retail game keeps its Havok world in guest memory, as far as
 `havok.bodies`, `havok.contacts` and `havok.agents` read it
@@ -376,9 +377,11 @@ function per guest function, each compared with the lifted original:
 
 The response reads each shape's animation through `0x00181db0` and
 `0x000355e0`, which evaluate function records through `0x0013b390`;
-`function_value` ports the record types that need no helper and names
-the helper (`0x0017ca10`, `0x0017c900`, `0x0013bec0`, `0x00372d48`) for
-the rest.
+`function_value` ports every record type, with the ramp table
+`0x0017ca10`, the cycle table `0x0017c900`, `_CIfmod`, and for types `9`
+and `10` the CRT `pow` `0x00372d48` (`object_contacts::ci_pow`) and the
+control points `0x0013bec0`; a `pow` that takes the CRT's error path is
+refused as a named gap.
 
 The component constructor initialises these three words at
 `0x001cf9c6..0x001cf9d2`. The existing
@@ -436,6 +439,48 @@ point and the listener rejects it again. A pair-level filter (a failure at
 open: it needs the pair-creation code, which is not a Rust port.
 `havok.contacts` reports the filters' counts (`filter`: asked, rejected,
 unread).
+
+## The component pool
+
+The physics components (`0xa0` bytes each, [Entities](#entities-rigid-bodies),
+"Owner") are a datum array at `[0x0051e9b8]`, named `"havok components"`.
+`0x001cec30`, called by the physics initialiser `0x001c25a0`, makes it.
+It is a typed entry marked `replaces_guest`
+(`sim_bridge::sim_physics_components`, point
+`PHYSICS_COMPONENTS_INITIALIZE`) over
+`sim_objects::physics_components::initialize`:
+
+```text
+a = [[0x468758]](bytes(count))          guest call: the system allocator 0x11ca20
+if a: header, data, bitmap at `count`   DatumArray::initialize_contiguous (0x16b5f0)
+      ecx 4: data aligned to 16 bytes
+      [a+0x2a] |= 4                     the contiguous flag
+[0x51e9b8] = a                          0 when the allocator answered 0
+bytes(count) = 0x4c + 0xf + count * 0xa0 + ceil(count / 32) * 4
+```
+
+| Limit | `RETAIL` | Retail pin | Ceiling |
+|---|---|---|---|
+| `sim_objects::limits::PhysicsLimits::components` | 512 | `mov ebx, 0x200` (`0x001cec5b`); `push 0x1409b` (`0x001cec3a`) is `bytes(0x200)` | `0x7fff`, a signed 16-bit handle index |
+
+The game runs at `PhysicsLimits::RETAIL` (`PHYSICS_LIMITS`), with no switch.
+A count outside `1..=0x7fff` logs a `gap` once and the array stays at 512.
+
+The allocator is a `VirtualAlloc` of the bytes asked (`0x0011ca20`:
+`0x003312cc` with `MEM_COMMIT | MEM_TOP_DOWN`). The array is outside the
+game-state arena, so a larger count asks the allocator for more bytes and
+leaves the arena's layout and checksum as retail's. A revert keeps the array as it is and rebuilds the objects' bodies
+([havok-step.md](havok-step.md)). The teardown `0x001c2600` clears the
+header and frees the block through the allocator the header names, at any
+size. The readers reach the array through its header. `0x001c38a0`, the
+one reader suspected of a `0x200` compare, has none; the other lifted
+readers wait on the census run
+([census](../sim-objects/notes/2026-12-15-slot-count-census.md), row B2).
+
+Proof: `sim_physics_components/tests.rs` runs the entry against the lifted
+`0x001cec30` at `RETAIL` (`lifted_diff`, the allocator a stub, `0x16b5f0`
+lifted), with a block and with an allocator answering 0, and runs the entry
+alone at 2,048 components.
 
 ## Open
 

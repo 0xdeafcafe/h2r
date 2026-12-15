@@ -76,9 +76,12 @@ fn front_facing_hit_looks_up_the_previous_leaf() {
         Some(Hit {
             fraction: 0.5f32.to_bits(),
             plane_addr: bsp.block_addr(block::PLANES),
+            crossed: 0,
             leaf: 0,
             surface: 0,
             plane: 0,
+            surface_plane: 0,
+            flip: false,
             flags: 0,
             breakable: 0,
             material: 7,

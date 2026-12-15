@@ -1,7 +1,8 @@
-//! The outer `dd360` differential stops at the four movement kernels and
-//! fall impact on both sides. Their sim_biped differentials compare the
-//! bodies and nested calls against the XBE. Other calls, guest frames and
-//! objects use BipedCalls.
+//! The outer `dd360` differential stops at the four movement kernels, fall
+//! impact, the seat update and exit, the state 3 turn and the post-state
+//! query on both sides. Their sim_biped differentials compare the bodies
+//! and nested calls against the XBE. Other calls, guest frames and objects
+//! use BipedCalls.
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use sim_bridge::sim_biped::BipedCalls;
@@ -67,6 +68,25 @@ impl BipedHost for Outer {
 
     async fn state3_step(&mut self, object: u32) -> bool {
         self.movement(0xe0ef0, [object]).await // dd6b9
+    }
+
+    // BipedCalls runs these four as kernels in place; the lifted `dd360`
+    // still calls them, so both sides stop at the seeded stubs. Their own
+    // differentials are `sim_biped::callees_tests`.
+    async fn seat_update(&mut self, object: u32) {
+        self.live.guest("seat update stub", GuestCall::new(0xe3380).args([object])).await;
+    }
+
+    async fn seat_exit(&mut self, object: u32) {
+        self.live.guest("seat exit stub", GuestCall::new(0xe3700).eax(object)).await;
+    }
+
+    async fn state3_turn(&mut self, object: u32) {
+        self.live.guest("state 3 turn stub", GuestCall::new(0xe3910).eax(object)).await;
+    }
+
+    async fn post_state(&mut self, object: u32) -> bool {
+        self.live.guest("post state stub", GuestCall::new(0x113e40).eax(object)).await.eax as u8 != 0
     }
 
     fn read8(&self, addr: u32) -> u8 {
@@ -136,14 +156,10 @@ impl BipedHost for Outer {
         world_matrix(object: u32, out: u32);
         physics_prepare(record: u32, state: u32, supported: bool, args: [u32; 10]);
         body_velocity(index: u32, component: u32, out: u32);
-        seat_update(object: u32);
-        seat_exit(object: u32);
         normalize(vector: u32) -> u32;
         move_vectors(out: u32, up: u32, state: u32, forward: u32);
         animation_request(object: u32, record: u32, out: u32);
-        state3_turn(object: u32);
         animation_ready(object: u32, request: u32, name: u32) -> bool;
-        post_state(object: u32) -> bool;
         entity_event(entity: u32, flags: u32);
         unit_animation(object: u32, request: u32) -> bool;
     }

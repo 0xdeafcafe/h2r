@@ -252,3 +252,56 @@ fn the_import_reads_the_same_with_spans() {
     assert_eq!(fa, fb);
     assert!(fa.is_some());
 }
+
+#[test]
+fn the_default_table_is_retails() {
+    assert_eq!(LightLimits::default(), LightLimits::RETAIL);
+    assert_eq!(LightLimits::RETAIL.lights, 350);
+    let t = LightTable::default();
+    assert_eq!(t.capacity(), 350);
+    assert_eq!(t.encode(), LightTable::new(350, 0).encode());
+}
+
+/// A raised table hands out the handles a retail one does, in its order,
+/// and goes on past retail's 350; a full table refuses and counts it.
+#[test]
+fn a_raised_table_allocates_past_retail_with_retails_handles_below_it() {
+    let n = LightLimits::RETAIL.lights;
+    let mut retail = LightTable::with_limits(LightLimits::RETAIL, 0x696c);
+    let mut raised = LightTable::with_limits(LightLimits::RAISED, 0x696c);
+    let a: Vec<Handle> = (0..n).map(|_| retail.alloc(LightRecord::default()).unwrap()).collect();
+    let b: Vec<Handle> = (0..n + 16).map(|_| raised.alloc(LightRecord::default()).unwrap()).collect();
+    assert_eq!(a[..], b[..n as usize]);
+    assert!(b.iter().enumerate().all(|(i, h)| usize::from(h.index()) == i));
+    assert_eq!(b[n as usize].salt(), b[n as usize - 1].salt() + 1);
+    assert_eq!(retail.alloc(LightRecord::default()), None);
+    assert_eq!((retail.dropped(), raised.dropped()), (1, 0));
+    let back = raised.decode(LightTable::VERSION, &raised.encode()).unwrap();
+    assert_eq!(back.capacity(), LightLimits::RAISED.lights);
+    assert!(b.iter().all(|&h| back.get(h).is_some()));
+}
+
+/// A guest array larger than retail's is read and written at its own size.
+#[test]
+fn a_guest_array_past_retails_size_imports_and_scatters_whole() {
+    let capacity = LightLimits::RETAIL.lights + 30;
+    let mut ram = FlatRam::new(BASE, 0x10_0000);
+    let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
+    w(&mut ram, guest_layout::global::LIGHTS.base, &ARRAY.to_le_bytes());
+    w(&mut ram, ARRAY, &0x696cu16.to_le_bytes());
+    w(&mut ram, ARRAY + 0x20, &(capacity as i32).to_le_bytes());
+    w(&mut ram, ARRAY + 0x24, &(STRIDE as i32).to_le_bytes());
+    w(&mut ram, ARRAY + 0x40, &0xe96cu16.to_le_bytes());
+    w(&mut ram, ARRAY + 0x44, &DATA.to_le_bytes());
+    w(&mut ram, ARRAY + 0x48, &BITMAP.to_le_bytes());
+    let mut t = LightTable::import(&ram).unwrap().unwrap();
+    assert_eq!(t.capacity(), capacity);
+    let made: Vec<Handle> = (0..capacity).map(|i| t.alloc(light(flag::ACTIVE, NONE, NONE, i, 0)).unwrap()).collect();
+    assert_eq!(t.alloc(LightRecord::default()), None);
+    assert_eq!(t.dropped(), 1);
+    t.scatter(&mut ram).unwrap();
+    let back = LightTable::import(&ram).unwrap().unwrap();
+    assert_eq!(back.encode(), t.encode());
+    let last = made[capacity as usize - 1];
+    assert_eq!(back.get(last).unwrap().u32(field::CREATED), capacity - 1);
+}

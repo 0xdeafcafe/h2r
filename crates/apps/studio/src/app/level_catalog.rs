@@ -443,9 +443,12 @@ impl App {
                         };
                         Entry {
                             id: format!("here-{}-{tag}-{}", f.slug, l.stem),
+                            // The group's heading names the mode: the line
+                            // keeps the map's file (a 168 pt card cut the
+                            // repeated mode).
                             line: match note {
                                 Some(note) => format!("{}.map \u{b7} {note}", l.stem),
-                                None => format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                                None => format!("{}.map", l.stem),
                             },
                             title,
                             stem: l.stem.clone(),
@@ -484,7 +487,7 @@ impl App {
                         id: format!("here-{}-{}", if halo1 { "h1" } else { "h2" }, m.stem),
                         title: m.label.to_owned(),
                         stem: m.stem.to_owned(),
-                        line: format!("{}.map \u{b7} {}", m.stem, mode.label()),
+                        line: format!("{}.map", m.stem),
                         mode,
                         what: What::Open(if halo1 { OpenWith::SelectHalo1(m.stem.to_owned()) } else { OpenWith::Select(m.stem.to_owned()) }),
                         current: if halo1 {

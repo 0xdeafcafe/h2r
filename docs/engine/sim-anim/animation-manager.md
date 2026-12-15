@@ -1,6 +1,6 @@
 # Animation channel manager and graph lookup
 
-Every manager and graph row (113 bodies, with the
+Every manager and graph row (114 bodies, with the
 unit pose, aim and first-person filter entries) replaces its guest body
 outright and owns its Rust continuations. The group's hooks
 (`sim_bridge::sim_native`, `install_anim_bodies`) are `replaces_guest`,
@@ -141,7 +141,9 @@ address it was read at. A guest write, through any alias, drops the values
 on the pages it wrote; the write-watch subscription and the pages it
 watches stay (`manager/watch.rs`, `Watch::drain`). A new guest view, a
 simulation epoch change or a full table drops them all. The cache still calls the datum services, block allocator, clock, I/O
-submission and thread wait services.
+submission and thread wait services. The data store's size, retail's carve
+`123230` and the store sized to the loaded map, is
+[animation-cache.md](animation-cache.md).
 
 The World holds decoded signed name blocks for `1dd560`
 (`manager/graph/lookup.rs`). A write through a physical alias, a new

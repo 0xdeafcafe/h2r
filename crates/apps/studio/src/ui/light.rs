@@ -340,11 +340,9 @@ fn head(ui: &Ui, app: &mut App, st: &mut LightUi) {
     {
         app.pairing.engine.choose_lighting(*l);
     }
-    // The label sits on the segments' centre line, not their top.
-    let ([_, top], h) = (ui.item_rect_min(), ui.item_rect_size()[1]);
+    // The label sits on the segments' text line (their baseline,
+    // `theme::press_box`), not their top.
     ui.same_line();
-    let [x, _] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x, top + ((h - theme::CAPTION_SIZE) * 0.5).round()]);
     theme::caption_label(ui, "Lighting");
     controls::note(ui, &mode_line(app.pairing.engine.lighting_shown()), Some(theme::DIM));
 }

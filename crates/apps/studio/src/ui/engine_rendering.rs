@@ -19,7 +19,7 @@ use crate::ui::controls;
 pub fn draw(ui: &Ui, app: &mut App) {
     let now = Instant::now();
     app.pairing.engine_live.want(Which::Rendering);
-    if engine_page::offline(ui, app) {
+    if engine_page::offline(ui, app, Which::Rendering) {
         return;
     }
     super::engine::draw(ui, app);

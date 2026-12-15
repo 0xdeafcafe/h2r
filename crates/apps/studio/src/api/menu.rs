@@ -108,7 +108,7 @@ fn findings(app: &mut App) -> Value {
 
 fn dirty(app: &App) -> bool {
     match app.ui_screens.pick.as_ref().map(Sink::of) {
-        Some(Sink::Ours) => app.ui_screens.edit.ours.dirty(),
+        Some(Sink::Ours) => app.ui_screens.edit.dirty(),
         Some(Sink::Retail) => app.session.is_dirty(),
         None => false,
     }

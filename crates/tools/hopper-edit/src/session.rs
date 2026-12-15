@@ -40,8 +40,8 @@ pub enum Format {
 impl Format {
     pub fn describe(self) -> &'static str {
         match self {
-            Format::Envelope => "download envelope",
-            Format::Image => "raw image",
+            Format::Envelope => "Live download (the compressed file Live serves)",
+            Format::Image => "console copy (the uncompressed file the console caches)",
         }
     }
 }
@@ -467,7 +467,7 @@ impl HopperSession {
     pub fn catalog_note(&self) -> Option<String> {
         match &self.catalog {
             CatalogState::None => {
-                Some("No disc open: maps show as numbers and presets cannot resolve.".to_string())
+                Some("Presets cannot fill a playlist and maps show as numbers until a disc is open.".to_string())
             }
             CatalogState::Failed(_, e) => Some(format!("No map list from the disc ({e}).")),
             CatalogState::Loaded(..) => None,

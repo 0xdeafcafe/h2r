@@ -59,7 +59,6 @@ pub mod addr {
     pub const SETTLE: u32 = 0x000b_9b90;
     pub const PHYSICS: u32 = 0x001e_55d0;
     pub const MOVE_VECTORS: u32 = 0x001e_5af0;
-    pub const STATE_RECORD: u32 = 0x000e_2e90;
     pub const BLOCK_VECTOR: u32 = 0x000b_75a0;
     pub const ANIMATION_FIND: u32 = 0x001c_b970;
     pub const ANIMATION_START: u32 = 0x001c_e1e0;
@@ -69,7 +68,6 @@ pub mod addr {
     pub const PART_APPLY: u32 = 0x001c_db00;
     pub const STATE4_FINISH: u32 = 0x000e_6f90;
     pub const STATE_TIMER: u32 = 0x000e_5930;
-    pub const CROUCH_WALK: u32 = 0x000e_0c70;
     pub const REQUEST: u32 = 0x001c_3770;
     pub const CROUCH_RATE: u32 = 0x000d_d7d0;
     pub const POSE_CHECK: u32 = 0x000b_87b0;
@@ -156,11 +154,10 @@ pub async fn animation_request<H: Callout>(h: &mut H, entry: u32, object: u32, r
     let state_at = body.wrapping_add(0x3dc);
     h.call("animation request physics 1e55d0", GuestCall::new(a::PHYSICS).eax(block).args([state_at, out])).await;
     let (kind, byte) = (h.read_u32(block.wrapping_add(4)), h.read_u32(block.wrapping_add(8)));
-    h.call(
-        "animation request state record e2e90",
-        GuestCall::new(a::STATE_RECORD).eax(object).ebx(record).edi(record.wrapping_add(4)).args([kind, byte, record.wrapping_add(8)]),
-    )
-    .await;
+    // `e2e90` (`movement_callees::state_record`) below its three pushed words.
+    let mut x = Xmm::new();
+    let at = sp.wrapping_sub(16);
+    super::movement_callees::state_record(h, at, object, record, record.wrapping_add(4), kind, byte, record.wrapping_add(8), &mut x).await;
 }
 
 /// `e24f0 (object, record, out)`; the `al` it answers.
@@ -270,10 +267,8 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
         GuestCall::new(a::MOVE_VECTORS).eax(out).ecx(body.wrapping_add(0x7c)).edx(state_at).args([body.wrapping_add(0x70)])
     );
     let (w34, w38) = (h.read_u32(s(0x34)), h.read_u32(s(0x38)));
-    call!(
-        "movement step state record e2e90",
-        GuestCall::new(a::STATE_RECORD).eax(object).ebx(record).edi(record.wrapping_add(4)).args([w34, w38, record.wrapping_add(8)])
-    );
+    // `e2e90` (`movement_callees::state_record`) below its three pushed words.
+    super::movement_callees::state_record(h, sp.wrapping_sub(16), object, record, record.wrapping_add(4), w34, w38, record.wrapping_add(8), &mut x).await;
 
     // States 4 and 5 hand the block's vector to `b75a0`.
     let state = h.read_u8(state_at);
@@ -356,9 +351,9 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             if link != NONE && (h.read_u8(e.wrapping_add(0x32)) as i8) <= (h.read_u8(e.wrapping_add(0x33)) as i8) {
                 timer = false;
             } else if let Some(bits) = crouch_at(h, h.body(Datum(object))) {
-                // e285b forwards e0dc0's shifted flags and keeps EDI from e270f.
-                let walk = GuestCall::new(a::CROUCH_WALK).ecx(bits).ebx(object).esi(object).edi(NONE);
-                call!("movement step crouch walk e0c70", walk);
+                // e285b forwards e0dc0's shifted flags to `e0c70`
+                // (`movement_callees::crouch_walk`).
+                super::movement_callees::crouch_walk(h, sp.wrapping_sub(4), bits, object, &mut x).await;
             }
         }
         if timer {

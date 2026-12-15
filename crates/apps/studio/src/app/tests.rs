@@ -459,8 +459,8 @@ fn an_empty_playlists_page_is_no_document() {
     assert_eq!(app.doc_title(Doc::Playlists), "Playlists");
     assert_eq!(app.save_action().unwrap_err(), crate::app::shell::NO_PLAYLIST_FILE);
     let quiet = |s: State| matches!(s, State::Empty(e) if e.quiet);
-    assert!(!quiet(app.panel_state(Panel::PlaylistList)), "the list shows the one empty state");
-    assert!(quiet(app.panel_state(Panel::PlaylistEntries)) && quiet(app.panel_state(Panel::PlaylistInspector)));
+    assert!(!quiet(app.panel_state(Panel::PlaylistEntries)), "the entries ask for the file, once");
+    assert!(quiet(app.panel_state(Panel::PlaylistList)) && quiet(app.panel_state(Panel::PlaylistInspector)));
     app.dispatch(Action::NewDefaultHopper);
     assert_eq!(app.doc_title(Doc::Playlists), "untitled playlists");
     assert!(app.save_action().is_ok());

@@ -3,7 +3,10 @@
 //! slots `+40` and `+44`, each `async` over [`CreatureHost`]. The host
 //! reads and writes the guest's memory (a creature's body is read in place,
 //! byte for byte as retail does) and answers the guest functions a system
-//! still needs; the live host is `sim_bridge::sim_creature`.
+//! still needs; the live host is `sim_bridge::sim_creature`. The leaves
+//! `118700` calls for its animation and timer steps (`119380`, `1197b0`,
+//! `119bc0`, `119500`, `1195c0`, `11a140`) are [`leaves`] and
+//! [`unparented`], over the same host.
 //!
 //! Both read and write a frame of the retail function's own: the blocks the
 //! AI callees fill through pointers (`S` below), which the host gives as
@@ -50,7 +53,9 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 
+pub mod leaves;
 pub mod parent;
+pub mod unparented;
 
 /// The "none" handle and index.
 pub const NONE: u32 = u32::MAX;
@@ -115,8 +120,10 @@ pub trait CreatureHost {
     /// `118f90`: `edx` the block at body `+13c` (0x30 bytes it fills).
     async fn frame_init(&mut self, block: u32);
     /// `119380`: stack: the object, a three-word out block (`S+1c`); `al`.
+    /// The live host runs [`leaves::attachments`] (here and for the other
+    /// leaves, the guest call only under a differential that stubs it).
     async fn attachments(&mut self, object: u32, out: u32) -> u8;
-    /// `1197b0`: stack: the object.
+    /// `1197b0`: stack: the object ([`unparented::unparented`]).
     async fn unparented(&mut self, object: u32);
     /// `ba1d0` (`OBJECT_ROOT_VELOCITY`): `eax` the object, `ecx` a
     /// three-word out frame, stack: 0.
@@ -137,16 +144,17 @@ pub trait CreatureHost {
     /// `1e55d0`, the AI physics: `eax` a block (`S+40`) it fills, stack:
     /// body `+17c`, the out block.
     async fn ai_physics(&mut self, block: u32, state: u32, out: u32);
-    /// `119bc0`: `eax` the object; `al`.
+    /// `119bc0`: `eax` the object; `al` ([`leaves::settle`]).
     async fn settle(&mut self, object: u32) -> u8;
     /// `1c4b00`: `eax` the object, `ebx` the velocity block (`S+4c`),
     /// stack: 0, `word` (definition `+d4` with its low byte replaced by
     /// `119bc0`'s `al`).
     async fn contact(&mut self, object: u32, velocity: u32, word: u32);
     /// `119500`: `eax` the object, `edx` the attachment block (`S+1c`),
-    /// stack: the word at `S+44`; the `edx` it leaves.
+    /// stack: the word at `S+44`; the `edx` it leaves ([`leaves::query`]).
     async fn query(&mut self, object: u32, block: u32, word: u32) -> u32;
-    /// `1195c0`: `edx` the object, `ebx` the `edx` `119500` left.
+    /// `1195c0`: `edx` the object, `ebx` the `edx` `119500` left
+    /// ([`leaves::query_after`]).
     async fn query_after(&mut self, object: u32, block: u32);
     /// Reserves `bytes` more of the stack under the frame for the calls
     /// that follow, until reserved again (0 ends it): `119c10`'s own frame.
@@ -186,7 +194,7 @@ pub trait CreatureHost {
     async fn replica_physics(&mut self, object: u32);
     /// `b7360` (`OBJECT_WAKE`): `eax` the object.
     async fn wake_now(&mut self, object: u32);
-    /// `11a140`: `ebx` the object.
+    /// `11a140`: `ebx` the object ([`leaves::countdown_end`]).
     async fn countdown_end(&mut self, object: u32);
     /// `bba20` (`OBJECT_WAKE_FOR_POST`): `eax` the object.
     async fn wake(&mut self, object: u32);
@@ -211,6 +219,39 @@ pub trait CreatureHost {
     /// `1e5a60`: `eax` the block `1e68a0` filled (`S+24`), `ecx` a block
     /// (`S+14`) whose flags byte (`+4`) it sets, `ebx` body `+17c`.
     async fn ai_post_out(&mut self, block: u32, out: u32, state: u32);
+
+    // The callees of the leaves (`leaves`, `unparented`).
+    /// `1cb710`: `esi` the animation block, stack: the five words of
+    /// `args`; `ret 14`. The animation advances.
+    async fn advance(&mut self, anim: u32, args: [u32; 5]);
+    /// `2116c0`: `ecx` the object, stack: the block's two states; `ret 8`.
+    async fn pending(&mut self, object: u32, first: u32, second: u32);
+    /// `1cd070`: `eax` the state, `ecx` the animation block, stack: the
+    /// five words of `args`; `ret 14`. Its `eax` (`al` 1 when installed).
+    async fn install(&mut self, state: u32, anim: u32, args: [u32; 5]) -> u32;
+    /// `ba350`: `esi` the object, stack: the rate's bits; `ret 4`. Its `eax`.
+    async fn rate(&mut self, object: u32, rate: u32) -> u32;
+    /// `1ccba0`: `eax` the animation block. Its `eax`.
+    async fn transition_end(&mut self, anim: u32) -> u32;
+    /// `1faf80`, the AI frame: `eax` the object, `ebx` the out vector,
+    /// stack: the four words of `args`; `ret 10`. Its `eax`.
+    async fn ai_frame(&mut self, object: u32, out: u32, args: [u32; 4]) -> u32;
+    /// `118e80`: `eax` the object, `esi` the three-word out vector.
+    async fn node_position(&mut self, object: u32, out: u32);
+    /// `11f0d0`, the turn toward a target: `edi` the vector it starts
+    /// from, `esi` the target, `ebx` the out vector, stack: `dt` and the
+    /// two rates' bits; `ret c`.
+    async fn turn(&mut self, from: u32, target: u32, out: u32, args: [u32; 3]);
+    /// `11d180` with every register its own: `eax`, `esi`, `ebx`, `edi`,
+    /// stack: the direction; `ret 4`. Its `eax`.
+    async fn orient_from(&mut self, eax: u32, esi: u32, ebx: u32, edi: u32, direction: u32) -> u32;
+    /// `11ce20`, the angle between two vectors: `ecx` and `edx` the
+    /// vectors, `eax` as the caller leaves it; the angle in `xmm0`.
+    async fn angle(&mut self, eax: u32, first: u32, second: u32) -> f32;
+    /// `109290`: `edi` the object, `ebx` the facing vector, stack: the
+    /// two words of `args`; `ret 8`.
+    async fn type_vectors(&mut self, object: u32, facing: u32, args: [u32; 2]);
+
 }
 
 fn at(base: u32, off: u32) -> u32 {

@@ -664,7 +664,7 @@ mod tests {
             let mut w = film::file::FilmWriter::new(File::create(&path).unwrap(), &seed, 30).unwrap();
             w.push_tick(film::file::TICK_DIGEST, 1, &[None; SEATS]).unwrap();
             if tape {
-                let pads = vec![film::tape::PadRead { handle: 4, status: 0, packet: [0; film::tape::PACKET] }];
+                let pads = vec![film::tape::PadRead { handle: 4, status: 0, packet: [0; film::tape::PACKET], look: [0, 0] }];
                 w.tape(&film::tape::Tape { calls: Vec::new(), pads }).unwrap();
             }
             w.finish().unwrap();

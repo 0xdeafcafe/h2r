@@ -86,6 +86,9 @@ pub fn f32_from_f80(v: [u8; 10]) -> f32 {
 /// pages of the bodies the port left alone stay unwritten for the next entry
 /// ([`crate::object_writes`]).
 pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
+    // The player slots past the guest's two are in no guest memory: an entry the callee reaches finds them in
+    // the process's store.
+    sim_ai::guest::lend_more_player_slots(st.ai);
     cx.write(|mem| {
         st.ai.scatter(&mut *mem).unwrap_or_else(|e| panic!("{what}: scatter the AI: {e:?}"));
         if st.objects.is_dirty() {
@@ -104,6 +107,7 @@ pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
 /// the AI through [`crate::ai_reads::refresh`], a pool the callee left alone kept with the records
 /// the port loaded, so the next actor the port touches is not read from the guest again.
 pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
+    sim_ai::guest::take_back_more_player_slots(st.ai);
     cx.write(|mem| {
         crate::object_writes::sync(&mut *mem, st.objects);
         crate::ai_reads::refresh(&mut *mem, st.ai).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));

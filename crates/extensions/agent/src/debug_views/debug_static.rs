@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use agent_proto::debug::View;
+use level_geo::store::StructureSections;
 use map::{FourCC, Map, TagId};
 use tags::collision::{BSP_STRIDES, Bsp};
 use map::scenario_layout::{self as layout, BlockKind};
@@ -82,7 +83,10 @@ impl StaticViews {
         })();
         match structure {
             Ok((id, bytes, base)) => {
-                out.structure(id, &bytes, base, raw);
+                // A wide twin's sections are in the structure's `wgeo` tag
+                // (docs/engine/wide-geometry.md, "What the guest keeps").
+                let sections = StructureSections::read(map, raw, id).map_err(|e| e.to_string());
+                out.structure(id, &bytes, base, raw, sections);
                 match PathfindingData::read(map, id) {
                     Ok(Some(pf)) => out.nav = nav_edges(&pf.vertices, &pf.links),
                     Ok(None) => out.failed(
@@ -182,7 +186,14 @@ impl StaticViews {
         }
     }
 
-    fn structure(&mut self, id: TagId, bytes: &[u8], base: u32, raw: &mut dyn RawSource) {
+    fn structure(
+        &mut self,
+        id: TagId,
+        bytes: &[u8],
+        base: u32,
+        raw: &mut dyn RawSource,
+        sections: std::result::Result<StructureSections, String>,
+    ) {
         self.structure = Some(id.0);
         let view = TagView::new(bytes, base);
         if let Err(error) = self
@@ -193,11 +204,19 @@ impl StaticViews {
             self.barriers.clear();
             self.failed(&[View::CollisionGeometry, View::InvisibleBarriers], &error);
         }
+        let sections = match sections {
+            Ok(sections) => sections,
+            Err(error) => {
+                self.geometry_edges.clear();
+                self.errors.push((View::GeometryEdges, error));
+                return;
+            }
+        };
         let render = [0x9c, 0x138, 0x140]
             .into_iter()
             .try_for_each(|at| descriptor(&view, at).map(|_| ()))
             .and_then(|()| StructureRender::decode(id, &TagView::new(bytes, base)))
-            .and_then(|bsp| self.drawn_parts(&bsp, raw));
+            .and_then(|bsp| self.drawn_parts(&bsp, &sections, raw));
         if let Err(error) = render {
             self.geometry_edges.clear();
             self.failed(&[View::GeometryEdges], &error);
@@ -289,26 +308,32 @@ impl StaticViews {
         Ok(())
     }
 
-    fn drawn_parts(&mut self, bsp: &StructureRender, raw: &mut dyn RawSource) -> Result<()> {
+    fn drawn_parts(
+        &mut self,
+        bsp: &StructureRender,
+        sections: &StructureSections,
+        raw: &mut dyn RawSource,
+    ) -> Result<()> {
         let material_count = Some(bsp.material_count as usize);
         let mut bytes_left = MAX_DECODE_BYTES;
         let mut work = MAX_PLACED_LINES;
-        let mut read = |header: &GeometryHeader| -> Result<Option<Vec<Edge>>> {
+        let mut read = |definition: bool, index: usize, header: &GeometryHeader| -> Result<Option<Vec<Edge>>> {
             // Distinct headers may reference the same (potentially large) raw resource.
             if header.block.block.is_some() {
                 charge_bytes(&mut bytes_left, u64::from(header.block.block_size))?;
             }
-            header
-                .load(raw, material_count)?
-                .as_ref()
-                .map(render_edges)
-                .transpose()
+            let section = if definition {
+                sections.definition(index, header, raw, material_count)?
+            } else {
+                sections.cluster(index, header, raw, material_count)?
+            };
+            section.as_ref().map(render_edges).transpose()
         };
-        for cluster in &bsp.clusters {
+        for (ci, cluster) in bsp.clusters.iter().enumerate() {
             if self.geometry_edges.len() == MAX_LINES {
                 return Ok(());
             }
-            if let Some(mesh) = read(&cluster.geometry)? {
+            if let Some(mesh) = read(false, ci, &cluster.geometry)? {
                 place(
                     &mut self.geometry_edges,
                     &mesh,
@@ -324,9 +349,9 @@ impl StaticViews {
         for instance in &bsp.instances {
             grouped[instance.definition as usize].push(instance);
         }
-        for (definition, placements) in bsp.instance_definitions.iter().zip(grouped) {
+        for (di, (definition, placements)) in bsp.instance_definitions.iter().zip(grouped).enumerate() {
             if !placements.is_empty()
-                && let Some(mesh) = read(&definition.geometry)?
+                && let Some(mesh) = read(true, di, &definition.geometry)?
             {
                 for instance in placements {
                     if self.geometry_edges.len() == MAX_LINES {

@@ -39,15 +39,15 @@ impl Kind {
     }
 }
 
-/// What the Playlists page says with no playlist file open.
-pub const PLAYLISTS_EMPTY: &str = "No playlist file is open: open one, start from the default lineup, or start a blank file";
-
 /// The one command a state offers: what fills an empty panel, or what
 /// fixes an error. The window runs it (`ui::Studio::run_fix`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fix {
     /// File > Open disc or map.
     OpenSource,
+    /// File > Open maps folder: offered beside [`Fix::OpenSource`] where a
+    /// folder of maps fills the page as well.
+    OpenFolder,
     /// Show Project, where the levels are picked.
     ShowLevels,
     /// The Problems panel's Check.
@@ -56,6 +56,8 @@ pub enum Fix {
     NewPlaylist,
     /// Start Studio's own game on the open map.
     StartGame,
+    /// Open the bar's game link menu, where a running game is paired.
+    PairGame,
     /// Bring the Log forward.
     ShowLog,
 }
@@ -64,10 +66,12 @@ impl Fix {
     pub fn id(self) -> &'static str {
         match self {
             Fix::OpenSource => "open_source",
+            Fix::OpenFolder => "open_folder",
             Fix::ShowLevels => "show_levels",
             Fix::CheckProblems => "check_problems",
             Fix::NewPlaylist => "new_playlist",
             Fix::StartGame => "start_game",
+            Fix::PairGame => "pair_game",
             Fix::ShowLog => "show_log",
         }
     }
@@ -75,11 +79,13 @@ impl Fix {
     /// The button's label: sentence case, no full stop.
     pub fn label(self) -> &'static str {
         match self {
-            Fix::OpenSource => "Open a disc or scenario...",
+            Fix::OpenSource => "Open disc or map...",
+            Fix::OpenFolder => "Open maps folder...",
             Fix::ShowLevels => "Show the levels",
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
             Fix::StartGame => "Start the game",
+            Fix::PairGame => "Pair a game...",
             Fix::ShowLog => "Show the log",
         }
     }
@@ -692,12 +698,16 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
-            // One empty state, on the list: it offers Open, the default
-            // lineup and a blank file (`ui::playlists::list`); the panes
-            // beside it wait quietly.
-            P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector if self.hoppers.is_open() => State::Ready,
-            P::PlaylistList => State::empty_with(PLAYLISTS_EMPTY, Fix::NewPlaylist),
-            P::PlaylistEntries | P::PlaylistInspector => State::empty(PLAYLISTS_EMPTY).quiet(),
+            // The entries in the middle ask for the file, once; the list
+            // (whose strip opens one) and the inspector wait quietly.
+            P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
+                if self.hoppers.is_open() {
+                    State::Ready
+                } else {
+                    let state = State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist);
+                    if panel == P::PlaylistEntries { state } else { state.quiet() }
+                }
+            }
             P::ScreenList | P::HudList => State::Ready,
             P::ScreenPreview => {
                 if self.ui_screens.pick.is_some() || self.ui_screens.gallery.at.is_some() {
@@ -718,7 +728,12 @@ impl App {
                 if self.hud.session.is_some() {
                     State::Ready
                 } else {
-                    let state = State::empty("Pick a map in the list to see its HUDs");
+                    // With no map to choose, the one way to get some.
+                    let state = if self.maps().is_empty() && self.packages().is_empty() {
+                        State::empty_with("No maps to choose from. Open a disc, a map or a folder of maps", Fix::OpenSource)
+                    } else {
+                        State::empty("Choose a map on the left to see its HUDs")
+                    };
                     if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }
@@ -885,6 +900,7 @@ mod tests {
     fn every_fix_and_panel_has_its_own_id_and_a_sentence_case_label() {
         let fixes = [
             Fix::OpenSource,
+            Fix::OpenFolder,
             Fix::ShowLevels,
             Fix::CheckProblems,
             Fix::NewPlaylist,
