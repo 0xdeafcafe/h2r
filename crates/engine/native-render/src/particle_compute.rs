@@ -764,8 +764,8 @@ impl ParticleDraw {
             // Soft: the fade drops what is behind the scene's surface, so
             // the main pipeline tests nothing on the attachment; the early
             // one keeps the test, its W in the clip z.
-            let pipeline = build("vs", entry, false);
-            let early = Some(build("vs_early", entry, true));
+            let pipeline = build("vs_soft", entry, false);
+            let early = Some(build("vs_early_soft", entry, true));
             return Self { pipeline, early, frame: plan.frame(), lit, soft: true };
         }
         let pipeline = build("vs", plan.fragments[usize::from(w_buffered)], true);
@@ -821,9 +821,11 @@ impl ParticleDraw {
         self.bind_soft(device, system, view, texture, sampler, frame, light, None)
     }
 
-    /// [`ParticleDraw::bind_frame`] with the scene's depth a soft draw reads
-    /// (a depth-only view of the pass's depth attachment; a soft draw
-    /// without one is a bug: it panics, another ignores it).
+    /// [`ParticleDraw::bind_frame`] with the depths a soft draw reads: the
+    /// scene's (a depth-only view of the pass's depth attachment) and the
+    /// transparent surfaces' (`crate::surface_depth`; with none drawn, any
+    /// depth texture, which the draw then does not read). A soft draw
+    /// without them is a bug: it panics; another ignores them.
     #[allow(clippy::too_many_arguments)]
     pub fn bind_soft(
         &self,
@@ -834,11 +836,11 @@ impl ParticleDraw {
         sampler: &wgpu::Sampler,
         frame: Option<&wgpu::TextureView>,
         light: Option<&crate::particle_light::LitResources>,
-        depth: Option<&wgpu::TextureView>,
+        depth: Option<(&wgpu::TextureView, &wgpu::TextureView)>,
     ) -> DrawBinding {
         let frame = self.frame.then(|| frame.expect("a distortion draw binds the frame copy"));
         let light = self.lit.then(|| light.expect("a lit draw binds the sun and the smoke"));
-        let depth = self.soft.then(|| depth.expect("a soft draw binds the scene's depth"));
+        let depth = self.soft.then(|| depth.expect("a soft draw binds the scene's and the surfaces' depths"));
         let groups = |pipeline: &wgpu::RenderPipeline| {
             let layout = pipeline.get_bind_group_layout(0);
             [0, 1].map(|i: usize| {
@@ -855,8 +857,9 @@ impl ParticleDraw {
                 if let Some(light) = light {
                     entries.extend(light.entries());
                 }
-                if let Some(depth) = depth {
-                    entries.push(wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(depth) });
+                if let Some((scene, surfaces)) = depth {
+                    entries.push(wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(scene) });
+                    entries.push(wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(surfaces) });
                 }
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("particle draw"),

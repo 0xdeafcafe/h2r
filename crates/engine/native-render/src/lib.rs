@@ -195,6 +195,9 @@ pub mod particle_mirror;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
 pub mod sprite_stack;
+// The transparent surfaces' depth the soft particles read.
+#[cfg(feature = "gpu")]
+pub mod surface_depth;
 #[cfg(feature = "gpu")]
 pub mod particle_ranges;
 #[cfg(feature = "gpu")]

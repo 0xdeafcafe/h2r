@@ -376,6 +376,10 @@ pub struct View {
     /// pixel, which the distortion draw offsets its frame read by
     /// (`particle_set::view` leaves 1).
     pub eye: [f32; 4],
+    /// The view's viewport in target texels, `(x, y, width, height)`:
+    /// where a soft draw finds a particle centre's pixel in the
+    /// surfaces' depth ([`depth::SURFACES`]; `particle_set::view` leaves 0).
+    pub viewport: [f32; 4],
 }
 
 impl View {
@@ -437,6 +441,9 @@ pub mod depth {
     pub const FLOOR: u32 = 1;
     /// Out-of-range W is clamped to the clip range, not culled.
     pub const CLAMP: u32 = 2;
+    /// The soft draw reads the transparent surfaces' depth
+    /// (`crate::surface_depth`): set where the view drew one.
+    pub const SURFACES: u32 = 4;
 }
 
 /// The system's counters on the GPU (`State` in WGSL).

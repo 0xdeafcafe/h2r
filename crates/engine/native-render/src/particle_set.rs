@@ -136,6 +136,7 @@ pub fn view(camera: &RenderCamera) -> View {
         w_row: [clip[0][3] * k, clip[1][3] * k, clip[2][3] * k, clip[3][3] * k],
         depth: [rule.full_scale, 0.0, rule.full_scale, depth::FLOOR as f32],
         eye: [camera.position[0], camera.position[1], camera.position[2], 1.0],
+        viewport: [0.0; 4],
     }
 }
 
