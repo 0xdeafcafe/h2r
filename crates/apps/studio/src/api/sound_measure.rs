@@ -36,7 +36,7 @@ const MEASURE: MethodDef = def(
     m::SOUND_MEASURE,
     "A sound's levels against the open map's sounds of its class: peak and RMS (dBFS), integrated and loudest-block loudness (LUFS, BS.1770-4), duration and full-scale samples, the same numbers' spread over the reference set and a verdict (`loud` past its p90 by more than 1 dB). Measures a snd! tag of the map the Tags tool shows (each permutation of `range`, or one), one of our WAV clips (`clip`: pogo/spring, announcer/superbounce; an unknown one's error lists them all) or a WAV file (`path`). Nothing plays",
     r#"{"tag?":"string","clip?":"string","path?":"string","range?":"integer","permutation?":"integer","class?":"integer (the reference set's class; default the tag's, every class for a clip or file)","limit?":"integer (reference sounds decoded, default 32, at most 512)"}"#,
-    r#"{"target":"string","from":"tag|clip|file","class":"integer|null","levels":"{peak_dbfs,rms_dbfs,lufs,max_momentary_lufs,duration_ms,clipped,frames,rate,channels}","permutations?":"[{range,permutation,levels}|{range,permutation,refusal}]","reference":"{class,considered,decoded,skipped,lufs:{p10,p50,p90,max}|null,peak_dbfs:{p10,p50,p90,max}|null,loudest:[{tag,lufs}],why?}","verdict":"{level:loud|quiet|ok|no_reference,over_p90_db,peak_over_p90_db,text}"}"#,
+    r#"{"target":"string","from":"tag|clip|file","class":"integer|null","levels":"{peak_dbfs,rms_dbfs,lufs,max_momentary_lufs,duration_ms,clipped,clip_runs,frames,rate,channels}","permutations?":"[{range,permutation,levels}|{range,permutation,refusal}]","reference":"{class,considered,decoded,skipped,lufs:{p10,p50,p90,max}|null,peak_dbfs:{p10,p50,p90,max}|null,loudest:[{tag,lufs}],why?}","verdict":"{level:loud|quiet|ok|no_reference,over_p90_db,peak_over_p90_db,text}"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster"}"#,
 );
 
@@ -84,6 +84,7 @@ pub fn levels_json(l: &Levels) -> Value {
         "max_momentary_lufs": round1(l.max_momentary_lufs),
         "duration_ms": l.duration_ms,
         "clipped": l.clipped,
+        "clip_runs": l.clip_runs,
         "frames": l.frames,
         "rate": l.rate,
         "channels": l.channels,

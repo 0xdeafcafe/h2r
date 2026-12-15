@@ -181,7 +181,26 @@ fn a_real_sounds_wave_tab_at_1440_and_900() {
         let w = size[0] as u32;
         assert!(h.scene.find("##tag-tab-wave").is_ok(), "{w}: a sound opens on Wave");
         assert!(h.scene.find("##sound-wave").is_ok(), "{w}: {name}'s waveform is drawn");
-        eprintln!("{name}: {w} wide");
+        // The permutations are a table's rows; only speech has the Lines
+        // pane; each take's full-scale samples and clipped runs.
+        let info = app.sound_info(id).unwrap();
+        let rows = app.sound_rows(id).unwrap();
+        if rows.len() > 1 {
+            assert!(h.scene.find("##sound-perm-0-0").is_ok(), "{w}: the Permutations table's first row");
+        }
+        let speech = crate::ui::sound::is_dialogue(&info, &rows);
+        if !speech {
+            assert!(h.scene.find("##sound-line-new").is_err(), "{w}: class {} is not speech: no Lines pane", info.class);
+        }
+        for r in &rows {
+            if let Ok(l) = &r.levels {
+                eprintln!(
+                    "{name} [{}.{}]: peak {:.1} dBFS, {} samples at full scale, {} clipped runs",
+                    r.range, r.permutation, l.peak_dbfs, l.clipped, l.clip_runs
+                );
+            }
+        }
+        eprintln!("{name}: {w} wide, class {}, flags {:#06x}", info.class, info.flags);
         h.screenshot(&mut app, 4, &shots.join(format!("tag-wave-{w}.png"))).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
