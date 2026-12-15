@@ -217,6 +217,13 @@ impl VariantEditor {
         }
     }
 
+    /// Opens `v`, a record made elsewhere (a game type's preset,
+    /// `game_type::record_for_preset`), as a new variant to edit and read
+    /// back.
+    pub fn open_record(&mut self, v: GameVariant) {
+        self.open(Origin::New, v);
+    }
+
     pub fn open_builtin(&mut self, i: usize) {
         if let Some(v) = self.builtins.get(i).cloned() {
             self.copy_name = format!("{} copy", strip_icon(&v.name()));

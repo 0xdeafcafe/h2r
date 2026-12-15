@@ -20,10 +20,12 @@ pub(crate) fn entry(gamertag: &str) -> LocalEntry {
 }
 
 /// A Live that knows one gamertag and its code, and keeps what is sent.
+/// `admin` is whether it counts that account one of its admins.
 #[derive(Default)]
 pub(crate) struct Fake {
     pub sent: Mutex<Vec<(String, Option<usize>)>>,
     pub refuse_with: Mutex<Option<String>>,
+    pub admin: Mutex<bool>,
 }
 
 impl LiveClient for Fake {
@@ -33,6 +35,10 @@ impl LiveClient for Fake {
         } else {
             Err("Wrong code. Wait for the next one and try again.".into())
         }
+    }
+
+    fn is_admin(&self, _: &LocalEntry) -> Result<bool, String> {
+        Ok(*self.admin.lock().unwrap())
     }
 
     fn upload(&self, _: &LocalEntry, document: &str, preview: Option<&[u8]>) -> Result<Uploaded, String> {
@@ -47,6 +53,39 @@ impl LiveClient for Fake {
 pub(crate) fn account() -> (LiveAccount, Arc<MemoryVault>, Arc<Fake>) {
     let (vault, fake) = (Arc::new(MemoryVault::default()), Arc::new(Fake::default()));
     (LiveAccount::with(vault.clone(), fake.clone()), vault, fake)
+}
+
+/// An account signed in to a fake Live as one of its admins: what an
+/// app needs to call `playlist.*` or see the Live menu's Playlists row.
+pub(crate) fn admin() -> LiveAccount {
+    let (mut live, _, fake) = account();
+    *fake.admin.lock().unwrap() = true;
+    live.sign_in("Maker", "123456", "https://live.test").unwrap();
+    live
+}
+
+#[test]
+fn an_admin_sign_in_reports_admin_and_sign_out_clears_it() {
+    let (mut live, vault, fake) = account();
+    assert!(!live.is_admin(), "signed out is no admin");
+    live.sign_in("Maker", "123456", "https://live.test").unwrap();
+    assert!(!live.is_admin(), "Live does not count Maker an admin");
+    live.sign_out().unwrap();
+
+    *fake.admin.lock().unwrap() = true;
+    live.sign_in("Maker", "123456", "https://live.test").unwrap();
+    assert!(live.is_admin());
+    // A sign-in kept from an earlier run asks Live again.
+    let mut next = LiveAccount::with(vault.clone(), fake.clone());
+    assert!(!next.is_admin(), "not known before the vault is read");
+    assert!(next.admin_now());
+    live.sign_out().unwrap();
+    assert!(!live.is_admin(), "sign out clears it");
+
+    // On its thread the answer comes with the sign-in.
+    live.start_sign_in("Maker", "123456", "https://live.test").unwrap();
+    assert_eq!(finished(&mut live).unwrap(), "Signed in to Live as Maker");
+    assert!(live.is_admin());
 }
 
 #[test]

@@ -16,6 +16,8 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
         method.name,
         m::UI_PALETTE // The bar's own compatibility entry point.
             | m::STATUS | m::METHODS | m::LOG | m::SHELL_MENUS | m::SHELL_DIALOGS
+            // The bar's own Enter: a row of it would send the bar's text to itself.
+            | m::SHELL_COMMAND
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM

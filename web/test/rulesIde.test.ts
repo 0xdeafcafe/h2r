@@ -159,7 +159,7 @@ describe("the request client", () => {
     const c = new IdeClient(() => "/v1", f, NO_DELAY);
     const a = await c.request("complete", "src", 1, { line: 2, character: 4 });
     expect(a).toEqual([{ label: "score", kind: 3 }]);
-    expect(calls[0]).toEqual({ url: "/v1/rules/ide", body: { source: "src", op: "complete", line: 2, character: 4 } });
+    expect(calls[0]).toEqual({ url: "/v1/game-types/ide", body: { source: "src", op: "complete", line: 2, character: 4 } });
     await c.request("complete", "src", 1, { line: 2, character: 4 });
     expect(calls).toHaveLength(1);
     await c.request("complete", "src", 1, { line: 2, character: 5 });
@@ -407,12 +407,12 @@ describe("the mock's IDE route", async () => {
   test("the routes", async () => {
     const r = new MockRules(new World());
     const u = (p: string) => new URL(`http://mock${p}`);
-    const legend = await r.handle(new Request("http://mock/v1/rules/ide/legend"), u("/v1/rules/ide/legend"));
+    const legend = await r.handle(new Request("http://mock/v1/game-types/ide/legend"), u("/v1/game-types/ide/legend"));
     expect(legend!.body).toEqual({ legend: MOCK_LEGEND });
-    const post = (body: unknown) => new Request("http://mock/v1/rules/ide", { method: "POST", body: JSON.stringify(body) });
-    const ok = await r.handle(post({ source: SRC, op: "hover", line: 5, character: 6 }), u("/v1/rules/ide"));
+    const post = (body: unknown) => new Request("http://mock/v1/game-types/ide", { method: "POST", body: JSON.stringify(body) });
+    const ok = await r.handle(post({ source: SRC, op: "hover", line: 5, character: 6 }), u("/v1/game-types/ide"));
     expect(ok!.status).toBe(200);
-    const bad = await r.handle(post({ source: SRC, op: "fly", line: 0, character: 0 }), u("/v1/rules/ide"));
+    const bad = await r.handle(post({ source: SRC, op: "fly", line: 0, character: 0 }), u("/v1/game-types/ide"));
     expect(bad!.status).toBe(400);
   });
 
@@ -435,8 +435,8 @@ describe("the mock's IDE route", async () => {
     expect(mockRename(fixed, 2, 8, "if")).toBe("if is a keyword");
     expect(mockRename(fixed, 2, 8, "core")).toBe("core is declared already");
     const r = new MockRules(new World());
-    const post = (body: unknown) => new Request("http://mock/v1/rules/ide", { method: "POST", body: JSON.stringify(body) });
-    const u = new URL("http://mock/v1/rules/ide");
+    const post = (body: unknown) => new Request("http://mock/v1/game-types/ide", { method: "POST", body: JSON.stringify(body) });
+    const u = new URL("http://mock/v1/game-types/ide");
     expect((await r.handle(post({ source: fixed, op: "rename", line: 2, character: 8, new_name: "wall" }), u))!.status).toBe(200);
     const no = await r.handle(post({ source: fixed, op: "rename", line: 2, character: 8, new_name: "1x" }), u);
     expect(no!.status).toBe(400);

@@ -432,8 +432,8 @@ fn remove_line(m: &Model, at: usize, title: &str, out: &mut Vec<Fix>) {
     out.push(fix(title, vec![edit(m, from, to, "")]));
 }
 
-/// Removes the setting that starts at `pos` in the `settings` block: its
-/// whole line when it is alone on it, else it and its `;`.
+/// Removes the setting that starts at `pos` in the `settings` block or a
+/// preset: its whole line when it is alone on it, else it and its `;`.
 fn remove_setting(m: &Model, pos: Pos, out: &mut Vec<Fix>) {
     let at = m.byte(pos);
     let i = m.ci(at);
@@ -466,7 +466,12 @@ fn remove_setting(m: &Model, pos: Pos, out: &mut Vec<Fix>) {
         }
     };
     let name = m.text(first);
-    out.push(fix(format!("Remove `{name}` from the settings"), vec![cut]));
+    let preset = m.script.presets.iter().find(|p| p.lines.iter().any(|l| l.pos == pos));
+    let title = match preset {
+        Some(p) => format!("Remove `{name}` from preset \"{}\"", p.name),
+        None => format!("Remove `{name}` from the settings"),
+    };
+    out.push(fix(title, vec![cut]));
 }
 
 /// Removes the name at `pos` from the `quick` line, with its comma, and

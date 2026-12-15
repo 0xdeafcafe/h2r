@@ -15,7 +15,7 @@ impl Studio {
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
+            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder => None,
@@ -31,8 +31,7 @@ impl Studio {
                 .then_some("Edit a HUD widget before exporting"),
             ImportPng | ExportPng if app.surface() != Surface::Textures => Some("Switch to Textures"),
             ImportPng | ExportPng => app.textures.layer().is_none().then_some("Select a bitmap layer"),
-            OpenPlaylist | ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
-            OpenPlaylist => None,
+            ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
             Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
@@ -112,9 +111,6 @@ impl Studio {
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)
-            }
-            OpenPlaylist => {
-                actions.extend(playlists::open_dialog(self.dialogs).map(Action::OpenHopper))
             }
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),

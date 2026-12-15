@@ -1664,3 +1664,265 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     drop(turn);
 }
+
+/// A fake Rush for the one bar's shots: Claude signed in or not, a
+/// session it starts and lists, a transcript that grows with each send,
+/// and sends that go through, hold until released, or fail.
+mod fake_rush {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    use crate::app::rush_run::{Invocation, Runner};
+
+    pub const OK: u8 = 0;
+    pub const HOLD: u8 = 1;
+    pub const FAIL: u8 = 2;
+
+    #[derive(Clone)]
+    pub struct Fake {
+        pub signed: Arc<AtomicU8>,
+        pub send: Arc<AtomicU8>,
+        session: Arc<Mutex<Option<String>>>,
+        entries: Arc<Mutex<Vec<Value>>>,
+        cwd: String,
+    }
+
+    /// The agent's answer to `message`, as a short transcript would read.
+    fn reply(message: &str) -> Vec<Value> {
+        vec![
+            json!({"who": "tool", "tool": "studio", "text": "encounters.list {\"squad\": \"bridge_grunts\"}"}),
+            json!({"who": "tool", "tool": "studio", "text": "encounters.edit set aggression 0.4 -> 0.8"}),
+            json!({"who": "agent", "text": format!(
+                "Done for \u{201c}{}\u{201d}: I staged the change and put it up as review 12. Accept it in the Review panel when it looks right.",
+                message.chars().take(60).collect::<String>()
+            )}),
+        ]
+    }
+
+    impl Fake {
+        pub fn new(cwd: &std::path::Path, signed: bool) -> Self {
+            Self {
+                signed: Arc::new(AtomicU8::new(signed as u8)),
+                send: Arc::new(AtomicU8::new(OK)),
+                session: Arc::default(),
+                entries: Arc::default(),
+                cwd: cwd.display().to_string(),
+            }
+        }
+
+        pub fn runner(&self) -> Runner {
+            let me = self.clone();
+            Arc::new(move |inv: &Invocation| {
+                let a: Vec<&str> = inv.args.iter().map(String::as_str).collect();
+                Ok(match a.as_slice() {
+                    ["--version"] => (true, "rush 0.1.0-beta.41 (57b303767b01)".into()),
+                    ["spawn", "claude", ..] => (true, format!("{{\"loggedIn\": {}}}", me.signed.load(Ordering::SeqCst) == 1)),
+                    ["spawn", "codex", ..] => (false, "Not logged in".into()),
+                    ["session", "info", ..] => (false, String::new()),
+                    ["session", "start", rest @ ..] => {
+                        let id = rest.windows(2).find(|w| w[0] == "--session-id").map(|w| w[1].to_owned());
+                        *me.session.lock().unwrap() = id;
+                        (true, "{}".into())
+                    }
+                    ["session", "list", ..] => {
+                        let rows: Vec<Value> = me.session.lock().unwrap().iter().map(|id| json!({
+                            "id": crate::app::chat_session::short_id(id), "sessionId": id,
+                            "meta": {"studio": "chat"}, "cwd": me.cwd, "kind": "claude", "name": "Studio",
+                            "state": "idle", "updatedAt": "2026-12-15T10:42:00Z",
+                        })).collect();
+                        (true, json!(rows).to_string())
+                    }
+                    ["session", "read", ..] => (true, json!({"agent": "claude", "entries": *me.entries.lock().unwrap()}).to_string()),
+                    ["session", "send", ..] => {
+                        while me.send.load(Ordering::SeqCst) == HOLD {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        if me.send.load(Ordering::SeqCst) == FAIL {
+                            return Ok((false, "rush: session 0f1e2d3c is not running (exit 1)".into()));
+                        }
+                        let message = inv.input.clone().unwrap_or_default();
+                        let mut entries = me.entries.lock().unwrap();
+                        entries.push(json!({"who": "you", "text": message}));
+                        entries.extend(reply(&message));
+                        (true, String::new())
+                    }
+                    _ => (true, String::new()),
+                })
+            })
+        }
+    }
+}
+
+/// The one bar (docs/apps/studio/studio-chat.md, "One bar"): the command
+/// bar with a command that matches, with a sentence nothing matches (the
+/// Ask row first), while it sends, and the Agent panel with the reply and
+/// the bar as its input; at 1440 by 900, 900 and 720 wide; signed out, a
+/// failed send and a long message. Rush is a fake: nothing reaches a real
+/// session. The PNGs go to `<temp>/studio-one-bar-shots/`.
+#[test]
+fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
+    use crate::app::chat_session::SendState;
+    use dear_imgui_rs::Key;
+    use fake_rush::{FAIL, Fake, HOLD, OK};
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join("studio-one-bar-shots");
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("one-bar-shots");
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    let rush = PathBuf::from("/opt/homebrew/bin/rush");
+    let fake = Fake::new(&app.chat_cwd(), true);
+    h.studio.fake_chat(fake.runner(), rush.clone());
+
+    let open = |h: &mut Headless, app: &mut App, query: &str| {
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(app, &Step::Key(Key::K, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(app, 2).unwrap();
+        h.step(app, &Step::Type(query.into())).unwrap();
+        h.frames(app, 30).unwrap();
+    };
+    // Frames in real time until `done`, the fake's threads answering.
+    let until = |h: &mut Headless, app: &mut App, what: &str, done: &dyn Fn(&App) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(app) {
+            assert!(Instant::now() < deadline, "{what}");
+            h.frames(app, 1).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let settle = |h: &mut Headless, app: &mut App| {
+        for _ in 0..40 {
+            h.frames(app, 1).unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+    let bar_open = |h: &Headless| h.scene.find("win:###palette").is_ok();
+    let has = |h: &Headless, label: &str| h.scene.items.iter().any(|i| i.label.contains(label));
+    let state = |app: &App| app.chat_sent.as_ref().map(|s| s.state.clone());
+
+    // No session yet: the Agent panel's start, with the bar as its input.
+    h.studio.open_chat();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
+    assert!(has(&h, "Ask in the command bar###agent-bar"), "the start view has the bar's button");
+    assert!(!has(&h, "##agent-draft"), "no text box of its own");
+
+    let sentence = "make the grunts on the bridge more aggressive";
+    for (size, tag) in [([1440.0, 900.0], "1440"), ([900.0, 700.0], "900")] {
+        h.resize(size);
+        // A command that matches: it runs on Enter, the Ask row under it.
+        open(&mut h, &mut app, "scene outliner");
+        shot(&mut h, &mut app, &dir, &format!("01-command-match-{tag}"));
+        assert!(has(&h, "##palette-ask-"), "the Ask row is offered");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        // A sentence nothing matches: the Ask row first.
+        open(&mut h, &mut app, sentence);
+        shot(&mut h, &mut app, &dir, &format!("02-no-match-{tag}"));
+        // Enter sends; the bar says so while Rush has it.
+        fake.send.store(HOLD, Ordering::SeqCst);
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        until(&mut h, &mut app, "the send starts", &|a| state(a) == Some(SendState::Sending));
+        h.frames(&mut app, 3).unwrap();
+        shot(&mut h, &mut app, &dir, &format!("03-sending-{tag}"));
+        assert!(bar_open(&h), "the bar stays while it sends");
+        // Rush takes it: the bar closes on the Agent panel and its reply.
+        fake.send.store(OK, Ordering::SeqCst);
+        until(&mut h, &mut app, "the send ends", &|a| state(a) == Some(SendState::Sent));
+        settle(&mut h, &mut app);
+        assert!(!bar_open(&h), "the bar closes once Rush has it");
+        shot(&mut h, &mut app, &dir, &format!("04-agent-reply-{tag}"));
+        assert!(has(&h, "##agent-bar") && !has(&h, "##agent-draft"));
+    }
+
+    // A long message, at 900: the row cuts it, the preview and card wrap it.
+    let long = "Go through every squad on the bridge and in the hangar, make the grunts more aggressive and the elites \
+        more careful, give the jackals on the upper walkway beam rifles, move the second wave's spawn behind the crates so \
+        they do not drop in front of the player, and then check the encounter and put the whole change up for review \
+        with one line per squad saying what changed and why";
+    open(&mut h, &mut app, long);
+    shot(&mut h, &mut app, &dir, "05-long-text-bar-900");
+    fake.send.store(HOLD, Ordering::SeqCst);
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the long send starts", &|a| state(a) == Some(SendState::Sending));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "06-long-text-sending-900");
+    fake.send.store(OK, Ordering::SeqCst);
+    until(&mut h, &mut app, "the long send ends", &|a| state(a) == Some(SendState::Sent));
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "07-long-text-reply-900");
+
+    // A send Rush refuses: the card says so and keeps the message.
+    fake.send.store(FAIL, Ordering::SeqCst);
+    open(&mut h, &mut app, "rename the blaster to plasma rifle");
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the send fails", &|a| matches!(state(a), Some(SendState::Failed(_))));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "08-send-failed-900");
+    assert!(bar_open(&h), "a failed send stays on screen");
+    assert!(app.has_chat_messages(), "and the message is kept");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "09-send-failed-panel-900");
+    // The panel's Try again sends the kept message.
+    fake.send.store(OK, Ordering::SeqCst);
+    let again = h.scene.items.iter().find(|i| i.label.starts_with("Try again")).expect("Try again").label.clone();
+    h.step(&mut app, &Step::Click(again, Button::Left)).unwrap();
+    until(&mut h, &mut app, "the kept message goes", &|a| state(a) == Some(SendState::Sent));
+    settle(&mut h, &mut app);
+
+    // Narrow: 720 wide.
+    h.resize([720.0, 640.0]);
+    open(&mut h, &mut app, "why is the warthog so slow on this map");
+    shot(&mut h, &mut app, &dir, "10-narrow-no-match-720");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "11-narrow-panel-720");
+
+    // Signed out, with no session: the panel's card, then the bar warns
+    // and its send waits for the sign-in.
+    h.resize([1440.0, 900.0]);
+    while app.next_chat_message().is_some() {}
+    app.set_chat_session(None);
+    app.chat_sent = None;
+    let out = Fake::new(&app.chat_cwd(), false);
+    h.studio.fake_chat(out.runner(), rush);
+    h.studio.open_chat();
+        settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "12-signed-out-no-session-panel-1440");
+    open(&mut h, &mut app, sentence);
+    shot(&mut h, &mut app, &dir, "13-signed-out-bar-1440");
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the sign-in card after a send", &|a| a.chat_link == crate::app::chat_session::ChatLink::SignedOut);
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "14-signed-out-waiting-1440");
+    assert!(bar_open(&h) && app.has_chat_messages(), "it waits for the sign-in");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "15-signed-out-panel-1440");
+    // Now the bar knows: its Ask row says the message waits for a sign-in.
+    open(&mut h, &mut app, "and add a second wave");
+    shot(&mut h, &mut app, &dir, "16-signed-out-bar-known-1440");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    // A message some API methods hold every word of: they wait behind
+    // one "Show N API methods" row under the Ask row.
+    open(&mut h, &mut app, "open the map");
+    shot(&mut h, &mut app, &dir, "17-ask-first-methods-hidden-1440");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    drop(turn);
+}

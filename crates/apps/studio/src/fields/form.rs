@@ -2,9 +2,8 @@
 //! tool's shape of the field panel. Every list of the element shown is a
 //! bar on the page ([`super::block_bar`]) that folds, with the element it
 //! shows picked from a drop-down and the fields of that element under it,
-//! so a tag reads top to bottom on one scroll; a section whose struct has
-//! a `doc=` gets its note in a box over its fields; and a tag the first
-//! edit brought into the project shows a chip.
+//! so a tag reads top to bottom on one scroll; and a section whose struct
+//! has a `doc=` gets its note in a box over its fields.
 //!
 //! [`Shown`] is which bars are open and which element each shows. It is
 //! kept with the panel's settings ([`super::Settings::form`]), so the
@@ -19,19 +18,7 @@ use tags::registry::{Kind, Layout};
 
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
-use crate::play::LinkTone;
 use crate::theme;
-
-/// The chip of a tag that is in the project.
-pub const IN_PROJECT: &str = "In project";
-/// What the chip says on hover.
-pub const IN_PROJECT_WHY: &str = "This tag differs from the disc's: its changes are the project's. \
-     Undoing them all gives the disc's tag back.";
-
-/// The chip the form shows for `tag`: none for a tag as the disc ships it.
-pub fn project_chip(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
-    doc.in_project(tag).then_some(IN_PROJECT)
-}
 
 /// Which bars are open and the element each shows, by tag and the list's
 /// `tag.set` path (`parts`, `parts[0].bones`). A list not in it is folded
@@ -391,11 +378,10 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
 }
 
 impl Cx<'_, '_> {
-    /// The page's first line: the project chip. Notes the lists of the
-    /// element shown for the search row's expand and collapse buttons
+    /// Notes the lists of the element shown for the search row's expand
+    /// and collapse buttons
     /// ([`PanelState::apply_expand`]).
     pub(super) fn form_head(&mut self, layout: &Layout) {
-        let ui = self.ui;
         let lists: Vec<String> = layout
             .fields
             .iter()
@@ -404,13 +390,6 @@ impl Cx<'_, '_> {
             .collect();
         if !lists.is_empty() {
             self.st.expandable = Some((self.tag, self.prefix.clone(), lists));
-        }
-        let chip = self.prefix.is_empty().then(|| project_chip(self.doc, self.tag)).flatten();
-        if let Some(chip) = chip {
-            theme::link_badge(ui, LinkTone::View, chip);
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip(IN_PROJECT_WHY);
-            }
         }
     }
 }
@@ -568,7 +547,7 @@ mod tests {
                 delete_all: Some(crate::app::tag_doc::ALREADY_EMPTY),
             }
         );
-        assert_eq!(project_chip(&app.tags, weap), Some(IN_PROJECT));
+        assert!(app.tags.in_project(weap), "the edits brought the tag into the project");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

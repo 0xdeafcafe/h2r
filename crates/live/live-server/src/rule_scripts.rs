@@ -1,5 +1,7 @@
-//! The rules workbench and saved game-type scripts (docs/live/live-server/api/live-api.md
-//! "Rules scripts", docs/formats/rules/rules-engine.md "Workbench").
+//! Game types: the rules workbench and published `.rules` files
+//! (docs/live/live-server/api/live-api-rules.md "Game types",
+//! docs/formats/rules/rules-presets.md, docs/formats/rules/rules-engine.md
+//! "Workbench").
 //!
 //! `check` and `run` compile and run a script with the `rules` crate on
 //! the server, so the web app needs no wasm toolchain: `check` measures a
@@ -12,12 +14,16 @@
 //! format and diagnostics requests from `rules::ide`, in LSP's shapes, at
 //! the same rate in a bucket of its own.
 //!
-//! A signed-in account saves a script that verifies: a server-signed
-//! `RulesSaved` event on `rules-<hash>` holds its source, and the first
-//! save of a hash is the only one (the stream must be empty). The
+//! A signed-in account publishes a game type that verifies: a `.rules`
+//! file, its `use` modules and its presets, held by a server-signed
+//! `RulesSaved` event on `rules-<hash>`. The presets are not in the IR,
+//! so the hash is the script's; its first publisher publishes it again
+//! with other presets (a newer event on the same stream), and anyone
+//! else's publish of the hash keeps theirs. Each preset is a variant the
+//! server derives on read (`variants::game_type::from_preset`). The
 //! projection below is rebuilt from the log on both homes; `GET
-//! /v1/rules/{hash}/ir` compiles the source again, which gives the same
-//! bytes the hash names.
+//! /v1/game-types/{hash}/ir` compiles the source again, which gives the
+//! same bytes the hash names.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -58,19 +64,35 @@ pub const RATE: (f64, u32) = (2.0, 20);
 
 // ---------- the projection ----------
 
+/// The name a game type's root file has in its own compile: a module
+/// `use`s it only as a cycle.
+pub const ROOT: &str = "game_type.rules";
+
 #[derive(Debug, Clone)]
 struct Kept {
     saved: Saved,
     saved_at: String,
     position: u64,
+    /// Its presets' names, in the file's order.
+    presets: Vec<String>,
 }
 
-/// Every saved script, by hash.
+/// A game type's source and modules compiled: its IR (when it compiles)
+/// and its presets (`rules::lang::diagnose_files`).
+pub fn compile_game_type(source: &str, modules: &BTreeMap<String, String>) -> rules::lang::Compiled {
+    let read = |name: &str| modules.get(name).cloned();
+    rules::lang::diagnose_files(ROOT, source, &read)
+}
+
+/// Every published game type, by hash.
 #[derive(Debug, Default)]
 pub struct RulesState {
     by_hash: BTreeMap<String, Kept>,
     /// Each author's hashes, oldest first.
     by_author: HashMap<Xuid, Vec<String>>,
+    /// Events on each game type's stream: the version the next append
+    /// expects.
+    versions: HashMap<String, u64>,
 }
 
 impl RulesState {
@@ -91,32 +113,46 @@ impl RulesState {
         self.by_author.get(&author).map_or(0, Vec::len)
     }
 
+    fn next_version(&self, hash: &str) -> u64 {
+        self.versions.get(&wire::stream(hash)).copied().unwrap_or(0)
+    }
+
     fn apply(&mut self, e: &RecordedEvent) {
         if e.body.kind != RULES_SAVED {
             return;
         }
+        *self.versions.entry(e.body.stream.clone()).or_default() += 1;
         let Ok(saved) = serde_json::from_value::<Saved>(e.body.data.clone()) else {
             return;
         };
-        if self.by_hash.contains_key(&saved.hash) {
+        // Its first publisher's newer file replaces it; nobody else's does.
+        if self.by_hash.get(&saved.hash).is_some_and(|k| k.saved.author != saved.author) {
             return;
         }
-        self.by_author
-            .entry(saved.author)
-            .or_default()
-            .push(saved.hash.clone());
+        if !self.by_hash.contains_key(&saved.hash) {
+            self.by_author
+                .entry(saved.author)
+                .or_default()
+                .push(saved.hash.clone());
+        }
+        let presets = compile_game_type(&saved.source, &saved.modules)
+            .presets
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         self.by_hash.insert(
             saved.hash.clone(),
             Kept {
                 saved,
                 saved_at: e.body.at.clone(),
                 position: e.position,
+                presets,
             },
         );
     }
 }
 
-/// The saved scripts' projection.
+/// The game types' projection.
 #[derive(Default)]
 pub struct Rules {
     state: RwLock<RulesState>,
@@ -198,7 +234,7 @@ struct WireReport {
     minimal: Vec<rules::scenario::ScenarioLabel>,
 }
 
-/// `POST /v1/rules/check`'s answer.
+/// `POST /v1/game-types/check`'s answer.
 #[derive(Debug, Serialize)]
 pub struct CheckView {
     ok: bool,
@@ -287,7 +323,16 @@ struct SourceBody {
     source: String,
 }
 
-/// A seat of `POST /v1/rules/run`'s scenario.
+/// `POST /v1/game-types`: the root file and the files it `use`s, by name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublishBody {
+    source: String,
+    #[serde(default)]
+    modules: BTreeMap<String, String>,
+}
+
+/// A seat of `POST /v1/game-types/run`'s scenario.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WireSeat {
@@ -496,7 +541,7 @@ fn one() -> u32 {
     1
 }
 
-/// `POST /v1/rules/run`'s scenario, and a generated match's.
+/// `POST /v1/game-types/run`'s scenario, and a generated match's.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WireScenario {
@@ -653,7 +698,7 @@ struct WireScore {
     score: i32,
 }
 
-/// `POST /v1/rules/run`'s answer.
+/// `POST /v1/game-types/run`'s answer.
 #[derive(Debug, Serialize)]
 pub struct TraceView {
     ok: bool,
@@ -743,7 +788,7 @@ fn one_match() -> u32 {
     1
 }
 
-/// `POST /v1/rules/simulate`'s body: the source and what to play.
+/// `POST /v1/game-types/simulate`'s body: the source and what to play.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SimBody {
@@ -778,7 +823,7 @@ struct MatchView {
     trace: TraceView,
 }
 
-/// `POST /v1/rules/simulate`'s answer.
+/// `POST /v1/game-types/simulate`'s answer.
 #[derive(Debug, Serialize)]
 struct SimView {
     ok: bool,
@@ -833,7 +878,7 @@ fn simulate(b: &SimBody) -> Result<SimView, RunError> {
     })
 }
 
-/// `POST /v1/rules/ide`'s body: the source, the operation, and the place
+/// `POST /v1/game-types/ide`'s body: the source, the operation, and the place
 /// (0-based line, UTF-16 character) for the operations that take one.
 /// `actions` takes a range: the place, to `end_line` and `end_character`
 /// (the place itself when absent). `rename` takes `new_name`.
@@ -926,7 +971,17 @@ fn summary(live: &Live, k: &Kept) -> ScriptSummary {
         gamertag: live.who_is(k.saved.author).gamertag,
         saved_at: k.saved_at.clone(),
         position: k.position,
+        presets: k.presets.clone(),
     }
+}
+
+/// What a publish did: made the game type, made a newer file of it, or
+/// kept what was there (the same file, or another author's hash).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Publish {
+    New,
+    Updated,
+    Kept,
 }
 
 impl Live {
@@ -955,40 +1010,63 @@ impl Live {
         }
     }
 
-    /// `POST /v1/rules`: an account saves a script that verifies and fits
-    /// its budget. Returns the script and whether this request saved it.
-    pub async fn save_rules(&self, bearer: Option<&str>, source: &str) -> ApiResult<(Script, bool)> {
+    /// `POST /v1/game-types`: an account publishes a game type that
+    /// verifies and fits its budget, whose every preset makes a record the
+    /// game keeps. Its first publisher publishes the hash again with other
+    /// presets or modules; anyone else's publish of it keeps the first.
+    pub async fn save_rules(
+        &self,
+        bearer: Option<&str>,
+        source: &str,
+        modules: &BTreeMap<String, String>,
+    ) -> ApiResult<(Script, Publish)> {
         let author = self.authenticate(bearer, lxm::CONTENT_WRITE)?;
         let xuid = match &author {
             Author::Account { xuid, .. } => *xuid,
-            _ => return Err(crate::app::forbidden("only an account saves a script")),
+            _ => return Err(crate::app::forbidden("only an account publishes a game type")),
         };
         self.rate_limit(&author, lxm::CONTENT_WRITE)?;
-        capped(source)?;
-        let check = workbench::check(source);
-        if !check.ok {
-            let first = check
-                .errors
-                .first()
-                .map_or_else(|| "it does not verify".to_string(), |p| p.message.clone());
-            return Err(invalid(format!("the script does not verify: {first}")));
+        let total = source.len() + modules.values().map(String::len).sum::<usize>();
+        if total > MAX_SOURCE {
+            return Err(ApiError::new(
+                ErrorCode::TooLarge,
+                format!("a game type's source and modules are at most {MAX_SOURCE} bytes"),
+            ));
         }
-        let hash = check.hash.expect("a checked script has a hash");
+        let read = |name: &str| modules.get(name).cloned();
+        let (ir, _) = rules::ship_files(ROOT, source, &read)
+            .map_err(|e| invalid(format!("the script does not verify: {e}")))?;
+        for p in &compile_game_type(source, modules).presets {
+            variants::game_type::record_for_preset(&ir, p)
+                .map_err(|e| invalid(format!("preset {:?}: {e}", p.name)))?;
+        }
+        let hash = ir.id().to_string();
         let _guard = self.rules_writes.lock().await;
-        if let Some(s) = self.saved_rules(&hash) {
-            return Ok((s, false));
-        }
-        if self.rules.read().count_by(xuid) >= MAX_PER_AUTHOR {
-            return Err(conflict(format!(
-                "an account saves at most {MAX_PER_AUTHOR} scripts"
-            )));
-        }
+        let expect = {
+            let s = self.rules.read();
+            match s.by_hash.get(&hash) {
+                Some(k) if k.saved.author != xuid => None,
+                Some(k) if k.saved.source == source && k.saved.modules == *modules => None,
+                Some(_) => Some(s.next_version(&hash)),
+                None if s.count_by(xuid) >= MAX_PER_AUTHOR => {
+                    return Err(conflict(format!(
+                        "an account publishes at most {MAX_PER_AUTHOR} game types"
+                    )));
+                }
+                None => Some(0),
+            }
+        };
+        let Some(expect) = expect else {
+            let s = self.saved_rules(&hash).expect("a kept game type reads");
+            return Ok((s, Publish::Kept));
+        };
         let data = Saved {
             hash: hash.clone(),
-            name: check.name.unwrap_or_default(),
-            version: check.version.unwrap_or(0),
+            name: ir.header.name.clone(),
+            version: ir.header.version,
             author: xuid,
             source: source.to_string(),
+            modules: modules.clone(),
         };
         let stream = wire::stream(&hash);
         let event = self.server_event(
@@ -996,28 +1074,77 @@ impl Live {
             RULES_SAVED,
             serde_json::to_value(data).expect("serializes"),
         );
-        match self.store.append(vec![event], &[(stream, 0)]).await {
+        match self.store.append(vec![event], &[(stream, expect)]).await {
             Ok(recorded) => self.wait_applied(recorded[0].position).await?,
-            // Another server on the log saved it first.
-            Err(StoreError::Conflict { .. }) => {}
+            // Another server on the log published it first.
+            Err(StoreError::Conflict { .. }) if expect == 0 => {}
+            Err(StoreError::Conflict { .. }) => {
+                return Err(conflict("the game type changed; try again"));
+            }
             Err(e) => return Err(e.into()),
         }
+        let made = if expect == 0 { Publish::New } else { Publish::Updated };
         self.saved_rules(&hash)
-            .map(|s| (s, true))
-            .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "the script is not yet readable"))
+            .map(|s| (s, made))
+            .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "the game type is not yet readable"))
     }
 
-    /// `GET /v1/rules/{hash}`.
+    /// `GET /v1/game-types/{hash}`.
     pub fn saved_rules(&self, hash: &str) -> Option<Script> {
         let s = self.rules.read();
         let k = s.by_hash.get(hash)?;
         Some(Script {
             summary: summary(self, k),
             source: k.saved.source.clone(),
+            modules: k.saved.modules.clone(),
         })
     }
 
-    /// `GET /v1/rules?author=`: an author's scripts (gamertag or xuid),
+    /// The source, modules and author of a published game type, else of a
+    /// built-in (no modules, no author), by hash.
+    fn game_type_source(&self, hash: &str) -> Option<(String, BTreeMap<String, String>, Option<Xuid>)> {
+        if let Some(s) = self.rules.read().by_hash.get(hash) {
+            return Some((s.saved.source.clone(), s.saved.modules.clone(), Some(s.saved.author)));
+        }
+        crate::game_variants::builtins()
+            .get(hash)
+            .map(|s| (s.to_string(), BTreeMap::new(), None))
+    }
+
+    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`: the variant of
+    /// a preset (`variants::game_type::from_preset`), its source and
+    /// modules attached and its game type's author written in, as its
+    /// file name and canonical text. `name` matches regardless of case, as
+    /// preset names are unique.
+    pub fn preset_file(&self, hash: &str, name: &str) -> ApiResult<(String, String)> {
+        let (source, modules, author) = self
+            .game_type_source(hash)
+            .ok_or_else(|| not_found("no such game type"))?;
+        let compiled = compile_game_type(&source, &modules);
+        let ir = compiled
+            .ir
+            .filter(|ir| ir.id().to_string() == hash)
+            .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "this build compiles the game type to another blob"))?;
+        let p = compiled
+            .presets
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| not_found("the game type has no such preset"))?;
+        let refused = |e: variants::portable::PortableError| invalid(format!("preset {:?}: {e}", p.name));
+        let mut b = variants::game_type::from_preset(&ir, Some(&source), p).map_err(refused)?;
+        if !modules.is_empty() {
+            b = b.with_modules(modules).map_err(refused)?;
+        }
+        if let Some(x) = author {
+            b.author = Some(variants::portable::Author {
+                xuid: x.to_string(),
+                gamertag: self.who_is(x).gamertag,
+            });
+        }
+        Ok((b.name.clone(), b.canonical()))
+    }
+
+    /// `GET /v1/game-types?author=`: an author's scripts (gamertag or xuid),
     /// newest first.
     pub fn rules_by(&self, author: &str) -> ApiResult<ScriptList> {
         let xuid = match Xuid::parse(author) {
@@ -1182,16 +1309,13 @@ async fn post_save(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Response> {
-    let b = source_of(body)?;
-    let (script, saved) = live.save_rules(bearer(&headers), &b.source).await?;
-    let status = if saved {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
+    let bytes = body_bytes(body)?;
+    let b: PublishBody = serde_json::from_slice(&bytes).map_err(|e| invalid(format!("body: {e}")))?;
+    let (script, made) = live.save_rules(bearer(&headers), &b.source, &b.modules).await?;
+    let status = if made == Publish::New { StatusCode::CREATED } else { StatusCode::OK };
     Ok(crate::http::json(
         status,
-        &json!({"ok": true, "saved": saved, "script": script}),
+        &json!({"ok": true, "saved": made != Publish::Kept, "script": script}),
     ))
 }
 
@@ -1217,7 +1341,7 @@ fn hash_param(hash: &str) -> ApiResult<&str> {
     if wire::valid_hash(hash) {
         Ok(hash)
     } else {
-        Err(not_found("no such script"))
+        Err(not_found("no such game type"))
     }
 }
 
@@ -1229,7 +1353,7 @@ async fn get_script(
     live.authorize_read(bearer(&headers))?;
     let s = live
         .saved_rules(hash_param(&hash)?)
-        .ok_or_else(|| not_found("no such script"))?;
+        .ok_or_else(|| not_found("no such game type"))?;
     Ok(crate::http::json(StatusCode::OK, &s))
 }
 
@@ -1242,8 +1366,9 @@ async fn get_ir(
     live.authorize_read(bearer(&headers))?;
     let s = live
         .saved_rules(hash_param(&hash)?)
-        .ok_or_else(|| not_found("no such script"))?;
-    let ir = rules::compile(&s.source)
+        .ok_or_else(|| not_found("no such game type"))?;
+    let read = |name: &str| s.modules.get(name).cloned();
+    let ir = rules::lang::compile_files(ROOT, &s.source, &read)
         .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("the saved source: {e}")))?;
     if ir.id().to_string() != hash {
         return Err(ApiError::new(
@@ -1264,17 +1389,36 @@ async fn get_ir(
     Ok(resp)
 }
 
-/// The workbench and saved-script routes, with their own body cap.
+/// A preset's `.h2variant`, derived from its game type on each read (its
+/// author may publish the game type again with other presets), so not
+/// kept by shared caches.
+async fn get_preset_file(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path((hash, name)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    live.authorize_read(bearer(&headers))?;
+    let (file, text) = live.preset_file(hash_param(&hash)?, &name)?;
+    let mut resp = text.into_response();
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    h.insert(header::CONTENT_DISPOSITION, crate::game_variants::disposition(&file));
+    Ok(resp)
+}
+
+/// The game type routes (the workbench's tools under them), with their
+/// own body cap.
 pub(crate) fn routes() -> Router<Arc<Live>> {
     Router::new()
-        .route("/v1/rules", get(get_list).post(post_save))
-        .route("/v1/rules/check", post(post_check))
-        .route("/v1/rules/run", post(post_run))
-        .route("/v1/rules/simulate", post(post_simulate))
-        .route("/v1/rules/ide", post(post_ide))
-        .route("/v1/rules/ide/legend", get(get_ide_legend))
-        .route("/v1/rules/builtin", get(get_builtin))
-        .route("/v1/rules/{hash}", get(get_script))
-        .route("/v1/rules/{hash}/ir", get(get_ir))
+        .route("/v1/game-types", get(get_list).post(post_save))
+        .route("/v1/game-types/check", post(post_check))
+        .route("/v1/game-types/run", post(post_run))
+        .route("/v1/game-types/simulate", post(post_simulate))
+        .route("/v1/game-types/ide", post(post_ide))
+        .route("/v1/game-types/ide/legend", get(get_ide_legend))
+        .route("/v1/game-types/builtin", get(get_builtin))
+        .route("/v1/game-types/{hash}", get(get_script))
+        .route("/v1/game-types/{hash}/ir", get(get_ir))
+        .route("/v1/game-types/{hash}/presets/{name}/h2variant", get(get_preset_file))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }

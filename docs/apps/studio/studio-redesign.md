@@ -385,10 +385,15 @@ have no right column and no Game):
 destinations (`ui/palette.rs` over `command.list` and `command.run`).
 Cmd/Ctrl+P opens the same bar with destinations selected. One input sits
 over one list of sections, each a dim header with its row count.
+Text that no row names goes to the agent: an **Ask the agent** row sends
+it to the Agent panel's conversation, the bar being the one place to type
+([studio-chat.md](studio-chat.md#one-bar), `shell.command`).
 
 With a tag open (the Tags tool or a tag document in front) its fields
 come first, then the other sections in the order of their best row.
-Recent places and successful commands rise among fuzzy matches. The
+Recent places and successful commands rise among fuzzy matches; with
+several words, each must start a word of the row (fields and tags keep
+their own matching). The
 query's words are drawn in the accent colour wherever they match.
 
 ```text
@@ -1552,14 +1557,35 @@ the page asks for it when it opens, on any tab, and until it lands the
 tab draws a spinner line naming the map being read over the shape of a
 permutation row and a waveform band. The read decodes and measures every
 permutation and reads its mouth curve once; Play, the rows and the
-Tag data tab's player then answer from that cache. A row for each
-permutation says its place, length, integrated loudness and peak, and the
-length of its mouth curve (`App::sound_rows`, the numbers
-`sound.measure` gives each permutation); a permutation that does not
-decode keeps its row with the reason. The waveform and the mouth track
-sit under the rows on one time axis; an **Actor** row picks whose head
-draws beside the mouth track with its `talk` overlay at the playhead's
-weight ([rich-editors.md](rich-editors.md), "Lipsync face"). The Tag data
+Tag data tab's player then answer from that cache. The tab stands on
+the document's 12 pt edge, as the head does, and opens on the sound's
+facts in a grid of label and value cells, as many 240 pt columns as fit
+(`ui::sound::facts`): rate, channels, the compression by name (Xbox
+ADPCM), class, the flags by name with their hex value on hover
+(`ui::sound::flag_words`: fit to ADPCM blocks, split into permutations,
+class min and max distance, no cone; another bit by its number) and the
+playback row's gain, pitch and distance; a sound with one permutation
+adds its length, loudness, peak and mouth ticks there. Several
+permutations are a table under **Permutations** *n*, at most 640 pt
+wide and six rows tall before it scrolls (`ui::sound::permutations`):
+Index (the pitch range's too when there are several), Length, Loudness
+(LUFS, integrated), Peak (dBFS) and a **Clipped** mark, with Gain when a
+permutation has a gain of its own and Mouth when one is voiced
+(`App::sound_rows`, the numbers `sound.measure` gives each permutation).
+A click on a row picks the permutation. A permutation that does not
+decode keeps its row with the reason in its Loudness cell. **Clipped**
+marks runs of three or more samples in a row at full scale
+(`clip_runs`); a lone sample at full scale is Xbox ADPCM's overshoot,
+which the decoder clamps to the rail, and only the Peak cell's tooltip
+counts it. Under the waveform the transport: **Play** or **Stop**,
+**Loop** and the playhead over the length. The waveform and
+the mouth track sit under the rows on one time axis; an **Actor** row
+picks whose head draws beside the mouth track with its `talk` overlay at
+the playhead's weight ([rich-editors.md](rich-editors.md), "Lipsync
+face"). Only speech has the **Lines** pane under it: a sound of a
+dialogue class (unit_dialog, cortana_mission, cortana_cinematic,
+mission_dialog, cinematic_dialog), one with a voiced permutation, or one
+with lines already started (`ui::sound::is_dialogue`). The Tag data
 tab's aside keeps a play toggle and the length only. `sound.read`,
 `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
 `sound.measure` and `lipsync.*` are the API; they wait for a read of the

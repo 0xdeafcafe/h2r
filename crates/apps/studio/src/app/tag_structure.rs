@@ -144,8 +144,8 @@ pub enum Destination {
 impl Destination {
     pub fn words(self) -> &'static str {
         match self {
-            Self::Package => "Saves to package",
-            Self::ExportMap => "Needs Export map",
+            Self::Package => "edits save to the package",
+            Self::ExportMap => "edits need Export map",
         }
     }
 

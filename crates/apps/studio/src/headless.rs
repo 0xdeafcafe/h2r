@@ -591,6 +591,9 @@ mod gate;
 mod frame_shots;
 
 #[cfg(all(test, unix))]
+mod game_type_shots;
+
+#[cfg(all(test, unix))]
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
@@ -613,6 +616,9 @@ mod off_shots;
 
 #[cfg(all(test, unix))]
 mod imgui_clean;
+
+#[cfg(all(test, unix))]
+mod cine_shots;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
@@ -1018,8 +1024,8 @@ mod tests {
         assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
-    /// Content > Game content (`game-content`) opens a page of the Game setup
-    /// document, not the Browse rules dialog it replaced
+    /// Content > Game content (`game-content`) opens a page, not the Browse
+    /// rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
     fn game_content_opens_as_a_page_not_a_dialog() {
@@ -1034,7 +1040,7 @@ mod tests {
         assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
-        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-setup-list")), "the page's list is not drawn");
+        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-content")), "the page is not drawn");
     }
 
     /// Dedicated editor workspaces use the same three regions.

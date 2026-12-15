@@ -19,6 +19,7 @@ pub mod labels;
 pub mod lang;
 pub mod limits;
 pub mod policy;
+pub mod preset;
 pub mod reload;
 pub mod scenario;
 pub mod settings;

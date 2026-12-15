@@ -9,6 +9,21 @@ use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+/// The Agent panel's way to the one place to type: a button with the
+/// bar's key beside it, not a second text box. It opens the command bar
+/// on this conversation, its Ask row first (docs/apps/studio/studio-chat.md,
+/// "One bar").
+fn bar_button(ui: &Ui) -> bool {
+    let key = crate::app::shortcuts::text(crate::app::shortcuts::Command::CommandBar);
+    let clicked = controls::action(ui, "Ask in the command bar", "agent-bar");
+    ui.set_item_tooltip(&format!("The command bar ({key}): a command, page or tag runs; anything else comes here"));
+    if !key.is_empty() {
+        ui.same_line();
+        theme::key_hint(ui, &key, "");
+    }
+    clicked
+}
+
 /// Why the chat cannot switch conversation now.
 const BUSY: &str = "Finish the current message or request before switching";
 
@@ -18,11 +33,8 @@ pub(super) struct Conversation {
     pending: Option<Receiver<Result<Snapshot, String>>>,
     next: Option<Instant>,
     error: Option<String>,
-    draft: String,
     follow: bool,
-    refocus: bool,
     pub(super) hosted: bool,
-    pub(super) focused: bool,
 }
 
 #[derive(Default)]
@@ -167,6 +179,11 @@ impl Conversation {
         self.snapshot.history.iter().find(|s| s.id == plan.id)
     }
 
+    /// The session waits on the owner in Rush view (a question, an approval).
+    pub(super) fn waiting(&self, plan: &Plan) -> bool {
+        self.current(plan).is_some_and(|s| s.waiting)
+    }
+
     fn update(&mut self, run: &Runner, plan: &Plan) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -200,9 +217,10 @@ impl Conversation {
     }
 
     /// Browsing the history alone never starts a host or sends a prompt.
-    pub(super) fn choose(&mut self, ui: &Ui, plan: &Plan, run: &Runner) -> Option<Switch> {
+    pub(super) fn choose(&mut self, ui: &Ui, app: &mut App, plan: &Plan, run: &Runner) -> Option<Switch> {
         self.update(run, plan);
         let mut picked = None;
+        let mut bar = false;
         theme::panel_body(ui, "##agent-welcome", || {
             ui.text_colored(theme::ACCENT, "Start a conversation");
             ui.text_wrapped(
@@ -216,6 +234,8 @@ impl Conversation {
                     picked = Some(Switch::New(h));
                 }
             }
+            ui.text_disabled("Or ask in the command bar: a message starts one on your signed-in agent.");
+            bar = bar_button(ui);
             if let Some(e) = &self.error {
                 ui.text_wrapped(e);
             } else if !self.snapshot.history.is_empty() {
@@ -228,6 +248,9 @@ impl Conversation {
                 }
             }
         });
+        if bar {
+            app.open_bar_for_agent();
+        }
         picked
     }
 
@@ -239,7 +262,6 @@ impl Conversation {
         run: &Runner,
         sending: bool,
     ) -> Option<Switch> {
-        self.focused = false;
         if !self.hosted {
             self.update(run, plan);
         }
@@ -260,10 +282,7 @@ impl Conversation {
                 + 4.0 * gap,
         );
         let mut switch = None;
-        let blocked = sending
-            || app.has_chat_messages()
-            || app.agent_watch().is_some()
-            || !self.draft.is_empty();
+        let blocked = sending || app.has_chat_messages() || app.agent_watch().is_some();
         if let Some(_menu) = controls::menu(
             ui,
             "History",
@@ -328,7 +347,7 @@ impl Conversation {
                 ui.text_disabled(if self.pending.is_some() {
                     "Reading conversation…"
                 } else {
-                    "Ask about the current selection or request an edit."
+                    "Ask about the current selection or request an edit with Ask in the command bar, below."
                 });
             }
             for line in &self.snapshot.messages {
@@ -364,31 +383,8 @@ impl Conversation {
                 self.follow = false;
             }
         });
-        if self.refocus {
-            ui.set_keyboard_focus_here();
-            self.refocus = false;
-        }
-        ui.set_next_item_width(
-            (ui.content_region_avail()[0] - controls::button_width(ui, "Send") - gap).max(1.0),
-        );
-        let enter = ui
-            .input_text("##agent-draft", &mut self.draft)
-            .hint("Ask the agent to inspect or edit in ick")
-            .enter_returns_true(true)
-            .build();
-        self.focused = ui.is_item_active();
-        ui.same_line();
-        let off = if waiting {
-            Some("Answer the pending question in Rush view")
-        } else if self.draft.trim().is_empty() {
-            Some("Write a message")
-        } else {
-            None
-        };
-        let send = controls::primary_action_off(ui, "Send", "agent-send", off);
-        if (enter || send) && off.is_none() {
-            app.ask_chat(std::mem::take(&mut self.draft));
-            self.refocus = true;
+        if bar_button(ui) {
+            app.open_bar_for_agent();
         }
         switch
     }

@@ -485,8 +485,8 @@ edit** and the Sound, Textures and Animation windows' **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
 in edit mode; in the Scripts tab, through the compiles; on a camera
-track's tab, through the track editor's edits; on the Game variants
-tab, through the open variant's settings. Closing a tag's
+track's tab, through the track editor's edits; on a game type's
+Presets lens, through its preset changes. Closing a tag's
 tab keeps its edits; they save with the map.
 
 - One drag of the gizmo is one step. Typing into one field, or dragging
@@ -514,7 +514,7 @@ uses, `~/Library/Application Support/h2recomp/data`.
 | Edited `.map` files | Wherever you save them (never inside the game's installed content) | With `H2_MAP_DIR=<that folder> h2 play`; the file must have the disc's map name. |
 | The Map Pack (read only) | `<data>/disk/Partition1/TDATA/4D530064/$c/<offer ID>/` | Installed by `h2 play` or `h2 import-mappack`. |
 | Saved game variants | `<data>/disk/Partition1/UDATA/4D530064/` (the game's saved data) | Listed in the game with its own saved variants. |
-| Exported variants | Wherever you save the `.h2variant` | Not directly: port it to a script with `h2 variants port`, or load it into a playlist entry's picker. |
+| Exported variants | Wherever you save the `.h2variant` | Not directly: import it as a preset of its game type's `.rules` file with `h2 variants port`, or load it into a playlist entry's picker. |
 | Scripts opened in VS Code or Zed | `<data>/scripts/<name>.rules` (a game type script with no file of its own); `<data>/scripts/<map>/<map>.hsc` and `h2hs.json` (a map's scripts) | Not directly: a game type script reloads into the paired game; a map's scripts are read back into the Scripts tab only. [Scripts in VS Code and Zed](#scripts-in-vs-code-and-zed) |
 | Exported tags (tag bundles) | Wherever you save the `.h2tag` (never inside a Git checkout); `<data>/tag-bundles/` when an agent gives no path | Not directly: import it in the Tags tool and save the map. |
 | Playlists | Wherever you save the `.dat` | Through your Live server (`h2 live hopper import`). |

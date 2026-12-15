@@ -320,7 +320,7 @@ async fn a_file_is_built_with_no_account() {
     assert_eq!(b.variant().unwrap().ext().script.options, 1 | 1 << 3);
 
     // The check report lists the options a variant form offers.
-    let r = send(&h, Method::POST, "/v1/rules/check", json!({"source": rules::builtin::SLAYER}), None)
+    let r = send(&h, Method::POST, "/v1/game-types/check", json!({"source": rules::builtin::SLAYER}), None)
         .await;
     let o = &r.json()["options"];
     assert_eq!(o[0]["name"], "kill_points");

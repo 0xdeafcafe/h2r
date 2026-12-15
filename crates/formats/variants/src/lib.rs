@@ -8,6 +8,7 @@
 pub mod ext;
 pub mod ext_weapons;
 pub mod extra;
+pub mod game_type;
 pub mod panel;
 pub mod portable;
 pub mod record;

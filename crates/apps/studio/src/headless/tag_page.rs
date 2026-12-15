@@ -86,13 +86,18 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         match class {
             Class::Narrow => {
                 assert!(view.drawn.outline.is_none() && view.drawn.aside.is_none(), "{size:?}: {view:?}");
-                // The aside's parts are buttons with counts that open the drawer.
-                let links = h.scene.find("###tag-drawer-links").expect("the Links button");
-                assert!(h.scene.find("###tag-drawer-changes").is_ok() && h.scene.find("###tag-drawer-preview").is_ok());
-                let label = h.scene.items.iter().find(|i| i.label.ends_with("###tag-drawer-links")).map(|i| i.label.clone()).unwrap_or_default();
-                assert!(label.starts_with("Links"), "{label}");
+                // The aside's parts are buttons with counts that open the
+                // drawer, clear of the tabs; the tag's changes are its
+                // Changes tab alone.
+                let links = h.scene.find("tag-drawer-links").expect("the Links button");
+                assert!(h.scene.find("tag-drawer-changes").is_err(), "{size:?}: Changes is a tab, not a drawer part");
+                let preview = h.scene.items.iter().find(|i| i.label.contains("tag-drawer-preview")).expect("the Preview button");
+                let tabs_end = h.scene.items.iter().filter(|i| i.label.starts_with("##tag-tab-")).map(|i| i.rect[2]).fold(0.0, f32::max);
+                assert!(preview.rect[0] >= tabs_end, "{size:?}: the drawer's buttons start at {} over the tabs ending at {tabs_end}", preview.rect[0]);
+                let label = h.scene.items.iter().find(|i| i.label.contains("tag-drawer-links")).map(|i| i.label.clone()).unwrap_or_default();
+                assert!(label.starts_with("Links") || label.contains("##tag-drawer-links"), "{label}");
                 h.mouse(links.1, false);
-                h.step(&mut app, &Step::Click("###tag-drawer-links".into(), crate::script::Button::Left)).unwrap();
+                h.step(&mut app, &Step::Click("tag-drawer-links".into(), crate::script::Button::Left)).unwrap();
                 h.frames(&mut app, 2).unwrap();
                 let open = app.tag_views.live.drawn.drawer.expect("the drawer opens");
                 assert!(open[2] <= form[2] + 0.5 && open[0] >= form[0], "over the form's right edge: {open:?} {form:?}");
@@ -102,7 +107,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
             }
             Class::Medium | Class::Wide => {
                 assert!(view.drawn.outline.is_some(), "{size:?}: the outline column");
-                assert!(h.scene.find("###tag-drawer-links").is_err(), "{size:?}: no drawer buttons beside an aside");
+                assert!(h.scene.find("tag-drawer-links").is_err(), "{size:?}: no drawer buttons beside an aside");
             }
         }
 

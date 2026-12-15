@@ -2,24 +2,24 @@
 // so the Game Types page runs with `bun run dev` and no server. The real
 // server compiles and verifies with the `rules` crate; this answers in the
 // same shapes from a few text checks:
-// - `POST /v1/rules/check`: errors for a missing header line and for
+// - `POST /v1/game-types/check`: errors for a missing header line and for
 //   unbalanced braces (with their line), handlers and capabilities read
 //   off the text, and a hash of the source (the server's is of the IR).
-// - `POST /v1/rules/run`: each listed event "runs" when the script has an
+// - `POST /v1/game-types/run`: each listed event "runs" when the script has an
 //   `on <event>` handler, and a kill calls score() as Slayer does.
-// - `POST /v1/rules/simulate`: made-up matches of random kills to ten
+// - `POST /v1/game-types/simulate`: made-up matches of random kills to ten
 //   points or two minutes, from a seeded stream, each run through the
 //   mock's run, with the batch's summary in the server's shape.
-// - `GET /v1/rules/builtin`: Slayer, read from the rules crate.
+// - `GET /v1/game-types/builtin`: Slayer, read from the rules crate.
 // - The check also lists the script's int and bool options and its
 //   carrier, as the server's may, its `label` lines as `labels` (what a
 //   map needs) with their `minimal` map, and a warning for a label never
 //   used. A run whose scenario has a `map` checks it against the labels
 //   first (the page's `mapShort`) and answers `{ok: false, errors: [],
 //   map}` for a map that fails; a generated match carries the minimal map.
-// - `POST /v1/rules` (a `content.write` token), `GET /v1/rules/{hash}`,
-//   `GET /v1/rules?author=`: kept in memory.
-// - `POST /v1/rules/ide` and `GET /v1/rules/ide/legend`: the editor's
+// - `POST /v1/game-types` (a `content.write` token), `GET /v1/game-types/{hash}`,
+//   `GET /v1/game-types?author=`: kept in memory.
+// - `POST /v1/game-types/ide` and `GET /v1/game-types/ide/legend`: the editor's
 //   completions (the flag labels at a new `label` line), hovers,
 //   signatures, definitions, references, tokens, outline, format, quick
 //   fixes (`actions`: a word one letter off a label's name, an unused
@@ -88,7 +88,7 @@ function slayer(): string {
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** The built-ins `GET /v1/rules/builtin` lists (mock/variants.ts reads
+/** The built-ins `GET /v1/game-types/builtin` lists (mock/variants.ts reads
  *  them too). */
 export function builtinScripts(): Array<{ name: string; engine: number; source: string; hash: string; example: boolean }> {
   const source = slayer();
@@ -342,7 +342,7 @@ export function mockMatch(source: string, players: number, teams: number, seed: 
   return { seed, end: limit === "score" ? "score_limit" : "time_limit", why: null, winner, top_score: best, scenario, trace };
 }
 
-/** `POST /v1/rules/simulate`: the batch's summary and rows, and the first
+/** `POST /v1/game-types/simulate`: the batch's summary and rows, and the first
  *  seed's match in full. Null for a setup out of range. */
 export function mockSimulate(source: string, body: Record<string, unknown>) {
   const check = mockCheck(source);
@@ -600,7 +600,7 @@ export function mockRename(source: string, line: number, character: number, newN
   return { edits: edits.sort((a, b) => a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character) };
 }
 
-/** `POST /v1/rules/ide`'s answer, canned from the word lists. */
+/** `POST /v1/game-types/ide`'s answer, canned from the word lists. */
 export function mockIde(source: string, op: IdeOp, line: number, character: number, extra: { newName?: unknown } = {}): unknown {
   const lines = source.split("\n");
   switch (op) {
@@ -669,7 +669,7 @@ export function mockIde(source: string, op: IdeOp, line: number, character: numb
 
 interface Saved { hash: string; name: string; version: number; author: string; gamertag: string; saved_at: string; position: number; source: string }
 
-const summary = (s: Saved) => ({ hash: s.hash, name: s.name, version: s.version, author: s.author, gamertag: s.gamertag, saved_at: s.saved_at, position: s.position });
+const summary = (s: Saved) => ({ hash: s.hash, name: s.name, version: s.version, author: s.author, gamertag: s.gamertag, saved_at: s.saved_at, position: s.position, presets: [] as string[] });
 
 export class MockRules {
   readonly saved = new Map<string, Saved>();
@@ -679,13 +679,13 @@ export class MockRules {
 
   async handle(req: Request, u: URL): Promise<Reply | null> {
     const path = u.pathname;
-    if (!path.startsWith("/v1/rules")) return null;
+    if (!path.startsWith("/v1/game-types")) return null;
     if (!this.tools) return fail(404, "not_found", "no such endpoint");
     const body = async (): Promise<Record<string, unknown> | null> => {
       try { const b = await req.json(); return b && typeof b === "object" ? b as Record<string, unknown> : null; } catch { return null; }
     };
-    if (path === "/v1/rules/ide/legend" && req.method === "GET") return ok({ legend: MOCK_LEGEND });
-    if (path === "/v1/rules/ide" && req.method === "POST") {
+    if (path === "/v1/game-types/ide/legend" && req.method === "GET") return ok({ legend: MOCK_LEGEND });
+    if (path === "/v1/game-types/ide" && req.method === "POST") {
       const b = await body();
       if (typeof b?.source !== "string") return fail(400, "invalid", "body: missing field `source`");
       if (b.source.length > MAX_SOURCE) return fail(413, "too_large", `a script's source is at most ${MAX_SOURCE} bytes`);
@@ -698,27 +698,27 @@ export class MockRules {
       }
       return ok(mockIde(b.source, b.op as IdeOp, line, character));
     }
-    if (path === "/v1/rules/check" && req.method === "POST") {
+    if (path === "/v1/game-types/check" && req.method === "POST") {
       const b = await body();
       if (typeof b?.source !== "string") return fail(400, "invalid", "body: missing field `source`");
       if (b.source.length > MAX_SOURCE) return fail(413, "too_large", `a script's source is at most ${MAX_SOURCE} bytes`);
       return ok(mockCheck(b.source));
     }
-    if (path === "/v1/rules/run" && req.method === "POST") {
+    if (path === "/v1/game-types/run" && req.method === "POST") {
       const b = await body();
       if (typeof b?.source !== "string") return fail(400, "invalid", "body: missing field `source`");
       const t = mockRun(b.source, (b.scenario ?? {}) as Record<string, unknown>);
       return t ? ok(t) : fail(400, "invalid", `scenario: a scenario runs at most ${MAX_TICKS} ticks`);
     }
-    if (path === "/v1/rules/simulate" && req.method === "POST") {
+    if (path === "/v1/game-types/simulate" && req.method === "POST") {
       const b = await body();
       if (typeof b?.source !== "string") return fail(400, "invalid", "body: missing field `source`");
       if (b.source.length > MAX_SOURCE) return fail(413, "too_large", `a script's source is at most ${MAX_SOURCE} bytes`);
       const r = mockSimulate(b.source, b);
       return r ? ok(r) : fail(400, "invalid", "setup: a match seats 1 to 16 players in at most 8 teams, and a batch plays 1 to 100 matches");
     }
-    if (path === "/v1/rules/builtin" && req.method === "GET") return ok({ items: builtinScripts() });
-    if (path === "/v1/rules" && req.method === "GET") {
+    if (path === "/v1/game-types/builtin" && req.method === "GET") return ok({ items: builtinScripts() });
+    if (path === "/v1/game-types" && req.method === "GET") {
       const author = u.searchParams.get("author")?.trim();
       if (!author) return fail(400, "invalid", "?author= (a gamertag or xuid) is required");
       const a = this.world.accounts.get(author) ?? this.world.accountByTag(author);
@@ -726,7 +726,7 @@ export class MockRules {
       const items = [...this.saved.values()].filter((s) => s.author === a.xuid).reverse().map(summary);
       return ok({ items });
     }
-    if (path === "/v1/rules" && req.method === "POST") {
+    if (path === "/v1/game-types" && req.method === "POST") {
       const claims = parseJws((req.headers.get("authorization") ?? "").replace(/^Bearer /, "").trim())?.payload as { iss?: string; lxm?: string } | undefined;
       const caller = /^acct:([0-9a-f]{16})@/.exec(claims?.iss ?? "")?.[1];
       if (!caller || claims?.lxm !== "content.write") return fail(401, "unauthorized", "this needs a content.write token");
@@ -744,7 +744,7 @@ export class MockRules {
       this.saved.set(c.hash, s);
       return ok({ ok: true, saved: true, script: s }, 201);
     }
-    const m = path.match(/^\/v1\/rules\/([0-9a-f]{64})(\/ir)?$/);
+    const m = path.match(/^\/v1\/game-types\/([0-9a-f]{64})(\/ir)?$/);
     if (m && req.method === "GET") {
       const s = this.saved.get(m[1]!);
       if (!s) return fail(404, "not_found", "no such script");

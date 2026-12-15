@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source); the map's own title and flag edits and an in-game seek are slices 4 and 5.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`, `keys`, `fade_at`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/ui/cinematic_marks.rs` (`overview`, `skim`), `crates/apps/studio/src/ui/cinematic_lanes.rs`, `crates/apps/studio/src/ui/cinematic_frame.rs` (`aim`, `frame`), `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`, `keys`, `fade_at`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/ui/cinematic_marks.rs` (`overview`, `skim`), `crates/apps/studio/src/ui/cinematic_lanes.rs`, `crates/apps/studio/src/ui/cinematic_frame.rs` (`aim`, `frame`), `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/headless/cine_shots.rs` (the page on the disc's maps: the timeline at both ends, the inspector, a `camera_set` shot's editable rows, a map with no scenes; `cine-*.png` in `<temp>/studio-frame-shots/`), `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -369,11 +369,16 @@ At the playhead each actor stands at the cutscene flag of its last
 `object_teleport` by then, else at its object name's placement
 (`set_piece::Actor::stand_at`, `App::object_named`). The viewport draws it
 as a diamond with its name and which of the two it is
-(`viewport::cinematics::actors_at`). The pose is schematic: a recording
+(`viewport::cinematics::actors_at`); actors on one spot share a label
+(`miranda +7 (placement)`, `spot_label`). The pose is schematic: a recording
 holds unit control input (throttle, aim), not positions, and an
 animation's root movement is not read, so nothing moves an actor between
 those. A recording cue's bar runs for the recording's own length from the
 Recordings tool.
+
+A stage label that would land on another, or on the card the stage shows
+over the marks (Live World is off, `controls::empty_card`,
+`card_keep_out`), is left out; its mark stays.
 
 ## Package cinematics
 
@@ -569,9 +574,13 @@ and offers the step that answers it (`words::game_problem`): **Seek again**
 lands the playhead again, **Stop again** retries the put back, **Dismiss**
 clears it (`CinematicAction::Dismiss`).
 
-The picked thing shows as rows (`shot_facts`, `item_facts`, `actor_facts`,
-`key_facts`), then its verbs: a shot's cut style and travel nudges, a call's
-tick nudges, a channel key's tick (-15, -1, +1, +15), value (a step for the
+The picked thing shows as one grid of rows (`shot_facts`, `item_facts`,
+`actor_facts`, `key_facts`; `facts_grid`). A row that edits draws its control
+in place of its value: a shot's **Cut style** (Cut, Ease, Travel) and
+**Travel** with its nudges (`cinematic_timeline::shot_editable`, `shot_edit`).
+A value with nothing to say is a faint dash.
+
+Then the verbs: a shot's **Edit its point**, a call's tick nudges, a channel key's tick (-15, -1, +1, +15), value (a step for the
 channel: 0.1 for a throttle, 1 for an angle, a slot or a flag,
 `curves_edit::value_step`), interpolation (curves only; a slot or a flag holds
 its value) and delete (`CurveSet`, one undo step each). A tick nudge is one
@@ -604,6 +613,11 @@ overview bar and ruler. The tracks scroll in a pane of their own
 at most 1.75 times its own height (`fill_rows`), and what is left stays as
 grid down to the drawer's foot.
 
+While more tracks are below, the pane's foot fades out over 16 points, so
+the top of a row it cuts is not a stray sliver. A shot newly picked (on the
+timeline, in the outline or by an agent) pans the view so the shot's start
+and the playhead show, and its end when there is room (`View::reveal`).
+
 The pane scrolls up and down only: the
 timeline's pan moves it sideways, so the headers stay in their column. The
 ruler and the tracks are one width: the pane keeps its scrollbar's lane
@@ -634,8 +648,8 @@ extend a window holds.
 
 | Layout (`ui/cinematic_timeline.rs`) | Rule |
 |---|---|
-| Header (`header_parts`) | 196 points: collapse chevron, the track's icon (`track_mark`; an actor's kind badge, R recording, A animation, O object, AI squad, ringed while possessed), its name, the fold-out arrow (an actor's curves, the camera's lanes), solo, mute and lock. The arrow and the switches show only while on or while the header is under the pointer |
-| Clip (`clip`) | an item with a length spans it, a solid 3-point edge at its start; a mark's bar is as long as its name and stops 2 points short of the next item on its row (`next_on_row`); a call is an 8-point chip (`CHIP`) that opens to its name over its neighbours (`opened`) |
+| Header (`header_parts`) | 196 points: collapse chevron, the track's icon (`track_mark`; an actor's kind badge, R recording, A animation, O object, AI squad, ringed while possessed), its name, the fold-out arrow (an actor's curves, the camera's lanes), solo, mute and lock. The arrow and the switches show only while on or while the header is under the pointer. The name, icon and chevron sit on the track's first row once it stacks taller than 1.75 rows, so a track cut by the pane's foot still says what it holds |
+| Clip (`clip`) | an item with a length spans it, a solid 3-point edge at its start; a mark's bar is as long as its name and stops 2 points short of the next item on its row (`next_on_row`); a call is an 8-point chip (`CHIP`) that opens to its name over its neighbours (`opened`). A timed clip's label keeps to the part of it on screen: one whose start is panned off the left reads from the canvas's edge |
 | Hover | a clip's tooltip says what it is and its name, its start, end and length, a shot's camera point (where it stands and the lens there), the script line, whether its timing is approximate and whether it drags (`tip_rows`); a clip that drags shows grips on its edges, a shot's retimable edge its own |
 | Stack (`levels`, `level_row`) | items that start on one tick stack in 18-point sub-rows, the first on the track's own row |
 | Empty or collapsed (`height`) | a 16-point slim row; a collapsed track keeps a tick a item |
@@ -663,10 +677,11 @@ readers (`hs::cinematic` and `set_piece`) do the same.
 | Ruler | What it does |
 |---|---|
 | Labels (`timeline::ruler_step`, `ruler_label_in`) | at least 70 points apart, at round times: whole seconds (`12s`, `1:05` past a minute), tenths between them (`1.5s`), frames at the closest zoom (`15f`); in frames (`45`) or seconds (`1.5s`) when the transport writes times so |
-| Markers' strip | under the labels ([Markers](#markers)) |
+| Markers' strip | under the labels, only while the cutscene has markers (`ruler_h`): with none the tracks start under the times ([Markers](#markers)) |
 | Work area bar | along the foot: the in and out range in the accent, else the whole cutscene, faint |
 | Skim | the pointer over the ruler or the tracks draws a ghost playhead with its time ([Skim](#skim)) |
 | Playhead | the accent handle on the ruler and a line through the tracks; red while a take records |
+| Script end | an amber tick where the script's own length ends, when the set piece runs longer (a camera animation past the last sleep; `CinematicsTool::script_end`); its tooltip says both. The cutscene's length everywhere (transport, keys, Studio's play, the ruler) is the longer (`CinematicsTool::length`) |
 | Click or drag | scrubs; the game follows ([Seek in the game](#seek-in-the-game)) |
 | Shift and drag | sets the in and out range, snapped as a drag is |
 | The range's ends | drag to move them |

@@ -197,10 +197,10 @@ canvas), Water, the Environment tab, then the active tool's stack (the
 plan draft, block-out document, edit-mode target or scenario session). The
 Cinematics page in front is the cinematic's history alone
 (`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
-never the session behind it. The open game variant's form in front (the
-Game variants tab, or the game type page's Variants lens showing it) is
-the variant's stack alone, whatever tool is behind: the menu, Cmd+Z and
-the form's Undo take one step, and with none they are off. The Skulls and
+never the session behind it. The game type page's Presets lens in front is
+its own stack, whatever tool is behind: each preset change is a step of
+the script's text, the menu and Cmd+Z take one, and with none they are
+off. The Skulls and
 Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
 `app/game_setup/steps.rs`): every change to the set or the campaign is a
 step, a name or a dial changed in one go is one, and "Undo in Floaty"
@@ -238,7 +238,7 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | World's Environment, on Clouds or World |
 | A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
 | The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
-| The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map); closing the game type page asks about both, a row each, the variant only while its own tab is closed | the script as the game type page saves its Script lens; the variant to its own file, whichever game type the page shows | put back as last opened or saved | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
+| The rules script (`Rules script · title`), its rules and presets | yes | no (it outlives the map); closing the game type page asks about it in one row | the file, rules and presets together, as the game type page saves it | put back as last opened or saved, the typed numbers dropped | the game type page on its Rules lens, while the same file is open |
 | A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
 | A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |

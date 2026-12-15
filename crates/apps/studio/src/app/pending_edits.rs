@@ -56,8 +56,8 @@ pub enum Scope {
     Map,
     /// Another font in the Font editor: the open font's edits.
     Font,
-    /// A tab closed that holds its own edits: a skull set, a campaign, a
-    /// game variant, the game type page's script and variant.
+    /// A tab closed that holds its own edits: a skull set, a campaign, the
+    /// game type page's file.
     Doc(Doc),
 }
 
@@ -110,8 +110,6 @@ pub enum Item {
     /// The game type page's script: its file (none for a starter) and
     /// title.
     Rules { path: Option<PathBuf>, title: String },
-    /// The open game variant: its file (none until it is saved).
-    GameVariant { file: Option<PathBuf> },
     /// An animation document of the session, and the map its graph is on.
     Animation { doc: u64, map: Option<String> },
     /// The edits of a tab: the skull set, the campaign, the Forge variant,
@@ -179,7 +177,6 @@ impl PendingEdit {
                 draft.item,
                 Item::Font(_)
                     | Item::Rules { .. }
-                    | Item::GameVariant { .. }
                     | Item::Tab(Doc::Skulls | Doc::Campaigns)
                     | Item::Pixels { .. }
                     | Item::Authored { .. }
@@ -434,16 +431,13 @@ impl App {
     }
 
     /// What closing the game type page asks about ([`App::doc_edits`]):
-    /// the script's row and the variant's, each its own draft with its own
-    /// Save and Review. The variant is left out while its own tab is open:
-    /// the close does not take it.
+    /// its file's row, the rules and the presets together.
     fn game_type_close_rows(&self) -> Vec<PendingEdit> {
         let lenses = self.doc_edits(Doc::Rules);
         self.draft_rows()
             .into_iter()
             .filter(|row| match row {
-                PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => lenses.contains(&Lens::Script),
-                PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => lenses.contains(&Lens::Variants),
+                PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => lenses.contains(&Lens::Rules),
                 _ => false,
             })
             .collect()
@@ -482,25 +476,12 @@ impl App {
             let label = format!("Shader override · {name} · pass {}", key.pass);
             out.push(row(label, None, Item::Shader { key, name }));
         }
-        if self.rules.dirty() {
+        if self.game_type_dirty(Lens::Presets) {
             let item = Item::Rules { path: self.rules.path.clone(), title: self.rules.title.clone() };
             out.push(row(format!("Rules script · {}", self.rules.title), Some(self.doc_key(Doc::Rules)), item));
         }
         if self.doc_dirty(Doc::Forge) {
             out.push(row("Forge variant".into(), Some(self.doc_key(Doc::Forge)), Item::Tab(Doc::Forge)));
-        }
-        let variants = &self.game_setup.variants;
-        if variants.dirty() {
-            let name = variants.editor().and_then(|e| e.current()).map(|v| v.name()).unwrap_or_default();
-            let label = if name.trim().is_empty() { "Game variant".to_owned() } else { format!("Game variant · {name}") };
-            // Its own tab when that is open, else the game type page's
-            // Variants lens while a game type is open.
-            let page = if !self.tabs.has(Doc::GameVariants) && self.rules.opened {
-                self.doc_key(Doc::Rules)
-            } else {
-                self.doc_key(Doc::GameVariants)
-            };
-            out.push(row(label, Some(page), Item::GameVariant { file: variants.file.clone() }));
         }
         // Each by name, so the row says which set or campaign it saves.
         let named = |what: &str, name: &str| if name.trim().is_empty() { what.to_owned() } else { format!("{what} · {}", name.trim()) };
@@ -791,8 +772,7 @@ impl App {
     fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
-            Item::Rules { .. } => self.game_type_save(Lens::Script).map(|_| ()),
-            Item::GameVariant { .. } => self.variants_save().map(|_| ()),
+            Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
@@ -868,14 +848,15 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
-            // The script and the variant go back to what was last opened
-            // or saved: closing the game type page keeps its editors.
+            // The file goes back to what was last opened or saved, the
+            // numbers being typed with it: closing the game type page keeps
+            // its editors.
             PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
+                self.presets_discard();
             }
-            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => self.variants_discard(),
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);
             }
@@ -992,14 +973,9 @@ impl App {
                 if self.rules.path != *path || self.rules.title != *title {
                     return Err(format!("the script open is {} now", self.rules.title));
                 }
-                self.game_setup.game_type.lens = Lens::Script;
-            }
-            Item::GameVariant { file } => {
-                if self.game_setup.variants.file != *file {
-                    return Err("another game variant is open now".into());
-                }
-                if page.is_some_and(|p| p != self.doc_key(Doc::GameVariants)) {
-                    self.game_setup.game_type.lens = Lens::Variants;
+                // The file's own lens: Presets when that is in front.
+                if !self.game_setup.game_type.lens.is_file() {
+                    self.game_setup.game_type.lens = Lens::Rules;
                 }
             }
             Item::Animation { doc, map } => {

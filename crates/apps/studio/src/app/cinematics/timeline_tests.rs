@@ -284,3 +284,26 @@ fn the_view_never_scrolls_before_the_start_or_past_the_end() {
     // A view not fitted yet is left to its fit.
     assert_eq!(View::default().clamped(300, 600.0).pan, 0.0);
 }
+
+/// A pick brings its span into view: a view already showing it stays, one
+/// panned past it comes back with a little room before it, one before it
+/// moves on until its end shows, and a span wider than the view shows its
+/// start.
+#[test]
+fn a_picked_span_comes_into_view() {
+    let mut v = View { zoom: 2.0, pan: 0.0, ..View::default() };
+    // 600 points at 2 a tick: 300 ticks shown, room 15.
+    v.reveal(50, 100, 3000, 600.0);
+    assert_eq!(v.pan, 0.0, "already shown");
+    v.pan = 1000.0;
+    v.reveal(50, 100, 3000, 600.0);
+    assert_eq!(v.pan, 35.0);
+    v.pan = 0.0;
+    v.reveal(500, 600, 3000, 600.0);
+    assert_eq!(v.pan, 315.0, "its end at the right, with room");
+    v.reveal(1000, 2000, 3000, 600.0);
+    assert_eq!(v.pan, 985.0, "too wide: its start");
+    // Held to the cutscene.
+    v.reveal(2990, 3000, 3000, 600.0);
+    assert_eq!(v.pan, 2700.0);
+}

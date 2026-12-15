@@ -452,8 +452,8 @@ How to change things:
   reason. Other things in the map that point at
   a list entry by its number are not updated when entries move.
 - **A tag you change joins your project**: the first change to a tag
-  from the disc brings it into the project without asking, and the page
-  shows an **In project** chip. Undo every change and it is the disc's
+  from the disc brings it into the project without asking, and its
+  Changes tab lists what you changed. Undo every change and it is the disc's
   tag again.
 - **Data** (raw bytes inside a tag): edit the hex; the length must stay
   the same.

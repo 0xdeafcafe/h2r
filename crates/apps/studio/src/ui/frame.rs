@@ -1351,7 +1351,7 @@ impl Studio {
             }
             ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Tag data form");
         }
-        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, super::tags::changes::Fit::Lens, actions);
+        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, actions);
         theme::section_gap(ui);
         if theme::fold(ui, "Package patches##changes-patches", false) {
             super::patches::section(ui, app, true);
@@ -1541,7 +1541,8 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
-            (Some(doc @ (Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent)), _) => {
+            (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
+            (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);
             }
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),

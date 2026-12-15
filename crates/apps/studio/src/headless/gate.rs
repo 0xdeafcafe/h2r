@@ -435,7 +435,6 @@ const NARROW_SIZES: [[f32; 2]; 2] = [[900.0, 640.0], [1280.0, 800.0]];
 fn game_setup_page(app: &mut App, page: &str) {
     use crate::app::game_setup::SetupAction;
     use crate::app::game_setup::campaign::CampaignEdit;
-    use crate::app::game_setup::game_variants::VariantsEdit;
     use crate::app::game_setup::skulls::SkullsEdit;
     let setup = |app: &mut App, a: SetupAction| app.dispatch(Action::GameSetup(a));
     let key = match page {
@@ -461,12 +460,6 @@ fn game_setup_page(app: &mut App, page: &str) {
             setup(app, SetupAction::Campaign(CampaignEdit::Select(Some(0))));
             "campaigns"
         }
-        // Nothing open: the form's one prompt.
-        "game-variants-empty" => "game-variants",
-        "game-variants" => {
-            setup(app, SetupAction::Variants(VariantsEdit::New(::variants::GameType::Slayer)));
-            "game-variants"
-        }
         other => panic!("no game setup page {other}"),
     };
     app.open_page(key).unwrap();
@@ -479,7 +472,7 @@ fn game_setup_page(app: &mut App, page: &str) {
 #[test]
 fn game_setup_pages_fit_their_panes_at_900_and_1280() {
     let tmp = Temp::new("ui-gate-game-setup");
-    let pages = ["playlists", "skulls", "campaigns", "game-variants-empty", "game-variants"];
+    let pages = ["playlists", "skulls", "campaigns"];
     let own = |window: &str| {
         let id = window_id(window);
         id.contains("playlists") || id.starts_with("game-setup")
@@ -499,10 +492,8 @@ fn game_setup_pages_fit_their_panes_at_900_and_1280() {
             game_setup_page(&mut app, page);
             h.frames(&mut app, 6).unwrap();
             let at = format!("{page}/{}x{}", size[0], size[1]);
-            // Empty, Game variants gives its inspector's room to the form.
-            let want = if page == "game-variants-empty" { 2 } else { 3 };
             let panes = h.scene.windows.iter().filter(|w| own(&w.name)).count();
-            assert!(panes >= want, "{at}: the page's {want} panes were not drawn ({panes})");
+            assert!(panes >= 3, "{at}: the page's three panes were not drawn");
             drawn += 1;
             let mut checks = layout_check::check(&h.scene.items, &h.scene.windows, size);
             checks.extend(layout_check::check_items(&h.scene.items, &h.scene.windows));

@@ -4,7 +4,7 @@
 //! ranges and a formatter (whole or by range).
 //!
 //! Pure over source text, like the rest of the crate: Live's
-//! `POST /v1/rules/ide`, `h2 rules lsp` and the web editor share it.
+//! `POST /v1/game-types/ide`, `h2 rules lsp` and the web editor share it.
 //! Positions are the Language Server Protocol's: a 0-based line and a
 //! UTF-16 `character`, and the result types serialize with LSP field names.
 //! Every feature tolerates broken source: the lexer and parser recover
@@ -301,6 +301,7 @@ pub mod symbol_kind {
     pub const VARIABLE: u8 = 13;
     pub const CONSTANT: u8 = 14;
     pub const ARRAY: u8 = 18;
+    pub const OBJECT: u8 = 19;
     pub const ENUM_MEMBER: u8 = 22;
     pub const STRUCT: u8 = 23;
     pub const EVENT: u8 = 24;
@@ -527,7 +528,7 @@ pub fn prepare_rename(src: &str, pos: Position) -> Result<PrepareRename, String>
 }
 
 /// The parameter names at a call's arguments and the labels of a
-/// `settings { }` line's values, over the lines of `range`
+/// `settings { }` or `preset` line's values, over the lines of `range`
 /// (LSP's `textDocument/inlayHint`).
 pub fn inlay_hints(src: &str, range: Range) -> Vec<InlayHint> {
     with(src, |m| hints::inlay_hints(m, range))
@@ -554,7 +555,8 @@ pub fn semantic_tokens(src: &str) -> Vec<Token> {
     with(src, info::semantic_tokens)
 }
 
-/// The document outline: the header, then each declaration and handler.
+/// The document outline: the header, then each declaration, preset and
+/// handler in source order.
 pub fn symbols(src: &str) -> Vec<Symbol> {
     with(src, info::symbols)
 }

@@ -107,6 +107,9 @@ impl Diagnostic {
 pub struct Compiled {
     pub ir: Option<Ir>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The `preset` blocks, checked, in source order; empty when the
+    /// source does not parse (docs/formats/rules/rules-presets.md).
+    pub presets: Vec<crate::preset::Preset>,
 }
 
 impl Compiled {
@@ -150,7 +153,7 @@ pub fn diagnose_files(root: &str, src: &str, read: &dyn Fn(&str) -> Option<Strin
                 })
                 .collect();
             diagnostics.truncate(MAX_ERRORS);
-            return Compiled { ir: None, diagnostics };
+            return Compiled { ir: None, diagnostics, presets: Vec::new() };
         }
     };
     let mut c = diagnose_text(&x.src);
@@ -172,6 +175,7 @@ fn diagnose_text(src: &str) -> Compiled {
         return Compiled {
             ir: None,
             diagnostics: vec![Diagnostic::error("limit", e)],
+            presets: Vec::new(),
         };
     }
     let (tokens, mut errors) = lex::lex_tolerant(src);
@@ -181,7 +185,7 @@ fn diagnose_text(src: &str) -> Compiled {
         let mut diagnostics: Vec<Diagnostic> = errors.into_iter().map(|e| Diagnostic::error("syntax", e)).collect();
         diagnostics.sort_by_key(|d| d.pos);
         diagnostics.truncate(MAX_ERRORS);
-        return Compiled { ir: None, diagnostics };
+        return Compiled { ir: None, diagnostics, presets: Vec::new() };
     }
     let checked = check::check(&script);
     let mut diagnostics = checked.diagnostics.clone();
@@ -197,7 +201,7 @@ fn diagnose_text(src: &str) -> Compiled {
         }
     };
     diagnostics.sort_by_key(|d| (d.severity, d.pos));
-    Compiled { ir, diagnostics }
+    Compiled { ir, diagnostics, presets: checked.presets }
 }
 
 /// Compiles source text to IR, or gives the first error. The result

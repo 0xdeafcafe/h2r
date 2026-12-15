@@ -510,6 +510,36 @@ struct Asset {
     chunk: usize,
 }
 
+#[cfg(test)]
+impl Scan {
+    /// A finished scan of `source` with no worker, as if it had indexed
+    /// `assets` (container, name, class) and listed `files` (container,
+    /// name, size): the agent API's examples run on it with no install.
+    pub(crate) fn seeded(source: PathBuf, assets: &[(&str, &str, &str)], files: &[(&str, &str, u64)]) -> Self {
+        let scan = Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            state: Arc::new(Mutex::new(State::default())),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            defs_path: None,
+            source,
+        };
+        {
+            let mut state = scan.state.lock().unwrap();
+            for &(container, name, class) in assets {
+                let asset = Asset { name: name.into(), class: class.into(), size: 0, chunk: 0 };
+                state.assets.insert((container.into(), name.into()), asset);
+            }
+            state.total = assets.len();
+            state.deferred = assets.len();
+            state.done = true;
+        }
+        for &(container, name, size) in files {
+            scan.event(json!({"kind":"files", "path":container, "files":[{"name":name, "size":size}]}));
+        }
+        scan
+    }
+}
+
 fn record_asset(state: &mut State, key: (String, String), row: &Value) {
     let old = state.results.insert(key, row.clone()).unwrap_or(Value::Null);
     state.decoded = state.decoded.saturating_sub(usize::from(old["decoded"] == true)) + usize::from(row["decoded"] == true);

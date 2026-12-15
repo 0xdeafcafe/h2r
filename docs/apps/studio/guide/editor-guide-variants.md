@@ -9,7 +9,7 @@ Sections 5 and 6 of the editor guide: game type scripts and the matchmaking play
 A game type is a script: its rules, options and settings are written in
 the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from the bar's **Game types** menu
-(**Rules script**, **Playlists**), from **Game Types** on Home, or from a script item in the
+(**Rules script**), from **Game Types** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
 starts in: **Launch**'s game type, or the start mode in the Jobs
 drawer's **Game** fold.
@@ -138,7 +138,8 @@ text for the next open.
   defaults, and the script with its source
   (`variants::portable::from_script`, as `h2 variants from-script`
   does). The script has to build and fit its budget. A `.h2variant`
-  you were given ports to a script with `h2 variants port`.
+  you were given imports as a preset of its game type's `.rules` file
+  with `h2 variants port`.
 
 The toolbar groups the file (**New…**, **Open…**, **Save**), the text
 (**Symbols…**, **Back**, **Format**, **Rename**) and where it goes
@@ -265,12 +266,16 @@ variant pairs it picks from, with how often each comes up.
 
 This only matters if you run a Live server (see
 [live-admin.md](../../../live/live-server/admin/live-admin.md)). The game doesn't read the file
-from your computer: you publish it to your server.
+from your computer: you publish it to your server. So the tool is for
+Live admins: sign in to Live as an admin account in the bar's **Live**
+menu, and the menu shows **Playlists...**. Signed out, or signed in as an
+account that isn't an admin, there is no such row, and agents get
+`not_admin` from every `playlist.*` call.
 
 ### Open a file
 
-Open the tool from the command bar (`Open editor: Playlists`), then
-**Open...** above the list and pick
+Open the tool with **Live > Playlists...**, then **Open...** above the
+list and pick
 a `multiplayer_hopper.dat`. Both forms work: the raw file the console
 keeps, and the compressed download a Live server publishes. The editor
 saves it back in the same form. With no file at hand, click **New** for
@@ -323,7 +328,8 @@ the preset list, with **Open a disc or scenario...**.
 4. Reorder entries with the arrows, copy one, or remove one. A playlist
    has between 1 and 100 entries.
 5. Click **Save** (Cmd+S) in the document header to write a playlist
-   item. Use **File > Export playlist file...** for a standalone copy.
+   item. Use the command bar's **Export playlist file...** for a standalone
+   copy.
 
 If something isn't valid (an empty title, say), it's listed in red under
 the entries, and saving is refused until it's fixed.

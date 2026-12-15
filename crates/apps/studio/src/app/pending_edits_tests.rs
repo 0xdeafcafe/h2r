@@ -209,7 +209,7 @@ fn review_opens_the_script_on_the_game_type_page() {
     let t = Temp::new("review-rules");
     let mut app = app_with(&t);
     app.rules.text.push_str(" changed");
-    app.game_setup.game_type.lens = Lens::Variants;
+    app.game_setup.game_type.lens = Lens::MapSetup;
     app.dispatch(Action::Quit);
     let rules = rules_row(&app);
     let PendingEdit::Draft(Draft { page, item: Item::Rules { title, .. }, .. }) = &rules else { unreachable!() };
@@ -218,7 +218,7 @@ fn review_opens_the_script_on_the_game_type_page() {
     app.review_pending(&rules);
     assert!(app.pending().is_none() && !app.should_quit());
     assert_eq!(app.front_page(), Page::Doc(Doc::Rules));
-    assert_eq!(app.game_setup.game_type.lens, Lens::Script, "the script, not the lens left in front");
+    assert_eq!(app.game_setup.game_type.lens, Lens::Rules, "the file, not the lens left in front");
     assert!(app.rules.dirty());
 }
 

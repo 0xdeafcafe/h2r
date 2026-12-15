@@ -151,6 +151,13 @@ pub struct ClipRow {
 }
 
 impl ClipRow {
+    /// Its page key: its range, then its film's file (its film id when the
+    /// file is gone), `clip:<from>-<to>:<film>` (`App::open_page`).
+    pub fn id(&self) -> String {
+        let film = self.film_path.as_ref().map_or_else(|| self.clip.film.clone(), |p| p.display().to_string());
+        format!("clip:{}-{}:{film}", self.clip.from_tick, self.clip.to_tick)
+    }
+
     /// The title Theater shows: the saved one, else the range.
     pub fn title(&self) -> String {
         if !self.clip.title.trim().is_empty() {

@@ -1,6 +1,6 @@
 ---
 name: h2-rules
-description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/rules and /v1/variants routes.
+description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/game-types and /v1/variants routes.
 ---
 
 # Write, test and ship a game type script
@@ -252,28 +252,34 @@ first 8 bytes of its hash), and the script's IR and source. It plays with
 no server.
 
 ```sh
-h2 variants port my_record.bin --script my_mode.rules -o out/
+h2 variants port my_record.bin -o out/            # into out/<game type>.rules as a preset
+h2 variants migrate ~/old-variants -o out/        # every .h2variant in a folder
+h2 variants from-script my_mode.rules --preset Pro -o out/   # a preset's .h2variant
 ```
 
 - The input is a record: a raw 0x130-byte record, a saved-variant file, a
   hopper slot (0x37c bytes) or a `.h2variant`. Its engine must be the
   script's (`h2 rules check` prints it), or the port fails with `the
   record is engine N; the script's record is engine M`.
-- `--name NAME` and `--description TEXT` replace the record's name and the
-  input file's description (one input only). `--option key=value`, once
-  per option, sets a script option by name: an int (whole seconds for a
-  `time` option), `true` or `false`, or an enum value's name. An option the script does not declare, a value
-  out of range is refused. Options
-  left out take their defaults. A script over the budget is refused.
-- `--script builtin` (the default) attaches the record's engine's
-  built-in; `x.rules` compiles, verifies and carries the source; `x.rir`
-  carries the blob alone. Every port names a script, and the script's
-  `settings` are the only `hx` extras the record carries.
+- `port` imports each record into its game type's `.rules` file in the
+  output folder as a preset (`<snake_case name>.rules`, joined if it is
+  there). The record names its script, or none for the built-in; its
+  option bits become the preset's options. It prints `<file>: preset
+  "<name>"` and warns about anything it could not carry. A file it cannot
+  compile is never rewritten: that game type goes to `_2.rules`. The same
+  variant twice prints `(already there)`. `--name` and `--description`
+  replace the record's; `--all-builtins` ports the disc's built-ins.
+- `migrate DIR` does the same for every `.h2variant` in a folder, reading
+  each bundle's own script, lists what it could not import and why, and
+  only reads its inputs.
+- `from-script x.rules --preset NAME` writes that preset's `.h2variant`
+  (the name match ignores case) with the source attached.
 - It prints `<id>  <path>` per file; the id is the SHA-256 of the file's
   canonical bytes, and the same input and script give the same id. Exit is
   nonzero if any input failed.
-- With no record at hand, use Live's `/v1/variants/bundle`, which starts
-  from the script's engine's stock record.
+- With no record at hand, write a `preset` block in the `.rules` file and
+  take its file from `from-script --preset` or Live's
+  `/v1/game-types/{hash}/presets/{name}/h2variant`.
 - A `.h2variant` placed in the game's `game-variants` data folder joins
   Custom Games' variant list with its script (the in-game store is built
   and tested, not yet played).
@@ -284,13 +290,13 @@ client address, refilled at 2 a second (429 past it).
 
 | Route | Auth | Does |
 |---|---|---|
-| `POST /v1/rules/check` `{source}` | none | `{ok, hash, name, errors: [{line, col, message}], report, options}`; line 0 col 0 is about the whole script |
-| `POST /v1/rules/run` `{source, scenario}` | none | a trace, or `{ok: false, errors}` when it does not build; a bad scenario is 400 |
-| `POST /v1/rules/simulate` `{source, players, teams, seed, matches}` | none | generated matches: `{ok, teams, summary, rows, match}`; `match` holds the first seed's `scenario` (the run's shape) and `trace`; a batch costs 2 tokens and 1 more per further 25 matches |
-| `POST /v1/rules/ide` `{source, op, line, character}` | none | one editor answer (complete, hover, signature, definition, references, tokens, symbols, format, diagnostics) |
-| `GET /v1/rules/builtin` | read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports, then the examples (`example: true`, `engine` their record's engine) |
-| `POST /v1/rules` `{source}` | token, `content.write` | saves a script whose check is `ok` (it fits the budget); 201 new, 200 saved already |
-| `GET /v1/rules/{hash}`, `/{hash}/ir`, `GET /v1/rules?author=` | read | the source, the blob, an author's list |
+| `POST /v1/game-types/check` `{source}` | none | `{ok, hash, name, errors: [{line, col, message}], report, options}`; line 0 col 0 is about the whole script |
+| `POST /v1/game-types/run` `{source, scenario}` | none | a trace, or `{ok: false, errors}` when it does not build; a bad scenario is 400 |
+| `POST /v1/game-types/simulate` `{source, players, teams, seed, matches}` | none | generated matches: `{ok, teams, summary, rows, match}`; `match` holds the first seed's `scenario` (the run's shape) and `trace`; a batch costs 2 tokens and 1 more per further 25 matches |
+| `POST /v1/game-types/ide` `{source, op, line, character}` | none | one editor answer (complete, hover, signature, definition, references, tokens, symbols, format, diagnostics) |
+| `GET /v1/game-types/builtin` | read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports, then the examples (`example: true`, `engine` their record's engine) |
+| `POST /v1/game-types` `{source, modules?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets; 201 new, 200 when its author publishes it again with other presets, `saved: false` when nothing changed |
+| `GET /v1/game-types/{hash}`, `/{hash}/ir`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with its presets, the blob, a preset's `.h2variant`, an author's list |
 | `POST /v1/variants/bundle` `{script_hash or source, name, description, options}` | none | `{id, file_name, bundle}`, unpublished |
 | `POST /v1/variants/from-script` (same body, plus `visibility`) | token, `content.write` | builds and publishes; 201 |
 | `POST /v1/variants` `{bundle, visibility}` | token, `content.write` | publishes a `.h2variant`; or `{name, description, record_hex, script_hash}` |

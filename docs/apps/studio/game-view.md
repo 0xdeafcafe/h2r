@@ -619,7 +619,7 @@ also waits for Play to receive edits.
 | Step | What happens |
 |---|---|
 | Open a map | The game starts at rest and draws the World |
-| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest |
+| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
 | The game cannot start | The empty World shows the reason and **Restart game** (`Play::retry_rest`) |
 | The level falls back to the game's menu | The game is alive: the World says `The level didn't load` with **Reload level** (`Play::reload_world`, which ends that game and its link and starts the level again) and **Stop** |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |

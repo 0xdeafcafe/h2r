@@ -861,7 +861,7 @@ impl Action {
             // list (`App::doc_edits`); its text or set stays for the next open.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
-                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent | Doc::SourceAsset(_),
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -970,6 +970,10 @@ pub struct App {
     chat_session: Option<String>,
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
+    /// Where the Chat stands and how the last message to it went, as the
+    /// command bar shows them (`app::chat_session::ChatLink`, `ChatSend`).
+    pub(crate) chat_link: chat_session::ChatLink,
+    pub(crate) chat_sent: Option<chat_session::ChatSend>,
     /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
     pub session: Session,
@@ -1350,6 +1354,8 @@ impl App {
             director_socket: None,
             chat_session: None,
             chat_outbox: Vec::new(),
+            chat_link: Default::default(),
+            chat_sent: None,
             agent_edits: Default::default(),
             session: Session::new(),
             loads: Default::default(),

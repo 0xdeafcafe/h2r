@@ -5,7 +5,9 @@
 //! The formatter only moves line breaks where the grammar ignores them
 //! (after `{`, around a block's `}`, at `;`) and only changes spaces
 //! within a line, so the token sequence is the same but for `;`. It
-//! checks that: a script that compiled compiles to the same blob after.
+//! checks that: a script that compiled compiles to the same blob, and
+//! the same presets, after. A `settings` block and a preset block lay
+//! out alike: one `name = value` (or `about`) a line, indented once.
 
 use super::model::LineIndex;
 use super::scan::{self, K, Tk};
@@ -17,7 +19,7 @@ use crate::lang::{CompileError, Pos, lex, parse};
 /// returned as its first error.
 pub fn format(src: &str) -> Result<String, CompileError> {
     let tokens = lex::lex(src)?;
-    parse::parse(&tokens)?;
+    let script = parse::parse(&tokens)?;
     let out = reflow(src);
     let changed = || {
         CompileError::at(
@@ -34,6 +36,11 @@ pub fn format(src: &str) -> Result<String, CompileError> {
             let again = lex::lex(&out).map_err(|_| changed())?;
             parse::parse(&again).map_err(|_| changed())?;
         }
+    }
+    // Presets are not in the blob (docs/formats/rules/rules-presets.md,
+    // "Not in the IR"): the checked presets must be the same too.
+    if !script.presets.is_empty() && crate::lang::diagnose(src).presets != crate::lang::diagnose(&out).presets {
+        return Err(changed());
     }
     Ok(out)
 }

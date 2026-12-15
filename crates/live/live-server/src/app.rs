@@ -239,7 +239,7 @@ pub struct Live {
     pub(crate) packages: Arc<crate::packages::Packages>,
     /// The retail list read from the blob store ([`Live::load_retail`]).
     pub(crate) retail_list: std::sync::RwLock<Option<crate::content::Retail>>,
-    /// Editor requests (`POST /v1/rules/ide`) per client address, at the
+    /// Editor requests (`POST /v1/game-types/ide`) per client address, at the
     /// same rate in a bucket of their own.
     pub(crate) rules_ide_rate: RateLimiter,
     /// Each account's own cloud saves (docs/live/cloud-saves/live-cloud-saves.md).
