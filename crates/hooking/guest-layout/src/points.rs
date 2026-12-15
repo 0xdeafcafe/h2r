@@ -993,6 +993,13 @@ points! { ALL;
     // Slice 3 of docs/engine/sim-objects/sim-rewrite-objects.md: function values and change colours.
     /// Evaluate one function export of an object's definition.
     OBJECT_FUNCTION_EVALUATE @ 0x000b_a8c0: [fn(record: eax, object: stack 0, value: stack 1) -> al ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A function value's scripted override (body `+c0` bit 9): the script
+    /// variable table's answer for `name`, stored at `value`.
+    OBJECT_FUNCTION_OVERRIDE @ 0x0010_aac0: [fn(object: ebx, name: stack 0, value: stack 1, out: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// A tag function's value at `input`, then its output range.
+    TAG_FUNCTION_SOURCE @ 0x0013_bb90: [fn(function: eax, input: stack 0, range: stack 1) -> xmm0 ret 8], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The colour between the RGBs at `a` and `b` at `weight`, stored at `out`.
+    COLOR_INTERPOLATE @ 0x0013_1c20: [fn(function: eax, a: ecx, b: esi, out: edi, weight: xmm5) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// The `unit` level's function import (slot `+4c`).
     UNIT_FUNCTION_IMPORT @ 0x000c_6b90: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// A unit import helper: a fraction from the unit's body `+334`/`+338`.

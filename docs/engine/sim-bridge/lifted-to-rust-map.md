@@ -803,3 +803,17 @@ The two jump tables are the image's table bytes, kept as `TABLE_A` and `TABLE_B`
 
 Headroom: the response words, the effect arrays and the row are read through the table and the row's fields, so a longer table or a richer row is a field, not an offset; no pool size is in the kernel.
 
+
+## Function values
+
+The import dispatcher, the export evaluator and change colours under the function value `0xbab40` are typed entries marked `replaces_guest` (`sim_bridge::sim_function_values`, its `TYPED` row) over `sim_objects::functions::values`, one `Callout` host. Each keeps its callees as guest calls at the `esp` retail's own call has, and keeps in guest memory only the frame slots a callee writes through a pointer (and `ba8c0`'s active byte, the object's argument slot); the rest is Rust's.
+
+| Entry | Kernel | Guest callouts left | Callers (call sites) |
+|---|---|---|---|
+| `0x108d90` import (stack: object, name; `ebx` value, `edi` active; `al`) | `values::import`: zero both outputs, then slot `+4c` of each level in the type's ancestry list (descriptor `+84`) until one answers; `xmm0` 0 when none does | the level imports through the type table (`0xbcc20`, `0xc6b90`, `0xde3b0`, `0xf6d10`, `0xff5f0`, `0xfbe70`, `0x106d70`, `0x11bd60`), each with retail's `eax`, `ecx`, `edx`, `ebx`, `esi`, `edi` and `xmm0` | `0xbab40`'s body (`0xbabdd`); `0xba8c0` calls it as a guest call, so `h1_script_builtins::flashlight`'s `before` on it runs |
+| `0xba8c0` evaluate (`eax` record; stack: object, value out; `al`) | `values::evaluate`: the override, the input import, the function on the input or the game time (the handle hash on the x87 at 53 bits), the scale value, the threshold, the forced flag, the gate import, the clamp; `xmm0` the value stored | `0x10aac0`, `0x108d90` (input and gate), `0x13bb90`, `0xbab40` | `0xbab40`'s body (`0xbac37`) |
+| `0xbe8e0` change colours (stack: object; `al`) | `values::change_colors`: per colour the base RGB, each permutation value with `0x131c20`'s interpolation at that weight, each scale value's multiply, the clamp | `0xbab40`, `0x131c20` (weight in `xmm5`) | `0xbc470`'s body (`0xbc52f`), `0xb7b40`'s (`0xb823a`) |
+
+A type byte outside the table and a negative change colour size are gaps that log once; the size's gap answers no colours. The register-level bodies (`engine::sim_objects::functions::{value, colors}`) stay in `BODIES` for the fused transcripts; the body table leaves them out. The function arm on `0xbab40` (`functions/arm.rs`) stays: `0xbab40` is still a body with callers of its own, and the arm's evaluator also answers the native render (`function_answer`) and the tick's native exports (`arm::tick`).
+
+The differential (`sim_function_values/tests.rs`) runs each lifted body alone against its entry over seeded worlds, every callee a stub whose answer and writes through its pointers are a function of the seed and what it reads, and compares the callee log (target, `esp`, the registers each reads, its stack words, `xmm5` for `131c20`), the answer, the bytes popped, `xmm0` where the entry leaves it, the out slots and the x87 stack. Not reached: a type byte outside the table, a negative change colour size, and a negative hash (the hash has sixteen bits, so retail's `fadd [45dbb8]` is never taken).
