@@ -106,7 +106,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             .zip(docs.iter())
             .map(|(title, tab)| if app.doc_dirty(tab.doc) { format!("* {title}") } else { title })
             .collect();
-        let mut labels: Vec<_> = names.iter().map(|name| controls::fit_text(ui, name, TAB_TEXT_MAX)).collect();
+        // A cut name keeps its extension (`.bitm`): the stem is elided in
+        // its middle. Names are cut only when the tabs do not all fit whole
+        // (below).
+        let mut labels: Vec<_> = names.iter().map(|name| theme::fit_middle(ui, name, TAB_TEXT_MAX)).collect();
         let scopes: Vec<_> = docs.iter().map(|tab| app.tab_scope(tab.doc)).collect();
         // A tag's tab carries its type glyph, and a warning when it is shared.
         let marks: Vec<(Option<Glyph>, Option<&'static str>)> = docs
@@ -127,6 +130,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         if let Some(i) = map_at {
             widths[i] = 0.0;
         }
+        let whole: Vec<f32> = names
+            .iter()
+            .zip(&marks)
+            .enumerate()
+            .map(|(i, (name, mark))| if Some(i) == map_at { 0.0 } else { tab_width(name.as_str(), *mark) })
+            .collect();
         // The page in front: the one the body draws and `shell.tabs` names.
         let page = app.front_page();
         let front = match page {
@@ -212,6 +221,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         } else {
             (String::new(), 0.0)
         };
+        // Every tab at its whole name fits beside the switches and the
+        // map's name: no name is cut to the compact width.
+        let switches_w = full.iter().sum::<f32>() + theme::SEGMENT_GAP * full.len().saturating_sub(1) as f32;
+        if whole.iter().sum::<f32>() + switches_w + note_w + HOME_RULE <= room {
+            labels = names.clone();
+            widths = whole;
+        }
         let others = docs.len() - usize::from(map_at.is_some());
         let more_w = if others > 1 { controls::menu_width(ui, "+99") } else { 0.0 };
         let front_at = front.and_then(|doc| docs.iter().position(|tab| tab.doc == doc)).filter(|&i| Some(i) != map_at);
@@ -233,7 +249,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             && widths[i] > max
         {
             let chrome = widths[i] - ui.calc_text_size(&labels[i])[0];
-            labels[i] = controls::fit_text(ui, &names[i], (max - chrome).max(fit::MIN_FRONT * 0.5));
+            labels[i] = theme::fit_middle(ui, &names[i], (max - chrome).max(fit::MIN_FRONT * 0.5));
             widths[i] = tab_width(labels[i].as_str(), marks[i]);
         }
 
