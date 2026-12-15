@@ -794,7 +794,8 @@ the simulation reads the table. It answers `{held: {"<byte>": value}}`.
 
 `hud.damage {user?}` reads what a hit shows one local user (`user` 0 to 3,
 default 0), so a hit is checkable without a screenshot
-(`game_core::hud_damage`). It answers:
+(`game_core::hud_damage`). A windowed game answers it; a headless host has
+no native HUD and does not register it. It answers:
 
 | Field | Meaning |
 |---|---|
