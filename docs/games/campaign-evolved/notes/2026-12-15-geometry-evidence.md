@@ -156,3 +156,42 @@ data. They also shared structure metadata from the same writer. The
 narrow probe kept the retail seed render and collision. The scenario
 bisection keeps the source scenario over authored floors in one case and
 uses the real opening structure with reduced scenario blocks in the others.
+
+### Opening and small BSP stack samples
+
+In the original headless binary, the main thread runs from
+`boot::run_configured` through the guest runner, hook dispatch and
+`sim_bridge::sim_physics::replay` into `sim_physics::alloc::model`.
+The samples do not retain the guest caller in this chain. The launch log
+places the work before the first completed tick.
+
+| Four-second sample | Main-thread samples | In allocation model | In free model |
+|---|---:|---:|---:|
+| Opening 1 | 2,728 | 0 | 1,995 |
+| Opening 2 | 2,687 | 0 | 1,968 |
+| Opening 3 at 1:29 | 2,431 | 2,247 | 0 |
+| Small 1 | 2,187 | 1,018 | 1 |
+| Small 2 at 1:12 | 2,195 | 0 | 1,621 |
+| Small 3 at 1:37 | 2,403 | 0 | 1,736 |
+
+The table counts stack observations at the model's allocation and free
+call sites, including the support check and the actual invocation. It does
+not count distinct calls or live bodies. In opening sample 3 the main
+thread is still busy. The bots map-data and audio-mix threads are the
+threads sampled in `semaphore_wait_trap`.
+
+Allocation reads the live directory through guest memory and scans for
+a fitting gap. Free reads the directory and shifts the suffix after the
+freed slot, recording words in a tree journal. With N live slots each
+call can touch O(N) slots, and a fill or drain across N calls can touch
+O(N²) slots. The samples give neither the live slot count nor the
+scenario object or shape that initiated the operations.
+
+The mix changes from frees to allocations on the opening BSP, so the
+samples rule out staying inside a single allocator call. They do not
+distinguish a finite sequence of calls from higher-level churn.
+A count of completed allocator calls together with the guest caller,
+live directory count, and create/delete progress would separate a
+draining workload from a repeated cycle with no tick progress.
+The scenario probes isolate placements and trigger volumes before
+assigning a cause to the imported content.
