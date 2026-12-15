@@ -87,6 +87,7 @@ pub const ALL: &[&TypedEntries] = &[
     &crate::sim_vehicle_import::TYPED,   // 0xf6d10
     &crate::sim_type_imports_b::TYPED,   // 0xfbe70
     &crate::sim_page_pool::TYPED,        // 0x13d170
+    &crate::sim_havok_heap::TYPED,       // 0x146fd0
     &crate::sim_decal_build::TYPED,      // 0x17ee20
     &crate::sim_physics_components::TYPED, // 0x1cec30
     &crate::sim_vehicle_forces::TYPED,   // 0x206090
