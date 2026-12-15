@@ -1,17 +1,16 @@
 //! Direct play owns the game and sends us its one local endpoint. This entry
 //! never opens an editor, creates a host or searches for a game to control.
+mod startup;
+
 use agent_proto::Endpoint;
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime};
-use studio::director::{
-    live::{Config, Handle},
-    obs::{ClientLink, GameLink},
-};
+use std::time::{Duration, SystemTime};
+use studio::director::live::{Config, Handle};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shutdown {
@@ -47,92 +46,6 @@ fn check_host(status: &Value, epoch: u64) -> Result<()> {
             .unwrap_or("missing native readiness")
     );
     Ok(())
-}
-
-fn ready(endpoint: &Endpoint, stop: &Receiver<Shutdown>) -> Result<bool> {
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut reason = "waiting for the game agent".to_string();
-    let mut connection = None;
-    while stopped(stop, Duration::from_millis(100)).is_none() {
-        ensure!(
-            Instant::now() < deadline,
-            "Incursion startup at {endpoint} timed out: {reason}"
-        );
-        if connection.is_none() {
-            match ClientLink::connect(endpoint) {
-                Err(e) => {
-                    reason = e;
-                    continue;
-                }
-                Ok(game) => {
-                    for method in [
-                        "edit.map",
-                        "incursion.status",
-                        "incursion.encounter",
-                        "world.object",
-                        "world.region.set",
-                    ] {
-                        ensure!(game.has(method), "Incursion requires game method {method}");
-                    }
-                    connection = Some(game);
-                }
-            }
-        }
-        let Some(game) = connection.as_mut() else {
-            continue;
-        };
-        let map = match game.call("edit.map", json!({})) {
-            Ok(map) => map,
-            Err(e) => {
-                reason = e;
-                connection = None;
-                continue;
-            }
-        };
-        let at = &map["at"];
-        if at["phase"] != "gameplay"
-            || at["paused"] == true
-            || at["map_ticks"].as_u64().unwrap_or(0) < 3
-        {
-            reason = format!("waiting for gameplay on {} ({})", map["name"], at["phase"]);
-            continue;
-        }
-        let name = map["name"]
-            .as_str()
-            .unwrap_or_default()
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default();
-        ensure!(
-            name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map"),
-            "expected Incursion, got {name}"
-        );
-        let epoch = map["epoch"]
-            .as_u64()
-            .context("missing Incursion map epoch")?;
-        match game.call("world.object", json!({"id":"player.0"})) {
-            Ok(player)
-                if player["object"]["id"] == "player.0" && !player["object"]["unit"].is_null() => {}
-            Ok(_) => {
-                reason = "waiting for the local player".into();
-                continue;
-            }
-            Err(e) => {
-                reason = e;
-                continue;
-            }
-        }
-        let status = match game.call("incursion.status", json!({"epoch":epoch,"index":1})) {
-            Ok(status) => status,
-            Err(error) => {
-                final_failure(&error, None, stop)?;
-                return Ok(false);
-            }
-        };
-        check_host(&status, epoch)?;
-        return Ok(true);
-    }
-    Ok(false)
 }
 
 /// Announce our own baked revision. Do not touch the socket until the
@@ -280,7 +193,9 @@ pub(super) fn run() -> Result<()> {
             let _ = tx.send(reason);
         })?;
     boot::install_tag_definitions();
-    if !ready(&endpoint, &stop)? || stopped(&stop, Duration::ZERO).is_some() {
+    if !startup::ready(&endpoint, &stop, Duration::from_secs(120))?
+        || stopped(&stop, Duration::ZERO).is_some()
+    {
         return Ok(());
     }
     let time = SystemTime::now()
@@ -318,6 +233,7 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn stop_must_reach_a_successful_terminal_state() {

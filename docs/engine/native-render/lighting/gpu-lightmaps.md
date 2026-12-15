@@ -318,11 +318,11 @@ The debug menu's Game > Lightmaps page only says where each loaded BSP's lightma
 
 ## Rebuild at launch
 
-The player's launch (`h2 play`, which calls `agent_proto::rebake::offer_rebuild`; not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and `H2_LIGHTING_BACKGROUND_REBUILD=on` (`auto_rebake::opted_in`), with the `lighting.background_rebuild` setting on (the Display page's Rebuild Lighting in the Background row, off by default; [switches.md](../../../runtime/switches.md#settings)) imports, in the background, the own lighting of every converted level whose import is missing or outdated. It bakes no map and relights none: a retail map draws the lightmaps it ships. When every import is current nothing runs and nothing is drawn.
+The player's launch (`h2 play` outside direct native Incursion, which calls `agent_proto::rebake::offer_rebuild`; not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and `H2_LIGHTING_BACKGROUND_REBUILD=on` (`auto_rebake::opted_in`), with the `lighting.background_rebuild` setting on (the Display page's Rebuild Lighting in the Background row, off by default; [switches.md](../../../runtime/switches.md#settings)) imports, in the background, the own lighting of every converted level whose import is missing or outdated. It bakes no map and relights none: a retail map draws the lightmaps it ships. When every import is current nothing runs and nothing is drawn.
 
 | Part | How |
 |---|---|
-| Converted levels | a game registers a `level_light::auto_rebake::ImportSource` at startup (`h3_convert::rebuild::register`, called by `h2 play`); the engine names no game. The source says which converted levels are installed (`maps`) and whether each one's import is current (`state`) |
+| Converted levels | a game registers a `level_light::auto_rebake::ImportSource` at startup (`h3_convert::rebuild::register`, called by `h2 play` outside direct native Incursion); the engine names no game. The source says which converted levels are installed (`maps`) and whether each one's import is current (`state`) |
 | An import | the child `h2 import <game> --map <stem> --lightmaps-only --data --disc` at nice 10 (`game_render::auto_rebake::import_one`), one at a time, the loaded level first: it writes only the level's lightmap bundles and opens no tag store |
 | Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`), and in a level the cinematic globals' `+5` |
 | Pause | `lighting.rebuild {pause: true}` or the setting turned off stop the import under way (it is queued first again); `{pause: false}` or the setting on carry on |

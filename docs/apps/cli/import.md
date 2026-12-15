@@ -48,6 +48,13 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
+Direct `h2 play --level incursion` with its private native Director checks only
+the Halo 2 base store and refreshes the installed level index when stale
+(`import_cmd::incursion_at_start`). It skips sibling imports, deferred campaign
+conversion, all-map bot navigation and variant preparation. The same import
+skip switches leave the store and index untouched. The host still prepares
+its Open squad kit from the installed store and uses the selected sandbox.
+
 A stale Halo 3 campaign level does not hold up the boot: the start leaves it
 for after boot (`Defer::StaleCampaign`), says which in one `import: halo3:`
 line, and converts it in the background while the game runs, a picked level
