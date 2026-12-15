@@ -156,27 +156,29 @@ fn list_body(ui: &Ui, app: &mut App) {
 /// The running conversion's bar, at the top of the list so it is seen the
 /// moment the tab is.
 fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
-    if game.dir() == "evolved" {
-        if let Some(p) = app.evolved_import_latest() {
-            let status = p["status"].as_str().unwrap_or("");
-            if status == "running" {
-                let stage = match p["stage"].as_str().unwrap_or("") {
-                    "read_scenario" => "Reading scenario",
-                    "write_tags" => "Writing tags",
-                    "index" => "Updating the store index",
-                    "store_scenario" => "Saving the source scenario",
-                    _ => "Importing",
-                };
-                let done = p["done"].as_u64().unwrap_or(0);
-                let total = p["total"].as_u64().unwrap_or(0);
-                let mut loading = Loading::step(format!("E10: {stage}"));
-                if total > 0 { loading = loading.fraction(done as f32 / total as f32); }
-                states::loading(ui, &loading);
-            } else if status == "failed" {
-                states::failed(ui, "The import did not finish", p["error"].as_str().unwrap_or("Unknown error"));
-            }
+    if let Some(p) = app.evolved_import_latest() {
+        let status = p["status"].as_str().unwrap_or("");
+        if status == "running" {
+            let stage = match p["stage"].as_str().unwrap_or("") {
+                "read_scenario" => "Reading scenario",
+                "write_tags" => "Writing tags",
+                "sweep" => "Cleaning superseded tags",
+                "index" => "Updating the store index",
+                "store_scenario" => "Saving the source scenario",
+                _ => "Importing",
+            };
+            let done = p["done"].as_u64().unwrap_or(0);
+            let total = p["total"].as_u64().unwrap_or(0);
+            let mut loading = Loading::step(format!("E10: {stage}"));
+            if total > 0 { loading = loading.fraction(done as f32 / total as f32); }
+            states::loading(ui, &loading);
+            return;
+        } else if game.dir() == "evolved" && status == "failed" {
+            states::failed(ui, "The import did not finish", p["error"].as_str().unwrap_or("Unknown error"));
+            return;
+        } else if game.dir() == "evolved" && let Some(warning) = p["cleanup_warning"].as_str() {
+            wrapped(ui, &format!("Superseded tags were not removed: {warning}"), theme::WARN);
         }
-        return;
     }
     let Some(p) = app.content_progress().filter(|p| p.finished.is_none()) else {
         return;

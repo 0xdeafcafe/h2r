@@ -105,7 +105,7 @@ impl App {
 
         state.next += 1;
         let id = state.next;
-        state.jobs.insert(id, json!({"id": id, "status":"running", "stage":"read_scenario", "done":0, "total":4, "losses":{}, "error":null, "level":"evolved/e10"}));
+        state.jobs.insert(id, json!({"id": id, "status":"running", "stage":"read_scenario", "done":0, "total":5, "losses":{}, "error":null, "level":"evolved/e10"}));
         drop(state);
         thread::spawn(move || {
             let run = || -> Result<(), String> {
@@ -121,9 +121,21 @@ impl App {
                     v["losses"] = json!(report.losses);
                     v["counts"] = json!({"bsps":report.bsps,"triangles":report.triangles,"collision_surfaces":report.collision_surfaces,"placements":report.placements.iter().map(|(k,c)| (*k,json!({"placed":c.placed,"substituted":c.substituted,"omitted":c.omitted}))).collect::<BTreeMap<_,_>>(),"substitutions":report.substitutions});
                 });
-                stage(id, "index", 2);
+                stage(id, "sweep", 2);
+                // The extractor and importers share this lock. Sweep only after
+                // the level's new index is committed, with the store's grace.
+                let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true)
+                    .open(store.join(tag_repo_build::compile::LOCK_FILE)).map_err(|e| e.to_string())?;
+                lock.lock().map_err(|e| format!("locking the store for cleanup: {e}"))?;
+                let mut destination = h1_store::Store::open_game(evolved_import::game(), &store).map_err(|e| e.to_string())?;
+                if let Err(e) = destination.sweep(h1_store::SWEEP_GRACE) {
+                    update(id, |v| v["cleanup_warning"] = json!(e.to_string()));
+                }
+                drop(destination);
+                drop(lock);
+                stage(id, "index", 3);
                 boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index)?;
-                stage(id, "store_scenario", 3);
+                stage(id, "store_scenario", 4);
                 evolved_import::source::store_e10_scenario(&store, &scenario)?;
                 Ok(())
             };
@@ -131,7 +143,7 @@ impl App {
                 Ok(Ok(())) => update(id, |v| {
                     v["status"] = json!("done");
                     v["stage"] = json!("done");
-                    v["done"] = json!(4);
+                    v["done"] = json!(5);
                 }),
                 result => {
                     let error = match result {
@@ -156,5 +168,28 @@ impl App {
             .get(&id)
             .cloned()
             .ok_or_else(|| format!("unknown import {id}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovered_e10_is_listed_with_its_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let container = temp.path().join("pakchunk510-Windows.utoc");
+        std::fs::write(&container, b"fixture").unwrap();
+        let source = level_sources::Found {
+            game: "evolved", slug: "evolved-windows", edition: "Windows",
+            path: temp.path().to_owned(),
+            levels: vec![level_sources::Level { stem: "pakchunk510-windows".into(), mode: level_sources::Mode::Campaign }],
+        };
+        let mut app = App::new();
+        app.set_data_root(temp.path().join("data"));
+        app.set_content_for_test(super::super::content_sources::Found::for_test(temp.path().to_owned(), cmd_import::Scan::default(), vec![source]));
+        assert_eq!(app.evolved_import_source("e10"), Some(container));
+        let rows = app.imports_rows(evolved_import::game(), true);
+        assert!(rows.iter().any(|r| r.stem == "e10" && r.state == "not_converted"));
     }
 }

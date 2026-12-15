@@ -136,3 +136,7 @@ data root. The list and the selected level show the background stages,
 counts, losses and errors; **Open** opens a completed level from the store
 over Halo 2 shared maps. The socket methods and their responses are in the
 [Studio agent API](../../apps/studio/agent-api/agent-api.md#campaign-evolved-imports).
+After the level entry is committed, Studio sweeps superseded store files
+under the shared store lock, using the store's grace period. A stopped run
+keeps any level entry already committed; a cleanup failure is reported in
+the import's progress.

@@ -660,7 +660,8 @@ the method returns `REFUSED`.
 `status` (`running`, `done` or `failed`), `stage`, `done` and `total`
 (stage counts), `losses` (reason to count), `error` (null or a message),
 and `level`. Once tag writing finishes, `counts` also holds BSP, triangle,
-collision-surface, placement and substitution counts. The stages are `read_scenario`, `write_tags`, `index`,
+collision-surface, placement and substitution counts. `cleanup_warning` is
+present if removal of superseded files fails. The stages are `read_scenario`, `write_tags`, `sweep`, `index`,
 `store_scenario`, and `done`. An unknown id returns `REFUSED`. When done,
 open the imported level with `imports.open {"game":"evolved","map":"e10"}`.
 The provider tests in `crates/apps/studio/src/api/evolved_import.rs` cover
