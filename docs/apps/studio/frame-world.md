@@ -81,7 +81,7 @@ level (`App::halo1_way`, `ui::play::no_level_card`):
 | The store and the content folder | The card's action |
 |---|---|
 | The store holds the level | **Open imported level** opens it (`Action::OpenStoreLevel`), and the live view starts on it |
-| A conversion runs | **Show Imports** shows it in the drawer |
+| A conversion runs | **Show Imports** shows it on the Imports page |
 | A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Imports |
 | No source in the content folder holds it | the card says where the disc goes, with no button |
 

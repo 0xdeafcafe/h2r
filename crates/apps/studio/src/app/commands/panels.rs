@@ -79,6 +79,12 @@ impl Panel {
             app.command_panel = None;
             return;
         }
+        // Imports is a page of the strip (docs/apps/studio/imports.md).
+        if self.id == "imports" {
+            app.imports_show(true, None);
+            app.command_panel = None;
+            return;
+        }
         let scope = app.scope();
         let window = match self.at {
             Location::Scope(scope) => {

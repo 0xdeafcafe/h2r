@@ -120,21 +120,51 @@ fn imports_actions_refuse_what_they_cannot_do() {
 }
 
 #[test]
-fn imports_view_opens_the_drawer_tab() {
+fn imports_view_opens_the_page_tab() {
+    use crate::app::shell::{LinkPage, Page};
     let t = Temp::new("imports-view");
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
     assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null}));
     assert!(app.imports_visible());
-    assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Imports));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    assert_eq!(app.frame.drawer, None, "Imports is a page, not a drawer tab");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!(tabs["frame"]["front"], "imports", "{tabs}");
+    assert_eq!(tabs["frame"]["body"], "page:imports", "{tabs}");
+    // A second open focuses the one tab.
+    call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true}));
+    let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
+    assert_eq!(strip.as_array().unwrap().iter().filter(|p| p["key"] == "imports").count(), 1, "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": "alpha", "open": false}));
     assert_eq!((v["open"].clone(), v["map"].clone()), (json!(false), json!("alpha")));
-    assert_eq!(app.frame.drawer, None, "closing puts the drawer away");
+    assert_ne!(app.front_page(), Page::Link(LinkPage::Imports), "closing takes the page out of the strip");
+    let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
+    assert!(strip.as_array().unwrap().iter().all(|p| p["key"] != "imports"), "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
     assert_eq!(v["map"], Value::Null);
     assert!(app.imports_visible());
     assert!(app.imports.log.as_ref().unwrap().path.is_none());
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
+}
+
+/// The Content menu's Imports..., `shell.panel` and `shell.open` all
+/// bring the one Imports page to the front.
+#[test]
+fn imports_menu_panel_and_page_key_open_the_page() {
+    use crate::app::shell::{LinkPage, Page};
+    let t = Temp::new("imports-open-ways");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert!(!app.imports_visible());
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "imports"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    assert_eq!(app.frame.drawer, None);
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "imports"}));
+    assert_eq!(opened["frame"]["front"], "imports", "{opened}");
 }
 
 /// `lighting.lightmaps` reads each BSP's bundle off the disk and the
