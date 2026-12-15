@@ -200,6 +200,19 @@ mod tests {
         body(&mut cx)
     }
 
+    /// `bfe70`: a bit past the store's 16x16 table reads the word the index names past the guest's table
+    /// at `[0x4f55ec] + 0xc4`, a gap.
+    #[test]
+    fn a_pair_bit_past_the_table_reads_the_guests_word_there() {
+        let table = 0x0200_0000u32;
+        let mut m = Mem::default();
+        m.write_mem(0x004f_55ec, &table.to_le_bytes());
+        m.write_mem(table + 0xc4 + 16 * 4, &(1u32 << 5).to_le_bytes());
+        let (set, clear) = logging::gap::carry_on(|| with_cx(&mut m, |cx| (fbfe60(cx, 16 * 32 + 5), fbfe60(cx, 16 * 32 + 6))));
+        assert!(set);
+        assert!(!clear);
+    }
+
     const SESSION_AT: u32 = 0x0100_0000;
 
     fn session(m: &mut Mem, state: u32) {

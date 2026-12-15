@@ -167,19 +167,27 @@ fn held_weapon(body: &ObjectRecord) -> u32 {
     if slot == -1 {
         return NONE;
     }
+    weapon_in_slot(body, slot).unwrap_or_else(|w| {
+        crate::gap!((), "1e1f20: a held weapon slot outside the unit's four, read where the index points", 0x1e1f20u32);
+        w
+    })
+}
+
+/// The weapon in the unit's slot `slot` (`[unit + 0x218 + slot * 4]`, as `1e1f20` and `1e2a90` read it):
+/// `Ok` for one of the four, `Err` with the word retail reads where a slot outside them points, in the
+/// body or past it (guest memory, zero where it faults).
+pub(crate) fn weapon_in_slot(body: &ObjectRecord, slot: i8) -> Result<u32, u32> {
     let weapons = body.unit_field(UnitPart::WEAPONS);
     if let Some(w) = usize::try_from(slot).ok().and_then(|s| weapons.get(s)) {
-        return w.0;
+        return Ok(w.0);
     }
-    // A slot outside the four: retail reads the word the index names, in the body or past it.
-    crate::gap!((), "1e1f20: a held weapon slot outside the unit's four, read where the index points", 0x1e1f20u32);
     let at = sim_objects::unit_part::BODY_OFFSET as i64 + i64::from(UnitPart::WEAPONS.offset) + i64::from(slot) * 4;
     if let Some(b) = usize::try_from(at).ok().and_then(|a| body.body.get(a..a + 4)) {
-        return u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        return Err(u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     }
     let mut b = [0u8; 4];
     crate::guest::guest_bytes(body.body_addr.wrapping_add(at as u32), &mut b);
-    u32::from_le_bytes(b)
+    Err(u32::from_le_bytes(b))
 }
 
 /// `1e13f0` (`eax` an actor): whether the actor's object is clear of the two body flags
@@ -547,7 +555,16 @@ pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
         let block_3c = f1e53e0(cx, character, key);
         let weapons = {
             let u = cx.obj(unit_raw);
-            let pick = |slot: i8| if slot == -1 { NONE } else { u.unit_field(UnitPart::WEAPONS)[slot as usize].0 };
+            // `1e2d12`, `1e2d44`: `[unit + 0x218 + slot * 4]`, a slot outside the four read where it points.
+            let pick = |slot: i8| {
+                if slot == -1 {
+                    return NONE;
+                }
+                weapon_in_slot(u, slot).unwrap_or_else(|w| {
+                    crate::gap!((), "1e2a90: a weapon slot outside the unit's four, read where the index points", 0x1e2d12u32);
+                    w
+                })
+            };
             [pick(u.unit_field(UnitPart::WEAPON_INDEX)), pick(u.unit_field(UnitPart::LEFT_WEAPON_INDEX))]
         };
         let mode = cx.engine_mode();
@@ -1734,5 +1751,42 @@ mod perception_rate_tests {
         ai.globals.set_cursor(-1);
         tick(&mut ai);
         assert_eq!((selected(&ai).len(), ai.globals.cursor()), (5, 4));
+    }
+}
+
+#[cfg(test)]
+mod weapon_slot_tests {
+    use super::*;
+
+    /// A unit body whose four weapon slots (`+0x218`) hold 1 to 4 and whose words past them hold 5 and 6, and the word before them (`+0x214`) 0x80000000.
+    fn unit(held: i8) -> ObjectRecord {
+        let mut body = vec![0u8; 0x400];
+        for (i, w) in [0x8000_0001u32, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_0005, 0x8000_0006].into_iter().enumerate() {
+            body[0x218 + 4 * i..0x21c + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        body[0x214..0x218].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        let mut r = ObjectRecord { body_size: 0x400, body, ..Default::default() };
+        r.set_unit_field(UnitPart::WEAPON_INDEX, held);
+        r
+    }
+
+    /// `1e1f20`: a held slot outside the four reads `[unit + 0x218 + slot * 4]`, past them or before them.
+    #[test]
+    fn a_held_slot_outside_the_four_reads_where_the_index_points() {
+        assert_eq!(held_weapon(&unit(1)), 0x8000_0002);
+        assert_eq!(held_weapon(&unit(-1)), NONE);
+        let (past, before) = logging::gap::carry_on(|| (held_weapon(&unit(5)), held_weapon(&unit(-2))));
+        assert_eq!(past, 0x8000_0006);
+        // Slot -2 is `+0x210`: two zero bytes, the held index itself (0xfe) and the left index (0).
+        assert_eq!(before, 0x00fe_0000);
+    }
+
+    /// `1e2d12`, `1e2d44`: `1e2a90` reads both slots the same way.
+    #[test]
+    fn a_weapon_slot_outside_the_four_is_the_word_it_names() {
+        let u = unit(0);
+        assert_eq!(weapon_in_slot(&u, 3), Ok(0x8000_0004));
+        assert_eq!(weapon_in_slot(&u, 4), Err(0x8000_0005));
+        assert_eq!(weapon_in_slot(&u, -1), Err(0x8000_0000));
     }
 }

@@ -323,3 +323,25 @@ fn a_level_below_the_clumps_limit_makes_no_prop() {
     assert_ne!(made, NONE);
     assert_eq!(w.ai.props.len(), 1);
 }
+
+/// `26b35c`, `26b5f7`: an actor's class past the thirteen tallies and a clump state past the table's four
+/// rows are gaps: the tallies past the thirteen are dropped, and the state's row answers none, so the
+/// clump keeps its state and stamp.
+#[test]
+fn a_class_past_the_tallies_and_a_state_past_the_rows_leave_the_clump_as_it_was() {
+    let mut w = World::new();
+    let c = w.clump();
+    let a = w.actor();
+    w.ai.actors.get_mut(Handle::from_raw(a)).expect("live").set_o328(20);
+    {
+        let cl = l2::clump_mut(&mut w.ai, c);
+        cl.set_first_actor(a);
+        cl.set_count(1);
+        cl.set_o26(5);
+        cl.set_o28(7);
+    }
+    logging::gap::carry_on(|| with_cx!(w, cx, f26b290(&mut cx, c).await));
+    assert!(w.probe.calls.is_empty());
+    let cl = l2::clump(&w.ai, c);
+    assert_eq!((cl.o26(), cl.o28()), (5, 7));
+}

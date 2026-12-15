@@ -42,8 +42,8 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x1c9a00, Sig::new(&[], 0, RetKind::None), thunk_1c9a00).replaces_guest(),
     Entry::new(0x1c9c80, Sig::new(&[Reg::Eax, Reg::Edx], 4, RetKind::None), thunk_1c9c80).replaces_guest(),
     // The player slots past the guest's two: every function that walks the slots for a lifted caller.
-    Entry::new(0x1c8010, Sig::new(&[], 0, RetKind::None), thunk_1c8010).replaces_guest().reads_no_tags(),
-    Entry::new(0x1c80f0, Sig::new(&[Reg::Esi], 0, RetKind::None), thunk_1c80f0).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c8010, Sig::new(&[], 0, RetKind::None), thunk_1c8010).replaces_guest().reads_no_tags().reads_only_engine_mode(),
+    Entry::new(0x1c80f0, Sig::new(&[Reg::Esi], 0, RetKind::None), thunk_1c80f0).replaces_guest().reads_no_tags().reads_only_engine_mode(),
     Entry::new(0x1b8d80, Sig::new(&[Reg::Eax, Reg::Ebx], 2, RetKind::Al), thunk_1b8d80).replaces_guest().reads_no_tags(),
     Entry::new(0x1bbcc0, Sig::new(&[Reg::Eax, Reg::Ecx], 1, RetKind::None), thunk_1bbcc0).replaces_guest().reads_no_tags(),
     // The slot lookups: every lifted caller finds any player's slot (`slot_address`).
