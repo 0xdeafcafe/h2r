@@ -643,7 +643,10 @@ element shows its fields directly. A longer one shows a row per element,
 field, else by its first named name or tag reference, else the index
 alone (`fields::row::element_title`); one element is open at a time,
 below its row, the rows are clipped, and past 12 elements a filter box
-narrows them by their words (`fields::row::matching`). Each element row
+narrows them by their words (`fields::row::matching`). While the list
+scrolls past its head with rows of it still in view, the filter stands
+pinned at the top of the view over the rows, a rule under it
+(`fields::Cx::filter`). Each element row
 is one line, so the clipper keeps one row height: Duplicate, Remove and
 **Show bytes** sit at its end while its title keeps 120 pt (or its own
 width), else behind **More** (`fields::element_title_room`). The list

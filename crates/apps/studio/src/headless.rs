@@ -306,6 +306,12 @@ impl Headless {
         write_png(path, &self.read(&self.target)?, w, h)
     }
 
+    /// Write the frame [`Self::draw`] drew last to `path` as a PNG.
+    pub(crate) fn save_drawn(&self, path: &Path) -> Result<()> {
+        let [w, h] = Self::pixels(self.size, self.scale);
+        write_png(path, &self.read(&self.target)?, w, h)
+    }
+
     /// Render `frames` frames and write the last to `path` as a PNG.
     pub fn screenshot(&mut self, app: &mut App, frames: usize, path: &Path) -> Result<()> {
         let (rgba, [w, h]) = self.capture(app, frames)?;

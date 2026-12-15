@@ -405,6 +405,9 @@ pub struct PanelState {
     strings: Option<string_id::Open>,
     /// A long list's filter, by the address of its `(count, address)`.
     filters: HashMap<(TagId, u32), String>,
+    /// Where each long list ended last frame, from the window's content
+    /// top: whether a row is left under its filter pinned at the top.
+    list_ends: HashMap<(TagId, u32), f32>,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
     /// element address.
     show_empty: HashSet<(TagId, u32)>,
@@ -2447,17 +2450,19 @@ impl Cx<'_, '_> {
             self.element_ops(r, &list, child, 0, false);
             return self.open_element(r, &list, child, 0);
         }
+        // The window's content top on screen, so a list's end is kept
+        // across frames whatever the scroll.
+        let content_top = ui.window_pos()[1] - ui.scroll_y();
+        let mut pin = None;
         let shown = if n > FILTER_AFTER {
-            let text = self.st.filters.entry((tag, pair)).or_default();
-            ui.set_next_item_width(-1.0);
-            ui.input_text(format!("##filter{pair:x}"), text)
-                .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
-                .build();
-            let filter = text.clone();
+            pin = self.filter(r, (tag, pair), content_top);
+            let filter = self.st.filters.get(&(tag, pair)).cloned().unwrap_or_default();
             row::matching(self.doc, tag, &list, child, &filter)
         } else {
             (0..n).collect()
         };
+        // Pinned, the filter covers the rows that pass under it.
+        let _under = pin.map(|(top, [x0, x1, bottom])| ui.push_clip_rect([x0, top], [x1, bottom], true));
         let split = open.and_then(|i| shown.iter().position(|&k| k == i));
         let (above, below) = match split {
             Some(k) => (&shown[..k], &shown[k + 1..]),
@@ -2472,6 +2477,52 @@ impl Cx<'_, '_> {
         for i in ListClipper::new(below.len()).begin(ui).iter() {
             self.element_row(r, &list, child, below[i], false);
         }
+        if n > FILTER_AFTER {
+            self.st.list_ends.insert((tag, pair), ui.cursor_screen_pos()[1] - content_top);
+        }
+    }
+
+    /// A long list's filter box at its head. While the list is scrolled
+    /// past its head and rows of it are still in view (its end last
+    /// frame, [`PanelState::list_ends`]), the box stands pinned at the
+    /// top of the view on the canvas with a rule under it, so it stays
+    /// reachable; its place in the list is kept. Pinned: the top of the
+    /// rows' clip under it, and the view's left, right and bottom.
+    fn filter(&mut self, r: &Row, key: (TagId, u32), content_top: f32) -> Option<(f32, [f32; 3])> {
+        let ui = self.ui;
+        let slot = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0];
+        let h = ui.frame_height();
+        let gap = ui.clone_style().item_spacing()[1];
+        let (view_min, view_max) = {
+            let dl = ui.get_window_draw_list();
+            (dl.clip_rect_min(), dl.clip_rect_max())
+        };
+        let end = self.st.list_ends.get(&key).map(|e| content_top + e);
+        // Pinned, the box stands an inset under the view's top edge.
+        let inset = (theme::space().window_padding[1] * 0.5).round();
+        let bottom = view_min[1] + inset + h + gap;
+        let pinned = slot[1] < view_min[1] && end.is_some_and(|e| e > bottom);
+        if pinned {
+            let dl = ui.get_window_draw_list();
+            dl.add_rect([view_min[0], view_min[1]], [view_max[0], bottom], theme::CANVAS).filled(true).build();
+            dl.add_line([view_min[0], bottom - 0.5], [view_max[0], bottom - 0.5], theme::RULE).build();
+            drop(dl);
+            ui.set_cursor_screen_pos([slot[0], view_min[1] + inset]);
+        }
+        let text = self.st.filters.entry(key).or_default();
+        ui.set_next_item_width(width);
+        ui.input_text(format!("##filter{:x}", key.1), text)
+            .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
+            .build();
+        if !pinned {
+            return None;
+        }
+        // Its place in the list, through an item (a bare SetCursorPos
+        // trips ImGui's boundary check).
+        ui.set_cursor_screen_pos(slot);
+        ui.dummy([width, h]);
+        Some((bottom, [view_min[0], view_max[0], view_max[1]]))
     }
 
     /// An element's row, `1  scope`, with its commands; open, its fields
@@ -3371,6 +3422,52 @@ mod tests {
                 inside(&h, width);
             }
             crate::probe::want(Vec::new());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A long list's filter stands at its head while the head is in
+        /// view, and pinned at the top of the view, over the rows, while
+        /// the list scrolls under it: the open element's fields stay below
+        /// it (`tag-list-filter-unscrolled.png`, `-scrolled.png`).
+        #[test]
+        fn a_long_lists_filter_pins_at_the_top_while_the_list_scrolls() {
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            let Ok(mut h) = Headless::new([600.0, 1000.0], 1.0) else { return };
+            let dir = temp("pin");
+            let (mut app, child) = super::growing_weapon(&dir);
+            for _ in 0..298 {
+                super::parts_op(&mut app, &child, BlockOp::Add);
+            }
+            let tag = tag_tests::weap_id();
+            let filter = format!("##filter{:x}", tag_tests::WEAP + 8);
+            let shots = std::env::temp_dir().join("studio-frame-shots");
+            let _ = std::fs::create_dir_all(&shots);
+            let mut st = PanelState::default();
+            let at = |st: &mut PanelState, path: &str| {
+                let focus = crate::app::tag_api::field_focus(&app.tags, tag, path).unwrap();
+                st.focus_field(tag, focus);
+            };
+
+            // The list's head in view: the filter in its place, under the
+            // list's row.
+            at(&mut st, "parts[1].value");
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            let head = rect(&h, &filter);
+            let parts = st.drawn_y[st.drawn.iter().position(|d| d.path == "parts").unwrap()];
+            assert!(head[1] > parts, "at the list's head: {head:?} under {parts}");
+            h.save_drawn(&shots.join("tag-list-filter-unscrolled.png")).unwrap();
+
+            // Scrolled to element 200: pinned at the view's top, the open
+            // element's fields under it.
+            at(&mut st, "parts[200].value");
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            let pinned = rect(&h, &filter);
+            assert!(pinned[1] < 40.0, "pinned at the top: {pinned:?}");
+            let item = rect(&h, "Item##label");
+            assert!(item[1] >= pinned[3], "the fields stay under it: {pinned:?} {item:?}");
+            h.save_drawn(&shots.join("tag-list-filter-scrolled.png")).unwrap();
+            drop(turn);
             let _ = std::fs::remove_dir_all(&dir);
         }
 
