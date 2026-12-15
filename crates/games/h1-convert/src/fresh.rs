@@ -1933,16 +1933,16 @@ mod pinned_prune_tests {
     #[test]
     fn an_unnamed_wgeo_the_conversion_added_is_kept() {
         let roots = [id(2), id(6)];
-        let mut set = set();
-        let wgeo = set
+        let mut tags = set();
+        let wgeo = tags
             .add_tag(FourCC(*b"wgeo"), "s", TagPayload::Built(map::build::Block::zeroed(0x5c)))
             .unwrap();
-        prune_pinned(&mut set, N, &NOTHING, &roots);
-        assert!(set.tag(wgeo).is_some());
+        prune_pinned(&mut tags, N, &NOTHING, &roots);
+        assert!(tags.tag(wgeo).is_some());
         // The same tag counted as the base's has no reach and goes.
-        let mut set = set();
-        let i = set.slots.len();
-        set.slots.push(Slot {
+        let mut base = set();
+        let i = base.slots.len();
+        base.slots.push(Slot {
             name: Some("s".into()),
             tag: Some(TagEntry {
                 id: id(N),
@@ -1950,8 +1950,8 @@ mod pinned_prune_tests {
                 payload: TagPayload::Pinned { address: BASE + 0xf00, bytes: vec![0; 0x5c] },
             }),
         });
-        prune_pinned(&mut set, i + 1, &NOTHING, &roots);
-        assert!(set.slots[i].tag.is_none());
+        prune_pinned(&mut base, i + 1, &NOTHING, &roots);
+        assert!(base.slots[i].tag.is_none());
     }
 
     /// Only a field the schema says is a block gives an address: a built

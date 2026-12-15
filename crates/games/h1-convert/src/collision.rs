@@ -578,7 +578,7 @@ pub fn wide_collision(bsp: level_geo::wide_bsp::WideBsp) -> std::result::Result<
         limits,
         slot: 0,
         sections: Vec::new(),
-        collision: Some(LevelCollision { bsps: vec![bsp], placements: Vec::new(), path_refs: None }),
+        collision: Some(LevelCollision { bsps: vec![bsp], placements: Vec::new(), path_refs: None, lit: None }),
     };
     write(&level, Some(&sim_collision_bridge::wide_twin::Writer)).map_err(|e| e.to_string())
 }

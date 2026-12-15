@@ -1369,12 +1369,12 @@ fn records_place_by_the_wide_bsp_as_by_the_guest_one() {
 
         let world = CollisionWorld::new(&EPOCH);
         let mut g = guest(GUEST_BSP, Some(&img), leaves, &list);
-        let on_guest = entry::place_clusters(&mut g, &list, &mut runtime_walk(&world)).unwrap();
+        let on_guest = super::entry::place_clusters(&mut g, &list, &mut runtime_walk(&world)).unwrap();
 
         wide_level::install(level);
         let world = CollisionWorld::new(&EPOCH);
         let mut g = guest(BSP_WIDE, None, leaves, &list);
-        let on_wide = entry::place_clusters(&mut g, &list, &mut runtime_walk(&world));
+        let on_wide = super::entry::place_clusters(&mut g, &list, &mut runtime_walk(&world));
         wide_level::install(WideLevel::new());
 
         assert_eq!(on_wide.unwrap(), on_guest, "case {case}");
@@ -1455,7 +1455,7 @@ fn the_scenario_clusters_are_those_with_decals() {
     };
     let clusters = |flag: u32, count: u32| -> Vec<u32> {
         let g = fake(&writes(flag, count));
-        entry::scenario_clusters(&g).unwrap().iter().map(|c| c.get()).collect()
+        super::entry::scenario_clusters(&g).unwrap().iter().map(|c| c.get()).collect()
     };
     assert_eq!(clusters(1, 5), [0, 3, 4]);
     assert_eq!(clusters(1, 2), [0], "the count bounds the walk");

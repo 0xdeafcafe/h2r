@@ -563,7 +563,7 @@ mod biped {
             put(&mut writes, fb::GAME_GLOBALS, GAME);
             put(&mut writes, GAME + 0x1130, r.next());
             for at in [fb::HALF, fb::FLOOR, fb::SMALL, fb::ZERO, fb::B75A0_EDX] {
-                put(&mut writes, at, image_word(at)?);
+                put(&mut writes, at, image_word(at).expect("the image holds the word"));
             }
             // The frame: the clearance's out words and the velocity
             // `ba1d0` leaves at `S+10` (its level part zero at times).
@@ -719,7 +719,7 @@ mod seat_aim {
             fill(&mut writes, FROM, 12, &mut r);
             fill(&mut writes, s, 0x38, &mut r);
             for at in [sa::K_HIGH, sa::K_ACOS, sa::K_ONE, sa::K_ZERO] {
-                put(&mut writes, at, image_word(at)?);
+                put(&mut writes, at, image_word(at).expect("the image holds the word"));
             }
             let mut acos = Stub::new(sa::ACOS, 0, 0, r.next());
             acos.st_pops = 1;
@@ -776,7 +776,7 @@ mod item {
             put(&mut writes, up::FORWARD, VECS + 0x10);
             fill(&mut writes, VECS, 0x20, &mut r);
             for at in [up::K_ONE, up::SMALL, up::ZERO] {
-                put(&mut writes, at, image_word(at)?);
+                put(&mut writes, at, image_word(at).expect("the image holds the word"));
             }
             let stubs = [Stub::new(up::SET_FRAME, 3, 0xc, r.next())];
             let case = Case {
@@ -906,7 +906,7 @@ mod item_push {
             let Some(mut writes) = super::world(&mut r) else { return };
             fill(&mut writes, BODY + 0x70, 0x18, &mut r);
             writes.push((STACK - 0x20, vec![0; 0x20]));
-            put(&mut writes, pu::SMALL, image_word(pu::SMALL)?);
+            put(&mut writes, pu::SMALL, image_word(pu::SMALL).expect("the image holds the word"));
             let mut b9b90 = Stub::new(pu::B9B90, 1, 4, r.next());
             b9b90.edx_low = true;
             // `1c4b00` writes the velocity back (one word changed at times).
@@ -970,7 +970,7 @@ mod recent {
             w.push((TICKS, vec![0; 2]));
             w.push((TICKS + 2, (r.pick(&[30, 60, 1]) as u16).to_le_bytes().to_vec()));
             for at in [rc::K_RATE, rc::K_ONE, rc::K_FLOOR] {
-                put(&mut w, at, image_word(at)?);
+                put(&mut w, at, image_word(at).expect("the image holds the word"));
             }
             w.push((STACK - 8, vec![0; 8]));
             let regs = Regs { eax: r.next(), edx: r.pick(&[0, RATES]), esi: COUNT, ebx: PEND, edi: SUM, ..Default::default() };
@@ -1024,7 +1024,7 @@ mod set_unit {
             w.push((TICKS, vec![0; 12]));
             w.push((TICKS + 2, (r.pick(&[30, 60]) as u16).to_le_bytes().to_vec()));
             put(&mut w, TICKS + 8, r.next());
-            put(&mut w, su::K_DROP, image_word(su::K_DROP)?);
+            put(&mut w, su::K_DROP, image_word(su::K_DROP).expect("the image holds the word"));
             put(&mut w, su::MP_GLOBALS, MP);
             put(&mut w, MP + 0xc14, 3);
             put(&mut w, su::MP_TABLE + 12, r.pick(&[0, 1]));

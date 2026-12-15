@@ -410,6 +410,8 @@ fn a_retail_structure_and_its_twin_resolve_the_same_triangle() {
         surface: SurfaceId::new(0),
         plane: PlaneId::new(plane),
         flip: false,
+        flags: 0,
+        breakable: 0,
     };
     // What the twin writes: the run of none, no entries; what J writes for
     // a wide hit: no leaf, surface or plane word.
