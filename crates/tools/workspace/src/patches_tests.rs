@@ -97,6 +97,7 @@ fn a_patch_is_one_op_with_a_tag_and_a_plain_id() {
         op: crate::edit::Op::Remove,
         like: None,
         index: Some(0),
+        to: None,
     });
     assert!(p.op().unwrap_err().contains("one patch is one op"));
     let none = Patch {
@@ -506,4 +507,44 @@ fn a_preflight_leaves_off_patches_out_of_the_counts() {
     off.on = false;
     let p = preflight(&[off, patch("p-0002", names(&["lockout"]))], &world(), &mut guard).unwrap();
     assert_eq!((p.patches, p.off, p.maps_applied), (1, 1, 1));
+}
+
+/// Save files a draft: a tag's list change is one new `block` patch after
+/// the list's patches, a field already held over the open map updates its
+/// patch, a new one is a new patch, and a field taken back to the disc's
+/// value leaves the package (its patch with it when it held nothing else).
+#[test]
+fn save_files_block_lines_then_sets_and_takes_resets_out() {
+    use crate::edit::{BlockLine, Op};
+    let reaches = |_: &Maps| true;
+    let maps_for = |_: &str| names(&["lockout"]);
+    let mut list = vec![
+        Patch::set("p-0001", BR, names(&["lockout"]), line(Some(8.0), 10.0)),
+        Patch::set(
+            "p-0002",
+            BR,
+            names(&["lockout"]),
+            SetLine { path: "speed".into(), from: None, value: 2.0.into() },
+        ),
+    ];
+    let mut now = entry(BR, &[("barrels[0].rounds_per_second.upper", 12.0, Some(8.0)), ("rounds", 48.0, None)]);
+    now.block.push(BlockLine { path: "barrels".into(), op: Op::Move, like: None, index: Some(1), to: Some(0), });
+    let resets = vec![(BR.to_owned(), "speed".to_owned())];
+    let filed = patches::file_draft(&mut list, &[now], &resets, &reaches, &maps_for);
+    let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p-0001", "p-0003", "p-0004"], "the reset's patch went, the block patch came before the new set");
+    assert_eq!(list[0].set[0].value.as_f64(), Some(12.0));
+    assert_eq!(list[1].block[0].op, Op::Move);
+    assert_eq!(list[2].set[0].path, "rounds");
+    assert_eq!(filed.blocks, [(BR.to_owned(), "p-0003".to_owned())]);
+    assert_eq!(
+        filed.sets,
+        [
+            (BR.to_owned(), "barrels[0].rounds_per_second.upper".to_owned(), "p-0001".to_owned()),
+            (BR.to_owned(), "rounds".to_owned(), "p-0004".to_owned()),
+        ]
+    );
+    assert_eq!(filed.reset, resets);
+    // The file reads back whole: one op per patch.
+    assert_eq!(parse(&text(&list).unwrap()).unwrap().len(), 3);
 }

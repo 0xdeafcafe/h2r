@@ -226,6 +226,7 @@ fn walk_block(
             op: Op::Remove,
             like: None,
             index: Some(i),
+            to: None,
         });
     }
     for (i, (ex, ey)) in x.iter().zip(y).enumerate() {
@@ -246,6 +247,7 @@ fn walk_block(
                     op: Op::Add,
                     like,
                     index: None,
+                    to: None,
                 });
                 match walk(def, template, ey, &format!("{path}[{i}]"), out) {
                     Ok(()) => {
