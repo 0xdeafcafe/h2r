@@ -324,7 +324,12 @@ the workspace checks are in
 | `weapon-glyph` | tools | Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md) | [button-icons.md](platform/input/button-icons.md) |  |
 | `workspace` | tools | The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, "Packages") | [studio-redesign.md](apps/studio/studio-redesign.md), [tag-workspace.md](tools/workspace/tag-workspace.md) | in progress |
 | `xtask` (bin `xtask`) | tools | The workspace's test and check runner, `cargo xtask`: a branch's affected crates in one nextest run, their doctests, the disc tier, the web tests and the pre-merge checks (docs/dev/build-speed.md) | [build-speed.md](dev/build-speed.md), [crate-structure.md](dev/crate-structure.md) |  |
-| `campaign-evolved-map` | games | *(no description)* † |  |  |
+| `campaign-evolved-convert` | games | Campaign Evolved scenario conversion inputs |  |  |
+| `campaign-evolved-game` | games | Halo: Campaign Evolved's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
+| `campaign-evolved-import` | games | Campaign Evolved levels into the playable tag store |  |  |
+| `campaign-evolved-map` | games | Halo: Campaign Evolved (UE5) container reader: the IoStore .utoc/.ucas pairs and legacy .paks (docs/games/campaign-evolved/containers.md) | [containers.md](games/campaign-evolved/containers.md) |  |
+| `campaign-evolved-tags` | games | Campaign Evolved tag definitions loaded at run time, and the typed trees their payloads decode to (docs/games/campaign-evolved/tags.md) | [tags.md](games/campaign-evolved/tags.md) |  |
+| `campaign-evolved-view` | games | What Studio shows of a Campaign Evolved level, read-only from its UE5 containers |  |  |
 | `h1-assets` | games | Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/games/h1/README.md) | [README.md](games/h1/README.md) |  |
 | `h1-campaign` | games | Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md) | [campaign.md](games/h1/campaign/campaign.md) |  |
 | `h1-contract` | games | The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names) | [text.md](games/h1/campaign/text.md), [script-builtins.md](games/h1-runtime/script-builtins.md), [crate-structure.md](dev/crate-structure.md) |  |

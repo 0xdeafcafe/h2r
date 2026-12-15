@@ -1,5 +1,6 @@
 [package]
 name = "campaign-evolved-map"
+description = "Halo: Campaign Evolved (UE5) container reader: the IoStore .utoc/.ucas pairs and legacy .paks (docs/games/campaign-evolved/containers.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
