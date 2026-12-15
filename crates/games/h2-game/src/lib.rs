@@ -45,7 +45,7 @@ impl Game for Halo2 {
             Capability::WeaponDualWield => Reply::own("flag bits 22 and 23"),
             Capability::Projectiles => Reply::own("its projectile update"),
             Capability::VehicleDrive => Reply::own(
-                "its vehicle update; its form is the hub every game's drive reader and maker meet (tags::facets)",
+                "its vehicle update, the halo2 vehicle step (sim-objects vehicle::Halo2Step); its form is the hub every game's drive reader and maker meet (tags::facets)",
             ),
             Capability::VehicleBehaviour => Reply::own("its vehicle update"),
             Capability::VehicleContacts => Reply::own("Havok's"),

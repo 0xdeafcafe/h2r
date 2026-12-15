@@ -324,7 +324,9 @@ fn run_configured(
     h2_game::register();
     h1_game::register();
     h3_game::register();
-    // The games behind the engine's seams (docs/dev/multi-game.md).
+    // The games behind the engine's seams (docs/dev/multi-game.md), Halo
+    // 2's included: its vehicle update is the `halo2` vehicle step.
+    sim_objects::vehicle::register();
     h1_sim::register();
     h3_sim::register();
     // The loaded map's strings, which name the structure's materials for

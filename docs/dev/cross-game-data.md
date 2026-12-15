@@ -302,11 +302,11 @@ definition carries ([physics.md](../games/h1/physics.md#which-objects)):
 | Gameplay | Vehicle | Runs |
 |---|---|---|
 | any | a converted Halo 1 vehicle (Halo 1's format) whose definition has no complete Halo 2 body (no refit, or a turret) | Halo 1's step (pinned) |
-| `halo2`, `halo3` | a converted Halo 1 vehicle the refit gave a complete Halo 2 body (`sim_objects::vehicle_body`) | Halo 2's update |
+| `halo2`, `halo3` | a converted Halo 1 vehicle the refit gave a complete Halo 2 body (`sim_objects::vehicle_body`) | Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`) |
 | `halo1` | a converted Halo 1 vehicle | Halo 1's step |
 | `halo1` | another, naming an `h1mv` entry, native or made | Halo 1's step |
 | `halo1` | another, naming none (a type the maker leaves alone) | a named gap, then Halo 2's update |
-| `halo2`, `halo3` | another | Halo 2's update |
+| `halo2`, `halo3` | another | Halo 2's step, its update |
 | `halo2`, `halo3` | another game's record, no friction or hover points, type 0, 1 or 4 | a named gap, then Halo 2's update |
 
 Two vehicles that share a model and need different markers or masses are
@@ -405,7 +405,7 @@ the facet's home, not by the tag's source format.
 | another model, portable | M | cannot happen: the build filled it or failed |
 | another model, bound | M | Halo 2's update on the tag's Halo 2 fields |
 | any | `native` (the level's own game) | the home model's step |
-| any | no step registered for the facet | Halo 2's update |
+| any | no step registered for the facet | a named gap, then Halo 2's update |
 
 | Stays per game | Leaves the engine |
 |---|---|
