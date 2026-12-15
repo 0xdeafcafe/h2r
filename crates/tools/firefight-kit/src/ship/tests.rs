@@ -371,3 +371,24 @@ fn a_rise_beside_the_floor_under_open_sky_does_not_cut_the_ship() {
     assert!(runs[0].is_some(), "open sky over the zone: the ship gets in");
     assert_eq!(recheck(&walls, &runs, &Dims { hover: 16.48, ..phantom }), [true]);
 }
+
+#[test]
+fn an_open_kit_parks_each_ship_over_the_park_with_no_paths() {
+    let (base, tree) = (testkit::court(), testkit::Tree::of(DONOR, &testkit::donor_with(true)));
+    let with = classes(tree.path(), &[]);
+    let open = || {
+        build_with_classes(&base, testkit::NAME, Mode::Open, &Config::default(), &Labels::default(), Some(&with))
+            .unwrap()
+    };
+    let built = open();
+    assert_eq!(built.bytes, open().bytes);
+    let (phantom, pelican) = (built.ship.clone().unwrap(), built.pelican.clone().unwrap());
+    assert!(phantom.kept && pelican.kept, "{phantom}; {pelican}");
+    assert_eq!((phantom.paths, pelican.paths), (0, 0));
+    assert_eq!(object_names(&built.bytes), ["ff_ship_phantom", "ff_ship_pelican"]);
+    let got = read(&built.bytes);
+    assert!(got.zones.is_empty());
+    assert!(got.sets.iter().all(|s| !s.name.starts_with(PATH_PREFIX)));
+    // Parked over the park, the mean of the starts (14, 14, 0).
+    assert_eq!(got.position, [14.0, 14.0, PARK_HEIGHT]);
+}

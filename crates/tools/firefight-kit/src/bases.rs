@@ -81,6 +81,9 @@ pub enum Source {
     StartClusters,
     /// The placed `ff_base` labels, one for each team.
     Labels,
+    /// No bases: an open kit (`Mode::Open`) arms none, and both points
+    /// are its park, the mean of the multiplayer starting locations.
+    Park,
 }
 
 /// The two bases, index 0 the home base.

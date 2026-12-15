@@ -33,6 +33,9 @@ pub enum VariantsEdit {
     File(PathBuf),
     /// One setting.
     Set { id: SettingId, value: i32 },
+    /// Commit the number being typed in a setting's field
+    /// ([`VariantsPage::draft`]): Enter, Tab or a click elsewhere.
+    Commit,
     Name(String),
     Undo,
     Redo,
@@ -72,8 +75,17 @@ pub struct VariantsPage {
     from_disc: bool,
     /// The file the open variant was opened from or last saved to.
     pub file: Option<PathBuf>,
-    /// The playlist entry the variant is given to (`variants.target`).
+    /// The playlist entry the variant is given to (`variants.target`), as
+    /// picked: [`App::variants_target`] holds it to the playlist file and
+    /// the playlist it was picked in.
     pub target: Option<(usize, usize)>,
+    /// The playlist file and the playlist's title the target was picked in.
+    target_of: Option<(Option<PathBuf>, String)>,
+    /// A number being typed in a setting's field, as typed: committed on
+    /// Enter, Tab or a click elsewhere, and before Save, Launch or Give to
+    /// entry ([`App::variants_flush`]). Text that is not a whole number
+    /// stays, with why, and blocks those.
+    pub draft: Option<(SettingId, String)>,
     /// The Start from a built-in variant dialog is up (`variants.picker`).
     pub builtin_picker: bool,
     /// The playlist entry dialog is up (`variants.picker`).
@@ -90,10 +102,11 @@ impl VariantsPage {
         self.editor.as_ref()
     }
 
-    /// The open variant has edits since it was opened or saved. A new
-    /// variant nobody has changed has none.
+    /// The open variant has edits since it was opened or saved, or a
+    /// number typed and not yet committed. A new variant nobody has
+    /// changed has none.
     pub fn dirty(&self) -> bool {
-        self.editor.as_ref().is_some_and(VariantEditor::has_changes)
+        self.editor.as_ref().is_some_and(|e| e.has_changes() || (e.current().is_some() && self.draft.is_some()))
     }
 
     /// The game types a new variant can be of: keys and labels.
@@ -176,8 +189,13 @@ impl App {
     /// Runs one edit now, whatever is unsaved: [`Self::variants_apply`]
     /// after its check, and `variants.open {discard: true}`.
     pub fn variants_apply_now(&mut self, edit: VariantsEdit) -> Result<(), String> {
+        // A number half typed goes with the value it was typed over.
+        if replaces(&edit) || matches!(edit, VariantsEdit::Undo | VariantsEdit::Redo | VariantsEdit::Revert) {
+            self.game_setup.variants.draft = None;
+        }
         let done = match edit {
             VariantsEdit::Resolve(choice) => return self.variants_apply(VariantsEdit::Resolve(choice)),
+            VariantsEdit::Commit => return self.variants_flush(),
             VariantsEdit::FromScript => {
                 let ir = rules::compile(&self.rules.text)
                     .map_err(|_| "the script does not build: see Problems in its Script lens".to_owned())?;
@@ -229,12 +247,21 @@ impl App {
                 Ok(())
             }
             VariantsEdit::Target(at) => {
-                if let Some((p, n)) = at
-                    && !self.variants_entries().iter().any(|(hp, _, entries)| *hp == p && entries.iter().any(|(en, _, _)| *en == n))
-                {
-                    return Err(format!("playlist {} has no entry {}: variants.target lists the entries", p + 1, n + 1));
-                }
-                self.game_setup.variants.target = at;
+                let title = match at {
+                    Some((p, n)) => {
+                        let entries = self.variants_entries();
+                        let found = entries.iter().find(|(hp, _, list)| *hp == p && list.iter().any(|(en, _, _)| *en == n));
+                        let Some((_, title, _)) = found else {
+                            return Err(format!("playlist {} has no entry {}: variants.target lists the entries", p + 1, n + 1));
+                        };
+                        Some(title.clone())
+                    }
+                    None => None,
+                };
+                let file = self.hoppers.path().map(Path::to_path_buf);
+                let page = &mut self.game_setup.variants;
+                page.target = at;
+                page.target_of = title.map(|title| (file, title));
                 return Ok(());
             }
             VariantsEdit::Picker(which, open) => {
@@ -286,6 +313,7 @@ impl App {
     /// name or a setting the game would reject; a rename leaves the old
     /// file beside it.
     pub fn variants_save_as(&mut self, how: SaveAs) -> Result<PathBuf, String> {
+        self.variants_flush()?;
         let dest = self.variants_destination()?;
         let e = self.variants_editor();
         if let Some(why) = e.issues().into_iter().find(|i| matches!(i, variants::schema::Issue::Record(_) | variants::schema::Issue::Ours(_))) {
@@ -307,6 +335,37 @@ impl App {
         self.variants_editor().mark_packaged(path.clone());
         self.game_setup.variants.file = Some(path.clone());
         Ok(path)
+    }
+
+    /// Commit the number being typed ([`VariantsPage::draft`]) as the
+    /// setting's value. Refused, keeping the text, when it is not a whole
+    /// number or the game would not take it.
+    pub fn variants_flush(&mut self) -> Result<(), String> {
+        let Some((id, text)) = self.game_setup.variants.draft.clone() else { return Ok(()) };
+        let e = self.variants_editor();
+        let title = e.schema().settings.get(&id).map_or_else(|| format!("setting {}", id.0), |d| d.title.to_string());
+        let n: i32 = text.trim().parse().map_err(|_| format!("{title}: {:?} is not a whole number", text.trim()))?;
+        if e.current().and_then(|v| v.get(id)) != Some(n) {
+            e.set_setting(id, n).map_err(|why| format!("{title}: {why}"))?;
+        }
+        self.game_setup.variants.draft = None;
+        Ok(())
+    }
+
+    /// The playlist entry the variant is given to, while the playlist file
+    /// it was picked in is the one open and its playlist is still there
+    /// under the same title: another file, or rows that moved, need a
+    /// fresh pick.
+    pub fn variants_target(&self) -> Option<(usize, usize)> {
+        let page = &self.game_setup.variants;
+        let (p, n) = page.target?;
+        let (file, title) = page.target_of.as_ref()?;
+        if file.as_deref() != self.hoppers.path() {
+            return None;
+        }
+        let entries = self.variants_entries();
+        let (_, now, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
+        (now == title && list.iter().any(|(en, _, _)| *en == n)).then_some((p, n))
     }
 
     /// The saved variants by name: name, file and game type.
@@ -365,6 +424,7 @@ impl App {
     /// Gives playlist `playlist`'s entry `entry` the open variant, as its
     /// own record (the playlist file holds the record, not a path).
     pub fn variants_use(&mut self, playlist: usize, entry: usize) -> Result<(), String> {
+        self.variants_flush()?;
         let mut v = self.variants_editor().current().cloned().ok_or("no game variant is open")?;
         v.set_builtin_flag(false);
         self.perform(super::super::Action::SetEntryVariant(playlist, entry, Box::new(v)), false).map(|_| ()).map_err(|r| r.to_string())
@@ -445,7 +505,7 @@ impl App {
     /// be picked, as `variants.target` states them.
     pub fn variants_target_json(&self) -> Value {
         let entries = self.variants_entries();
-        let target = self.game_setup.variants.target.and_then(|(p, n)| {
+        let target = self.variants_target().and_then(|(p, n)| {
             let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
             let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
             Some(json!({"playlist": p, "entry": n, "label": format!("{title}, {label}")}))

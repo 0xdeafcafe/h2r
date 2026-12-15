@@ -12,7 +12,10 @@
 //! link page with a stack of its own: the font is the whole chain, and a
 //! step it lacks is off rather than taken from an editor behind the page.
 //! The Cinematics page is the cinematic's history alone
-//! ([`EditOwner::Cinematic`]).
+//! ([`EditOwner::Cinematic`]). The open game variant's form (the Game
+//! variants tab, or the game type page's Variants lens) is the variant's
+//! stack alone, as the font is, and the Campaigns page is its removed
+//! missions ([`EditOwner::Campaign`]).
 //! Whether a direction can run, what runs and
 //! what the menu says are all this one lookup, so they cannot disagree. A
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
@@ -39,6 +42,10 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The open campaign's removed missions, while the Campaigns page is
+    /// in front: Undo puts the last one back, as the page's Undo Remove
+    /// does. Redo has no step.
+    Campaign,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -63,6 +70,16 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
+        }
+        // The open game variant's form in front (its own tab, or the game
+        // type page's Variants lens) claims the keys whatever tool is
+        // behind it: the menu, the keys and the form's Undo take the same
+        // step, and a step it lacks is off.
+        if self.variant_form_in_front() {
+            return vec![EditOwner::Doc(Doc::GameVariants)];
+        }
+        if self.front_page() == super::shell::Page::Doc(Doc::Campaigns) {
+            return vec![EditOwner::Campaign];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -112,6 +129,7 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::Campaign => (!self.game_setup.campaign.removed.is_empty(), false),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -149,9 +167,11 @@ impl App {
             if undo { u } else { r }
         };
         let front = self.edit_chain().into_iter().find(can);
-        // With a font open on the Fonts page a step it lacks is off: it
-        // never falls through to an editor behind the page.
-        if front.is_some() || self.fonts_in_front() {
+        // With a font open on the Fonts page, or a game variant's form in
+        // front, a step it lacks is off: it never falls through to an
+        // editor behind the page (undoing another document stays an
+        // explicit choice, made in that document).
+        if front.is_some() || self.fonts_in_front() || self.variant_form_in_front() {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
@@ -161,6 +181,24 @@ impl App {
     /// font's alone.
     fn fonts_in_front(&self) -> bool {
         matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
+    }
+
+    /// The open game variant's form is in front: the Game variants tab,
+    /// or the game type page on its Variants lens showing that variant. A
+    /// retail type's page shows no form for a variant of another retail
+    /// type (`App::variants_elsewhere`), so the keys are not its there.
+    fn variant_form_in_front(&self) -> bool {
+        let Some(e) = self.game_setup.variants.editor() else { return false };
+        let Some(v) = e.current() else { return false };
+        match self.front_page() {
+            super::shell::Page::Doc(Doc::GameVariants) => true,
+            super::shell::Page::Doc(Doc::Rules) => {
+                let retail = self.game_type_info().retail;
+                self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Variants
+                    && retail.is_none_or(|t| t == v.game_type())
+            }
+            _ => false,
+        }
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
@@ -181,6 +219,7 @@ impl App {
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
+            EditOwner::Campaign => self.game_setup.campaign.info.name.clone(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
@@ -206,6 +245,10 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            // The page's Undo Remove: Redo has no step, so never runs here.
+            Some(EditOwner::Campaign) => self.run_game_setup(super::game_setup::SetupAction::Campaign(
+                super::game_setup::campaign::CampaignEdit::UndoRemove,
+            )),
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -229,6 +272,7 @@ impl App {
                     self.error(why);
                 }
             }
+            EditOwner::Campaign => self.focus_tab(Doc::Campaigns),
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

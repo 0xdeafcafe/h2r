@@ -2,17 +2,21 @@
 title: Earth in 2552
 faction: human
 kind: place
-summary: How Earth looks in the year of Halo 2 and 3: cities, orbit, the Mombasa Tether, and the Covenant arrival.
-see_also: [new-mombasa, cairo-station, human-history, unsc-architecture, civilian-life, great-schism]
+summary: "A visual bible for Earth. Work from civic life, industry and climate, then show what changes under occupation."
+see_also: [new-mombasa, cairo-station, human-history, unsc-architecture, civilian-life, great-schism, unsc-overview, unsc-pre-halo, unsc-on-campaign, visual-bibles]
 cards: []
 sources:
+  - {title: "First Look: Halo 2 (transcript)", author: "Bungie", date: "2004", url: "https://www.halopedia.org/First_Look%3A_Halo_2"}
   - {title: "Halo 2 campaign (Cairo Station, Outskirts, Metropolis)", author: "Bungie", date: "2004", url: ""}
   - {title: "Halo 3 campaign (Crow's Nest, The Storm, Floodgate)", author: "Bungie", date: "2007", url: ""}
   - {title: "Making the Halo 2 E3 Demo: Art", author: "Bungie.net", date: "2003-07-17", url: "https://bnetarchive.haloman30.com/News/content43cd.html?cid=80"}
+  - {title: "The Art of Halo, mobile 104", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/104.webp"}
+  - {title: "The Art of Halo, mobile 107", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/107.webp"}
 ---
+
 # Earth in 2552
 
-By 2552 Earth is a crowded, working planet with an orbital defence ring ([[cairo-station]] among it) and large cities, such as [[new-mombasa]] in East Africa. The Covenant find it in Halo 2; by Halo 3 the Brutes and their allies have dug in at the Ark portal in Kenya.
+Earth was home long before it became a front. People still need to reach a shift, change lectures, collect a delivery or find their seat before the doors close. Begin with that daily traffic. A player arriving after an evacuation should still be able to tell who used the building and why it stands on this street.
 
 ## Places the games show
 
@@ -25,21 +29,30 @@ By 2552 Earth is a crowded, working planet with an orbital defence ring ([[cairo
 | The Kenyan interior | Dry plains and ruined towns around the portal, seen in Halo 3. |
 | Voi | A place name used in Halo 3's Kenya scenes. |
 
-## Mood
+## Why two streets in the same city look different
 
-The Halo 2 E3 demo reused EarthCity assets; Bungie art notes say the environment was about fifty times the area of the announce trailer, with a sense of a *real city, not a set* (see the source above). The mood is dusk and haze, ads and blown-out windows, cars and shops pushed aside by war.
+In *First Look: Halo 2*, Dave Dunn describes wiring added to an older neighbourhood. Michael Wu discusses the bridges and highways of the newer city. In *The Art of Halo*, mobile 104 shows planted space among large civic blocks. Mobile 107 shows a weathered street under an overhead crossing. The mobile numbers identify image files, independent of printed folios.
 
-## Materials and motifs
+For an original [[new-mombasa|Mombasa]] street, let a cable turn around an older window. In the next district, put the service run inside the new viaduct. Let both streets lead to the same transit stop. From the alley the bridge frames the stop in bright air. On return, a row of awnings picks out the older route.
 
-- White concrete and sandy plaster, painted metal, glass towers.
-- Palm and acacia planting; sun-bleached pavement.
-- Street signage in plain colours, with Swahili text. See [[unsc-signage]] and [[civilian-life]].
-- Large infrastructure: bridges, highways, tunnels. See [[unsc-architecture]].
+For this coast try sandy plaster, pale concrete, painted shutters and reflected sky in taller windows. Repeat a [[human-brands|shop colour]] along the block. Collect sun fade on awning tops and dust behind their brackets. Keep the street readable in the shade. Local [[unsc-signage|signs]] can confirm a turn the openings already suggest. Earth also has room for quiet residential streets, heavy industry and grand public buildings.
 
-## The Covenant arrive
+## Three Incursion studies
 
-The [[covenant-overview|Covenant]] raid is a sudden event; the [[prophets|Prophet of Regret]] arrives in a large carrier and glasses cities from orbit. After the fight at the city, Halo 3 shows the aftermath: broken towers, camps, the portal to [[the-ark]]. For human context see [[human-history]]; the Covenant side is in [[covenant-history]] and the [[great-schism]].
+- **University lecture hall.** Classes change together. Open a wide shaded arcade onto the quad. Step the seats with the hill so the back row can see the lecturer. Give the upper path its own entrance. Check the view from the last seat and trace two classes passing at the doors.
+- **Concert theatre.** Face a tall foyer onto the transit square so a crowd can wait out a downpour. Bring the uphill lane level with the stage behind it. Roll a large case straight into the wings while the audience queues outside. At night, let the foyer windows show the public entrance and keep service light off the stage.
+- **Industrial shed.** Follow the siding. Space the doors to unload several wagons and put the shift entrance on the street side. Make the roof clear the largest lift. Wheel tracks stop under the handling gear. Boots polish the short route to the clock.
 
-## For artists
+## What the occupation changes
 
-Do not lean on a generic "future city". Earth is *near-future African port*: modern architecture with a regional vocabulary, big graphics and weather. Palette: sand #CDBE9A, sea-teal #3E7C84, rust #8E4B33, haze-white #EFEAD8. Wear: dust, sun-fade and a few bullet holes. Original suggestion: use the same few shop colours repeatedly, as the games do ([[human-brands]]).
+The attack in Halo 2 and its aftermath in Halo 3 put a new use on older ground. For Incursion, let a small [[unsc-overview|UNSC]] crew take the theatre foyer because it sees the square and has a dry route to stores backstage. Strap a radio lead to the rail. Old hand wear runs along the rail, fresh mud crosses the polished floor and olive paint belongs to the case the crew brought.
+
+Hide the crew, cases and labels. Can you still find the public entrance and get a delivery to the stage? Restore the occupation and trace the lookout's view. If the crew had landed on a Halo ring instead, it would have to bring its own military shelter. Compare [[unsc-pre-halo|established human places]] and [[unsc-on-campaign|expeditionary work]].
+
+See [[visual-bibles]], [[civilian-life]] and [[unsc-architecture]] for related settings. The history continues through [[human-history]], the [[great-schism]] and the portal to [[the-ark]].
+
+## Look
+
+- Build Earth for its original users. Step a lecture hall uphill for sightlines.
+- Face a grand concert foyer onto transit. Feed the stage from the rear lane.
+- Align a factory with its siding. Preserve worn paths beneath temporary kit.

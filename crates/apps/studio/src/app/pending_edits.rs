@@ -150,6 +150,11 @@ impl PendingEdit {
             Self::Clouds { map, package } => format!("Clouds · {map} · {package}"),
             Self::World { map, package } => format!("World · {map} · {package}"),
             Self::WaterHeight { id } => format!("Water height · {id}"),
+            // The playlist file by name: what Save writes and Discard drops.
+            Self::Doc(Doc::Playlists) => match app.hoppers.path().and_then(|p| p.file_name()) {
+                Some(file) => format!("{} · {}", app.doc_title(Doc::Playlists), file.to_string_lossy()),
+                None => app.doc_title(Doc::Playlists),
+            },
             Self::Doc(doc) => app.doc_title(*doc),
         }
     }
@@ -274,9 +279,18 @@ pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
         Action::Quit | Action::RestartStudio => Some(Scope::Exit),
         Action::OpenFont(name) if app.font_switch_drops(name) => Some(Scope::Font),
         a if leaves_map(app, a) => Some(Scope::Map),
-        Action::CloseDoc(doc) if !app.doc_edits(*doc).is_empty() => Some(Scope::Doc(*doc)),
+        Action::CloseDoc(doc) if !app.doc_edits(*doc).is_empty() || closes_changed_playlists(app, *doc) => {
+            Some(Scope::Doc(*doc))
+        }
         _ => None,
     }
+}
+
+/// Closing the Playlists tab drops the open playlist file's unsaved
+/// edits: the list asks about that file alone, by name, as closing the
+/// tab ("closing the Playlists tab"), not as some other action.
+fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
+    doc == Doc::Playlists && app.tool_dirty(ToolKind::Playlists)
 }
 
 impl App {
@@ -292,7 +306,7 @@ impl App {
             // The game type page: its script and its variant, a row each.
             Scope::Doc(Doc::Rules) => return self.game_type_close_rows(),
             Scope::Doc(doc) => {
-                if !self.doc_edits(doc).is_empty() {
+                if !self.doc_edits(doc).is_empty() || closes_changed_playlists(self, doc) {
                     out.push(PendingEdit::Doc(doc));
                 }
                 return out;
@@ -410,8 +424,8 @@ impl App {
         if self.game_setup.skulls.dirty() {
             out.push(row("Skull set".into(), Some(self.doc_key(Doc::Skulls)), Item::Tab(Doc::Skulls)));
         }
-        let campaign = &self.game_setup.campaign;
-        if campaign.dirty() && campaign != &super::game_setup::campaign::CampaignEditor::default() {
+        // An untouched new campaign is clean (`CampaignEditor::dirty`).
+        if self.game_setup.campaign.dirty() {
             out.push(row("Campaign".into(), Some(self.doc_key(Doc::Campaigns)), Item::Tab(Doc::Campaigns)));
         }
         out
@@ -631,14 +645,15 @@ impl App {
     }
 
     /// A draft row's save, where the list can run it: the font to its
-    /// output file, the script and the game variant as the game type page
-    /// saves them, the skull set and the campaign as their tabs do, a
-    /// Pixels draft as the bench does (into the write target).
+    /// output file, the script as the game type page saves it, the game
+    /// variant to its own file whichever game type the page shows, the
+    /// skull set and the campaign as their tabs do, a Pixels draft as the
+    /// bench does (into the write target).
     fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
             Item::Rules { .. } => self.game_type_save(Lens::Script).map(|_| ()),
-            Item::GameVariant { .. } => self.game_type_save(Lens::Variants).map(|_| ()),
+            Item::GameVariant { .. } => self.variants_save().map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),

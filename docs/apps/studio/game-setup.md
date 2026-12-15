@@ -66,10 +66,13 @@ Firefight editor (Map home)          Siege editor (Map home)
 The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
 index 15 (`content::skull_set::KEYS`). A card paints the skull in its
-tier's colour, gold or silver.
+tier's colour, gold or silver. The cards share the pane's width (at
+least 150 points each, no empty strip after the last column), and a
+name takes two lines before it is cut.
 
-Single-click selects a card;
-double-click turns it on or off. The inspector shows the selected skull:
+Single-click selects a card, which keeps an accent outline whether it is
+on or off: it is the one the inspector changes. Double-click turns it on
+or off. The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
 (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
 skulls it also shows the effect's dials as value bars. A dial's default is
@@ -96,6 +99,31 @@ gravity_scale = 0.3
 | `fall_damage` | `fall_damage_per_speed` | 0.05 to 2 | 0.3 |
 | `unlimited_grenades` | `grenade_cap` | 1 to 8, whole | 4 |
 
+#### Where a set or a campaign saves
+
+The Skulls and Campaigns pages show under **Save** the file it writes and
+the package (`App::skulls_destination`, `App::campaign_destination`).
+Save overwrites only the set or campaign opened from, or last saved to,
+that file in that package. Two names can give one skull set file
+(`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
+one's key. When the file holds a different one, **Save** is off and the
+page offers **Save as** a copy under a free name (`Winter-Storm 2`, key
+`tour_2`) or **Replace** naming the one it overwrites (`SaveAs`).
+`skulls.save` and `campaign.save` refuse with that name, unless
+`replace` makes the page's choice: `true` is Replace, `false` the copy.
+
+Each page's left pane heads its form with **Skull set** or **Campaign**
+and, while it has unsaved edits, **Unsaved changes** beside the heading;
+**New** and **Save** keep a row of their own. Every field keeps its
+label (Name, Key) above it at any width. With nothing saved, **Saved
+sets** and **Saved campaigns** carry a one-line note rather than a
+prompt of their own.
+
+New and a saved row never drop a changed set or campaign: each waits on
+**Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
+`campaign.pending`). Cancel keeps the draft and its selection. Clicking
+the row that is open does nothing.
+
 ### Game variants
 
 A game variant is a `.h2variant` file: a game type's settings (score to
@@ -108,8 +136,27 @@ values the game offers).
 | Area | Holds |
 |---|---|
 | List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
-| Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest |
+| Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest, a number field without the disc |
 | Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
+
+With no variant open the form is the page's one prompt, with **New
+Slayer variant** (`ui::game_setup::NEW_VARIANT`; on the game type page's
+Variants lens it points at the list's own **New**); the inspector waits
+quietly, and an empty **Saved** group is a one-line note.
+
+A number field keeps what is typed (`VariantsPage::draft`) and commits it
+on Enter, Tab or a click elsewhere; Escape puts back the value. Save,
+**Save and launch** and **Give to entry** commit it first
+(`App::variants_flush`). Text that is not a whole number stays, says so,
+and blocks them.
+
+The picked entry belongs to the playlist file and the playlist it was
+picked in, and the picker shows the file's name (`App::variants_target`).
+Another file open, or a renamed playlist, needs a fresh pick.
+
+The variant's Undo and Redo are Edit > Undo and Redo, and Cmd+Z, while
+its form is in front (the tab or the Variants lens); with no step they are
+off, never a step of a document behind ([studio-flow.md](studio-flow.md#undo-and-unsaved-changes)).
 
 A new variant nobody has changed is clean: the tab, **Unsaved changes** and **Revert** show an edit only after one (`VariantEditor::has_changes`). The two dialogs are `variants.picker` (`which` builtin or entry), the entry pick is `variants.target`.
 
@@ -139,10 +186,24 @@ A campaign lists its missions in play order. Each mission is a level of
 Halo 1, 2 or 3 that `levels.list` finds (`App::campaign_levels`). **Add
 mission...** picks one, grouped by game. Drag a row to reorder.
 
+With no mission the centre is the page's one prompt: pick a level under
+**Add mission**, or, with no campaign level installed, **Open a disc or
+scenario...**; the inspector waits quietly until there is a mission to
+select (`State::quiet`).
+
 The inspector sets the mission's difficulty, co-op seats, skulls, starting
-location and end trigger volume. **Play from here** opens the mission's
-level. Once it is open, it asks for the editor's own game on it
-(`App::campaign_play`).
+location and end trigger volume. **Open level** opens the mission's
+level; once it is open the button is **Start level with defaults**, which
+asks for the editor's own game on it (`App::campaign_play`). Neither sends
+the mission's settings, and the tooltip says so
+(`campaign::MISSION_SETTINGS_NOT_SENT`).
+
+**Remove** keeps the whole mission: **Undo Remove**, Edit > Undo while
+the page is in front (`EditOwner::Campaign`) and `campaign.edit`'s
+`undo_remove` put it back in its place with its settings and the
+selection it had (`CampaignEditor::removed`). A
+new campaign nobody has touched is clean: no unsaved mark, nothing to ask
+on close.
 
 The campaign is the manifest the game's picker
 reads ([campaign-picker.md](../../games/h1-runtime/campaign-picker.md)),
@@ -179,7 +240,9 @@ detail pane shows source, settings, checks and usage (playlist entries,
 the open variant), and each action greyed with its reason
 (`App::game_content_refusal`). The detail follows the rows shown
 (`App::game_content_selected`): a selected row the search or the kind
-hides has no detail and no actions until it shows again.
+hides has no detail and no actions until it shows again. With the kind
+narrowed to game variants, **New game variant...** heads the list, empty
+or not, and opens the Game variants page with its New rows.
 
 ### Game type page
 
@@ -206,6 +269,17 @@ loads; a failed save keeps it. The request waits whole
 (`game_type::Held`): its lens and the variant file **Edit variants**
 named open only once the script is replaced, and Cancel puts back the
 page and lens it came from.
+
+The open variant stays open when the page switches game type. The
+Variants lens of a type it does not play shows no form, Save or Use it
+for it: it names the variant and its type, keeps its edits, and offers
+**Back to** its type (`App::variants_elsewhere`,
+`SetupAction::OpenGameType`) or the lens's own New. `game_type.save`
+refuses the lens then, with the same words.
+
+The Script lens's header shows where Save writes (`App::rules_save_place`):
+the opened file when it is in the edit target, else **Opened from** the
+file read and **Save copy to** `rules/<name>` in the target.
 
 ### Game types & modes
 
@@ -365,8 +439,9 @@ the ground build read a Studio variant the same way as one made in Forge.
 - The game does not read a skull set: neither its `on` list nor its
   dials.
 - The game's picker reads `<data>/campaigns/`, not a package's `data`
-  items, and it ignores the per-mission fields. **Play from here** sends
-  none of the mission's difficulty, skulls or seats to the game.
+  items, and it ignores the per-mission fields. **Start level with
+  defaults** sends none of the mission's difficulty, skulls or seats to
+  the game.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.
 - A Firefight or Siege variant made here has not yet been played through

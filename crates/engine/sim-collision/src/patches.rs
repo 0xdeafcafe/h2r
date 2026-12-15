@@ -279,6 +279,7 @@ static REGISTERED: AtomicBool = AtomicBool::new(false);
 /// Replaces the grids ([`Set::with`] over the set now, so slots and
 /// generations carry). An empty list clears the set.
 pub fn publish(grids: Vec<Arc<Grid>>) {
+    crate::live_floor::clear();
     let mut held = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     let previous = held.clone().unwrap_or_default();
     let next = previous.with(&grids);
@@ -469,6 +470,11 @@ fn cell_hit(grid: &Grid, c: usize, r: usize, s: [f64; 3], d: [f64; 3], limit: f6
 /// hits nothing. Two levels: the lattice cells the xy track crosses, then the
 /// grid cells inside a patch, in order along the track.
 pub fn segment(set: &Set, start: [f32; 3], delta: [f32; 3], limit: f32) -> Option<HullHit> {
+    segment_indexed(set, start, delta, limit).map(|(_, hit)| hit)
+}
+
+/// The winning cell, including the lattice cell at a shared edge.
+pub fn segment_indexed(set: &Set, start: [f32; 3], delta: [f32; 3], limit: f32) -> Option<([i32; 2], HullHit)> {
     if set.is_empty() || limit.is_nan() || limit <= 0.0 || delta == [0.0; 3] {
         return None;
     }
@@ -500,7 +506,7 @@ pub fn segment(set: &Set, start: [f32; 3], delta: [f32; 3], limit: f32) -> Optio
                 return None;
             }
             let (t, plane) = cell_hit(grid, c, r, s, d, limit)?;
-            Some(HullHit { fraction: t as f32, plane })
+            Some(([i, j], HullHit { fraction: t as f32, plane }))
         })
     })
 }

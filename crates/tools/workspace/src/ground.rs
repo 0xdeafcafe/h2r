@@ -10,6 +10,9 @@
 //!   - {label: siege_line, position: [4.0, 4.0, 0.0], team: blue, phase: 1}
 //! ```
 //!
+//! An optional `mode: open` asks for the open kit, with no drop zones and
+//! no bases ([`GroundMode`]); with no `mode` the ground is the kit.
+//!
 //! The file holds what an author placed, never what the build makes. This
 //! crate only reads and writes it ([`GroundFile`]); the generator is above
 //! it, so the build is the caller's ([`crate::Fresh::ground`]).
@@ -82,7 +85,20 @@ pub struct GroundLabel {
     pub phase: Option<u16>,
 }
 
-/// A `map` item's ground file.
+/// What a ground file builds, its optional `mode`: the Firefight kit, or
+/// `open`, the kit with no drop zones and no bases for a map whose squads
+/// are placed at points at run time (`firefight_kit::Mode::Open`), which
+/// takes no `ff_drop` or `ff_base` label.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroundMode {
+    #[default]
+    Kit,
+    Open,
+}
+
+/// A `map` item's ground file. Its `mode` is read beside it
+/// ([`GroundFile::mode_of`]).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroundFile {
@@ -93,14 +109,40 @@ pub struct GroundFile {
     pub labels: Vec<GroundLabel>,
 }
 
+/// A ground file as its YAML holds it: [`GroundFile`] and its mode.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
+    #[serde(default)]
+    home: Side,
+    #[serde(default)]
+    labels: Vec<GroundLabel>,
+    #[serde(default)]
+    mode: GroundMode,
+}
+
 impl GroundFile {
     /// Read and check a ground file.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        Ok(Self::parse_with_mode(bytes)?.0)
+    }
+
+    /// The `mode` a ground file names, the kit when it names none.
+    pub fn mode_of(bytes: &[u8]) -> Result<GroundMode, String> {
+        Ok(Self::parse_with_mode(bytes)?.1)
+    }
+
+    /// Read and check a ground file and its mode.
+    pub fn parse_with_mode(bytes: &[u8]) -> Result<(Self, GroundMode), String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "the ground file is not UTF-8")?;
-        let file: Self =
+        let wire: Wire =
             serde_yaml_ng::from_str(text).map_err(|e| format!("the ground file: {e}"))?;
+        let file = Self {
+            home: wire.home,
+            labels: wire.labels,
+        };
         file.validate()?;
-        Ok(file)
+        Ok((file, wire.mode))
     }
 
     /// The file as YAML: what [`GroundFile::parse`] reads back.
@@ -202,6 +244,17 @@ mod tests {
             ..GroundFile::default()
         };
         assert!(file.validate().unwrap_err().contains("team"));
+    }
+
+    #[test]
+    fn a_file_names_the_open_kit_with_its_mode() {
+        let (file, mode) = GroundFile::parse_with_mode(b"home: blue\nmode: open\n").unwrap();
+        assert_eq!(mode, GroundMode::Open);
+        assert_eq!(file.home, Side::Blue);
+        assert_eq!(GroundFile::parse(b"mode: open").unwrap(), GroundFile::default());
+        assert_eq!(GroundFile::mode_of(b"{}").unwrap(), GroundMode::Kit);
+        assert_eq!(GroundFile::mode_of(b"mode: kit").unwrap(), GroundMode::Kit);
+        assert!(GroundFile::parse(b"mode: wide").is_err());
     }
 
     #[test]

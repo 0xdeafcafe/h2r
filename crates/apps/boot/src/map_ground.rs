@@ -12,7 +12,7 @@ use firefight_kit::{
     ground::{self, BaseMarker, Labels, LineMarker, Marker, Recipe},
 };
 use workspace::stage::fresh::StageFresh;
-use workspace::{Fresh, FreshJob, GroundFile, GroundJob, LabelName, Side};
+use workspace::{Fresh, FreshJob, GroundFile, GroundJob, GroundMode, LabelName, Side};
 
 /// The stage as the `fresh` builder, and the Firefight kit as the ground's.
 pub struct AppFresh<'a> {
@@ -44,7 +44,7 @@ impl Fresh for AppFresh<'_> {
             job.map,
             &name,
             &labels_of(job.ground),
-            &recipe_of(job.ground),
+            &recipe_of(job.ground, job.mode),
             None,
             &elite,
         )
@@ -70,10 +70,14 @@ fn team(side: Side) -> Team {
     }
 }
 
-/// The generator's recipe for a ground file: this build's kit, the file's
-/// home.
-pub fn recipe_of(file: &GroundFile) -> Recipe {
-    Recipe::new(Mode::Kit).home(team(file.home))
+/// The generator's recipe for a ground file: this build's kit (the open
+/// kit when the file's `mode` is `open`), the file's home.
+pub fn recipe_of(file: &GroundFile, mode: GroundMode) -> Recipe {
+    let mode = match mode {
+        GroundMode::Kit => Mode::Kit,
+        GroundMode::Open => Mode::Open,
+    };
+    Recipe::new(mode).home(team(file.home))
 }
 
 /// The labels of a ground file, as the generator reads them.
@@ -135,7 +139,10 @@ mod tests {
             labels.lines,
             [LineMarker { position: [3.0, 3.0, 3.0], phase: 2, team: Team::Red }]
         );
-        assert_eq!(recipe_of(&file).home, Team::Blue);
-        assert_eq!(recipe_of(&file).kit_version, KIT_VERSION);
+        assert_eq!(recipe_of(&file, GroundMode::Kit).home, Team::Blue);
+        assert_eq!(recipe_of(&file, GroundMode::Kit).kit_version, KIT_VERSION);
+        assert_eq!(recipe_of(&file, GroundMode::Kit).mode, Mode::Kit);
+        let (open, mode) = GroundFile::parse_with_mode(b"mode: open").unwrap();
+        assert_eq!(recipe_of(&open, mode).mode, Mode::Open);
     }
 }

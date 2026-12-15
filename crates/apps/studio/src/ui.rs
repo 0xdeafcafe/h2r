@@ -1257,7 +1257,7 @@ impl Studio {
             Doc::GameContent => game_setup::content_rows(ui, app, actions),
             Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            _ => game_setup::variants_form(ui, app, actions),
+            _ => game_setup::variants_form(ui, app, Some(game_setup::NEW_VARIANT), actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
             Doc::GameContent => game_setup::content_detail(ui, app, actions),
@@ -1288,13 +1288,13 @@ impl Studio {
         let fonts = &self.fonts;
         let dialogs = self.dialogs;
         let keys = &self.keys.playlists;
+        let st = &mut self.playlists;
         frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| playlists::list(ui, app, fonts, dialogs, actions));
+            .build(|| playlists::list(ui, app, st, fonts, dialogs, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
             .build(|| {
                 playlists::entries(ui, app, fonts, actions);
             });
-        let st = &mut self.playlists;
         frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
             .build(|| playlists::inspector(ui, app, st, fonts, dialogs, actions));
     }
@@ -1902,9 +1902,11 @@ impl Studio {
                 }
                 return;
             }
+            // What the held action does, when it is one this prompt can
+            // name; any other asks plainly, never naming the wrong thing.
             let what = match app.pending() {
-                Some(Action::Quit) => "quitting",
-                Some(Action::RestartStudio) => "restarting",
+                Some(Action::Quit) => Some("quitting"),
+                Some(Action::RestartStudio) => Some("restarting"),
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
@@ -1912,17 +1914,18 @@ impl Studio {
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
-                    "opening another scenario"
+                    Some("opening another scenario")
                 }
-                Some(Action::OpenPackageEntry(_)) => "opening another package",
+                Some(Action::OpenPackageEntry(_)) => Some("opening another package"),
                 Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
-                    "opening another source"
+                    Some("opening another source")
                 }
-                Some(Action::OpenHopper(_)) => "opening another playlist file",
+                Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
-                    "starting a new playlist file"
+                    Some("starting a new playlist file")
                 }
-                _ => "opening another variant",
+                Some(Action::CloseDoc(_)) => Some("closing the tab"),
+                _ => None,
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
             let who = match tool {
@@ -1938,7 +1941,7 @@ impl Studio {
             use theme::ButtonKind::{Danger, Ghost, Primary};
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
-            ui.text_disabled(format!("Save them before {what}?"));
+            ui.text_disabled(what.map_or_else(|| "Save them first?".to_owned(), |what| format!("Save them before {what}?")));
             // The other editors that hold unsaved changes: Discard here
             // leaves them, and the prompt comes back for each.
             let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();

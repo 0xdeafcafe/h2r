@@ -201,6 +201,12 @@ fn main() -> Result<()> {
     if command.as_deref() == Some("complete") {
         return completion::run(&args.collect::<Vec<_>>());
     }
+    // Offline validation confines writes to the selected data root. Dispatch
+    // before regular startup tidies caches or registers the game image.
+    #[cfg(feature = "desktop")]
+    if command.as_deref() == Some("play") && args.as_slice().iter().any(|a| a == "--prepare-only") {
+        return starter_serve::native::prepare_only(args.as_slice());
+    }
     // Before anything logs: H2_LOG, the ring `log.read` reads, H2_LOG_JSON.
     logging::init();
     // Expired captures, old bakes and dead sockets, in the background at
