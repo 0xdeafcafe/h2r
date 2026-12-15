@@ -7,33 +7,49 @@ use crate::campaign::{fields, reference};
 pub mod escape;
 pub mod reactor;
 
+/// The rescue, title, objective-clear and reactor-return scripts, in that order.
 pub const SCRIPTS: [&str; 4] = [
     "110_highcharity_cortana",
     "110_title2",
     "objective_1_clear",
     "enc_reactor_return",
 ];
+/// Booleans the rescue sets: the stasis field is down, then Cortana is rescued.
 pub const STATE: [&str; 2] = ["g_stasis_field_destroyed", "g_cortana_rescued"];
+/// The volume the mission waits on before waking `enc_reactor_return`.
 pub const RETURN: &str = "tv_enc_reactor_return";
+/// The stasis field scenery whose shield gates the rescue.
 pub const PRISON: &str = "cortana_prison";
+/// The invisible switch the rescue destroys once the shield is down.
 pub const CONTROL: &str = "cortana_switch";
+/// The invisible switch `enc_reactor_return` powers on.
 pub const PYLON: &str = "pylon_switch_01";
 
 /// The three object names and eight cutscene flags are scenario indices.
 /// The mission owns the return wait independently of the rescue thread.
 #[derive(Debug)]
 pub struct Rescue {
+    /// Index of `cortana_prison` in the scenario's object names.
     pub prison: usize,
+    /// Index of `cortana_switch` in the scenario's object names.
     pub control: usize,
+    /// Index of `pylon_switch_01` in the scenario's object names.
     pub pylon: usize,
+    /// Cutscene flag indices the four players teleport to: the rescue flags, then the return flags.
     pub flags: [[usize; 4]; 2],
+    /// Polling interval of the wait for the prison shield to drop.
     pub interval: i16,
+    /// Ticks the rescue sleeps after marking the stasis field destroyed.
     pub delay: i16,
+    /// The mission's wait on `tv_enc_reactor_return` after the rescue.
     pub enter: Wait,
+    /// The `enc_reactor_return` pylon sequence.
     pub reactor: reactor::Reactor,
+    /// The escape and Pelican boarding, when read.
     pub escape: Option<escape::Escape>,
 }
 
+/// Name of player `player`'s cutscene flag in `group` (0: rescue, 1: return).
 pub fn flag_name(group: usize, player: usize) -> String {
     if group == 0 {
         format!("stash_rescue_cortana_{:02}", player + 1)
@@ -106,6 +122,7 @@ fn mark(p: &Program, e: &Expr, name: &str) -> Result<usize> {
     Err(invalid(format!("expected Cortana boolean {name}")))
 }
 
+/// Reads and checks the rescue, its return wait and the reactor sequence.
 pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> Result<Rescue> {
     let bad = || invalid("unexpected Cortana rescue or return");
     let [rescue, title, clear, back] = SCRIPTS;
@@ -257,8 +274,11 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> R
     })
 }
 
+/// The static script that toggles the outbound and return zone triggers.
 pub const RETURN_SCRIPT: &str = "gs_return_zone_sets";
+/// Trigger volume row that commits `set_bridge_return`.
 pub const BRIDGE_VOLUME: usize = 13;
+/// Zone trigger name of the bridge return commit.
 pub const BRIDGE_GATE: &str = "zone_set:set_bridge_return";
 
 /// Both return sets are initially disabled. At the prison the rescue

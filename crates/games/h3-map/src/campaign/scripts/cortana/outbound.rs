@@ -29,15 +29,20 @@ pub const CONTROLS: [&str; 7] = [
 pub struct Gate {
     /// Index into [CONTROLS], including the cross-thread write in Prisoner.
     pub counter: usize,
+    /// The `tv_<prefix>_NN` volume wait, the value it assigns and whether a save follows.
     pub objective: Objective,
 }
 
 /// A dormant script woken by the mission, with an unconditional entry save.
 #[derive(Debug)]
 pub struct Encounter {
+    /// The dormant encounter script, such as `enc_halls_a_b`.
     pub name: &'static str,
+    /// The `tv_<script>` volume the mission waits on before waking it.
     pub trigger: String,
+    /// The mission's player wait on `trigger`.
     pub enter: Wait,
+    /// The encounter's volume gates, in script order.
     pub gates: Vec<Gate>,
 }
 

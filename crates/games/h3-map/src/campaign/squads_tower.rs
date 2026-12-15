@@ -3,6 +3,7 @@
 use super::*;
 use crate::campaign::scripts::Program;
 
+/// The first tower's lift, switch, hologram and control devices and the Lock A entry door, by object name.
 pub const DEVICES: [&str; 7] = [
     "tower1_elevator",
     "tower1_elevator_switch",
@@ -12,6 +13,7 @@ pub const DEVICES: [&str; 7] = [
     "tower1_switch",
     "lock_a_entry_door",
 ];
+/// The trigger volumes the first tower's scripts test.
 pub const TESTS: [&str; 5] = [
     "vol_lock_a01_start",
     "vol_lock_a02_init",
@@ -19,19 +21,29 @@ pub const TESTS: [&str; 5] = [
     "vol_lock_a03_start",
     "vol_lock_a03_migrate",
 ];
+/// The boolean, false at start, that `locka02_start` sets to true.
 pub const FLAG: &str = "g_tower1";
+/// The device group the first tower's lift and its switches share.
 pub const LIFT: &str = "tower1_lift";
+/// The elevator marker `objects_attach` hangs the elevator switch on.
 pub const MARKER: &str = "citadel_elevator_switch";
 
 /// All indices are checked source indices. Only the linked H2 scenario can
 /// decide which collision slot owns either side of an actual return.
 pub struct Tower<'a> {
+    /// The first tower's squads.
     pub actors: Allies,
+    /// Index of the squads' parent group in the scenario's squad groups.
     pub group: usize,
+    /// Indices of [DEVICES] in the scenario's object names.
     pub devices: [usize; 7],
+    /// Trigger volume rows of [TESTS], in the same order.
     pub tests: [usize; 5],
+    /// The `sleep_until` that `lock_a_elevator_control` runs.
     pub control: &'a Expr,
+    /// Index of `g_tower1` in the script globals.
     pub flag: usize,
+    /// Index of `tower1_lift` in the scenario's device groups.
     pub lift: usize,
 }
 
@@ -115,6 +127,7 @@ fn zero(e: &Expr) -> bool {
     e.ty == "boolean" && matches!(e.kind,Kind::Literal(v) if v>>24==0)
 }
 
+/// Reads and checks the first tower's devices, volumes, scripts and squads.
 pub fn read<'a, R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
