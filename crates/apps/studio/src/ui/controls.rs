@@ -583,6 +583,20 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
     }
 }
 
+/// Put the next popup's top right corner at `at` (screen): for a menu
+/// whose trigger ends a row, so the list opens under it instead of over
+/// it at the mouse. Dear ImGui keeps the popup inside the display.
+pub fn next_popup_under_right(at: [f32; 2]) {
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] },
+            dear_imgui_rs::sys::ImGuiCond_Always,
+            dear_imgui_rs::sys::ImVec2_c { x: 1.0, y: 0.0 },
+        );
+    }
+}
+
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {

@@ -53,6 +53,8 @@ pub enum Fix {
     NewPlaylist,
     /// Start Studio's own game on the open map.
     StartGame,
+    /// Open the bar's game link menu, where a running game is paired.
+    PairGame,
     /// Bring the Log forward.
     ShowLog,
 }
@@ -65,6 +67,7 @@ impl Fix {
             Fix::CheckProblems => "check_problems",
             Fix::NewPlaylist => "new_playlist",
             Fix::StartGame => "start_game",
+            Fix::PairGame => "pair_game",
             Fix::ShowLog => "show_log",
         }
     }
@@ -77,6 +80,7 @@ impl Fix {
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
             Fix::StartGame => "Start the game",
+            Fix::PairGame => "Pair a game...",
             Fix::ShowLog => "Show the log",
         }
     }

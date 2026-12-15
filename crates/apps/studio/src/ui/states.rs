@@ -333,8 +333,21 @@ pub fn stale_line(ui: &Ui, what: &str) {
 }
 
 /// Draw `state`; an empty state centred in the room left when `card` is
-/// set (`theme::empty_state`). Nothing for [`State::Ready`].
+/// set (`theme::empty_state`), under the panel's glyph. Nothing for
+/// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
+    let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
+    draw_in(ui, state, glyph);
+}
+
+/// [`draw`] for a page that names itself: its empty state is centred in
+/// the room left under `glyph`, so pages that wait on the same thing stay
+/// told apart.
+pub fn draw_page(ui: &Ui, state: &State, glyph: &str) {
+    draw_in(ui, state, Some(glyph));
+}
+
+fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
     match state {
         State::Ready => {}
         State::Loading(l) => {
@@ -345,19 +358,21 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
             let pressed = match card {
-                true => {
+                // The bold title and the dim hint, split as `empty` does.
+                Some(glyph) => {
                     record(Kind::Empty, &e.what);
+                    let (title, hint) = split_what(&e.what);
                     match label {
                         Some(label) => {
-                            theme::empty_state_action(ui, "", &e.what, "", &format!("{label}##state-{}", e.what))
+                            theme::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
                         }
                         None => {
-                            theme::empty_state(ui, "", &e.what, "");
+                            theme::empty_state(ui, glyph, title, hint);
                             false
                         }
                     }
                 }
-                false => match label {
+                None => match label {
                     Some(label) => empty_action(ui, &e.what, label),
                     None => {
                         empty(ui, &e.what);
