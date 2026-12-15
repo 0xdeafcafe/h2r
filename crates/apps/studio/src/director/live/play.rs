@@ -20,34 +20,112 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
-fn require_native(status: &Value, commit: u64) -> Result<(), String> {
-    let n = &status["native"];
-    if status["mode"] == "native"
-        && status["phase"] == "active"
-        && n["phase"] == "active"
-        && n["commit"] == commit
-        && n["mobile"] == false
-        && n["actors"].as_array().is_some_and(|a| a.len() == 2)
-    {
-        return Ok(());
-    }
-    let reason = status["error"]
-        .as_str()
-        .or_else(|| status["native_refusal"].as_str())
-        .or_else(|| status["phase"].as_str())
-        .unwrap_or("missing roster or receipt");
-    Err(format!("Native Incursion unavailable: {reason}"))
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum NativeRole {
+    Crew,
+    Defender,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+struct NativeIdentity {
+    role: NativeRole,
+    slot: u8,
+    squad: u16,
+    actor: u32,
+    unit: u32,
+    team: u8,
+    class_row: u16,
+    character: u16,
+    opposed_to_player: bool,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+struct NativeActor {
+    #[serde(flatten)]
+    id: NativeIdentity,
+    position: [f32; 3],
+    alive: bool,
 }
 
 #[derive(Clone, Copy)]
 struct NativeEncounter {
     index: u32,
     commit: u64,
+    generation: u64,
+    roster: Option<[NativeActor; 2]>,
 }
 
 impl NativeEncounter {
+    fn sample(&mut self, status: &Value, epoch: u64) -> Result<(), String> {
+        let n = &status["native"];
+        if status["mode"] != "native"
+            || status["traversal"] != false
+            || status["phase"] != "active"
+            || n["phase"] != "active"
+            || status["epoch"] != epoch
+            || status["index"] != self.index
+            || n["commit"] != self.commit
+            || n["generation"] != self.generation
+            || n["mobile"] != false
+            || n["retired"] != false
+            || !status["error"].is_null()
+            || !n["error"].is_null()
+        {
+            let reason = status["error"]
+                .as_str()
+                .or_else(|| n["error"].as_str())
+                .or_else(|| status["native_refusal"].as_str())
+                .unwrap_or("missing or stale native receipt");
+            return Err(format!("Native Incursion unavailable: {reason}"));
+        }
+        let mut actors: [NativeActor; 2] = serde::Deserialize::deserialize(&n["actors"])
+            .map_err(|e| format!("invalid native roster: {e}"))?;
+        actors.sort_by_key(|a| a.id.slot);
+        let [crew, defender] = actors.map(|a| a.id);
+        let first = 2 * (self.index - 1);
+        let alive = actors.iter().filter(|a| a.alive).count();
+        let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
+        if u32::from(crew.slot) != first
+            || u32::from(defender.slot) != first + 1
+            || crew.role != NativeRole::Crew
+            || defender.role != NativeRole::Defender
+            || crew.opposed_to_player
+            || !defender.opposed_to_player
+            || crew.team >= 8
+            || defender.team != if crew.team == 0 { 1 } else { 0 }
+            || crew.squad == defender.squad
+            || crew.actor as u16 == defender.actor as u16
+            || crew.unit as u16 == defender.unit as u16
+            || crew.class_row != defender.class_row
+            || crew.character != defender.character
+            || actors.iter().any(|a| {
+                !salted(a.id.actor)
+                    || !salted(a.id.unit)
+                    || a.id.squad == u16::MAX
+                    || a.id.character == u16::MAX
+                    || a.id.class_row == u16::MAX
+                    || !a.position.iter().all(|v| v.is_finite())
+            })
+            || n["alive"] != alive
+            || status["alive"] != alive
+        {
+            return Err("invalid native roster or living count".into());
+        }
+        if let Some(previous) = self.roster
+            && previous
+                .iter()
+                .zip(&actors)
+                .any(|(old, new)| old.id != new.id || !old.alive && new.alive)
+        {
+            return Err("native roster changed identity or revived a member".into());
+        }
+        self.roster = Some(actors);
+        Ok(())
+    }
+
     fn retire(self, link: &mut dyn GameLink, epoch: u64) -> Result<(), String> {
-        let Self { index, commit } = self;
+        let Self { index, commit, .. } = self;
         let confirmed = |reply: &Value| {
             reply["epoch"] == epoch
                 && reply["index"] == index
@@ -587,8 +665,8 @@ impl Run {
             return Ok(());
         }
         let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
-        if let Some(owned) = self.native_encounter {
-            require_native(&status, owned.commit)?;
+        if let Some(owned) = &mut self.native_encounter {
+            owned.sample(&status, self.epoch)?;
         } else if self.traversal {
             require_traversal(&status)?;
         }
@@ -817,9 +895,14 @@ impl Run {
             "traversal":self.traversal});
         if self.native {
             let intent = native_intent(&self.place, &counts, index)?;
-            self.native_encounter = intent["commit"]
-                .as_u64()
-                .map(|commit| NativeEncounter { index, commit });
+            self.native_encounter = Some(NativeEncounter {
+                index,
+                commit: intent["commit"].as_u64().ok_or("missing native commit")?,
+                generation: intent["generation"]
+                    .as_u64()
+                    .ok_or("missing native generation")?,
+                roster: None,
+            });
             request["native"] = intent;
             request["squad_size"] = json!(1);
         }
@@ -857,8 +940,8 @@ impl Run {
                 }
             }
         };
-        if let Some(owned) = self.native_encounter {
-            require_native(&self.encounter, owned.commit)?;
+        if let Some(owned) = &mut self.native_encounter {
+            owned.sample(&self.encounter, self.epoch)?;
         } else if self.traversal {
             require_traversal(&self.encounter)?;
         }

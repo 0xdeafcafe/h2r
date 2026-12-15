@@ -98,10 +98,20 @@ fn actors(m: &dyn GuestMemory) -> Result<Vec<sim_state::ActorView>, String> {
     Ok(list)
 }
 
-// The AI view omits unpaired actors, player-owned units and missing pools.
-// Check the raw squad as well before a squad-wide erase or an absence receipt.
 #[cfg(any(feature = "rules", test))]
 fn owned_slot(m: &dyn GuestMemory, squad: u16, members: &[Member]) -> Result<bool, String> {
+    Ok(checked_rows(m, members, Some(squad))?
+        .iter()
+        .any(|a| a.squad == squad))
+}
+
+// Check one squad for placement/erasure, or the whole active roster. The
+// filtered AI view alone cannot prove that a missing member died.
+fn checked_rows(
+    m: &dyn GuestMemory,
+    members: &[Member],
+    slot_squad: Option<u16>,
+) -> Result<Vec<sim_state::ActorView>, String> {
     use guest_layout::{DatumHandle, ObjectHeader, actor, global, object, view::Datums};
     let read = |e| format!("native ownership read: {e:?}");
     let pool = Datums::<actor::Actor>::from_global(m, global::ACTORS.base)
@@ -111,10 +121,10 @@ fn owned_slot(m: &dyn GuestMemory, squad: u16, members: &[Member]) -> Result<boo
         .map_err(read)?
         .ok_or("missing native object pool")?;
     let rows = actors(m)?;
-    let mut occupied = false;
     for row in pool.live_iter(m, actor::CAPACITY).map_err(read)? {
         let (id, actor) = row.map_err(read)?;
-        if actor.squad(m).map_err(read)? as u16 != squad {
+        let squad = actor.squad(m).map_err(read)? as u16;
+        if !slot_squad.map_or_else(|| members.iter().any(|o| o.squad == squad), |s| s == squad) {
             continue;
         }
         if !rows
@@ -125,9 +135,11 @@ fn owned_slot(m: &dyn GuestMemory, squad: u16, members: &[Member]) -> Result<boo
                 "foreign or unverified actor in native squad {squad}"
             ));
         }
-        occupied = true;
     }
-    for member in members.iter().filter(|o| o.squad == squad) {
+    for member in members
+        .iter()
+        .filter(|o| slot_squad.is_none_or(|s| s == o.squad))
+    {
         if rows.iter().any(|a| member.owns(a)) {
             continue;
         }
@@ -143,26 +155,39 @@ fn owned_slot(m: &dyn GuestMemory, squad: u16, members: &[Member]) -> Result<boo
         }
         if let Some(header) = units.get(m, DatumHandle(member.unit)).map_err(read)? {
             let header = ObjectHeader::at(header.addr);
-            if header.flags(m).map_err(read)? & object::header::DELETE == 0
-                && (header.body(m).map_err(read)? == 0 || living(m, member.unit)?)
+            if slot_squad.is_some() && header.flags(m).map_err(read)? & object::header::DELETE != 0
+            {
+                continue;
+            }
+            let body = header
+                .object(m)
+                .map_err(read)?
+                .ok_or("missing native unit body")?;
+            if !header
+                .object_type(m)
+                .map_err(read)?
+                .is_some_and(|kind| kind.is_unit())
+                || !body.as_unit().player(m).map_err(read)?.is_none()
+                || body
+                    .as_unit()
+                    .actor(m)
+                    .map_err(read)?
+                    .get()
+                    .is_some_and(|id| id != member.actor)
+                || body.damage_flags(m).map_err(read)? & object::DEPLETED == 0
             {
                 return Err(format!("unaccounted native unit in slot {}", member.slot));
             }
+        } else if slot_squad.is_none() && member.alive {
+            // Absence settles an erase. During play it needs an earlier
+            // observation of depletion on this exact salted unit.
+            return Err(format!(
+                "lost native slot {} without death evidence",
+                member.slot
+            ));
         }
     }
-    Ok(occupied)
-}
-
-fn living(m: &dyn GuestMemory, unit: u32) -> Result<bool, String> {
-    let Some((_, b)) = objects::get(m, guest_layout::handle::DatumHandle(unit))
-        .map_err(|e| format!("native unit lookup: {e:?}"))?
-    else {
-        return Ok(false);
-    };
-    Ok(b.damage_flags(m)
-        .map_err(|e| format!("native damage state: {e:?}"))?
-        & guest_layout::object::DEPLETED
-        == 0)
+    Ok(rows)
 }
 
 fn local_team(m: &dyn GuestMemory) -> Result<u8, String> {
@@ -215,55 +240,71 @@ impl Job {
 
     fn sample(&self, m: &dyn GuestMemory, first: bool) -> Result<(), String> {
         self.binding()?;
-        let rows = actors(m)?;
-        let members = &mut self.roster().members;
-        if members.len() != 2 {
-            return Err("native placement did not supply both squads".into());
-        }
-        for member in members.iter_mut() {
-            if rows
-                .iter()
-                .any(|a| a.squad == member.squad && !member.owns(a))
-            {
-                return Err(format!("foreign actor in reserved slot {}", member.slot));
-            }
-            let row = rows.iter().find(|a| member.owns(a));
-            if let Some(a) = row {
-                let unit = objects::get(m, guest_layout::DatumHandle(a.unit))
-                    .map_err(|e| format!("native unit read: {e:?}"))?
-                    .ok_or("lost native unit")?
-                    .1;
-                let unit_team = guest_layout::Unit::at(unit.addr)
-                    .team(m)
-                    .map_err(|e| format!("native unit team: {e:?}"))?;
-                if a.team != member.team
-                    || unit_team != i16::from(member.team)
-                    || a.character != member.character
-                {
-                    return Err(format!(
-                        "native team or class mismatch in slot {}",
-                        member.slot
-                    ));
-                }
-                member.position = a.position;
-            }
-            member.alive = row.is_some() && living(m, member.unit)?;
-            let at = if member.role == "crew" {
-                self.intent.start
-            } else {
-                self.intent.deck
-            };
-            if !member.position.iter().all(|v| v.is_finite())
-                || first && (!member.alive || distance2(at, member.position) > 1.0)
+        sample_members(m, &mut self.roster().members, self.intent, first)
+    }
+}
+
+fn sample_members(
+    m: &dyn GuestMemory,
+    members: &mut [Member],
+    intent: Intent,
+    first: bool,
+) -> Result<(), String> {
+    let [crew, defender] = members else {
+        return Err("native placement did not supply both squads".into());
+    };
+    // Keep the last complete pair if either observation fails.
+    let mut next = [crew.clone(), defender.clone()];
+    let rows = checked_rows(m, &next, None)?;
+    for member in &mut next {
+        let row = rows.iter().find(|a| member.owns(a));
+        if let Some(a) = row {
+            let unit = objects::get(m, guest_layout::DatumHandle(a.unit))
+                .map_err(|e| format!("native unit read: {e:?}"))?
+                .ok_or("lost native unit")?
+                .1;
+            let unit_team = guest_layout::Unit::at(unit.addr)
+                .team(m)
+                .map_err(|e| format!("native unit team: {e:?}"))?;
+            if a.team != member.team
+                || unit_team != i16::from(member.team)
+                || a.character != member.character
             {
                 return Err(format!(
-                    "native slot {} did not settle on its start",
+                    "native team or class mismatch in slot {}",
                     member.slot
                 ));
             }
+            member.position = a.position;
+            let alive = unit
+                .damage_flags(m)
+                .map_err(|e| format!("native damage state: {e:?}"))?
+                & guest_layout::object::DEPLETED
+                == 0;
+            if alive && !member.alive {
+                return Err(format!("native slot {} revived unexpectedly", member.slot));
+            }
+            member.alive = alive;
+        } else {
+            // checked_rows verified a depleted body or a known death.
+            member.alive = false;
         }
-        Ok(())
+        let at = if member.role == "crew" {
+            intent.start
+        } else {
+            intent.deck
+        };
+        if !member.position.iter().all(|v| v.is_finite())
+            || first && (!member.alive || distance2(at, member.position) > 1.0)
+        {
+            return Err(format!(
+                "native slot {} did not settle on its start",
+                member.slot
+            ));
+        }
     }
+    members.clone_from_slice(&next);
+    Ok(())
 }
 
 #[cfg(feature = "rules")]
@@ -448,6 +489,13 @@ impl Native {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::{
+        Datum, DatumHandle, Object, Unit,
+        actor::Actor,
+        global, object,
+        testing::FakeGuest,
+        view::{Datums, fake, objects::Header},
+    };
 
     fn plan() -> Plan {
         let y = 23.0_f32;
@@ -515,41 +563,148 @@ mod tests {
         assert!(matches!(state, Retirement::Confirmed));
     }
 
-    #[test]
-    fn erase_rechecks_raw_ownership_and_requires_proof_of_absence_on_retry() {
-        use guest_layout::{
-            Datum, Object, Unit,
-            actor::Actor,
-            global,
-            testing::FakeGuest,
-            view::{fake, objects::Header},
-        };
+    fn active_pair() -> (FakeGuest, Datums<Actor>, Datums<Header>, [Member; 2]) {
         let mut m = FakeGuest::new();
         let pool = fake::datums::<Actor>(&mut m, 0x1_0000, 4);
         let units = fake::datums::<Header>(&mut m, 0x2_0000, 4);
         m.put_u32(global::ACTORS.base, pool.array.addr)
             .put_u32(global::OBJECTS.base, units.array.addr);
-        let (id, actor) = fake::push(&mut m, &pool);
-        let (handle, header) = fake::push(&mut m, &units);
-        let body = Object::at(0x3_0000);
-        m.map(body.addr, Unit::SIZE);
-        header.set_body(&mut m, body.addr).unwrap();
-        actor.set_unit(&mut m, Some(handle)).unwrap();
-        actor.set_squad(&mut m, 7).unwrap();
-        let unit = body.as_unit();
-        unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
+        let intent = plan().native.unwrap();
+        let mut roster: [Member; 2] = std::array::from_fn(|i| {
+            let (id, actor) = fake::push(&mut m, &pool);
+            let (handle, header) = fake::push(&mut m, &units);
+            let body = Object::at(0x3_0000 + i as u32 * 0x1000);
+            m.map(body.addr, Unit::SIZE);
+            header.set_body(&mut m, body.addr).unwrap();
+            actor.set_unit(&mut m, Some(handle)).unwrap();
+            actor.set_squad(&mut m, 7 + i as u32).unwrap();
+            actor.set_team(&mut m, i as i16).unwrap();
+            actor
+                .set_character(&mut m, Some(DatumHandle(0x9000_0002)))
+                .unwrap();
+            let unit = body.as_unit();
+            unit.set(&mut m, Unit::ACTOR, Datum(id.raw())).unwrap();
+            unit.set(&mut m, Unit::PLAYER, Datum::NONE).unwrap();
+            unit.set(&mut m, Unit::TEAM, i as i16).unwrap();
+            body.set(&mut m, Object::PARENT, Datum::NONE).unwrap();
+            body.set(&mut m, Object::POSITION, [intent.start, intent.deck][i])
+                .unwrap();
+            Member {
+                actor: id.raw(),
+                unit: handle.raw(),
+                squad: 7 + i as u16,
+                role: ["crew", "defender"][i],
+                slot: i as u8,
+                team: i as u8,
+                opposed_to_player: i == 1,
+                ..member()
+            }
+        });
+        sample_members(&m, &mut roster, intent, true).unwrap();
+        (m, pool, units, roster)
+    }
+
+    #[test]
+    fn active_samples_refuse_lost_pools_and_links_without_publishing_a_death() {
+        let (mut m, pool, units, mut roster) = active_pair();
+        let intent = plan().native.unwrap();
+        for (global, addr) in [
+            (global::ACTORS.base, pool.array.addr),
+            (global::OBJECTS.base, units.array.addr),
+        ] {
+            m.put_u32(global, 0);
+            assert!(sample_members(&m, &mut roster, intent, false).is_err());
+            m.put_u32(global, addr);
+        }
+        let unit = Object::at(0x3_1000).as_unit();
+        unit.set(&mut m, Unit::ACTOR, Datum::NONE).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(owned_slot(&m, 8, &roster).is_err());
+        unit.set(&mut m, Unit::ACTOR, Datum(roster[1].actor))
+            .unwrap();
+        unit.set(&mut m, Unit::PLAYER, Datum(0x10001)).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(owned_slot(&m, 8, &roster).is_err());
         unit.set(&mut m, Unit::PLAYER, Datum::NONE).unwrap();
-        body.set(&mut m, Object::PARENT, Datum::NONE).unwrap();
-        let roster = [Member {
-            actor: id.raw(),
-            unit: handle.raw(),
-            ..member()
-        }];
+        pool.array
+            .delete(&mut m, DatumHandle(roster[1].actor))
+            .unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        units
+            .array
+            .delete(&mut m, DatumHandle(roster[1].unit))
+            .unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(roster.iter().all(|member| member.alive));
+        assert!(!owned_slot(&m, 8, &roster).unwrap());
+    }
+
+    #[test]
+    fn active_samples_record_depletion_once_and_accept_subsequent_corpse_removal() {
+        let (mut m, pool, units, mut roster) = active_pair();
+        let intent = plan().native.unwrap();
+        let body = Object::at(0x3_0000);
+        body.set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
+            .unwrap();
+        let other = Object::at(0x3_1000).as_unit();
+        other.set(&mut m, Unit::TEAM, 0).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        assert!(roster[0].alive);
+        other.set(&mut m, Unit::TEAM, 1).unwrap();
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert!(!roster[0].alive && roster[1].alive);
+        body.set(&mut m, Object::DAMAGE_FLAGS, 0).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        body.set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
+            .unwrap();
+        pool.array
+            .delete(&mut m, DatumHandle(roster[0].actor))
+            .unwrap();
+        body.as_unit()
+            .set(&mut m, Unit::ACTOR, Datum::NONE)
+            .unwrap();
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        units
+            .array
+            .delete(&mut m, DatumHandle(roster[0].unit))
+            .unwrap();
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert!(!roster[0].alive && roster[1].alive);
+        // The game can release the actor before we see the depleted unit.
+        pool.array
+            .delete(&mut m, DatumHandle(roster[1].actor))
+            .unwrap();
+        other.set(&mut m, Unit::ACTOR, Datum::NONE).unwrap();
+        Object::at(other.addr)
+            .set(&mut m, Object::DAMAGE_FLAGS, object::DEPLETED)
+            .unwrap();
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert!(!roster[1].alive);
+    }
+
+    #[test]
+    fn hidden_foreign_actor_prevents_active_sampling_and_squad_erasure() {
+        let (mut m, pool, _, mut roster) = active_pair();
+        let (_, extra) = fake::push(&mut m, &pool);
+        extra.set_squad(&mut m, 8).unwrap();
+        extra.set_unit(&mut m, None).unwrap();
+        assert!(sample_members(&m, &mut roster, plan().native.unwrap(), false).is_err());
+        assert!(owned_slot(&m, 8, &roster).is_err());
+        assert!(owned_slot(&m, 7, &roster).unwrap());
+    }
+
+    #[test]
+    fn erase_rechecks_raw_ownership_and_requires_proof_of_absence_on_retry() {
+        let (mut m, pool, units, roster) = active_pair();
+        let id = DatumHandle(roster[0].actor);
+        let handle = DatumHandle(roster[0].unit);
+        let actor = pool.get(&m, id).unwrap().unwrap();
+        let unit = Object::at(0x3_0000).as_unit();
         assert!(owned_slot(&m, 7, &roster).unwrap());
         assert!(owned_slot(&m, 7, &[]).is_err());
         // A reassignment, broken reciprocal link or extra unpaired actor
         // must never turn a filtered roster into permission to erase.
-        actor.set_squad(&mut m, 8).unwrap();
+        actor.set_squad(&mut m, 9).unwrap();
         assert!(owned_slot(&m, 7, &roster).is_err());
         actor.set_squad(&mut m, 7).unwrap();
         unit.set(&mut m, Unit::ACTOR, Datum::NONE).unwrap();

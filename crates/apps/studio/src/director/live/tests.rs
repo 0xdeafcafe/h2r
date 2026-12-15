@@ -212,6 +212,10 @@ enum Fault {
     NativeStopRejected,
     NativeStopReplyLost,
     NativeFinalStopFailed,
+    NativeEmptyActors,
+    NativeReplacement,
+    NativeDeath,
+    NativeCountMismatch,
 }
 
 impl Fault {
@@ -223,6 +227,10 @@ impl Fault {
                 | Self::NativeStopRejected
                 | Self::NativeStopReplyLost
                 | Self::NativeFinalStopFailed
+                | Self::NativeEmptyActors
+                | Self::NativeReplacement
+                | Self::NativeDeath
+                | Self::NativeCountMismatch
         )
     }
 }
@@ -584,10 +592,36 @@ impl GameLink for Game {
                         return Ok(json!({"epoch":17,"index":index,"phase":"stopped",
                             "native":{"commit":plan["native"]["commit"],"retired":true}}));
                     }
-                    return Ok(json!({"mode":"native","phase":"active","traversal":false,
-                        "native":{"commit":plan["native"]["commit"],"phase":"active","mobile":false,"actors":[{},{}]},
+                    let slot = 2 * (index - 1);
+                    let mut actors = json!([
+                        {"role":"crew","slot":slot,"squad":slot+7,"team":0,"opposed_to_player":false,
+                         "class_row":0,"character":2,"actor":0x10001,"unit":0x20002,
+                         "position":plan["native"]["start"],"alive":true},
+                        {"role":"defender","slot":slot+1,"squad":slot+8,"team":1,"opposed_to_player":true,
+                         "class_row":0,"character":2,"actor":0x10002,"unit":0x20003,
+                         "position":plan["native"]["deck"],"alive":true}
+                    ]);
+                    let mut alive = 2;
+                    if self.fault == Fault::NativeEmptyActors {
+                        actors = json!([{}, {}]);
+                    } else if params["action"] != "start" {
+                        match self.fault {
+                            Fault::NativeReplacement => actors[1]["unit"] = json!(0x30003),
+                            Fault::NativeDeath => {
+                                actors[1]["alive"] = json!(false);
+                                alive = 1;
+                            }
+                            Fault::NativeCountMismatch => alive = 1,
+                            _ => {}
+                        }
+                    }
+                    return Ok(
+                        json!({"mode":"native","epoch":17,"index":index,"phase":"active","traversal":false,
+                        "native":{"commit":plan["native"]["commit"],"generation":plan["native"]["generation"],
+                            "phase":"active","mobile":false,"retired":false,"actors":actors,"alive":alive},
                         "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
-                        "objective_complete":self.tick>=36 && index==1,"alive":2,"at":{"map_ticks":now}}));
+                        "objective_complete":self.tick>=36 && index==1,"alive":alive,"at":{"map_ticks":now}}),
+                    );
                 }
                 let traversal = plan["traversal"] == true;
                 let relay = plan["sequence"] == "relay" && self.tick >= 30;
@@ -604,6 +638,33 @@ impl GameLink for Game {
             _ => panic!("unexpected game call {method}"),
         })
     }
+}
+
+#[test]
+fn malformed_or_substituted_native_rosters_retire_the_original_encounter() {
+    for fault in [
+        Fault::NativeEmptyActors,
+        Fault::NativeReplacement,
+        Fault::NativeCountMismatch,
+    ] {
+        let (game, _, result) = trial_source(false, fault, true, Some(42));
+        assert!(result.unwrap_err().contains("native roster"));
+        assert_eq!(game.starts.len(), 1);
+        assert_eq!(game.stops, [1]);
+    }
+}
+
+#[test]
+fn verified_native_losses_keep_the_same_roster_through_handover() {
+    let (game, rows, result) = trial_source(false, Fault::NativeDeath, true, Some(42));
+    result.unwrap();
+    assert_eq!(game.stops, [1, 2]);
+    assert!(rows.iter().any(|row| {
+        let encounter = &row["obs"]["encounter"];
+        encounter["index"] == 1
+            && encounter["alive"] == 1
+            && encounter["native"]["actors"][1]["alive"] == false
+    }));
 }
 
 #[test]

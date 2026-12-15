@@ -185,6 +185,13 @@ An unresolved identity prevents erasure and leaves retirement unconfirmed.
 `native.actors` lists each role, slot, scenario squad,
 palette row, character index, salted actor and unit IDs, team, opposition
 to the local player, position and living state. `native.mobile` stays false.
+During play the host verifies both squads against the actor and object
+pools. A death requires a depleted unit with the original salted ID.
+After that observation its body may disappear. Missing pools, broken
+ownership or an unexplained disappearance fail the encounter and trigger
+cleanup. Only active samples report a current roster. Studio checks the
+receipt, both identities and the living counts on every update.
+
 Native AI uses its own perception. No wave, redirect or patrol order runs.
 Failed placement stops the encounter without substituting a bot.
 
