@@ -3567,6 +3567,28 @@ points! { ALL;
     VIRTUAL_FREE @ 0x0033_12fa: [fn(base: stack 0, size: stack 1, kind: stack 2) -> eax ret 12]; "docs/engine/render-bridge/guest-entries.md";
     /// The fatal error for a failed free.
     FREE_FAILED @ 0x002d_1d3e: [fn() ret 0]; "docs/engine/render-bridge/guest-entries.md";
+    // The walks' callouts' callees (`sim_objects::object_callouts`;
+    // docs/engine/sim-bridge/lifted-to-rust-map.md, "Walk callouts").
+    /// The replicated transform of an attached object (`a9570`'s path for `+14` not none).
+    OBJECT_REPLICATED_ATTACHED @ 0x000a_9640: [fn(object: edi) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Fill the 40-byte replicated transform record of an object.
+    OBJECT_REPLICATED_READ @ 0x000a_9820: [fn(object: ecx, record: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Record bit 0: the record's position (`+4`) against body `+64`.
+    OBJECT_REPLICATED_POSITION @ 0x000a_9a70: [fn(object: eax, record: edx) ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Record bit 1: the record's motion.
+    OBJECT_REPLICATED_MOTION @ 0x000a_9b40: [fn(object: eax, record: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The record handed to the owner's (`+d4`) peer in network modes 4 and 5.
+    OBJECT_REPLICATED_REPORT @ 0x000a_99f0: [fn(object: eax, record: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// An object iterator's next body (its handle at iterator `+8`), 0 at the end.
+    OBJECT_ITERATOR_NEXT @ 0x000b_aeb0: [fn(iterator: stack 0) -> eax ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// One weapon's deferred shot.
+    WEAPON_DEFERRED_FIRE_ONE @ 0x000f_d980: [fn(weapon: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// Whether the collector runs another pass in `mode`; writes the done byte at `[esi]`.
+    OBJECTS_COLLECT_GATE @ 0x000b_f1c0: [fn(mode: eax, done: esi) -> al ret 0]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// A cluster's first collideable object reference: the handle, its bounds at `[bounds]`, the next reference at `[ebx]`.
+    OBJECT_CLUSTER_FIRST_COLLIDEABLE @ 0x000b_8940: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
+    /// The same for the cluster's other list.
+    OBJECT_CLUSTER_FIRST_OTHER @ 0x000b_8a10: [fn(next: ebx, cluster: stack 0, bounds: stack 1) -> eax ret 8]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
 }
 
 /// The point at `base`, if the table names one.

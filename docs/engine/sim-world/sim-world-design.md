@@ -341,7 +341,7 @@ closes each:
 
 | Lifted code | Stores it pins | Closed by |
 |---|---|---|
-| The object bodies' callouts (`engine/src/sim_objects/callouts.rs`) | objects, physics | the object kind slices |
+| The object bodies' callouts (`engine/src/sim_objects/callouts.rs`) | objects, physics | the object kind slices; the replicated transform `a9570`, the type new dispatch `108a90`, the deferred fire `fd910`, the collector `bf380` and the spatial visit `bb050` are typed entries over `sim_objects::object_callouts` (`sim_bridge::sim_object_callouts`, [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Walk callouts"), their register-level bodies serving the native walk table alone |
 | the Havok glue (`havok_step`'s shell `0x1c3d30` is a `World` row since HV2, [havok-world-design.md](../havok-world-design.md)) | physics, objects | the physics slices |
 | `HS_THREAD_EXECUTE` `0x209850` and the builtin evaluators | every store | the scripts slice |
 | `game_engine` `0x15c150`, the round leaves, the engine virtuals | game, players, objects | the game slices |
