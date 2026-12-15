@@ -108,6 +108,12 @@ pub struct GeoCaps {
     pub guest_planes: bool,
     /// Decals built on wide surfaces.
     pub decals: bool,
+    /// The lightmap sample under a wide hit: the structure hit `0x14ac60`
+    /// (`engine::sim_lightmap::object::ray`) finds the triangle through the
+    /// `lit` block's leaf run ([`crate::lit`]) and the section the
+    /// lightmap store holds for the owner. A `lit` block needs it, and the
+    /// hit readers (docs/engine/wide-geometry.md, "Lightmap leaf runs").
+    pub lit: bool,
 }
 
 impl GeoCaps {
@@ -131,5 +137,8 @@ impl GeoCaps {
         // Built (`sim_bridge::sim_decal_build::world::Wide`), off until its
         // tests have run and a decal lands on a wide twin in a game.
         decals: false,
+        // Built (`engine::sim_lightmap::object::ray`'s wide arm), off until
+        // its tests have run.
+        lit: false,
     };
 }

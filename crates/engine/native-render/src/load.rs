@@ -503,7 +503,7 @@ pub fn wide_geometry<R: Read + Seek>(
 
 /// A structure's `wgeo` collision block, undecoded, the limits it is
 /// decoded under (`sim_collision_bridge::wide_install`), and its path refs
-/// block's refs, decoded, when the tag places one.
+/// block's refs and its lit block, decoded, when the tag places them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WideCollision {
     pub limits: GeoLimits,
@@ -511,14 +511,17 @@ pub struct WideCollision {
     /// Each structure surface's pathfinding ref (`level_geo::paths`); none
     /// when the tag places no path refs block.
     pub path_refs: Option<Vec<u32>>,
+    /// Each collision BSP's leaf runs of lightmap triangles
+    /// (`level_geo::lit`); none when the tag places no lit block.
+    pub lit: Option<level_geo::lit::Lit>,
 }
 
 /// The collision block of BSP `bsp`'s `wgeo` tag (docs/engine/wide-geometry.md,
-/// "Loading and naming"), with its path refs block, read under the same
-/// admission as [`wide_geometry`]: `None` when no tag names the slot or the
-/// tag places no collision block. A path refs block with no collision
-/// block, or one that does not read, is an error naming the map and the
-/// structure.
+/// "Loading and naming"), with its path refs and lit blocks, read under the
+/// same admission as [`wide_geometry`]: `None` when no tag names the slot or
+/// the tag places no collision block. A path refs or lit block with no
+/// collision block, or one that does not read, is an error naming the map
+/// and the structure.
 pub fn wide_collision<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
@@ -528,6 +531,9 @@ pub fn wide_collision<R: Read + Seek>(
     if root.collision == wgeo::RawRef::NONE {
         if root.path_refs != wgeo::RawRef::NONE {
             return Err(format!("{what}: a path refs block with no collision block").into());
+        }
+        if root.lit != wgeo::RawRef::NONE {
+            return Err(format!("{what}: a lit block with no collision block").into());
         }
         return Ok(None);
     }
@@ -555,7 +561,20 @@ pub fn wide_collision<R: Read + Seek>(
             Some(level_geo::paths::decode(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?)
         }
     };
-    Ok(Some(WideCollision { limits: root.limits, block, path_refs }))
+    let lit = match root.lit {
+        r if r == wgeo::RawRef::NONE => None,
+        r => {
+            if r.size > MAX_COLLISION_BLOCK {
+                return Err(format!("{what}: the lit block's {} bytes exceed the read budget", r.size).into());
+            }
+            let pointer = RawPointer::decode(r.offset).ok_or_else(|| format!("{what}: the lit block has no pointer"))?;
+            let bytes = raw
+                .read_raw(pointer, r.size)
+                .map_err(|e| format!("{what}: the lit block does not read ({e})"))?;
+            Some(level_geo::lit::decode(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?)
+        }
+    };
+    Ok(Some(WideCollision { limits: root.limits, block, path_refs, lit }))
 }
 
 /// The page a cluster's or instance's render info names: none for page

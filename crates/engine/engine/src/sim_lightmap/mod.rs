@@ -13,7 +13,10 @@
 //! - [`store`]: every geometry block of the active structure and its
 //!   lightmap, and the lightmap bitmaps' pixels, read from the map file
 //!   at the first sample after a map load or a structure switch, as the
-//!   clip store holds the clips;
+//!   clip store holds the clips; on a wide map, each cluster's and
+//!   instanced definition's block is its `wgeo` section's in the guest's
+//!   layout ([`install_wide`], docs/engine/wide-geometry.md, "Lightmap leaf
+//!   runs");
 //! - [`view`]: guest memory with the store over a token window, and the
 //!   three residency seams;
 //! - [`sample`]: `0x000d1e10` and its callees in Rust over a [`View`];
@@ -171,16 +174,46 @@ fn tag_address(g: &impl Memory, datum: u32) -> Result<u32, GuestFault> {
 /// (`ltmp`), and the pixels of every image of the lightmap groups'
 /// bitmaps, read through `read` (raw pointer, size). A block info with
 /// no raw block (`+0` -1) is not held: its section is in the tag
-/// ([`View::section`] reads it there).
+/// ([`View::section`] reads it there). On a wide map whose sections are
+/// installed for `bsp` ([`install_wide`]), each cluster's and instanced
+/// definition's block is its wide section's, not the part table the
+/// `sbsp` keeps.
 pub fn load(
     g: &impl Memory,
     bsp: u32,
     ltmp: u32,
-    mut read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
+    read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
 ) -> Result<Store, String> {
+    let wide = wide_sections(bsp);
+    load_with(g, bsp, ltmp, read, wide.as_deref())
+}
+
+/// [`load`] with the wide sections `wide` given: one per owner, clusters
+/// then instanced definitions; an owner with none, or past them, is held
+/// with no section ([`Builder::absent`](store::Builder::absent)).
+pub fn load_with(
+    g: &impl Memory,
+    bsp: u32,
+    ltmp: u32,
+    mut read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
+    wide: Option<&[Option<WideBlock>]>,
+) -> Result<Store, String> {
+    let mut b = Store::builder();
     let mut infos = Vec::new();
-    for owner in elements(g, bsp, CLUSTERS)?.into_iter().chain(elements(g, bsp, DEFINITIONS)?) {
-        infos.push(owner.wrapping_add(GEOMETRY_INFO));
+    for (i, owner) in elements(g, bsp, CLUSTERS)?.into_iter().chain(elements(g, bsp, DEFINITIONS)?).enumerate() {
+        let info = owner.wrapping_add(GEOMETRY_INFO);
+        match wide.map(|w| w.get(i)) {
+            Some(Some(Some(block))) => {
+                if !b.contains(info) {
+                    b.add_block(info, block.info, &block.resources, &block.bytes)
+                        .map_err(|e| format!("wide section {i}: {e}"))?;
+                }
+            }
+            // An owner the wide sections leave without geometry, or past
+            // them: held with no section, so its part table is never read.
+            Some(_) => b.absent(info),
+            None => infos.push(info),
+        }
     }
     let groups = elements(g, ltmp, GROUPS)?;
     for &group in &groups {
@@ -188,7 +221,6 @@ pub fn load(
             infos.push(bucket.wrapping_add(BUCKET_INFO));
         }
     }
-    let mut b = Store::builder();
     for info in infos {
         if b.contains(info) {
             continue;
@@ -418,6 +450,47 @@ pub fn ensure(g: &runtime::Guest) -> Result<Arc<Store>, Gap> {
             Ok(s)
         }
         Err(why) => Err(failed(why, k)),
+    }
+}
+
+/// One wide section as the store takes it: the retail raw block a wide
+/// map's section encodes to (`level_geo::render::WideSection::to_retail_block`),
+/// its block info's sizes and its resource entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideBlock {
+    pub info: Info,
+    pub resources: Vec<Resource>,
+    pub bytes: Vec<u8>,
+}
+
+/// The wide sections of the structure at guest pointer `.0` (`[0x4e0348]`),
+/// one per owner in the `wgeo` render block's order: the clusters, then
+/// the instanced definitions; none for an owner with no section.
+type WideSections = (u32, Arc<[Option<WideBlock>]>);
+
+static WIDE: RwLock<Option<WideSections>> = RwLock::new(None);
+
+/// A wide map's structure loaded (docs/engine/wide-geometry.md, "Lightmap
+/// leaf runs"): its `sbsp` keeps each owner's part table only, so the
+/// store takes each cluster's and instanced definition's block from
+/// `sections` (one per owner, clusters then definitions) while `structure`
+/// is the active one. The store loads again.
+pub fn install_wide(structure: u32, sections: Vec<Option<WideBlock>>) {
+    *WIDE.write().unwrap_or_else(|e| e.into_inner()) = Some((structure, sections.into()));
+    invalidate();
+}
+
+/// The wide structure unloaded: the store reads the `sbsp`'s blocks again.
+pub fn uninstall_wide() {
+    if WIDE.write().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+        invalidate();
+    }
+}
+
+fn wide_sections(bsp: u32) -> Option<Arc<[Option<WideBlock>]>> {
+    match &*WIDE.read().unwrap_or_else(|e| e.into_inner()) {
+        Some((structure, sections)) if *structure == bsp => Some(Arc::clone(sections)),
+        _ => None,
     }
 }
 

@@ -12,6 +12,9 @@
 //!   [`GeoLimits::RETAIL`]; [`GeoCaps`], the `wgeo` blocks a build reads.
 //! - [`paths`]: the `wgeo` path refs block, each wide structure surface's
 //!   pathfinding ref, and the retail refs it is written from.
+//! - [`lit`]: the `wgeo` lit block, each collision leaf's run of lightmap
+//!   triangles with each candidate's plane, and the retail tables it is
+//!   written from.
 //! - [`physics`]: the type 7 physics key and [`StructureGeo`], a wide
 //!   structure's collidables and their polygons.
 //! - [`render`]: render sections with `u32` indices and ranges.
@@ -30,6 +33,7 @@
 
 pub mod ids;
 pub mod limits;
+pub mod lit;
 pub mod paths;
 pub mod physics;
 pub mod wide_bsp;

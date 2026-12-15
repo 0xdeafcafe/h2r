@@ -135,17 +135,21 @@ fn invented() -> (Vec<u8>, TagId) {
     root.block(0x1e0, 0x20, Block::new(vec![0x55; 0x20]));
     root.block(0x204, 0x10, Block::new(vec![0x99; 0x10]));
     // Two leaves of cluster 0 with runs of one and two triangles, three
-    // surface references.
+    // surface references (first index, triangle word, no node: the BSP
+    // has no nodes).
+    let entries = |e: &[(u16, u16)]| -> Vec<u8> {
+        e.iter().flat_map(|&(first, word)| [first.to_le_bytes(), word.to_le_bytes()].concat().into_iter().chain(u32::MAX.to_le_bytes())).collect()
+    };
     let mut leaves = Block::zeroed(16);
     leaves.put_u16(2, 1).put_u32(4, 0).put_u16(10, 2).put_u32(12, 1);
-    root.block(0x2c, 2, leaves).block(0x4c, 3, Block::new(vec![0x77; 24]));
+    root.block(0x2c, 2, leaves).block(0x4c, 3, Block::new(entries(&[(0, 1), (3, 2), (6, 3)])));
     // The first cluster's record and fixups, the second's bytes after them.
     let mut c = geometry(0xb0, bsp, Some((RawRef::Local(a), a_len, a_table)));
     c.bytes.extend(geometry(0xb0, bsp, None).bytes);
     root.block(0x9c, 2, c);
     root.put_u32(0xa4, 1);
     let mut d = geometry(0xc8, bsp, Some((RawRef::Local(b), b_len, b_table)));
-    d.block(0xb8, 1, Block::new(vec![0, 0, 1, 0, 0, 0, 0, 0])).block(0xc0, 1, Block::new(vec![0x66; 8]));
+    d.block(0xb8, 1, Block::new(vec![0, 0, 1, 0, 0, 0, 0, 0])).block(0xc0, 1, Block::new(entries(&[(0, 5)])));
     // The definition's collision BSP: one surface.
     d.block(0x70 + 8 * 5, 1, Block::new(vec![0x44; 8]));
     root.block(0x138, 1, d);
@@ -347,6 +351,7 @@ fn the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program() {
             breakable: 1,
             ringless: 0,
             path_refs: Some(3),
+            lit_bytes: c.lit_bytes,
         }
     );
     assert_eq!(c.mopp_address % 16, 0, "the program is 16-byte aligned");
@@ -380,6 +385,15 @@ fn the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program() {
     let (before, at) = sbsp_bytes(&source, bsp);
     let (after, at2) = sbsp_bytes(&twin.bytes, bsp);
     assert_eq!(at, at2);
+    // The lit block: the source's leaf runs, each entry's node resolved
+    // to its plane through the source BSP, one owner per collision BSP.
+    let source_bsps = crate::wide_bsp::read_sbsp(&before, at).unwrap().bsps;
+    let plane = |o: usize, n: u32| Some(source_bsps.get(o)?.nodes.get(n as usize)?.plane);
+    let want = crate::lit::retail(&before, at, &plane).unwrap();
+    assert_eq!(want.owners.len(), source_bsps.len());
+    assert_eq!(c.lit_bytes, Some(root.lit.size as usize));
+    assert_eq!(c.lit_bytes, Some(want.encoded_len()));
+    assert_eq!(crate::lit::decode(&read(root.lit), &root.limits), Ok(want));
     let off = |a: u32| (a - at) as usize;
     let header = off(u32_of(&before, 0x18));
     assert_eq!(u32_of(&after, 0x14), 1, "the header is still there");

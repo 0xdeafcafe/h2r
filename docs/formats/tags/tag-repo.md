@@ -75,7 +75,7 @@ One file per tag. Little-endian. A 16-byte header, then sections, each a
 | losses | `u32` string index each |
 | nodes | `u32` data offset, `u32` count, `u32` element size, `u32` align, `u32` first fixup, `u32` fixup count |
 | fixups | `u32` offset in the node, `u8` kind, 3 zero bytes, `u32` value |
-| data | every node's bytes, each at its alignment from the start of data |
+| data | its count is a byte length, not an element count; then every node's bytes, each at its node's `align` from the start of data, the gaps zero |
 
 Fixup kinds: 0 block and 1 data reference (value: the child node), 2 datum
 (ref index), 3 string ID (string index), 4 raw (raw index), 5 BSP
@@ -86,6 +86,14 @@ ID the string index, a raw pointer the raw index. A reader that finds the
 two disagreeing, a count larger than the file, or trailing bytes refuses the
 file. Encoding is deterministic: the same tag gives the same bytes, so files
 compare by content (`format::encode`, `format::decode`).
+
+No section is padded: the data's length word follows the last fixup and
+the bytes follow it, at whatever file offset that falls on, so a node's `align`
+holds from the start of data, not from the start of the file
+(`format::encode` lays the nodes out with `len.next_multiple_of(align)`
+and writes the data length before the bytes; `format::decode` reads that
+length and takes the bytes, refusing trailing ones). A reader that skips
+the length word reads every field 4 bytes early.
 
 ## The repository on disk
 

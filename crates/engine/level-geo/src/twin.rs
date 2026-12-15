@@ -33,6 +33,9 @@
 //! - the `wgeo` path refs block: each structure surface's pathfinding ref,
 //!   read from the `sbsp`'s pathfinding block ([`paths::retail_refs`]);
 //!   none when the structure has no pathfinding block;
+//! - the `wgeo` lit block: the leaf triangle runs the twin empties, each
+//!   entry's node resolved to its plane through the source BSP
+//!   ([`lit::retail`]);
 //! - the guest's collision emptied: the structure BSP's header (the one
 //!   element of `sbsp+0x14`) and each definition's (`+0x70`) keep their
 //!   place with every block count and pointer zero, so each address still
@@ -61,6 +64,7 @@ use tags::structure::{GeometryHeader, STRUCTURE_SECTION, StructureRender};
 
 use crate::entry::{self, Level, LevelCollision};
 use crate::limits::GeoLimits;
+use crate::lit;
 use crate::paths;
 use crate::render::WideSection;
 use crate::store::{Error, GUEST_PARTS, owner_name, scenario_bsps};
@@ -126,6 +130,8 @@ pub struct CollisionTwin {
     /// Refs in the path refs block; none when the structure has no
     /// pathfinding block and the twin writes no block.
     pub path_refs: Option<usize>,
+    /// Bytes of the lit block.
+    pub lit_bytes: Option<usize>,
 }
 
 /// One structure of the twin.
@@ -266,7 +272,9 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>, collision: Option<&dyn CollisionW
                 let c = wide_bsp::read_sbsp(&sbsp.bytes, location.address).map_err(|e| format!("{what}: the collision: {e}"))?;
                 let surfaces = c.bsps[0].surfaces.len() as u32;
                 let path_refs = paths::retail_refs(&sbsp.bytes, location.address, surfaces).map_err(|e| format!("{what}: {e}"))?;
-                Some(LevelCollision { bsps: c.bsps, placements: c.placements, path_refs })
+                let node_plane = |owner: usize, node: u32| Some(c.bsps.get(owner)?.nodes.get(node as usize)?.plane);
+                let lit = lit::retail(&sbsp.bytes, location.address, &node_plane).map_err(|e| format!("{what}: {e}"))?;
+                Some(LevelCollision { bsps: c.bsps, placements: c.placements, path_refs, lit: Some(lit) })
             }
             None => None,
         };
@@ -387,6 +395,7 @@ pub fn write<R: Read + Seek>(map: &mut Map<R>, collision: Option<&dyn CollisionW
                 breakable: c.breakable,
                 ringless: c.ringless,
                 path_refs: source.path_refs.as_ref().map(Vec::len),
+                lit_bytes: tag_parts.lit.as_ref().map(Vec::len),
             });
         }
 

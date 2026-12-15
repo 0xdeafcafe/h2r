@@ -391,7 +391,11 @@ fn native_shade(m: &mut dyn GuestMemory, call: &ShadeCall) -> Shade {
         }
     };
     let fpu = engine::light_constants::Fpu { mxcsr: call.mxcsr, x87_control: call.x87_control };
-    let under = engine::sim_lightmap::decal::Under::Retail { esp: call.esp, placement: call.placement };
+    let under = if sim_collision::wide_level::installed() {
+        engine::sim_lightmap::decal::Under::Wide { esp: call.esp, placement: call.placement }
+    } else {
+        engine::sim_lightmap::decal::Under::Retail { esp: call.esp, placement: call.placement }
+    };
     engine::sim_lightmap::decal::surface_shade(g, &store, fpu, under)
         .unwrap_or_else(|f| logging::gap!(unlit, "decal shade: the shade faulted ({f:?})"))
 }
