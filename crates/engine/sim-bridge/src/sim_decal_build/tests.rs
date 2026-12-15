@@ -19,7 +19,7 @@ use sim_effects::decals::{DecalLimits, Decals, NONE, RECORD_SIZE};
 use super::entry::{Env, add_chain};
 use super::world::{FloodCall, Services, ShadeCall};
 use super::*;
-use crate::lifted_diff::{Case, Rng, STACK, Stub, Typed, Writes, put};
+use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Typed, Writes, put};
 
 /// The guest functions emit calls that the entry answers in Rust: the
 /// pool's vertex space and the shade.
@@ -544,6 +544,7 @@ fn the_entries_replace_their_guest_bodies() {
     registry.add(&crate::sim_native::SimNative::for_tests()).unwrap();
     let plan = registry.build(&Base).unwrap();
     for p in [
+        &points::DECALS_INITIALIZE,
         &ADD_CHAIN,
         &REBUILD_OWNERS,
         &RESET,
@@ -1062,4 +1063,60 @@ fn the_seeded_worlds_vary() {
     assert!(cases.iter().any(|s| !s.allocates));
     assert!(cases.iter().any(|s| s.flags & 0x8 != 0), "a turned decal");
     assert!(cases.iter().any(|s| s.radius[1] + s.position[0] > 1.0), "a decal across the shared edge");
+}
+
+// Init `0x17d220` against the lifted one: the allocator, `0x163ba0` and
+// `0x43890` stubs, `0x16b5f0` lifted on one side and
+// `DatumArray::initialize_contiguous` on the other.
+
+const INIT_ALLOCATOR: u32 = 0x006a_0000;
+const INIT_VTABLE: u32 = 0x006a_0010;
+const INIT_ARRAY: u32 = 0x006b_0000;
+const INIT_ARENA: u32 = 0x006d_0000;
+const INIT_USED: u32 = 0x124;
+const JUNK: u32 = 0xdead_beef;
+
+fn init_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::init::initialize(cx))
+}
+
+fn init_case(name: &str, array: u32) {
+    use super::init::{ALLOCATE, ARENA_BASE, ARENA_USED, POOL_MAKE, RECORDS, SIZE_CRC};
+    let mut w = Writes::new();
+    put(&mut w, sim_objects::pool_setup::ALLOCATOR, INIT_ALLOCATOR);
+    put(&mut w, INIT_ALLOCATOR, INIT_VTABLE);
+    put(&mut w, INIT_VTABLE, ALLOCATE);
+    w.push((RECORDS.name, b"decals\0\0".to_vec()));
+    w.push((INIT_ARRAY, (0..RECORDS.arena_bytes()).map(|i| i.wrapping_mul(7).wrapping_add(3) as u8).collect()));
+    put(&mut w, DECALS, JUNK);
+    put(&mut w, GROUPS, JUNK);
+    put(&mut w, ARENA_BASE, INIT_ARENA);
+    put(&mut w, ARENA_USED, INIT_USED);
+    let stubs = [
+        Stub { script: if array == 0 { &[Answer { eax: 0, effect: None }] } else { &[Answer { eax: INIT_ARRAY, effect: None }] }, ..Stub::new(ALLOCATE, 1, 4, 0) },
+        Stub::new(SIZE_CRC, 1, 4, 0x5150),
+        Stub::new(POOL_MAKE, 0, 0, 0x4389),
+    ];
+    let watch = [(INIT_ARRAY, RECORDS.arena_bytes()), (DECALS, 4), (GROUPS, 4), (ARENA_USED, 4), (STACK - 4, 4)];
+    let regs = Regs { eax: JUNK, ecx: JUNK, edx: JUNK, ebx: JUNK, esi: JUNK, edi: JUNK, ebp: JUNK, ..Regs::default() };
+    let case = Case { point: points::DECALS_INITIALIZE.base, writes: &w, regs, stack: &[], stubs: &stubs, watch: &watch };
+    crate::lifted_diff::check(name, &case, &init_entry);
+}
+
+#[test]
+fn init_makes_what_the_lifted_one_makes() {
+    init_case("17d220", INIT_ARRAY);
+}
+
+/// No array: `[0x4ea950]` 0, and the group block and the pool still made.
+#[test]
+fn init_with_no_array_is_the_lifted_one() {
+    init_case("17d220 null allocation", 0);
+}
+
+/// Init's record array is retail's: `0x100cc` bytes, as `0x17d22b` pushes.
+#[test]
+fn init_asks_for_retails_bytes() {
+    assert_eq!(super::init::RECORDS.arena_bytes(), 0x100cc);
+    assert_eq!(DecalLimits::RETAIL.groups_bytes(), 0x3c2c);
 }

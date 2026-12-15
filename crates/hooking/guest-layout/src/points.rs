@@ -844,7 +844,9 @@ points! { ALL;
     RESOURCE_LIST_BUSY @ 0x0022_3d80: [fn(this: esi, base: stack 0) -> al ret 4]; "docs/engine/render-bridge/guest-entries.md";
     /// Every resource of the list in `esi` waited for (`eax` the base).
     RESOURCE_LIST_BLOCK @ 0x0022_3e00: [fn(base: eax, this: esi) ret 0]; "docs/engine/render-bridge/guest-entries.md";
-    /// The held render-target resource dropped and its owner's close called.
+    /// Decal dispose (lifecycle slot 37): the vertex pool's stream `[0x509444]`
+    /// released, the record array `[0x4ea950]` cleared, the pool's record
+    /// `[0x509448]` freed through its heap (`engine::native_cache_flush`).
     TARGET_HOLD_RELEASE @ 0x0017_d2a0: [fn() ret 0]; "docs/engine/render-bridge/guest-entries.md";
     /// A target cache slot's resources waited out and its fields cleared.
     TARGET_SLOT_FREE @ 0x0001_db90: [fn(unused: stack 0, slot: stack 1) -> eax ret 8]; "docs/engine/render-bridge/guest-entries.md";
@@ -1210,6 +1212,11 @@ points! { ALL;
     /// arena bytes) and the cluster table `0x1cabc0`
     /// (`sim_objects::lights::setup`).
     LIGHTS_INITIALIZE @ 0x000b_ffa0: [fn() ret 0]; "docs/engine/sim-effects/effects-parts.md";
+    /// Decal init (lifecycle slot 37): the record array (`[0x4ea950]`, `0x400`
+    /// records of `0x40`) from the game-state allocator `[0x510c2c]`, the
+    /// group block (`[0x4ea94c]`, `0x3c2c` arena bytes) and the vertex pool
+    /// `0x00043890` (`sim_bridge::sim_decal_build::init`).
+    DECALS_INITIALIZE @ 0x0017_d220: [fn() -> eax ret 0]; "docs/engine/sim-effects/decal-builder-port.md";
     /// The effects initialiser (lifecycle slot 40): the effects
     /// (`[0x4ea93c]`, `0x190` bytes, 256) and effect locations (`[0x4ea938]`,
     /// `0x3c`, 512) from the game-state allocator, then a tail jump to

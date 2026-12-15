@@ -550,8 +550,9 @@ own. The vertex pool (`0x13d170`'s record at `[0x509448]`) is a page pool in
 Rust over the guest record ([page-pool.md](sim-effects/page-pool.md)),
 reached through `decals::Allocator`; the store answers its two callbacks
 (`0x43820`, `0x43850`) in Rust. A larger pool is in page-pool.md,
-"Limits". Init `0x17d220` and dispose `0x17d2a0`
-stay lifted. The builder reads the guest's BSP, so a wide map's
+"Limits". Init `0x17d220` is a typed entry
+(`sim_decal_build::init`) and dispose `0x17d2a0` is
+`engine::native_cache_flush`'s body; both keep retail's counts. The builder reads the guest's BSP, so a wide map's
 `LevelGeo` is not its world yet.
 
 ## Interfaces
