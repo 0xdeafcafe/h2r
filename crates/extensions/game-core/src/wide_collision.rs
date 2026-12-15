@@ -9,7 +9,8 @@
 //! | `GAME_STATE_REVERT` | after: a checkpoint may name another structure | installs it if it changed |
 //! | snapshot load | the guest is restored | installs the restored structure's |
 //!
-//! The block is read from the player's map through `native_map::open` and
+//! The block, with the tag's path refs block when it has one, is read from
+//! the player's map through `native_map::open` and
 //! `native_render::load::wide_collision`, under the same admission as the
 //! render block; the install is `sim_collision_bridge::wide_install`. A
 //! map with no `wgeo` tag reads its tag index once per structure and
@@ -94,7 +95,7 @@ fn refresh<G: Deref<Target = Guest>>(guest: impl Fn() -> G) {
     let (map, index, _) = &key;
     match read(map, *index) {
         Ok(None) => {}
-        Ok(Some(c)) => match wide_install::install(&guest(), &c.block, &c.limits) {
+        Ok(Some(c)) => match wide_install::install(&guest(), &c.block, &c.limits, c.path_refs.as_deref()) {
             Ok(n) => logging::info!(target: "wide_collision", "{map} structure {index}: {n} wide collision BSPs installed"),
             Err(e) => logging::error!(target: "wide_collision", "{map} structure {index}: the wide collision BSPs are not installed: {e}"),
         },
