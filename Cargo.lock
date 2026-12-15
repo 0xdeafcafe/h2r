@@ -4560,7 +4560,6 @@ name = "h1-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assets",
  "content",
  "content-hash",
  "h1-assets",

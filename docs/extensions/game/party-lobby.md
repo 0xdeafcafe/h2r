@@ -16,6 +16,33 @@ mode is read back from that state on every machine.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 
+## Incursion from Custom Games
+
+On macOS or Linux, start a solo Split Screen or System Link custom lobby.
+Open **Game Setup → Change Rules → Party Games → Incursion**.
+**Quick Options** sets Objectives, Exits, Respawn Time, Starting Weapon,
+Shields and the day-night cycle. Choose **Director** to let the local
+model pick objectives or exits as you play.
+
+**Start Game** restarts the application into a private expedition.
+The generated level takes the place of the lobby map. If the lobby is
+still checking for a matching `h2-editor`, press Start again when ready.
+
+The private host signs in player one from the first local profile slot
+(`editor_bots/profile.rs`). Keyboard and controller input use the same
+menu actions. Other profiles, remote players, Clankers, Xbox Live and
+Forge are unsupported. The lobby status explains a refusal.
+
+`crates/extensions/game-core/src/incursion_menu.rs` checks the effective
+script prefix, including the block Quick Options edited. The desktop
+launcher checks Studio on selection. Incursion is absent from the pause
+menu's next-round picker.
+
+A on row zero (`LOBBY_ROW_PRESS`)
+and the lobby's own Start input (`PREGAME_LOBBY_INPUT`) both send the
+selected record to the launcher. A refusal consumes the press and leaves
+the lobby open for correction. Only a successful handoff closes the game.
+
 ## How it works
 
 ### The modes

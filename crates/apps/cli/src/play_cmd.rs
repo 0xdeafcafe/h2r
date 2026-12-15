@@ -628,6 +628,7 @@ fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
 pub(crate) mod editor;
 mod forge;
 mod incursion;
+mod incursion_menu;
 pub(crate) mod theater;
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -700,8 +701,13 @@ pub(crate) fn run_with_theater(
         fps: app::fps::FpsTarget::from_env().map_err(anyhow::Error::msg)?,
         ..app::AppConfig::default()
     };
-    let mut it = args.into_iter();
+    let mut lobby = None;
+    #[cfg(unix)]
+    let mut replay = incursion_menu::Replay::default();
+    let mut it = args.iter().cloned();
     while let Some(a) = it.next() {
+        #[cfg(unix)]
+        let first = args.len() - it.len() - 1;
         let mut val = || it.next().ok_or_else(|| HELP.error(format!("{a} needs a value")));
         if live.take(&a, &mut val)? {
             continue;
@@ -786,6 +792,10 @@ pub(crate) fn run_with_theater(
             "--editor-walkthrough" => editor_walkthrough = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
+            "--incursion-lobby" => {
+                ensure!(lobby.is_none(), "Repeated Incursion menu options");
+                lobby = Some(incursion_menu::Choice::parse(&val()?)?);
+            }
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
             "--variant" => variant_flags.name = Some(val()?),
             "--time-limit" => {
@@ -825,6 +835,8 @@ pub(crate) fn run_with_theater(
             _ if disc.is_none() => disc = Some(PathBuf::from(a)),
             _ => return Err(HELP.unknown(&a)),
         }
+        #[cfg(unix)]
+        replay.keep(&args[first..args.len() - it.len()]);
     }
     #[cfg(unix)]
     if let (Ok(id), Ok(name)) = (
@@ -966,6 +978,14 @@ pub(crate) fn run_with_theater(
     // A starter template named as the level (`--level incursion`) is built
     // from the disc, served through H2_MAP_DIR and booted as its base's
     // level, with no time limit or score to win unless a variant is given.
+    if lobby.is_some() {
+        ensure!(
+            requested.as_ref().is_some_and(|(name, _)| name.eq_ignore_ascii_case(crate::starter_serve::INCURSION))
+                && editor.is_none() && editor_bots.is_none() && !env_set("H2_LAB_JOB_ID")
+                && game_variant.is_none() && !variant_flags.is_set() && live.offline,
+            "Incursion menu options require private --offline --level incursion play"
+        );
+    }
     let mut native_incursion = false;
     if let Some((name, _)) = &mut requested {
         // Lab --serve adds --endless. This is already Incursion's default,
@@ -1013,7 +1033,13 @@ pub(crate) fn run_with_theater(
         no_halo3 = true;
     }
     // Imported levels still need their source prepared before resolution.
-    if work.imports {
+    if native_incursion {
+        timeline::launch::timed("Incursion store", || {
+            crate::import_cmd::incursion_at_start(&disc, &data, no_import)
+        });
+        store.force("firefight.enabled", settings::Value::Bool(false), "Incursion owns the squads")?;
+        crate::starter_serve::native::prepare(&data, &data)?;
+    } else if work.imports {
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
         if let Some((iso, stem)) = lab_map {
             let source = crate::h3_store_import::package::Halo3 {
@@ -1027,13 +1053,8 @@ pub(crate) fn run_with_theater(
                 }
             }
         }
-        if native_incursion {
-            store.force("firefight.enabled", settings::Value::Bool(false), "Incursion owns the squads")?;
-            crate::starter_serve::native::prepare(&data, &data)?;
-        } else {
-            // The built-in Firefight kits build on a worker while the game boots.
-            crate::firefight_kits::start(&disc, &data);
-        }
+        // The built-in Firefight kits build on a worker while the game boots.
+        crate::firefight_kits::start(&disc, &data);
     } else {
         eprintln!("import: none for the editor game; it uses the installed content");
     }
@@ -1065,6 +1086,10 @@ pub(crate) fn run_with_theater(
         let req = level.as_mut().context("--game-variant needs --level")?;
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
+        let text = match lobby {
+            Some(choice) => choice.apply(&text)?,
+            None => text,
+        };
         req.set_variant(&text)?;
     }
     if editor.is_some_and(|mode| mode.forge) {
@@ -1220,13 +1245,19 @@ pub(crate) fn run_with_theater(
     }
     // The player's launch imports a converted level's own lightmaps in the
     // background (game_render::auto_rebake); h2 serve and h2 run don't.
-    agent_proto::rebake::offer_rebuild();
-    // The converted levels whose own lightmaps the rebuild imports again
-    // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
-    h3_convert::rebuild::register();
+    if !native_incursion {
+        agent_proto::rebake::offer_rebuild();
+        // The converted levels whose own lightmaps the rebuild imports again
+        // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
+        h3_convert::rebuild::register();
+    }
+    // The launcher owns the window. Leave Studio, lab and override maps alone.
+    #[cfg(unix)]
+    let menu_launch = (editor.is_none() && !env_set("H2_LAB_JOB_ID") && !env_set("H2_MAP_DIR"))
+        .then(|| replay.install(closer.clone(), opts.data_root.clone()));
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
-        Some(incursion::Companion::start(&opts.data_root, closer.clone())?)
+        Some(incursion::Companion::start(&opts.data_root, closer.clone(), lobby.map(|c| c.options))?)
     } else {
         None
     };
@@ -1350,6 +1381,11 @@ pub(crate) fn run_with_theater(
     // The last saves go up while an embedded server still runs.
     drop(cloud);
     drop(session);
+    #[cfg(unix)]
+    if let Some(restart) = menu_launch.as_ref().and_then(|pending| pending.get()) {
+        println!("play: starting private Incursion");
+        return restart().map_err(anyhow::Error::msg);
+    }
     #[cfg(unix)]
     if report.restart_requested {
         if followed {

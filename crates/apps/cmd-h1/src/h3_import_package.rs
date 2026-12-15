@@ -3,18 +3,21 @@
 //! as a [`workspace::Converter`], the same as `h2 import halo3` with no
 //! arguments: `halo3.iso` beside the Halo 2 disc, and every playable
 //! map of that disc and of the loose Halo 3 maps beside it (`h3x/`,
-//! [`disc_and_loose_maps`]). Each map is one unit; the store skips each map it
-//! recorded under the current converter, so a run after a finished one
-//! converts nothing.
+//! [`disc_and_loose_maps`]). Each map is one unit, imported on its own and
+//! stamped as its import ends ([`convert_batches`]; a forced run imports
+//! them together), so a run stopped part way keeps the maps it finished.
+//! The store skips each map it recorded under the current converter, so a
+//! run after a finished one converts nothing.
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
-//! for another reason), the import says so, no unit is done, and the game
-//! boots; the next prepare tries again. Each unit reports its own failed map
-//! or unresolved tag errors. A usable level remains registered even when
-//! that unit fails. Shared cast diagnostics belong to the whole import.
+//! for another reason), the import says so, that map and the ones after it
+//! are not done, and the game boots; the next prepare tries again. Each
+//! unit reports its own failed map or unresolved tag errors. A usable level
+//! remains registered even when that unit fails. Shared cast diagnostics
+//! belong to the whole import.
 //!
-//! The start of `h2 play`, `run` and `serve` leaves stale campaign levels
-//! for after boot ([`Defer`]; docs/games/h3/import.md, "After boot").
+//! The start of `h2 play`, `run` and `serve` leaves stale maps whose entry
+//! is in place for after boot ([`Defer`]; docs/games/h3/import.md, "After boot").
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -52,7 +55,7 @@ pub struct Halo3 {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Defer {
     /// Convert every stale map: `h2 import`, `h2 package prepare`, and the
-    /// start of `h2 play`, `run` and `serve` with `H2_IMPORT_WAIT` on.
+    /// start of `h2 play`, `run` and `serve` (unless `H2_IMPORT_LATER` is on).
     #[default]
     Nothing,
     /// The start of `h2 play`, `run` and `serve`: a stale map whose level
@@ -131,8 +134,9 @@ impl Converter for Halo3 {
         converter_version()
     }
 
-    /// The disc, and the loose maps by name, size and time: a loose map
-    /// added, removed or changed is a new input.
+    /// The disc, and the loose maps by file name, size and time: a loose
+    /// map added, removed or changed is a new input. No path is in it, so a
+    /// disc folder moved or renamed keeps every map's stamp.
     fn input(&self, _: &ConvertSpec) -> Result<Input, String> {
         let loose = self.loose_maps();
         let h3 = self.iso.clone().or_else(|| discover(&self.game_disc)).ok_or_else(|| {
@@ -149,7 +153,8 @@ impl Converter for Halo3 {
         let mut identity = format!("size={size} mtime={mtime}");
         for p in &loose {
             let (size, mtime) = size_mtime(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            identity.push_str(&format!(" {}:size={size} mtime={mtime}", p.display()));
+            let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            identity.push_str(&format!(" {name}:size={size} mtime={mtime}"));
         }
         Ok(Input {
             label: h3.display().to_string(),
@@ -210,18 +215,44 @@ impl Converter for Halo3 {
         if todo.is_empty() {
             return;
         }
-        let maps: Vec<String> = todo.iter().map(|u| u.name.clone()).collect();
-        let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &maps, &mut *say)))
-            .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))));
-        // An import that could not start (no Halo 2 in the store, a map the
-        // disc lacks) has no receipt. The next prepare can try it again.
-        match r {
+        let mut one = |maps: &[String], say: &mut dyn FnMut(String)| {
+            catch_unwind(AssertUnwindSafe(|| self.run(&input.path, maps, &mut *say)))
+                .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))))
+        };
+        // A forced run converts every map in one import: it starts the
+        // weapon glyphs afresh once, not once per map.
+        let batches: Vec<Vec<String>> = if self.force {
+            vec![todo.iter().map(|u| u.name.clone()).collect()]
+        } else {
+            todo.iter().map(|u| vec![u.name.clone()]).collect()
+        };
+        convert_batches(&batches, &mut one, say, done);
+    }
+}
+
+/// Imports each batch of maps with `one`, and calls `done` for each map of
+/// a batch as that batch's import ends, so its stamp line is written then
+/// (docs/games/h3/import.md, "Prepare"): a run stopped part way keeps the
+/// maps it finished. An import that could not start (no Halo 2 in the
+/// store, a map the disc lacks) has no receipt; it is said, and the maps
+/// it and the batches after it hold are left for the next prepare.
+fn convert_batches(
+    batches: &[Vec<String>],
+    one: &mut dyn FnMut(&[String], &mut dyn FnMut(String)) -> Result<Summary>,
+    say: &mut dyn FnMut(String),
+    done: &mut dyn FnMut(&str, Result<(), String>),
+) {
+    for maps in batches {
+        match one(maps, &mut *say) {
             Ok(sum) => {
-                for u in todo {
-                    done(&u.name, unit_result(&sum, &u.name));
+                for m in maps {
+                    done(m, unit_result(&sum, m));
                 }
             }
-            Err(e) => say(format!("halo3: not imported: {e:#}")),
+            Err(e) => {
+                say(format!("halo3: not imported: {e:#}"));
+                return;
+            }
         }
     }
 }

@@ -244,8 +244,9 @@ fn a_converter_version_bump_is_stale_and_a_current_stamp_is_not() {
             &mut |_| {},
         )
     };
-    // Never converted: everything is stale.
-    assert_eq!(look(&conv).to_convert, 3);
+    // Never converted: everything is to convert, and new.
+    let fresh = look(&conv);
+    assert_eq!((fresh.to_convert, fresh.again), (3, 0));
     run(&data, &p, &conv, false);
     conv.take_ran();
 
@@ -255,11 +256,11 @@ fn a_converter_version_bump_is_stale_and_a_current_stamp_is_not() {
     run(&data, &p, &conv, false);
     assert!(conv.take_ran().is_empty());
 
-    // The converter's version goes up: every unit is stale (none held), and
-    // the next run converts them all again.
+    // The converter's version goes up: every unit is stale (none held, all
+    // converted before), and the next run converts them all again.
     conv.version = "2".into();
     let bumped = look(&conv);
-    assert_eq!((bumped.to_convert, bumped.held), (3, 0));
+    assert_eq!((bumped.to_convert, bumped.held, bumped.again), (3, 0, 3));
     run(&data, &p, &conv, false);
     assert_eq!(conv.take_ran(), ["a", "b", "c"]);
     assert_eq!(look(&conv).to_convert, 0);

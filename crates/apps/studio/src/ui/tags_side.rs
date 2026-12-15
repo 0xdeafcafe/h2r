@@ -74,6 +74,7 @@ impl super::Studio {
                 let kind = crate::app::kinds::group_word(code).unwrap_or(group.as_str());
                 let look = theme::MapCardLook {
                     picture,
+                    poster: None,
                     glyph: theme::type_glyph::tag(code),
                     title: leaf,
                     line: kind,

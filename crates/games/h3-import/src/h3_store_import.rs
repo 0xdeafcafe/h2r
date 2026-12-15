@@ -490,9 +490,11 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
     // Version their diagnostics too, before committing the reset receipts.
     store.start_source_import(version, force || stale);
     // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included.
+    // a new one none is, the maps this run leaves alone included. The new
+    // version is recorded now, so each map this run finishes stays done
+    // when the run is stopped part way.
     if stale {
-        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+        store.forget_sources(version).map_err(|e| anyhow!("{e}"))?;
     }
     Ok(stale)
 }
@@ -622,9 +624,15 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
     }
     let committing = Instant::now();
-    store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
     run.timings.add("store commit", committing.elapsed());
+    // What this run superseded, now that the index no longer names it
+    // (docs/games/h1/asset-store.md, "Superseded versions").
+    match store.sweep(h1_store::SWEEP_GRACE) {
+        Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
     let log = root.join(Game::Halo3.dir()).join("import.log");
     let elapsed = started.elapsed();
     let timings = run.timings.lines(elapsed);
@@ -833,6 +841,10 @@ struct Job {
     /// A campaign receipt must wait until all opening structures have
     /// matching bundles and packs, or a retry would skip the missing data.
     campaign: Option<CampaignReceipt>,
+    /// A multiplayer map's source and SHA-256: recorded once its job ran,
+    /// so a map stopped before its lightmap bundles and texture packs
+    /// converts again rather than counting as done.
+    multiplayer: Option<(Source, [u8; 32])>,
     bitmaps: SourceResources,
     /// The map's stem.
     stem: String,
@@ -939,6 +951,11 @@ fn finish_deferred(
             } else {
                 store.add_source(&receipt.source, &format!("{}.map", job.stem), &receipt.sha, std::slice::from_ref(&job.stem))?;
             }
+        }
+        if let Some((source, sha)) = &job.multiplayer
+            && out.is_ok()
+        {
+            store.add_source(source, &format!("{}.map", job.stem), sha, std::slice::from_ref(&job.stem))?;
         }
         let errors = match out {
             Ok(done) => {
@@ -1459,7 +1476,8 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     }
     // The source lightmap bundles and texture packs come after all tags,
     // in parallel (`finish_deferred`): the packs read the object models the
-    // level step named.
+    // level step named. Every map's receipt waits for its job
+    // (`finish_deferred`), so a map stopped before them converts again.
     let campaign = if let Some(campaign) = campaign {
         let mut required = Vec::new();
         for member in campaign.required() {
@@ -1469,11 +1487,12 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         }
         Some(CampaignReceipt { source: source.clone(), sha, required })
     } else {
-        store.add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))?;
         None
     };
+    let multiplayer = campaign.is_none().then(|| (source.clone(), sha));
     run.jobs.push(Job {
         campaign,
+        multiplayer,
         bitmaps: set.resources.clone().expect("indexed set"),
         stem: source.stem.clone(),
         bsps: bsps.len(),

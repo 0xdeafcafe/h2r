@@ -96,17 +96,21 @@ Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Imports stays in the footer. Mixed docks
 keep their own strip.
 
-**Pending edits** lists the unsaved documents and drafts (the list Quit
-asks about, each with **Review**), then the package's patches and the
-changes waiting for the game (`ui::patches::unsaved`). **Console** has
-Terminal and Agent views. **Jobs** lists background tasks and their
-logs. **Imports** tracks map conversions.
+Every panel has the same head, rows and empty state
+([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
+show the same glyph and count.
 
-The **Problems** badge counts errors and warnings. Use **Notes** to include
-informational rows. The panel groups repeated messages by source, check
-and severity.
+| Panel | Head | Body |
+|---|---|---|
+| Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the filter | the app log's rows; the view picked |
+| Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
+| Jobs | what runs and failed, **Run job…** | jobs as rows (state glyph, name, state and time); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
+| Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (switch, maps, **Revert**), what the game already holds, the edits waiting for it by effect |
+| Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
+| Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
-Expand a group to open an individual location. The panel totals and
+The panel groups repeated problems by source, check and severity. Expand
+a group to open an individual location. The panel totals and
 `problems.list` include every occurrence.
 
 ### Tag browser

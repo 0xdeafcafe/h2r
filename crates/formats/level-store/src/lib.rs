@@ -10,7 +10,7 @@ pub mod picture;
 mod view;
 
 pub use level::{
-    CLOUDS_FILE, LevelEntry, LevelInfo, LevelKind, PREVIEW_FILES, RallyPoint, SourceKind, clouds_path,
+    CLOUDS_FILE, LevelEntry, LevelInfo, LevelKind, MENU_PICTURE, PREVIEW_FILES, RallyPoint, SourceKind, clouds_path,
     group_text, level_dir, parse_group, preview_path,
 };
 pub use view::{View, payload_of};
@@ -111,5 +111,18 @@ en = "Yard"
         fs::write(root.join("halo3/revision"), format!("{digest}\n")).unwrap();
         assert_eq!(read_revision(Game::Halo3, root), Some(digest));
         assert_eq!(read_revision(Game::Halo1, root), None);
+    }
+
+    #[test]
+    fn the_games_own_menu_picture_comes_before_a_rendered_card() {
+        let temp = tempfile::tempdir().unwrap();
+        let game_dir = temp.path().join("halo1");
+        assert_eq!(preview_path(&game_dir, "bloodgulch"), None);
+        let dir = level_dir(&game_dir, "bloodgulch");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("preview.png"), b"rendered").unwrap();
+        assert_eq!(preview_path(&game_dir, "bloodgulch"), Some(dir.join("preview.png")));
+        fs::write(dir.join(MENU_PICTURE), b"menu").unwrap();
+        assert_eq!(preview_path(&game_dir, "bloodgulch"), Some(dir.join(MENU_PICTURE)));
     }
 }

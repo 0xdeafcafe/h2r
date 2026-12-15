@@ -29,6 +29,7 @@ mod visual;
 pub use visual::*;
 mod pane;
 pub use pane::*;
+pub mod drawer;
 mod page;
 pub use page::*;
 mod framing;
