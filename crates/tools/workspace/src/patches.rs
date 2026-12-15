@@ -839,16 +839,18 @@ pub fn preflight(list: &[Patch], world: &World, guard: &mut Guard<'_>) -> Result
 
 // ---- the window's journal -------------------------------------------------
 
-/// The window's edit lines for the tags it changed this session
-/// (`touched`) said over `list`: a line the document now holds updates or
-/// makes a `set` patch; a line it no longer holds (an undo to the file's
-/// bytes) takes its patch out. Only patches that reach `open_map` are the
-/// document's; other patches stay as they are. `maps_for` is the scope a new
-/// patch takes (the strip's), and `reaches` whether a patch's `maps` reaches
-/// the open map. Answers whether anything changed.
+/// The window's edit lines said over `list`: a line the document now holds
+/// updates or makes a `set` patch; a line the document wrote to this list
+/// (`owns`, by tag and field path) that it no longer holds (an undo to the
+/// file's bytes) takes its patch out. Lines the document did not write stay,
+/// also on a tag it changed: another package's or another session's line is
+/// never removed by an edit of a neighbouring field. Only patches that reach
+/// `open_map` are the document's; other patches stay as they are. `maps_for`
+/// is the scope a new patch takes (the strip's), and `reaches` whether a
+/// patch's `maps` reaches the open map. Answers whether anything changed.
 pub fn journal(
     list: &mut Vec<Patch>,
-    touched: &BTreeSet<String>,
+    owns: &dyn Fn(&str, &str) -> bool,
     now: &[TagEdit],
     reaches: &dyn Fn(&Maps) -> bool,
     maps_for: &dyn Fn(&str) -> Maps,
@@ -861,13 +863,17 @@ pub fn journal(
             .find(|l| l.path == path)
             .cloned()
     };
+    let mut emptied = BTreeSet::new();
     for p in list.iter_mut() {
         let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
-        if !plain || p.set.is_empty() || !touched.contains(&p.tag) || !reaches(&p.maps) {
+        if !plain || p.set.is_empty() || !reaches(&p.maps) {
             continue;
         }
         let tag = p.tag.clone();
-        p.set.retain(|l| lines_of(&tag, &l.path).is_some());
+        p.set.retain(|l| lines_of(&tag, &l.path).is_some() || !owns(&tag, &l.path));
+        if p.set.is_empty() {
+            emptied.insert(p.id.clone());
+        }
         for l in &mut p.set {
             if let Some(n) = lines_of(&tag, &l.path) {
                 l.value = n.value;
@@ -877,10 +883,7 @@ pub fn journal(
             }
         }
     }
-    list.retain(|p| {
-        let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
-        !(plain && p.set.is_empty() && touched.contains(&p.tag) && reaches(&p.maps))
-    });
+    list.retain(|p| !emptied.contains(&p.id));
     for e in now {
         for l in &e.set {
             let held = list.iter().any(|p| {

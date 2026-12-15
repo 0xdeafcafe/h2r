@@ -5,14 +5,16 @@
 //! (`patches.yaml`, `workspace::patches`), by [`edit_lines`] and
 //! `workspace::patches::journal` after each write, undo and redo. The file
 //! is the journal: an undo that takes a field back to the file's bytes
-//! takes its patch out, also after the package was saved or the Studio
-//! restarted. A new patch takes the maps of the bench's scope
+//! takes out the patch line the document wrote, also after the package was
+//! saved. A new patch takes the maps of the bench's scope
 //! (`App::default_maps`).
 //!
-//! The patches of tags this session has not changed stay as the file has
-//! them, and so do patches that do not reach the open map; the patches of a
-//! tag it has changed are the document's, so undoing to the file's bytes
-//! removes them.
+//! The journal takes out only lines the document wrote to that package
+//! (`EditState::owned`). A line already in the package stays, also on a tag
+//! the document changes, and so do patches that do not reach the open map.
+//! Choosing another package writes nothing: the lines the document held
+//! until then belong to the earlier package (`EditState::base`), and the
+//! new target gets only what changes after the switch.
 //!
 //! Without a target, edits to the map's tags go to the local package
 //! `scratch` (`App::patch_package`), made on the first write and named in
@@ -65,9 +67,18 @@ pub struct EditState {
     pub(super) held_asset: Option<super::assets::CreateAsset>,
     pub(crate) new_tag: Option<super::assets::NewTagDraft>,
     held_save: Option<HeldSave>,
-    /// The tags this session has changed, by `group:path`.
-    touched: BTreeSet<String>,
-    /// The map's tag document the touched set is for.
+    /// The package the journal below is for: a change of target starts a
+    /// new one, so the switch itself writes nothing.
+    for_pkg: Option<String>,
+    /// The lines this document wrote to `for_pkg`, by tag (`group:path`)
+    /// and field path: the only lines its journal may take out.
+    owned: BTreeSet<(String, String)>,
+    /// The lines the document held when edits began going to `for_pkg`:
+    /// an earlier package's, so they are not copied into this one.
+    base: Vec<TagEdit>,
+    /// The document's lines at the last journal.
+    last: Vec<TagEdit>,
+    /// The map's tag document the journal is for.
     rev: Option<u64>,
     /// Notices already shown, so each is said once.
     said: BTreeSet<String>,
@@ -105,6 +116,23 @@ pub fn slug_of(name: &str) -> String {
     } else {
         slug.chars().take(40).collect::<String>().trim_end_matches('-').to_owned()
     }
+}
+
+/// The lines of `now` that are not in `base` as they are: a field set again
+/// to another value counts, one still at `base`'s value does not.
+fn lines_since(now: &[TagEdit], base: &[TagEdit]) -> Vec<TagEdit> {
+    let in_base = |tag: &str, l: &::workspace::SetLine| {
+        base.iter()
+            .filter(|b| b.tag == tag)
+            .flat_map(|b| b.set.iter())
+            .any(|b| b.path == l.path && b.value == l.value)
+    };
+    now.iter()
+        .filter_map(|e| {
+            let set: Vec<_> = e.set.iter().filter(|l| !in_base(&e.tag, l)).cloned().collect();
+            (!set.is_empty()).then(|| TagEdit { set, ..e.clone() })
+        })
+        .collect()
 }
 
 impl App {
@@ -221,7 +249,19 @@ impl App {
             return;
         };
         let id = self.patch_package(None);
-        let now = self.doc_lines();
+        let all = self.doc_lines();
+        if self.edits.for_pkg.as_deref() != Some(id.as_str()) {
+            // Choosing a package changes only where later edits go: what
+            // the document held until now is the earlier package's, and
+            // nothing already in this one is the document's to take out.
+            if self.edits.for_pkg.is_some() {
+                self.edits.base = std::mem::take(&mut self.edits.last);
+            }
+            self.edits.owned.clear();
+            self.edits.for_pkg = Some(id.clone());
+        }
+        self.edits.last = all.clone();
+        let now = lines_since(&all, &self.edits.base);
         let mut list = match self.patches_read(&id) {
             Ok(list) => list,
             Err(e) => {
@@ -246,27 +286,29 @@ impl App {
                 .cloned()
                 .unwrap_or_else(|| Maps::Names(vec![map.clone()]))
         };
-        let changed = ::workspace::patches::journal(
-            &mut list,
-            &self.edits.touched,
-            &now,
-            &reaches,
-            &maps_for,
-        );
+        let owned = &self.edits.owned;
+        let owns = |tag: &str, path: &str| owned.contains(&(tag.to_owned(), path.to_owned()));
+        let changed = ::workspace::patches::journal(&mut list, &owns, &now, &reaches, &maps_for);
         if changed && let Err(e) = self.patches_write(&id, &list) {
-            self.error(format!("writing the patches to {id}: {e}"));
+            return self.error(format!("writing the patches to {id}: {e}"));
+        }
+        for e in &now {
+            for l in &e.set {
+                self.edits.owned.insert((e.tag.clone(), l.path.clone()));
+            }
         }
     }
 
-    /// The document's changes and what to say of them: the touched tags
-    /// grow, and each change a line cannot say is named once.
+    /// The document's changes, and each change a line cannot say named once.
+    /// A new tag document starts a new journal.
     fn doc_lines(&mut self) -> Vec<TagEdit> {
         if self.edits.rev != self.tags.for_rev {
             self.edits.rev = self.tags.for_rev;
-            self.edits.touched.clear();
+            self.edits.owned.clear();
+            self.edits.base.clear();
+            self.edits.last.clear();
         }
         let now = edit_lines::of_doc(&self.tags);
-        self.edits.touched.extend(now.changed.iter().cloned());
         for why in now.skipped {
             if self.edits.said.insert(why.clone()) {
                 self.error(format!("not recorded as an edit line: {why}"));

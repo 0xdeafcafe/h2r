@@ -529,8 +529,12 @@ the target as `edits/<map>.yaml`, an `edits` item for that map
 (`package_doc::put_edits`, which locks the package). The window's field
 row and `tag.set` both write bytes through `TagDoc`, so a field set either
 way is the same line; the file is the journal, so an undo that returns a
-field to the file's value takes its line out, after a save too. Lines of
-tags the session has not changed stay as the file has them. What a `set`
+field to the file's value takes its line out, after a save too. The
+journal takes out only lines it wrote to that package; a line already
+there stays, also on a tag the session changes. Choosing another write
+target writes nothing: the lines held until then are the earlier
+package's, and the new target gets only the edits made after the switch
+(`edit_target::sync_edit_lines`). What a `set`
 line cannot say (a list that grew, shrank or moved, a data reference's
 bytes, a field the definition does not name) is reported once in the log
 and is not written; those edits are not in the package yet. The edit

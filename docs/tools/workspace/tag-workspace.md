@@ -277,8 +277,10 @@ is refused and nothing is written. A raw resource that points into
 pointer, and whether a multiplayer session reads it is checked on a game.
 
 Every edit of the document is written through the same journal
-(`edit_target::sync_edit_lines`): the tag's touched lines update or create
-`set` patches, and an undo back to the original removes them. An edit is
+(`edit_target::sync_edit_lines`): the changed lines update or create `set`
+patches, and an undo back to the original removes the lines the journal
+wrote. A line already in the package stays, and choosing another write
+target writes nothing: the new target gets only the edits made after it. An edit is
 always a patch in a package; there is no project the edits go to quietly,
 and no File > Save or Export map for it.
 

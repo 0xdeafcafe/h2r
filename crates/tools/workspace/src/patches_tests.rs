@@ -1,6 +1,6 @@
 //! Scoped patches: the file, scope resolution, the counts the picker shows,
 //! the lowering, the receipt, rescope, revert and the window's journal.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use content::package::{Kind, MapScope, Maps};
 use map::FourCC;
@@ -383,7 +383,7 @@ fn entry(tag: &str, sets: &[(&str, f64, Option<f64>)]) -> TagEdit {
 
 #[test]
 fn the_journal_makes_updates_and_takes_out_the_windows_lines() {
-    let touched: BTreeSet<String> = [BR.to_owned()].into();
+    let touched = |tag: &str, _: &str| tag == BR;
     let reaches = |_: &Maps| true;
     let maps_for = |_: &str| names(&["lockout"]);
     let mut list: Vec<Patch> = Vec::new();
@@ -425,8 +425,29 @@ fn the_journal_makes_updates_and_takes_out_the_windows_lines() {
 }
 
 #[test]
+fn the_journal_keeps_a_line_on_a_changed_tag_that_it_did_not_write() {
+    // Another package's (or session's) line on the tag the window changes:
+    // the window owns only `speed`, so `rounds` stays, and an undo of speed
+    // takes only speed's patch out.
+    let rounds = SetLine::from_json("rounds", &serde_json::json!(48.0)).unwrap();
+    let mut list = vec![Patch::set("p-0001", BR, names(&["lockout"]), rounds)];
+    let owns = |tag: &str, path: &str| tag == BR && path == "speed";
+    let reaches = |_: &Maps| true;
+    let maps_for = |_: &str| names(&["lockout"]);
+    let now = vec![entry(BR, &[("speed", 4.0, Some(2.0))])];
+    assert!(journal(&mut list, &owns, &now, &reaches, &maps_for));
+    let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p-0001", "p-0002"]);
+    assert_eq!(list[0].set[0].path, "rounds");
+    assert!(journal(&mut list, &owns, &[], &reaches, &maps_for));
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].set[0].path, "rounds");
+    assert_eq!(list[0].set[0].value.as_f64(), Some(48.0));
+}
+
+#[test]
 fn the_journal_leaves_patches_that_do_not_reach_the_open_map() {
-    let touched: BTreeSet<String> = [BR.to_owned()].into();
+    let touched = |tag: &str, _: &str| tag == BR;
     let mut list = vec![Patch::set("p-0001", BR, names(&["midship"]), line(None, 3.0))];
     let reaches = |m: &Maps| *m != names(&["midship"]);
     let now = vec![entry(BR, &[("speed", 4.0, None)])];
