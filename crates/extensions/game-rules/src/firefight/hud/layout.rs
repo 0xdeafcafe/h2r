@@ -307,10 +307,9 @@ pub fn slot(id: &str, screen: Screen) -> Option<Rect> {
                 (CELL_END + WAVE_PIP_W * j, upper - PIP_DOWN, WAVE_PIP_W, PIP)
             } else if let Some(j) = place(&ROUND_PIP_IDS, id) {
                 (ROUND_PIPS_END + ROUND_PIP_W * j, upper - PIP_DOWN, ROUND_PIP_W, PIP)
-            } else if let Some(k) = place(&SKULL_IDS, id) {
-                (CELL_END + SKULL * k, upper + SKULL, SKULL, SKULL)
             } else {
-                return None;
+                let k = place(&SKULL_IDS, id)?;
+                (CELL_END + SKULL * k, upper + SKULL, SKULL, SKULL)
             }
         }
     };

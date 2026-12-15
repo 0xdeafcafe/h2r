@@ -163,7 +163,7 @@ fn voice_levels(
 /// (`0x21d110` to the mixer) with what it refused, so a silent run names
 /// the step that dropped its sounds
 /// ([sound-instances.md](../../../docs/engine/sim-sound/sound-instances.md#counters)).
-#[cfg(feature = "local-io")]
+#[cfg(all(test, feature = "local-io"))]
 fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Value {
     starts_json_named(p, &tag_name)
 }

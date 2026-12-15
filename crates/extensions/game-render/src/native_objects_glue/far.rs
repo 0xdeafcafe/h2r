@@ -216,7 +216,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
             return;
         }
     };
-    for fm in far.iter().filter(|f| f.sky == mode.0 && drawing.iter().any(|d| *d == f.item)) {
+    for fm in far.iter().filter(|f| f.sky == mode.0 && drawing.contains(&f.item)) {
         let (centre, radius) = fm.loaded.sphere;
         let mut item = fm.item.clone();
         item.roll = fm.roll;
@@ -228,7 +228,7 @@ pub(super) fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInp
             key: KEY_BASE + fm.item.index as u32,
             definition: fm.loaded.definition,
             placement: frame_scene::NodeMatrix { scale: pose.scale, forward: pose.forward, left: pose.left, up: pose.up, position: pose.position },
-            light: light.clone(),
+            light,
         };
         match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), crate::native_world_glue::pipeline_target(), true) {
             Ok(drawn) => match drawn.stage {
