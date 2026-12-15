@@ -115,3 +115,45 @@ func TestCapturePairing(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentNavigation(t *testing.T) {
+	keep, tmp := t.TempDir(), t.TempDir()
+	root := filepath.Join(keep, "corpus", "full")
+	dir := filepath.Join(tmp, "navstudy-halo3")
+	for _, p := range []string{root, dir} {
+		if err := os.MkdirAll(p, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name string, b []byte) {
+		t.Helper()
+		if err := os.WriteFile(name, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "level.counts"), []byte(`[{"bsp":0,"links":20,"sectors":5,"present":true,"broken":[4]}]`))
+	write(filepath.Join(dir, "level.jsonl"), input(corridor(4)).Bytes())
+	const valid = `[{"map":"level","status":"incomplete","mode":"sp","nav_status":"ok","nav_errors":0,"pathfinding":{"sectors":4,"links":20}}]`
+	for _, change := range []struct {
+		from, to string
+		ok       bool
+	}{
+		{"", "", true},
+		{`"sectors":4`, `"sectors":5`, false},
+		{`"links":20`, `"links":19`, false},
+		{`"nav_errors":0`, `"nav_errors":1`, false},
+		{`"nav_errors":0,`, "", false},
+		{`"nav_status":"ok",`, "", false},
+		{`"nav_status":"ok"`, `"nav_status":"empty"`, false},
+		{`"nav_status":"ok"`, `"custom":true,"nav_status":"ok"`, false},
+	} {
+		write(filepath.Join(root, "halo3-inventory.json"), []byte(strings.Replace(valid, change.from, change.to, 1)))
+		if err := prepare(keep, tmp, "halo3"); err != nil {
+			t.Fatal(change, err)
+		}
+		b, err := os.ReadFile(filepath.Join(root, "paths", "halo3", "sp", "stations.jsonl"))
+		if err != nil || (len(b) > 0) != change.ok {
+			t.Fatal(change, err, string(b))
+		}
+	}
+}

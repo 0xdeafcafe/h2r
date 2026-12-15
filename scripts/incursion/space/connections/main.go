@@ -461,6 +461,12 @@ func excludeShared(groups map[group]graph) int {
 func supported(game string) bool { return game == "halo1" || game == "halo2" || game == "halo3" }
 
 type entry struct {
+	NavStatus   string `json:"nav_status,omitempty"`
+	NavErrors   *int   `json:"nav_errors,omitempty"`
+	Pathfinding *struct {
+		Sectors *int `json:"sectors"`
+		Links   *int `json:"links"`
+	} `json:"pathfinding,omitempty"`
 	Custom bool   `json:"custom,omitempty"`
 	Game   string `json:"game,omitempty"`
 	Map    string `json:"map"`
@@ -468,6 +474,7 @@ type entry struct {
 	Status string `json:"status"`
 }
 type coverage struct {
+	Qualification string `json:"qualification,omitempty"`
 	entry
 	State    string `json:"state"`
 	Issue    string `json:"issue,omitempty"`
@@ -497,7 +504,7 @@ func capture(dir, game, name string, report *coverage) (graph, error) {
 	if json.Unmarshal(b, &receipts) != nil || receipts == nil {
 		return nil, fmt.Errorf("invalid .counts")
 	}
-	var total int
+	var total, totalLinks int
 	seen := map[[2]int]bool{}
 	by := map[int]count{}
 	for _, r := range receipts {
@@ -513,7 +520,14 @@ func capture(dir, game, name string, report *coverage) (graph, error) {
 			report.Broken++
 		}
 		total += *r.Sectors - len(r.Broken)
+		totalLinks += *r.Links
 		by[*r.BSP] = r
+	}
+	if report.NavStatus == "ok" {
+		p := report.Pathfinding
+		if report.NavErrors == nil || *report.NavErrors != 0 || p == nil || p.Sectors == nil || p.Links == nil || *p.Sectors != total || *p.Links != totalLinks {
+			return nil, fmt.Errorf("independent pathfinding totals or errors disagree with BSP receipts")
+		}
 	}
 	file, err := os.Open(prefix + ".jsonl")
 	if err != nil {
@@ -622,7 +636,17 @@ func prepare(keep, tmp, game string) error {
 			r.State = "custom_excluded"
 			continue
 		}
-		if m.Status != "ok" {
+		if m.NavStatus != "" {
+			if m.NavStatus != "ok" {
+				r.Issue = "navigation status: " + m.NavStatus
+				continue
+			}
+		} else if m.Status != "ok" {
+			continue
+		}
+		if m.NavErrors != nil && *m.NavErrors != 0 {
+			r.State = "unavailable"
+			r.Issue = "Studio reported navigation errors"
 			continue
 		}
 		if m.Mode != "mp" && m.Mode != "sp" {
@@ -635,6 +659,10 @@ func prepare(keep, tmp, game string) error {
 			continue
 		}
 		r.State = "no_stations"
+		r.Qualification = "inventory"
+		if m.NavStatus == "ok" {
+			r.Qualification = "nav.pathfinding"
+		}
 		r.Sectors = len(sectors)
 		for _, s := range sectors {
 			k := group{m.Map, s.BSP}

@@ -99,8 +99,16 @@ scripts/incursion/space/connections/fit-inputs.sh halo2
 
 The wrapper uses the Go standard library with `main.go -game halo2 -fit-inputs`.
 It reads `$RUSH_KEEP/corpus/full/<game>-inventory.json`, an array containing
-one entry per map with `map`, `mode` (sp or mp) and `status`. Only `ok`
-official maps are sampled. Entries marked `custom: true` remain in coverage as `custom_excluded` and increment `custom_maps_excluded`. They cannot contribute or remove floors. An optional game tag must agree. Raw Studio captures stay
+one entry per map with `map`, `mode` (sp or mp) and `status`. Official maps
+require `status: "ok"` by default. An independent `nav_status` takes precedence
+so a capped material survey can still supply verified navigation. This requires
+`nav_status: "ok"`, `nav_errors: 0`, `pathfinding.sectors` matching total BSP
+sectors less declared broken indices and `pathfinding.links` matching the raw
+BSP link total. Reported navigation errors exclude a map in either case.
+Coverage retains the overall status and records `qualification` as `inventory`
+or `nav.pathfinding` after verification.
+
+Entries marked `custom: true` remain in coverage as `custom_excluded` and increment `custom_maps_excluded`. They cannot contribute or remove floors. An optional game tag must agree. Raw Studio captures stay
 in `$TMPDIR/navstudy` for Halo 2, `$TMPDIR/navstudy-halo1` for Halo 1 and
 `$TMPDIR/navstudy-halo3` for Halo 3. Use the exact inventory map name for
 each file pair.
