@@ -76,6 +76,8 @@ fn check(machine: &mut Machine, name: &str, m: &Move, ground: f32) {
 
 /// A cyborg-like biped standing on the ground at z 0, its sphere's
 /// centre a radius up.
+// The slope values are the f32 literals the oracle compares bit for bit.
+#[allow(clippy::approx_constant)]
 fn standing() -> Move {
     Move {
         flags: 0,
