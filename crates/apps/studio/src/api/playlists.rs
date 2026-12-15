@@ -115,6 +115,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "playlist.set takes title, description, template (a playlist.list template) or clear",
                 ));
             }
+            // Text too long for its field refuses the whole call, before
+            // any of it applies.
+            if let Some(why) = edits.iter().find_map(PlaylistEdit::text_refusal) {
+                return Err(err(code::REFUSED, why));
+            }
             for e in edits {
                 run(app, Action::EditPlaylist(e))?;
             }

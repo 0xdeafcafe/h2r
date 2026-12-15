@@ -426,7 +426,13 @@ server's copy:
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists).
 - **Entries** (centre): a type badge and a bar of the entries used, the
-  playlist's title (15 bytes) and description (127 bytes) and its entries,
+  playlist's title (15 bytes) and description (127 bytes), each with its
+  `used/max` byte budget beside it (UTF-8 bytes, so an accented letter
+  takes two), and its entries. Text past the room stays as typed, with
+  why Save waits and **Shorten to "..."** offering what fits; Save
+  refuses it until it fits, and `playlist.set` refuses it whole
+  (`PlaylistEdit::text_refusal`), never cutting it short. An empty title
+  says **Enter a playlist title** beside the field. Then the entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
   numbers without a disc), the game variant, the weight (1..1000) as a bar
   with its number alone under the **Weight** heading, the resulting

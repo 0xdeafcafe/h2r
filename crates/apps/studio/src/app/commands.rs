@@ -649,6 +649,17 @@ impl PlaylistEdit {
         }
     }
 
+    /// Why the edit's text does not fit its field, before anything is
+    /// applied: a title or description longer than the file holds is
+    /// refused whole, never cut short behind the caller's back.
+    pub fn text_refusal(&self) -> Option<String> {
+        match self {
+            PlaylistEdit::Title { text, .. } => too_long("title", text, MAX_TITLE),
+            PlaylistEdit::Description { text, .. } => too_long("description", text, MAX_DESCRIPTION),
+            _ => None,
+        }
+    }
+
     /// Applies the edit to its playlist, after checking it.
     pub fn apply(&self, hoppers: &mut [EditHopper]) -> Result<(), String> {
         let n = hoppers.len();
@@ -668,13 +679,16 @@ impl PlaylistEdit {
                 Err(format!("no entry {} (the playlist has {len})", e + 1))
             }
         };
+        if let Some(why) = self.text_refusal() {
+            return Err(why);
+        }
         let done = match self {
             PlaylistEdit::Title { text, .. } => {
-                h.title = model::clip(text, MAX_TITLE);
+                h.title = text.clone();
                 true
             }
             PlaylistEdit::Description { text, .. } => {
-                h.description = model::clip(text, MAX_DESCRIPTION);
+                h.description = text.clone();
                 true
             }
             PlaylistEdit::Weight { entry, weight, .. } => {
@@ -724,6 +738,20 @@ impl PlaylistEdit {
             Err("the playlist refused the edit".into())
         }
     }
+}
+
+/// Why `text` does not fit a playlist `field` of `max` UTF-8 bytes, with
+/// the text it would fit as: `None` when it fits. Bytes, not characters:
+/// an accented letter takes two, so the limit can come before `max`
+/// visible characters.
+pub fn too_long(field: &str, text: &str, max: usize) -> Option<String> {
+    (text.len() > max).then(|| {
+        format!(
+            "the {field} is {} bytes and holds {max} (UTF-8 bytes; some characters take two or more): shorten it, for example to {:?}",
+            text.len(),
+            model::clip(text, max)
+        )
+    })
 }
 
 /// Why [`App::perform`] did not do what was asked.

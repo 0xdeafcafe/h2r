@@ -22,7 +22,7 @@ use hopper_edit::choices::{Choice, variant_label};
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
 use hopper_edit::presets::{self, PRESETS};
 use hopper_edit::{EditView, Format};
-use live_proto::hopper::{HOPPERS, MAX_NAME, MAX_RECORDS, MAX_STRING, defaults};
+use live_proto::hopper::{HOPPERS, MAX_DESCRIPTION, MAX_NAME, MAX_RECORDS, MAX_STRING, MAX_TITLE, defaults};
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
@@ -353,28 +353,14 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             actions.push(Action::EditPlaylist(PlaylistEdit::Clear { playlist: sel }));
         }
         let label_w = 110.0;
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("Title");
-        ui.same_line_with_pos(label_w);
-        ui.set_next_item_width(-1.0);
-        // Typed text goes in as the API's edit (clipped there); the
-        // keystrokes of one run merge under the field's key.
-        let mut text = h.title.clone();
-        let c = ui.input_text("##hopper-title", &mut text).build();
-        if c && let Err(e) = (PlaylistEdit::Title { playlist: sel, text }).apply_to(h) {
-            fr.error = Some(e);
-        }
-        fr.changed(ui, c, key(("title", sel)));
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("Description");
-        ui.same_line_with_pos(label_w);
-        ui.set_next_item_width(-1.0);
-        let mut text = h.description.clone();
-        let c = ui.input_text("##hopper-description", &mut text).build();
-        if c && let Err(e) = (PlaylistEdit::Description { playlist: sel, text }).apply_to(h) {
-            fr.error = Some(e);
-        }
-        fr.changed(ui, c, key(("description", sel)));
+        // Typed text goes into the working copy whole, also past the
+        // file's room: the field shows its byte budget, says why Save
+        // waits and offers the shortened text, and Save refuses it until
+        // it fits. The keystrokes of one run merge under the field's key.
+        let title = Bounded { id: "hopper-title", label: "Title", noun: "title", max: MAX_TITLE, empty: Some("Enter a playlist title: Save waits for one") };
+        bounded_field(ui, &title, label_w, &mut h.title, &mut fr, key(("title", sel)));
+        let description = Bounded { id: "hopper-description", label: "Description", noun: "description", max: MAX_DESCRIPTION, empty: None };
+        bounded_field(ui, &description, label_w, &mut h.description, &mut fr, key(("description", sel)));
         ui.spacing();
         entries_table(ui, h, view, sel, &mut fr);
         let errors = model::errors(view.baseline, hoppers);
@@ -399,6 +385,61 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         if let Some(e) = fr.error {
             app.error(e);
         }
+    }
+}
+
+/// A text field of the playlist the file gives a fixed room in bytes.
+struct Bounded {
+    id: &'static str,
+    label: &'static str,
+    noun: &'static str,
+    max: usize,
+    /// What the field says while empty, when it must not be.
+    empty: Option<&'static str>,
+}
+
+/// A [`Bounded`] field: the text as typed, `used/max` bytes beside it, and
+/// under it, while it does not fit, why Save waits with a button that
+/// shortens it to what fits (`model::clip`), or while it is empty and must
+/// not be, what to enter.
+fn bounded_field(ui: &Ui, f: &Bounded, label_w: f32, text: &mut String, fr: &mut Frame, k: u64) {
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(f.label);
+    ui.same_line_with_pos(label_w);
+    let budget = format!("{}/{}", text.len(), f.max);
+    let room = ui.calc_text_size(format!("{}/{}", f.max * 10, f.max))[0] + 12.0;
+    ui.set_next_item_width((ui.content_region_avail()[0] - room).max(60.0));
+    let mut typed = text.clone();
+    let c = ui.input_text(format!("##{}", f.id), &mut typed).build();
+    if c {
+        *text = typed;
+    }
+    fr.changed(ui, c, k);
+    ui.same_line();
+    let over = text.len() > f.max;
+    if over {
+        ui.text_colored(theme::ERROR, &budget);
+    } else {
+        ui.text_disabled(&budget);
+    }
+    ui.set_item_tooltip(format!(
+        "UTF-8 bytes used of the {} bytes the file holds for the {}: some characters take two or more",
+        f.max, f.noun
+    ));
+    if over {
+        let cut = model::clip(text, f.max);
+        controls::note(
+            ui,
+            &format!("{} Too long: the {} holds {} bytes, so Save waits until it is shorter.", icon::ALERT, f.noun, f.max),
+            Some(theme::ERROR),
+        );
+        if controls::action(ui, &format!("Shorten to \"{cut}\""), &format!("{}-shorten", f.id)) {
+            *text = cut;
+            fr.key = Some(k);
+            fr.seal = true;
+        }
+    } else if let Some(why) = f.empty.filter(|_| text.is_empty()) {
+        controls::note(ui, &format!("{} {why}", icon::ALERT), Some(theme::ERROR));
     }
 }
 

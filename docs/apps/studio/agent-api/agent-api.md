@@ -761,8 +761,8 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   (`SetField`, `EditSelection`, `MovePlacement`, `EditPlaylist`,
   `UndoIn`), `PlaylistEdit`, and `App::perform`. The viewport gizmo
   dispatches `GestureSet`, `GestureScale` and `EndGesture` (one undo step
-  per drag); the playlist title and description fields apply
-  `PlaylistEdit`s; the inspector dispatches `EditSelection`.
+  per drag); the playlist title and description fields write the typed
+  text, and `PlaylistEdit`s refuse text past its room; the inspector dispatches `EditSelection`.
 
 Tests (`api::tests`, on the scenario crate's invented map, the playlist
 crate's sample file; outputs in the
