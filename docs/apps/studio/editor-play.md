@@ -16,13 +16,25 @@ not start a game session or import maps.
 ```sh
 h2 studio --disc /path/to/halo2.iso --pick zanzibar
 h2 studio launch --no-disc
-cargo run --release -p cli --bin h2 -- studio
+cargo h2 studio
+cargo h2-all --release
 ```
 
 Use `h2 studio launch` to pass any editor flags, including a leading
 `--socket`. A loose map, a folder, a screenshot, or a headless server
-without an explicit disc skips game preparation. With Cargo the launcher
-runs Studio in the same build profile. The standalone `h2-editor` also runs directly.
+without an explicit disc skips game preparation. The standalone
+`h2-editor` also runs directly.
+
+| Started as | Editor it runs |
+|---|---|
+| installed `h2 studio` | the `h2-editor` beside `h2` (or beside the file `h2` links to) |
+| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2-editor` in h2's profile, then the `h2-editor` it puts beside h2 (`tools::studio::editor_build`) |
+| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2-editor` into one directory to install them |
+
+Cargo unifies features over the packages one invocation selects, so `cli`
+and `studio` built apart give their shared crates different feature sets
+and compile them twice. Selecting both packages gives one set: the
+checkout launcher and the `h2-all` alias (`.cargo/config.toml`) do that.
 
 ## Play and pair
 

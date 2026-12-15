@@ -32,23 +32,36 @@ fn editor_args(args: &[String]) -> Option<&[String]> {
     }
 }
 
+/// From a checkout (`cargo h2 studio`): build `h2-editor` into this h2's
+/// profile directory with `cli` selected too, so the shared crates resolve
+/// to the one feature set `cargo h2-all` builds both binaries with
+/// (docs/apps/studio/editor-play.md, "Launching Studio").
+fn editor_build(launch: &Launch) -> Option<Command> {
+    let (cargo, manifest) = launch.cargo.as_ref()?;
+    let mut c = Command::new(cargo);
+    c.arg("build")
+        .args(launch.profile.args())
+        .args(["-q", "--locked", "--manifest-path"])
+        .arg(manifest.join("Cargo.toml"))
+        .args(["-p", "cli", "-p", "studio", "--bin", "h2-editor"]);
+    Some(c)
+}
+
 fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
     let h2 = launch
         .exe
         .canonicalize()
         .with_context(|| format!("finding {}", launch.exe.display()))?;
-    let mut editor = if let Some((cargo, manifest)) = &launch.cargo {
-        let mut c = Command::new(cargo);
-        c.arg("run")
-            .args(launch.profile.args())
-            .args(["-q", "--manifest-path"])
-            .arg(manifest.join("../studio/Cargo.toml"))
-            .args(["--bin", "h2-editor", "--"]);
-        c
+    let mut editor = if launch.cargo.is_some() {
+        // `editor_build` puts it beside this h2, in the same profile.
+        Command::new(launch.exe.with_file_name(format!(
+            "h2-editor{}",
+            std::env::consts::EXE_SUFFIX
+        )))
     } else {
         let path = beside(&h2, "h2-editor").map_err(|_| {
             anyhow::anyhow!(
-                "Studio is missing beside {}. Install h2-editor there or run cargo run -p cli --bin h2 -- studio from the checkout.",
+                "Studio is missing beside {}. Install h2-editor there (cargo h2-all --release builds both) or run cargo h2 studio from the checkout.",
                 h2.display()
             )
         })?;
@@ -119,7 +132,14 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
     if std::env::var_os("H2_STUDIO_AGENT").is_some_and(|s| !s.is_empty()) {
         bail!("This Studio grant is for API calls. Give a method such as session.methods.");
     }
-    let mut editor = editor_command(&Launch::current()?, words)?;
+    let launch = Launch::current()?;
+    if let Some(mut build) = editor_build(&launch) {
+        let status = build.status().context("building h2-editor")?;
+        if !status.success() {
+            bail!("building h2-editor failed ({status})");
+        }
+    }
+    let mut editor = editor_command(&launch, words)?;
     if let Some(disc) = game_disc(words, || cli_common::default_disc().ok())? {
         let out = crate::play_cmd::default_image_dir();
         let xbe = boot::read_xbe(&disc)
@@ -232,10 +252,16 @@ mod tests {
             cargo: Some(("cargo".into(), PathBuf::from("cli"))),
             profile: super::super::CargoProfile::Play,
         };
+        let build = editor_build(&launch).unwrap();
+        let args: Vec<_> = build.get_args().map(|s| s.to_str().unwrap()).collect();
+        assert!(args.starts_with(&["build", "--profile", "play"]));
+        assert!(args.ends_with(&["-p", "cli", "-p", "studio", "--bin", "h2-editor"]));
         let cmd = editor_command(&launch, &words(&["--data", "My data"])).unwrap();
-        let args: Vec<_> = cmd.get_args().map(|s| s.to_str().unwrap()).collect();
-        assert!(args.starts_with(&["run", "--profile", "play"]));
-        assert!(args.ends_with(&["--bin", "h2-editor", "--", "--data", "My data"]));
+        assert_eq!(
+            std::path::Path::new(cmd.get_program()),
+            exe.with_file_name(format!("h2-editor{}", std::env::consts::EXE_SUFFIX))
+        );
+        assert!(cmd.get_args().eq(["--data", "My data"]));
         assert!(
             cmd.get_envs()
                 .any(|(k, v)| k == "H2_BIN" && v == Some(OsStr::new(&exe.canonicalize().unwrap())))
