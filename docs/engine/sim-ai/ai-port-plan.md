@@ -636,6 +636,12 @@ that filled the block or the open list, and those that went past retail's 64; th
 it as `path_search`. `sim_ai::stats::path_state` counts the sector-graph searches the same way against
 `path_records` and `path_cost` (`world.ai`'s `path_state`).
 
+Every array in the table above comes from the game-state block (`[0x4e6080]`, `0x3fe000` bytes): the
+makers allocate through `[0x510c2c]`, whose vtable's `0x124700` bumps the block's cursor `[0x4e6084]`
+(**E**, `h2 disasm 0x1dfae0`, `0x123b30`, `0x124700`). A raised count needs that room: the agent's
+[`memory.state`](../../extensions/agent/agent-api-world.md#memorystate) reads the block's free bytes
+and its least free this game, and `world.ai`'s `pools` each array's capacity, live count and marks.
+
 Guest records that still pin a path count, whatever `Limits` says:
 
 | Record | Count | Readers |
