@@ -658,7 +658,10 @@ The tests are `the_wide_world_reads_what_the_guest_bsp_holds` and
 collision block, 32-bit ids) from the installed level
 (`sim_collision::wide_level`, found by `WideLevel::named`), and the
 seed surface is the `WideHit` J kept under the placement's address and
-the game tick. A placement with no such hit, or one on another BSP,
+the game tick, or, for a placement copied from J's record (the effect
+part's, the instance route's; decal-builder-port.md, "The placement on
+each route"), the surface a short segment along its plane's normal
+through its position meets (`Wide::probe`). A placement with neither
 builds no decal and logs a gap once. The flood, the shade and the
 cluster placement still read the guest's clusters and structure: the
 shade takes the default colour on a wide surface.

@@ -209,7 +209,7 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
             // The record holds no surface word: the seed is the hit J kept
             // for it, keyed by the game tick as J keys it.
             let tick = cx.read(|m: &dyn GuestMemory| read_time(m))?.map_or(0, |t| t.tick as u32);
-            let Some(seed) = w.seed(call.placement_at, tick) else { break };
+            let Some(seed) = w.seed(call.placement_at, tick, &placement) else { break };
             placement.surface = seed;
         }
         let mut frame = Frame::default();

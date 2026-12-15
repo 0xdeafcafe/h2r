@@ -75,6 +75,17 @@ The seven stack words, read at the four call sites of `DECAL_CREATE` and from th
 
 `DECAL_CREATE` stays lifted and does three things around the call that the port relies on. With its own flag argument set (the scenario route) it seeds the stream word `[0x4e7408]+4` from the position (`x ^ y ^ z ^ 0xdeadc0de`) before the call and puts the old seed back after, so those draws never move the shared stream. It writes the site's number, 0 to 3, to `0x46dd4c` at every site. It writes the hit position to `0x510c80..0x510c88` at sites 1 and 2 only, so at sites 3 and 4 the island reads the last decal's value.
 
+**The placement on each route** (E, `h2 disasm 0x17e670`; the callers by a scan of the image for `call rel32` to `0x17e670`). `DECAL_CREATE` is called from the effect part arm (`0x17ab0b`, `ECX` `[0x510c78]`, the record the effect was made with, `[edi+0x5c]` stored at `0x1761a9`) and the scenario decals (`0x23abfc`, `ECX` 0). With no record, or one of type 4, it runs J (`0x1697c0`) into its frame at `+0x6c` and uses that.
+
+| Site | Hit type | BSP (stack 0) | Placement (`EBX`) | J's own record? |
+|---|---|---|---|---|
+| 0 `0x17e81a` | 1, structure | `[0x4e0340]` | the caller's record, or J's at `+0x6c` | the effect part's: a record the effect was made with, which its maker may have copied; the scenario's: yes |
+| 1 `0x17e909` | 3, instance | the definition's, `+0x70` | `+0x6c`: a copy of the caller's record (`0x17ed70`), position and plane moved into the definition's space (`0x142700`, `0x1428b0`) | no |
+| 2 `0x17eb52` | 3, a nearby instance (`0x17e490`) | the definition's | J's record at `+0xc8`, moved into the definition's space | yes, moved |
+| 3 `0x17ed24` | 1, six axis probes | `[0x4e0340]` | J's record at `+0x124` | yes |
+
+On a wide map the seed is the `WideHit` J kept at the placement's address in the tick when it is on the BSP the call names; on the other routes the placement still holds the hit's position and plane, and the seed is the surface a segment `1/64` either side of the position along the plane's normal meets on that BSP (`world::Wide::probe`). A placement under which no surface lies builds no decal and logs a gap once.
+
 ## The entry and its hooks
 
 `sim_bridge::sim_decal_build` installs one row of `typed_entries::ALL`. Every entry replaces the guest; none falls back to the lifted body.
@@ -395,7 +406,6 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 - That the `0x5938`, `0x21dc`, `0x4040` and `0x1014` frames fit the reserve on every guest thread that reaches `DECAL_CREATE`; retail's stack held them.
 - That `cyclotron` has surfaces of a wrap kind and a `next_decal` chain on the battle rifle's impact effect.
 - That the two scenarios reach `record_clone` and the object matrix path.
-- That `DECAL_CREATE`'s placement is J's result record at the address J wrote it, on a wide map: the seed is the `WideHit` keyed by that address and the tick, and a copy holds none (no decal, a gap).
 
 ## Related
 

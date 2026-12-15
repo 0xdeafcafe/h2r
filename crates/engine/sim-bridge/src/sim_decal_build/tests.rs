@@ -1259,3 +1259,29 @@ fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
         assert_eq!(missing.guest.bytes(at, len).unwrap(), before_missing.bytes(at, len).unwrap(), "{at:#x}");
     }
 }
+
+/// A copied placement (the effect part's record, the instance route's
+/// copy) has no wide hit at its address: its seed is the surface under its
+/// position along its plane, past 65,535 on `past_caps`'s wall.
+#[test]
+fn a_copied_placement_finds_its_wide_surface_by_position_and_plane() {
+    use sim_collision::bsp::wide::past_caps;
+    use sim_collision::synth::CONSTS;
+    use sim_effects::decal_build::{Placement, SurfaceId};
+    let block = sim_collision::bsp::encode_collision(&[past_caps::past_caps()]);
+    let mut level = sim_collision::wide_level::WideLevel::new();
+    level.add_block(&block, &past_caps::LIMITS, &CONSTS, &[BSP_WIDE]).expect("the block adds");
+    let wide = world::Wide { id: 0, bsp: level.bsp(0).unwrap().clone(), edges: level.edges(0).unwrap().clone() };
+    let at = |x: f32, y: f32, z: f32| Placement {
+        position: [x, y, z].map(f32::to_bits),
+        cluster: ClusterId::new(0),
+        plane: [1.0f32.to_bits(), 0, 0, 0],
+        surface: SurfaceId::new(NONE),
+    };
+    // No hit is kept at this record in this tick.
+    const COPY: u32 = 0x0077_1000;
+    assert_eq!(wide.seed(COPY, 9, &at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
+    assert_eq!(wide.seed(COPY, 9, &at(0.0, -2.0, 2.0)).map(|s| s.get()), Some(past_caps::LOW));
+    assert_eq!(wide.probe(&at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
+    assert_eq!(wide.seed(COPY, 9, &at(5.0, 2.0, 2.0)), None, "nothing under it: no decal");
+}
