@@ -27,6 +27,8 @@ pub const GLOBAL_WORDS: usize = 7;
 pub const HEAP_SIZE: u32 = 0x0010_5470;
 /// The two header words below the base: the size, then the base's offset.
 pub const HEADER: u32 = 8;
+/// The guest's page, the unit [`Heap::import_in_place`] probes.
+const PAGE: u32 = 0x1000;
 
 /// Why [`Heap::import`] refused a heap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,9 +78,11 @@ impl Heap {
     }
 
     /// [`Self::import`] into this heap's own buffer: the same heap, without
-    /// allocating and zeroing a megabyte for every import. A size the
-    /// header refuses leaves the heap as it was; a fault leaves it
-    /// unspecified.
+    /// allocating and zeroing a megabyte for every import. A refused size
+    /// or an unreadable page leaves the heap as it was: one byte of every
+    /// page of the block is read before the heap changes
+    /// ([`ImportError::Unreadable`] names the first that faults). Only a
+    /// page unmapped between that probe and the copy leaves it unspecified.
     pub fn import_in_place(
         &mut self,
         limit: ClassPages,
@@ -104,6 +108,16 @@ impl Heap {
             return Err(ImportError::Size(size));
         }
         let len = HEADER.checked_add(size).filter(|&n| start.checked_add(n).is_some()).ok_or(ImportError::Base(base))?;
+        let mut byte = [0u8; 1];
+        let end = start + (len - 1);
+        let mut page = start;
+        loop {
+            read(page, &mut byte).ok_or(ImportError::Unreadable(page))?;
+            match (page | (PAGE - 1)).checked_add(1) {
+                Some(next) if next <= end => page = next,
+                _ => break,
+            }
+        }
         self.globals = globals;
         self.bytes.resize(len as usize, 0);
         read(start, &mut self.bytes).ok_or(ImportError::Unreadable(start))?;
@@ -275,7 +289,14 @@ mod tests {
         assert_eq!(heap.scatter().len(), 1);
         m = guest();
         m.hole = Some(BASE + 0x1000);
-        assert_eq!(Heap::import(ClassPages::RETAIL, |a, b| m.read(a, b)), Err(ImportError::Unreadable(BASE - HEADER)));
+        assert_eq!(Heap::import(ClassPages::RETAIL, |a, b| m.read(a, b)), Err(ImportError::Unreadable(BASE + 0x1000)));
+        // The probe finds it before the heap changes.
+        let mut kept = Heap::import(ClassPages::RETAIL, |a, b| guest().read(a, b)).unwrap();
+        let before = kept.clone();
+        m.put(GLOBALS + 4, &0x99u32.to_le_bytes());
+        m.put(BASE + 0x30, &[9; 4]);
+        assert_eq!(kept.import_in_place(ClassPages::RETAIL, |a, b| m.read(a, b)), Err(ImportError::Unreadable(BASE + 0x1000)));
+        assert_eq!(kept, before);
         m = guest();
         m.put(BASE - 8, &0x1000u32.to_le_bytes());
         assert_eq!(Heap::import(ClassPages::RETAIL, |a, b| m.read(a, b)), Err(ImportError::Size(0x1000)));

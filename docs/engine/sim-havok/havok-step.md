@@ -387,12 +387,16 @@ header that names none is a `gap`, logged once, and retail's limit):
 | the allocator model `sim_havok::mem::System` (the LIFO push and pop `0x2d7020`, `0x2d7090` in `sim_physics/alloc.rs`, the array growth `0x2d91d0`, the island and commit ports, the MOPP box query) | `System::read` at the header's limit (`pages_in_effect`; retail's when it names none) |
 | dispatcher frees `0x147160`, `0x147240`, `0x147320` (vtable `0x0045378c` slots `+4`, `+0xc`, `+0x14`) | typed entries `sim_bridge::sim_havok_heap::dispatcher_free_headed_entry`, `dispatcher_free_aligned_entry`, `dispatcher_free_entry` (points `HAVOK_DISPATCH_FREE_HEADED`, `_ALIGNED`, `HAVOK_DISPATCH_FREE`): retail's class range first, then `[page(0x76), page(max))`, the directory, the borrowed block, else `0x146e30`'s overflow pool (`route`); the pool's own free (the slot of the same offset) runs in the guest with retail's registers for each route |
 | pressure level `0x146fd0` | typed entry `sim_bridge::sim_havok_heap::pressure_level_entry` (point `HAVOK_PRESSURE_LEVEL`) over `engine::havok_pressure::level`, whose two scales are times `0x76 / max` for the header's limit (`heap_pages`) |
+| class report `0x22cb00` | typed entry `sim_bridge::sim_havok_heap::class_report_entry` (point `HAVOK_CLASS_REPORT`): the pool's bytes to its last page's end, the limit's pages, the usage at `havok_pressure::scale` |
 
 Every function in the heap's band (`0x146a20..0x147400`,
 `0x22c000..0x22cc00`, `0x2d7020..0x2d70c0`) that holds `0x76`, `0x75`,
 `0x105470`, `0x106470`, `0xf0340` or another counter offset as an
-operand, from an operand search over the lifted C, and what a raised
-heap does to it:
+operand, and what a raised heap does to it. `cargo xtask census-slots
+--limit-sites` lists every instruction in the image that holds one of
+those values, each with this verdict, and exits 1 on one nobody read
+([slot-count census](../sim-objects/notes/2026-12-15-slot-count-census.md),
+"Physics limit sites"):
 
 | Function | Operand | Under a raised heap |
 |---|---|---|
@@ -405,7 +409,7 @@ heap does to it:
 | class allocate `0x22c830` | `[P + 0xf0340] < 0x76` | breaks (no page past `0x75`): typed entry |
 | class free `0x22ca00` | `P + 0xf0388` | unchanged |
 | class pool `vt[+0x1c]` `0x22ca70` | `P + 0xf0384` | unchanged: reads the counters, no page address |
-| class report `0x22cb00` (from the level 3 report `0x1c4590`) | stores `0xf03d0` and `0x76`, reads `[P + 0xf0340]` | reports retail's page limit and size; writes only its caller's report, so left lifted |
+| class report `0x22cb00` (from the level 3 report `0x1c4590`) | stores `0xf03d0` and `0x76`, reads `[P + 0xf0340]` | reports retail's page limit and size: typed entry |
 | class usage `0x22cb90` | `P + 0xf0384` | unchanged: a sum over the counters; its only caller is `0x146fd0`, whose typed entry scales it |
 | LIFO `0x2d7020`, `0x2d7090` | through the dispatcher | `sim_physics/alloc.rs` at the header's limit |
 

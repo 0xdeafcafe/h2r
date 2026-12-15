@@ -435,3 +435,67 @@ fn the_pressure_level_scales_to_the_heaps_limit() {
     assert_eq!(level_of(pressure_world(raised, 0x60, 90)), 0);
     assert_eq!(level_of(pressure_world(raised, 0xd0, 0)), 3, "past 0.8 of 0x100");
 }
+
+// ---- the class report 0x22cb00 ---------------------------------------------
+
+const REPORT: u32 = 0x0068_0000;
+const REPORT_LEN: u32 = 0x120;
+
+fn report(cx: Cx) -> EntryFuture {
+    Box::pin(class_report_entry(cx))
+}
+
+/// A pool a few allocations in, the usage scale, and a report full of junk.
+fn report_writes(m: &Map) -> Writes {
+    let mut w = writes(m);
+    put(&mut w, 0x0045_dc24, (1.0f32 / (118.0 * 8192.0)).to_bits());
+    junk(&mut w, REPORT, REPORT_LEN, 3);
+    w
+}
+
+#[test]
+fn the_class_report_matches_the_lifted_one() {
+    for (name, m) in [
+        ("22cb00 fresh pool", seed(ClassPages::RETAIL, None, &[])),
+        ("22cb00 used pool", seed(ClassPages::RETAIL, Some(0x40), &[40, 0x300, 0x2000, 0x20])),
+    ] {
+        let w = report_writes(&m);
+        let case = Case {
+            point: points::HAVOK_CLASS_REPORT.base,
+            writes: &w,
+            regs: Regs { eax: POOL, edx: REPORT, ..regs() },
+            stack: &[],
+            stubs: &[],
+            watch: &[(REPORT, REPORT_LEN)],
+        };
+        check(name, &case, &report);
+    }
+}
+
+/// Under a raised limit the report names the limit's pages and the pool's
+/// bytes to the end of its last page, and the usage is the same share of
+/// the larger heap the pressure level uses.
+#[test]
+fn a_raised_report_names_the_limit() {
+    let pages = ClassPages::new(0x78);
+    let m = seed(pages, Some(0x77), &[0x2000, 0x2000]);
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x3000, 0x3800);
+    g.map(POOL, l::CLASS_PAGE_COUNT + 0x1000);
+    g.map(REPORT, REPORT_LEN);
+    for (&at, &v) in &m.0 {
+        g.put_u32(at, v);
+    }
+    g.put_f32(0x0045_dc24, 1.0 / (118.0 * 8192.0));
+    let run = testing::run(&report, g, Regs { esp: STACK, eax: POOL, edx: REPORT, ..regs() }, |c, _| panic!("22cb00 called {:#x}", c.target));
+    assert_eq!(run.result.unwrap().eax, 0);
+    let w = |at: u32| run.guest.u32(REPORT + at).unwrap();
+    assert_eq!(w(0), l::CLASS_PAGES + 0x79 * l::CLASS_PAGE_BYTES);
+    assert_eq!((w(4), w(8), w(0xc)), (0x78, 0x77, 0x2000));
+    let used = engine::havok_pressure::bytes_used(&run.guest, POOL).unwrap() as f32;
+    let scale: f32 = 1.0 / (118.0 * 8192.0);
+    let want = used * (scale * (0x76 as f32 / 0x78 as f32));
+    assert_eq!(f32::from_bits(w(0x14)), want);
+    assert_eq!((w(0x118), w(0x11c)), (0, 0x10));
+    assert!((0..0x40).all(|i| w(0x18 + 4 * i) == 0));
+}

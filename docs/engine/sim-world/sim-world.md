@@ -435,8 +435,9 @@ header's size word, then copies consecutive dirty pages of a block at the
 same address and length together, clipped to the block. The store takes
 the size of the limit `0x146b30` reserves at
 (`sim_physics_components::LIMITS`) besides retail's: a size the store's limit does not take
-is a `gap`, logged once, and the store keeps its last heap and reads the
-next good one whole. An unreadable heap panics.
+is a `gap`, logged once, and so is a heap with a page that faults (the
+import reads one byte of each page before it changes the heap): the store
+keeps its last heap and reads the next good one whole.
 
 A new base, a restore, a changed mapping or a memory without a valid watch requires
 a full read. A zero base clears the block.

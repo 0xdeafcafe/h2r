@@ -999,6 +999,9 @@ points! { ALL;
     HAVOK_DISPATCH_FREE_ALIGNED @ 0x0014_7240: [fn(dispatcher: ecx, block: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
     /// The physics memory pressure level, 0 to 3 (`engine::havok_pressure::level`).
     HAVOK_PRESSURE_LEVEL @ 0x0014_6fd0: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// The class pool's report (`0x1c4590`'s level 3 report): sizes, counts
+    /// and usage at the heap's limit (`sim_bridge::sim_havok_heap`).
+    HAVOK_CLASS_REPORT @ 0x0022_cb00: [fn(pool: eax, report: edx) -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     /// The overflow pool, built on first use (`[0x004798a0]`).
     HAVOK_OVERFLOW_POOL @ 0x0014_6e30: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
