@@ -365,3 +365,93 @@ fn vista_lods_unpack_to_their_layout_length() {
     eprintln!("{checked} LODs checked, {skipped} in maps not in the folder");
     assert!(checked > 0, "no Vista bitmap LODs found");
 }
+
+/// An invented lightmap palette: entry `i` is the opaque grey `i`.
+fn grey_palette() -> [u32; 256] {
+    std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101)
+}
+
+/// A Vista-style lightmap page, `A8R8G8B8`, flags as Vista holds them.
+fn vista_page(w: u16, h: u16, texels: &[u32]) -> Image {
+    let pixels = texels.iter().flat_map(|t| t.to_le_bytes()).collect();
+    image(w, h, 1, TextureKind::D2, PixelFormat::Argb8888, 0, 0x201, pixels)
+}
+
+#[test]
+fn a_lightmap_page_of_palette_entries_becomes_p8_exactly_and_back() {
+    let palette = grey_palette();
+    let texels: Vec<u32> = (0..16).map(|i| palette[i * 13]).collect();
+    let pc = vista_page(4, 4, &texels);
+    let (x, fit) = lightmap_from_pc(&pc, &palette).unwrap();
+    assert_eq!(x.format, PixelFormat::P8);
+    assert_eq!(x.flags, 0x1209, "bits 3 and 12 as the Xbox pages hold them");
+    assert_eq!(fit, PaletteFit { texels: 16, exact: 16, translucent: 0, max_error: 0 });
+    assert!(fit.is_exact());
+    // The indices, swizzled: back row-major they are the entries' indices.
+    let back = lightmap_to_pc(&x, &palette).unwrap();
+    assert_eq!(back.format, PixelFormat::Argb8888);
+    assert_eq!(back.flags, 0x201, "Vista's flags: no bit 3, 12 or 13");
+    assert_eq!(back.pixels, pc.pixels);
+}
+
+#[test]
+fn an_off_palette_texel_takes_the_nearest_entry_and_the_fit_says_so() {
+    // Invented: entries 0 (black) and 1 (white), the rest black.
+    let mut palette = [0xff00_0000u32; 256];
+    palette[1] = 0xffff_ffff;
+    // Near white, near black, a translucent fill texel near white.
+    let pc = vista_page(2, 2, &[0xfff0_f0f0, 0xff10_1010, 0x00e0_e0e0, 0xffff_ffff]);
+    let (x, fit) = lightmap_from_pc(&pc, &palette).unwrap();
+    assert_eq!(fit, PaletteFit { texels: 4, exact: 1, translucent: 1, max_error: 0x10 });
+    assert!(!fit.is_exact());
+    let back = lightmap_to_pc(&x, &palette).unwrap();
+    let words: Vec<u32> = back.pixels.as_chunks::<4>().0.iter().map(|t| u32::from_le_bytes(*t)).collect();
+    assert_eq!(words, [0xffff_ffff, 0xff00_0000, 0xffff_ffff, 0xffff_ffff]);
+}
+
+#[test]
+fn equal_distances_take_the_lowest_entry() {
+    let mut palette = [0xff00_0000u32; 256];
+    palette[4] = 0xff20_2020;
+    palette[9] = 0xff20_2020;
+    let (x, _) = lightmap_from_pc(&vista_page(1, 1, &[0xff1f_1f1f]), &palette).unwrap();
+    assert_eq!(x.pixels[0], 4);
+}
+
+#[test]
+fn x8r8g8b8_pages_count_as_opaque() {
+    let palette = grey_palette();
+    let mut pc = vista_page(1, 1, &[0x0007_0707]);
+    pc.format = PixelFormat::Xrgb8888;
+    let (_, fit) = lightmap_from_pc(&pc, &palette).unwrap();
+    assert_eq!(fit, PaletteFit { texels: 1, exact: 1, translucent: 0, max_error: 0 });
+}
+
+#[test]
+fn lightmap_pages_refuse_other_formats_both_ways() {
+    let palette = grey_palette();
+    let mut dxt = vista_page(4, 4, &[0; 16]);
+    dxt.format = PixelFormat::Dxt1;
+    assert!(lightmap_from_pc(&dxt, &palette).is_err());
+    let argb = from_pc(&vista_page(4, 4, &[0; 16])).unwrap();
+    assert!(lightmap_to_pc(&argb, &palette).is_err());
+    // A P8 page widens through its lightmap palette; the scene palette
+    // takes a P8 image only as the approximation for one no `ltmp` names
+    // (the export never hands it a lightmap page).
+    let p8 = image(1, 1, 1, TextureKind::D2, PixelFormat::P8, 0, FLAG_SWIZZLED, vec![0]);
+    assert!(to_pc(&p8).is_err());
+    assert!(to_pc_with_bump_palette(&p8, &palette).is_ok());
+    assert!(lightmap_to_pc(&p8, &palette).is_ok());
+}
+
+#[test]
+fn a_lightmap_chain_quantises_every_level() {
+    let palette = grey_palette();
+    // 2x2 level then 1x1, every texel an entry.
+    let texels = [palette[1], palette[2], palette[3], palette[4], palette[5]];
+    let mut pc = vista_page(2, 2, &texels);
+    pc.mip_count = 1;
+    let (x, fit) = lightmap_from_pc(&pc, &palette).unwrap();
+    assert_eq!((fit.texels, fit.exact), (5, 5));
+    assert_eq!(lightmap_to_pc(&x, &palette).unwrap().pixels, pc.pixels);
+}

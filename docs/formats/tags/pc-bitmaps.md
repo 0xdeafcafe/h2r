@@ -1,7 +1,7 @@
 # Bitmap pixels on Halo 2 PC
 
 Status: Partly built. Pixels convert both ways and both PC containers pack and unpack; the element's layout change (MCC 0xa8) and MCC's pixel storage are not covered.
-Code: `crates/formats/tags/src/pc_bitmap.rs` (`to_pc`, `to_pc_with_bump_palette`, `from_pc`, `pack_vista`, `pack_mcc`). Tests: `crates/formats/tags/src/pc_bitmap_tests.rs`.
+Code: `crates/formats/tags/src/pc_bitmap.rs` (`to_pc`, `to_pc_with_bump_palette`, `from_pc`, `lightmap_from_pc`, `lightmap_to_pc`, `pack_vista`, `pack_mcc`). Tests: `crates/formats/tags/src/pc_bitmap_tests.rs`.
 Switch: none.
 
 `tags::pc_bitmap` turns one LOD chain of a bitmap image between the Xbox cache form and the form Halo 2 Vista and MCC store. An `Image` carries the Xbox element's field meanings (`records::BitmapImage`) and the chain's bytes; the element's own layout is not this module's.
@@ -38,7 +38,8 @@ Swizzling hands address bits out from the bottom, round-robin x, y, z, skipping 
 | AY8 | A8Y8 | the byte as both luminance (low) and alpha (high) | **S**; **Test** `ay8_becomes_a8y8_with_both_bytes` |
 | DXT1, DXT3, DXT5 | same | blocks copied | **S**; **Test** `dxt_stays_and_keeps_the_stored_levels` |
 | A8, Y8, A8Y8, X8R8G8B8, A8R8G8B8, V8U8, G8B8 | same | copied | **Design** |
-| P8 | X8R8G8B8 when every texel takes an opaque entry, else A8R8G8B8 | each index becomes its entry of the palette given for P8 bump (`to_pc_with_bump_palette`); `to_pc` refuses. An approximation, reported as one | **S** [P8 on Vista](#p8-on-vista); **Test** `p8_widens_through_the_given_table_only` |
+| P8 lightmap page | A8R8G8B8, flags `0x201` | each index becomes its entry of the `ltmp` palette the page is paired with (`lightmap_to_pc`); back, each texel the index of its nearest entry (`lightmap_from_pc`) | **V** [Lightmap pages](#lightmap-pages); **Test** `a_lightmap_page_of_palette_entries_becomes_p8_exactly_and_back` |
+| other P8 | X8R8G8B8 when every texel takes an opaque entry, else A8R8G8B8 | each index becomes its entry of the palette given for P8 bump (`to_pc_with_bump_palette`); `to_pc` refuses. An approximation, reported as one | **S** [P8 on Vista](#p8-on-vista); **Test** `p8_widens_through_the_given_table_only` |
 | float formats | refused | | **Design** |
 
 The **S** rows rest on bitmaps of the same name changing format between the Xbox and Vista maps (compared on the owner's Xbox and Vista maps), not on a read of the PC engine's loader.
@@ -64,7 +65,8 @@ bytes.
 
 ### P8 on Vista
 
-The tag holds no palette for a P8 image either. The device expands it
+A P8 image that is not a lightmap page (no `ltmp` names its bitmap)
+holds no palette either. The device expands it
 through the palette bound at the stage that samples it
 ([native-world-materials.md](../../engine/native-render/world/native-world-materials.md),
 "Palettised stage bitmaps"):
@@ -83,6 +85,33 @@ Vista map here holds a bitmap of a P8 image's name
 so the result is not compared with Vista's. With no palette given
 (`h2 cache export` without `--disc` and no default disc) the image is
 refused.
+### Lightmap pages
+
+The game draws a lightmap page as P8 through the `ltmp` palette its
+render info names (`ltmp +0x80` group: palettes `+0x8`, render infos
+`+0x28` and `+0x48`, page `i16` and palette `i8`); a 32-bit page is read
+only with palette `-1` (`crates/engine/native-render/src/load.rs`,
+`decode_lightmap`). Vista keeps the palettes and the pairing but stores
+each page 32-bit. Counts from the [2026-12-15
+note](notes/2026-12-15-vista-lightmap-pages.md):
+
+| | Xbox | Vista |
+|---|---|---|
+| Page | P8, flags `0x1209` (bits 0, 3, 9, 12) | A8R8G8B8, flags `0x201` (bits 0, 9) |
+| Palettes | in the `ltmp`, paired by render info | the same |
+| Texels | indices | unquantised colours: 2 to 5% equal an entry; 97 to 99% of lit texels within 4 per channel of the nearest |
+| Outside the charts | indices | alpha 0 or 128, two fixed colours |
+
+| Function | Does |
+|---|---|
+| `lightmap_from_pc(pc, palette)` | each texel to the index of the entry nearest its colour (squared distance over red, green, blue; alpha ignored; the lowest index of equals), swizzled as `from_pc` lays out P8; flags gain bits 3 and 12. `PaletteFit` gives the texels, the exact ones, the translucent ones and the largest channel error |
+| `lightmap_to_pc(xbox, palette)` | each index to its entry, row-major A8R8G8B8; flags lose bits 2, 3 and 12, bit 13 not set |
+
+`lightmap_from_pc` then `lightmap_to_pc` gives back a page whose texels
+are all entries. A Vista page comes back as its entries: the unquantised
+colours, the fill colours and their alpha are not in the Xbox page.
+Bit 12 (`FLAG_XBOX_12`) is on every swizzled uncompressed image of the
+Xbox maps checked; what it means is not known.
 
 ## PC containers
 
@@ -96,7 +125,7 @@ refused.
 ## Rules and limits
 
 - A Vista LOD unpacks to `pc_lod_len`: every face, every level from the LOD's first, tightly packed. Linear rows are not padded.
-- `to_pc` refuses an uncompressed image that is both or neither swizzled and linear, a linear image with levels, faces or slices, P8 bump, P8 and float formats; `to_pc_with_bump_palette` widens P8 bump and P8. DXT volumes are refused both ways: their Xbox chain layout is unverified.
+- `to_pc` refuses an uncompressed image that is both or neither swizzled and linear, a linear image with levels, faces or slices, P8 bump, P8 and float formats; `to_pc_with_bump_palette` widens P8 bump and P8, `lightmap_to_pc` a P8 lightmap page. DXT volumes are refused both ways: their Xbox chain layout is unverified.
 - `from_pc` refuses an image marked swizzled and a non-power-of-two image it cannot make linear.
 
 ## Evidence
@@ -111,7 +140,9 @@ refused.
 - Whether the PC engine needs bit 13 or bit 9, and what bit 9 means.
 - The Xbox chain layout of DXT volumes, and of uncompressed volumes beyond the per-level 3D swizzle.
 - `from_pc` output read by this engine on a running game.
-- What Vista makes of a P8 (not bump) image: no Vista map here holds a bitmap of the name of one, and which stage samples each is not read; the scene palette is a guess for an image a stage-3 pass reads.
+- What Vista makes of a P8 image that is not a lightmap page: no Vista map here holds a bitmap of the name of one, and which stage samples each is not read; the scene palette is a guess for an image a stage-3 pass reads.
+- Whether the nearest entry is the index the Xbox build would have chosen: no Xbox map holds the Vista maps' levels.
+- Whether Vista draws a page `lightmap_to_pc` made, whose texels outside the charts are opaque entries.
 
 ## Related
 
