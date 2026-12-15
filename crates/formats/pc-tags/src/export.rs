@@ -138,6 +138,9 @@ pub(crate) fn to_pc_map_with(
     let mut tags: Vec<LooseTag> = Vec::new();
     let mut made: HashMap<[u8; 32], Vec<u8>> = HashMap::new();
     let mut seen: HashSet<TagKey> = HashSet::new();
+    // The palettes each `ltmp` read so far pairs its bitmap's pages with,
+    // by bitmap: a lightmap bitmap is reached from its `ltmp`.
+    let mut lightmaps: HashMap<TagKey, raws::LightmapPages> = HashMap::new();
     // (key, the tag naming it, whether that tag came from a donor)
     let mut todo: VecDeque<(TagKey, Option<TagKey>, bool)> = roots
         .iter()
@@ -206,6 +209,19 @@ pub(crate) fn to_pc_map_with(
             }
         }
         cut_to_retail(&mut tag);
+        if key.group == FourCC(*b"ltmp") {
+            match raws::lightmap_pages(&tag) {
+                Ok(found) => {
+                    for (bitmap, pages) in found {
+                        lightmaps.entry(bitmap).or_default().merge(pages);
+                    }
+                }
+                Err(e) => {
+                    report.refused.push((key, e.to_string()));
+                    continue;
+                }
+            }
+        }
         if !in_pc_table(key.group) {
             report
                 .refused
@@ -235,7 +251,7 @@ pub(crate) fn to_pc_map_with(
                 }
             }
         }
-        match pc_form(table, &tag, kind, opts.bump_palette.as_ref(), src) {
+        match pc_form(table, &tag, kind, opts.bump_palette.as_ref(), lightmaps.get(&key), src) {
             Ok((pc, res)) => {
                 for r in pc.references() {
                     todo.push_back((r, Some(key.clone()), false));
@@ -375,10 +391,11 @@ fn pc_form(
     tag: &LooseTag,
     kind: PcKind,
     bump_palette: Option<&[u32; 256]>,
+    lightmap: Option<&raws::LightmapPages>,
     src: &mut dyn TagSource,
 ) -> Result<(LooseTag, Vec<(RawRes, Vec<u8>)>)> {
     let conv = convert::to_pc_with(table, tag, kind, &mut |r: &RawRes| src.raw(r).ok())?;
-    let res = raws::to_pc_with_bump_palette(&conv.tag, kind, bump_palette, &mut |r: &RawRes| src.raw(r))?;
+    let res = raws::to_pc_with_palettes(&conv.tag, kind, bump_palette, lightmap, &mut |r: &RawRes| src.raw(r))?;
     Ok((res.tag, res.made))
 }
 

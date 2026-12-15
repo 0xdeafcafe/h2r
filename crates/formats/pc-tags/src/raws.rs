@@ -1,4 +1,4 @@
-//! A tag's raw resources between the Xbox and PC forms: bitmap pixels
+//! A tag's raw resources betwee the Xbox and PC forms: bitmap pixels
 //! (`tags::pc_bitmap`) and geometry blocks (`tags::pc_geometry`). The tree
 //! conversion of [`crate::convert`] moves fields and leaves resource bytes
 //! alone; this is the step after it.
@@ -6,12 +6,12 @@
 //! See `docs/formats/tags/pc-layouts.md`, "Converting raw resources".
 use map::FourCC;
 use map_pc::PcKind;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tags::geometry::{BlockResource, ResourceKind};
 use tags::geometry_write::EncodedSection;
-use tags::pc_bitmap::{self, Image};
+use tags::pc_bitmap::{self, Image, PaletteFit};
 use tags::pc_geometry::{self, Packing};
-use tags::repo::{Body, Error, LooseTag, Node, Origin, RawRes, Result, Tree, Value, sha256};
+use tags::repo::{Body, Error, LooseTag, Node, Origin, RawRes, Result, TagKey, Tree, Value, sha256};
 use tags::{PixelFormat, TextureKind};
 
 /// A tag whose raw resources are in the target form.
@@ -22,6 +22,178 @@ pub struct Resources {
     pub tag: LooseTag,
     /// Each resource the conversion made, by the `RawRes` the tree names.
     pub made: Vec<(RawRes, Vec<u8>)>,
+    /// How each image of a lightmap bitmap went (given
+    /// [`LightmapPages`]); empty otherwise.
+    pub pages: Vec<LightmapPage>,
+}
+
+/// `ltmp +0x80`: the lightmap groups (Xbox and Vista).
+const LTMP_GROUPS_AT: u32 = 0x80;
+const LTMP_GROUP_SIZE: u32 = 0x68;
+/// In a lightmap group: the palettes block, the bitmap reference's datum,
+/// and the cluster and instance render infos.
+const GROUP_PALETTES_AT: u32 = 0x8;
+const GROUP_BITMAP_AT: u32 = 0x1c;
+const GROUP_RENDER_INFOS_AT: [u32; 2] = [0x28, 0x48];
+/// A palette: 256 `A8R8G8B8` words.
+const PALETTE_SIZE: u32 = 0x400;
+/// A render info: page `i16` at `+0`, palette `i8` at `+2`.
+const RENDER_INFO_SIZE: u32 = 4;
+
+/// One palette a render info names with a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PagePalette {
+    /// The lightmap group (`ltmp +0x80`) whose palettes hold it.
+    pub group: u32,
+    /// Its index in the group's palettes (`+0x8`).
+    pub index: u8,
+    /// Its 256 `A8R8G8B8` entries.
+    pub colours: Box<[u32; 256]>,
+}
+
+/// What the `ltmp` naming one lightmap bitmap pairs its pages with, from
+/// the render infos of every group naming the bitmap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LightmapPages {
+    /// By page (image index): each palette named with it, the first named
+    /// first; a palette of the same colours named again is not repeated.
+    pub palettes: BTreeMap<u16, Vec<PagePalette>>,
+    /// Pages named with palette `-1` (a colour page).
+    pub colour: BTreeSet<u16>,
+}
+
+impl LightmapPages {
+    /// `other` (another group or `ltmp` naming the same bitmap) added.
+    pub fn merge(&mut self, other: LightmapPages) {
+        self.colour.extend(other.colour);
+        for (page, palettes) in other.palettes {
+            let named = self.palettes.entry(page).or_default();
+            for p in palettes {
+                if !named.iter().any(|n| n.colours == p.colours) {
+                    named.push(p);
+                }
+            }
+        }
+    }
+}
+
+/// How one image of a lightmap bitmap went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LightmapPage {
+    /// The image index.
+    pub image: u32,
+    pub how: PageHow,
+}
+
+/// What became of a lightmap page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageHow {
+    /// Made P8 through palette `index` of lightmap group `group`, each
+    /// texel its nearest entry (`fit`, over every LOD); `others` more
+    /// palettes (or palette `-1`) are named with the page and not used.
+    Palette { group: u32, index: u8, fit: PaletteFit, others: usize },
+    /// Named with palette `-1` only: kept a colour page, as the Xbox reads one.
+    Colour,
+    /// No render info names it: kept a colour page, which nothing draws.
+    Unnamed,
+}
+
+impl LightmapPage {
+    /// Whether the page is not exactly what Vista holds in the Xbox form:
+    /// a texel off its palette, a palette left unused, or not made P8 with
+    /// nothing naming it.
+    pub fn approximated(&self) -> bool {
+        match &self.how {
+            PageHow::Palette { fit, others, .. } => !fit.is_exact() || *others > 0,
+            PageHow::Colour => false,
+            PageHow::Unnamed => true,
+        }
+    }
+}
+
+/// Each lightmap bitmap `ltmp` (Xbox or Vista layout: the same) names,
+/// with the palettes its render infos pair each page with.
+///
+/// # Errors
+///
+/// A palette index past its group's palettes, or a block of the wrong
+/// element size.
+pub fn lightmap_pages(ltmp: &LooseTag) -> Result<Vec<(TagKey, LightmapPages)>> {
+    let bad = |what: String| Error::Invalid(format!("{}: {what}", ltmp.key));
+    let Some(tree) = ltmp.tree() else {
+        return Ok(Vec::new());
+    };
+    if tree.nodes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let child = |node: &Node, at: u32, size: u32| -> Result<Option<usize>> {
+        let Some(n) = block_at(node, at) else { return Ok(None) };
+        let c = tree.nodes.get(n as usize).ok_or_else(|| bad(format!("block {at:#x} names no node")))?;
+        if c.count > 0 && c.size != size {
+            return Err(bad(format!("block {at:#x} holds {:#x}-byte elements, not {size:#x}", c.size)));
+        }
+        Ok(Some(n as usize))
+    };
+    let mut out: BTreeMap<TagKey, LightmapPages> = BTreeMap::new();
+    let Some(groups) = child(&tree.nodes[0], LTMP_GROUPS_AT, LTMP_GROUP_SIZE)?.map(|n| &tree.nodes[n]) else {
+        return Ok(Vec::new());
+    };
+    for g in 0..groups.count {
+        let base = g * LTMP_GROUP_SIZE;
+        let bitmap = groups.fields.iter().find_map(|(o, v)| match v {
+            Value::Ref(k) if *o == base + GROUP_BITMAP_AT => Some(k.clone()),
+            _ => None,
+        });
+        let Some(bitmap) = bitmap else { continue };
+        // The group's fields, as a node of one element for `child`.
+        let element = Node {
+            bytes: Vec::new(),
+            count: 1,
+            size: LTMP_GROUP_SIZE,
+            align: groups.align,
+            fields: groups
+                .fields
+                .iter()
+                .filter(|(o, _)| (base..base + LTMP_GROUP_SIZE).contains(o))
+                .map(|(o, v)| (o - base, v.clone()))
+                .collect(),
+        };
+        let palettes: Vec<[u32; 256]> = match child(&element, GROUP_PALETTES_AT, PALETTE_SIZE)?.map(|n| &tree.nodes[n]) {
+            Some(n) => n
+                .bytes
+                .chunks_exact(PALETTE_SIZE as usize)
+                .take(n.count as usize)
+                .map(|p| std::array::from_fn(|i| u32_at(p, 4 * i)))
+                .collect(),
+            None => Vec::new(),
+        };
+        let pages = out.entry(bitmap).or_default();
+        for at in GROUP_RENDER_INFOS_AT {
+            let Some(infos) = child(&element, at, RENDER_INFO_SIZE)?.map(|n| &tree.nodes[n]) else { continue };
+            for info in infos.bytes.chunks_exact(RENDER_INFO_SIZE as usize).take(infos.count as usize) {
+                let Ok(page) = u16::try_from(u16_at(info, 0) as i16) else { continue };
+                let Ok(index) = u8::try_from(info[2] as i8) else {
+                    pages.colour.insert(page);
+                    continue;
+                };
+                let colours = palettes.get(usize::from(index)).ok_or_else(|| {
+                    bad(format!(
+                        "group {g}: a render info names palette {index} of {} for page {page}",
+                        palettes.len()
+                    ))
+                })?;
+                let named = pages.palettes.entry(page).or_default();
+                if !named.iter().any(|p| *p.colours == *colours) {
+                    named.push(PagePalette {
+                        group: g,
+                        index,
+                        colours: Box::new(*colours),
+                    });
+                }
+            }
+        }
+    }
+    Ok(out.into_iter().collect())
 }
 
 /// Groups whose resources differ between Xbox and PC.
@@ -72,24 +244,39 @@ pub fn converts(group: FourCC) -> bool {
 }
 
 /// `tag`, already in the Xbox layout, with its `kind` resources in the
-/// Xbox form. `raw` reads a resource the tree names.
+/// Xbox form. `raw` reads a resource the tree names. A lightmap bitmap
+/// stays 32-bit: use [`to_xbox_with_lightmap`].
 pub fn to_xbox(
     tag: &LooseTag,
     kind: PcKind,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
 ) -> Result<Resources> {
-    convert(tag, kind, raw, Way::ToXbox, None)
+    convert(tag, kind, raw, Way::ToXbox, None, None)
+}
+
+/// [`to_xbox`], with the pages of a lightmap bitmap made P8 through the
+/// palettes `lightmap` (from the `ltmp` naming the bitmap,
+/// [`lightmap_pages`]) pairs them with (`pc_bitmap::lightmap_from_pc`).
+/// [`Resources::pages`] says how each image went; `None` is [`to_xbox`].
+pub fn to_xbox_with_lightmap(
+    tag: &LooseTag,
+    kind: PcKind,
+    lightmap: Option<&LightmapPages>,
+    raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
+) -> Result<Resources> {
+    convert(tag, kind, raw, Way::ToXbox, None, lightmap)
 }
 
 /// `tag`, already in the `kind` layout, with its Xbox resources in the
 /// `kind` form. `raw` reads a resource the tree names. A P8 bump image is
-/// refused: use [`to_pc_with_bump_palette`].
+/// refused: use [`to_pc_with_bump_palette`]; a P8 image too: use
+/// [`to_pc_with_palettes`] for a lightmap page.
 pub fn to_pc(
     tag: &LooseTag,
     kind: PcKind,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
 ) -> Result<Resources> {
-    convert(tag, kind, raw, Way::ToPc, None)
+    convert(tag, kind, raw, Way::ToPc, None, None)
 }
 
 /// [`to_pc`], with P8 bump images widened through `bump_palette`, the
@@ -102,7 +289,21 @@ pub fn to_pc_with_bump_palette(
     bump_palette: Option<&[u32; 256]>,
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
 ) -> Result<Resources> {
-    convert(tag, kind, raw, Way::ToPc, bump_palette)
+    convert(tag, kind, raw, Way::ToPc, bump_palette, None)
+}
+
+/// [`to_pc_with_bump_palette`], with the P8 pages of a lightmap bitmap
+/// widened to `A8R8G8B8` through the one palette `lightmap` pairs each
+/// with (`pc_bitmap::lightmap_to_pc`), as Vista holds its pages. A P8 page
+/// named with no palette, or with two, is refused.
+pub fn to_pc_with_palettes(
+    tag: &LooseTag,
+    kind: PcKind,
+    bump_palette: Option<&[u32; 256]>,
+    lightmap: Option<&LightmapPages>,
+    raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
+) -> Result<Resources> {
+    convert(tag, kind, raw, Way::ToPc, bump_palette, lightmap)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,10 +329,12 @@ fn convert(
     raw: &mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
     way: Way,
     bump_palette: Option<&[u32; 256]>,
+    lightmap: Option<&LightmapPages>,
 ) -> Result<Resources> {
     let unchanged = || Resources {
         tag: tag.clone(),
         made: Vec::new(),
+        pages: Vec::new(),
     };
     let Some(tree) = tag.tree() else {
         return Ok(unchanged());
@@ -151,9 +354,11 @@ fn convert(
         raw,
         way,
         bump_palette,
+        lightmap,
         read: HashMap::new(),
         tree: tree.clone(),
         made: Vec::new(),
+        pages: Vec::new(),
     };
     if tag.key.group == BITM {
         cx.bitmaps()?;
@@ -166,6 +371,7 @@ fn convert(
             body: Body::Tree(cx.tree),
         },
         made: cx.made,
+        pages: cx.pages,
     })
 }
 
@@ -177,16 +383,59 @@ struct Cx<'a, 'p> {
     way: Way,
     /// The game's bump palette, for P8 bump images going to the PC.
     bump_palette: Option<&'p [u32; 256]>,
+    /// The palettes of a lightmap bitmap's pages.
+    lightmap: Option<&'p LightmapPages>,
     /// The source bytes of each raw read so far, by index (a raw two
     /// fields name is read once).
     read: HashMap<u32, Vec<u8>>,
     tree: Tree,
     made: Vec<(RawRes, Vec<u8>)>,
+    pages: Vec<LightmapPage>,
 }
 
-impl Cx<'_, '_> {
+impl<'p> Cx<'_, 'p> {
     fn invalid(&self, what: impl std::fmt::Display) -> Error {
         Error::Invalid(format!("{}: {what}", self.key))
+    }
+
+    /// For image `i` (of `format`) of a lightmap bitmap: the palette it
+    /// goes through (`None`: the plain conversion) and, to the Xbox, how
+    /// it goes. Not a lightmap bitmap: `(None, None)`. To the PC, a P8 page
+    /// takes the one palette named with it; none or two are refused.
+    fn page_plan(&self, i: u32, format: PixelFormat) -> Result<(Option<&'p PagePalette>, Option<PageHow>)> {
+        let Some(lightmap) = self.lightmap else {
+            return Ok((None, None));
+        };
+        let page = u16::try_from(i).ok();
+        let named: &'p [PagePalette] = page.and_then(|p| lightmap.palettes.get(&p)).map(Vec::as_slice).unwrap_or(&[]);
+        let colour = page.is_some_and(|p| lightmap.colour.contains(&p));
+        match self.way {
+            Way::ToXbox => Ok(match named.split_first() {
+                Some((p, rest)) => (
+                    Some(p),
+                    Some(PageHow::Palette {
+                        group: p.group,
+                        index: p.index,
+                        fit: PaletteFit::default(),
+                        others: rest.len() + usize::from(colour),
+                    }),
+                ),
+                None if colour => (None, Some(PageHow::Colour)),
+                None => (None, Some(PageHow::Unnamed)),
+            }),
+            Way::ToPc if format != PixelFormat::P8 => Ok((None, None)),
+            Way::ToPc => match (named, colour) {
+                ([p], false) => Ok((Some(p), None)),
+                ([], false) => Err(self.invalid(format!(
+                    "lightmap page {i} is P8 and no render info of its ltmp names a palette for it"
+                ))),
+                _ => Err(self.invalid(format!(
+                    "lightmap page {i} is P8 and its ltmp names it with {} palettes{}; Vista's page is one palette's colours",
+                    named.len(),
+                    if colour { " and palette -1" } else { "" }
+                ))),
+            },
+        }
     }
 
     /// The source bytes of raw `index`, cut to `size` when that is
@@ -284,6 +533,8 @@ impl Cx<'_, '_> {
             )));
         }
         let palette = self.bump_palette;
+        // A lightmap page: the palette it goes through, and how it went.
+        let (through, mut how) = self.page_plan(i, shape.format)?;
         let mut first = None;
         for (lod, r) in lods {
             let size_at = LOD_SIZE_AT + 4 * lod as usize;
@@ -293,9 +544,10 @@ impl Cx<'_, '_> {
             let (image, out) = match self.way {
                 Way::ToPc => {
                     sub.pixels = bytes;
-                    let pc = match palette {
-                        Some(p) => pc_bitmap::to_pc_with_bump_palette(&sub, p),
-                        None => pc_bitmap::to_pc(&sub),
+                    let pc = match (through, palette) {
+                        (Some(p), _) => pc_bitmap::lightmap_to_pc(&sub, &p.colours),
+                        (None, Some(p)) => pc_bitmap::to_pc_with_bump_palette(&sub, p),
+                        (None, None) => pc_bitmap::to_pc(&sub),
                     }
                     .map_err(|e| self.invalid(at(e)))?;
                     let packed = pc_bitmap::pack_vista(&pc.pixels);
@@ -303,7 +555,16 @@ impl Cx<'_, '_> {
                 }
                 Way::ToXbox => {
                     sub.pixels = pc_bitmap::unpack_vista(&bytes).map_err(|e| self.invalid(at(e)))?;
-                    let x = pc_bitmap::from_pc(&sub).map_err(|e| self.invalid(at(e)))?;
+                    let x = match through {
+                        Some(p) => {
+                            let (x, fit) = pc_bitmap::lightmap_from_pc(&sub, &p.colours).map_err(|e| self.invalid(at(e)))?;
+                            if let Some(PageHow::Palette { fit: sum, .. }) = &mut how {
+                                add_fit(sum, fit);
+                            }
+                            x
+                        }
+                        None => pc_bitmap::from_pc(&sub).map_err(|e| self.invalid(at(e)))?,
+                    };
                     let pixels = x.pixels.clone();
                     (x, pixels)
                 }
@@ -313,6 +574,9 @@ impl Cx<'_, '_> {
             if lod == 0 {
                 first = Some(image);
             }
+        }
+        if let Some(how) = how {
+            self.pages.push(LightmapPage { image: i, how });
         }
         let image = first.expect("LOD 0 is converted first");
         let b = &mut self.tree.nodes[images].bytes[base as usize..];
@@ -425,6 +689,14 @@ fn lod_shape(image: &Image, lod: u32) -> Option<Image> {
         flags: image.flags,
         pixels: Vec::new(),
     })
+}
+
+/// `fit` added to `sum`: one LOD's texels to the image's.
+fn add_fit(sum: &mut PaletteFit, fit: PaletteFit) {
+    sum.texels += fit.texels;
+    sum.exact += fit.exact;
+    sum.translucent += fit.translucent;
+    sum.max_error = sum.max_error.max(fit.max_error);
 }
 
 /// Whether `bytes` start as a geometry block does (`blkh`).
