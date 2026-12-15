@@ -2236,22 +2236,48 @@ impl TagDoc {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
-        let (n, first) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
+        let (n, _) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
         if from >= n || to >= n {
             return Err(format!("the list has {n} elements"));
         }
         if from == to {
             return Err("it is already there".into());
         }
+        let mut order: Vec<u32> = (0..n).collect();
+        let e = order.remove(from as usize);
+        order.insert(to as usize, e);
+        self.reorder(tag, pair, layout, &order, &format!("move {label} {from} to {to}"))
+    }
+
+    /// The elements of the block at `pair` in a new order (`order[k]` is
+    /// the element that takes slot `k`): one write of the slots that
+    /// change and one undo step (`label`), each element keeping its origin
+    /// (a Save says it as `move` lines).
+    pub fn reorder(&mut self, tag: TagId, pair: u32, layout: &Layout, order: &[u32], label: &str) -> Result<(), String> {
+        if let Some(why) = self.refusal(tag) {
+            return Err(why.into());
+        }
+        let (n, first) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
+        let mut sorted = order.to_vec();
+        sorted.sort_unstable();
+        if !sorted.iter().copied().eq(0..n) {
+            return Err(format!("a new order names each of the {n} elements once"));
+        }
+        // The slots that change: the order keeps every element outside
+        // `lo..=hi` where it is, so the elements of those slots are theirs.
+        let moved = |k: &usize| order[*k] as usize != *k;
+        let (Some(lo), Some(hi)) = ((0..order.len()).find(moved), (0..order.len()).rfind(moved)) else {
+            return Err("it is already there".into());
+        };
         let size = layout.size;
-        let (lo, hi) = (from.min(to), from.max(to));
-        let at = first + lo * size;
-        let len = (hi - lo + 1) * size;
+        let at = first + lo as u32 * size;
+        let len = (hi - lo + 1) as u32 * size;
         let before = self.read(tag, at, len).ok_or("the list is unreadable")?;
-        let mut chunks: Vec<&[u8]> = before.chunks(size as usize).collect();
-        let moved = chunks.remove((from - lo) as usize);
-        chunks.insert((to - lo) as usize, moved);
-        let after: Vec<u8> = chunks.concat();
+        let after: Vec<u8> = order[lo..=hi]
+            .iter()
+            .flat_map(|&i| &before[(i as usize - lo) * size as usize..][..size as usize])
+            .copied()
+            .collect();
         let region = self.check(tag, at, len)?;
         let old = self.origins.get(&(tag, first)).cloned();
         let mut list = match &old {
@@ -2259,13 +2285,11 @@ impl TagDoc {
             None => (0..n).map(|j| self.element_origin(tag, first + j * size).ok()).collect(),
         };
         list.resize(n as usize, None);
-        let e = list.remove(from as usize);
-        list.insert(to as usize, e);
-        let new = Origins { size, from: list };
+        let new = Origins { size, from: order.iter().map(|&i| list[i as usize]).collect() };
         self.put((region, at), &after);
         self.origins.insert((tag, first), new.clone());
         let step = Step {
-            label: format!("move {label} {from} to {to}"),
+            label: label.to_owned(),
             writes: vec![((region, at), before, after)],
             origins: vec![((tag, first), old, Some(new))],
             ..Step::default()
