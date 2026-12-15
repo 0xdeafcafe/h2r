@@ -12,7 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use map::{CacheTarget, FourCC, Map, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
-use pc_tags::export::{ExportOptions, ExportReport, to_pc_map};
+use pc_tags::export::{ExportOptions, ExportReport, Refitted, to_pc_map};
+use pc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tag_repo_build::{MapSource, SharedFiles};
 use tags::repo::TagKey;
@@ -214,11 +215,65 @@ pub(crate) fn report_text(r: &ExportReport) -> String {
     listed(&mut out, "taken from the PC maps", &r.from_donor);
     listed(&mut out, "left to the shared map", &r.shared);
     listed(&mut out, "removed (this engine's groups)", &r.removed);
+    if !r.refitted.is_empty() {
+        out.push_str(&format!(
+            "  refitted onto another Vista template (no PC map at hand holds their own): {}\n",
+            r.refitted.len()
+        ));
+        // Every one, by name: its look is the donor template's, and a
+        // defaulted slot is a guess.
+        for f in &r.refitted {
+            out.push_str(&format!("    {}\n", refit_line(f)));
+        }
+    }
     out.push_str("  carried as the Xbox map had them (no conversion yet):\n");
     for line in CARRIED {
         out.push_str(&format!("    {line}\n"));
     }
     out
+}
+
+/// One refitted shader: its own template, the one it took and how.
+fn refit_line(f: &Refitted) -> String {
+    let how = match f.how {
+        How::Approximated {
+            resolved,
+            by_role,
+            defaulted,
+            dropped_animations,
+        } => format!(
+            "approximated: {resolved} slots from its own, {by_role} from its own maps, {defaulted} defaulted to the PC maps' usual, {dropped_animations} animations dropped"
+        ),
+        How::Reslotted { dropped_animations } => format!("re-slotted: {dropped_animations} animations dropped"),
+        h => h.word().to_ascii_lowercase(),
+    };
+    format!("{}: {} onto {}, {how}", f.shader, f.own, f.onto)
+}
+
+/// One refitted shader for `--json`: the rule's word and its counts.
+fn refit_json(f: &Refitted) -> Value {
+    let mut v = json!({
+        "tag": f.shader.to_string(),
+        "own": f.own.to_string(),
+        "onto": f.onto.to_string(),
+        "how": f.how.word(),
+    });
+    match f.how {
+        How::Approximated {
+            resolved,
+            by_role,
+            defaulted,
+            dropped_animations,
+        } => {
+            v["resolved"] = json!(resolved);
+            v["by_role"] = json!(by_role);
+            v["defaulted"] = json!(defaulted);
+            v["dropped_animations"] = json!(dropped_animations);
+        }
+        How::Reslotted { dropped_animations } => v["dropped_animations"] = json!(dropped_animations),
+        How::Copied | How::Recoloured => {}
+    }
+    v
 }
 
 pub(crate) fn report_json(r: &ExportReport) -> Value {
@@ -228,6 +283,7 @@ pub(crate) fn report_json(r: &ExportReport) -> Value {
         "from_donor": keys(&r.from_donor),
         "shared": keys(&r.shared),
         "removed": keys(&r.removed),
+        "refitted": r.refitted.iter().map(refit_json).collect::<Vec<_>>(),
         "carried": CARRIED,
     })
 }
@@ -279,17 +335,35 @@ mod tests {
             from_donor: vec![key(b"stem", "invented\\template")],
             shared: Vec::new(),
             removed: (0..14).map(|i| key(b"clds", &format!("invented\\sky {i}"))).collect(),
+            refitted: vec![Refitted {
+                shader: key(b"shad", "invented\\shader"),
+                own: key(b"stem", "invented\\xbox template"),
+                onto: key(b"stem", "invented\\vista template"),
+                how: How::Approximated {
+                    resolved: 2,
+                    by_role: 1,
+                    defaulted: 3,
+                    dropped_animations: 0,
+                },
+            }],
             refused: Vec::new(),
         };
         let t = report_text(&r);
         assert!(t.starts_with("  converted 7 tags\n  taken from the PC maps: 1\n"), "{t}");
         assert!(!t.contains("left to the shared map"), "{t}");
         assert!(t.contains("removed (this engine's groups): 14") && t.contains("and 2 more"), "{t}");
+        assert!(t.contains("refitted onto another Vista template (no PC map at hand holds their own): 1"), "{t}");
+        assert!(
+            t.contains("invented\\shader.shad: invented\\xbox template.stem onto invented\\vista template.stem, approximated: 2 slots from its own, 1 from its own maps, 3 defaulted"),
+            "{t}"
+        );
         for line in CARRIED {
             assert!(t.contains(line), "{t}");
         }
         let v = report_json(&r);
         assert_eq!((v["converted"].clone(), v["removed"].as_array().unwrap().len()), (json!(7), 14));
+        assert_eq!(v["refitted"][0]["onto"], json!(r.refitted[0].onto.to_string()));
+        assert_eq!((v["refitted"][0]["how"].clone(), v["refitted"][0]["defaulted"].clone()), (json!("Approximated"), json!(3)));
     }
 
     #[test]

@@ -98,6 +98,18 @@ reason, and, for the shaders the store
 holds by name, how many refits equal the store's tag, whole and in the
 postprocess. It fails on a panic only.
 
+The Vista export runs the same rules the other way
+([cache-targets.md](cache-targets.md), "Shaders without a Vista
+template"):
+
+| | Import (`to_xbox_shader`) | Export (`to_vista_shader`) |
+|---|---|---|
+| Shader compiled for | the Vista template | the Xbox template |
+| Fitted onto | the base's template of that key, else `nearest_template` | the donor template `nearest_vista_template` scores best |
+| Rules | `Copied`, `Recoloured`, `Reslotted`, `Approximated` | `Copied`, `Reslotted`, `Approximated` |
+| `Usual` from | the base's shaders (`Usual::of`) | the donor maps' shaders (`Usual::from_shaders`) |
+| Colour lanes | Vista by target bits, Xbox by lane byte | the same, sides swapped |
+
 ## Building the map
 
 | Option | From |
