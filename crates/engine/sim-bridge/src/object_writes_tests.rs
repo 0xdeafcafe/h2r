@@ -544,3 +544,59 @@ fn update_writes_reach_other_readers_without_redirtying_the_update() {
     assert_eq!(table.get(h).unwrap().field(Object::SCALE), 0.75);
     assert_eq!(table.encode(), import(&g).encode());
 }
+
+/// The players rows' watched read (`world::import_world_objects_watched`, what `tick::WorldSeam`
+/// passes to `engine::players_seam::enter_with`) leaves the world's table as the whole compare
+/// (`engine::players_seam::system::import_objects`) does: a seeded run of rows, the guest's own
+/// stores and the table's scatters between them. After every row the two tables encode alike, as
+/// a whole import of the guest, and the two guests hold the same bytes. The world's reader is the
+/// process's, which other tests drain too, so only the results are checked.
+#[test]
+fn the_players_rows_watched_read_leaves_what_the_whole_compare_leaves() {
+    use sim_objects::store::ObjectStore;
+    let (mut a, pa) = guest();
+    let (mut b, pb) = guest();
+    let world = || {
+        let mut w = sim_world::World::new(1);
+        w.attach(Box::new(ObjectStore(SharedObjects::default()))).unwrap();
+        w
+    };
+    let (wa, wb) = (world(), world());
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let slots = [0u16, 1, 4];
+    for row in 0..40 {
+        // The guest's phases between two rows store into a body, one in two.
+        if next(2) == 0 {
+            let slot = slots[next(3) as usize];
+            let v = next(1000) as f32 / 1000.0;
+            store_health(&mut a, &pa, slot, v);
+            store_health(&mut b, &pb, slot, v);
+        }
+        crate::world::import_world_objects_watched(&wa, &mut a);
+        engine::players_seam::system::import_objects(&wb, &mut b);
+        {
+            let (ta, tb) = (lock_objects(&wa.get::<ObjectStore>().0), lock_objects(&wb.get::<ObjectStore>().0));
+            assert_eq!(ta.encode(), tb.encode(), "row {row}: the watched read is the whole compare's");
+            assert_eq!(ta.encode(), import(&a).encode(), "row {row}: the table is the guest's");
+            assert!(!ta.is_dirty());
+        }
+        // The row's own change, one in three, scattered as the row's leave scatters it.
+        if next(3) == 0 {
+            let slot = slots[next(3) as usize];
+            let v = next(1000) as f32 / 1000.0;
+            for (w, g) in [(&wa, &mut a), (&wb, &mut b)] {
+                let mut t = lock_objects(&w.get::<ObjectStore>().0);
+                let h = t.handle_at(slot).unwrap();
+                t.get_mut(h).unwrap().set_field(Object::HEALTH, v);
+                t.scatter_dirty_at(g as &mut dyn GuestMemory, "test").unwrap();
+            }
+        }
+        assert_eq!(bytes(&a), bytes(&b), "row {row}: the guests hold the same bytes");
+    }
+}

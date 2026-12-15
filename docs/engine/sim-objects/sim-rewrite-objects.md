@@ -606,7 +606,7 @@ and stores only the bytes a port changed
 | `ObjectTable::is_current` | `sim-objects/src/table.rs` | the read that is not made: the table has no write of its own, the array is the one it read (data address, capacity), its allocation state and the pool's are the table's (`agrees_with`), and the source vouches for each of the table's parts on its own: the headers, the bitmap, the bodies' extent, the pool's region and its blocks (from the list of pages written when the source lists them). A write to a page between the parts (another array in the watched span) is no write to the table. `ObjectReads` asks it whenever the watch vouches for the table; when it holds, no slot, bitmap word or block is read and the crossing counts `skipped` |
 | `HeaderShadow` | same | the guest's headers and bitmap words as the table last agreed with them: set by a whole read, kept by a listed read for the slots it visits and by `scatter_slots_at` for the slots it puts (a whole scatter or a failed read drops it). A listed read compares each listed page's headers and bitmap words with it in one read a page and visits only the slots whose header or bit changed, those whose body lies on a listed page, and live slots with no body read yet; without a shadow of the array, every slot on the page |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
-| `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
+| `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), at the row seams (`import_stores`), at the frame's import and before the players rows 1 and 18 (`import_world_objects_watched`), over the world's own `ObjectReads` |
 | `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). The general scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
 
 ```
@@ -700,8 +700,9 @@ their memory mutably (`Seam::call_after`, `Seam::after`) so they can drain
 the watch.
 
 The row seams' reads (`import_stores`, the tick's first read of
-`TICK_ENTRY` among them) go over the same watch as the callout's
-(`import_object_table_watched`). A debug
+`TICK_ENTRY` among them) and the players rows' reads before rows 1 and 18
+(`import_world_objects_watched`, passed to `players_seam::enter_with`) go
+over the same watch as the callout's (`import_object_table_watched`). A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
 import. A scattered body keeps each word the guest changed after the table
 read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the
