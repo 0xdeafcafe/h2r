@@ -1789,7 +1789,7 @@ fn variants_fields(
             .settings
             .iter()
             .filter(|id| {
-                let named = e.schema().settings.get(id).is_some_and(|d| !game_variants::unidentified(**id, &d.title));
+                let named = e.schema().settings.get(*id).is_some_and(|d| !game_variants::unidentified(**id, &d.title));
                 if !named {
                     unnamed.push(**id);
                 }
