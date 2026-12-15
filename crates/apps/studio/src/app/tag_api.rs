@@ -481,6 +481,11 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
             let n = *bytes as usize;
             let mut out = Vec::new();
             for x in nums(*count as usize)? {
+                // A whole number field refuses a fraction rather than
+                // dropping it (the row's integer box does the same).
+                if x.fract() != 0.0 {
+                    return Err(format!("{}: {x} is not a whole number", f.name));
+                }
                 let x = x as i64;
                 let (lo, hi) = if *signed {
                     (-(1i64 << (8 * n - 1)), (1i64 << (8 * n - 1)) - 1)

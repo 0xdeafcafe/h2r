@@ -37,18 +37,18 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>",
-    params: r#"{"tag":"string","path":"string","value":"any"}"#,
-    result: r#"{"value":"any"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. An angle takes degrees, its stored radians with raw: true. The scenario's placements: <block>[<i>].<field>",
+    params: r#"{"tag":"string","path":"string","value":"any","raw?":"boolean"}"#,
+    result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
 };
 
 const FIELDS: MethodDef = def(
     m::TAG_FIELDS,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -999,12 +999,23 @@ impl TagFields {
             m::TAG_READ => tag_api::read_tag(app.shown_tags(), id).map_err(failed),
             m::TAG_SET => {
                 let path = p.str("path")?;
-                let value = p.get("value").cloned().unwrap_or(Value::Null);
+                let mut value = p.get("value").cloned().unwrap_or(Value::Null);
+                // An angle takes the degrees the row and `tag.fields` show,
+                // its stored radians with `raw: true` (finding 15).
+                let raw = p.bool("raw")?;
+                let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));
+                if angle && !raw {
+                    value = panel::row::radians_json(&value);
+                }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
                 perform(app, action)?;
                 let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
-                Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
+                let stored = tag_api::value(&app.tags, id, at, &f);
+                if angle {
+                    return Ok(json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" }));
+                }
+                Ok(json!({ "value": stored }))
             }
             m::TAG_BLOCK_MOVE => {
                 no_target(app)?;
