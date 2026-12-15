@@ -123,6 +123,9 @@ fn clamp01(v: f32) -> f32 {
 /// the tick at body `+0xbc` and is gone a second later; a biped's
 /// camouflage within `[0, 1]` scales it, and any unit's camouflage scales
 /// it again. An object whose fade ends at zero is not eligible.
+// The multiplies keep the retail operand order (`(1 - x) * fade`), so the
+// NaN payload matches the original too.
+#[allow(clippy::assign_op_pattern)]
 pub fn eligibility(f: &Facts) -> Verdict {
     let one = 1.0f32;
     let mut fade = 0.0f32;
@@ -155,14 +158,14 @@ pub fn eligibility(f: &Facts) -> Verdict {
                 // 0x0003d9fb..0x0003da42: only a level the pin leaves
                 // unchanged (`ucomiss`, `jp`) scales the fade.
                 if clamp01(f.camouflage) == f.camouflage {
-                    fade *= one - f.camouflage;
+                    fade = (one - f.camouflage) * fade;
                 }
             }
         }
     }
     // 0x0003da82..0x0003dad3: header type 0 or 1.
     if matches!(f.header_kind & 31, 0 | 1) {
-        fade *= one - clamp01(f.camouflage);
+        fade = (one - clamp01(f.camouflage)) * fade;
         if !(fade > 0.0 || fade.is_nan()) {
             eligible = false;
         }
