@@ -84,6 +84,7 @@ pub const ALL: &[&TypedEntries] = &[
     &crate::sim_poses_crate::TYPED,      // 0xf0f50
     &crate::sim_vehicle_import::TYPED,   // 0xf6d10
     &crate::sim_type_imports_b::TYPED,   // 0xfbe70
+    &crate::sim_decal_build::TYPED,      // 0x17ee20
     &crate::sim_vehicle_forces::TYPED,   // 0x206090
 ];
 

@@ -42,7 +42,7 @@
 
 use std::cmp::Ordering;
 
-use level_geo::{ClusterId, EdgeId, PlaneId, SurfaceId, VertexId};
+pub use level_geo::{ClusterId, EdgeId, PlaneId, SurfaceId, VertexId};
 use sim_core::det::{Fp, St, X87};
 
 use crate::decals::DecalLimits;

@@ -138,6 +138,7 @@ impl Feature for SimNative {
         b.snapshot(SnapshotPolicy::section(Vec::new, move |_, _| {
             engine::sim_anim::invalidate();
             sim_collision::invalidate();
+            crate::sim_decal_build::invalidate();
             Ok(())
         }));
         Ok(())
