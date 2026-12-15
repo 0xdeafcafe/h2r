@@ -427,12 +427,12 @@ fn an_open_recipe_builds_no_zones_and_round_trips_through_its_receipt() {
     let ai = ai(&ground.bytes);
     assert!(ai.zones.is_empty() && ai.orders.is_empty());
     // An open kit places no drops and arms no bases.
-    let e = build(&base, NAME, &placed(), &open).err().expect("drops refused");
+    let Err(e) = build(&base, NAME, &placed(), &open) else { panic!("drops refused") };
     assert!(format!("{e:#}").contains("ff_drop"), "{e:#}");
     let bases = Labels {
         bases: vec![base_at(2., 14., Team::Red), base_at(26., 14., Team::Blue)],
         ..Labels::default()
     };
-    let e = build(&base, NAME, &bases, &open).err().expect("bases refused");
+    let Err(e) = build(&base, NAME, &bases, &open) else { panic!("bases refused") };
     assert!(format!("{e:#}").contains("ff_base"), "{e:#}");
 }
