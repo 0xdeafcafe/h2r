@@ -11,7 +11,7 @@ Code and evidence labels are those of the parent page and [docs-style.md](../../
 its pure half in `web/src/lib/rules.ts`) is where a script is written,
 checked, tested and saved on the web (Studio's Game type script window
 is the desktop editor, over the same `rules::ide` and workbench). The browser runs
-no compiler: Live's [Rules scripts](../../live/live-server/api/live-api-content.md#rules-scripts)
+no compiler: Live's [game type routes](../../live/live-server/api/live-api-rules.md#game-types)
 routes call `rules::workbench` in both homes.
 
 The **Workbench** tab is one screen. The editor is on the left with the
@@ -49,10 +49,10 @@ Game Types**. The layout, its states and its copy are described in
   (Ctrl/Cmd+Shift+O), semantic tokens, Format Document (Shift+Alt+F),
   quick fixes (Ctrl/Cmd+., the `actions` op over the selection) and
   rename (F2, the `rename` op; a refused name shows the server's reason)
-  ask Live's `POST /v1/rules/ide` (`{source, op, line, character}`,
+  ask Live's `POST /v1/game-types/ide` (`{source, op, line, character}`,
   0-based line, UTF-16 character, with `end_line` and `end_character`
   for `actions` and `new_name` for `rename`; LSP field names back) and
-  `GET /v1/rules/ide/legend`; each op waits for typing to pause, a newer
+  `GET /v1/game-types/ide/legend`; each op waits for typing to pause, a newer
   request cancels the older one, and answers are kept per model version
   (a rename is never kept; `web/src/lib/rulesIde.ts`, the pure half). A built-in opens read-only
   until **Use as start**. The **Insert** buttons above the editor open a
@@ -147,7 +147,7 @@ Game Types**. The layout, its states and its copy are described in
   after the checked script's hash or the setup changes; a match opened
   with **Edit this match** runs through `workbench::run` when it
   changes.
-- **Editor.** `POST /v1/rules/ide` answers one editor request (complete,
+- **Editor.** `POST /v1/game-types/ide` answers one editor request (complete,
   hover, signature, definition, references, tokens, symbols, format or
   diagnostics) from `rules::ide`, in LSP's field names, so the page's
   editor needs no language server of its own ("Language intelligence"
@@ -171,5 +171,5 @@ Game Types**. The layout, its states and its copy are described in
 - **Drafts.** The page keeps the source, the generator's setup and the
   match edited by hand in `localStorage`, and starts from a blank starter, an engine port
   (`builtin::ALL`), an example (`builtin::examples`, marked "example")
-  or one of the player's saved scripts. `GET /v1/rules/builtin` lists
+  or one of the player's saved scripts. `GET /v1/game-types/builtin` lists
   the ports and then the examples.

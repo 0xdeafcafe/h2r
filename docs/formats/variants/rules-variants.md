@@ -240,7 +240,7 @@ from the old text. An orphaned copy keeps its settings, is listed under
 its type's game type row and is refused by name at the start
 (`runtime`'s "its full hash is not known"), as any record naming a
 script the machine lacks. `IR_VERSION` stays 1; blobs kept anywhere
-(Live's `/v1/rules`, a store's `scripts/*.ir`) are rebuilt from source.
+(Live's `/v1/game-types`, a store's `scripts/*.ir`) are rebuilt from source.
 
 ### The record of a script
 
@@ -377,7 +377,7 @@ as in retail.
 ### Editors and the IDE
 
 Everything language-side comes from `rules::ide`, so the LSP
-(`h2 rules lsp`), Studio's script window and Live's `/v1/rules/ide`
+(`h2 rules lsp`), Studio's script window and Live's `/v1/game-types/ide`
 change with it and need no code of their own.
 
 | Part | Change |

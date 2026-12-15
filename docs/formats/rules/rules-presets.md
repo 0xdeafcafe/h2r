@@ -124,6 +124,9 @@ preset compiles back to the same preset
   from-script FILE --preset NAME` writes a preset's `.h2variant`
   (`crates/apps/h2-tools/src/variants_cmd.rs`,
   [variants.md](../variants/variants.md#portable-files)).
+- Live publishes a game type whole at `/v1/game-types` and derives each
+  preset's `.h2variant` at `/v1/game-types/{hash}/presets/{name}/h2variant`
+  ([live-api-rules.md](../../live/live-server/api/live-api-rules.md#game-types)).
 
 ## Rules and limits
 

@@ -127,7 +127,7 @@ through `record_for` and reads it back.
 - **Live.** `bundle_for_script` (`crates/live/live-server/src/game_variants.rs`)
   builds its record with `record_for` in place of the bare stock record,
   and takes the description from `about` when the request gives none.
-  The script view of `/v1/rules` gains `scoring` (`script`, or `carrier` for a script with a `uses` line), `about`, `settings`
+  The script view of `/v1/game-types` gains `scoring` (`script`, or `carrier` for a script with a `uses` line), `about`, `settings`
   (name, label, value text) and `quick`, for the web's script and
   variant pages. Both homes serve the same fields; the parity suite
   covers them.

@@ -1,29 +1,44 @@
-# Live API: rules scripts and game variants
+# Live API: game types and game variants
 
 Status: contract. Split from [live-api-content.md](live-api-content.md); the server is `crates/live/live-server`, in both homes.
 
-## Rules scripts
+## Game types
 
-Game-type scripts for the rules engine
-([rules-engine.md, "Workbench"](../../../formats/rules/rules-engine.md#workbench)). The
-server compiles, verifies and runs them with the `rules` crate, in both
-homes (`crates/live/live-server/src/rule_scripts.rs`, wire types in
+A game type is one `.rules` file: its rules, its `settings` and its
+presets ([rules-presets.md](../../../formats/rules/rules-presets.md)), with
+the files it `use`s. The workbench's tools sit under the same route
+([rules-engine.md, "Workbench"](../../../formats/rules/rules-engine.md#workbench)).
+The server compiles, verifies and runs them with the `rules` crate, in
+both homes (`crates/live/live-server/src/rule_scripts.rs`, wire types in
 `crates/live/live-proto/src/rules.rs`).
+
+```text
+POST /v1/game-types {source, modules}     one game type, by IR hash
+  |                                        (presets are not in the IR)
+  +-- GET /v1/game-types/{hash}            source, modules, presets' names
+  +-- GET /v1/game-types/{hash}/ir         the blob the game loads
+  +-- GET /v1/game-types/{hash}/presets/{name}/h2variant
+                                           a preset's variant (from_preset)
+```
 
 | endpoint | authentication | result |
 |---|---|---|
-| `POST /v1/rules/check` | none; rate-limited per client address | `{ok, hash, name, version, errors: [{line, col, message}], warnings?, report}` |
-| `POST /v1/rules/run` | as check | a trace, or `{ok: false, errors}` when the script does not build |
-| `POST /v1/rules/simulate` | as check | generated matches: `{ok, teams, summary, rows, match}`, or `{ok: false, errors}` when the script does not build |
-| `POST /v1/rules/ide` | none; rate-limited per client address, in a bucket of its own | one editor operation's answer, in LSP's field names (below) |
-| `GET /v1/rules/ide/legend` | none | `{legend: [...]}`, the semantic token types by index |
-| `GET /v1/rules/builtin` | a read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports (`rules::builtin::ALL`, `example: false`), then the example scripts (`rules::builtin::examples`, `example: true`, with their `key` and their carrier as `engine`) |
-| `POST /v1/rules` | an account's token, `lxm: content.write` | 201 `{ok, saved: true, script}`; 200 `{saved: false, script}` when the hash is saved already |
-| `GET /v1/rules/{hash}` | a read | `{hash, name, version, author, gamertag, saved_at, position, source}` |
-| `GET /v1/rules/{hash}/ir` | a read | the IR blob (`application/octet-stream`, immutable), compiled again from the saved source |
-| `GET /v1/rules?author=` | a read | `{items: [...]}`, the author's scripts newest first; `author` is a gamertag or xuid |
+| `POST /v1/game-types/check` | none; rate-limited per client address | `{ok, hash, name, version, errors: [{line, col, message}], warnings?, report}` |
+| `POST /v1/game-types/run` | as check | a trace, or `{ok: false, errors}` when the script does not build |
+| `POST /v1/game-types/simulate` | as check | generated matches: `{ok, teams, summary, rows, match}`, or `{ok: false, errors}` when the script does not build |
+| `POST /v1/game-types/ide` | none; rate-limited per client address, in a bucket of its own | one editor operation's answer, in LSP's field names (below) |
+| `GET /v1/game-types/ide/legend` | none | `{legend: [...]}`, the semantic token types by index |
+| `GET /v1/game-types/builtin` | a read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports (`rules::builtin::ALL`, `example: false`), then the example scripts (`rules::builtin::examples`, `example: true`, with their `key` and their carrier as `engine`) |
+| `POST /v1/game-types` | an account's token, `lxm: content.write` | 201 `{ok, saved: true, script}` for a new hash; 200 `{saved: true, script}` when its author publishes it again with another file; 200 `{saved: false, script}` when nothing changed |
+| `GET /v1/game-types/{hash}` | a read | `{hash, name, version, author, gamertag, saved_at, position, presets, source, modules?}` |
+| `GET /v1/game-types/{hash}/ir` | a read | the IR blob (`application/octet-stream`, immutable), compiled again from the saved source and modules |
+| `GET /v1/game-types/{hash}/presets/{name}/h2variant` | a read | the preset's `.h2variant` (`application/json`, an attachment named after the preset), of a published game type or a built-in |
+| `GET /v1/game-types?author=` | a read | `{items: [...]}`, the author's game types newest first, each with its `presets`; `author` is a gamertag or xuid |
 
-- Bodies are JSON with `source`, at most 256 KiB (413 over it). Check,
+- A publish is `{source, modules?}`: `modules` maps each file the source
+  `use`s to its text, with the source at most 256 KiB in all (413 over
+  it); an unknown field is 400. The other bodies are JSON with `source`,
+  at most 256 KiB. Check,
   run and simulate share a bucket of 20 tokens per client address,
   refilled at 2 a second (`rule_scripts::RATE`); an empty bucket is 429.
   A check, a run or one generated match costs 1 token; a batch costs 2,
@@ -107,7 +122,7 @@ homes (`crates/live/live-server/src/rule_scripts.rs`, wire types in
   (`rules::sim`; [rules-engine.md, "Workbench"](../../../formats/rules/rules-engine.md#workbench)).
 - A simulate answer's `match` is the first seed's match in full:
   `{seed, end, why, winner, top_score, scenario, trace}`, with `scenario`
-  in the run's shape (posting it to `/v1/rules/run` gives the same
+  in the run's shape (posting it to `/v1/game-types/run` gives the same
   scores) and `trace` a run's trace holding the ticks in which an event
   fired. `end` is `script`, `score_limit`, `time_limit`, `error` or
   `cap` (the match never ended), and `winner` is `{kind, index}` with
@@ -165,12 +180,24 @@ homes (`crates/live/live-server/src/rule_scripts.rs`, wire types in
     its map text (`label finish: zone = "goal"`). A missing `new_name`, a
     name that is not an identifier or is a keyword, one the script
     declares already, or no name at the place is 400.
-- A save writes a server-signed `RulesSaved` event (`{hash, name, version,
-  author, source}`) on `rules-<hash>`, expecting an empty stream, so a hash
-  is saved once and its first saver is its author. Only scripts whose
-  check is `ok` are saved, so one over the tick budget or the IR cap is
-  400; an account saves at most 200. Nobody posts the event
-  by hand.
+- A publish writes a server-signed `RulesSaved` event (`{hash, name,
+  version, author, source, modules?}`) on `rules-<hash>`. The presets are
+  not in the IR, so the hash names the script whatever presets the file
+  holds. The first publish of a hash expects an empty stream and makes
+  its publisher the author; the author's publish of another file of the
+  same hash (other presets or modules) appends at the stream's next
+  version and replaces it, and anyone else's publish of the hash is 200
+  `saved: false` with the author's game type. Only game types that build
+  (`rules::ship_files`) and whose every preset makes a record the game
+  keeps (`variants::game_type::record_for_preset`; 400 `preset "<name>":
+  <why>`) are published, so one over the tick budget or the IR cap is
+  400; an account publishes at most 200. Nobody posts the event by hand.
+- A preset's `.h2variant` is made on each read
+  (`variants::game_type::from_preset`): the record of the preset, the
+  script with its source and modules, and the game type's author written
+  in (none for a built-in). Its `name` in the path matches regardless of
+  case; a game type with no such preset is 404. It is not cached, as its
+  author may publish other presets.
 
 ## Game variants
 
@@ -182,11 +209,18 @@ names a rules script, the script's IR and source. Both homes serve these
 routes (`crates/live/live-server/src/game_variants.rs`, wire types in
 `crates/live/live-proto/src/game_variants.rs`).
 
+A preset of a published game type is a variant with no publish of its
+own: its file is derived at
+`/v1/game-types/{hash}/presets/{name}/h2variant` ([Game
+types](#game-types)). The game's custom-game list reads an account's
+published variants (`GET /v1/variants?author=`, `live-hle`'s
+`game_variants::list_path`).
+
 | endpoint | authentication | result |
 |---|---|---|
 | `POST /v1/variants` | an account's token, `lxm: content.write` | 201 `Variant`; 200 when that file is published already |
 | `POST /v1/variants/from-script` | as above | 201 `Variant`, built from a script |
-| `POST /v1/variants/bundle` | none; rate-limited as `/v1/rules/check` | `{id, file_name, bundle}`: the file, unpublished |
+| `POST /v1/variants/bundle` | none; rate-limited as `/v1/game-types/check` | `{id, file_name, bundle}`: the file, unpublished |
 | `GET /v1/variants/{id}` | a read | `Variant` |
 | `GET /v1/variants?author=` | a read; a `read` bearer names the caller | `{items: [Variant]}`, newest first |
 | `GET /v1/variants/{id}/h2variant` | a read | the file (`application/json`, an attachment named after the variant) |
@@ -212,7 +246,7 @@ routes (`crates/live/live-server/src/game_variants.rs`, wire types in
   visibility}`: `record_hex` is the record as 608 lowercase hex digits;
   if its block names a rules script (mode 2), `script_hash` (64 hex) is
   required, must start with the block's 8-byte prefix and must be a saved
-  script ([Rules scripts](#rules-scripts)) or a built-in, and the server
+  game type ([Game types](#game-types)) or a built-in, and the server
   attaches that script's IR and source, keeping the record's option bits.
 - The server writes the author into the file and runs `Bundle::check`:
   the record decodes and the game would keep it, the name and description
@@ -238,7 +272,7 @@ routes (`crates/live/live-server/src/game_variants.rs`, wire types in
   number, a bool or an enum value's name; one left out takes its default;
   an unknown name or a value out of range is 400. A `script_hash` is a
   saved script or a built-in; a `source` must verify. `POST
-  /v1/rules/check` lists a script's options for this form (`options:
+  /v1/game-types/check` lists a script's options for this form (`options:
   [{name, label, description, kind, lo, hi, default, values?}]`, `kind`
   `int`, `bool` or `enum`).
 - Lists show public variants, and unlisted ones only to their author (a

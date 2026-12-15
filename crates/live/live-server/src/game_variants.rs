@@ -368,7 +368,7 @@ fn refused(e: PortableError) -> ApiError {
 /// Every built-in, example and default-lineup script by IR hash, compiled
 /// once. The default lineup's (`rules::builtin::MATCHMAKING`) are the
 /// scripts the built-in hopper entries name.
-fn builtins() -> &'static HashMap<String, &'static str> {
+pub(crate) fn builtins() -> &'static HashMap<String, &'static str> {
     static ALL: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
     ALL.get_or_init(|| {
         rules::builtin::ALL
@@ -478,19 +478,22 @@ impl Live {
         }
     }
 
-    /// A saved script's or a built-in's IR and source, by IR hash.
+    /// A published game type's or a built-in's IR and source, by IR hash;
+    /// a bundle made of it carries the game type's modules too
+    /// ([`Live::with_script_modules`]).
     pub fn script_by_hash(&self, hash: &str) -> ApiResult<Attach> {
         if !live_proto::rules::valid_hash(hash) {
             return Err(invalid("script_hash is 64 lowercase hex digits"));
         }
-        let source = match self.saved_rules(hash) {
-            Some(s) => s.source,
+        let (source, modules) = match self.saved_rules(hash) {
+            Some(s) => (s.source, s.modules),
             None => builtins()
                 .get(hash)
-                .map(|s| s.to_string())
-                .ok_or_else(|| invalid("no saved or built-in script has this hash"))?,
+                .map(|s| (s.to_string(), BTreeMap::new()))
+                .ok_or_else(|| invalid("no published game type or built-in script has this hash"))?,
         };
-        let ir = rules::compile(&source)
+        let read = |name: &str| modules.get(name).cloned();
+        let ir = rules::lang::compile_files(crate::rule_scripts::ROOT, &source, &read)
             .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("the saved source: {e}")))?;
         if ir.id().to_string() != hash {
             return Err(ApiError::new(
@@ -503,6 +506,15 @@ impl Live {
             source: Some(source),
             options: None,
         })
+    }
+
+    /// `b` with the modules of the published game type `hash`, which its
+    /// source `use`s: a script of several files travels as all of them.
+    fn with_script_modules(&self, b: Bundle, hash: &str) -> ApiResult<Bundle> {
+        match self.saved_rules(hash) {
+            Some(s) if !s.modules.is_empty() => b.with_modules(s.modules).map_err(refused),
+            _ => Ok(b),
+        }
     }
 
     /// A bundle from the separate fields: a record, its name and
@@ -538,7 +550,11 @@ impl Live {
                 Some(a)
             }
         };
-        Bundle::new(&v, name, description, attach).map_err(refused)
+        let b = Bundle::new(&v, name, description, attach).map_err(refused)?;
+        match script_hash {
+            Some(hash) => self.with_script_modules(b, hash),
+            None => Ok(b),
+        }
     }
 
     /// A bundle for a script: the script's own variant
@@ -585,7 +601,7 @@ impl Live {
         if checked.script.is_none() {
             return Err(invalid(format!(
                 "the game variant \"{}\" has no rules script (its record is mode 0 or 1); Live \
-                 publishes variants that run a script (mode 2), made by `h2 variants port` or \
+                 publishes variants that run a script (mode 2), made by `h2 variants from-script` or \
                  `/v1/variants/from-script`",
                 bundle.name
             )));
@@ -795,7 +811,11 @@ impl FromScriptBody {
             (None, Some(src)) => Attach::from_source(src).map_err(refused)?,
             (None, None) => return Err(invalid("give script_hash or source")),
         };
-        live.bundle_for_script(attach, &self.name, &self.description, &self.options)
+        let b = live.bundle_for_script(attach, &self.name, &self.description, &self.options)?;
+        match &self.script_hash {
+            Some(h) => live.with_script_modules(b, h),
+            None => Ok(b),
+        }
     }
 }
 
@@ -881,7 +901,7 @@ async fn delete_variant(
 }
 
 /// `attachment` with an ASCII file name and the UTF-8 one (RFC 6266).
-fn disposition(name: &str) -> HeaderValue {
+pub(crate) fn disposition(name: &str) -> HeaderValue {
     let file = portable::file_name(name);
     let ascii: String = file
         .chars()

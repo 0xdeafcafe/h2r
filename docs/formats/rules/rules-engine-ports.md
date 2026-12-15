@@ -91,15 +91,18 @@ imports as a preset of its game type's `.rules` file
 (`variants::game_type::import`, `h2 variants port` and `h2 variants
 migrate`, [rules-presets.md](rules-presets.md#import)): a retail record
 with no script joins a file that `uses` its type's built-in, a record
-that names a script joins that script's file. To travel as a game
-variant file, a preset is written with `h2 variants from-script FILE
+that names a script joins that script's file.
+
+To travel as a game variant file, a preset is written with `h2 variants from-script FILE
 --preset NAME` (`variants::game_type::from_preset`). The library's
-`variants::portable::port` still attaches a script to a record
+`variants::portable::port` attaches a script to a record
 (`PortScript::Builtin`, the engine's built-in with its default option
 values; `PortScript::Source` or `Ir`), packing option values by name
 (`portable::port_with_options`, `Ir::pack_options`, which Live's
 variant routes pack through too); an option the script does not
-declare and a value out of its range are refused. The bundle checks the
+declare and a value out of its range are refused.
+
+The bundle checks the
 script against the physical record's settings layout ("Carrying a
 script"). The retail built-ins import from the disc (`--all-builtins`);
 the community variants are built by the game at boot
