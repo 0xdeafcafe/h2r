@@ -302,8 +302,9 @@ plus a description. The game finds it at boot. Pick it from
 [Map selection](../../../extensions/game/map-select.md)
 
 To keep working on a package later, open the same map, choose **File >
-Open package...** and click its row. The directory appears under the
-package name when the two differ.
+Open package...** and click its row under **Packages made for** the map.
+The directory appears under the package name when the two differ. The
+same dialog lists your local packages above, with or without a map open.
 
 **As a whole `.map` file.** Choose **File > Export map...**
 (Shift+Cmd+S) and pick the destination in your system's save window. The

@@ -2083,7 +2083,27 @@ impl Studio {
         let asked = app.dialogs.take_want("open-package");
         let requested = std::mem::take(&mut self.show_open_package);
         let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
+        // Both kinds of package, each under its own heading: the local
+        // packages search opens as documents (`package:<id>`), and the map
+        // packages made for the open scenario, which need one open.
         controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
+            let width = ui.content_region_avail()[0];
+            theme::section(ui, "Local packages");
+            let locals = app.local_packages();
+            if locals.is_empty() {
+                states::empty(ui, "No local packages yet: New package on the Packages page makes one");
+            }
+            for (id, name) in &locals {
+                if package_row(ui, "open-local-package", id, name, width) {
+                    actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                    return true;
+                }
+            }
+            theme::section(ui, &format!("Packages made for {}", app.session.map_name().unwrap_or("the open scenario")));
+            if !app.session.is_open() {
+                states::empty(ui, "No scenario open: open one to list the packages made for it");
+                return false;
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2095,7 +2115,6 @@ impl Studio {
                     ),
                 );
             }
-            let width = ui.content_region_avail()[0];
             for p in &list {
                 if package_row(ui, "open-package", p.dir_name(), &p.manifest.display_name(), width) {
                     actions.push(Action::OpenPackage(p.dir_name().to_owned()));
@@ -2503,7 +2522,7 @@ mod slow_step_tests {
 }
 
 #[cfg(test)]
-mod edit_target_picker_tests {
+mod package_dialog_tests {
     use crate::headless::Headless;
     use crate::script::Step;
 
@@ -2526,5 +2545,26 @@ mod edit_target_picker_tests {
         h.capture(&mut app, 2).unwrap();
         assert!(app.edits.picker.is_none(), "Enter made the package");
         assert_eq!(app.edit_target().as_deref(), Some("my-day"));
+    }
+
+    /// File > Open package lists the local packages with no scenario open,
+    /// and a row opens the package's document, as search does.
+    #[test]
+    fn open_package_lists_local_packages_without_a_scenario() {
+        use crate::script::Button;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("open-local-package");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        crate::app::package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.packages_changed();
+        let _ = app.dialog_set("open-package", true, &serde_json::Value::Null, true);
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.package_document.id(), Some("review"));
     }
 }

@@ -326,7 +326,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
-    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "The packages made for the open scenario", R::Window(W::OpenPackage)),
+    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
     def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
