@@ -11,6 +11,7 @@ Every crate for one game other than Halo 2 (Halo 1, Halo 3 and later), plus Halo
 | [`h1-game`](h1-game/) | Halo 1's manifest: its answer to every engine capability (docs/dev/game-capabilities.md). |
 | [`h2-game`](h2-game/) | Halo 2's manifest: the host registers like any other game (docs/dev/game-capabilities.md). |
 | [`h3-game`](h3-game/) | Halo 3's manifest: its answer to every engine capability (docs/dev/game-capabilities.md). |
+| [`campaign-evolved-game`](campaign-evolved-game/) | Halo: Campaign Evolved's manifest: its answer to every engine capability, every object capability borrowed through the import's placements (docs/dev/game-capabilities.md). |
 | [`h1-map`](h1-map/) | Halo 1 Xbox cache file reader. |
 | [`evolved-convert`](evolved-convert/) | Campaign Evolved scenario geometry conversion. |
 | [`evolved-import`](evolved-import/) | Campaign Evolved level geometry into the tag store. |

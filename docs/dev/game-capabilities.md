@@ -1,7 +1,7 @@
 # Game capabilities: what each game declares, and the bridge every object crosses
 
 Status: Partly built. Slice 0 is built (the registry, a manifest per game, `h2 games`); no router reads the answers yet. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
-Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` (registration). Tests: `crates/engine/game-registry/src/tests.rs`, each manifest crate's `answers_keep_the_rules`.
+Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` and `crates/games/campaign-evolved-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` (registration). Tests: `crates/engine/game-registry/src/tests.rs`, each manifest crate's `answers_keep_the_rules`.
 Switch: none.
 
 Every game, Halo 2 included, registers a **manifest** that answers every
@@ -16,9 +16,9 @@ back in silence.
  capability catalogue (engine; a closed enum, names no game)
    vehicle.drive · weapon.dual_wield · unit.animation · unit.health · hud · …
                  │  every game answers every row (no wildcard arm)
-   ┌─────────────┼───────────────┬───────────────┬──────────────┐
-   halo2         halo1           halo3           the next game
-   own           own(h1 step)    host            …
+   ┌─────────────┼───────────────┬───────────────┬──────────────────┐
+   halo2         halo1           halo3           campaign-evolved
+   own           own(h1 step)    host            borrow
                  │
  build ─ resolver: match wants × object's game answer ─► one bridge per object × capability
                  │  written to the image beside `homes`; listed by `h2 sandbox explain`
@@ -61,8 +61,13 @@ no answer does not compile.
 ## The manifest
 
 Built: `game_registry` (`crates/engine/game-registry`, guest-free, names no
-game) and one manifest crate per game, `h1-game`, `h2-game`, `h3-game`, each
-answering as today's code behaves.
+game) and one manifest crate per game, `h1-game`, `h2-game`, `h3-game`,
+`campaign-evolved-game`, each answering as today's code behaves.
+
+Campaign Evolved answers every capability an object crosses `borrow`, and
+owes it: none of its objects is converted in its own right, and a placement
+takes the Halo 1 object its path resolves to
+([../games/evolved/import.md](../games/evolved/import.md)).
 
 ```rust
 // engine: game_registry
@@ -88,7 +93,7 @@ impl Game for Halo1 {
 }
 
 // app: boot, h2-tools
-h2_game::register(); h1_game::register(); h3_game::register();
+h2_game::register(); h1_game::register(); h3_game::register(); campaign_evolved_game::register();
 ```
 
 | Part | Holds |
@@ -227,7 +232,7 @@ unaffected. This list replaces its slice 5.
 
 | # | Slice | Adds | Deletes | Check |
 |---|---|---|---|---|
-| 0 | Registry and manifests (built) | `game-registry`, `h1-game`, `h2-game`, `h3-game` answering as today's code behaves; `h2 games list|explain` | nothing | the printed answers match the inventory above |
+| 0 | Registry and manifests (built) | `game-registry`, `h1-game`, `h2-game`, `h3-game`, `campaign-evolved-game` answering as today's code behaves; `h2 games list|explain` | nothing | the printed answers match the inventory above |
 | 1 | Vehicles | the `vehicle.drive` and `vehicle.behaviour` routers; Halo 2's registered vehicle step; the recorded bridge | the Halo 2 short-circuit and the quiet vehicle fallback in `movement::route`; `for_vehicle`'s Halo 2 none | the headless behaviour suite per Gameplay |
 | 2 | Dual wield | the capability, the Gameplay want, Halo 1's answer | the accidental refusal in `arsenal.rs` | a dual-wield mix under each Gameplay |
 | 3 | Animation modes | mode coverage in the answer | `campaign_seats` in the sandbox files | the seat and dual modes per mix |

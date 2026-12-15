@@ -26,6 +26,7 @@ h1-sim = { path = "../../games/h1-sim" }
 h1-game.workspace = true
 h2-game.workspace = true
 h3-game.workspace = true
+campaign-evolved-game.workspace = true
 # The Campaign Evolved import (docs/games/evolved/import.md).
 evolved-import.workspace = true
 # The movement seam's map strings reader, registered at startup

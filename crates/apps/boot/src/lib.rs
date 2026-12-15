@@ -325,6 +325,7 @@ fn run_configured(
     h2_game::register();
     h1_game::register();
     h3_game::register();
+    campaign_evolved_game::register();
     // The games behind the engine's seams (docs/dev/multi-game.md).
     h1_sim::register();
     h3_sim::register();

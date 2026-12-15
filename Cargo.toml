@@ -53,6 +53,7 @@ h1-tags = { path = "crates/games/h1-tags" }
 h1-game = { path = "crates/games/h1-game" }
 h2-game = { path = "crates/games/h2-game" }
 h3-game = { path = "crates/games/h3-game" }
+campaign-evolved-game = { path = "crates/games/campaign-evolved-game" }
 evolved-map = { path = "crates/games/evolved-map" }
 evolved-import = { path = "crates/games/evolved-import" }
 evolved-tags = { path = "crates/games/evolved-tags" }

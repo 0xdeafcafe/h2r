@@ -1,0 +1,16 @@
+[package]
+name = "campaign-evolved-game"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Halo: Campaign Evolved's manifest: its answer to every engine capability (docs/dev/game-capabilities.md)"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["dev/game-capabilities.md"]
+
+[dependencies]
+game-registry.workspace = true
+
+[lints]
+workspace = true
