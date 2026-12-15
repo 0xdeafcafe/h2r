@@ -339,7 +339,7 @@ pub fn keys(
         phonemes: st.phonemes,
     };
     let mut source = None;
-    let off = ui.begin_disabled_with_cond(!decoded);
+    let off = theme::off_if(ui, !decoded, "The sound is not decoded yet");
     if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from audio##lipsync-auto") {
         source = Some(AutoSource::Sound);
     }

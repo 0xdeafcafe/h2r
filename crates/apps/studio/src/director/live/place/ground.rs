@@ -2,7 +2,7 @@
 //! by the driver and the geometry. At a boundary the profile is independent
 //! of the model's proposal.
 
-use super::{Approach, BED, Kind, Layout, MAX_INDEX, Patch, Point, Scale};
+use super::{Approach, BED, Kind, Layout, MAX_INDEX, Opening, Patch, Point, Scale};
 use crate::director::{
     templates,
     terrain::{CELLS, SAMPLES, Z_UNITS},
@@ -10,6 +10,7 @@ use crate::director::{
 use forge_shapes::noise::{fbm, value};
 
 mod fork;
+mod opening;
 pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {
@@ -80,9 +81,13 @@ impl Layout {
         let mut z = BED;
         let y = if self.index == 0 && u <= 152. {
             let fork = window(u, 20., 76., 100., 152.);
-            z = -0.06
-                + (BED + 0.06) * ease((u - 8.) / 46.)
-                + fork * if alternative { -3. } else { 5. };
+            let climb = if self.opening().is_some() {
+                // Keep the entire threshold level under the first room.
+                ease((u - 16.) / 40.)
+            } else {
+                ease((u - 8.) / 46.)
+            };
+            z = -0.06 + (BED + 0.06) * climb + fork * if alternative { -3. } else { 5. };
             fork * if alternative { -28. } else { 24. }
         } else if u <= 96. {
             if let Some(shape) = self.design.shape {
@@ -133,8 +138,8 @@ impl Layout {
             }
         };
         let shape = match self.design.shape {
-            Some(bytes) => fork::skyline(bytes, v, along, shape),
-            None => shape,
+            Some(bytes) if self.index != 0 => fork::skyline(bytes, v, along, shape),
+            _ => shape,
         };
         // All proposals share a world-space profile at the ports.
         let interior = window(u, 0., 32., self.len - 62., self.len);
@@ -148,7 +153,7 @@ impl Layout {
         let dist = (y - a).abs().min((y - b).abs());
         let lane = if a == b {
             za
-        } else if self.design.shape.is_some() {
+        } else if self.index != 0 && self.design.shape.is_some() {
             let span = (a - b).abs();
             let track = (0.4 * span).min(4.5);
             let run = (y - b) * (a - b).signum();
@@ -275,7 +280,8 @@ impl Layout {
         };
         floor += (lane - floor) * (1. - ease((dist - width) / 6.));
         let mut crossing = 0.;
-        if let Some(shape) = self.design.shape
+        if self.index != 0
+            && let Some(shape) = self.design.shape
             && u <= 88.
         {
             // Carve the outside of the high road. Keep the two wheel tracks,
@@ -384,6 +390,10 @@ impl Layout {
             .max(throat * (1. - shoulder))
             .max(crossing);
         if self.index == 0 {
+            if self.opening().is_some() {
+                let sill = window(u, -10., -9., 16., 21.) * (1. - ease((y.abs() - 10.) / 5.));
+                floor += (lane - floor) * sill;
+            }
             // The live plate clears the starter grid by four height
             // quanta, with a shallow transition at all four edges.
             let pad = u.abs().max(y.abs());
@@ -431,7 +441,11 @@ impl Layout {
         // Height bands there turn into long teeth on the half-unit grid.
         let ochre = 1. - ease((outward + 2. * peak - 67.) / 4.);
         let gravel = gravel.max(exposed - 0.25);
-        [z, road, exposed, gravel, ochre]
+        let surface = [z, road, exposed, gravel, ochre];
+        if let (Some(opening), Some(shape)) = (self.opening(), self.design.shape) {
+            return opening::surface(opening, shape, [u, y], [a, b], [stone, crag, peak], surface);
+        }
+        surface
     }
 
     pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
@@ -504,7 +518,42 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{CANYON, DECK, Design, Scale, Side, WIDTH};
+    use crate::director::live::place::{CANYON, DECK, Design, Exit, Scale, Side, WIDTH};
+
+    #[test]
+    fn openings_share_the_sill_and_exit_but_have_distinct_flanks() {
+        let start = |exit, scale, shape| {
+            Layout::start(Design {
+                exit,
+                scale,
+                shape: Some(shape),
+                ..Design::default()
+            })
+        };
+        let legacy = Layout::start(Design::default());
+        let facility = start(Exit::Tunnel, Scale::Compact, [128; 8]);
+        let terrace = start(Exit::Tunnel, Scale::Wide, [128; 8]);
+        let beach = start(Exit::Pass, Scale::Wide, [128; 8]);
+        let alpine = start(Exit::Pass, Scale::Compact, [128; 8]);
+        for layout in [&facility, &terrace, &beach, &alpine] {
+            assert_eq!(layout.ground_height(0., 0.), 4. / Z_UNITS);
+            for u in [-9., 0., 16.] {
+                for y in [-10., 10.] {
+                    assert!((layout.ground_height(u, y) + 0.06).abs() < 0.001);
+                }
+            }
+            for y in -192..=192 {
+                let y = y as f32 * 0.5;
+                assert_eq!(layout.sample(CANYON, y), legacy.sample(CANYON, y));
+            }
+        }
+        assert!(facility.ground_height(0., -22.) > 10.);
+        assert!(terrace.ground_height(0., -22.) < -6.);
+        assert!(beach.ground_height(0., -22.).abs() < 3.);
+        assert!(alpine.ground_height(35., -96.) > beach.ground_height(35., -96.) + 10.);
+        let high = start(Exit::Tunnel, Scale::Compact, [255; 8]);
+        assert!(high.ground_height(0., 22.) > facility.ground_height(0., 22.) + 5.);
+    }
 
     #[test]
     fn shore_opens_across_the_pier_and_landing_steps_up_later_than_freight() {

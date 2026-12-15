@@ -101,7 +101,8 @@ impl Host for Glue {
     }
 
     fn replace_widget(&self, mem: &mut dyn GuestMemory, widget: u32) -> bool {
-        crate::skulls_model::gpu::replace_widget(mem, widget)
+        game_core::hires::lobby::omit_map_line(mem, widget)
+            || crate::skulls_model::gpu::replace_widget(mem, widget)
     }
 
     fn model_view(&self, mem: &mut dyn GuestMemory, bounds: [u16; 4], view: &frame_scene::OverlayModelView) {
@@ -120,7 +121,8 @@ impl Host for Glue {
     }
 
     fn ui_custom_widget(&self, mem: &dyn GuestMemory, widget: u32) -> bool {
-        crate::skulls_model::gpu::custom_widget(mem, widget)
+        game_core::hires::lobby::omit_map_line(mem, widget)
+            || crate::skulls_model::gpu::custom_widget(mem, widget)
     }
 
     fn ui_bitmap(&self, mem: &dyn GuestMemory, widget: u32, part: &mut frame_scene::Overlay) {

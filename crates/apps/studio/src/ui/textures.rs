@@ -1537,7 +1537,7 @@ pub fn inspector(
     match st.tab {
         Tab::Tool => tool_tab(ui, app, tag, layer, editable, actions),
         Tab::Adjust => {
-            let d = ui.begin_disabled_with_cond(!editable);
+            let d = theme::off_if(ui, !editable, "Read only: this image can't be edited");
             adjust_section(ui, app, st, tag, layer, actions);
             d.end();
         }
@@ -1951,7 +1951,7 @@ fn image_tab(
     }
 
     theme::section_gap(ui);
-    let d = ui.begin_disabled_with_cond(!writable);
+    let d = theme::off_if(ui, !writable, "Read only: this image can't be saved to");
     let (_, size, format) = st.resize.as_mut().expect("just set");
     size_box(ui, "tex-resize-size", size, stored_size);
     ui.same_line();
@@ -2199,7 +2199,7 @@ fn sequence_card(
     let Some(_node) = node else {
         return;
     };
-    let d = ui.begin_disabled_with_cond(locked);
+    let d = theme::off_if(ui, locked, "Read only: this tag's sequences can't be changed");
     let key = (tag, s.index);
     let stored = [i32::from(s.first), i32::from(s.count)];
     if st.seq_edit.as_ref().is_none_or(|(k, ..)| *k != key) {
@@ -2663,7 +2663,7 @@ fn paint_pix(ui: &Ui, dl: &Paint, g: Pix, centre: [f32; 2], colour: [f32; 4], li
 fn pix_tool(ui: &Ui, id: &str, glyph: Pix, tip: &str, on: bool, off: Option<&str>) -> bool {
     let h = theme::control_h();
     let clicked = {
-        let _grey = ui.begin_disabled_with_cond(off.is_some());
+        let _grey = theme::off(ui, off);
         let (clicked, hovered, held) = theme::press_box(ui, &format!("###{id}"), [h, h]);
         let [x, y] = ui.item_rect_min();
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
@@ -2673,20 +2673,13 @@ fn pix_tool(ui: &Ui, id: &str, glyph: Pix, tip: &str, on: bool, off: Option<&str
         theme::nav_ring(ui);
         clicked
     };
-    match off {
-        Some(why) => {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-            false
-        }
-        None => {
-            if !tip.is_empty() {
-                ui.set_item_tooltip(tip);
-            }
-            clicked
-        }
+    if off.is_some() {
+        return false;
     }
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
 }
 
 /// One segment of a [`well`].

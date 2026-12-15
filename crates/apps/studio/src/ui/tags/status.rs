@@ -202,7 +202,10 @@ pub(crate) fn bar(ui: &Ui, app: &mut App, a: &Address, w: f32) -> Option<StatusC
     for (p, x) in right.iter().rev().zip(right_x) {
         draw(p, x);
     }
+    // The cursor ends under the bar, with an item there so Dear ImGui
+    // grows the window to it rather than asserting.
     ui.set_cursor_screen_pos([x0, y0 + STATUS_H]);
+    ui.dummy([0.0, 0.0]);
     clicked
 }
 

@@ -55,7 +55,6 @@ pub(crate) fn geometry(
     }
     let place = match (index, design) {
         (0, None) => place::canyon()?,
-        (0, Some(_)) => return Err("the canyon has no design parameter".into()),
         (_, Some(value)) if !value.is_object() => return Err("design must be an object".into()),
         (_, design) => {
             let design = design
@@ -64,7 +63,7 @@ pub(crate) fn geometry(
                 .transpose()
                 .map_err(|e| format!("design: {e}"))?
                 .unwrap_or_default();
-            place::build(index, &design)?
+            if index == 0 { place::opening(design)? } else { place::build(index, &design)? }
         }
     };
     let patches: Vec<_> = place.patches.iter().map(|patch| patch.wire()).collect();

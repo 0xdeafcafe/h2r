@@ -53,6 +53,7 @@ mod tests {
             objective: Zone::Deck,
             sequence,
             traversal: false,
+            flyover: 0,
             native: Some(Intent {
                 commit: 5,
                 generation: 1,

@@ -183,8 +183,16 @@ pub(super) fn body(
         out: None,
         from: p.job,
     };
-    let can = !busy && slot.is_ok() && !p.prompt.trim().is_empty();
-    let d = ui.begin_disabled_with_cond(!can);
+    let why = if busy {
+        Some("Wait for the running picture to finish")
+    } else if slot.is_err() {
+        Some("Open a bitmap with an image first")
+    } else if p.prompt.trim().is_empty() {
+        Some("Write a prompt first")
+    } else {
+        None
+    };
+    let d = theme::off(ui, why);
     let label = if p.job.is_some() {
         "Regenerate"
     } else {
@@ -198,9 +206,23 @@ pub(super) fn body(
     d.end();
     ui.same_line();
     ui.text_disabled(format!("with {}", app.imagegen.source_name()));
-    let d = ui.begin_disabled_with_cond(busy || slot.is_err());
+    let why = if busy {
+        Some("Wait for the running picture to finish")
+    } else if slot.is_err() {
+        Some("Open a bitmap with an image first")
+    } else {
+        None
+    };
+    let d = theme::off(ui, why);
     let mut edit = None;
-    let painted = ui.begin_disabled_with_cond(input.prompt.trim().is_empty() || !editor.has_mask());
+    let why = if input.prompt.trim().is_empty() {
+        Some("Write a prompt first")
+    } else if !editor.has_mask() {
+        Some("Paint the area to change first")
+    } else {
+        None
+    };
+    let painted = theme::off(ui, why);
     if crate::theme::ButtonKind::Secondary.draw(ui, "Edit painted area") {
         edit = Some(EditMask::Coverage(editor.coverage.clone()));
     }

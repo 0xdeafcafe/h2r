@@ -278,7 +278,7 @@ fn detail(
             comment,
         })
     };
-    let d = ui.begin_disabled_with_cond(!ready);
+    let d = theme::off_if(ui, !ready, "The picture or draft is not ready: see the note above");
     if crate::theme::ButtonKind::Primary.draw(ui, format!("{} Accept##review-accept", icon::CHECK)) {
         actions.push(resolve(State::Accepted, None));
     }
@@ -302,7 +302,7 @@ fn detail(
     theme::section(ui, "Comment");
     ui.input_text_multiline("##review-comment", &mut st.comment, [-1.0, 48.0])
         .build();
-    let d = ui.begin_disabled_with_cond(st.comment.trim().is_empty());
+    let d = theme::off_if(ui, st.comment.trim().is_empty(), "Write a comment first");
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Comment##review-comment-send", icon::ALERT)) {
         actions.push(resolve(
             State::ChangesAsked,
@@ -317,7 +317,16 @@ fn detail(
         ui.input_text_multiline("##review-prompt", &mut st.prompt, [-1.0, 64.0])
             .build();
         let busy = app.imagegen.busy();
-        let d = ui.begin_disabled_with_cond(busy || st.prompt.trim().is_empty());
+        let d = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the image being generated")
+            } else if st.prompt.trim().is_empty() {
+                Some("Write a prompt first")
+            } else {
+                None
+            },
+        );
         if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Regenerate##review-regenerate", icon::ZAP)) {
             actions.push(Action::Review(ReviewAction::Regenerate {
                 id: item.id,

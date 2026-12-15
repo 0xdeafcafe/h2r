@@ -27,6 +27,8 @@ use crate::{agent_glue, editor_bots, hud_kit};
 
 mod adviser;
 mod announcer;
+#[cfg(any(feature = "gpu", test))]
+mod headlights;
 mod native;
 mod objective;
 mod score;
@@ -77,6 +79,8 @@ struct Plan {
     traversal: bool,
     #[serde(default)]
     native: Option<native::Intent>,
+    #[serde(default)]
+    flyover: i8,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,10 +145,13 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if !(-1..=1).contains(&self.flyover) || (self.flyover != 0 && self.native.is_none()) {
+            return Err(invalid("flyover needs native crews and direction -1, 0 or 1"));
+        }
         if let Some(intent) = self.native {
             intent.check(self)?;
         }
-        if !(1..=4).contains(&self.squad_size) || self.arrivals.len() > 4 {
+        if (self.native.is_none() && !(1..=4).contains(&self.squad_size)) || self.arrivals.len() > 4 {
             return Err(invalid(
                 "squad_size must be 1..4 with at most four arrivals",
             ));
@@ -646,7 +653,7 @@ impl Encounter {
         }
         let native_started = if let Some(n) = &mut self.native {
             let was_active = n.activated;
-            n.advance(m, calls)?;
+            n.advance(m, calls, tick)?;
             if self.stopped || !n.activated {
                 return Ok(());
             }
@@ -679,7 +686,8 @@ impl Encounter {
         if self.native.is_some() || self.pilot.is_some() {
             self.music.update(m, local.map(|b| b.at),
                 defenders.as_deref().unwrap_or(&[self.plan.point(self.plan.target)]),
-                !self.objective.secured.is_empty(), complete);
+                !self.objective.secured.is_empty() && defenders.as_ref().is_none_or(Vec::is_empty),
+                complete);
         }
         if let Some(zone) = secured {
             if let (Some(n), true, Some(body)) = (&self.native, complete, local) {
@@ -689,6 +697,8 @@ impl Encounter {
                 crate::rules::feature::bank_merit(body.player as u8, delta);
                 let title = if final_win { "Incursion complete" } else { "Site secured" };
                 hud_kit::notify(0, &format!("{title} +{delta}  Total {} Merit", self.merit.total));
+            } else if defenders.as_ref().is_some_and(|alive| !alive.is_empty()) {
+                hud_kit::notify(0, "Intel recovered. Clear the defenders to deliver.");
             } else {
                 hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
             }
@@ -778,6 +788,11 @@ impl Encounter {
 }
 
 fn authority(m: &dyn GuestMemory) -> Result<i8, RpcError> {
+    if editor_bots::requested().is_none() {
+        let team = editor_bots::local_incursion_team(m)
+            .ok_or_else(|| unavailable("no owned solo Incursion round on this console"))?;
+        return Ok(if team == 0 { 1 } else { 0 });
+    }
     if !editor_bots::requested().is_some_and(|r| r.count == 0) || agent_glue::remote_live_game(m) {
         return Err(unavailable(
             "start a private Incursion host with h2 play --level incursion",
@@ -844,6 +859,9 @@ fn apply(
     match req {
         Request::Start(plan) => {
             plan.check()?;
+            if editor_bots::requested().is_none() && plan.native.is_none() {
+                return Err(unavailable("local Incursion requires native squads"));
+            }
             if let Some(e) = current.as_ref().filter(|e| e.plan.epoch == epoch)
                 && (index <= e.plan.index
                     || (!e.complete() && !e.stopped)
@@ -907,6 +925,8 @@ fn apply(
 }
 
 pub(super) fn install(agent: &Agent, calls: Shared) {
+    #[cfg(feature = "gpu")]
+    headlights::install(agent);
     let slot = Arc::new(Mutex::new(None::<Encounter>));
     let status = Arc::clone(&slot);
     let status_calls = calls.clone();
@@ -994,7 +1014,7 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         let result = ctx.with_guest(|m| {
             if e.stopped {
                 if let Some(n) = &mut e.native {
-                    n.advance(m, &calls).map_err(unavailable)?;
+                    n.advance(m, &calls, tick).map_err(unavailable)?;
                 }
                 return Ok(());
             }

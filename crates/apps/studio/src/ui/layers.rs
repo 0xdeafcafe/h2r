@@ -235,11 +235,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             |p, t| app.drop_check(p, t),
         ));
         if id.solo_kind().is_some() {
-            let menu = {
-                let _style = theme::popup_style(ui);
-                ui.begin_popup_context_item()
-            };
-            if let Some(_menu) = menu {
+            if let Some(_menu) = controls::context_menu(ui, &format!("solo-{}", id.id())) {
                 let active = layers.solo() == Some(id);
                 let (title, explain) = if active {
                     ("Exit Solo", "Show the layers that were on before")

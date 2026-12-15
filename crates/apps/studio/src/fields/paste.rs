@@ -153,7 +153,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     let (cancel, apply) = crate::ui::controls::action_group(ui, |row| {
         let cancel = row.button("Cancel##review-cancel", theme::ButtonKind::Ghost) || ui.is_key_pressed(Key::Escape);
         let apply = count.is_some_and(|k| {
-            let _off = ui.begin_disabled_with_cond(k == 0);
+            let _off = theme::off_if(ui, k == 0, "No field would change");
             let label = format!("Paste {k} field{}##review-apply", if k == 1 { "" } else { "s" });
             row.button(&label, theme::ButtonKind::Primary)
         });

@@ -52,14 +52,16 @@ pub fn install(agent: &Agent, sim: SimHandle) {
     let s = sim.clone();
     agent.add_game_method(wire::PLAY, Access::Act, move |params, ctx| {
         let p: wire::PlayParams = parse(params)?;
-        s.writable_session(ctx)?;
-        play(&p.name, ctx.at.tick)
+        let out = s.writable_session(ctx).and_then(|_| play(&p.name, ctx.at.tick));
+        logged(wire::PLAY, &p.name, &out);
+        out
     });
     let s = sim.clone();
     agent.add_game_method(wire::STOP, Access::Act, move |params, ctx| {
         let p: wire::StopParams = parse(params)?;
-        s.writable_session(ctx)?;
-        stop(p.name.as_deref())
+        let out = s.writable_session(ctx).and_then(|_| stop(p.name.as_deref()));
+        logged(wire::STOP, p.name.as_deref().unwrap_or("every played script"), &out);
+        out
     });
     let s = sim.clone();
     agent.add_game_method(wire::SKIP, Access::Act, move |params, ctx| {
@@ -75,34 +77,64 @@ pub fn install(agent: &Agent, sim: SimHandle) {
     let s = sim.clone();
     agent.add_game_method(wire::SEEK, Access::Act, move |params, ctx| {
         let p: wire::SeekParams = parse(params)?;
-        if p.tick.is_some() {
-            s.writable_session(ctx)?;
+        // A poll (no tick) is asked every few frames while a burst runs:
+        // only a seek that asks for a tick is logged.
+        let asked = p.tick.map(|t| format!("{} to tick {t} from {}", p.name.as_deref().unwrap_or("the cutscene"), p.from.unwrap_or(0)));
+        if p.tick.is_some()
+            && let Err(e) = s.writable_session(ctx)
+        {
+            logged(wire::SEEK, asked.as_deref().unwrap_or(""), &Err(e.clone()));
+            return Err(e);
         }
         let tick = ctx.at.tick;
-        scrub::seek(p, |name| {
+        let out = scrub::seek(p, |name| {
             let played: Played = serde_json::from_value(play(name, tick)?)
                 .map_err(|e| unavailable(e.to_string()))?;
             Ok(played.name)
-        })
+        });
+        match &asked {
+            Some(what) => logged(wire::SEEK, what, &out),
+            None => {
+                if let Err(e) = &out {
+                    logging::warn!(target: "cinematic", "{} refused: {}", wire::SEEK, e.message);
+                }
+            }
+        }
+        out
     });
     let s = sim.clone();
     agent.add_game_method(wire::PAUSE, Access::Act, move |params, ctx| {
         let p: wire::PauseParams = parse(params)?;
-        if p.on.is_some() {
-            s.writable_session(ctx)?;
+        let what = match p.on {
+            Some(true) => "hold the simulation",
+            Some(false) => "run the simulation in real time",
+            None => "read",
+        };
+        let out = match p.on {
+            Some(_) => s.writable_session(ctx).and_then(|_| scrub::pause(p)),
+            None => scrub::pause(p),
+        };
+        if what != "read" || out.is_err() {
+            logged(wire::PAUSE, what, &out);
         }
-        scrub::pause(p)
+        out
     });
     let s = sim.clone();
     agent.add_game_method(wire::STEP, Access::Act, move |params, ctx| {
         let p: wire::StepParams = parse(params)?;
-        s.writable_session(ctx)?;
-        scrub::step(p)
+        let what = format!("{} ticks", p.ticks.unwrap_or(1));
+        let out = s.writable_session(ctx).and_then(|_| scrub::step(p));
+        logged(wire::STEP, &what, &out);
+        out
     });
     let s = sim.clone();
     agent.add_game_method(wire::RESTORE, Access::Act, move |params, ctx| {
         let p: wire::RestoreParams = parse(params)?;
-        s.writable_session(ctx)?;
+        if let Err(e) = s.writable_session(ctx) {
+            logged(wire::RESTORE, "put back", &Err(e.clone()));
+            return Err(e);
+        }
+        logging::info!(target: "cinematic", "{}: the scrub ends{}", wire::RESTORE, if p.loaded == Some(true) { " (the start was loaded)" } else { "" });
         // After a `state.load` of the checkpoint the machine is as it was:
         // no thread is ended. Without one only the scrubbed script's is.
         scrub::restore(p.loaded.unwrap_or(false), |name| {
@@ -115,6 +147,16 @@ pub fn install(agent: &Agent, sim: SimHandle) {
         let point = ctx.with_guest(|m| point_set(m, &p))?;
         answer(&point)
     });
+}
+
+/// One line in the game's log for an act: what was asked and what came of
+/// it, a refusal with its reason (docs/apps/studio/cinematics.md, "Play and
+/// stop").
+fn logged(method: &str, what: &str, out: &Result<Value, RpcError>) {
+    match out {
+        Ok(_) => logging::info!(target: "cinematic", "{method}: {what}"),
+        Err(e) => logging::warn!(target: "cinematic", "{method} refused ({what}): {}", e.message),
+    }
 }
 
 fn parse<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {

@@ -426,7 +426,16 @@ fn play_row(ui: &Ui, app: &App, r: &crate::app::recordings::Row, actions: &mut V
         .published
         .as_ref()
         .is_some_and(|s| s["state"] == "connected");
-    let disabled = ui.begin_disabled_with_cond(!paired || r.decoded.is_err());
+    let disabled = theme::off(
+        ui,
+        if !paired {
+            Some("Needs a paired game running")
+        } else if r.decoded.is_err() {
+            Some("This recording did not decode")
+        } else {
+            None
+        },
+    );
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Play on unit##recording-play", icon::RUN)) {
         actions.push(Action::Script(ScriptAction::PlayRecording {
             name: r.recorded.name.clone(),
@@ -474,7 +483,16 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     ui.input_text("##scripts-eval", &mut st.expression)
         .hint(format!("{} An expression, such as (+ 1 2)", icon::RUN))
         .build();
-    let disabled = ui.begin_disabled_with_cond(!paired || st.expression.trim().is_empty());
+    let disabled = theme::off(
+        ui,
+        if !paired {
+            Some("Needs a paired game running")
+        } else if st.expression.trim().is_empty() {
+            Some("Type an expression first")
+        } else {
+            None
+        },
+    );
     if crate::theme::ButtonKind::Secondary.draw(ui, "Evaluate in game##scripts-eval-run") {
         actions.push(Action::Script(ScriptAction::Eval {
             expression: st.expression.trim().to_owned(),
@@ -681,7 +699,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
         }
         None => {}
     }
-    let pick = ui.begin_disabled_with_cond(!dialogs);
+    let pick = theme::off_if(ui, !dialogs, "File dialogs are not available here");
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose…##scripts-doc", icon::FOLDER_OPEN))
         && let Some(p) = rfd::FileDialog::new()
             .set_title("Script documentation (hs_doc)")

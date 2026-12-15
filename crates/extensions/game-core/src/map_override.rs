@@ -1,5 +1,8 @@
 //! Editor map overrides and map identity through
 //! the VFS. Installed mods use their own content paths.
+mod incursion;
+pub use incursion::{IncursionLease, IncursionMount, PreparedIncursion};
+
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},

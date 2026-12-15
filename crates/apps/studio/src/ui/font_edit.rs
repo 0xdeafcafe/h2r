@@ -598,7 +598,7 @@ fn metrics(ui: &Ui, app: &mut App) {
     let (mut changed, mut entered) = (false, false);
     for (i, (name, unit_name)) in names[..3].iter().enumerate() {
         controls::field_row(ui, name, unit_name, column, |width| {
-            let _off = ui.begin_disabled_with_cond(shared);
+            let _off = theme::off_if(ui, shared, "This unit shares record 0: paint it first");
             let lo = i64::from(i16::MIN);
             let hi = i64::from(i16::MAX);
             changed |= theme::number_i64(ui, &format!("font-metric-{i}"), &mut typed[i], width.min(140.0), 0.1, lo, hi);

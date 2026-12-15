@@ -347,13 +347,13 @@ impl ConsoleUi {
                     if jobs::job_row(ui, job, self.selected == Some(id) && self.task.is_none(), task_of(job)) {
                         self.select_job(id, None);
                     }
-                    if let Some(_menu) = ui.begin_popup_context_item()
+                    if let Some(_menu) = controls::context_menu(ui, &format!("console-job-{id}"))
                         && let Some(path) = job["log_path"].as_str()
                     {
-                        if ui.menu_item("Reveal in Finder") {
+                        if theme::MenuEntry::new("Reveal in Finder").icon(icon::FOLDER_OPEN).show(ui) {
                             app.dispatch(Action::RevealPath(path.to_owned()));
                         }
-                        if ui.menu_item("Copy path") {
+                        if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
                             log::copy_text(ui, path);
                         }
                     }

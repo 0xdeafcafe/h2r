@@ -28,6 +28,7 @@ use tags::registry::{Field, FieldView, Hint, Kind};
 
 use super::{Cx, PanelState, Row, Settings, write_action};
 use crate::app::{Action, TagAction, TagDoc};
+use crate::app::shortcuts::{self, Command as K};
 use crate::theme;
 
 /// Recent colours kept, newest first.
@@ -513,20 +514,27 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             super::rich::stored_form(form)
         ));
     }
-    if let Some(_menu) = ui.begin_popup_context_item() {
-        if ui.menu_item(format!("Copy {}", hex(c))) {
+    if let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
+        let copy_label = format!("Copy {}", hex(c));
+        if theme::MenuEntry::new(&copy_label).icon(crate::theme::icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
             let mut s = cx.st.settings.clone();
             s.colour_clip = hex(c);
             cx.st.set_settings(s);
         }
         let clip = cx.st.settings.colour_clip.clone();
         let pasted = paste(form, &clip, c);
-        let _off = ui.begin_disabled_with_cond(pasted.is_none() || r.read_only.is_some());
+        let why = if let Some(why) = r.read_only {
+            Some(why)
+        } else if pasted.is_none() {
+            Some("Copy a colour first")
+        } else {
+            None
+        };
         let label = match &pasted {
             Some(_) => format!("Paste {clip}"),
             None => "Paste (copy a colour first)".into(),
         };
-        if ui.menu_item(label)
+        if theme::MenuEntry::new(&label).icon(crate::theme::icon::PLUS).key(&shortcuts::text(K::Paste)).why(why).show(ui)
             && let Some(p) = pasted
         {
             cx.write(r.address, encode(form, p, b), &f.name);
@@ -625,7 +633,7 @@ fn editor(
         open.form.word(),
         super::rich::stored_form(open.form)
     ));
-    let off = ui.begin_disabled_with_cond(read_only.is_some());
+    let off = theme::off(ui, read_only);
 
     // The picker: square, hue bar, alpha bar for a form with alpha, the
     // RGB, HSV and hex entries, and the file's value beside the new one.

@@ -437,6 +437,14 @@ pub struct Tab {
     pub preview: bool,
 }
 
+/// A tab menu's batch close ([`App::batch_close`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseBatch {
+    Others,
+    Right,
+    Saved,
+}
+
 /// The open tabs, in order, the one in front, and the order they were
 /// last in front (docs/apps/studio/frame.md, "Pages and focus").
 #[derive(Clone, Debug, Default)]
@@ -464,6 +472,9 @@ pub struct Tabs {
     /// HUD opened from the Engine menu with no screen or HUD picked
     /// ([`Self::hold`]). Closing the tab lets go.
     held: Vec<Doc>,
+    /// The tag tabs closed, the latest last: **Reopen closed tab** takes
+    /// the latest that is still a tag of the map.
+    closed: Vec<map::TagId>,
 }
 
 impl Tabs {
@@ -1013,6 +1024,73 @@ impl App {
         }
     }
 
+    /// Make a kept tab a preview tab again: the next preview replaces it
+    /// (the tab menu's **Unpin**).
+    pub fn unpin_doc(&mut self, doc: Doc) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc && t.doc != Doc::Map) {
+            tab.preview = true;
+        }
+    }
+
+    /// The documents a tab menu's batch close takes (docs/apps/studio/frame.md,
+    /// "Pages and focus"): only saved ones, never the map's tab, so no
+    /// close asks about edits. `Others` are every other tab's, `Right` the
+    /// tabs' after `doc`, `Saved` every tab's, `doc` included.
+    pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
+        let open = self.tabs.list();
+        let at = open.iter().position(|t| t.doc == doc);
+        open.iter()
+            .enumerate()
+            .filter(|&(i, t)| match batch {
+                CloseBatch::Others => t.doc != doc,
+                CloseBatch::Right => at.is_some_and(|at| i > at),
+                CloseBatch::Saved => true,
+            })
+            .map(|(_, t)| t.doc)
+            .filter(|&d| d != Doc::Map && !self.doc_dirty(d))
+            .collect()
+    }
+
+    /// Why a tab menu's batch close has nothing to close, if it has not.
+    pub fn batch_close_off(&self, doc: Doc, batch: CloseBatch) -> Option<&'static str> {
+        if !self.batch_close(doc, batch).is_empty() {
+            return None;
+        }
+        Some(match batch {
+            CloseBatch::Others => "No other saved document is open",
+            CloseBatch::Right => "No saved document to the right",
+            CloseBatch::Saved => "No saved document is open: save first",
+        })
+    }
+
+    /// The tag tab **Reopen closed tab** brings back: the latest closed
+    /// that is a tag of the open map and not open again.
+    pub fn reopenable(&self) -> Option<TagId> {
+        self.tabs
+            .closed
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.tags.tag(id).is_some() && !self.tabs.has(Doc::Tag(id)))
+    }
+
+    /// Why **Reopen closed tab** cannot run now.
+    pub fn reopen_off(&self) -> Option<&'static str> {
+        self.reopenable().is_none().then_some("No closed tag tab to reopen")
+    }
+
+    /// **Reopen closed tab** (Shift+Cmd+T): the latest closed tag tab, in
+    /// front.
+    pub fn reopen_closed(&mut self) {
+        let Some(id) = self.reopenable() else {
+            return self.info("No closed tag tab to reopen");
+        };
+        self.tabs.closed.retain(|&c| c != id);
+        if self.open_tag_beside(id) {
+            self.focus_tab(Doc::Tag(id));
+        }
+    }
+
     /// Open a tag of the open map in a kept tab just after the tab in
     /// front, which stays in front (a Cmd/Ctrl-click in a tag list). The
     /// scenario tag is the map's own tab. Whether a tab is open for it.
@@ -1388,6 +1466,8 @@ impl App {
         match doc {
             Doc::Tag(id) => {
                 self.fields_only.remove(&id);
+                self.tabs.closed.retain(|&c| c != id);
+                self.tabs.closed.push(id);
             }
             Doc::SourceAsset(index) => self.source_assets[index] = None,
             Doc::Map => {

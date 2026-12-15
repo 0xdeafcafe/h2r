@@ -310,7 +310,7 @@ impl render_bridge::map_load::Set for Glue {
             return render_bridge::map_load::Poll::Idle;
         }
         // In the frame start's order (`native_map_work`'s `native_bsp_publish`).
-        Host::begin_frame(self);
+        Host::begin_frame(self, mem);
         render_bridge::native_world::load_active_bsp(mem);
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         world_poll(
@@ -500,7 +500,7 @@ impl Host for Glue {
         true
     }
 
-    fn begin_frame(&self) {
+    fn begin_frame(&self, mem: &dyn GuestMemory) {
         let running = crate::native_map::running_name();
         let incursion = agent::hot::region::is_incursion(running.as_deref());
         let (retired, world) = {
@@ -517,7 +517,7 @@ impl Host for Glue {
         }
         if let Some(world) = world {
             let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
-            crate::instance_draw::frame_with_preload(preload);
+            crate::instance_draw::frame_with_preload(preload, Some(mem));
         } else if incursion {
             // No current world yet. Retire the last map's bodies without
             // starting first-use reads ahead of the BSP's material set.
@@ -530,10 +530,8 @@ impl Host for Glue {
 
     fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
         view: &frame_scene::View, placements: &[u16], select: Option<RenderCamera>) {
-        let live = || {
-            !native_render::bodies::published_instances().is_empty()
-                && agent::hot::region::is_incursion(crate::native_map::running_name().as_deref())
-        };
+        let groups = native_render::bodies::published_instances();
+        let live = || !groups.is_empty();
         // An empty cluster flood has no BSP work on ordinary maps.
         if view.clusters.is_empty() && !live() { return; }
         // The main view's camera cluster picks the setting a Halo 3 material
@@ -575,7 +573,7 @@ impl Host for Glue {
         // The materials' clock, which a mirror's own selection of this view
         // animates by too (`WorldPass::mirror_selection`).
         let time = native_render::layer_pass::render_time(&ReadMemory(mem));
-        let selection = if work == WorldWork::SunOnly {
+        let selection = if work == WorldWork::LiveOnly {
             Arc::new(WorldSelection::default())
         } else {
             let mut guard = ready.gpu();
@@ -595,7 +593,7 @@ impl Host for Glue {
         native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
             slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view.key.view },
             stage: Box::new(WorldPass {
-                work, selection, ready, camera: view.camera, cull_camera, stencil, cull: Some(layer_3_cull()),
+                work, groups, selection, ready, camera: view.camera, cull_camera, stencil, cull: Some(layer_3_cull()),
                 token: view_token(scene.id.frame, view.key.view.into()),
                 casters: scene.nearby_casters.iter()
                     .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key == view.key))
@@ -1233,16 +1231,17 @@ fn world_samples(view: bool, world: bool, missed: bool) -> Vec<frame_types::Targ
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorldWork {
     Geometry,
-    SunOnly,
+    LiveOnly,
 }
 
 /// A view looking away from Incursion's launch pad can still be full of
 /// built ground. Its moving map is fitted to this camera on every walk.
 fn world_work(parts: &[(Owner, u32)], live: impl FnOnce() -> bool) -> Option<WorldWork> {
-    if parts.is_empty() { live().then_some(WorldWork::SunOnly) } else { Some(WorldWork::Geometry) }
+    if parts.is_empty() { live().then_some(WorldWork::LiveOnly) } else { Some(WorldWork::Geometry) }
 }
 
 struct WorldPass {
+    groups: Vec<Arc<native_render::bodies::InstanceGroup>>,
     work: WorldWork,
     selection: Arc<WorldSelection>,
     ready: Arc<Ready>,
@@ -1408,7 +1407,7 @@ impl native_render::stage::Stage for WorldPass {
     /// The accumulation target when the view's selection samples it, or a
     /// reflection of this world may ([`world_samples`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        if self.work == WorldWork::SunOnly { return Vec::new(); }
+        if self.work == WorldWork::LiveOnly { return Vec::new(); }
         world_samples(
             self.selection.texaccum.is_some(),
             self.ready.texaccum.load(Ordering::Relaxed),
@@ -1427,8 +1426,8 @@ impl native_render::stage::Stage for WorldPass {
         if self.work == WorldWork::Geometry { h3_render::lights::set_view(self.view); }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world: geometry not uploaded at the stage") };
-        if self.work == WorldWork::SunOnly {
-            return self.record_sun(gpu, t, request);
+        if self.work == WorldWork::LiveOnly {
+            return self.record_live(gpu, t, request);
         }
         if !gpu.has_programs() { unimplemented!("world: fixed stage with no material programs") }
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
@@ -1464,7 +1463,7 @@ impl native_render::stage::Stage for WorldPass {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
             }
             native_render::level_world::encoded_world(t, culled.draws, culled.late, Some(culled.dispatch),
-                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun, None)
+                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun, None, Some((lens, &self.groups)))
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
@@ -1488,7 +1487,7 @@ impl native_render::stage::Stage for WorldPass {
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
         lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
-        if self.selection.texaccum.is_some() {
+        if !self.groups.is_empty() || self.selection.texaccum.is_some() {
             return false;
         }
         let mut guard = self.ready.gpu();
@@ -1514,9 +1513,7 @@ impl native_render::stage::Stage for WorldPass {
         let _multiview = native_render::program::multiview_scope();
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world stereo: geometry not uploaded at the stage") };
-        if self.work == WorldWork::SunOnly {
-            return self.record_sun(gpu, t, request);
-        }
+        debug_assert!(self.groups.is_empty());
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         let selection = &self.selection;
         if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
@@ -1537,7 +1534,7 @@ impl native_render::stage::Stage for WorldPass {
             }
             native_render::level_world::encoded_world(t, culled.draws, culled.late, Some(culled.dispatch),
                 gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun,
-                Some(native_render::stereo::single_pass::MULTIVIEW_MASK))
+                Some(native_render::stereo::single_pass::MULTIVIEW_MASK), None)
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
@@ -1552,30 +1549,24 @@ impl native_render::stage::Stage for WorldPass {
 }
 
 impl WorldPass {
-    /// An empty selection has no draw packets or occlusion pyramid. Keep
-    /// the sun's uploads ordered with the shadow draws, just as for a
-    /// normal world pass, without opening a colour pass for offscreen parts.
-    fn record_sun(
+    /// With every static part offscreen the same world pass still draws
+    /// live surfaces. Neither a sun nor a baked lightmap is required.
+    fn record_live(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, request: &ViewInputs,
     ) -> native_render::stage::StageWork {
-        // Retail has no moving map to update. Keep its no-world light notes.
-        if t.lighting != gfx::external::Lighting::Dynamic { return skipped(); }
         let view = ViewInputs { size: t.size, ..*request };
-        let Some(sun) = self.sun_frame(gpu, t, &view) else { return skipped() };
-        let writes: Vec<_> = sun.writes.iter().map(|(dst, offset, bytes)| {
-            (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64)
-        }).collect();
-        native_render::stage::StageWork::Encoded(gfx::external::ExternalEncoded {
-            ranges: 0,
-            draws: sun.draws(),
-            passes: sun.passes(),
-            commands: Box::new(move |encoder| {
-                for ((src, at), dst, offset, len) in &writes {
-                    encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
-                }
-                sun.record(encoder);
-            }),
-        })
+        let sun = self.sun_frame(gpu, t, &view);
+        let draws = gfx::external::ExternalDraws {
+            ranges: 0, packets: Vec::new(), discards: false,
+            writes: sun.iter().flat_map(|s| s.writes.iter().cloned()).collect(),
+        };
+        let lens = native_render::immersive::walking_camera()
+            .unwrap_or_else(|| native_render::camera::display_camera(self.camera, projection_factor()));
+        let [x, y, width, height] = stage_viewport(request, t.size);
+        let rect = gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 };
+        native_render::stage::StageWork::Encoded(native_render::level_world::encoded_world(
+            t, draws, Vec::new(), None, rect, sun, None, Some((lens, &self.groups)),
+        ))
     }
 
     /// The Lighting row's Dynamic value: this view's cascades and block,
@@ -3047,7 +3038,7 @@ mod tests {
     }
 
     #[test]
-    fn looking_away_from_the_incursion_pad_keeps_the_moving_shadow_pass() {
+    fn live_geometry_keeps_the_world_pass_when_the_starting_pad_leaves_view() {
         use native_render::{cull::Frustum, world::Aabb};
         let pad = Owner::Cluster(0);
         let resident = HashMap::from([(pad, vec![0])]);
@@ -3060,10 +3051,10 @@ mod tests {
             world_work(&parts, || live)
         };
         assert_eq!(select(0., true), Some(WorldWork::Geometry));
-        assert_eq!(select(-96., true), Some(WorldWork::SunOnly));
+        assert_eq!(select(-96., true), Some(WorldWork::LiveOnly));
         assert_eq!(select(0., true), Some(WorldWork::Geometry));
         assert_eq!(select(-96., false), None);
-        assert_eq!(world_work(&[], || true), Some(WorldWork::SunOnly), "empty cluster flood");
+        assert_eq!(world_work(&[], || true), Some(WorldWork::LiveOnly), "empty cluster flood");
     }
 
     /// A world whose parts read the accumulation target asks for it

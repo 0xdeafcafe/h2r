@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source); the map's own title and flag edits and an in-game seek are slices 4 and 5.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`, `keys`, `fade_at`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/ui/cinematic_marks.rs` (`overview`, `skim`), `crates/apps/studio/src/ui/cinematic_lanes.rs`, `crates/apps/studio/src/ui/cinematic_frame.rs` (`aim`, `frame`), `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`, `keys`, `fade_at`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/ui/cinematic_marks.rs` (`overview`, `skim`), `crates/apps/studio/src/ui/cinematic_lanes.rs`, `crates/apps/studio/src/ui/cinematic_frame.rs` (`aim`, `frame`), `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_timeline.rs`, `crates/apps/studio/src/ui/cinematics.rs` (`document`, `regions`), `crates/apps/studio/src/ui/cinematic_authored.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/apps/studio/src/app/cinematics/curves_edit.rs`, `crates/apps/studio/src/ui/cinematic_curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/{curves_tests,curves_edit_tests}.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -195,9 +195,55 @@ played before the first seek goes on. A start that will not load is an
 error that keeps the start (the panel says to Stop again; the API answers
 `REFUSED`). In the panel Stop runs on the seek thread without holding the
 frame: it ends the job running, drops the waiting ones and answers when the
-game has been put back. **Play in game** puts a scrub back first, then
-plays the scene from its top and, in a held game, lets the simulation run
-for the cutscene until Stop holds it again.
+game has been put back.
+
+**Play in game** puts a scrub back first, sends
+the scene's BSP ([The shot's BSP](#the-shots-bsp)), then plays the scene
+from its top and, in a held game, lets the simulation run for the cutscene
+until Stop holds it again (`api::cinematics::play_on`). Whether the game is
+held is `sim.mount`'s answer; when that read fails, the stance Studio
+published decides (`edit` is held), so a held game is never left held. The
+release goes through the seek thread when the playhead may drive the game,
+else straight to `cinematic.pause {on: false}`; a game that stays held is
+an error that says the cutscene does not run.
+
+| Studio's play (transport Play, Space, L) | The own game |
+|---|---|
+| Starts at a tick | lands there, then runs on in real time (`seek::Op::Run`, `Session::run_from`, `App::cinematic_seek_play`) |
+| Pauses (Space, K) or reaches the end | lands on the playhead, held (`App::cinematic_seek_follow`) |
+| Goes round (Loop, a continuous script) | starts over from the new tick |
+
+What the game said goes on the page and, when it fails, to the status bar
+and the Log, once a cause (`App::cinematic_say`): a drag or a held
+refusal that says the same thing every frame is said once, until something
+else is. A playhead with no game paired is Studio's alone and says so once
+in the status bar. A start the game cannot save (a game held by its frame
+gate that never reaches a safe point) says what failed, that nothing
+changed and to seek again (`seek::start_failed`).
+
+### The shot's BSP
+
+A Halo 2 scene script seldom switches the structure BSP itself: the script
+that calls its scenes does, first (`c08_intra3` runs `(switch_bsp_by_name
+deltacontrolroom_bsp3)`, then `c08_intra3_scene_01` to `_06`). Shown or
+played alone a scene would stay in the BSP the level started in, so Studio
+reads the switch as the map plays it (`app::cinematics::bsp`):
+
+| Order | Where | Gives |
+|---|---|---|
+| 1 | the scene's own literal `switch_bsp` / `switch_bsp_by_name` before the shot (`own_switch`) | that BSP |
+| 2 | the last literal switch before the call to the scene in a script that calls it, else in that one's callers, three levels up (`inherited`) | that BSP |
+| 3 | the BSP whose bounds hold the shot's camera point, or the cutscene flag its camera animation is put at (`anchor`, `holding`) | that BSP |
+
+A switch to an expression (`(switch_bsp (structure_bsp_index))`) is not
+followed. A level with one BSP has nothing to switch.
+
+| Who | When | What |
+|---|---|---|
+| The game | the seek that starts a scrub, after the start is saved, before the first burst (`seek::Session::bsp`, `Job::with_bsp`) | `sim.bsp.switch {bsp, queue: true}` with the scene's BSP (2, else 3 of the first shot), when it renders another; the burst's ticks take the switch and Stop's load puts the old one back. A game that will not switch runs nothing and keeps no start |
+| The game | **Play in game**, before `cinematic.play` | the same switch; a refusal plays nothing and says why |
+| The game | the scene's own switches (1) | it runs them itself |
+| Studio's view | the playhead goes into another shot (`App::cinematic_view_bsp`), once a shot | the inspector's **BSP** row for that shot; with Follow camera on, a shot whose camera is an animation is framed at the cutscene flag it is put at |
 
 The ruler and `cinematic.scrub {in_game: true, tick}` hold the playhead to
 the static length (a lower bound when a wait could not be timed) or the
@@ -263,6 +309,22 @@ source as it is now), drawn under the timeline as rows:
 | Actor | the first argument of a recording, custom or scenery animation, `object_create`, `object_teleport`, `object_destroy` or `ai_place` call (`set_piece::ACTOR_CALLS`), one row a name | the calls | Code; the argument order is the decompiled sources', not checked against the executable's parameter table |
 | Lines | `sound_impulse_start(_effect)`, `sound_impulse_trigger`, `sound_looping_start`, `ai_play_line*` and the title calls (`set_piece::LINE_CALLS`) | the calls | as Actor |
 | Calls | every other statement the script makes | the calls | Code |
+
+The inspector's **Set piece** section lists them (`ui::cinematics::set_piece`):
+
+| Row (`piece_row`, one `DENSE` row) | Shows | Tooltip |
+|---|---|---|
+| Actor | its name, a chip for its kind (`tracks_ui::badge`) and `placed` when the scenario places it, then what it plays by short name, faint, cut with `…` | the kind, where it comes from, and every source path whole |
+| Line | its time, then the call in words (`words::call_words`) | the words and the sound or text whole |
+| Cutscene flags (`chip_flow`) | a chip a flag, wrapping to the next line | what a flag is for |
+
+A short name is a tag path's last part, and an animation's graph and
+animation (`objects\characters\miranda\08_intra3\08_intra3 miranda_03`
+reads `08_intra3 miranda_03`; `words::short_source`, `tag_leaf`); timeline
+clips use the same. Script strings show one backslash between a path's
+parts, as the map holds them: the decompiled source writes `\\` and `\"`
+(`hs::source`), and `words::unescape` reads them back for the set piece's
+arguments, the clip labels and the script events' tooltips.
 
 The walk is the timeline's and keeps what the timeline drops: where each
 literal `(sleep N)` is, and whether it sits on the script's own sequence
@@ -459,7 +521,7 @@ The main menu's flythrough and its props are in the transport's **View** menu
 
 | Part | Does |
 |---|---|
-| Keys (`controls::icon_toolbar`) | to the start (Home), to the previous key (Up), play or pause Studio's play (Space), to the next key (Down), to the end (End). A key is an item edge of a track that is not left out (muted, or not soloed while another track is) or a marker (`cinematic_timeline::transport_marks`, `timeline::prev_mark`, `next_mark`) |
+| Keys (`controls::icon_toolbar`) | to the start (Home), to the previous key (Up), play or pause Studio's play (Space; the own game plays and holds with it, [Play and stop](#play-and-stop)), to the next key (Down), to the end (End). A key is an item edge of a track that is not left out (muted, or not soloed while another track is) or a marker (`cinematic_timeline::transport_marks`, `timeline::prev_mark`, `next_mark`) |
 | Loop | Studio's play goes round at the end, or at the range's out (`CinematicAction::Loop`; a continuous script always loops) |
 | Time | the playhead and the length as the timeline writes times (`View::time`, `timeline::time_in`): the timecode `mm:ss.ff` (30 frames a second), frames (`45f`) or seconds (`1.50s`); a click goes to the next. While the pointer skims, the skim's time in the accent. The in and out range after it with its clear button |
 | Snap | drags land on another item's edge within 6 points, else the ruler's minor step (`View::snapped`) |
@@ -500,10 +562,12 @@ field, popup, game capture, drag in progress or modifier has the keyboard
 
 ### The inspector
 
-What the game said last comes first: a line in green, or a failure as a red
-band that wraps, names what went wrong and offers the step that answers it
-(`words::game_problem`): **Seek again** lands the playhead again, **Stop
-again** retries the put back, **Dismiss** clears it (`CinematicAction::Dismiss`).
+What the game said last is a band across the top of the game view
+(`said_band`, `game_said`), at every width, the inspector's column shown or
+not: a line in green, or a failure in red that wraps, names what went wrong
+and offers the step that answers it (`words::game_problem`): **Seek again**
+lands the playhead again, **Stop again** retries the put back, **Dismiss**
+clears it (`CinematicAction::Dismiss`).
 
 The picked thing shows as rows (`shot_facts`, `item_facts`, `actor_facts`,
 `key_facts`), then its verbs: a shot's cut style and travel nudges, a call's
@@ -539,6 +603,15 @@ overview bar and ruler. The tracks scroll in a pane of their own
 (`##tl-tracks`); open tracks grow to fill the drawer, each by one factor and
 at most 1.75 times its own height (`fill_rows`), and what is left stays as
 grid down to the drawer's foot.
+
+The pane scrolls up and down only: the
+timeline's pan moves it sideways, so the headers stay in their column. The
+ruler and the tracks are one width: the pane keeps its scrollbar's lane
+whether the bar shows or not and the ruler leaves the same lane at its
+right, so a tick sits at one x in both (`canvas`). The pane moves the
+cursor only when an item follows it: an empty pane (no scenes, the outline
+shown) draws nothing, so Dear ImGui's check that a cursor move does not
+extend a window holds.
 
 | Overview bar (`cinematic_marks::overview`) | What it does |
 |---|---|
@@ -606,7 +679,7 @@ outside it the tracks are shaded. Showing another cutscene clears it.
 | Control | What it does |
 |---|---|
 | Trackpad pinch, Ctrl/Cmd + wheel | zoom about the pointer (`View::zoom_at`; a pinch by its magnification, `timeline::pinch_factor`, from the window's `PinchGesture`, `ui::interact::pinch_take`) |
-| Two-finger sideways scroll, Shift + wheel, side wheel, middle drag | pan |
+| Two-finger sideways scroll, Shift + wheel, side wheel, middle drag | pan, never before 0 s nor past the end (`View::clamp_pan`; a cutscene shorter than the canvas sits at the left edge). A view kept from another cutscene or a canvas that grew is held to the same edges each frame (`View::clamped`) |
 | Drag a clip | it keeps the point it was grabbed by under the pointer |
 | Empty canvas | a click scrubs and clears the pick |
 | **Follow camera** (**View**) | the Scene viewport looks through the playhead's camera (`App::cinematic_show`, `camera_at`) |
@@ -884,6 +957,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |
 | `cinematic.marker.remove` | `{index}` | `{removed, markers}` |
 | `cinematic.stage` | `{step_out?, time?: timecode\|frames\|seconds}` | `{step_out, time, tick, shown_time, setups: [{index, tick, end, point, lens}], active}` ([Live in a frame](#live-in-a-frame)) |
+| `cinematic.view` | `{zoom?, pan?: tick\|start\|end}` | `{zoom, pan, ticks}`: the timeline's zoom (points a tick, at most 40) and pan (the tick at the left edge), set first when given; the panel holds the pan to the cutscene on its next frame, so `end` lands the last tick at the right edge. A pan before the panel first fits the view needs `zoom` (`REFUSED`) |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |
 | `cine.set` | `{name?}` with one of `{recording: {name, channel, keys: [{tick, value, interp?}]}}` (one channel's keys replaced, no cutscene needed; answers the recording's channels; `cine.read`'s actors carry `recording` with every channel's keys), or one of `{shot, ticks}`, `{add_shot: {after, point, ticks, travel?}}`, `{point: {name, position?, orientation?}}`, `{undo: true}`, `{travel: {shot, ticks}}`, `{style: {shot, style}}`, `{move: {span, tick}}`, `{possess: actor}`, `{release: true}`, `{record: start or stop}`, `{preview: bool}`, `{follow: bool}`, `{menu: true}`, `{prop: {block, index, on?}}` | `{landed, why?, changed?, game?, take?, piece}` |
 | `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`; at the World view by default |

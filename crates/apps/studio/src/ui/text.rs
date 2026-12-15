@@ -775,7 +775,7 @@ impl TextUi {
         for label in rows.iter().filter(|label| label.text.to_lowercase().contains(&query)) {
             let first = label.text.lines().next().unwrap_or_default();
             let name = super::controls::fit_text(ui, first, ui.content_region_avail()[0]);
-            let _disabled = ui.begin_disabled_with_cond(selected.is_some() && selected != Some(label.id));
+            let _disabled = crate::theme::off_if(ui, selected.is_some() && selected != Some(label.id), "Another annotation is open: save or close it first");
             if ui.selectable_config(format!("{name}###map-annotation-{}", label.id))
                 .selected(selected == Some(label.id))
                 .build()
@@ -918,14 +918,14 @@ impl TextUi {
             ui.align_text_to_frame_padding();
             crate::theme::caption_label(ui, &position);
             ui.same_line_with_spacing(0.0, 8.0);
-            let _off = ui.begin_disabled_with_cond(self.page == 0);
+            let _off = crate::theme::off_if(ui, self.page == 0, "Already on the first page");
             if crate::theme::chevron_button(ui, "text-prev", "Previous page", crate::theme::Chevron::Left) && self.page > 0 {
                 self.page -= 1;
                 refresh = true;
             }
             drop(_off);
             ui.same_line();
-            let _off = ui.begin_disabled_with_cond(last >= total);
+            let _off = crate::theme::off_if(ui, last >= total, "Already on the last page");
             if crate::theme::chevron_button(ui, "text-next", "Next page", crate::theme::Chevron::Right) && last < total {
                 self.page += 1;
                 refresh = true;

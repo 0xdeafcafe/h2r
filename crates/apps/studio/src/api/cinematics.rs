@@ -332,14 +332,33 @@ pub(crate) fn play_on(app: &mut App, name: &str) -> Reply {
         app.cinematic_seek_call(seek::Op::Restore)
             .map_err(|why| err(code::REFUSED, format!("the game was not put back before playing (the start is kept, try again): {why}")))?;
     }
-    let held = game_call(app, crate::play::SIM_MOUNT, json!({}))
-        .map(|v| v["mounted"] == json!(false))
-        .unwrap_or(false);
+    // Whether the game is held. A read that fails is not "running": the
+    // stance the pairing published decides, so a held game is never left
+    // held because one read did not answer.
+    let held = match game_call(app, crate::play::SIM_MOUNT, json!({})) {
+        Ok(v) => v["mounted"] == json!(false),
+        Err(_) => app.pairing.held || app.pairing.published.as_ref().is_some_and(|p| p["stance"] == "edit"),
+    };
+    // The scene's BSP, which the script that calls it switches to first
+    // (app::cinematics::bsp): stored before the play, taken by the same
+    // ticks that run the scene.
+    if let Some(bsp) = app.cinematic_game_bsp() {
+        game_call(app, agent_proto::sim::method::BSP_SWITCH, json!({"bsp": bsp, "queue": true})).map_err(|e| {
+            err(code::REFUSED, format!("the scene plays in BSP {bsp} and the game did not switch to it, so it was not played: {}", e.message))
+        })?;
+    }
     let answer = game_call(app, agent_proto::cinematic::PLAY, json!({"name": name}))?;
     app.cinematics.playing = Some(name);
     if held {
-        app.cinematic_seek_call(seek::Op::Pause(false))
-            .map_err(|why| err(code::REFUSED, format!("the cutscene was sent, but the held game cannot run for it: {why}")))?;
+        // Through the seek thread when the playhead may drive the game,
+        // else the game's own call: either lets the simulation run.
+        let released = match app.cinematic_seek_gate() {
+            Ok(_) => app.cinematic_seek_call(seek::Op::Pause(false)).map(drop),
+            Err(_) => game_call(app, agent_proto::cinematic::PAUSE, json!({"on": false})).map(drop).map_err(|e| e.message),
+        };
+        released.map_err(|why| {
+            err(code::REFUSED, format!("the cutscene was sent, but the game stayed held, so it does not run (Stop the scene and Play in game again): {why}"))
+        })?;
         app.cinematics.play_released = true;
     }
     Ok(answer)

@@ -176,7 +176,7 @@ fn time_of_day(ui: &Ui, app: &mut App, st: &mut SkyUi) -> Option<String> {
     let help = "The hour the sun stands at (a cycle carries on from it); 0 and 24 are midnight";
     props::label(ui, "sky-hour", &Label { text: "Hour", unit: "h", help, mixed: false, shipped: None });
     {
-        let _off = ui.begin_disabled_with_cond(scripted);
+        let _off = crate::theme::off_if(ui, scripted, "The scenario's script sets the sun");
         if let Some(h) = slider(ui, "sky-hour", hour, 0.0, 24.0) {
             said = env::set_hour(app, h).err();
         }
@@ -307,7 +307,7 @@ fn sun_panel(ui: &Ui, app: &mut App) -> Option<String> {
     let [yaw, pitch] = custom.or_else(|| lights.map(|l| env::angles_of(l.sun))).unwrap_or([0.0, 45.0]);
     let strength = state.draft.strength;
     {
-        let _off = ui.begin_disabled_with_cond(scripted);
+        let _off = crate::theme::off_if(ui, scripted, "The scenario's script sets the sun");
         let help = "The sun's direction about the vertical, from +x; on the day's path the hour follows";
         props::label(ui, "sky-sun-yaw", &Label { text: "Yaw", unit: "\u{b0}", help, mixed: false, shipped: None });
         if let Some(y) = slider(ui, "sky-sun-yaw", yaw, 0.0, 360.0) {

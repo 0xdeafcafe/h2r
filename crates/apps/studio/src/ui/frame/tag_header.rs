@@ -605,12 +605,12 @@ impl Studio {
             (head.forward, keys::tip("Forward", "forward"), true, theme::Chevron::Right),
         ] {
             ui.set_cursor_screen_pos([sx + span.x, top]);
-            let off = ui.begin_disabled_with_cond(!can_step(app, forward));
+            let off = theme::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
             if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, &tip, dir) {
                 step(app, forward);
             }
             off.end();
-            history_menu(ui, app, here.as_deref());
+            history_menu(ui, app, here.as_deref(), if forward { "bench-forward" } else { "bench-back" });
         }
         {
             let x = (sx + head.divider).round() + 0.5;
@@ -626,12 +626,21 @@ impl Studio {
         }
         ui.set_cursor_screen_pos([sx + head.save.x, top]);
         let none = unsaved == 0 || !matches!(target, Writes::To(_)) || id.is_none();
-        let off = ui.begin_disabled_with_cond(none);
+        let why = if id.is_none() {
+            Some("Open a tag first")
+        } else if !matches!(target, Writes::To(_)) {
+            Some("Pick where edits go first")
+        } else if unsaved == 0 {
+            Some("Nothing to save")
+        } else {
+            None
+        };
+        let off = theme::off(ui, why);
         let kind = if none { theme::ButtonKind::Secondary } else { theme::ButtonKind::Primary };
         let pressed = kind.draw_sized(ui, format!("{SAVE}###tag-save"), SAVE_W);
         off.end();
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.tooltip_text(if none { "Nothing to save".to_owned() } else { keys::tip(&format!("Save to {scope_text}"), "save") });
+        if !none && ui.is_item_hovered() {
+            ui.tooltip_text(keys::tip(&format!("Save to {scope_text}"), "save"));
         }
         if pressed {
             app.dispatch(Action::Save);
@@ -754,8 +763,8 @@ fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
 /// The chain's links as a menu on Back and Forward (a right-click): the
 /// last [`frame::Chain::CAP`] places this page was at, newest first, each
 /// as its tag and tab (`battle_rifle › Model`); a pick goes there.
-fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
-    let Some(_menu) = ui.begin_popup_context_item() else { return };
+fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>, id: &str) {
+    let Some(_menu) = controls::context_menu(ui, id) else { return };
     let chain = &app.frame.chain;
     let mut go = None;
     for (i, link) in chain.links.iter().enumerate().rev() {
@@ -765,7 +774,7 @@ fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
             Some(lens) => format!("{name} \u{203a} {lens}"),
             None => name,
         };
-        if ui.selectable_config(format!("{text}###tag-history-{i}")).selected(chain.cursor == Some(i)).build() {
+        if theme::MenuEntry::new(&format!("{text}###tag-history-{i}")).checked(chain.cursor == Some(i)).show(ui) {
             go = Some(i);
         }
     }

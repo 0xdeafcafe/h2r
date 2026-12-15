@@ -261,6 +261,7 @@ impl List {
 
 /// A shader's level-of-detail table, as `0x0001bf50` and `0x00041040`
 /// read it.
+#[derive(Clone, Copy)]
 pub(super) struct Lod {
     pub(super) classification: u32,
     pub(super) levels: u32,
@@ -268,6 +269,19 @@ pub(super) struct Lod {
 }
 
 impl Lod {
+    /// [`Self::read`], remembered in `seen` by shader for the rest of one
+    /// walk: a walk reads no tag it could change, so a shader's table
+    /// reads the same each time (a part with no override reads its own
+    /// shader's twice). A refusal is not remembered.
+    pub(super) fn read_in(seen: &mut Vec<(u32, Self)>, shader: u32, read: impl FnOnce(u32) -> Result<Self>) -> Result<Self> {
+        if let Some(&(_, lod)) = seen.iter().find(|(s, _)| *s == shader) {
+            return Ok(lod);
+        }
+        let lod = read(shader)?;
+        seen.push((shader, lod));
+        Ok(lod)
+    }
+
     pub(super) fn read(m: &dyn GuestMemory, shader: u32) -> Result<Self> {
         let index = shader & 0xffff;
         if index > 0x7fff {

@@ -6,7 +6,7 @@
 //! material needs the map's shader library, read once a map.
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::GuestMemory;
 use native_render::effect_material::{self, Material, Resolved};
@@ -33,7 +33,7 @@ fn resolved(mem: &dyn GuestMemory, material: Material) -> Result<(Material, Reso
 /// ([`particle_material::stream_type`]) over the program's inputs, the
 /// stream format read from the table the guest reads (`0x0043f408`).
 fn particle_formats(mem: &dyn GuestMemory, inputs: &particle_material::Inputs, m: &Material) -> Result<[u32; 16], &'static str> {
-    let formats = StreamFormats::read(&Ro(mem)).ok_or("stream_formats_unread")?;
+    let formats = stream_formats(mem)?;
     let elements = formats.elements(particle_material::stream_type(inputs)).map_err(|_| "stream_format")?;
     let semantics =
         effect_material::program_semantics(&|a| mem.u32(a).ok(), &|a, n| mem.bytes(a, n).ok(), m.program.0, m.program.1)?;
@@ -88,9 +88,35 @@ struct Library {
     library: Option<Arc<Mutex<ShaderLibrary>>>,
     /// By (shader, layer, pass).
     particles: HashMap<(u32, u32, u32), Result<Arc<Particle>, particle_material::Refused>>,
+    /// The stream format table ([`StreamFormats::read`]), read at the
+    /// map's first particle setup: it is the image's (`0x0043f408`), which
+    /// the guest never writes, so a later read gives the same table.
+    formats: Option<Arc<StreamFormats>>,
 }
 
 static LIBRARY: LazyLock<Mutex<Library>> = LazyLock::new(Mutex::default);
+
+/// The map's [`Library`], emptied when the map changes.
+fn library() -> MutexGuard<'static, Library> {
+    let generation = render_bridge::native_map_work::generation();
+    let mut s = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+    if s.generation != Some(generation) {
+        *s = Library { generation: Some(generation), ..Library::default() };
+    }
+    s
+}
+
+/// The stream format table, read once a map ([`Library::formats`]); a
+/// read that fails is tried again at the next setup.
+fn stream_formats(mem: &dyn GuestMemory) -> Result<Arc<StreamFormats>, &'static str> {
+    let mut s = library();
+    if let Some(formats) = &s.formats {
+        return Ok(Arc::clone(formats));
+    }
+    let formats = Arc::new(StreamFormats::read(&Ro(mem)).ok_or("stream_formats_unread")?);
+    s.formats = Some(Arc::clone(&formats));
+    Ok(formats)
+}
 
 /// The particle material for `inputs`: the shader resolved once per
 /// (shader, layer, pass) ([`particle_material::resolve`]), the draw's
@@ -98,11 +124,7 @@ static LIBRARY: LazyLock<Mutex<Library>> = LazyLock::new(Mutex::default);
 /// ([`Particle::material`]). The map's shader library is read at the
 /// map's first particle setup, on the game thread: the setup waits for it.
 fn library_material(mem: &dyn GuestMemory, inputs: &particle_material::Inputs) -> Result<Material, &'static str> {
-    let generation = render_bridge::native_map_work::generation();
-    let mut s = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
-    if s.generation != Some(generation) {
-        *s = Library { generation: Some(generation), ..Library::default() };
-    }
+    let mut s = library();
     let library = match s.library.clone() {
         Some(library) => library,
         None => {

@@ -252,3 +252,35 @@ fn a_pinch_zooms_by_its_magnification() {
     assert_eq!(pinch_factor(-5.0), 0.5);
     assert_eq!(pinch_factor(f32::NAN), 1.0);
 }
+
+/// The view never shows before 0 s or past the end: a pan either way stops
+/// at the edge, a cutscene shorter than the canvas sits at the left, and a
+/// view kept from a longer cutscene comes back inside this one.
+#[test]
+fn the_view_never_scrolls_before_the_start_or_past_the_end() {
+    let mut v = View::default();
+    v.fit(300, 600.0);
+    v.zoom_at(4.0, 0.0, 300, 600.0);
+    let shown = 600.0 / v.zoom;
+    v.pan_by(10_000.0, 300, 600.0);
+    assert_eq!(v.pan, 0.0, "not before the first tick");
+    v.pan_by(-100_000.0, 300, 600.0);
+    assert!((v.pan - (300.0 - shown)).abs() < 1e-3, "the end at the right edge: {}", v.pan);
+    // Zoomed out past the cutscene's length: the left edge.
+    v.zoom_at(0.0001, 300.0, 300, 600.0);
+    assert_eq!(v.pan, 0.0);
+
+    let mut v = View::default();
+    v.fit(3000, 600.0);
+    v.zoom_at(8.0, 0.0, 3000, 600.0);
+    v.pan_by(-1e9, 3000, 600.0);
+    assert!(v.pan > 300.0);
+    let v = v.clamped(300, 600.0);
+    let shown = 600.0 / v.zoom;
+    assert!((v.pan - (300.0 - shown).max(0.0)).abs() < 1e-3, "{}", v.pan);
+    let mut nan = v;
+    nan.pan = f32::NAN;
+    assert_eq!(nan.clamped(300, 600.0).pan, 0.0);
+    // A view not fitted yet is left to its fit.
+    assert_eq!(View::default().clamped(300, 600.0).pan, 0.0);
+}

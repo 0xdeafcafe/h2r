@@ -182,6 +182,7 @@ state every cut setup's draws take
 | Textures | each bound stage's bitmap image (`0x000143c0`), an animated slot's at its frame over the slot's images (`0x0001b0a0`), the rasterizer data's bitmaps for engine textures 1, 9, 14 and 15, none for 4 and, after a reset, for every stage the implementation leaves | stage 0's bitmap image |
 | Constants (hardware slots, register + 96) | implementation 0's `c[18 + i]` (`0x00018eab`), then `0xae..0xb0`, the view matrix; its vertex defaults (`Material::defaults`, `0x00018e3b`) | `0xae..0xb0`, the identity |
 | Vertex program | program `class + 7` of implementation 0's `vrtx` | engine slot 4's program 0 |
+| Vertex formats | the stream type the setup declares over the program's inputs, from the stream format table `0x0043f408`: the image's, read at the map's first particle setup and kept for the map (`material_proof::stream_formats`) | |
 
 Not made, each a panic `unimplemented!("<kind>_material: <cause>")`
 (`render-bridge/src/effect_materials.rs`), never the guest's setup:

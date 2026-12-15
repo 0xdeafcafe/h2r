@@ -197,7 +197,7 @@ impl Palette {
                 let blocked = row["group"] == "ctrl";
                 let selected = app.forge_variants.armed.as_ref().is_some_and(|(a, r)| a == &asset && r == row);
                 let id = format!("{name}##{}", row["asset"].as_str().unwrap_or(""));
-                let _disabled = ui.begin_disabled_with_cond(blocked);
+                let _disabled = theme::off_if(ui, blocked, "Controls cannot be placed from here");
                 let picked = {
                     // Keep the full accessible label while painting it beside the thumbnail.
                     let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.; 4]);

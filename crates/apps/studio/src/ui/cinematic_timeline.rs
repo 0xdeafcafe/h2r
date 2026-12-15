@@ -655,7 +655,7 @@ fn ruler(
     }
     if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##tl-ruler-menu") {
         let at = STATE.with(|s| s.borrow().menu_at).unwrap_or(tool.playhead);
-        if ui.menu_item_enabled_selected_no_shortcut(&format!("Add a marker at {}##tl-marker-add", timeline::time_in(at, tool.view.time)), false, true) {
+        if theme::MenuEntry::new(&format!("Add a marker at {}##tl-marker-add", timeline::time_in(at, tool.view.time))).icon(icon::BOOKMARK_PLUS).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
         }
         ui.separator();
@@ -689,13 +689,16 @@ pub(super) fn range_items(ui: &Ui, tool: &CinematicsTool, ticks: u32, actions: &
     let set = |r: Option<(u32, u32)>| Action::Cinematic(CinematicAction::View(View { range: r, ..tool.view }));
     let in_ok = timeline::clamp_range((at, z), ticks).filter(|_| at < z);
     let out_ok = timeline::clamp_range((a, at), ticks).filter(|_| at > a);
-    if ui.menu_item_enabled_selected_no_shortcut("Set in at the playhead (I)##tl-in", false, in_ok.is_some()) {
+    let why = in_ok.is_none().then_some("Move the playhead before the out point first");
+    if theme::menu_item(ui, "Set in at the playhead (I)##tl-in", None, false, why) {
         actions.push(set(in_ok));
     }
-    if ui.menu_item_enabled_selected_no_shortcut("Set out at the playhead (O)##tl-out", false, out_ok.is_some()) {
+    let why = out_ok.is_none().then_some("Move the playhead after the in point first");
+    if theme::menu_item(ui, "Set out at the playhead (O)##tl-out", None, false, why) {
         actions.push(set(out_ok));
     }
-    if ui.menu_item_enabled_selected_no_shortcut("Clear in and out (X)##tl-clear", false, tool.view.range.is_some()) {
+    let why = tool.view.range.is_none().then_some("No in or out point is set");
+    if theme::menu_item(ui, "Clear in and out (X)##tl-clear", None, false, why) {
         actions.push(set(None));
     }
 }
@@ -934,7 +937,7 @@ pub(super) fn menu_items(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     let on_menu = tool.row().is_some_and(|r| r.name.eq_ignore_ascii_case(MENU_SCRIPT));
     if !on_menu {
-        if ui.menu_item_enabled_selected_no_shortcut("Open the main menu's flythrough##tl-menu", false, true) {
+        if theme::MenuEntry::new("Open the main menu's flythrough##tl-menu").icon(icon::FILM).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::OpenMenu));
         }
         return;
@@ -943,7 +946,7 @@ pub(super) fn menu_items(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     for (block, index, name) in app.cinematic_menu_props() {
         let on = tool.props.contains(&(block, index));
         let leaf = name.rsplit('\\').next().unwrap_or(&name).to_owned();
-        if ui.menu_item_enabled_selected_no_shortcut(format!("{leaf} ({index})##tl-prop-{index}"), on, true) {
+        if theme::MenuEntry::new(&format!("{leaf} ({index})##tl-prop-{index}")).checked(on).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::Prop { block, index, on: !on }));
         }
     }

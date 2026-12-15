@@ -42,7 +42,7 @@ impl Clock {
         let mut step = 0;
         let entered;
         {
-            let _off = ui.begin_disabled_with_cond(scripted);
+            let _off = theme::off_if(ui, scripted, "The scenario's script sets the sun");
             ui.set_next_item_width(72.);
             entered = ui.input_text("##day-clock", &mut self.value)
                 .enter_returns_true(true).auto_select_all(true).build();
@@ -176,7 +176,7 @@ pub(super) fn day(ui: &Ui, app: &mut App, clock: &mut Clock) {
     let mut said = None;
     clock.draw(ui, app, hour, scripted);
     let picked = {
-        let _off = ui.begin_disabled_with_cond(scripted);
+        let _off = theme::off_if(ui, scripted, "The scenario's script sets the sun");
         let mut time = (hour / 24.0).clamp(0.0, 1.0);
         if controls::sky_bar(ui, "env-time", &mut time, [width, DAY_HEIGHT]) {
             said = env::set_hour(app, time * 24.0).err();

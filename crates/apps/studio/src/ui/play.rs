@@ -480,7 +480,7 @@ impl PlayUi {
     }
 
     pub fn edit_switch(&mut self, ui: &Ui, view: &LinkView) {
-        let _disabled = ui.begin_disabled_with_cond(!view.state.can_edit());
+        let _disabled = theme::off_if(ui, !view.state.can_edit(), "Needs a game running with the level ready");
         let on = self.play.live_edits;
         if super::controls::switch(ui, "Send edits to game", "edit-switch", on) {
             self.play.request(Request::Edit(!on));
@@ -678,7 +678,7 @@ impl PlayUi {
         // Run the level from the editor camera or take control of a player.
         ui.same_line_with_spacing(0.0, 2.0);
         let walk_picked = {
-            let _off = ui.begin_disabled_with_cond(walk_off.is_some());
+            let _off = theme::off(ui, walk_off);
             super::controls::menu(ui, "", "walk-here-menu", "Walk here or simulate")
                 .and_then(|_list| super::controls::rich_rows(ui, &walk_rows(app.pairing.superbounce), false))
         };
@@ -876,7 +876,7 @@ impl PlayUi {
             .hint("a .h2variant or .rules file")
             .build();
         let path = self.mode_file.trim();
-        let disabled = ui.begin_disabled_with_cond(path.is_empty());
+        let disabled = theme::off_if(ui, path.is_empty(), "Type a .h2variant or .rules file first");
         if ButtonKind::Primary.draw(ui, "Use file") {
             chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
                 Mode::Script(path.to_owned())
@@ -978,14 +978,14 @@ impl PlayUi {
             self.play.grip_end_drag(app);
         }
         {
-            let _disabled = ui.begin_disabled_with_cond(!self.play.grip.can_undo());
+            let _disabled = theme::off_if(ui, !self.play.grip.can_undo(), "Nothing to undo");
             if ButtonKind::Secondary.draw(ui, "Undo##grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
-            let _disabled = ui.begin_disabled_with_cond(!self.play.grip.dirty());
+            let _disabled = theme::off_if(ui, !self.play.grip.dirty(), "No change to save");
             if ButtonKind::Primary.draw(ui, "Save##grip") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }

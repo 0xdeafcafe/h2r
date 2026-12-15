@@ -290,6 +290,20 @@ fn passage_response(d: &Design, history: &[Design], signals: [f32; 6]) -> f32 {
         + 0.12 * travel * sky
 }
 
+static FIT: OnceLock<fit::Policy> = OnceLock::new();
+
+// At spawn travel is neutral and no objective has been visited. Reuse
+// the learned shelter and span heads with a separate slot-zero stream.
+pub(in crate::director::live) fn opening(seed: u32, attempt: u32) -> (Design, Value) {
+    let mut x = context([0.5, 0.5, 0.5, 0., 0., 0.], &[]);
+    let mut rng = Stream((u64::from(seed) << 32) | u64::from(attempt));
+    vary(&mut x, &mut rng);
+    let scores = FIT.get_or_init(fit::train).predict(&x);
+    let mut design = decode(&scores, 0, None).design;
+    design.section = None;
+    (design, json!({"seed":seed,"attempt":attempt,"head_scores":scores}))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn select(
     seed: u32,
@@ -301,7 +315,6 @@ fn select(
     last_task: Option<Sequence>,
     strategy: Strategy,
 ) -> (Plan, Value) {
-    static FIT: OnceLock<fit::Policy> = OnceLock::new();
     let policy = FIT.get_or_init(fit::train);
     // At 0.6 wu over the centre line the common lower banks in
     // forerunner::passage sit at ±7.4 wu. Use their fixed cross-section
@@ -318,7 +331,19 @@ fn select(
         _ if history.is_empty() => 1,
         _ => 24,
     };
-    let mut draw = |_| {
+    // At sustained full drive or walk the scale head can saturate for
+    // every latent draw. After two equal scales let half the candidates
+    // explore with weaker travel evidence. Rank all against actual play.
+    let repeated = matches!(history, [.., a, b] if a.scale == b.scale);
+    let mut draw = |i| {
+        let travel_weight = if strategy == Strategy::Responsive && repeated && i % 2 == 1 {
+            0.25
+        } else {
+            1.0
+        };
+        for j in 1..=2 {
+            x[j] = (2. * signals[j] - 1.) * travel_weight;
+        }
         vary(&mut x, &mut rng);
         let y = match strategy {
             #[cfg(test)]
@@ -358,15 +383,16 @@ fn select(
                 rank.1.map(|d| d + preference + scale_bonus - repeat_cost),
             ),
             preference,
+            travel_weight,
         )
     };
-    let (plan, scores, (repeats, distance), _, preference) = (0..draws)
+    let (plan, scores, (repeats, distance), _, preference, travel_weight) = (0..draws)
         .map(&mut draw)
         .max_by(|a, b| prefer(&a.3, &b.3))
         .unwrap();
     let receipt = json!({
         "schema":"incursion-proposal-v1", "seed":seed, "slot":slot, "attempt":attempt,
-        "signals":signals, "history_len":history.len(), "draws":draws,
+        "signals":signals, "history_len":history.len(), "draws":draws, "travel_weight":travel_weight,
         "ranking":format!("{strategy:?}"), "affinity":distance.map(|_| preference),
         "previous_task":last_task,
         "passage_response":if strategy == Strategy::Responsive { passage_response(&plan.design, history, signals) } else { 0. },

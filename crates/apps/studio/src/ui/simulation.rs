@@ -230,7 +230,7 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     theme::group_header(ui, "Superbounce simulation");
     let busy = sim.busy();
     let count = {
-        let _off = ui.begin_disabled_with_cond(busy);
+        let _off = theme::off_if(ui, busy, "Wait for the run to finish");
         settings(ui, sim);
         batch(ui, sim, session)
     };
@@ -240,7 +240,16 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         }
         ui.set_item_tooltip("Stop and release the Spartans without saving");
     } else {
-        let _off = ui.begin_disabled_with_cond(busy || count == 0);
+        let _off = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the run to finish")
+            } else if count == 0 {
+                Some("No spots on this page to run")
+            } else {
+                None
+            },
+        );
         if theme::button(ui, "Run##sim-run", ButtonKind::Primary) {
             clicks.push(SimClick::Run);
         }
@@ -250,7 +259,16 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     }
     if sim.phase == Phase::Done {
         ui.same_line();
-        let _off = ui.begin_disabled_with_cond(busy || !sim.can_save());
+        let _off = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the run to finish")
+            } else if !sim.can_save() {
+                Some("Nothing to save: no run has finished with results")
+            } else {
+                None
+            },
+        );
         let label = if sim.saved.is_some() {
             "Saved"
         } else if busy {
@@ -497,7 +515,7 @@ fn replay(ui: &Ui, sim: &mut Sim) {
     }
     let room = ui.content_region_avail()[0];
     {
-        let _off = ui.begin_disabled_with_cond(last == 0.0);
+        let _off = theme::off_if(ui, last == 0.0, "Nothing recorded to replay");
         let label = if *playing {
             "Pause"
         } else if *cursor >= last || *cursor == 0.0 {

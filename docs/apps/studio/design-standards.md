@@ -627,10 +627,11 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 
 ## Menus
 
-Every bar dropdown and viewport popover is a rich menu
-(`ui/controls.rs` `rich_menu`, `rich_rows`, `rich_row`; drawn by
-`theme::menu_row`). A row is 44 pt tall (30 without an explainer) and
-reads left to right:
+Every menu draws one row, `theme::menu_row`: the bar dropdowns and
+viewport popovers as rich menus (`ui/controls.rs` `rich_menu`,
+`rich_rows`, `rich_row`), and every other menu item, a right-click menu's
+or a ⋯ menu's, as a `theme::MenuEntry` (or `theme::menu_item`). A row is
+44 pt tall (30 without an explainer) and reads left to right:
 
 ```text
 +--------------------------------------------------------------+
@@ -647,8 +648,10 @@ reads left to right:
 |---|---|
 | Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
 | Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
-| Right side | the shortcut in faint caption text; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
+| Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`theme::key_glyphs`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
 | Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
+| Danger | a destructive command (Delete, Remove, Clear, Discard) draws its icon and title in the error ink (`MenuEntry::danger`) |
+| Off | greyed, with its reason as the tooltip ([Control states](#control-states)) |
 | Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
 | Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
 | Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
@@ -706,7 +709,9 @@ The bar's game link pill opens its menu under it with right edges level
 open under the Content menu's button (`chain_row::popup_at`). A page can
 open the pill's menu with a state's button (`Fix::PairGame`).
 
-These stay at the mouse: context menus (a right click), the viewport's
+A right-click menu opens beside the item it belongs to, by the same
+rule (`controls::context_menu`): a tab's under the tab, a row's under the
+row. These stay at the mouse: a right click on empty space, the viewport's
 key menus (Add, the pie, Tool), and lists a menu's row opens (More's
 tool lists, View's grid steps, a package's Rename…), which open where
 that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
@@ -868,6 +873,25 @@ scrubs the value instead, the pointer an east-west arrow (Shift ten times
 faster, Alt a tenth); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
+
+A disabled control always says why: hovering it shows the reason as its
+tooltip, even while it is greyed.
+
+| Control | Takes its reason from |
+|---|---|
+| A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
+| A menu item | `theme::menu_item(ui, label, key, selected, why)` |
+| A catalogue row (bar menus, Content, command bar) | its `when` and `catalogue::off` |
+| A system menu item (macOS) | `State::why`, set as the item's tooltip |
+
+Nothing calls `begin_disabled` or passes a bare `false` as a menu item's
+enabled flag outside `theme.rs`. The test
+`theme::off_tests::every_disabled_site_says_why` scans the crate's sources and
+fails on any such call, and `native_rows_say_why_when_off` checks the menu
+tables. A reason is a short sentence in sentence case with no full stop.
+It names what is missing or what to do first: "Open a scenario first",
+"Needs a game running", "Nothing to undo". `shell.menus` answers each off
+item's `why`.
 
 A value that cannot change is read only (`theme::read_only`), never an
 input that refuses: its text faint, no frame and no hover, no scrub, and the not-allowed cursor over it. A field button in the scope

@@ -1381,7 +1381,7 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
     ui.set_cursor_screen_pos([at[0], row_y]);
     let paused = player.state.as_ref().is_none_or(|st| st.paused);
     let jump = (films::JUMP_S * tps) as u64;
-    let _off = ui.begin_disabled_with_cond(!live);
+    let _off = theme::off_if(ui, !live, "Needs the film playing in a game");
     if mark_button(ui, "films-back10", s, "Back 10 seconds [Left]", |dl, c, col| skip_mark(dl, c, col, false), false) {
         app.film_op(FilmOp::Seek(tick.saturating_sub(jump)));
     }
@@ -1584,7 +1584,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
             zoom_pick = Some(if i == 0 { 0.0 } else { 1.0 });
         }
         ui.same_line_with_spacing(0.0, 12.0);
-        let _p = ui.begin_disabled_with_cond(prev.is_none());
+        let _p = theme::off_if(ui, prev.is_none(), "This is the first screenshot");
         if controls::ghost(ui, "\u{2039} Previous", "films-prev")
             && let Some(p) = prev.clone()
         {
@@ -1592,7 +1592,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
         }
         drop(_p);
         ui.same_line();
-        let _n = ui.begin_disabled_with_cond(next.is_none());
+        let _n = theme::off_if(ui, next.is_none(), "This is the last screenshot");
         if controls::ghost(ui, "Next \u{203a}", "films-next")
             && let Some(p) = next.clone()
         {

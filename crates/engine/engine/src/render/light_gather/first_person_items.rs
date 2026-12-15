@@ -696,6 +696,8 @@ fn record_loop(
     let camo_keys = if by { camouflage_entries(m)? } else { Vec::new() };
     let holo_keys = if by { hologram_entries(m)? } else { Vec::new() };
     let count = m.i32(RECORD_COUNT)?;
+    // The shaders' level tables this walk read (`Lod::read_in`).
+    let mut lods = Vec::new();
     for n in 0..count.max(0) as u32 {
         let index = m.u16(RECORDS.wrapping_add(2 * n))?;
         if index == 0xffff {
@@ -803,7 +805,7 @@ fn record_loop(
                 continue;
             }
             let pixels = ((pixel as f32 * scratch.size) * screen) * alpha;
-            let lod = Lod::read(m, shader)?;
+            let lod = Lod::read_in(&mut lods, shader, |s| Lod::read(m, s))?;
             let level = lod.level(m, pixels)?;
             let layers = lod.layers(m, level)?;
             // The material's own shader at that level, and the shader's
@@ -811,7 +813,7 @@ fn record_loop(
             // Only a shader given as an argument gets the check; a shader
             // of none (-1) jumps past it (`0x000411c6`).
             if given && !part.native() {
-                let own = Lod::read(m, scratch.shader)?;
+                let own = Lod::read_in(&mut lods, scratch.shader, |s| Lod::read(m, s))?;
                 let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
                 if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
                     out.skipped.push(Skipped { record: index, part: Some(j), why: "the bit-21 shader skip".to_owned() });

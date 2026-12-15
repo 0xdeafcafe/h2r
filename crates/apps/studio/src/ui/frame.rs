@@ -1399,22 +1399,22 @@ impl Studio {
         // The field sheet is data: the compact density.
         let _dense = theme::density(ui, theme::Density::Compact);
         // Its panes stand on the document's edge (`grid::EDGE`).
-        let inner = theme::space().window_padding;
-        let mut padding = inner;
+        let mut padding = theme::space().window_padding;
         padding[0] = super::tags::grid::EDGE;
-        let _pad = ui.push_style_var(StyleVar::WindowPadding(padding));
+        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             // Only this window takes it, not its panes and popups: they
-            // get the density's padding back, pushed and popped inside the
-            // window so the scopes close in order.
-            let _inner = ui.push_style_var(StyleVar::WindowPadding(inner));
+            // draw with the usual padding again (a token pushed outside the
+            // window cannot end inside it).
+            let _usual = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
             super::interact::panel(ui, super::interact::Panel::TagData);
             if lost_tag(ui, app) {
                 return;
             }
             super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
         });
+        drop(pad);
     }
 
     /// The Place lens: the selected placement's position, rotation,

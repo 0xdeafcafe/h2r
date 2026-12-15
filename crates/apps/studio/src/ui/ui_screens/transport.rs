@@ -129,12 +129,9 @@ pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
         row.item(SPEED_W, |ui| controls::value_bar(ui, "ui-speed", &mut t.speed, SPEED_W, speed));
         let active = t.active;
         row.item(theme::checkbox_width(row.ui(), "Onion##ui-onion"), |ui| {
-            let _off = ui.begin_disabled_with_cond(!active);
+            let _off = theme::off_if(ui, !active, "Play or scrub a transition to show its other poses");
             theme::checkbox(ui, "Onion##ui-onion", &mut t.onion)
         });
-        if !active && row.ui().is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            row.ui().set_item_tooltip("Play or scrub a transition to show its other poses");
-        }
         if row.button("Rest##ui-rest", theme::ButtonKind::Secondary) {
             t.playing = false;
             t.active = false;

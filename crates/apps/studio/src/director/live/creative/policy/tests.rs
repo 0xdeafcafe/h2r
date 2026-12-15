@@ -4,6 +4,31 @@ use std::collections::BTreeSet;
 const NEUTRAL: [f32; 6] = [0.5, 0.5, 0., 0., 0., 0.];
 
 #[test]
+fn sustained_travel_still_allows_changes_of_scale() {
+    for (signals, preferred) in [
+        ([1., 1., 0., 0., 0., 0.], Scale::Wide),
+        ([0., 0., 1., 0., 0., 0.], Scale::Compact),
+    ] {
+        let mut varied = 0;
+        for seed in 0..32 {
+            let mut history = vec![opening(seed, 0).0];
+            let mut task = None;
+            for slot in 1..=MAX_INDEX {
+                let (plan, _) = propose_with_menu(seed, slot, signals, &history, 0, MenuOptions::default(), task);
+                if slot == 1 {
+                    assert_eq!(plan.design.scale, preferred);
+                    history.clear();
+                }
+                history.push(plan.design);
+                task = Some(plan.sequence);
+            }
+            varied += usize::from(history.iter().any(|d| d.scale != preferred));
+        }
+        assert!(varied >= 24, "{preferred:?}: {varied} varied journeys");
+    }
+}
+
+#[test]
 fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
     for bits in 0u32..12 {
         let menu = MenuOptions::try_from(bits).unwrap();

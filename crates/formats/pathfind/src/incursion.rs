@@ -20,9 +20,24 @@ pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
     ]
 }
 
-/// Fill from the control back toward the crest, on the checked strip.
-pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; 3] {
-    std::array::from_fn(|i| [x - 3. * i as f32, y, z])
+pub const LANDING_GUARDS: usize = 3;
+pub const MAX_DEFENDERS: usize = 7;
+
+/// Fill the landing from the control back toward the crest. The second
+/// group climbs from below the Marine on the same supported flight.
+pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
+    std::array::from_fn(|i| {
+        if i < LANDING_GUARDS {
+            [x - 3. * i as f32, y, z]
+        } else {
+            let down = 12. + 6. * (i - LANDING_GUARDS) as f32;
+            [x - 10. - down, y, z - down * (3.5 / 36.)]
+        }
+    })
+}
+
+pub fn defender_surface(i: usize) -> usize {
+    if i < LANDING_GUARDS { 3 } else { 2 }
 }
 
 pub const EYE_HEIGHT: f32 = 0.6;
@@ -203,7 +218,15 @@ mod tests {
                 assert_eq!(crew, [crest - 4.5, y as f32, 7.0625]);
                 assert_eq!(defender, [crest + 10., y as f32, 7.5]);
                 let control = q[3][1][0] - 1.;
-                assert_eq!(defenders(defender).map(|p| control - p[0]), [2., 5., 8.]);
+                let posts = defenders(defender);
+                assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 24., 30., 36., 42.]);
+                for (i, [x, py, z]) in posts.into_iter().enumerate() {
+                    let face = q[defender_surface(i)];
+                    let [[a, _, lo], [b, _, hi], ..] = face;
+                    assert!(x > a && x < b && py == crew[1]);
+                    assert!((z - (lo + (hi - lo) * (x - a) / (b - a))).abs() < 0.001);
+                    assert!((x - crew[0]).abs() > 3.);
+                }
                 let rib = [
                     [-1., 0., 0., -crest - 0.1],
                     [1., 0., 0., crest + 0.11],

@@ -172,6 +172,14 @@ impl GameCtx<'_> {
         self.epoch
     }
 
+    /// A read-only check for hooks that outlive this tick and must stop
+    /// acting on the game after a new map or a snapshot restore.
+    pub fn edit_epoch_guard(&mut self) -> impl Fn() -> bool + Send + Sync + 'static + use<> {
+        let epoch = self.edit_epoch();
+        let lifetime = self.edit_lifetime();
+        move || lifetime.load(Ordering::Acquire) == epoch
+    }
+
     pub(crate) fn edit_lifetime(&mut self) -> Arc<AtomicU64> {
         let epoch = self.epoch;
         self.map_lifetime.get_or_insert_with(|| Arc::new(AtomicU64::new(epoch))).clone()
@@ -442,6 +450,9 @@ struct State {
     snapshots: Option<Box<dyn Snapshots>>,
     /// Saves and loads waiting for a quiescent slice boundary.
     snap_jobs: VecDeque<snap::Job>,
+    /// When an unmounted simulation last passed its frame gate
+    /// ([`Agent::at_rest_gate`]): the boundary its snapshots wait for.
+    rest_gate: Option<Instant>,
     /// Game methods' answers still coming ([`GameCtx::defer`]).
     deferred: Vec<Deferred>,
     /// Work run at every tick ([`Agent::add_ticker`]), by name.

@@ -33,6 +33,21 @@ The first-person owner goes through the first-person producer. The frame produce
 
 The owner is left out as a child as well as a root: a vehicle the player rides draws without its seated owner (`Walk::visit` skips the child that is the view's first-person owner when the geometry is mounted). The owner's rows name first-person models (arms, hands) that the first-person producer mounts, not the objects' coverage, so preparing them would refuse the whole vehicle (`node maps: model .. is not mounted`) and hide it from its rider.
 
+#### How the walk reads memory
+
+The overlay (`setup::staged::Staged`) sits over the sim's view of the guest (`sim_view::SimOwned`). Its reads cost by call, not by byte, so the walk reads in blocks where one read gives the same bytes:
+
+| Read | How | Code |
+|---|---|---|
+| a range in no written page | the base's bytes | `Staged::read` |
+| a range the walk wrote whole (a record, a palette row, a group row) | the overlay's bytes; the base is not read | `Staged::read`, `Page::all_written` |
+| a range written in part | the base's bytes, then the written ones over them, one 64-byte mask word at a time | `Page::overlay` |
+| a node matrix (52 bytes), a record's palette or single matrix | one read; a range that does not read whole is read word by word, so a fault names the same word | `native_world::Mem::read_bytes`, `object_nodes::node_rows` |
+| the 32 group rows the reset zeroes | one write | `setup::reset_records` |
+| a shader's level table in the item build | once a shader for the whole record loop | `first_person_items::record_loop`, `items::Lod::read_in` |
+
+The record loop's tables live only for one walk, which writes no tag, so nothing outlives a frame and a map change or a tag edit has nothing to drop. A read the overlay answers whole is not a guest read and is not counted by the read census (`engine::read_census`).
+
 #### The LOD and permutation rows across frames
 
 Retail keeps two rows per object and view (`[0x004ba050]` 0 to 3) in the object's lighting record (`[0x00509434]`), and the setup reads last frame's before it writes this frame's:

@@ -1260,7 +1260,8 @@ pub(crate) fn run_with_theater(
         boot::incursion_menu::unavailable(reason);
         None
     } else {
-        Some(replay.install(closer.clone(), opts.disc.clone(), opts.data_root.clone()))
+        let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
+        Some(replay.install(closer.clone(), banner, opts.disc.clone(), opts.data_root.clone()))
     };
     // Lab games have their own external Director and lifetime.
     let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
@@ -1270,6 +1271,8 @@ pub(crate) fn run_with_theater(
         None
     };
     let game_returned = companion.as_ref().map(incursion::Companion::on_game_return);
+    #[cfg(unix)]
+    let active_menu = menu_launch.clone();
     let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
@@ -1346,6 +1349,10 @@ pub(crate) fn run_with_theater(
         if let (Ok(report), Some(notify)) = (&r, game_returned) {
             notify(&report.outcome);
         }
+        #[cfg(unix)]
+        if let (Ok(report), Some(menu)) = (&r, active_menu) {
+            menu.game_returned(&report.outcome);
+        }
         // As `h2 run` does: the kernel's storage may outlive the run (or never
         // drop), so store its pending write metadata at a normal exit, whether
         // the run ended well or not. See docs/runtime/vfs/storage.md "Write metadata".
@@ -1364,6 +1371,11 @@ pub(crate) fn run_with_theater(
     });
     // Keep the play log open through the companion's final diagnostics.
     let director = companion.map(incursion::Companion::finish).transpose();
+    #[cfg(unix)]
+    let director = {
+        let session = menu_launch.as_ref().map(incursion_menu::Menu::finish).transpose();
+        director.and(session)
+    };
     // The console back as it was (a restart below must not inherit the
     // session's pipes), and the last summary written.
     if let Some(session) = play_session.take() {
@@ -1390,7 +1402,7 @@ pub(crate) fn run_with_theater(
     drop(cloud);
     drop(session);
     #[cfg(unix)]
-    if let Some(restart) = menu_launch.as_ref().and_then(|pending| pending.get()) {
+    if let Some(restart) = menu_launch.as_ref().and_then(|menu| menu.network.get()) {
         println!("play: starting private Incursion");
         return restart().map_err(anyhow::Error::msg);
     }

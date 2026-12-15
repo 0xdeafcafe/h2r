@@ -336,16 +336,12 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     from.sort();
     from.dedup();
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(from.is_empty());
+    let off = theme::off_if(ui, from.is_empty(), "No package holds a saved change of this tag");
     if controls::ghost(ui, "Copy to\u{2026}", "changes-copy-open") {
         crate::ui::controls::open_popup_below(ui, COPY);
     }
     off.end();
-    ui.set_item_tooltip(if from.is_empty() {
-        "No package holds a saved change of this tag"
-    } else {
-        "Write this tag's saved changes to another package, verified, then offer to remove them from the first"
-    });
+    ui.set_item_tooltip("Write this tag's saved changes to another package, verified, then offer to remove them from the first");
     if let Some(_p) = crate::ui::controls::begin_popup_below(ui, CHECKPOINT) {
         ui.text("Name the draft as it is now");
         ui.set_next_item_width(240.0);
@@ -364,7 +360,8 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
         for f in &from {
             ui.text_disabled(format!("From {f}"));
             for (to, name) in packages.iter().filter(|(p, _)| p != f) {
-                if ui.menu_item(format!("{name}##copy-{f}-{to}"))
+                let label = format!("{name}##copy-{f}-{to}");
+                if theme::MenuEntry::new(&label).show(ui)
                     && let Some(tag) = &tag_ref
                 {
                     match app.copy_changes(tag, f, to) {

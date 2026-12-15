@@ -13,7 +13,7 @@ use dear_imgui_rs::{DrawListMut, MouseButton, MouseCursor, Ui, WindowHoveredFlag
 use crate::app::cinematics::timeline::{self, Kind, Track, View};
 use crate::app::cinematics::{CinematicAction, CinematicsTool};
 use crate::app::Action;
-use crate::theme;
+use crate::theme::{self, icon};
 
 use super::cinematic_timeline::{HEAD, fill};
 
@@ -235,14 +235,14 @@ pub(super) fn ruler_markers(
         && let Some(i) = picked
     {
         ui.text_disabled(&list[i].name);
-        if ui.menu_item_enabled_selected_no_shortcut("Go to it##tl-marker-go", false, true) {
+        if theme::MenuEntry::new("Go to it##tl-marker-go").icon(icon::CROSSHAIR).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::Scrub(list[i].tick)));
             actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Rename\u{2026}##tl-marker-rename", false, true) {
+        if theme::MenuEntry::new("Rename\u{2026}##tl-marker-rename").icon(icon::PENCIL_RULER).show(ui) {
             STATE.with(|s| s.borrow_mut().rename = true);
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Remove##tl-marker-remove", false, true) {
+        if theme::MenuEntry::new("Remove##tl-marker-remove").icon(icon::TRASH).danger().show(ui) {
             actions.push(Action::Cinematic(CinematicAction::MarkerRemove(i)));
         }
     }

@@ -2,12 +2,13 @@
 //! median to the high cuts in the cliff. Each stone is a closed solid.
 
 use super::super::{Approach, WEB_OFFSETS};
-use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, site};
+use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, Opening, place_on_chord, site};
 use site::{Face, Hull};
 
 mod approach;
 mod cliff;
 mod fold;
+mod launch;
 
 const FORK: f32 = 43.;
 
@@ -185,7 +186,14 @@ impl Section {
 impl Layout {
     pub(super) fn monuments(&self, kit: &mut Kit) -> Result<Vec<String>, String> {
         if self.index == 0 {
-            self.approach(kit);
+            match self.opening() {
+                None => self.approach(kit),
+                Some(Opening::Facility | Opening::Terrace) => {
+                    self.launch(kit);
+                    self.spire(kit);
+                }
+                Some(Opening::Beach | Opening::Alpine) => {}
+            }
         } else if let Some(shape) = self.design.shape {
             self.buried_fork(kit, shape);
         } else {
@@ -515,25 +523,7 @@ impl Layout {
                 .shape
                 .filter(|_| self.design.exit == Exit::Tunnel && (1..=5).contains(&i));
             for s in [-1., 1.] {
-                // Lower bevel, shadow course, broad wall, cornice.
-                bank.cut(
-                    MASS,
-                    [0., 8.],
-                    s,
-                    &[[7.4, -1.], [9.8, -1.], [9.8, 2.3], [8.3, 2.3], [7.4, 0.74]],
-                );
-                bank.cut(
-                    PANEL,
-                    [0., 8.],
-                    s,
-                    &[[8.3, 2.3], [10., 2.3], [10., h], [8.3, h]],
-                );
-                bank.cut(
-                    SLOT,
-                    [0.45, 7.55],
-                    s,
-                    &[[8.13, 2.5], [8.32, 2.5], [8.32, 3.3], [8.13, 3.3]],
-                );
+                bank.passage_wall([0., 8.], s, h);
                 if tunnel.is_none() && (i % 2 == 0 || i == 7) {
                     bank.bevel(MASS, [0., 1.15], s, [7.1, 8.55], [-0.5, h], 0.36);
                     bank.cut(
@@ -715,6 +705,53 @@ fn assert_inert<'a>(hulls: impl IntoIterator<Item = &'a Hull>) {
 mod tests {
     use super::*;
     use crate::director::live::place::{Design, Side, seam};
+
+    #[test]
+    fn opening_shells_clear_the_pad_and_frame_different_views() {
+        use crate::director::live::place::Scale;
+
+        for (exit, scale, mode) in [
+            (Exit::Tunnel, Scale::Compact, Opening::Facility),
+            (Exit::Tunnel, Scale::Wide, Opening::Terrace),
+            (Exit::Pass, Scale::Compact, Opening::Alpine),
+            (Exit::Pass, Scale::Wide, Opening::Beach),
+        ] {
+            for (side, value) in [(Side::North, 0), (Side::South, 255)] {
+                let layout = Layout::start(Design {
+                    exit,
+                    scale,
+                    side,
+                    shape: Some([value; 8]),
+                    ..Default::default()
+                });
+                assert_eq!(layout.opening(), Some(mode));
+                // solve also checks the two roads, the walk and the shutter.
+                let place = layout.solve().unwrap();
+                let blocked = |from, to| {
+                    place
+                        .instances
+                        .iter()
+                        .flat_map(|i| &i.hulls)
+                        .any(|h| hits(h, from, to))
+                };
+                for x in [-6.5, 0., 6.5] {
+                    for y in [-6.5, 0., 6.5] {
+                        assert!(!blocked([x, y, 0.04], [x, y, 3.2]), "{mode:?} at {x},{y}");
+                    }
+                }
+                let roof = |y| blocked([0., y, 0.75], [0., y, 18.]);
+                assert_eq!(
+                    roof(0.),
+                    matches!(mode, Opening::Facility | Opening::Terrace)
+                );
+                assert_eq!(roof(-5.8), mode == Opening::Facility);
+                assert_eq!(
+                    blocked([0., 0., 0.75], [0., -10., 0.75]),
+                    mode == Opening::Facility
+                );
+            }
+        }
+    }
 
     // Clip a full sightline against the published planes. Checking only
     // the roof centre would miss a cornice cutting across the view.
