@@ -174,7 +174,7 @@ slice fixes its row's sets, and `Access` proves them).
 | 10 | `objects_before_physics` | `tick_phases::object_walks` (Port) | physics | objects, physics |
 | 11 | `havok_step` | `sim_havok::step` | objects | physics, objects |
 | 12 | `objects_after_physics` | `tick_phases::object_walks` (Port) | physics, players, game | objects, effects, lights, rng, physics |
-| 13 | `objects_final` | `tick_phases::object_walks` (Port) | | objects, effects, lights (`b8460` runs `bee60`, which ends the object's effects and deletes its lights) |
+| 13 | `objects_final` | `tick_phases::object_walks` (Port) | | objects, effects, lights (the free tree `b8460`, a typed entry over `sim_objects::object_delete::free_tree`, calls `bee60`, which ends the object's effects and deletes its lights) |
 | 14 | `game_save_update` | `sim_havok::activity` | players | physics |
 | 15 | `effects` | `sim_effects::walk` | objects | effects, objects, rng, lights (the update's light parts) |
 | 16 | `lights` | `sim_objects::lights::walk` (a `World` row) | objects | objects, lights |
@@ -349,7 +349,7 @@ closes each:
 | The six AI systems' 28 helpers | ai, objects | the AI slices |
 | `hud` `0x1917b2`, the first-person leaves | players, objects (read only) | H0, S1a, S1b |
 | `objects_after_physics` `0xb7060` (a Rust `Port` row whose type updates create effects and lights) | effects, lights, sound, rng | the object kind slices, then a `World` row |
-| `pool_walk_4f5724` `0x1fb510` (declares every store: its unit delete `0xb8540` reaches the attachments) | every store | the object delete's effect leaves, then narrowed sets |
+| `pool_walk_4f5724` `0x1fb510` (declares every store: its unit delete `0xb8540`, the typed entry `sim_bridge::sim_object_delete`, reaches the attachments through its eleven guest calls) | every store | the object delete's effect leaves, then narrowed sets |
 | The effect update `0x1792b0` (with `0x179020`, `0x179fb0`, `0x17a380`, `0x17a8a0`), the function value `0xbab40`, the safety query `0x1778d0` (needs `0x17ae50` and `0x17aec0`) | effects (the first two also objects, rng; the update also lights: a light part is `0xc0350`) | the effects slices (effects-parts.md, "Not verified") |
 | The light link `0xc2d00` (calls `0xc0840`, `0xb8c40`, `0xb8d30`, `0x142570`, `0xc28b0`, `0x11bed0`, `0xba300`, `0x1cac60`) | lights, objects | the objects track |
 | The checkpoint save `0x12b790` | every store | Z1, the hash and save cutover |

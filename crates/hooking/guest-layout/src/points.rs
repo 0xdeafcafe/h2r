@@ -963,6 +963,10 @@ points! { ALL;
     OBJECT_FREE_TREE @ 0x000b_8460: [fn(object: stack 0, top: stack 1) ret 8], Hot; "docs/engine/sim-objects/object-update.md";
     /// Detach an object from its parent: cut it from the parent's child list (`be650`), clear header flag bit 7, parent `+14` and byte `+18`.
     OBJECT_DETACH @ 0x000b_9890: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Deactivate an object (header flag bit 0); for a biped, vehicle, machine, crate or creature it removes the Havok body. The free tree's second call with `top`.
+    OBJECT_DEACTIVATE @ 0x000b_7300: [fn(object: edx) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// Keep a biped or vehicle child of an object the delete tree deletes in network mode 4: the child has an owner (`+d4`) and is attached (`+14`).
+    OBJECT_DELETE_KEEP_UNIT @ 0x000c_c590: [fn(object: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Free an object's body from the object memory pool and delete its datum.
     OBJECT_BODY_FREE @ 0x000b_c300: [fn(object: stack 0) ret 4], Hot; "docs/engine/sim-objects/object-update.md";
     /// Allocate an object's datum and its zeroed body from the object memory pool; the handle, or none when either is full.
