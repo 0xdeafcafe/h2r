@@ -482,11 +482,22 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     }
     let ticks = length(tool);
     let avail = ui.content_region_avail();
-    let width = (avail[0] - HEAD).max(120.0);
+    // The ruler and the tracks are one width: the tracks' pane keeps its
+    // scrollbar's lane whether it shows or not, and the ruler leaves the
+    // same lane at its right, so a tick sits at one x in both.
+    let lane = ui.clone_style().scrollbar_size();
+    let width = (avail[0] - HEAD - lane).max(120.0);
     let mut view = tool.view;
     if !view.ready() {
         view.fit(ticks, width);
         actions.push(Action::Cinematic(CinematicAction::View(view)));
+    } else {
+        // Never before 0 s or past the end, whatever the view was kept from.
+        let held = view.clamped(ticks, width);
+        if held != view {
+            view = held;
+            actions.push(Action::Cinematic(CinematicAction::View(view)));
+        }
     }
     let marks = transport_marks(tool, tracks);
     let origin = ui.cursor_screen_pos();
@@ -508,7 +519,14 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     } else {
         WindowFlags::empty()
     };
-    ui.child_window("##tl-tracks").size([avail[0].max(HEAD + 120.0), body_h]).flags(flags).build(ui, || {
+    // The pane scrolls up and down only: the timeline's own pan moves it
+    // sideways, so the headers never slide out under the pane's edge
+    // (its content is the lane narrower than it, and a sideways wheel
+    // that scrolled it anyway is undone).
+    ui.child_window("##tl-tracks").size([avail[0].max(HEAD + 120.0 + lane), body_h]).flags(flags).build(ui, || {
+        if ui.scroll_x() != 0.0 {
+            ui.set_scroll_x(0.0);
+        }
         body(ui, app, tracks, &view, ticks, width, body_h, &marks, actions);
     });
     let x0 = origin[0] + HEAD;
