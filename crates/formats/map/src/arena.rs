@@ -154,6 +154,10 @@ mod tests {
             assert!(structures + metadata <= limit);
         }
         assert!(ARENA.end - ARENA.start - limit >= RETAIL_ARENA.end - RETAIL_ARENA.start - retail);
+        // The raised arena leaves the pool the same at its own bound.
+        let raised = writer::max_metadata_size_for(CacheType::Campaign, RAISED_GROWTH).unwrap();
+        let arena = arena_for(RAISED_GROWTH);
+        assert_eq!(arena.end - arena.start - raised, RETAIL_ARENA.end - RETAIL_ARENA.start - retail);
     }
 
     #[test]
@@ -174,6 +178,7 @@ mod tests {
             })
             .unwrap();
             assert_eq!(writer::max_metadata_size(t).unwrap(), retail + GROWTH, "{t:?}");
+            assert_eq!(writer::max_metadata_size_for(t, RAISED_GROWTH).unwrap(), retail + RAISED_GROWTH, "{t:?}");
         }
         assert_eq!(writer::retail_max_metadata_size(CacheType::Multiplayer).unwrap(), 0x0062_c000);
     }

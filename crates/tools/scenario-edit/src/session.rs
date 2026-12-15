@@ -233,8 +233,9 @@ pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the sou
 /// (`+0x1c` of the header) against what the map and the edits now use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TagMemory {
-    /// The most `+0x1c` may be for this map type
-    /// (`map::writer::max_metadata_size`).
+    /// The most `+0x1c` may be for this map type on our runtime's arena
+    /// (`map::writer::max_metadata_size`, which follows the arena's growth,
+    /// `map::arena::GROWTH`).
     pub limit: u32,
     /// `+0x1c` of the map as opened.
     pub source: u32,

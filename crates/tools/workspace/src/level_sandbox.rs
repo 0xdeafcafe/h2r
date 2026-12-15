@@ -675,8 +675,9 @@ fn check_layout(level: &LevelRef, target: &str, layout: &map::build::BuildLayout
     let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
     if layout.memory_size > bound {
         return Err(fail(&format!(
-            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
-            layout.memory_size
+            "tag memory {:#x} is over the bound {bound:#x} for the cache type (the tag arena grows by {:#x}, map::arena::GROWTH)",
+            layout.memory_size,
+            map::arena::GROWTH
         )));
     }
     Ok(())

@@ -451,7 +451,7 @@ retail's room (E, `h2 disasm 0x12b400`, `0x12c1e0`, `0x13d8b0`).
 | Contiguous window | `0x80061000..0x83145000` | `0x80061000..0x85145000` |
 | Tag cache base | `0x80061000` | `0x80061000` (unchanged) |
 | After the arena (image, stacks, kernel) | `0x3145000..0x4000000` | `0x5145000..0x6000000` |
-| `max_metadata_size` | largest retail `+0x1c` of the type | that plus `0x2000000` |
+| `max_metadata_size` | largest retail `+0x1c` of the type | that plus `GROWTH` (`0x2000000`) |
 
 The end and the size occur in the image only as two immediates in
 `0x12b400` (`mov eax,3145000h` at `0x12b41d`, `push 30E4000h` at
@@ -479,7 +479,7 @@ map::arena::GROWTH ─┬─ ARENA ── tag-arena patches, hot-tags window, h3
                     ├─ RAM ──┬─ runtime::guest::RAM_SIZE ── kernel physical memory, bounce ring
                     │        └─ lowering::fastmem::RAM_SIZE ─┬─ Cranelift and wasm recipes
                     │                                        └─ emit: -DH2_RAM_SIZE (C tier)
-                    └─ writer::max_metadata_size ──── level sandbox, scenario editor, kits
+                    └─ writer::max_metadata_size_for ── level sandbox, scenario editor, kits
 ```
 
 | Rule | Where |
@@ -549,8 +549,12 @@ read from a running game. The bound is the largest `+0x1c` of any retail map of
 the same type on the owner's disc (V, `writer::retail_max_metadata_size`):
 campaign `0xc24000`, multiplayer `0x62c000`, main menu `0x1d3000`, shared
 `0x445000`, campaign-shared `0x69e000`, plus the arena's growth
-(`0x2000000`, "The tag arena"), so the pool keeps at least retail's worst
-case. Multiplayer takes the campaign's figure: `memory.tags` reads the same
+(`map::arena::GROWTH`, "The tag arena"), so the pool keeps at least retail's
+worst case. `writer::max_metadata_size_for(cache_type, growth)` gives the
+bound for any growth, and `MapEditor::for_arena_growth` builds a map for a
+runtime grown by another amount (refused for a growth `arena::growth_refusal`
+refuses); every check that reads `max_metadata_size` (the level sandbox, the
+scenario editor's `TagMemory`, the content and Forge kits) follows `GROWTH`. Multiplayer takes the campaign's figure: `memory.tags` reads the same
 arena for a multiplayer map as for a campaign, so a multiplayer map at the
 campaign's bound leaves the pool retail's worst case
 ([note](../../games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md)). [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6 has the details and
