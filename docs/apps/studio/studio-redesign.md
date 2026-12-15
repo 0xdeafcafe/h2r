@@ -1727,7 +1727,7 @@ edit mode's keymap in `app/mesh_tool.rs`, a text field) and is in the
 table for the sheet and the check.
 
 ```
- global ─┬─ scene ─┬─ viewport   (the mouse is over it)
+ global ─┬─ scene ─┬─ viewport   (the mouse is over it, or its window has the focus)
          │         ├─ outliner   (the Scene list has the focus)
          │         └─ mesh-edit  (a mesh is open)
          ├─ fields      (a field panel has the focus)
@@ -1746,6 +1746,15 @@ twice in a context and a silent shadow, and the test
 mode's keys hide the level's: its Cmd+R is the loop cut, so the
 console's command form stays shut while a mesh is open, and the level's
 copy, paste, duplicate and delete stand down.
+
+The level's keys run only while a level page is in front (World, its
+Scripts, its Cinematics): behind a link page, a document, Home or the
+Tags home the keys go to the focused panel or everywhere's rows. The placement edits (copy,
+cut, paste, duplicate, delete, snap to ground) need more: World in front
+and its viewport or Scene list holding the keys
+(`App::placement_edit_refusal`, which the Edit menu's Delete, Duplicate
+and Snap to ground share). Elsewhere they are off and the selection
+waits for the return to World.
 
 | Keys | Where | Does |
 |---|---|---|

@@ -263,6 +263,10 @@ pub struct Selected {
     pub path: String,
     /// The tag document's shape revision the address was read at.
     pub shape: u64,
+    /// Where the element lay in the loaded file (`TagDoc::element_origin`),
+    /// `None` for an element the edits made: what finds it again after an
+    /// undo or a load the journal does not cover.
+    pub origin: Option<u32>,
 }
 
 /// An element whose bytes the Bytes lens shows.
@@ -401,30 +405,40 @@ impl PanelState {
     /// Keep the selected row on its field through a change of the lists:
     /// an insert, a duplicate or a removal before it moves its element's
     /// index ([`shifted_path`], from [`TagDoc::block_ops_since`]), and its
-    /// addresses are read again. A removal of its element, or a field no
-    /// longer there, drops it. Called before each draw.
+    /// addresses are read again. An undo, a redo or a load, which the
+    /// journal does not cover, finds the element again by where it lay in
+    /// the file ([`refound_path`]). A removal of its element, a new element
+    /// the journal cannot follow, or a field no longer there, drops it. The
+    /// keyboard's picks move or go with it (`ui::interact::moved_field`),
+    /// so Cmd+V pastes where the form shows the selection. Called before
+    /// each draw.
     pub fn keep_selection(&mut self, doc: &TagDoc) {
         let Some(s) = self.selected.as_mut() else { return };
         let rev = doc.shape_rev();
         if s.shape == rev {
             return;
         }
-        let mut path = Some(s.path.clone());
-        for (tag, pair, op) in doc.block_ops_since(s.shape).unwrap_or_default() {
-            if tag == s.tag {
-                path = path.and_then(|p| shifted_path(doc, tag, &p, pair, op));
-            }
-        }
-        let found = path.and_then(|p| crate::app::tag_api::resolve(doc, s.tag, &p).ok().map(|f| (p, f)));
+        let (tag, old) = (s.tag, s.path.clone());
+        let path = match doc.block_ops_since(s.shape) {
+            Some(ops) => ops
+                .into_iter()
+                .filter(|(t, ..)| *t == tag)
+                .try_fold(old.clone(), |p, (_, pair, op)| shifted_path(doc, tag, &p, pair, op)),
+            None => refound_path(doc, tag, &old, s.origin),
+        };
+        let found = path.and_then(|p| crate::app::tag_api::resolve(doc, tag, &p).ok().map(|f| (p, f)));
         let Some((path, (at, layout, f))) = found else {
             self.selected = None;
+            crate::ui::interact::moved_field(tag, &old, None);
             return;
         };
-        let moved = self.bytes.as_ref().is_some_and(|b| b.tag == s.tag && b.at == s.at);
+        let moved = self.bytes.as_ref().is_some_and(|b| b.tag == tag && b.at == s.at);
         s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
+        s.origin = doc.element_origin(tag, at).ok();
+        crate::ui::interact::moved_field(tag, &old, Some(&path));
         (s.at, s.address, s.layout, s.path, s.shape) = (at, at + f.offset, layout.clone(), path, rev);
         if moved {
-            self.bytes = Some(Element { tag: s.tag, at, layout });
+            self.bytes = Some(Element { tag, at, layout });
         }
     }
 
@@ -458,6 +472,26 @@ pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: 
         out.push(format!("{name}[{k}]"));
     }
     Some(out.join("."))
+}
+
+/// `path` with the index it holds in its last list moved to the element
+/// of that list that lay at `origin` in the loaded file
+/// (`TagDoc::element_origin`): where an undo, a redo or a load put the
+/// element the path held. A path with no list is the root's, which stays.
+/// `None` when the element was a new one (`origin` none) or no element of
+/// the list now has that origin: the selection needs a new pick.
+pub(crate) fn refound_path(doc: &TagDoc, tag: TagId, path: &str, origin: Option<u32>) -> Option<String> {
+    let Some((list, rest)) = path.rsplit_once('[') else {
+        return Some(path.to_owned());
+    };
+    let origin = origin?;
+    let (_, field) = rest.split_once(']')?;
+    let (at, _, f) = crate::app::tag_api::resolve(doc, tag, list).ok()?;
+    let Kind::Block(child) = &f.kind else { return None };
+    let (n, first) = doc.block(tag, at + f.offset, child)?;
+    (0..n)
+        .find(|&i| doc.element_origin(tag, first + i * child.size) == Ok(origin))
+        .map(|i| format!("{list}[{i}]{field}"))
 }
 
 /// Where element `k` of a list is after `op`; `None` when `op` removed it.
@@ -1519,6 +1553,7 @@ impl Cx<'_, '_> {
             prefix: self.prefix.clone(),
             path: r.path.clone(),
             shape: self.doc.shape_rev(),
+            origin: self.doc.element_origin(self.tag, at).ok(),
         });
         self.st.bytes = Some(Element {
             tag: self.tag,
@@ -2530,21 +2565,27 @@ mod tests {
             prefix,
             path: path.to_owned(),
             shape: doc.shape_rev(),
+            origin: doc.element_origin(tag, at).ok(),
         });
     }
 
     /// The selected row stays on its field when a list changes under it:
     /// an insert before its element moves it to the next index, one after
     /// it leaves it, and a removal of its element drops it. An undo, which
-    /// the journal does not cover, reads the path again.
+    /// the journal does not cover, finds the element again where it is
+    /// now. The keyboard's pick (what Cmd+V pastes to) moves and goes with
+    /// the selection.
     #[test]
     fn the_selection_stays_on_its_field_after_an_insert() {
+        use crate::ui::interact;
         let dir = std::env::temp_dir().join(format!("h2-editor-fields-keep-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, child) = growing_weapon(&dir);
         let tag = crate::app::tag_tests::weap_id();
         let mut st = PanelState::default();
         select(&mut st, &app.tags, "parts[1].value");
+        interact::pick_field(tag, "parts[1].value", false);
+        let picked = || interact::picked_field().map(|f| f.path);
         let value = |app: &App, st: &PanelState| {
             let s = st.selected.as_ref().unwrap();
             u32::from_le_bytes(app.tags.read(tag, s.address, 4).unwrap().try_into().unwrap())
@@ -2557,21 +2598,28 @@ mod tests {
         assert_eq!((s.path.as_str(), s.prefix.as_str()), ("parts[2].value", "parts[2]."));
         assert_eq!(value(&app, &st), 9, "the same field, at its new address");
         assert_eq!(st.selected_row(&app.tags, tag).map(|r| r.path), Some("parts[2].value".to_owned()));
+        assert_eq!(picked().as_deref(), Some("parts[2].value"), "Cmd+V goes where the form shows");
 
         parts_op(&mut app, &child, BlockOp::Insert(3));
         parts_op(&mut app, &child, BlockOp::Duplicate(0));
         st.keep_selection(&app.tags);
         assert_eq!(st.selected.as_ref().unwrap().path, "parts[3].value");
         assert_eq!(value(&app, &st), 9);
+        assert_eq!(picked().as_deref(), Some("parts[3].value"));
 
+        // The undo takes the copy away: the element is back at index 2.
         app.dispatch(Action::Undo);
         st.keep_selection(&app.tags);
-        assert!(st.selected.is_some(), "an undo reads the path again");
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[2].value", "an undo finds the element");
+        assert_eq!(value(&app, &st), 9);
+        assert_eq!(picked().as_deref(), Some("parts[2].value"));
 
         select(&mut st, &app.tags, "parts[1].value");
+        interact::pick_field(tag, "parts[1].value", false);
         parts_op(&mut app, &child, BlockOp::Remove(1));
         st.keep_selection(&app.tags);
         assert!(st.selected.is_none(), "its element was removed");
+        assert_eq!(picked(), None, "a paste needs a new pick");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

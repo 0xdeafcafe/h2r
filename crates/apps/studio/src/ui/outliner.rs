@@ -35,8 +35,9 @@ impl super::Studio {
         if app.session.scenario().is_some() {
             self.level_card(ui, app, gpu);
         }
-        let selected = app.session.selected().is_some() || app.session.selected_volume().is_some()
-            || app.session.selected_surface().is_some() || app.session.selected_nav().is_some();
+        // The inspector's own check, so a sky, clouds or sun pick (which
+        // clears the placement selection) still shows its Properties.
+        let selected = super::inspector::has_scene_pick(app);
         if selected {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }

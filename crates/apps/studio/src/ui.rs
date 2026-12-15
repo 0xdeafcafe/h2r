@@ -748,10 +748,16 @@ impl Studio {
     }
 
     /// The context the keys go to (`app::shortcuts::Context`): edit mode
-    /// while a mesh is open, the viewport under the mouse, else the
-    /// focused panel's, else the level's.
+    /// while a mesh is open, the viewport under the mouse or holding the
+    /// focus, else the focused panel's, else the level's. The level's keys
+    /// stand down while another page is in front of it (a link page, a
+    /// document, Home or the Tags home): its selection waits there for the
+    /// return to World.
     fn key_context(&self, app: &App) -> Context {
-        let map = app.surface().is_map();
+        use crate::app::shell::Page;
+        let level_shown = app.surface() != Surface::Scene
+            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
+        let map = app.surface().is_map() && level_shown;
         if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -759,6 +765,7 @@ impl Studio {
             return Context::Viewport;
         }
         match interact::focused() {
+            Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::Fields) => Context::Fields,
             Some(interact::Panel::Browser) => Context::Browser,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
@@ -847,6 +854,12 @@ impl Studio {
             Context::Scene | Context::Viewport | Context::Outliner
                 if app.surface() == Surface::Scene && app.session.is_open() =>
             {
+                // The Edit menu's check: World in front with its viewport
+                // or Outliner holding the keys. Elsewhere the selection
+                // waits for the return to World.
+                if app.placement_edit_refusal(false).is_some() {
+                    return None;
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
@@ -873,10 +886,14 @@ impl Studio {
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
         if app.pairing.input.captured() || app.rules_view.focus_owner == "editor" {
+            app.frame.placement_keys = false;
             return;
         }
         let context = self.key_context(app);
         interact::set_context(context);
+        // The Edit menu's placement edits read this too
+        // (`App::placement_edit_refusal`).
+        app.frame.placement_keys = matches!(context, Context::Viewport | Context::Outliner);
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
@@ -1039,13 +1056,17 @@ impl Studio {
                     }
                 }
                 C::SnapToGround => {
-                    if app.surface() == Surface::Scene && app.session.is_open() {
+                    if app.surface() == Surface::Scene
+                        && app.session.is_open()
+                        && app.placement_edit_refusal(false).is_none()
+                    {
                         actions.push(snap_to_ground_action(app));
                     }
                 }
                 C::Find => {
                     use interact::Panel;
                     interact::find(match (interact::focused(), app.surface()) {
+                        (Some(Panel::Viewport), _) => Panel::Outliner,
                         (Some(panel), _) => panel,
                         (None, Surface::Tags) => Panel::Fields,
                         (None, Surface::Scripts) => Panel::Scripts,

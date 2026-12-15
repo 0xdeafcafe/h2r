@@ -136,7 +136,9 @@ map's handle takes no click: the sky behind it does. Selecting a
 placement, volume, surface or navigation pick lets go of the sky pick
 (`EnvState::picked`).
 
-While something of the sky is picked the inspector shows its panel, with
+While something of the sky is picked the inspector shows its panel (the
+Outliner's Properties too, from the same check,
+`ui::inspector::has_scene_pick`), with
 **Sky | Clouds | Sun** above so each is one click away:
 
 ```text
