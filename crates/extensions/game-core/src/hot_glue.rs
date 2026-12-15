@@ -670,10 +670,15 @@ impl MetaGlue {
             Ok(spaces) => {
                 overlay_metadata(&overlay, &name, spaces, n.tag, &spans);
             }
-            Err(why) => logging::warn!(
-                target: "hot_edits", "tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
-                n.tag
-            ),
+            Err(why) => {
+                logging::warn!(
+                    target: "hot_edits", "tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
+                    n.tag
+                );
+                // The native refresh then applies nothing from the file
+                // (`native_world_glue::refresh_world`).
+                render_bridge::native_edits::set_unbacked(&why);
+            }
         }
     }
 }
