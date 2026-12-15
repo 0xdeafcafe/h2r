@@ -502,6 +502,7 @@ mod tests {
             unit: None,
             axes: Vec::new(),
             view: None,
+            range: None,
         }
     }
 

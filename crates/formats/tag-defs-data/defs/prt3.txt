@@ -8,7 +8,7 @@ group prt3 0xbc align 4
   0x4 u16 vertex_shader applies=frame -- E 0x00224405: +7 indexes the particle vertex shader table (0x0023ec09); V 0..2
   0x6 pad 0x2 -- V zero on Xbox
   0x8 i16 first_sequence applies=frame -- E 0x00224856: with flag 0x10, sequence = particle +0x16 mod count + first
-  0xa i16 sequence_count applies=frame -- E 0x00224891
+  0xa i16 sequence_count applies=frame min=0 -- E 0x00224891
   0xc tagref shader_template groups=stem -- V 4,988 of 4,988 resolve to stem
   0x14 block parameters 0x28 align 4 -- V shader parameters by name (docs/formats/tags/effects.md)
     0x0 string name -- V nonzero string IDs
@@ -16,7 +16,7 @@ group prt3 0xbc align 4
     0x6 pad 0x2 -- V zero on Xbox
     0x8 tagref bitmap groups=bitm -- V class on all non-null
     0x10 f32 value
-    0x14 f32[3] color view=rgb -- retail reference, RGB float triplet
+    0x14 f32[3] color view=rgb min=0 max=1 -- retail reference, RGB float triplet
     0x20 u8[8] animation_properties reserved=1 -- V inactive descriptor in Xbox caches
   0x1c struct color property applies=frame -- E 0x002245ad: the RGB colour (0x00246d80), times the emitter tint, clamped
   0x2c struct alpha property applies=frame -- E 0x002245bb: times the emitter alpha, clamped
@@ -93,10 +93,10 @@ group prt3 0xbc align 4
       0x2 u8 param_2 label="Animation parameter 2" -- kind-specific (colour: channel mask and transform) (shader.rs:373)
       0x3 u8 property_range -- index into property_ranges (shader.rs:375)
     0x5c block parameter_bitmaps 0x4 align 4 -- V count 5 in every tag; entry k (k < 4) belongs to root parameter bitmap k (+0x0, +0x8, +0x2c, +0x34); not dereferenced by the draw path (shader.rs:399)
-      0x0 i16 bitmap_index -- V index into bitmaps holding the parameter's datum (1,735 of 1,736 for base_map), -1 when the parameter is null; entry 4 has no root parameter
-      0x2 i16 animated_parameter_index -- -1, else 0 or 1
+      0x0 i16 bitmap_index min=-1 -- V index into bitmaps holding the parameter's datum (1,735 of 1,736 for base_map), -1 when the parameter is null; entry 4 has no root parameter
+      0x2 i16 animated_parameter_index min=-1 max=1 -- -1, else 0 or 1
     0x64 block parameter_colors 0xc align 4 -- V count 2; not dereferenced by the draw path
-      0x0 f32[3] color view=rgb -- V equal to root parameter colours +0x10 and +0x3c, all 2,288 tags
+      0x0 f32[3] color view=rgb min=0 max=1 -- V equal to root parameter colours +0x10 and +0x3c, all 2,288 tags
     0x6c block parameter_scalars 0x4 align 4 -- V count 6; not dereferenced by the draw path
       0x0 f32 value -- V equal to root parameter scalars +0x1c, +0x20, +0x24, +0x28, +0x48, +0x4c in order
     0x74 pad 0x8

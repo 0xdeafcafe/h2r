@@ -57,6 +57,7 @@ mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
+mod tag_range_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;

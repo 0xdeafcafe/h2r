@@ -9,11 +9,11 @@ group lens 0x64 align 4
   0x4 f32 cutoff_angle -- V radians; +0xc holds its cosine; name D
   0x8 f32 falloff_cosine -- V cos(+0x0)
   0xc f32 cutoff_cosine -- V cos(+0x4)
-  0x10 f32 occlusion_radius -- V world units, as Halo 1's +0x10; name D
+  0x10 f32 occlusion_radius min=0 -- V world units, as Halo 1's +0x10; name D
   0x14 enum16 occlusion_offset_direction values=toward_viewer|marker_forward|none -- V 0, 1 or 2, as Halo 1's +0x14
   0x16 enum16 occlusion_inner_radius_scale values=none|half|quarter|eighth|sixteenth|one_thirty_second|one_sixty_fourth -- E 0x0002dcf6: nonzero submits a second flare record (kind 4)
-  0x18 f32 near_fade_distance -- E 0x0002dc19: equal to +0x1c switches the distance test off; name D
-  0x1c f32 far_fade_distance -- E 0x0002dc6f: no flare past this distance from the camera
+  0x18 f32 near_fade_distance min=0 -- E 0x0002dc19: equal to +0x1c switches the distance test off; name D
+  0x1c f32 far_fade_distance min=0 -- E 0x0002dc6f: no flare past this distance from the camera
   0x20 tagref bitmap groups=bitm -- V class
   0x28 u16 flags -- E 0x0002dc0d/0x0002dc11: bit 3 or bit 2 drops the flare (by the caller's kind); 0x0002e33c tests bit 6
   0x2a flags16 brightness_flags bits=skip_if_dark -- E 0x0002dbf8: bit 0 drops a flare of no brightness
@@ -29,10 +29,10 @@ group lens 0x64 align 4
     0x4 u32 bitmap_index -- V 1 to 6, as Halo 1's reflection +4; name D
     0x8 f32 position -- V the same values as Halo 1's reflection +0x1c (0.15 to 0.61); name D
     0xc f32 rotation_offset -- V 20, a value of Halo 1's reflection +0x20; name D
-    0x10 f32[2] radius_bounds -- V the values of Halo 1's reflection +0x28 pair; name D
+    0x10 f32[2] radius_bounds min=0 -- V the values of Halo 1's reflection +0x28 pair; name D
     0x18 f32[2] brightness_bounds -- V 0.05 to 1, as Halo 1's reflection +0x34 pair; name D
     0x20 f32 modulation_factor
-    0x24 f32[3] tint_colour view=rgb -- V red, green, blue in 0..1, as Halo 1's reflection +0x44 (after its alpha of 1); name D
+    0x24 f32[3] tint_colour view=rgb min=0 max=1 -- V red, green, blue in 0..1, as Halo 1's reflection +0x44 (after its alpha of 1); name D
   0x48 flags16 animation_flags bits=synchronized
   0x4a pad 0x2 -- V zero on Xbox
   0x4c block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes

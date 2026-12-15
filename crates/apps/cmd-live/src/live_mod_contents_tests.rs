@@ -404,6 +404,7 @@ fn rifle_layout() -> Layout {
         reserved: false,
         axes: Vec::new(),
         view: None,
+        range: None,
     };
     let barrel = Layout {
         name: "barrels".into(),

@@ -44,7 +44,7 @@ group sbsp 0x23c align 16
   0x24 u8[8] obsolete_nodes_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x2c block structure_leaves 0x8 align 16 -- E 0x0018d730..: the ambience pass takes the listener's cluster from its leaf's i16 at +0 (structure-bsp.md:82); sbsp+0x2c is a count, +0x30 the rows (step_structure.rs)
     0x0 i16 cluster
-    0x2 i16 surface_reference_count
+    0x2 i16 surface_reference_count min=0
     0x4 i32 first_surface_reference_index
   0x34 f32[2] x_bounds doc="Minimum and maximum world coordinates along the X axis."
   0x3c f32[2] y_bounds doc="Minimum and maximum world coordinates along the Y axis."
@@ -59,13 +59,13 @@ group sbsp 0x23c align 16
     0x2 i16 front_cluster
     0x4 i32 plane_index
     0x8 f32[3] centroid axes=x|y|z
-    0x14 f32 bounding_radius
+    0x14 f32 bounding_radius min=0
     0x18 flags32 flags bits=ai_cannot_hear_through_this|one_way|door|no_way|one_way_reversed|no_one_can_hear_through_this
     0x1c block vertices 0xc align 4
       0x0 f32[3] point
   0x64 block fog_planes 0x18 align 4
     0x0 i16 fog_palette_index doc="Selects the scenario fog entry associated with this plane."
-    0x2 i16 global_material_index reserved=1 -- V index into the material table, normally water, -1 when absent
+    0x2 i16 global_material_index reserved=1 min=-1 -- V index into the material table, normally water, -1 when absent
     0x4 f32[4] plane_equation doc="The four coefficients that place the fog boundary in world space."
     0x14 flags16 plane_flags doc="Options for this fog boundary." bits=extend_infinitely_while_visible|don_t_floodfill|aggressive_floodfill
     0x16 i16 plane_priority doc="Relative priority of this fog boundary."
@@ -81,7 +81,7 @@ group sbsp 0x23c align 16
     0x68 u8[32] wind_scale_function
   0x8c block weather_polyhedra 0x18 align 4 -- V volumes weather is kept out of (live_weather.rs:9-12,37)
     0x0 f32[3] bounding_sphere_center -- V (live_weather.rs:9-10)
-    0xc f32 bounding_sphere_radius -- V (live_weather.rs:9-10)
+    0xc f32 bounding_sphere_radius min=0 -- V (live_weather.rs:9-10)
     0x10 block planes 0x10 align 4 -- V inside when n.p <= d for every plane (live_weather.rs:10-11,38-39)
       0x0 f32[3] normal -- V (live_weather.rs:159-161)
       0xc f32 distance -- V (live_weather.rs:161)
@@ -143,9 +143,9 @@ group sbsp 0x23c align 16
         0x6 i16 strip_start_index
         0x8 i16 strip_length
         0xa i16 first_subpart_index
-        0xc i16 subpart_count
+        0xc i16 subpart_count min=0
         0xe i8 maximum_nodes_vertex
-        0xf i8 contributing_compound_node_count
+        0xf i8 contributing_compound_node_count min=0
         0x10 f32[3] bounding_sphere_center axes=x|y|z
         0x1c i8 node_index_0
         0x1d i8 node_index_1
@@ -154,7 +154,7 @@ group sbsp 0x23c align 16
         0x20 f32 node_weight_0
         0x24 f32 node_weight_1
         0x28 f32 node_weight_2
-        0x2c f32 bounding_sphere_radius -- E 0x00045da1, structure-bsp.md
+        0x2c f32 bounding_sphere_radius min=0 -- E 0x00045da1, structure-bsp.md
         0x30 f32[6] bounds axes=x_min|x_max|y_min|y_max|z_min|z_max -- V structure-bsp.md, vertex bounds of the part
       0x8 block subparts 0x8 align 4
         0x0 i16 indices_start_index
@@ -190,7 +190,7 @@ group sbsp 0x23c align 16
     0x78 i16 ambience_sound_cluster_index -- E 0x0018d7b4 reads the ambience cluster
     0x7a i16 reverb_sound_cluster_index -- E 0x0018dd10 reads the reverb cluster
     0x7c i16 first_runtime_decal reserved=1 -- V first element in runtime_decals, -1 for an empty run
-    0x7e i16 runtime_decal_count reserved=1 -- V cluster runs tile runtime_decals in order
+    0x7e i16 runtime_decal_count reserved=1 min=0 -- V cluster runs tile runtime_decals in order
     0x80 flags16 flags bits=one_way_portal|door_portal|postprocessed_geometry|is_the_sky
     0x82 pad 0x2
     0x84 block predicted_resources 0x8 align 4
@@ -327,7 +327,7 @@ group sbsp 0x23c align 16
     0x20 tagref looping_sound groups=lsnd -- V (ambience.rs:8-9,254-255)
     0x28 tagref inside_cluster_sound
     0x30 pad 0x14
-    0x44 f32 sound_cutoff_distance doc="Distance limit for the background sound."
+    0x44 f32 sound_cutoff_distance min=0 doc="Distance limit for the background sound."
     0x48 flags32 scaling_flags doc="Options governing how this palette entry scales the sound." bits=override_default_scale|use_adjacent_cluster_as_portal_scale|use_adjacent_cluster_as_exterior_scale|scale_with_weather_intensity
     0x4c f32 interior_scale doc="Background sound multiplier for cluster interiors."
     0x50 f32 portal_scale doc="Background sound multiplier at portals."
@@ -337,7 +337,7 @@ group sbsp 0x23c align 16
   0xdc block sound_environment_palette 0x48 align 4 -- E 0x0018ddf0..0x0018de0d via cluster +0x74; V names scnr+0x258 entry for entry (structure-bsp.md:82; ambience.rs:263)
     0x0 u8[32] name -- D palette entry name (ambience.rs:12,265)
     0x20 tagref sound_environment groups=snde -- V (ambience.rs:12,266-267)
-    0x28 f32 environment_cutoff_distance doc="Distance limit for the sound environment."
+    0x28 f32 environment_cutoff_distance min=0 doc="Distance limit for the sound environment."
     0x2c f32 transition_rate doc="Speed of the transition between sound environments."
     0x30 pad 0x18
   0xe4 u8[8] sound_pas_data_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
@@ -421,9 +421,9 @@ group sbsp 0x23c align 16
         0x6 i16 strip_start_index
         0x8 i16 strip_length
         0xa i16 first_subpart_index
-        0xc i16 subpart_count
+        0xc i16 subpart_count min=0
         0xe i8 maximum_nodes_vertex
-        0xf i8 contributing_compound_node_count
+        0xf i8 contributing_compound_node_count min=0
         0x10 f32[3] bounding_sphere_center axes=x|y|z
         0x1c i8 node_index_0
         0x1d i8 node_index_1
@@ -432,7 +432,7 @@ group sbsp 0x23c align 16
         0x20 f32 node_weight_0
         0x24 f32 node_weight_1
         0x28 f32 node_weight_2
-        0x2c f32 bounding_sphere_radius -- E 0x00045da1, structure-bsp.md
+        0x2c f32 bounding_sphere_radius min=0 -- E 0x00045da1, structure-bsp.md
         0x30 f32[6] bounds axes=x_min|x_max|y_min|y_max|z_min|z_max -- V structure-bsp.md, vertex bounds of the part
       0x8 block subparts 0x8 align 4
         0x0 i16 indices_start_index
@@ -458,7 +458,7 @@ group sbsp 0x23c align 16
     0x54 u8[8] index_reorder_table_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
     0x5c word checksum -- V the Xbox checksum may have the bits of a metadata address
     0x60 f32[3] bounding_sphere_center axes=x|y|z
-    0x6c f32 bounding_sphere_radius
+    0x6c f32 bounding_sphere_radius min=0
     0x70 block collision_nodes_3d 0x8 align 8 -- E 3D nodes, as coll (collision.rs:624 BSP_STRIDES; collision.md BSP element table); a block: the first word is the element count, not a byte length
       0x0 u32 plane_and_back_child_low -- E node format shared with collision_bsp.nodes_3d
       0x4 word packed_children -- E the front child carries a leaf flag in bit 31, as in coll (collision.md)
@@ -519,7 +519,7 @@ group sbsp 0x23c align 16
       0x6c pad 0x4
     0xb8 block surface_references 0x8 align 4
       0x0 i16 cluster
-      0x2 i16 surface_reference_count
+      0x2 i16 surface_reference_count min=0
       0x4 i32 first_surface_reference_index
     0xc0 block surface_triangles 0x8 align 4
       0x0 i16 strip_index
@@ -535,7 +535,7 @@ group sbsp 0x23c align 16
     0x36 flags16 instance_flags doc="Options for this placement of instanced geometry." bits=not_in_lightprobes
     0x38 pad 0x4
     0x3c f32[3] bounding_sphere_center axes=x|y|z reserved=1 -- V definition centre transformed by the instance
-    0x48 f32 bounding_sphere_radius reserved=1 -- V definition radius times the instance scale
+    0x48 f32 bounding_sphere_radius reserved=1 min=0 -- V definition radius times the instance scale
     0x4c word checksum
     0x50 string name
     0x54 enum16 pathfinding_mode doc="Selects how this instance participates in pathfinding." values=cut_out|static|none
@@ -559,7 +559,7 @@ group sbsp 0x23c align 16
     0x2 i16 part_index doc="Part within the selected section."
     0x4 f32[4] plane_equation doc="Plane coefficients for the transparent surface."
   0x160 pad 0x60
-  0x1c0 f32 vehicle_limit_radius doc="Radius of the spherical boundary for vehicles."
+  0x1c0 f32 vehicle_limit_radius min=0 doc="Radius of the spherical boundary for vehicles."
   0x1c4 f32[3] vehicle_limit_center doc="World-space center of the spherical vehicle boundary."
   0x1d0 block debug_info 0x58 align 4
     0x0 pad 0x40
@@ -642,10 +642,10 @@ group sbsp 0x23c align 16
     0x2e u8 runtime_loaded reserved=1 -- E 0x0012e31d
     0x2f u8 raw_block_present reserved=1 -- V set when external resources are present
     0x30 u32 runtime_cache_handle reserved=1 -- E 0x0012e380
-    0x34 f32[3] sun_spot_color view=rgb -- retail reference RGB floats
-    0x40 f32[3] reflection_tint view=rgb -- retail reference RGB floats
-    0x4c f32[3] refraction_tint view=rgb -- retail reference RGB floats
-    0x58 f32[3] horizon_color view=rgb -- retail reference RGB floats
+    0x34 f32[3] sun_spot_color view=rgb min=0 max=1 -- retail reference RGB floats
+    0x40 f32[3] reflection_tint view=rgb min=0 max=1 -- retail reference RGB floats
+    0x4c f32[3] refraction_tint view=rgb min=0 max=1 -- retail reference RGB floats
+    0x58 f32[3] horizon_color view=rgb min=0 max=1 -- retail reference RGB floats
     0x64 f32 sun_specular_power
     0x68 f32 reflection_bump_scale
     0x6c f32 refraction_bump_scale
@@ -669,12 +669,12 @@ group sbsp 0x23c align 16
       0x6 enum8 object_kind values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature doc="Type of the device-associated object."
       0x7 enum8 object_source values=structure|editor|dynamic|legacy doc="Origin category for the associated object."
       0x8 i16 first_portal_index doc="First portal assigned to this device."
-      0xa i16 portal_count doc="Number of portals assigned to this device."
+      0xa i16 portal_count min=0 doc="Number of portals assigned to this device."
     0x8 block game_portal_to_portal_map 0x2 align 4
       0x0 i16 portal_index doc="Structure portal corresponding to this game portal."
   0x224 block audibility 0x34 align 4
-    0x0 i32 door_portal_count doc="Number of door portals in the audibility data."
-    0x4 f32[2] distance_bounds doc="Distance range represented by the cluster distance data."
+    0x0 i32 door_portal_count min=0 doc="Number of door portals in the audibility data."
+    0x4 f32[2] distance_bounds min=0 doc="Distance range represented by the cluster distance data."
     0xc block encoded_door_pas 0x4 align 4
       0x0 word door_audibility_word
     0x14 block cluster_door_portal_encoded_pas 0x4 align 4
@@ -688,13 +688,13 @@ group sbsp 0x23c align 16
     0x4 i16 source_bsp_index doc="BSP in which the lit object originates."
     0x6 enum8 object_kind values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature doc="Type of the object receiving this lighting."
     0x7 enum8 object_source values=structure|editor|dynamic|legacy doc="Origin category of the lit object."
-    0x8 f32[3] ambient_colour doc="Ambient contribution for the object's probe." view=rgb -- retail reference, RGB float triplet
+    0x8 f32[3] ambient_colour min=0 max=1 doc="Ambient contribution for the object's probe." view=rgb -- retail reference, RGB float triplet
     0x14 f32[3] shadow_direction doc="Direction used to cast the probe's shadow."
     0x20 f32 accuracy doc="Accuracy parameter for the probe lighting."
-    0x24 f32 shadow_opacity doc="Opacity of the shadow supplied by the probe."
-    0x28 f32[3] main_light_colour doc="Colour contribution from the primary light direction." view=rgb -- retail reference, RGB float triplet
+    0x24 f32 shadow_opacity min=0 max=1 doc="Opacity of the shadow supplied by the probe."
+    0x28 f32[3] main_light_colour min=0 max=1 doc="Colour contribution from the primary light direction." view=rgb -- retail reference, RGB float triplet
     0x34 f32[3] main_light_direction doc="Primary direction of incoming light."
-    0x40 f32[3] fill_light_colour doc="Colour contribution from the secondary light direction." view=rgb -- retail reference, RGB float triplet
+    0x40 f32[3] fill_light_colour min=0 max=1 doc="Colour contribution from the secondary light direction." view=rgb -- retail reference, RGB float triplet
     0x4c f32[3] fill_light_direction doc="Secondary direction of incoming light."
     0x58 i16 harmonic_index doc="Selects the spherical harmonic lighting record."
     0x5a pad 0x2
@@ -728,11 +728,11 @@ group sbsp 0x23c align 16
       0x4 i16 cluster_index doc="Structure cluster containing the group."
       0x6 i16 cache_index doc="Index of the group's decorator cache block."
       0x8 i16 first_decorator doc="First decorator in the group's range."
-      0xa i16 decorator_count doc="Number of decorators in the range."
+      0xa i16 decorator_count min=0 doc="Number of decorators in the range."
       0xc i16 vertex_start doc="Start of the group's vertices."
-      0xe i16 vertex_count doc="Number of vertices used by the group."
+      0xe i16 vertex_count min=0 doc="Number of vertices used by the group."
       0x10 i16 first_index doc="Start of the group's mesh indices."
-      0x12 i16 index_count doc="Number of mesh indices used by the group."
+      0x12 i16 index_count min=0 doc="Number of mesh indices used by the group."
       0x14 word compressed_bounding_center
     0x20 block cells 0x18 align 4
       0x0 i16 child_0_index doc="Index of the first decorator child cell."
@@ -744,7 +744,7 @@ group sbsp 0x23c align 16
       0xc i16 child_6_index doc="Index of the seventh decorator child cell."
       0xe i16 child_7_index doc="Index of the eighth decorator child cell."
       0x10 i16 cache_index doc="Selects the decorator cache block containing this cell."
-      0x12 i16 group_count doc="Number of decorator groups assigned to the cell."
+      0x12 i16 group_count min=0 doc="Number of decorator groups assigned to the cell."
       0x14 i32 first_group doc="First decorator group assigned to the cell."
     0x28 block decals 0x40 align 4
       0x0 i8 set_index doc="Selects the decorator set for this decal."

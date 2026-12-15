@@ -196,6 +196,7 @@ it does for `applies`.
 |---|---|---|
 | `label="..."` | a field | The label when the derived one is wrong. |
 | `unit=<word>` | a numeric field | One of `seconds`, `ticks`, `world_units`, `world_units_per_second`, `degrees`, `degrees_per_second`, `fraction`, `percent`, `pixels`, `count`, `index`. |
+| `min=<n>`, `max=<n>`, `step=<n>` | a numeric field | Its range and slider step ([Ranges](#ranges)). |
 | `axes=<a\|b\|...>` | an array | Component letters. |
 | `title="..."` | a `group` or `struct` line | The kind in words: `Weapon`, `Object`. |
 | `title=<field>` | a `block` line | The element field whose value titles each element. |
@@ -211,6 +212,29 @@ naming gap, closed by giving the field a name, not by a UI rule.
 Section rules use the struct's `title` (`Object`, `Unit`, `Weapon`), and
 the tag header uses the group's (`Weapon`). A group or struct without a
 title shows its code.
+
+### Ranges
+
+`min=`, `max=` and `step=` on a field line give `registry::Field::range`
+(`defs::Range`). The range is inclusive and in the shown unit: degrees for
+an angle stored in radians. Every component of an array shares it. A
+field without a range takes its storage type's.
+
+| Where | What it does (`app/field_range.rs`) |
+|---|---|
+| `tag.fields` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
+| `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
+| `step` | a slider hint; no value is refused for it |
+
+A value out of range is flagged, never clamped: a retail value outside
+the range reads back as it is and shows `out_of_range`. A float compares
+at four places after the stored single is read back, so a typed `0.3`
+is not refused at `max=0.3`.
+
+The definitions give a range only where it is certain
+([tag-definitions.md](../../formats/tags/tag-definitions.md), "Editor
+attributes"); the panel's sliders and inline errors read the same
+`range`.
 
 ### Unnamed fields
 
@@ -825,7 +849,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 
 | Method | Params | Result |
 |---|---|---|
-| `tag.fields` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
+| `tag.fields` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `range`, `out_of_range`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
 | `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?, mode?, from?, budget?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}`; with `mode`: `names` adds `fields`, `values` and `refs` add `searched`, `total`, `next`, `changed` adds `changes` ([Finding a field](#finding-a-field)) |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
@@ -842,7 +866,8 @@ asserts the UI through it without reading pixels. `nav.go` and
 `nav.status` carry the element path with the tag.
 
 `tag.set`, `tag.read` and `tag.block.*` keep their paths: a label is
-never a path token.
+never a path token. `tag.set` takes `force` to write a value outside the
+field's range ([Ranges](#ranges)).
 
 ## Rules and limits
 

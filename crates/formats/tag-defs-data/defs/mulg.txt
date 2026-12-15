@@ -6,7 +6,7 @@ group mulg 0x10 align 4
     0x0 tagref random_player_names
     0x8 tagref team_names
     0x10 block team_colors 0xc align 4
-      0x0 f32[3] color view=rgb -- retail reference RGB floats
+      0x0 f32[3] color view=rgb min=0 max=1 -- retail reference RGB floats
     0x18 tagref multiplayer_text
   # Null references and empty block descriptors are absent from Xbox fixups.
   # Their original words stay intact. Event layouts share the same 0xa8 stride.
@@ -282,76 +282,76 @@ group mulg 0x10 align 4
     0x108 u8[8] reserved_event_descriptor reserved=1 -- V empty final list slot
     0x110 u8[8] first_default_item_collection_reference reserved=1 -- V null tag reference
     0x118 u8[8] second_default_item_collection_reference reserved=1 -- V null tag reference
-    0x120 i32 default_frag_grenade_count
-    0x124 i32 default_plasma_grenade_count
+    0x120 i32 default_frag_grenade_count min=0
+    0x124 i32 default_plasma_grenade_count min=0
     0x128 pad 0x28
     0x150 f32 upper_height
     0x154 f32 lower_height
     0x158 pad 0x28
-    0x180 f32 enemy_inner_radius
-    0x184 f32 enemy_outer_radius
+    0x180 f32 enemy_inner_radius min=0
+    0x184 f32 enemy_outer_radius min=0
     0x188 f32 enemy_weight
     0x18c pad 0x10
-    0x19c f32 friend_inner_radius
-    0x1a0 f32 friend_outer_radius
+    0x19c f32 friend_inner_radius min=0
+    0x1a0 f32 friend_outer_radius min=0
     0x1a4 f32 friend_weight
     0x1a8 pad 0x10
-    0x1b8 f32 enemy_vehicle_inner_radius
-    0x1bc f32 enemy_vehicle_outer_radius
+    0x1b8 f32 enemy_vehicle_inner_radius min=0
+    0x1bc f32 enemy_vehicle_outer_radius min=0
     0x1c0 f32 enemy_vehicle_weight
     0x1c4 pad 0x10
-    0x1d4 f32 friendly_vehicle_inner_radius
-    0x1d8 f32 friendly_vehicle_outer_radius
+    0x1d4 f32 friendly_vehicle_inner_radius min=0
+    0x1d8 f32 friendly_vehicle_outer_radius min=0
     0x1dc f32 friendly_vehicle_weight
     0x1e0 pad 0x10
-    0x1f0 f32 empty_vehicle_inner_radius
-    0x1f4 f32 empty_vehicle_outer_radius
+    0x1f0 f32 empty_vehicle_inner_radius min=0
+    0x1f4 f32 empty_vehicle_outer_radius min=0
     0x1f8 f32 empty_vehicle_weight
     0x1fc pad 0x10
-    0x20c f32 oddball_inclusion_inner_radius
-    0x210 f32 oddball_inclusion_outer_radius
+    0x20c f32 oddball_inclusion_inner_radius min=0
+    0x210 f32 oddball_inclusion_outer_radius min=0
     0x214 f32 oddball_inclusion_weight
     0x218 pad 0x10
-    0x228 f32 oddball_exclusion_inner_radius
-    0x22c f32 oddball_exclusion_outer_radius
+    0x228 f32 oddball_exclusion_inner_radius min=0
+    0x22c f32 oddball_exclusion_outer_radius min=0
     0x230 f32 oddball_exclusion_weight
     0x234 pad 0x10
-    0x244 f32 hill_inclusion_inner_radius
-    0x248 f32 hill_inclusion_outer_radius
+    0x244 f32 hill_inclusion_inner_radius min=0
+    0x248 f32 hill_inclusion_outer_radius min=0
     0x24c f32 hill_inclusion_weight
     0x250 pad 0x10
-    0x260 f32 hill_exclusion_inner_radius
-    0x264 f32 hill_exclusion_outer_radius
+    0x260 f32 hill_exclusion_inner_radius min=0
+    0x264 f32 hill_exclusion_outer_radius min=0
     0x268 f32 hill_exclusion_weight
     0x26c pad 0x10
-    0x27c f32 last_race_flag_inner_radius
-    0x280 f32 last_race_flag_outer_radius
+    0x27c f32 last_race_flag_inner_radius min=0
+    0x280 f32 last_race_flag_outer_radius min=0
     0x284 f32 last_race_flag_weight
     0x288 pad 0x10
-    0x298 f32 dead_ally_inner_radius
-    0x29c f32 dead_ally_outer_radius
+    0x298 f32 dead_ally_inner_radius min=0
+    0x29c f32 dead_ally_outer_radius min=0
     0x2a0 f32 dead_ally_weight
     0x2a4 pad 0x10
-    0x2b4 f32 controlled_territory_inner_radius
-    0x2b8 f32 controlled_territory_outer_radius
+    0x2b4 f32 controlled_territory_inner_radius min=0
+    0x2b8 f32 controlled_territory_outer_radius min=0
     0x2bc f32 controlled_territory_weight
     0x2c0 pad 0x10
-    0x2d0 f32 medic_inner_radius reserved=1 -- V unused medic spawn zone, zero throughout
-    0x2d4 f32 medic_outer_radius reserved=1 -- V unused medic spawn zone
+    0x2d0 f32 medic_inner_radius reserved=1 min=0 -- V unused medic spawn zone, zero throughout
+    0x2d4 f32 medic_outer_radius reserved=1 min=0 -- V unused medic spawn zone
     0x2d8 f32 medic_weight reserved=1 -- V unused medic spawn zone
     0x2dc pad 0x254
     0x530 block multiplayer_constants 0x160 align 4
       0x0 f32 maximum_random_spawn_bias
       0x4 f32 teleporter_recharge_time
       0x8 f32 grenade_danger_weight
-      0xc f32 grenade_danger_inner_radius
-      0x10 f32 grenade_danger_outer_radius
+      0xc f32 grenade_danger_inner_radius min=0
+      0x10 f32 grenade_danger_outer_radius min=0
       0x14 f32 grenade_danger_lead_time
       0x18 f32 vehicle_danger_minimum_speed
       0x1c f32 vehicle_danger_weight
-      0x20 f32 vehicle_danger_radius
+      0x20 f32 vehicle_danger_radius min=0
       0x24 f32 vehicle_danger_lead_time
-      0x28 f32 vehicle_nearby_player_distance
+      0x28 f32 vehicle_nearby_player_distance min=0
       0x2c pad 0x94
       0xc0 tagref hill_shader
       0xc8 pad 0x10

@@ -114,6 +114,8 @@ review, as a name does: the evidence goes in the line's meaning text.
 |---|---|---|
 | `label="..."` | a field line | The label when the name derived from the field's name is wrong. |
 | `unit=<word>` | an integer or float field | One of `seconds`, `ticks`, `world_units`, `world_units_per_second`, `degrees`, `degrees_per_second`, `fraction`, `percent`, `pixels`, `count`, `index`. |
+| `min=<n>`, `max=<n>` | an integer or float field | The value's range, inclusive, in the shown unit (degrees for `unit=degrees`). Either may stand alone. Every component of an array shares it. An integer field takes whole numbers inside its storage; `min` above `max` fails the parse. A range is written only where it is certain: a fraction, chance, opacity or colour 0 to 1, a count, distance or radius at least 0, an index whose meaning text gives -1 as none at least -1, a ground slope 0 to 90 degrees. A range that is not obvious from the name cites its source in a `#` comment or the meaning text. Without one, the storage type's range applies. |
+| `step=<n>` | an integer or float field | The slider's step, above 0. A hint only: no value is refused for it. |
 | `axes=a\|b\|...` | an integer or float array | One word per component, as many as the array has. |
 | `title="..."` | a `group` or `struct` line | The kind in words (`Weapon`). |
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |

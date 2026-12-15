@@ -15,4 +15,4 @@ group wrld 0x20 align 4 title="World" applies=frame
   0x10 f32 day label="Day of year" default=79 doc="Planet: the day of the year from 1 January, 0 to 366 (with own_day; else the spring equinox, 79)." -- D
   0x14 f32 day_length_hours label="Day length" default=24 doc="One day, real hours, 0.01 to 10000 (with own_day_length; else a planet's 24, a ring's 1.25)." -- D
   0x18 f32 axis default=0 doc="The yaw of a planet's north or a ring's spin axis, degrees, -360 to 360 (with own_axis; else from the sky tag's sun)." -- D degrees as stored
-  0x1c f32 ring_width label="Ring width" default=0.064 doc="Ring: its width over its radius, 0 to 1 (with own_ring_width; else Installation 04's, 0.064)." -- D
+  0x1c f32 ring_width label="Ring width" default=0.064 min=0 max=1 doc="Ring: its width over its radius, 0 to 1 (with own_ring_width; else Installation 04's, 0.064)." -- D
