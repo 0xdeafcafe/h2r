@@ -406,7 +406,7 @@ Both are `api/layout.rs`.
 | `drawer` | `console`, `problems`, `jobs`, `patches` or `imports`; null while the drawer is closed |
 | `drawer_height` | The drawer's pinned height, points; null for the default share |
 | `world_mode` | The World's tool (`outliner`, `tags`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
-| `world_beside` | The tag head's **World beside** switch; null follows the share |
+| `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
 | `regions` | `[{id: "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 

@@ -249,8 +249,13 @@ pub fn bsp_load_pending() -> bool {
 
 /// Reloads the active BSP's native stages from the map file, as a BSP
 /// switch does: the loaded copy stops drawing at once (its key is no
-/// longer current) and the reload publishes when ready. A live edit the
-/// native copy cannot take in place asks for it
+/// longer current) and the reload publishes when ready. A BSP switch or a
+/// revert asks for it, on the guest thread. Another thread uses
+/// [`reload_bsp_swap`]: between this one's generation bump and its
+/// request, a frame drawn on the guest thread finds the world stale with
+/// no load in flight or asked for, and stops
+/// (`native_world_glue::ready_or_pending`). A live edit the native copy
+/// cannot take in place, applied on a worker, swaps
 /// (docs/apps/studio/realtime-edits.md, "The native refresh").
 pub fn reload_bsp() {
     BSP_GENERATION.fetch_add(1, Ordering::Release);

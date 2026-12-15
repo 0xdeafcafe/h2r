@@ -2654,6 +2654,7 @@ impl App {
         };
         // Held for the tab's Edit both when it meets shared data.
         let held = (!matches!(action, TagAction::Select(_) | TagAction::Seal)).then(|| action.clone());
+        let named = tag_shared::action_tag(&action);
         let r = match action {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
@@ -2696,11 +2697,15 @@ impl App {
             }
         };
         match r {
-            Ok(()) => self.push_tag_patches(),
+            Ok(()) => {
+                self.note_tag_edit(named, None);
+                self.push_tag_patches()
+            }
             Err(e) => {
                 if let Some(a) = &held {
                     self.hold_shared(a, &e);
                 }
+                self.note_tag_edit(named, Some(&e));
                 self.error(e)
             }
         }
