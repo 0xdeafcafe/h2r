@@ -44,6 +44,7 @@ its arrays sit within the BSP payload. The [Firefight kit](../firefight/firefigh
 places its generated block in ordinary metadata and sets the BSP field to
 its address. `PathfindingData::read` resolves each array against the owning
 BSP and ordinary metadata, with a byte budget for each region.
+
 Retail multiplayer maps, `00a_introduction`, `mainmenu` and the shared caches
 have none (count 0) (V). So the engine runs without it, at least where no AI
 spawns.
@@ -88,6 +89,7 @@ spawns.
 count): from `first_link`, on a link whose left sector is this sector
 continue at `+8`, otherwise at `+a`. The sector's polygon is vertex 1 of
 links where it is the left sector, vertex 2 where it is the right one.
+
 The retail iterator at `0x001fa779` compares the right sector to the current
 sector and reads the next link at `+a` on equality, `+8` otherwise (E).
 This is the collision-edge rule of [collision.md](collision.md) with the
@@ -165,7 +167,11 @@ Design, kept simple so the engine's lookups have nothing unusual to meet:
 
 `generate_with_surfaces` also passes valid collision rings in BSP order
 to callers that need the non-walkable geometry. The bots' cache builder
-uses the same ring to make wall triangles.
+uses the same ring to make wall triangles, and adds the rings of the
+BSP's instanced geometry (`tags::structure::instance_collision_rings`) to them
+(`bots::cache::build_with_pathfinding`), so the nav mesh sees the rocks and
+pillars the structure's collision lacks. The generator itself makes sectors from
+the structure's surfaces only.
 
 `build::element` turns the result into a `map::build::Block` of `0x74`
 bytes with a `Block` fixup per table; a caller writes
@@ -175,19 +181,67 @@ not know how to relocate. A synthetic test builds a whole map with it and
 reads the BSP back through `map::Map` to the same data; the disc test does
 the same for every generated BSP of three levels.
 
+## Walking corridors (`pathfind::corridor`)
+
+`crates/formats/pathfind/src/corridor.rs` accepts convex, counter-clockwise
+floor quads whose support and headroom the caller checks. `from_quads`
+builds collision edge rings for the generator above. The caller must split
+T-junctions and avoid overlapping surfaces.
+
+A shared link requires the same two endpoints in reverse order in all
+three coordinates. A partial edge, a gap or a different storey gives no
+link.
+
+Each quad index is a **local** surface key with a direct sector ref.
+The result has checksum zero and no instance refs. Publishing the data
+requires matching collision keys and the owning BSP's tables.
+
+The [Studio check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor)
+passes a sequence of keys and a body diameter to `walk`. Each consecutive
+pair must share a link on both rings at least as wide as the body in XY.
+Cutting that link can leave both rings valid while breaking the route.
+
+### Packing a walking corridor
+
+`append_quads` rebases the plane, vertex, edge and surface indices onto
+an existing collision BSP. It leaves the spatial tree unchanged. The
+caller compiles static collision before appending these records.
+
+`crates/formats/pathfind/src/incursion.rs` reserves a strip for each of
+four destinations at y = ±23 and ±34. The 16 disconnected strips add
+80 surfaces, 80 sectors and 272 links to the starter pad.
+
+`crates/tools/starter-map/src/incursion.rs` rebuilds the native element
+after the Open kit's trim. It reopens the packed map and compares both
+the collision records and the decoded pathfinding data.
+
+The [region check](../../engine/sim-ai/actors-on-live-ground.md#binding-a-published-flight)
+requires the same tables on the active structure. Only a verified hit
+on the published ground can name a strip's surface.
+
 ## Trimming (`pathfind::trim`)
 
 `trim::keep_sectors(pf, keep)` keeps the sectors whose flag is set, in
 their old order, and returns each old sector's new index (`trim::NONE`
 when dropped). A link survives when a kept sector borders it; a side
 whose sector went becomes `ffff` and its next-link field points at the
-link itself, as the generator writes an unused side. Vertices are kept
+link itself, as the generator writes an unused side.
+
+Vertices are kept
 only for surviving links, one per position. Refs keep one entry per
 collision surface (the count the engine and the validator expect); a
 surface whose sector went gets `ffffffff`, as every non-walkable surface
 has. It refuses data with 2D BSP nodes, object refs or compiled hints,
-which name sectors in ways it does not rewrite, so it is for generated
-data.
+which name sectors in ways it does not rewrite. Use it on generated data.
+
+`trim::cut_links(pf, cut)` splits each two-sided link whose flag in `cut`
+(one per link) is set into two one-sided links. The original keeps its left
+sector and vertex order. A new link at the end of the links keeps the right
+sector with the same vertices, flags and hint, `ffff` on the other side, and
+its own side's next link.
+
+An unused side points at its own link. Both sectors' rings stay closed
+and walk the same polygons. Sectors, refs and vertices are unchanged. The Firefight kit cuts the links the walls block.
 
 A surface with no sector is normal in retail data: walkable surfaces on
 instanced geometry and objects have no ref from the structure, and
@@ -208,7 +262,9 @@ joined polygon stays one convex counter-clockwise ring (collinear
 corners allowed, `geom::is_convex_xy`) of at most `MAX_RING` (16) links,
 and returns each old sector's new index. It walks the two-sided links in
 order and repeats until nothing more joins, so the result is the same on
-every machine. A merged sector keeps its first member's flags, hint and
+every machine.
+
+A merged sector keeps its first member's flags, hint and
 place in the order; the links between its members go, and the vertices
 only they used. Each surface's ref names its merged sector directly, as
 retail data does for a sector over several surfaces ("What the sectors

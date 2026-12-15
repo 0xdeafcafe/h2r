@@ -352,11 +352,9 @@ fn right(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut
             let along = st((f[2] * v[2] + f[1] * v[1]) + f[0] * v[0]);
             pose.velocity = pose.forward.map(|c| st(ld(along) * ld(c)));
         }
-        Type::Flying => {
-            // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
-            if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) {
-                pose.velocity[2] = RIGHT_FALL;
-            }
+        // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
+        Type::Flying if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) => {
+            pose.velocity[2] = RIGHT_FALL;
         }
         _ => {}
     }
@@ -460,7 +458,7 @@ pub fn step(
         pose.angular = [0.0; 3];
         pose.velocity = [0.0; 3];
         *flags &= !object_flag::REST;
-        end(state, words, tail_words, phys, &mut out);
+        end(state, words, tail_words, phys, (&*pose, 0.0), &mut out);
         return Outcome::Ran(out);
     }
 
@@ -504,7 +502,7 @@ pub fn step(
                 p.take(r);
             }
             // `0x39a01`: the common tail.
-            tail::material_effects(&records, phys, tail_words, &mut out.events);
+            tail::material_effects(&records, phys, pose.velocity, tail_words, &mut out.events);
             if !tail::suspension(state, pose, Some(phys), tail_words, &*world, &mut out.events) {
                 tail::crash(pose, saved, &records, tail_words, &mut out.events);
             }
@@ -535,7 +533,7 @@ pub fn step(
     {
         out.events.push(StepEvent::RiderDamage);
     }
-    end(state, words, tail_words, phys, &mut out);
+    end(state, words, tail_words, phys, (&*pose, angle), &mut out);
     Outcome::Ran(out)
 }
 
@@ -561,9 +559,9 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
 /// speed is at least the blur speed; a change turns the `~blur`
 /// permutation on or off (`0x8af00`). With a graph the step hands the host
 /// the words Halo 1's vehicle pose reads ([`pose`]) before the update.
-fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, out: &mut Tail) {
+fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32), out: &mut Tail) {
     if tail_words.graph {
-        out.events.push(pose(state, tail_words, phys));
+        out.events.push(pose(state, words, tail_words, phys, motion));
         out.events.push(StepEvent::Animate);
     }
     let blur = ld(state.speed).abs() >= ld(words.blur_speed);
@@ -579,20 +577,31 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 
 /// The words Halo 1's vehicle pose `0x36500` (**E**) weighs the graph's
 /// vehicle slots and suspension by, as [`StepEvent::Pose`] for the
-/// converted graph:
+/// vehicle's graph:
 ///
 /// | `0x36500` | Reads | `Pose` |
 /// |---|---|---|
 /// | slot 0 steering (`0x36587`, the screen `0xa39b0`) | the turn `+0x434` | `steering` |
 /// | slot 2 throttle (`0x3664d`) | the speed `+0x42c` over `vehi +0x2f8` or `+0x2fc` | `speed`, times 30 (a second's) |
-/// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` |
+/// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` and `brake` |
+/// | none (the tread exports) | the treads' travel `+0x43c`, `+0x440` | `treads` |
+/// | none (the slide exports) | the slide `+0x430` | `slide`, times 30 |
+/// | none (export sources 33, 34) | the hover word `+0x444`, the flight word `+0x448` | `hover`, `flight` |
+/// | none (export source 1) | the speed `+0x42c` over the larger speed limit, 0 to 1 | `engine`, gear 0 |
 /// | suspension entry `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` |
 ///
 /// Slot 1 (roll) and slot 3 (velocity) are worked out from the body's
 /// velocity, as Halo 2's `f0760` does from the host's; slot 4 (braking)
 /// is not read. Halo 2's sixth channel (`ground_speed_rear`, the brake
-/// word) has no Halo 1 slot, so `brake` is 0. Halo 2 divides by the
-/// converter's copies of Halo 1's divisors (`h1_objects::rebuild::VEHI_POSE_WORDS`;
+/// word: the back wheels' travel, body `+364`) has no Halo 1 slot; Halo
+/// 1's wheels share one travel, so `brake` is the front's, and a Halo 2
+/// graph's back wheels turn with its front ones. The treads' travel goes
+/// to Halo 2's tread words (`+368`, `+36c`) its tread exports read. Halo
+/// 2 divides by the definition's `+20c`: the converter's copies of Halo
+/// 1's divisors for a converted vehicle; for a made one its own wheel
+/// circumference, which the made entry's words carry so the travel wraps
+/// on it (`h1_contract::physics::entry::from_halo2_points`; the
+/// converter's are `h1_objects::rebuild::VEHI_POSE_WORDS`;
 /// docs/games/h1/physics.md, "Outputs to animation and effects").
 ///
 /// The suspension bytes follow the converted graph's suspension block,
@@ -602,10 +611,37 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 /// vehicle). An entry whose animation index passes the graph's count is
 /// dropped there too; the step cannot see the count and keeps it (**S**:
 /// no retail Halo 1 graph has one).
+/// A made entry's suspension animations are its own Halo 2 graph's, one
+/// per entry in order, so the bytes land where Halo 2's `f6670` keeps
+/// them.
 /// Ticks a second: Halo 1's speed is a tick's, Halo 2's a second's.
 const TICKS: f32 = 30.0;
+/// Halo 1's vehicles have no gears: they drive in one, Halo 2's first.
+const ONE_GEAR: u8 = 0;
 
-fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> StepEvent {
+/// [`end`]'s pose words (the table above). A hover vehicle keeps no speed or turn of Halo 1's own (its routine
+/// pushes the velocity itself, `0x38130`, and Halo 1's hover functions
+/// read the velocity, export sources 14 to 19), so its words are the
+/// body's: `speed` and `slide` its velocity along its forward and its left
+/// a second (Halo 2 moves `+354` and `+358` toward the throttle times
+/// the speed limits, `0xeed90` through `0x2054b0`: the speed a hover
+/// pushes toward), `steering` the head's turn angle within the turn
+/// limits (none when both are 0). Halo 2's hover update writes no thrust
+/// (`+374`, the flier's, `f5b85`): `flight` stays Halo 1's flight word,
+/// which no hover routine moves.
+fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32)) -> StepEvent {
+    let (body, angle) = motion;
+    let (steering, speed, slide) = if words.kind == Type::Hover {
+        let v = body.velocity.map(ld);
+        let dot = |a: [f32; 3]| (v[0] * ld(a[0]) + v[1] * ld(a[1])) + v[2] * ld(a[2]);
+        let left = cross(body.up, body.forward);
+        let (low, high) = (ld(words.maximum_right_turn) * ld(DEGREES), ld(words.maximum_left_turn) * ld(DEGREES));
+        let a = ld(angle);
+        let turn = if low == 0.0 && high == 0.0 { a } else { a.clamp(low.min(high), high.max(low)) };
+        (st(turn), st(dot(body.forward) * ld(TICKS)), st(dot(left) * ld(TICKS)))
+    } else {
+        (state.turn, state.speed * TICKS, state.slide * TICKS)
+    };
     let kept = |s: &&Suspension| {
         s.animation >= 0
             && usize::try_from(s.point)
@@ -620,5 +656,23 @@ fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> St
         .filter(|(s, _)| kept(s))
         .map(|(_, level)| level)
         .collect();
-    StepEvent::Pose { steering: state.turn, speed: state.speed * TICKS, thrust: state.travel[0], brake: 0.0, suspension }
+    let [wheels, left, right] = state.travel;
+    // The engine: Halo 1 has none of its own; its engine sound follows the
+    // speed absolute (export source 1, `0x35a70`), the speed over the
+    // larger speed limit, 0 to 1.
+    let top = ld(words.maximum_forward_speed).abs().max(ld(words.maximum_reverse_speed).abs());
+    let engine = st((ld(state.speed).abs() / top).clamp(0.0, 1.0));
+    StepEvent::Pose {
+        steering,
+        speed,
+        slide,
+        thrust: wheels,
+        brake: wheels,
+        treads: [left, right],
+        hover: state.hover,
+        flight: state.flight,
+        engine,
+        gear: ONE_GEAR,
+        suspension,
+    }
 }

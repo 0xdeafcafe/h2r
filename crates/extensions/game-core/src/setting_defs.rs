@@ -1270,6 +1270,7 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::SUN_GLARE,
     &crate::graphics_options::LIGHTMAP_FILTERING,
     &crate::graphics_options::SHARPEN,
+    &crate::graphics_options::SOFT_PARTICLES,
     &crate::graphics_options::VR_RESOLUTION,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
@@ -1501,7 +1502,8 @@ mod tests {
             let start = if d.key == g::TEXTURE_FILTERING.key {
                 3
             } else {
-                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key].contains(&d.key))
+                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key, g::SOFT_PARTICLES.key]
+                    .contains(&d.key))
             };
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
             let shown = if d.key == PRESET.key { 2 } else { start };
@@ -1644,6 +1646,7 @@ mod tests {
                 ("H2_SUN_GLARE", "off"),
                 ("H2_LIGHTMAP", "retail"),
                 ("H2_SHARPEN", "off"),
+                ("H2_SOFT_PARTICLES", "off"),
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),

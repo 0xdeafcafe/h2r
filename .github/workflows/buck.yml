@@ -17,15 +17,15 @@ name: Buck
 on:
   push:
     branches: [master]
+  # The long jobs (here `build`; see its `if`) run every six hours on
+  # master's head and on demand, not on every push (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}  # master runs finish (see ci.yml)
 
 env:
   RUSTC_WRAPPER: ""
@@ -75,6 +75,7 @@ jobs:
 
   build:
     name: h2 with Buck2
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

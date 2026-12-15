@@ -123,6 +123,172 @@ impl FilmRow {
     }
 }
 
+/// Theater's saved range of a film (`theater_ui::adapter::Clip`): the
+/// film's id, its in and out ticks and its title. Clips live in one list
+/// per data root, `<root>/films/theater-clips.json`, which Theater's Clips
+/// tab and Studio both read and write ([`clips_file`]).
+pub use boot::theater_ui::adapter::Clip;
+
+/// The clip list of a data root: Theater's file, shared.
+pub fn clips_file(root: &Path) -> PathBuf {
+    boot::theater_ui::adapter::clips_path(&root.join("films"))
+}
+
+/// One clip, with the film it cuts resolved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipRow {
+    /// The data root whose list holds it.
+    pub root: PathBuf,
+    /// The clip as the list holds it; its film and range are its identity.
+    pub clip: Clip,
+    /// The film file it cuts, when that film is on its root.
+    pub film_path: Option<PathBuf>,
+    pub map: String,
+    pub tps: u16,
+    /// Why it cannot play: its film is gone, unreadable or retired, or its
+    /// range runs past the film's end.
+    pub problem: Option<String>,
+}
+
+impl ClipRow {
+    /// The title Theater shows: the saved one, else the range.
+    pub fn title(&self) -> String {
+        if !self.clip.title.trim().is_empty() {
+            return self.clip.title.clone();
+        }
+        let tps = f64::from(self.tps.max(1));
+        format!("Clip {} \u{2013} {}", clock(self.clip.from_tick as f64 / tps), clock(self.clip.to_tick as f64 / tps))
+    }
+
+    pub fn seconds(&self) -> f64 {
+        self.clip.to_tick.saturating_sub(self.clip.from_tick) as f64 / f64::from(self.tps.max(1))
+    }
+
+    /// The same clip: root, film and range (not the title).
+    pub fn is(&self, root: &Path, clip: &Clip) -> bool {
+        self.root == root && self.clip.same_range(clip)
+    }
+
+    pub fn json(&self) -> Value {
+        let tps = f64::from(self.tps.max(1));
+        let secs = |t: u64| (t as f64 / tps * 10.0).round() / 10.0;
+        json!({
+            "kind": "clip",
+            "root": self.root.display().to_string(),
+            "film": self.clip.film,
+            "film_path": self.film_path.as_ref().map(|p| p.display().to_string()),
+            "title": self.title(),
+            "saved_title": self.clip.title,
+            "from_tick": self.clip.from_tick,
+            "to_tick": self.clip.to_tick,
+            "from_s": secs(self.clip.from_tick),
+            "to_s": secs(self.clip.to_tick),
+            "length_s": (self.seconds() * 10.0).round() / 10.0,
+            "map": self.map,
+            "problem": self.problem,
+        })
+    }
+}
+
+/// `root`'s clips with their films found among `films`: a clip whose film
+/// is not there, cannot be replayed or is shorter than the clip keeps its
+/// row with the reason.
+pub fn resolve_clips(root: &Path, clips: Vec<Clip>, films: &[FilmRow]) -> Vec<ClipRow> {
+    clips
+        .into_iter()
+        .map(|clip| {
+            let film = films.iter().find(|f| f.root == root && f.id == clip.film);
+            let problem = match film {
+                None => Some(format!("Its film ({}) is not in {}", clip.film, root.join("films").display())),
+                Some(f) => f
+                    .problem
+                    .clone()
+                    .or_else(|| f.retired.clone())
+                    .or_else(|| range_problem(clip.from_tick, clip.to_tick, f.length_ticks)),
+            };
+            ClipRow {
+                root: root.to_owned(),
+                film_path: film.map(|f| f.path.clone()),
+                map: film.map_or_else(String::new, |f| f.map.clone()),
+                tps: film.map_or(DEFAULT_TPS, |f| f.tps),
+                problem,
+                clip,
+            }
+        })
+        .collect()
+}
+
+/// Why `from..to` is not a range of a film `length` ticks long (0 when
+/// the film does not say).
+pub fn range_problem(from: u64, to: u64, length: u64) -> Option<String> {
+    if from >= to {
+        return Some(format!("The clip's out ({to}) is not after its in ({from})"));
+    }
+    (length > 0 && to > length).then(|| format!("The clip ends at tick {to}, after the film's end ({length})"))
+}
+
+/// Save a clip of `film` from `from` to `to` in its root's list. An empty
+/// title takes Theater's "Clip N". A range already saved is refused.
+pub fn add_clip(film: &FilmRow, from: u64, to: u64, title: Option<&str>) -> Result<Clip, String> {
+    if let Some(why) = film.problem.as_ref().or(film.retired.as_ref()) {
+        return Err(why.clone());
+    }
+    if let Some(why) = range_problem(from, to, film.length_ticks) {
+        return Err(why);
+    }
+    let mut made = None;
+    let mut taken = None;
+    boot::theater_ui::adapter::update_clips(&clips_file(&film.root), |clips| {
+        let clip = Clip { film: film.id.clone(), from_tick: from, to_tick: to, title: String::new() };
+        if let Some(old) = clips.iter().find(|c| c.same_range(&clip)) {
+            taken = Some(old.title.clone());
+            return;
+        }
+        let n = clips.iter().filter(|c| c.film == film.id).count() + 1;
+        let title = title.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| format!("Clip {n}"), str::to_owned);
+        let clip = Clip { title, ..clip };
+        clips.push(clip.clone());
+        made = Some(clip);
+    })?;
+    match (made, taken) {
+        (Some(clip), _) => Ok(clip),
+        (None, Some(title)) => Err(format!("That range is already a clip ({title})")),
+        (None, None) => Err("The clip was not saved".into()),
+    }
+}
+
+/// Rename the clip of `clip`'s film and range in `root`'s list.
+pub fn rename_clip(root: &Path, clip: &Clip, title: &str) -> Result<Clip, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("A clip's title can't be empty".into());
+    }
+    let mut renamed = None;
+    boot::theater_ui::adapter::update_clips(&clips_file(root), |clips| {
+        if let Some(c) = clips.iter_mut().find(|c| c.same_range(clip)) {
+            c.title = title.to_owned();
+            renamed = Some(c.clone());
+        }
+    })?;
+    renamed.ok_or_else(|| no_clip(root, clip))
+}
+
+/// Delete the clip of `clip`'s film and range from `root`'s list. The film
+/// stays.
+pub fn delete_clip(root: &Path, clip: &Clip) -> Result<(), String> {
+    let mut gone = false;
+    boot::theater_ui::adapter::update_clips(&clips_file(root), |clips| {
+        let before = clips.len();
+        clips.retain(|c| !c.same_range(clip));
+        gone = clips.len() < before;
+    })?;
+    if gone { Ok(()) } else { Err(no_clip(root, clip)) }
+}
+
+fn no_clip(root: &Path, clip: &Clip) -> String {
+    format!("No clip of {} from tick {} to {} in {}", clip.film, clip.from_tick, clip.to_tick, clips_file(root).display())
+}
+
 /// A camera pose written into a screenshot: where the eye was, in world
 /// units, and where it looked, in radians (yaw about up from +x, pitch up
 /// from level), with the horizontal field of view in degrees.
@@ -236,15 +402,18 @@ pub enum Kind {
     All,
     Films,
     Shots,
+    /// The films that have saved clips (Content > Clips).
+    Clips,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::All, Kind::Films, Kind::Shots];
+    pub const ALL: [Kind; 4] = [Kind::All, Kind::Films, Kind::Shots, Kind::Clips];
     pub fn name(self) -> &'static str {
         match self {
             Kind::All => "All",
             Kind::Films => "Films",
             Kind::Shots => "Screenshots",
+            Kind::Clips => "Clips",
         }
     }
 }
@@ -349,6 +518,10 @@ pub struct Scan {
     pub roots: Vec<PathBuf>,
     pub films: Vec<FilmRow>,
     pub shots: Vec<ShotRow>,
+    /// Every root's saved clips, their films resolved.
+    pub clips: Vec<ClipRow>,
+    /// A root's clip list that could not be read, and why.
+    pub clip_problems: Vec<(PathBuf, String)>,
 }
 
 /// The data roots to list: the active one, then `data` and `data-vr`
@@ -391,7 +564,26 @@ pub fn scan(roots: &[PathBuf]) -> Scan {
     }
     out.films.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.path.cmp(&b.path)));
     out.shots.sort_by(|a, b| b.taken_ms.cmp(&a.taken_ms).then(a.path.cmp(&b.path)));
+    for root in roots {
+        match boot::theater_ui::adapter::load_clips(&clips_file(root)) {
+            Ok(clips) => out.clips.extend(resolve_clips(root, clips, &out.films)),
+            Err(why) => out.clip_problems.push((clips_file(root), why)),
+        }
+    }
+    sort_clips(&mut out.clips, &out.films);
     out
+}
+
+/// Clips by their film, newest film first, then by their in tick.
+fn sort_clips(clips: &mut [ClipRow], films: &[FilmRow]) {
+    let started = |c: &ClipRow| c.film_path.as_ref().and_then(|p| films.iter().find(|f| &f.path == p)).map_or(0, |f| f.started_ms);
+    clips.sort_by(|a, b| {
+        started(b)
+            .cmp(&started(a))
+            .then_with(|| a.clip.film.cmp(&b.clip.film))
+            .then(a.clip.from_tick.cmp(&b.clip.from_tick))
+            .then(a.clip.to_tick.cmp(&b.clip.to_tick))
+    });
 }
 
 fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
@@ -767,9 +959,30 @@ pub struct Player {
     pub note: Option<String>,
     /// The last screenshot captured from the film.
     pub last_shot: Option<PathBuf>,
-    /// The picture area's size in points, as the window last drew it: the
+    /// The picture area's size in pixels, as the window last drew it: the
     /// film's hidden window opens at it.
     pub view_size: Option<[u32; 2]>,
+    /// The clip being played: the film seeks to its in and pauses at its
+    /// out.
+    pub clip: Option<ClipPlay>,
+}
+
+/// A clip the player plays: its range, and how far the play has got.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipPlay {
+    pub root: PathBuf,
+    pub clip: Clip,
+    pub title: String,
+    /// The seek to the clip's in has been sent.
+    pub sought: bool,
+    /// The film reached the clip's out and was paused there.
+    pub ended: bool,
+}
+
+impl ClipPlay {
+    pub fn of(row: &ClipRow) -> Self {
+        ClipPlay { root: row.root.clone(), clip: row.clip.clone(), title: row.title(), sought: false, ended: false }
+    }
 }
 
 /// A jump in progress, as the transport says it.
@@ -825,6 +1038,41 @@ impl Player {
         Some(Seeking { target: seek.target, source: seek.source, progress: progress.clamp(0.0, 1.0) })
     }
 
+    /// What the clip being played needs after a new state: the seek to its
+    /// in once the film first answers, then a pause when the film runs to
+    /// its out. A seek back inside the range arms the stop again.
+    pub fn clip_step(&mut self) -> Option<FilmOp> {
+        let state = self.state.clone()?;
+        let clip = self.clip.as_mut()?;
+        let (from, to) = (clip.clip.from_tick, clip.clip.to_tick);
+        if !clip.sought {
+            clip.sought = true;
+            clip.ended = false;
+            return Some(FilmOp::Seek(from));
+        }
+        if state.seeking {
+            return None;
+        }
+        if state.tick < to {
+            clip.ended = false;
+            return None;
+        }
+        if clip.ended {
+            return None;
+        }
+        clip.ended = true;
+        (!state.paused).then_some(FilmOp::Pause)
+    }
+
+    /// Play the clip again from its in: the ops to send.
+    pub fn replay_clip(&mut self) -> Vec<FilmOp> {
+        let Some(clip) = self.clip.as_mut() else { return Vec::new() };
+        clip.sought = true;
+        clip.ended = false;
+        self.note = None;
+        vec![FilmOp::Seek(clip.clip.from_tick), FilmOp::Play]
+    }
+
     pub fn tps(&self) -> u16 {
         self.film.as_ref().map_or(DEFAULT_TPS, |f| f.tps)
     }
@@ -861,6 +1109,14 @@ impl Player {
             })),
             "note": self.note,
             "last_shot": self.last_shot.as_ref().map(|p| p.display().to_string()),
+            "clip": self.clip.as_ref().map(|c| json!({
+                "root": c.root.display().to_string(),
+                "film": c.clip.film,
+                "title": c.title,
+                "from_tick": c.clip.from_tick,
+                "to_tick": c.clip.to_tick,
+                "ended": c.ended,
+            })),
         })
     }
 }
@@ -955,6 +1211,15 @@ pub struct Films {
     pub roots: Vec<PathBuf>,
     pub films: Vec<FilmRow>,
     pub shots: Vec<ShotRow>,
+    /// Every root's saved clips (Theater's lists), their films resolved.
+    pub clips: Vec<ClipRow>,
+    /// A root's clip list that could not be read, and why.
+    pub clip_problems: Vec<(PathBuf, String)>,
+    /// The clip to play once its film opens (kept through the "Stop the
+    /// running game?" question).
+    pub(crate) pending_clip: Option<ClipPlay>,
+    /// A clip delete waiting for its confirmation.
+    pub confirm_clip_delete: Option<(PathBuf, Clip)>,
     /// A scan has finished at least once.
     pub scanned: bool,
     scanning: Option<mpsc::Receiver<Scan>>,
@@ -1041,6 +1306,8 @@ impl Films {
         self.roots = scan.roots;
         self.films = scan.films;
         self.shots = scan.shots;
+        self.clips = scan.clips;
+        self.clip_problems = scan.clip_problems;
         self.scanned = true;
         if let Some(sel) = &self.selected
             && !listed(self, sel)
@@ -1060,16 +1327,26 @@ impl Films {
     /// The rows the browser shows: the kind, the search, then the order.
     pub fn items(&self) -> Vec<Item<'_>> {
         let mut items: Vec<Item<'_>> = Vec::new();
-        if self.kind != Kind::Shots {
-            items.extend(self.films.iter().map(Item::Film));
-        }
-        if self.kind != Kind::Films {
-            items.extend(self.shots.iter().map(Item::Shot));
+        match self.kind {
+            Kind::All => {
+                items.extend(self.films.iter().map(Item::Film));
+                items.extend(self.shots.iter().map(Item::Shot));
+            }
+            Kind::Films => items.extend(self.films.iter().map(Item::Film)),
+            Kind::Shots => items.extend(self.shots.iter().map(Item::Shot)),
+            Kind::Clips => items.extend(self.films.iter().filter(|f| !self.clips_of(f).is_empty()).map(Item::Film)),
         }
         let terms: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
         if !terms.is_empty() {
             items.retain(|i| {
-                let words = i.words();
+                let mut words = i.words();
+                // A film is found by its clips' titles too.
+                if let Item::Film(f) = i {
+                    for c in self.clips_of(f) {
+                        words.push(' ');
+                        words.push_str(&c.title().to_lowercase());
+                    }
+                }
                 terms.iter().all(|t| words.contains(t.as_str()))
             });
         }
@@ -1119,13 +1396,92 @@ impl Films {
     pub fn counts(&self) -> [usize; 3] {
         [self.films.len() + self.shots.len(), self.films.len(), self.shots.len()]
     }
+
+    /// The clips of `film`, in order.
+    pub fn clips_of(&self, film: &FilmRow) -> Vec<&ClipRow> {
+        self.clips.iter().filter(|c| c.root == film.root && c.clip.film == film.id).collect()
+    }
+
+    /// The clip of `clip`'s film and range in `root`'s list.
+    pub fn clip(&self, root: &Path, clip: &Clip) -> Option<&ClipRow> {
+        self.clips.iter().find(|c| c.is(root, clip))
+    }
+
+    /// The listed clips matching `search` (title, map, film id), all when
+    /// it is empty.
+    pub fn find_clips(&self, search: &str) -> Vec<&ClipRow> {
+        let terms: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+        self.clips
+            .iter()
+            .filter(|c| {
+                let words = format!("{} {} {} {}", c.title(), c.map, title_words(&c.map), c.clip.film).to_lowercase();
+                terms.iter().all(|t| words.contains(t.as_str()))
+            })
+            .collect()
+    }
+
+    /// Read `root`'s clip list again, after an edit.
+    pub fn reload_clips(&mut self, root: &Path) {
+        self.clips.retain(|c| c.root != root);
+        self.clip_problems.retain(|(p, _)| *p != clips_file(root));
+        match boot::theater_ui::adapter::load_clips(&clips_file(root)) {
+            Ok(clips) => {
+                let rows = resolve_clips(root, clips, &self.films);
+                self.clips.extend(rows);
+            }
+            Err(why) => self.clip_problems.push((clips_file(root), why)),
+        }
+        sort_clips(&mut self.clips, &self.films);
+    }
+
+    /// Save a clip of the film at `path`; the list is read again.
+    pub fn add_clip(&mut self, path: &Path, from: u64, to: u64, title: Option<&str>) -> Result<ClipRow, String> {
+        let film = match self.film(path) {
+            Some(f) => f.clone(),
+            None => {
+                let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
+                read_film(path, &root)
+            }
+        };
+        let clip = add_clip(&film, from, to, title)?;
+        self.reload_clips(&film.root);
+        self.clip(&film.root, &clip)
+            .cloned()
+            .or_else(|| resolve_clips(&film.root, vec![clip], std::slice::from_ref(&film)).pop())
+            .ok_or_else(|| "The clip was saved but not listed".into())
+    }
+
+    /// Rename a listed clip.
+    pub fn rename_clip(&mut self, root: &Path, clip: &Clip, title: &str) -> Result<ClipRow, String> {
+        let renamed = rename_clip(root, clip, title)?;
+        self.reload_clips(root);
+        if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(clip)) {
+            play.title = renamed.title.clone();
+            play.clip.title = renamed.title.clone();
+        }
+        self.clip(root, &renamed).cloned().ok_or_else(|| no_clip(root, clip))
+    }
+
+    /// Delete a listed clip; its film stays. The player stops treating it
+    /// as a clip.
+    pub fn delete_clip(&mut self, root: &Path, clip: &Clip) -> Result<(), String> {
+        delete_clip(root, clip)?;
+        self.reload_clips(root);
+        if self.player.clip.as_ref().is_some_and(|p| p.root == root && p.clip.same_range(clip)) {
+            self.player.clip = None;
+        }
+        if self.confirm_clip_delete.as_ref().is_some_and(|(r, c)| r == root && c.same_range(clip)) {
+            self.confirm_clip_delete = None;
+        }
+        Ok(())
+    }
 }
 
 fn sort_items(items: &mut [Item<'_>], sort: Sort) {
     match sort {
-        Sort::Newest => items.sort_by(|a, b| b.time_ms().cmp(&a.time_ms())),
-        Sort::Oldest => items.sort_by(|a, b| a.time_ms().cmp(&b.time_ms())),
-        Sort::Largest => items.sort_by(|a, b| b.bytes().cmp(&a.bytes())),
+        Sort::Newest => items.sort_by_key(|i| std::cmp::Reverse(i.time_ms())),
+        Sort::Oldest => items.sort_by_key(|i| i.time_ms()),
+        Sort::Largest => items.sort_by_key(|i| std::cmp::Reverse(i.bytes())),
         Sort::Longest => items.sort_by(|a, b| b.seconds().total_cmp(&a.seconds()).then(b.time_ms().cmp(&a.time_ms()))),
         Sort::Map => items.sort_by(|a, b| a.map().cmp(b.map()).then(b.time_ms().cmp(&a.time_ms()))),
     }
@@ -1197,7 +1553,35 @@ impl crate::app::App {
     }
 
     pub fn open_film(&mut self, path: &Path) {
+        self.films.pending_clip = None;
         self.request_film(path, None);
+    }
+
+    /// Play a clip: its film opens in the player (asking first, as a film
+    /// does, before it stops a running game), seeks to the clip's in and
+    /// pauses at its out. A clip whose film is playing seeks at once.
+    pub fn open_clip(&mut self, row: &ClipRow) -> Result<(), String> {
+        self.request_clip(row, None)
+    }
+
+    /// [`Self::open_clip`] with the API's approval to replace `approved`.
+    pub(crate) fn request_clip(&mut self, row: &ClipRow, approved: Option<Stamp>) -> Result<(), String> {
+        if let Some(why) = &row.problem {
+            return Err(why.clone());
+        }
+        let path = row.film_path.clone().ok_or_else(|| format!("Its film ({}) is not listed", row.clip.film))?;
+        let player = &mut self.films.player;
+        let same_film = player.film.as_ref().is_some_and(|f| f.path == path);
+        if same_film && player.phase == Phase::Playing {
+            player.clip = Some(ClipPlay::of(row));
+            for op in player.replay_clip() {
+                self.film_op(op);
+            }
+            return Ok(());
+        }
+        self.films.pending_clip = Some(ClipPlay::of(row));
+        self.request_film(&path, approved);
+        Ok(())
     }
 
     /// A click, a double-click and a file opened from Finder all enter here.
@@ -1238,8 +1622,9 @@ impl crate::app::App {
             }
             _ => {}
         }
+        let clip = self.films.pending_clip.take().filter(|c| c.clip.film == row.id && c.root == row.root);
         let player = &mut self.films.player;
-        *player = Player { view_size: player.view_size, ..Player::default() };
+        *player = Player { view_size: player.view_size, clip, ..Player::default() };
         player.film = Some(row);
         player.phase = Phase::Starting;
         let session = self.pairing.resolver.stamp();

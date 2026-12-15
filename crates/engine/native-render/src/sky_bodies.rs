@@ -1210,6 +1210,8 @@ mod tests {
     /// wide, the planet and moon at their true radii and as far as their
     /// painted sizes put them.
     #[test]
+    // The expected width (0.318), kept as written, not 1/pi.
+    #[allow(clippy::approx_constant)]
     fn the_bodies_are_placed_to_scale() {
         let r = ring();
         assert_eq!((r.radius, r.centre), (5.0, [0.0, 0.0, 5.0]));
@@ -1855,7 +1857,7 @@ mod tests {
         // Across the planet near that point: a band of shade, lit both sides.
         let to_band = |d: [f32; 3]| -> Option<bool> {
             let (i, t, lit) = seen(&bodies, d, to_sun)?;
-            (i == 1).then_some(lit == 0.0).map(|dark| {
+            (i == 1).then_some(lit == 0.0).inspect(|&dark| {
                 // f64: the sun ray from the seen point against the band.
                 let p: [f64; 3] = scale(d, t).map(f64::from);
                 let s: [f64; 3] = to_sun.map(f64::from);
@@ -1865,7 +1867,6 @@ mod tests {
                 let through = disc >= 0.0
                     && [(-bq - disc.sqrt()) / a, (-bq + disc.sqrt()) / a].iter().any(|&t| t > 0.01 && (p[0] + t * s[0]).abs() < 0.159);
                 assert_eq!(dark, through, "sample {d:?}: shader mirror {dark}, f64 {through}");
-                dark
             })
         };
         let aim = unit(x);

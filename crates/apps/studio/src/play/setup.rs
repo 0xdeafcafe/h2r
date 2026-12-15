@@ -148,41 +148,6 @@ pub fn set(app: &mut App, setup: Setup) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn patch_keeps_untouched_slots_and_can_restore_the_mode() {
-        let base = Setup::default()
-            .patch(&json!({"sandbox":"halo3", "loadout":{"grenades":"off"}}))
-            .unwrap();
-        let changed = base.clone().patch(&json!({"sandbox":"native"})).unwrap();
-        assert_eq!(changed.loadout, base.loadout);
-        assert_eq!(changed.sandbox, Sandbox::Native);
-        assert_eq!(
-            changed.patch(&json!({"sandbox":"native","loadout":null})).unwrap(),
-            Setup::default()
-        );
-        assert_eq!(
-            base.patch(&json!({"loadout":{"grenades":null}})).unwrap().loadout,
-            Loadout::default()
-        );
-    }
-
-    #[test]
-    fn invalid_choices_fail_before_an_edit() {
-        for bad in [
-            json!({"sandbox":"custom"}),
-            json!({"loadout":{"extra":"off"}}),
-            json!({"loadout":{"primary":"unknown"}}),
-            json!({"loadout":{"grenades":true}}),
-        ] {
-            assert!(Setup::default().patch(&bad).is_err());
-        }
-    }
-}
-
 impl super::Play {
     /// A store image has a different checksum and placement index. Use its
     /// own spawn without queuing a player move against the editor's image.
@@ -227,5 +192,40 @@ impl super::Play {
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.start_failure = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patch_keeps_untouched_slots_and_can_restore_the_mode() {
+        let base = Setup::default()
+            .patch(&json!({"sandbox":"halo3", "loadout":{"grenades":"off"}}))
+            .unwrap();
+        let changed = base.clone().patch(&json!({"sandbox":"native"})).unwrap();
+        assert_eq!(changed.loadout, base.loadout);
+        assert_eq!(changed.sandbox, Sandbox::Native);
+        assert_eq!(
+            changed.patch(&json!({"sandbox":"native","loadout":null})).unwrap(),
+            Setup::default()
+        );
+        assert_eq!(
+            base.patch(&json!({"loadout":{"grenades":null}})).unwrap().loadout,
+            Loadout::default()
+        );
+    }
+
+    #[test]
+    fn invalid_choices_fail_before_an_edit() {
+        for bad in [
+            json!({"sandbox":"custom"}),
+            json!({"loadout":{"extra":"off"}}),
+            json!({"loadout":{"primary":"unknown"}}),
+            json!({"loadout":{"grenades":true}}),
+        ] {
+            assert!(Setup::default().patch(&bad).is_err());
+        }
     }
 }

@@ -51,6 +51,8 @@ pub const RUN_ENV: &[&str] = &[
     "H2_SIM_CACHE_TEMPLATE",
     "H2_BOT_THREADS",
     "H2_BOT_PIPELINE",
+    // Nested timing by call target in the report (`timeline::nest`).
+    "H2_SIM_NEST",
 ];
 
 /// The host's own variables a `--own-data` run keeps (the others are
@@ -857,6 +859,7 @@ const PLAYER_ACT_PREFIXES: &[&str] = &[
     "superbounce.", "theater.", "firefight.", "unit.",
 ];
 const PLAYER_ACT_METHODS: &[&str] = &[
+    "incursion.encounter", agent_proto::hot::method::WORLD_REGION_SET,
     "session.claim", "session.release", "session.pause", "session.resume", "session.step",
     "session.request_takeover", "host.pause", "host.step", "host.quit", "sim.state.set",
     "sim.give", "sim.spawn", "world.poke", "world.object.set", "world.object.animate",
@@ -865,7 +868,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "map.reload", "sandbox.apply", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
     "render.pass.set", "render.pass.reset", "render.sun",
     "render.reload", "render.overrides", "render.spawn_view", "render.view", "render.view.live", "render.flycam",
-    "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",
+    "render.picture.open", "render.picture.close", "render.record.start", "render.record.stop", "debug.view", "havok.pair.set",
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "ui.open", "ui.reload", "hud.kit.reload", "hud.inputs.set", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
@@ -910,6 +913,7 @@ pub const STUDIO_PLAYER: &str = "player";
 /// only looks. `vr.capture` is here because the host chooses where its
 /// picture goes. `host.memory` is refused with `report`.
 const STUDIO_READS: &[&str] = &[
+    "incursion.status",
     agent_proto::method::STATUS,
     agent_proto::method::METHODS,
     agent_proto::method::FEATURES,
@@ -1459,11 +1463,16 @@ pub fn check_name(what: &str, s: &str) -> Result<()> {
     Ok(())
 }
 
-/// A map file name from the disc (`03a_oldmombasa`, `ascension`).
+/// A map file name from the disc (`03a_oldmombasa`, `ascension`) or a
+/// Firefight kit map's (`firefight-coagulation`). It never starts with a
+/// `-`: the host passes it to the game as an argument.
 pub fn check_level(s: &str) -> Result<()> {
     ensure!(
-        !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-        "level {s:?} must be a map name (letters, digits, '_')"
+        !s.is_empty()
+            && s.len() <= 64
+            && !s.starts_with('-')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+        "level {s:?} must be a map name (letters, digits, '_', '-', not starting with '-')"
     );
     Ok(())
 }
@@ -1588,7 +1597,8 @@ mod tests {
         assert!(check_run_level("coagulation").is_ok());
         assert!(check_run_level("halo2/zanzibar").is_ok());
         assert!(check_run_level("halo3/guardian").is_ok());
-        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", ""] {
+        assert!(check_run_level("firefight-coagulation").is_ok(), "a Firefight kit map");
+        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", "", "-x", "halo2/-x"] {
             assert!(check_run_level(bad).is_err(), "{bad:?}");
         }
         assert!(check_level("halo2/zanzibar").is_err(), "other map fields stay bare names");
@@ -1600,12 +1610,14 @@ mod tests {
         for call in [
             "press a", "pause", "step 3", "claim", "unpress", "input.pad {}", "game.load {}",
             "world.poke {}", "cheat.set {}", "-", "run s.txt", "sim.state.set {}", "state load x",
+            "incursion.encounter {}", "world.region.set {}",
         ] {
             assert!(player_refusal(&w(call)).is_some(), "{call}");
         }
         for call in [
             "status", "methods", "count team", "query {}", "session.wait {}", "render.stats",
             "world.object x", "counters", "ui", "frame draws", "watch", "capture 30", "vr.projection",
+            "incursion.status {}",
         ] {
             assert!(player_refusal(&w(call)).is_none(), "{call}");
         }

@@ -362,15 +362,24 @@ fn light_class(
     if let Some(class) = placed {
         return Ok(class);
     }
-    if lighting == 0 {
-        return Ok(3);
-    }
-    let owner = m.u32(lighting)?;
+    // A level can provide the body's light without a native lightmap
+    // group. The frame path must select the same record-reading program
+    // as an unplaced model under an active group. Class 3 can bind the
+    // same vertex shader but no object lighting inputs at all.
+    let owner = if lighting == 0 { NONE } else { m.u32(lighting)? };
+    let level_lit = published.is_some() && owner != NONE && engine::render::level_light::claimed().is_some();
+    unplaced_class(owner, level_lit, |owner| {
+        let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
+        Ok(m.u8(at(body, 7)?)? & 1 != 0)
+    })
+}
+
+/// Only an owned record without a level probe needs the body's default-light flag.
+fn unplaced_class(owner: u32, level_lit: bool, default_light: impl FnOnce(u32) -> Result<bool>) -> Result<u32> {
     if owner == NONE {
         return Ok(3);
     }
-    let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
-    Ok(if m.u8(at(body, 7)?)? & 1 != 0 { 2 } else { 3 })
+    Ok(if level_lit || default_light(owner)? { 2 } else { 3 })
 }
 
 /// The placed arm from the published group (`identity`: the model's tag
@@ -593,6 +602,18 @@ mod tests {
     }
 
     const PLACED_MODEL: u32 = 0x0030_0030;
+
+    #[test]
+    fn a_level_probe_selects_the_lit_model_program_without_a_native_group() {
+        let owner = 0xe305_0000;
+        let no_read = |_| -> Result<bool> { panic!("unexpected body lookup") };
+        assert_eq!(unplaced_class(owner, true, no_read), Ok(2));
+        assert_eq!(unplaced_class(NONE, true, no_read), Ok(3));
+        assert_eq!(unplaced_class(NONE, false, no_read), Ok(3));
+        assert_eq!(unplaced_class(owner, false, |_| Ok(false)), Ok(3));
+        assert_eq!(unplaced_class(owner, false, |id| Ok(id == owner)), Ok(2));
+        assert_eq!(unplaced_class(owner, false, |_| Err(Refusal::Layout)), Err(Refusal::Layout));
+    }
 
     #[test]
     fn a_model_in_its_placements_resident_block_is_lightmapped() {

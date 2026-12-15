@@ -33,6 +33,9 @@ mod full_pose;
 #[path = "sim_native_differential/manager_differential.rs"]
 mod manager_differential;
 
+#[path = "sim_native_differential/pose_callees.rs"]
+mod pose_callees;
+
 impl<'a> Ram<'a> {
     fn new(image: &'a [u8]) -> Self {
         Self {
@@ -234,6 +237,23 @@ differential!(pose_matrix_lanes, OBJECT_POSE_MATRIX, lane_cases);
 differential!(rotation_codec_lanes, ANIM_ROTATION_CODEC, lane_cases);
 differential!(mopp_ray_ties, SIM_MOPP_RAY, tie_cases);
 differential!(mopp_box_ties, SIM_MOPP_BOX, tie_cases);
+
+// `bd090`'s animation callees (`sim_native::pose_callees`).
+macro_rules! pose_callee {
+    ($name:ident, $point:ident) => {
+        #[test]
+        fn $name() {
+            exercise(&pose_callees::$point, pose_callees::cases);
+        }
+    };
+}
+
+pose_callee!(pose_seed_orientations, SEED);
+pose_callee!(pose_root_scale, ROOT_SCALE);
+pose_callee!(pose_motion_position, MOTION_POSITION);
+pose_callee!(pose_motion_basis, MOTION_BASIS);
+pose_callee!(pose_animation_graph, ANIMATION_GRAPH);
+pose_callee!(pose_component_nodes, COMPONENT_NODES);
 
 fn sample(i: usize, seed: u32) -> u32 {
     let mixed = (i as u32 ^ seed).wrapping_mul(0x735a_2d97).rotate_left(9);

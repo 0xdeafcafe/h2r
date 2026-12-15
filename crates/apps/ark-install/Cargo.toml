@@ -13,6 +13,7 @@ cmd-import = { path = "../cmd-import" }
 level-sources = { path = "../../tools/level-sources" }
 h1-store = { path = "../../games/h1-store" }
 h3-map = { path = "../../games/h3-map" }
+evolved-map = { path = "../../games/evolved-map" }
 # The converters: the Halo 1 and Halo 3 tag store imports (`h1_import`,
 # `h3_store_import`), the Map Pack install (`mappack_cmd`), the Halo 2 store
 # extract (`store_prepare`) and the bots' nav meshes (`bots_nav`).
@@ -26,10 +27,15 @@ boot = { path = "../boot", default-features = false, features = ["rules"] }
 workspace = { path = "../../tools/workspace" }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
+# The Halo 2 Vista converter (`vista`): the Vista maps, their import over
+# the Xbox tag store, and the store's disc levels it leaves alone.
+map.workspace = true
+vista-mcc-map.workspace = true
+vista-mcc-tags.workspace = true
+tags.workspace = true
 
 [dev-dependencies]
 h1-map = { path = "../../games/h1-map" }
-map.workspace = true
 tempfile = "3"
 
 [lints]

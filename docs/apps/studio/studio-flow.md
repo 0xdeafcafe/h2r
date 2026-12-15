@@ -39,8 +39,9 @@ A package item is the same document as the tag it builds. A `sound` item
 and the `snd!` it builds are one tab; the header says which package the
 tab writes to. A `rules`, `variant`, `sound` and `edits` item opens
 (with the other tag-building items), as a tab of its `item:` id; a
-`playlist` item's fragment, and the screens' and HUDs' items, name why
-they do not open yet.
+`playlist` item's fragment, a wave set, and the screens' and HUDs'
+items open their package, where they are listed, and the log names the
+file and why it has no editor of its own (`App::open_item_package`).
 
 ### One way in
 
@@ -185,6 +186,95 @@ mode takes the map's undo, as [modeling.md](../../tools/mesh-edit/modeling.md) s
 header's **Undo** and **Redo** and the editors' own buttons all run
 `Action::UndoDoc` and `Action::RedoDoc` on their document, as Cmd+Z and Shift+Cmd+Z do: no editor has an undo that its
 document's does not take.
+
+**One owner for the front edit.** Cmd/Ctrl+Z, Edit's **Undo** and
+**Redo** (and the command bar's text for them), `doc.undo` and `doc.redo`
+without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
+(`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
+the first with a step of: the document in front (a tag tab; a camera
+track's tab, whose step is its editor's; the bitmap on the Textures
+canvas), Water, the Environment tab, then the active tool's stack (the
+plan draft, block-out document, edit-mode target or scenario session). The
+Cinematics page in front is the cinematic's history alone
+(`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
+never the session behind it. The open game variant's form in front (the
+Game variants tab, or the game type page's Variants lens showing it) is
+the variant's stack alone, whatever tool is behind: the menu, Cmd+Z and
+the form's Undo take one step, and with none they are off. The Skulls and
+Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
+`app/game_setup/steps.rs`): every change to the set or the campaign is a
+step, a name or a dial changed in one go is one, and "Undo in Floaty"
+names the set. A document drawn over the Engine bench (those two, Game
+variants, the game type page, Game content) is its own stack, never the
+Playlists tool's behind it. A document page in front that holds unsaved
+edits it has no step for (a script's text, whose undo is the text's own)
+takes none from behind either, and the text names it ("Nothing to undo
+in Skulls"): the focused page's newest edit always comes first. When none has
+a step and some editor is dirty, the stacks the
+map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
+and the other dirty tools follow. Undo is enabled exactly when an owner
+exists, and both Edit menus (the window's and the native one) title the
+item with it ("Undo in example", `MenuItem::title`). A step taken from an
+editor behind the one in front brings that editor forward (its tab, else
+the tool) and the status line says "Undid in example", so Redo then runs
+from the owner in front (`App::edit_run`). With no step to take,
+the text says "Nothing to undo" and, while any editor is dirty, names
+those editors and that Discard drops their changes (`App::dirty_names`).
+The prompt for one tool lists the others with unsaved changes ("Also
+unsaved: ..."), since Discard drops that tool only and asks again.
+
+### Unsaved edits at every exit
+
+Quit, Restart, another map, another source, **Close** on the scenario,
+Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
+`ui/pending_edits.rs`) of what they would drop:
+
+| Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |
+|---|---|---|---|---|---|
+| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps; closing the Playlists tab asks about the playlist file alone, by name (`Playlists · saturday.dat`), as closing that tab | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
+| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group | Strings on that language, while its map is open and its package is the write target |
+| The Firefight and Siege layouts (`Firefight layout · map`), one row a map and mode | yes | the open map's | `firefight.save` or `siege.save` to the edit target; with no target, or a layout the save refuses, the row says why and the map stays open | the tool starts afresh on the next map | World on that tool, while the map is open |
+| The time of day (`Time of day · map`: it differs from the saved doc) | yes | yes | Save environment | Revert | World's Environment, on Sun |
+| A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | World's Environment, on Clouds or World |
+| A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
+| The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
+| The rules script (`Rules script · title`), the open game variant | yes | no (they outlive the map); closing the game type page asks about both, a row each, the variant only while its own tab is closed | the script as the game type page saves its Script lens; the variant to its own file, whichever game type the page shows | put back as last opened or saved | the game type page on that lens (a variant's own tab when it is open), while the same script or variant file is open |
+| A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
+| An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
+| A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
+| A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
+| A package cinematic (`Cinematic · title · map (package source, unsaved)`): it differs from what the edit target holds (`App::cinematic_authored_unsaved`) | yes | the open map's | written to the edit target as package source (`App::cinematic_save`); with no target the row says so | the package's put back, a new one dropped (`App::cinematic_authored_revert`) | the Cinematics page on it, while its map is open |
+| A Forge variant, a pose, a shader override (`Shader override · tag · pass N`, one row a pass), a HaloScript draft (`HaloScript draft name (map)`, by its map and name) | yes | no | in its own editor: the row's Review tooltip says where (`PendingEdit::saved_by`); a shader override is pushed to the paired game, not saved | goes with the exit | the Forge or pose tab; the shader tag's page, while the open map holds that tag; the Scripts tool with that script or global selected, while its map is open (`App::reveal_script_draft`); otherwise the row says which map to open |
+
+Each row has **Review**, and a row the list can save has **Save**. Review
+cancels the action and opens the row's draft where it is edited: each row
+keeps the page that edits it (`App::open_page`'s key) and which draft it
+is (`pending_edits::Draft`, the string group, the layout's map and mode).
+When the draft cannot be shown there (its map is not open, another font
+or script took its place) the list stays, the action still waits, and the
+row says why. A row's **Save** saves it alone; once nothing is left the
+action goes on. **Save all** saves what it can and is offered while any
+row can save here; a row whose save fails keeps its reason under it (the
+save's own first error, `pending_edits::save_failure`: "Playlist 1: the
+playlist needs a title", never a pointer to the log) and the action
+waits, so Studio stays open (and a map change keeps the map open). What
+the list's saves already wrote stays at its top, a receipt a row with
+where it went (`PendingList::saved`: "Saved Skull set · Winter tour:
+saved skulls/winter-tour.skulls.toml in mine"), since Cancel does not
+take a written file back; once the action goes on the receipts go to the
+Log. A row that needs a package with none chosen (the playlist file, a
+skull set, a campaign: `App::needs_package`) makes **Save all** or its
+**Save** wait on the package picker, which the list gives way to, headed
+with what waits ("Choose where to save Playlists · ..."); the same save
+goes on once a package is picked (`HeldSave::List`), and Cancel there
+returns to the list as it was. **Discard** runs only while the list is still what was shown; a
+new edit asks again. One dirty tool alone keeps that tool's own question,
+which offers Save, Export map or Save as; a UI screen or the bitmaps
+alone, whose question has no save, get the list and its row **Save**
+(`App::pending_list_for`). The map's question on an edit target names
+the edits a package cannot hold (placements first) and offers **Export
+map...** in place of Save. `App::perform` (the agent API's actions) refuses
+the same rows beyond the tools unless the call discards.
 
 **Revert** puts the document back to the edit target's saved state and
 is one undo step. **Export...** (a `.map`, a `.h2variant`, a WAV, a PNG)
@@ -391,18 +481,35 @@ a netgame flag with its type, and the spawn a starting point.
 Double-click a package in the Packages root, choose it in Go to
 anything, or follow a package link to open its document. The document
 shows the manifest, credit, lock and items. An item opens through the same
-`item:` route as its Browser row. Local packages can be renamed in the
-manifest and set as the edit target.
+`item:` route as its Browser row. Local packages can be renamed and set as
+the edit target.
+
+Its header is the kit's page header (`controls::page_header`): the
+package's name as the one heading, a line with `package`, its id and
+origin, and **Build**, **Play**, **Publish...**, **Export...**, **Set as
+edit target** and **Rename...** in one wrapping group, each greyed with its
+reason. **Rename...** opens with the name selected and taking the keyboard;
+Enter or **Rename** writes it, Escape or **Cancel** leaves it. It changes the
+display name only, and says that the package ID stays. Under it
+the **Map** picker (its label on the picker's centre line), **Enabled**
+and **New package...**, then **Items** as a table of aligned Name and
+Kind columns, at most 760 pt wide (`ui/package.rs`).
 
 **Check**, **Build**, **Play** and **Export...** use the corresponding
-`package.*` calls and show their replies. Build takes a map of the open
+`package.*` calls. The page and the status bar say what each did in words
+(`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
+ux-5."); the Log keeps the reply. The global bar's **Package ▾** names the
+edit target by its display name, its tooltip adding the ID. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
 game. Export creates a folder with the manifest, lock and named files.
 **Publish...** is disabled pending the Live package service (PK14 in
 [studio-redesign.md](studio-redesign.md)).
 
 **New package...** in the Packages root or the package document creates
-a local package, makes it the edit target and opens it. **Add to package**
+a local package, makes it the edit target and opens it. Its name field has
+the keyboard and Enter creates; the ID the name makes is checked as it is
+typed (`edit_target::new_package`), and a taken one is named before
+anything closes. **Add to package**
 in the shared header adds a manifest item for a source already in the
 selected local package. A tag header supplies its tag path to the form.
 

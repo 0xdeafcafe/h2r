@@ -91,9 +91,12 @@ pub trait ApplyHost: ScaleHost + ReportHost {
     fn effect_scale(&mut self, ecx: u32, edx: u32, a: u32, b: u32) -> impl Future<Output = f32> + Send;
     /// `d5d20(eax: object; stack: word)`: `xmm0`.
     fn norm(&mut self, object: Datum, word: u32) -> impl Future<Output = f32> + Send;
-    /// `daaa0(stack: information, object, owner, index, amount, frame)`.
+    /// `daaa0(stack: information, object, owner, index, amount, frame)`,
+    /// entered at `e`: retail's entry `ESP` for the call, `0x1c` under the
+    /// frame.
     fn section_effect(
         &mut self,
+        e: u32,
         info: u32,
         object: Datum,
         owner: u32,
@@ -318,7 +321,7 @@ async fn sections<H: ApplyHost + Send>(
         }
         let size_at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add(word.wrapping_mul(SECTION_BYTES)).wrapping_add(8);
         share /= h.f32_at(size_at);
-        h.section_effect(info, object, record.wrapping_add(8), word, share, frame).await;
+        h.section_effect(f.wrapping_sub(0x1c), info, object, record.wrapping_add(8), word, share, frame).await;
     }
 }
 

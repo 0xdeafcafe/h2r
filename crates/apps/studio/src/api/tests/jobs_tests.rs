@@ -504,3 +504,190 @@ fn device_build_streams_bounded_output_and_only_cancels_the_current_job() {
     assert_eq!(log[198], "line 239");
     assert!(log[199].as_str().unwrap().contains("exited"));
 }
+
+#[test]
+fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup() {
+    use crate::device_build::{Carry, CarryGame};
+    use crate::device_discovery::{Content, Found, parse_devicectl};
+    let mut app = App::new();
+    let temp = Temp::new("device-found");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let preview = |api: &mut Api, app: &mut App, extra: Value| {
+        let mut params = json!({"op":"preview","target":"ios","action":"run"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        api.call(app, method, params)
+    };
+    // Carry needs a lookup first.
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"install","carry":true}))),
+        code::REFUSED
+    );
+    let devices = parse_devicectl(
+        r#"{"result":{"devices":[
+         {"identifier":"A","deviceProperties":{"name":"Phone"},
+          "hardwareProperties":{"deviceType":"iPhone","platform":"iOS","udid":"UDID-A"},
+          "connectionProperties":{"pairingState":"paired","tunnelState":"connected"}},
+         {"identifier":"B","deviceProperties":{"name":"Old Pad"},
+          "hardwareProperties":{"deviceType":"iPad","platform":"iOS","udid":"UDID-B"},
+          "connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}}]}}"#,
+    )
+    .unwrap();
+    let carry = Carry { game: CarryGame::Halo3, iso: "/discs/halo3.iso".into(), levels: 3 };
+    app.device_build.scan.set_for_test(Found {
+        devices,
+        content: vec![Content {
+            label: "Halo 3 levels in the tag store (3)".into(),
+            game: "Halo 3".into(),
+            origin: "store",
+            path: "/data/tags/halo3/levels".into(),
+            slot: None,
+            carry: Some(carry),
+            unavailable: None,
+            levels: vec!["a".into(), "b".into(), "c".into()],
+            custom: None,
+        }],
+        apple_listed: true,
+        notes: Vec::new(),
+        data: "/data".into(),
+    });
+    // Single: blank takes the one available device by UDID; a name resolves too.
+    let reply = preview(&mut api, &mut app, json!({})).unwrap();
+    assert_eq!(reply["command"], "just ios-run device=UDID-A");
+    let reply = preview(&mut api, &mut app, json!({"device":"Phone"})).unwrap();
+    assert_eq!(reply["command"], "just ios-run device=UDID-A");
+    // Stale: unavailable or no longer listed.
+    for device in ["Old Pad", "Gone"] {
+        assert_eq!(code_of(preview(&mut api, &mut app, json!({"device":device}))), code::REFUSED);
+    }
+    // Build takes no destination and is not checked.
+    let reply = preview(&mut api, &mut app, json!({"action":"build","carry":true})).unwrap();
+    assert_eq!(reply["command"], "just ios halo3=/discs/halo3.iso");
+    // A Separate ISO build cannot carry levels.
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"build","external":true,"carry":true}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_missing_ones() {
+    use crate::device_discovery::{Found, detect_content};
+    let mut app = App::new();
+    let temp = Temp::new("device-custom");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let data = temp.path("data");
+    for (name, map, recorded) in [
+        ("courtyard", "a whole map", "a whole map"),
+        ("stale", "edited since", "the map as saved"),
+    ] {
+        let dir = data.join("maps").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.map")), map).unwrap();
+        let sha = content_hash::Sha256::of(recorded.as_bytes());
+        std::fs::write(
+            dir.join("manifest.toml"),
+            format!("[package]\nformat = 1\nname = \"{name}\"\ntool = \"studio\"\n\n[base]\nmap = \"{name}\"\nderived = true\n\n[[patch]]\nfile = \"{name}.map\"\nsha256 = \"{sha}\"\n"),
+        )
+        .unwrap();
+    }
+    let preview = |api: &mut Api, app: &mut App, extra: Value| {
+        let mut params = json!({"op":"preview","target":"xbox","action":"build"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        api.call(app, m::DEVICE_BUILD, params)
+    };
+    // Custom maps need a look first.
+    assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":["courtyard"]}))), code::REFUSED);
+    app.device_build.scan.set_for_test(Found {
+        content: detect_content(&data, &[]),
+        data: data.clone(),
+        ..Default::default()
+    });
+    let alone = preview(&mut api, &mut app, json!({"custom":["courtyard"]})).unwrap();
+    let alone = alone["command"].as_str().unwrap();
+    assert!(alone.starts_with("just xbox custom=courtyard "), "{alone}");
+    assert!(alone.contains(&format!("customdata={}", data.display())), "{alone}");
+    let mixed = preview(&mut api, &mut app, json!({"custom":["courtyard"],"halo1":"/discs/halo1.iso"})).unwrap();
+    assert!(mixed["command"].as_str().unwrap().starts_with("just xbox halo1=/discs/halo1.iso custom=courtyard "));
+    // Missing from the look, or stale since its manifest: refused with why.
+    for name in ["gone", "stale"] {
+        assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":[name]}))), code::REFUSED, "{name}");
+    }
+    // Not a list, a recipe without content, a Separate ISO build.
+    assert_eq!(code_of(preview(&mut api, &mut app, json!({"custom":"courtyard"}))), code::INVALID_PARAMS);
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"run","custom":["courtyard"]}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"target":"ios","external":true,"custom":["courtyard"]}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn device_build_apple_data_needs_an_external_app_and_reports_staged_files() {
+    use std::time::{Duration, Instant};
+    let temp = Temp::new("device-data");
+    let mut app = App::new();
+    app.device_build.program = Some(program(
+        &temp,
+        r#"
+        case "$1" in
+          ios-install|ios-data) exit 0 ;;
+          *) exit 1 ;;
+        esac
+    "#,
+    ));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let finish = |api: &mut Api, app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.device_build.busy() {
+            app.poll_jobs();
+            assert!(Instant::now() < deadline, "job never finished");
+            std::thread::yield_now();
+        }
+        call(api, app, method, json!({"op":"status"}))
+    };
+    let data = json!({"op":"start","target":"ios","action":"data","device":"Pad","iso":"disc.iso"});
+    let with = |mode: &str| {
+        let mut p = data.clone();
+        p["installed"] = json!(mode);
+        p
+    };
+    // Studio did not install the app: the caller says how it was built.
+    let why = api.call(&mut app, method, data.clone()).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.contains("ISO in Files"), "{}", why.message);
+    // A Bundled app ignores transferred files: refused, not a success.
+    let why = api.call(&mut app, method, with("bundled")).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.contains("ignores transferred files"), "{}", why.message);
+    for bad in [
+        with("maybe"),
+        json!({"op":"preview","target":"ios","action":"install","installed":"external"}),
+        json!({"op":"preview","target":"quest","action":"data","installed":"external"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, bad)), code::INVALID_PARAMS);
+    }
+    // An external app: the job stages the files, which is not acceptance.
+    assert_eq!(call(&mut api, &mut app, method, with("external"))["state"], "running");
+    let done = finish(&mut api, &mut app);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(done["outcome"], "staged");
+    // A Bundled install from this Studio answers for the device, over the caller.
+    let install = json!({"op":"start","target":"ios","action":"install","device":"Pad"});
+    call(&mut api, &mut app, method, install.clone());
+    assert_eq!(finish(&mut api, &mut app)["outcome"], Value::Null);
+    assert_eq!(code_of(api.call(&mut app, method, with("external"))), code::REFUSED);
+    // An external install from here: data needs no word from the caller.
+    let mut external = install;
+    external["external"] = json!(true);
+    call(&mut api, &mut app, method, external);
+    finish(&mut api, &mut app);
+    call(&mut api, &mut app, method, data);
+    assert_eq!(finish(&mut api, &mut app)["outcome"], "staged");
+}

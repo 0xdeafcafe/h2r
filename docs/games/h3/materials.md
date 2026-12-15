@@ -1,16 +1,8 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built (slice 11 of [import.md](import.md)). The importer
-reads shader tags and disassembles [Xenos microcode](../../formats/xenos-ucode/xenos-ucode.md).
-The standard family draws world and object materials with SH diffuse and
-dynamic lights' diffuse. Opaque objects with supported constant
-Cook–Torrance parameters also receive [probe highlights](#object-lighting).
+The [importer](import.md) reads shader tags and disassembles [Xenos microcode](../../formats/xenos-ucode/xenos-ucode.md). Standard world and object materials receive SH and dynamic diffuse lighting. Opaque objects with supported constant Cook–Torrance parameters also receive [probe highlights](#object-lighting).
 
-The transparent pass sorts blended parts such as glass and halograms.
-The renderer supports the `plasma`, `3_channel_self_illum` and
-`multilayer_additive` self-illumination options and the `rmcs` custom
-shader. It applies final_composite's tone curve without bloom.
-Unsupported option sets draw the placeholder.
+The transparent pass sorts blended parts such as glass and halograms. The renderer supports plasma, three-channel and multilayer additive self-illumination, and the `rmcs` custom shader. It applies the final composite tone curve without bloom. Unsupported option sets draw the placeholder.
 
 Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/games/h3-import/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `cook_torrance.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/engine/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests,model_tests}.rs`, `h3-import/src/h3_store_level_tests.rs` (`object_methods`), `h3-render/src/cook_torrance_tests.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
 Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md); foliage and the counter's map frames: [notes/2026-12-06-interleaved-foliage-counter-evidence.md](notes/2026-12-06-interleaved-foliage-counter-evidence.md).
@@ -50,18 +42,19 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Piece | Rule |
 |---|---|
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
-| Parts the pass does not draw | the standard and halogram families draw on an object; a part of another family is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
+| Material families | Standard, halogram, decal and terrain share the fragment stage. Terrain on a model uses the blend map and layers from its material and the SH rows from the object's light probe. Invalid geometry is reported when the model loads. |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
 | Maps | The active BSP's pack wins. For missing maps and on Halo 1 or 2 levels, `h3_render::objects::textures` resolves the exact bitmap key in the sandbox's exported packs. A material's group is made at its first draw in a level. |
 | Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
+| Full reflections | On world material probe faces, `ObjectStage` reuses the displayed poses of opaque world objects. It tests each imported object sphere against the face before uploading any palettes. First-person and unsized parts stay out of the cube. |
 | First-person depth | `native_first_person_glue::h3_draws` groups parts by the Halo 2 record's bit 11. The arms and held model use the view's auxiliary rows and clip range through `object_program_gpu::aux_for_display`. `ObjectStage::set_aux_depth` follows the blended camera. The look-down body keeps world depth. |
 | First-person lens | `h3_render::objects::first_person` uses 0.88 times the displayed vertical field of view for the arms and held model. The pitch places their forward axis at the active HUD aim point. Tracked hands, eye views, split layouts, aspect ratios above 1.8 and views without a projected aim retain the host lens. |
 | Per-draw constants | a draw's palette (storage), probe and atmosphere (uniforms) are one blob in the submission's upload ring (`ExternalAttachments::uploads`, `SubmissionUploads::stage_aligned`), each part on the device's offset alignment; the draw group (group 2) has three dynamic offsets and is made once for a ring buffer and a palette class (`draw_slots::Groups`). A palette is padded to 64, 128, ... 4096 rows (at most twice its size; more is cut and named once). A settled scene creates no buffer or bind group per draw; per view it makes the frame block's buffers and group (`h3 object frame`, about five objects). A transparent view's block copy reads the same ring (`Transparents::encode`) |
 | Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
 | Change colours | the object's four, as Halo 2 gives its own objects' shaders ("Change colours"); a material that reads them has a material group per colour set |
 | Blended | a material whose blend mode blends draws after the stage's opaque parts, with its blend and no depth write, in the order given (not in the sorted transparent list) |
-| Not drawn | `rmtr` and other families on objects; a multiview pass (logged once) |
+| Not drawn | A multiview pass (logged once) |
 
 The first-person draw in `native_first_person_glue` captures `scene_extract::hud::aim` in the current window. This is the same point the HUD uses before widget offsets. The source observer pitches the view for aim (`0x82205690`) and its pose builder rotates non-camera nodes by the opposite angle (`0x82476890` through `0x8247696c`). The source also has a separate held lens (`0x82170730`, ordinary factor at `0x8273a1a8`).
 
@@ -209,17 +202,21 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 ### Two-lobe highlights on structure panels
 
-For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
+Halo 3 shares the Halo 1 structure writer and its lightmap marker. The installed family requests probes through `WorldPass::material_probes_only` so the shared marker cannot schedule unused faces.
+
+For opaque, charted `two_lobe_phong` surfaces with a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. With `environment_mapping=none` it keeps the analytical and area highlights and sets the environment weight to zero. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
-Under [Dynamic lighting](dynamic-lighting.md), the analytical Phong and Cook–Torrance terms evaluate the remaining dominant light at its original angle and the visible sun at the live angle. The green-channel energy test applies only to the remaining dominant light. Phong area and environment lighting exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses the diffuse irradiance along its reflection vector, while Cook–Torrance keeps the captured cubemap radiance.
+Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torrance evaluate the residual dominant at its original angle and the visible sun at the live angle, with the green-channel energy test limited to the residual. Phong area and imported environment terms exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses diffuse irradiance along the reflection vector. Cook–Torrance scales blended HDR cubemap radiance by the area light’s sky tint, preserving the original reflection at the authored sun and dimming it at night without repeating the direct shadow.
 
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
 
-This selection approximates the retail probe selector. A missing probe set leaves the analytical and area terms intact. The terrain reflection and object Cook–Torrance paths keep their own uniforms.
+With Dynamic lighting and Planar or Full reflections, a visible panel lit by a page or a vertex atlas with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
+
+The live path samples once at `(R.x, R.y, −R.z)` and caps blur at the last mip supplied by the local pair. It reverses the display transfer and camera exposure before applying the environment tint, Phong lobe tint, material weights and diffuse alpha. The capture includes moving lights and shadows. With no local pair the live path can use all mips and the fallback keeps the analytical and area terms.
 
 | What the family leaves out | Drawn instead |
 |---|---|
@@ -388,7 +385,7 @@ position += offset * fract(u) * animation_amplitude_horizontal       world units
 
 Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 python3 -I scripts/h3-render-method-dump.py <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
 
-Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::part_kind`, `model::transparent`). The `rmfl` root is `rmsh`'s layout (`h3-map/src/defs/rmfl.txt`).
+Foliage draws in the opaque pass with an alpha test (`structure::part_kind`, `model::transparent`). Structure and object [shadow casters](../../engine/native-render/lighting/native-shadows.md#cutout-casters) read the same leaf mask. The `rmfl` root uses the `rmsh` layout (`h3-map/src/defs/rmfl.txt`).
 
 ## Blend modes
 
@@ -410,7 +407,7 @@ Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::
 
 `h3::world::blend_state` is this table, alpha by the colour's factors. The rmt2 passes' own `alpha_blend_mode` is 0 on every Guardian template, so the material's mode is the one drawn.
 
-A native material whose mode is not 0 is a transparent part of the BSP (`h3_convert::structure::part_kind`): it leaves the opaque pass and joins the sorted transparent list (layer 15) with the structure's own transparent parts and the objects', keyed by its bounds' centre along the view as they are (`h3::world::sort_key`, class 2, no radius), drawn farthest first (`layer_sort::transparent_order`). `native_layers_glue/h3.rs` keys them and draws each run of them at its place in the list (`H3TransparentStage`): depth tested `LessEqual`, no depth write, the mode's blend. The families cover the six named options (0 to 5); `blend_state` holds the whole table, and a mode with no blend written (11, 12) draws unblended, named in the load. A multiview pass does not draw them yet.
+A native material whose mode is not 0 is a transparent part of the BSP (`h3_convert::structure::part_kind`): it leaves the opaque pass and joins the sorted transparent list (layer 15) with the structure's own transparent parts and the objects', keyed by its bounds' centre along the view as they are (`h3::world::sort_key`, class 2, no radius), drawn farthest first (`layer_sort::transparent_order`), and before the effects, whose class 3 comes after (`layer_sort::effects_place`; [native-particles.md](../../engine/native-render/objects/native-particles.md), "Effects in the sorted order"): fire over a glass floor draws over the glass. Halo 3's own sort layer (`sort_layer`, render method `+0x36`) is not read. `native_layers_glue/h3.rs` keys them and draws each run of them at its place in the list (`H3TransparentStage`): depth tested `LessEqual`, no depth write, the mode's blend. The families cover the six named options (0 to 5); `blend_state` holds the whole table, and a mode with no blend written (11, 12) draws unblended, named in the load. A multiview pass does not draw them yet.
 
 The [sorted queue](notes/2026-12-06-blend-evidence.md#sorted-structure-faces) sets back-face culling before drawing transparent parts. `h3::world::states` keeps the counter-clockwise fronts of blended BSP triangles, the winding that `h1_convert::structure::fix_winding` selects for the level. A folded additive sheet contributes once per visible front. Projected decals have a separate pass and keep both faces.
 
@@ -420,7 +417,7 @@ What a blended pixel writes (`standard.wgsl`, CPU reference `h3::reference::blen
 |---|---|---|
 | Any blended `rmsh` | the standard family's | `base.a * detail.a * albedo_color.a` |
 | Glass (`material_model=glass`) | diffuse times the albedo's alpha ("Glass") | `saturate(albedo.a + bias + F)` |
-| The halogram | its glow ("The halogram family") | 0 |
+| The halogram | its glow ("The halogram family") | albedo coverage for alpha blending, 0 otherwise |
 | Mode 5 | the colour times the alpha, before the exposure | as above |
 
 Retail writes the alpha times `g_exposure.w` (`mulsc r1.w, c0.w, r0.x`); it is taken as 1 (**S**).
@@ -440,7 +437,7 @@ colour = mode 5 ? colour * alpha : colour                                       
 
 ## The halogram family
 
-Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads albedo for `from_diffuse` and `self_illum_times_diffuse`), `self_illumination` `simple`, `illum_detail`, `self_illum_times_diffuse`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default`, `constant_color` or `two_detail_overlay` (the glow reads albedo for `from_diffuse` and `self_illum_times_diffuse`), `self_illumination` `simple`, `illum_detail`, `self_illum_times_diffuse`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
 
 ```text
 t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
@@ -467,7 +464,7 @@ The options past `simple`, each traced from a retail halogram's static_per_pixel
 | `overlay=multiply` | `overlay_map` | the glow times `overlay_map * overlay_tint * overlay_intensity` (`waterfall_mist`) |
 | `warp=from_texture` | `warp_map` | the self-illumination's coordinates `uv + (warp_amount_x * warp.r, warp_amount_y * warp.g)` before the map's transform, every layer of a multilayer glow reading from them (`jitter_dataplate`); the amounts are functions of the object's `phantom_power`, which the renderer has no value of, so they stay at their constants |
 
-The overlay's maps take the second map's, the alpha test map's and the multiply map's texture slots, the warp map layer 3's base slot; a halogram has none of those otherwise, so the pipeline's sampled textures stay at fifteen. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`, the scope halograms), a blended one takes the extinction alone.
+The overlay maps reuse the second, alpha-test and multiply texture slots, while warp uses layer 3's base slot. Avalanche's wispy snow uses `two_detail_overlay` with two independently scrolling details and an overlay mask for alpha coverage. The converter rejects combinations with `overlay` or plasma because they need the same texture slots. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`) and a blended one takes the extinction alone.
 
 ## The terrain family
 
@@ -486,7 +483,7 @@ xy_i     = signed(bump_i.xy) + signed(detail_bump_i.xy)           missing detail
 z_i      = sqrt(1 - saturate(dot(xy_i, xy_i)))
 n        = T/B/N * normalize(sum(w_i * (xy_i, z_i)))
 diffuse  = sum(w_i * diffuse_coefficient_i)                       static_per_pixel: mad r2.w, w1, diffuse_coefficient_m_1, w0
-out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
+out      = sqrt(max((albedo * E / pi * diffuse + highlights + env) * exposure, 0))
 ```
 
 `h3_convert::shader::stored` takes `detail_bump_m_<i>` and its UV transform from each drawn layer's texture bindings. The albedo program adds both signed samples before reconstructing Z. Only four active materials disable detail bumps. A blend with layer 0 off and layers 1–3 drawn can use all three detail normals. The blend map's alpha still weights layer 3.
@@ -495,7 +492,7 @@ out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
 
 The batch's `ext.w` is the unused layer index plus one, or zero without detail. A bump flag of 2 reads the extra normal. Missing maps leave the layer's original normal intact. This keeps the 16 sampled textures and the same bind group for all families.
 
-Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
+Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there). For specular layers, `terrain_specular.wgsl` combines [area and directional highlights](notes/2026-12-14-terrain-highlights.md) using the mixed normal, texture alpha and the diffuse shadow sample.
 
 A terrain's `environment_map` (`per_pixel` or `dynamic`) reflects a cube map the shading normal reflects the eye vector in, lit by the SH irradiance along the reflection (`h3::reference::terrain_environment`, `standard.wgsl`'s `env_add`):
 
@@ -514,7 +511,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 | What the family leaves out | Drawn instead |
 |---|---|
-| A `diffuse_plus_specular` layer's specular | nothing |
+| Local simple lights' highlights | diffuse response |
 | a `dynamic` `environment_map`'s cube made at run time | the cube bitmap the material names (the converter names it as an approximation, `shader::approximations`) |
 
 `disc_the_level_rmtr_pixel_shaders_disassemble` (`h3-map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3-convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.
@@ -539,9 +536,7 @@ Other picks leave the system undrawn, named in the import report (`h3_convert::d
 
 ## In the world pass
 
-`native_objects_glue::is_h3_shader` picks a tag of group `rmsh` (`h3_tags::shader::GROUP`, read through `tags_material::ShaderLibrary::stored_bytes`) (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named.
-
-`native_objects_glue::is_h3_shader` picks a tag of group `rmsh` (`h3_tags::shader::GROUP`, read through `tags_material::ShaderLibrary::stored_bytes`) (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`h3::world::pack_image`). Placed instances of a Halo 3 material are refused, named.
+`native_objects_glue::is_h3_shader` checks `tags_material::ShaderLibrary::stored_bytes` for a stored `rmsh` before applying Halo 2 rules. In `native_world_glue.rs`, `h3_render::world::install` registers the structure materials and resolves textures by key through `pack_image`.
 
 The renderer selects the shipped [lightmap import](lighting.md) by structure checksum (`halo3_import`). If it is missing, the family draws in white light and logs it.
 
@@ -549,9 +544,15 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`h3_render::world`) is a `native_render::family::ShaderFamily` and shares the engine's view block (`family::frame_bytes`), frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../engine/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), twelve maps (three per layer: white, grey 128, flat when absent; bindings 1 to 12), the blend map (white when absent; 13) and the page's four SH layers as one array texture of four layers (`h3::world::sh_texture`, binding 14, as retail's `lightprobe_texture_array`), or a 1 x 1 mean lit texel for a part with no page. That is 14 sampled textures a stage, under the 16 the device grants by default.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 284 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) the animated parameters at 176 (`ANIM`) and detail bump and parallax at 196 (`EXT`), a waterfall's scrolling layers at 260 (`SCROLL`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+The shared program (`standard.wgsl`) uses material flags and fields to select terrain blending, halogram shading, Fresnel, edge fade and blending. The 312 floats in `world::BATCH_FLOATS` include change colours at 112, decal fade at 128, atmosphere at 132, glow at 160, animation at 176, bump and parallax at 196, scrolling at 260, Phong at 284 and Cook–Torrance at 300. The sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the world camera block at binding 2, with the eye at binding 3 for atmosphere. Pipeline keys include family, blend mode, fragment entry, target formats and stencil state.
 
-The material's uniform draw mask and options control which maps `standard.wgsl` samples. Terrain samples each enabled layer even where its blend weight is zero, so implicit texture derivatives remain available. When `ext.w` selects an undrawn layer for detail normals, the shader also reads all three maps of that layer.
+For opaque structure parts, `world::Fragment::of` selects a fragment entry from `opaque.wgsl`. Plain one-layer materials use `fs_solid`, two-lobe panels use `fs_panel`, terrain uses `fs_ground` and one-layer diffuse cutouts with a simple alpha map, flat normal and no parallax use `fs_cutout`. Glow, decals, blended materials and other combinations use the general entry. All share `standard.wgsl`’s `h3_diffuse` for sun, shadow and local light lookups.
+
+The cutout entry reads alpha first. It computes gradients across the whole quad before discarding fragments below 0.5. The surviving fragments use these gradients for the base, detail and page reads so the texture footprint stays continuous across leaf edges. Wind and vertex lighting use the same vertex stage as the other entries.
+
+Terrain reads its blend map first. It computes derivatives of each transformed coordinate before testing the channel weight and passes them to `textureSampleGrad`. A zero weight skips the corresponding base, detail and normal reads. When `ext.w` selects a spare triplet for detail normals, each normal follows the weight of its receiving channel.
+
+In a planar reflection or a live cube face, terrain normals fade to the mesh normal between 12 and 36 world units from the reflected eye. Beyond 36 units the shader skips both normal maps per active layer. It keeps the blend, albedo, lighting and shadow lookups. The main camera keeps full terrain detail.
 
 One-layer materials reuse the other slots for albedo options, self-illumination, alpha testing and overlays. Vertex-lit parts and object probes carry the four SH rows in the interpolators and skip the lightmap texture reads.
 
@@ -564,7 +565,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
 | Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the probe at retail's first ray, "Object lighting") |
-| Other Phong variants and area specular | Other `rmsh` masks and `rmtr` diffuse_plus_specular | static_per_pixel |
+| Other Phong variants and area specular | Other `rmsh` masks | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |
@@ -575,7 +576,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 
 `h3_convert::materials` (`crates/games/h3-convert/src/materials.rs`) indexes a surface name by Halo 3's own global material first, then by `TABLE` (a Halo 3 name to the Halo 2 global of the same substance), then by Halo 2's own name. The material effects (`foot`) name surfaces Halo 3's globals do not list; `soft_terrain_sand`, `soft_inorganic_plastic`, `soft_tough_armor` and `soft_floodflesh_carrierform` take Halo 2's `tough_terrain_sand`, `tough_inorganic_plastic`, `tough_inorganic_armor_hum` and `tough_floodflesh_carrierform`, so their effects and sounds convert instead of being dropped as "no Halo 2 global material".
 
-A global material's own `material_effects` (`foot`) is not converted: Halo 2's alias material keeps its retail ones, a by-design loss. Halo 3's carry through each object's own `foot` (a biped's, a vehicle's, a weapon's `item.obje.material_effects`, a projectile's material responses), converted with the object (`Cx::foot`). A render water ripple part of a material effect is Halo 2's retail water ripple decal ([weapons.md](weapons.md), "Effects and sounds"). Halo 2's vehicle update has no material effects table (its contact effects are the definition's `+2a0` at markers), so a registered step's material effect logs the runtime gap `vehicle: a registered step's material effect has no Halo 2 service` (`sim_vehicle::step_material_effect`).
+A global material's own `material_effects` (`foot`) is not converted: Halo 2's alias material keeps its retail ones, a by-design loss. Halo 3's carry through each object's own `foot` (a biped's, a vehicle's, a weapon's `item.obje.material_effects`, a projectile's material responses), converted with the object (`Cx::foot`). A render water ripple part of a material effect is Halo 2's retail water ripple decal ([weapons.md](weapons.md), "Effects and sounds"). A vehicle's own `foot` (`obje +58`) plays only for its body's contacts: a friction point's contact (Halo 2's, and a registered step's wheel) plays the tyre material's `material_effects`, so that alias material's retail `foot` is the one a converted vehicle's tyres play: kind 14 rolling or 13 skidding on the global material under it (`1883e0`), the sounds as loops on the vehicle and the effects following the point until the contact ends (`sim_vehicle::step_material_effect`; [h1/physics.md](../h1/physics.md), "Outputs to animation and effects").
 
 ## Evidence
 

@@ -131,9 +131,9 @@ const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
 /// The `*.source` params' values (`native_render::options::set_lightmap_source`,
 /// `set_shadows_source`): the Lighting row's, or one
 /// forced over it for an A/B.
-const LIGHTMAP_SOURCES: &[(f64, &str)] = &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "Rebaked")];
+const LIGHTMAP_SOURCES: &[(f64, &str)] = &[(0.0, "As Lighting"), (1.0, "Retail"), (2.0, "Rebaked")];
 const SHADOWS_SOURCES: &[(f64, &str)] =
-    &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "High"), (3.0, "Ultra"), (4.0, "Off")];
+    &[(0.0, "As Lighting"), (1.0, "Retail"), (2.0, "High"), (3.0, "Ultra"), (4.0, "Off")];
 
 /// The range a slider drags over, by parameter. The clouds' bounds are the
 /// layer's checks where it has them, else a span the levels' items sit in.
@@ -239,9 +239,61 @@ impl Dial {
     }
 }
 
-/// The name a dial shows: the parameter without its group's prefix, words
-/// spaced, the first capitalised (`clouds.wind.x` is `Wind x`).
+/// The parameters the lens names in plain words: each `render.param` name,
+/// the name its dial shows, and its unit where the game's own line for it
+/// says one (`native_render::hot_params`, `atmosphere::FIELDS`): `×` for a
+/// multiplier or a gain, `km`, `frames`, `stops`, `°`. "" where the game
+/// gives no unit (a share, a 0 to 1 mix). The game's line stays the tooltip.
+const PLAIN: &[(&str, &str, &str)] = &[
+    ("sky.authored", "Painted sky share", ""),
+    ("sky.cloud", "Cloud dimming", ""),
+    ("sky.repaint", "Painted dome follows the sun", ""),
+    ("atmo.rayleigh", "Blue-sky scattering", "\u{d7}"),
+    ("atmo.mie", "Haze scattering", "\u{d7}"),
+    ("atmo.albedo", "Ground brightness", ""),
+    ("atmo.scale", "Air per world unit", "km"),
+    ("fog.aerial", "Fog into haze", ""),
+    ("sky.star_cut", "Faint stars cut", ""),
+    ("sun.horizon", "Skyline height", "\u{b0}"),
+    ("lightmap.scale", "Brightness", "\u{d7}"),
+    ("lightmap.source", "Lightmap set", ""),
+    ("lightmap.view", "Show", ""),
+    ("shadows.source", "Shadows", ""),
+    ("reflections.probe_interval", "Reflection refresh", "frames"),
+    ("glow.lights", "Glowing objects light the level", ""),
+    ("glow.lights.scale", "Glow light strength", "\u{d7}"),
+    ("emitted.lights", "Bolts and shield flashes light the level", ""),
+    ("lights.budget", "Lights at full weight", ""),
+    ("flashlight.spot", "Flashlight as a spot", ""),
+    ("nobake.sun", "Sun before the bake", ""),
+    ("nobake.sky", "Sky before the bake", "\u{d7}"),
+    ("dynamic.detail", "Baked detail share", ""),
+    ("dynamic.ambient", "Sky fill", "\u{d7}"),
+    ("dynamic.sun", "Sun in the light clusters", "\u{d7}"),
+    ("dynamic.sun_saturation", "Sun keeps the sky's hue", ""),
+    ("dynamic.gi", "Interiors lit by probes", ""),
+    ("dynamic.gi.bounce", "Probe bounce", "\u{d7}"),
+    ("dynamic.gi.fill", "Fill where no sky is seen", ""),
+    ("exposure.lock", "Exposure lock", "stops"),
+    ("particle.sun", "Sun on particles", ""),
+    ("particle.shadow", "Particle shadows", "\u{d7}"),
+    ("flare.glow", "Lens flare glow", ""),
+    ("flare.sky", "Sky lens flares", ""),
+];
+
+/// The unit a dial's number is in, as [`PLAIN`] gives it ("" for none
+/// known: no unit is guessed).
+pub(crate) fn unit_of(name: &str) -> &'static str {
+    PLAIN.iter().find(|(n, ..)| *n == name).map_or("", |(_, _, unit)| *unit)
+}
+
+/// The name a dial shows: its plain name ([`PLAIN`]), else the parameter
+/// without its group's prefix, words spaced, the first capitalised
+/// (`clouds.wind.x` is `Wind x`).
 pub(crate) fn label_of(name: &str, group: Group) -> String {
+    if let Some((_, plain, _)) = PLAIN.iter().find(|(n, ..)| *n == name) {
+        return (*plain).to_owned();
+    }
     let rest = match group {
         Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
         Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
@@ -568,7 +620,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
         std::fs::read_to_string(&manifest_path).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
     let manifest_text = manifest.map_or(on_disk.clone(), str::to_owned);
     let parsed = Manifest::from_toml(&manifest_text).map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-    let item = parsed.items.iter().filter(|i| i.kind == spec.kind && takes(&i.maps, &map)).last();
+    let item = parsed.items.iter().rfind(|i| i.kind == spec.kind && takes(&i.maps, &map));
     let own = item.filter(|i| matches!(&i.maps, Maps::Names(n) if !n.is_empty() && n.iter().all(|n| bare(n) == map)));
     let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
 
@@ -814,7 +866,30 @@ mod tests {
         ] {
             assert_eq!(control_of(name, &json!({"name": name}), None), Control::Slider { min: lo, max: hi }, "{name}");
         }
-        assert_eq!(label_of("atmo.mie", Group::Atmosphere), "Atmo mie");
+        assert_eq!(label_of("atmo.mie", Group::Atmosphere), "Haze scattering");
+    }
+
+    /// Every atmosphere and lightmap dial reads in plain words, each name
+    /// once; a unit is shown only where the game's line gives one, and an
+    /// unknown parameter keeps its spaced name with no unit.
+    #[test]
+    fn dials_read_in_plain_words_with_only_known_units() {
+        for (name, _) in ATMOSPHERE {
+            assert!(PLAIN.iter().any(|(n, ..)| n == name), "{name} has no plain name");
+        }
+        for (i, (a, la, _)) in PLAIN.iter().enumerate() {
+            assert!(!la.contains('.') && !la.contains('_'), "{a}: {la}");
+            for (b, lb, _) in &PLAIN[i + 1..] {
+                assert_ne!(a, b);
+                assert_ne!(la, lb, "{a} and {b}");
+            }
+        }
+        assert_eq!(label_of("lightmap.scale", Group::Lightmaps), "Brightness");
+        assert_eq!((unit_of("atmo.scale"), unit_of("lightmap.scale"), unit_of("exposure.lock")), ("km", "\u{d7}", "stops"));
+        assert_eq!(unit_of("sky.authored"), "");
+        assert_eq!((label_of("tint", Group::Other).as_str(), unit_of("tint")), ("Tint", ""));
+        assert_eq!(label_of("clouds.wind.x", Group::Clouds), "Wind x");
+        assert!(LIGHTMAP_SOURCES.iter().chain(SHADOWS_SOURCES).all(|(_, l)| !l.contains("row")));
     }
 
     /// A map with its own sky-light item: that file, only the set dials,

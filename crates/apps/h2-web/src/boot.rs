@@ -10,7 +10,7 @@
 //! | `fonts` | one font file | `font::Font::parse` and `validate`: every glyph decoded |
 //! | `maps` | one map | `mainmenu.map` (needed), `shared.map` and `single_player_shared.map` (each when present): header and tag index; each map's bytes become its resource selector |
 //! | `scenario` | the scenario | the main menu's scenario and globals, and the scenario's (BSP, lightmap) list |
-//! | `structure` | one BSP | `tags::structure::StructureRender`, then every cluster's and instanced definition's section through the shared section decoder |
+//! | `structure` | one BSP | `tags::structure::StructureRender`, then every cluster's and instanced definition's section through `level_geo::store::StructureSections` (a wide twin's from its `wgeo` tag) |
 //! | `lightmaps` | one BSP | `tags::structure::Lightmap`, its first group's buckets |
 //! | `shaders` | one BSP | the BSP's material shaders and the bitmaps each names |
 //! | `bitmaps` | up to [`BITMAPS_PER_STEP`] bitmaps | every `bitm` tag of the main menu, the scene's first: `assets::decode_image` on each image |
@@ -33,6 +33,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tags::geometry::{RawSource, TagView};
+use level_geo::store::StructureSections;
 use tags::structure::{Lightmap, StructureRender, load_bucket};
 
 /// Bitmaps decoded per step: enough to move, few enough that a step stays
@@ -558,14 +559,32 @@ impl<R: Read + Seek + Clone + Send + 'static> Boot<R> {
                 return format!("{name}: did not read");
             }
         };
+        // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+        let store = match StructureSections::read(menu, &mut Raw(&mut self.files), bsp_id) {
+            Ok(s) => s,
+            Err(e) => {
+                self.problem(format!("{name}: {e}"));
+                return format!("{name}: its sections did not read");
+            }
+        };
         self.resolved.insert(bsp_id);
         let materials = Some(bsp.material_count as usize);
         let mut raw = Raw(&mut self.files);
         let (mut sections, mut failed, mut vertices, mut triangles) = (0usize, 0usize, 0u64, 0u64);
         let mut first_error = None;
-        let headers = bsp.clusters.iter().map(|c| &c.geometry).chain(bsp.instance_definitions.iter().map(|d| &d.geometry));
-        for g in headers {
-            match g.load(&mut raw, materials) {
+        let owners = bsp
+            .clusters
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (false, i, &c.geometry))
+            .chain(bsp.instance_definitions.iter().enumerate().map(|(i, d)| (true, i, &d.geometry)));
+        for (definition, i, g) in owners {
+            let loaded = if definition {
+                store.definition(i, g, &mut raw, materials)
+            } else {
+                store.cluster(i, g, &mut raw, materials)
+            };
+            match loaded {
                 Ok(Some(s)) => {
                     sections += 1;
                     vertices += s.vertex_count() as u64;

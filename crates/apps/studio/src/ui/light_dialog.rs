@@ -63,7 +63,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
         Scope::All => {
             controls::readout(
                 ui,
-                &format!("Every custom map made with File > New map ({} maps); Halo 1, 2 and 3 maps keep their shipped lighting", all.len()),
+                &format!("Every custom map made with File > New scenario ({} maps); Halo 1, 2 and 3 maps keep their shipped lighting", all.len()),
                 None,
             );
         }

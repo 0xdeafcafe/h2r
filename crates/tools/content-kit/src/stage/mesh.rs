@@ -450,6 +450,167 @@ impl Mesh {
     }
 }
 
+/// A fan triangle of a face, as the occluder hierarchy keeps it.
+#[derive(Clone, Copy, Debug)]
+struct OccTri {
+    points: [V3; 3],
+    face: usize,
+    bay: usize,
+}
+
+/// One node of the occluder hierarchy: a padded box, and either a run of
+/// triangles (`count > 0`: `first` is the start in the triangle list) or
+/// two children (`count == 0`: `first` is the left child, `right` the
+/// right one).
+#[derive(Clone, Copy, Debug)]
+struct OccNode {
+    min: V3,
+    max: V3,
+    first: u32,
+    right: u32,
+    count: u32,
+}
+
+/// A bounding volume hierarchy over the mesh's fan triangles, built once
+/// by [`Mesh::occluders`] and asked for any-hit shadow rays. It answers
+/// exactly what [`Mesh::occluded`] answers.
+#[derive(Clone, Debug)]
+pub struct Occluders {
+    tris: Vec<OccTri>,
+    nodes: Vec<OccNode>,
+}
+
+/// The most triangles a leaf holds.
+const OCC_LEAF: usize = 4;
+
+impl Mesh {
+    /// The hierarchy of this mesh's fan triangles: median split on the
+    /// longest axis of the centroids' bounds, leaves of at most four
+    /// triangles, nodes in one flat list. The same mesh gives the same
+    /// hierarchy.
+    pub fn occluders(&self) -> Occluders {
+        let mut tris = Vec::new();
+        for (i, f) in self.faces.iter().enumerate() {
+            for k in 1..f.points.len().saturating_sub(1) {
+                tris.push(OccTri {
+                    points: [f.points[0], f.points[k], f.points[k + 1]],
+                    face: i,
+                    bay: f.bay,
+                });
+            }
+        }
+        let mut nodes = Vec::new();
+        if !tris.is_empty() {
+            let n = tris.len();
+            occ_build(&mut tris, &mut nodes, 0, n);
+        }
+        Occluders { tris, nodes }
+    }
+}
+
+/// Builds the node over `tris[lo..hi]` and returns its index.
+fn occ_build(tris: &mut [OccTri], nodes: &mut Vec<OccNode>, lo: usize, hi: usize) -> usize {
+    let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    let (mut cmin, mut cmax) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for t in &tris[lo..hi] {
+        let mut c = [0.0f32; 3];
+        for p in &t.points {
+            for a in 0..3 {
+                min[a] = min[a].min(p[a]);
+                max[a] = max[a].max(p[a]);
+                c[a] += p[a] / 3.0;
+            }
+        }
+        for a in 0..3 {
+            cmin[a] = cmin[a].min(c[a]);
+            cmax[a] = cmax[a].max(c[a]);
+        }
+    }
+    let mag = min.iter().chain(max.iter()).fold(1.0f32, |m, v| m.max(v.abs()));
+    let pad = 1e-4 * mag;
+    let index = nodes.len();
+    nodes.push(OccNode {
+        min: [min[0] - pad, min[1] - pad, min[2] - pad],
+        max: [max[0] + pad, max[1] + pad, max[2] + pad],
+        first: lo as u32,
+        right: 0,
+        count: (hi - lo) as u32,
+    });
+    if hi - lo <= OCC_LEAF {
+        return index;
+    }
+    let axis = (0..3)
+        .max_by(|&a, &b| (cmax[a] - cmin[a]).total_cmp(&(cmax[b] - cmin[b])))
+        .unwrap_or(0);
+    let centroid = |t: &OccTri| t.points[0][axis] + t.points[1][axis] + t.points[2][axis];
+    tris[lo..hi].sort_by(|a, b| centroid(a).total_cmp(&centroid(b)));
+    let mid = lo + (hi - lo) / 2;
+    let left = occ_build(tris, nodes, lo, mid);
+    let right = occ_build(tris, nodes, mid, hi);
+    nodes[index].first = left as u32;
+    nodes[index].right = right as u32;
+    nodes[index].count = 0;
+    index
+}
+
+/// Whether the ray (`t > 0`, unbounded) meets the box.
+fn ray_box(origin: V3, dir: V3, min: V3, max: V3) -> bool {
+    let (mut t0, mut t1) = (0.0f32, f32::INFINITY);
+    for a in 0..3 {
+        if dir[a] == 0.0 {
+            if origin[a] < min[a] || origin[a] > max[a] {
+                return false;
+            }
+            continue;
+        }
+        let inv = 1.0 / dir[a];
+        let (mut n, mut f) = ((min[a] - origin[a]) * inv, (max[a] - origin[a]) * inv);
+        if n > f {
+            std::mem::swap(&mut n, &mut f);
+        }
+        t0 = t0.max(n);
+        t1 = t1.min(f);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
+impl Occluders {
+    /// Whether a ray from `origin` along `dir` (a unit vector) meets a
+    /// face of bay `bay` other than face `skip`, from either side: what
+    /// [`Mesh::occluded`] answers, by walking the hierarchy and stopping
+    /// at the first hit.
+    pub fn occluded(&self, bay: usize, skip: usize, origin: V3, dir: V3) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i];
+            if !ray_box(origin, dir, n.min, n.max) {
+                continue;
+            }
+            if n.count == 0 {
+                stack.push(n.right as usize);
+                stack.push(n.first as usize);
+                continue;
+            }
+            let first = n.first as usize;
+            for t in &self.tris[first..first + n.count as usize] {
+                if t.face != skip
+                    && t.bay == bay
+                    && ray_triangle(origin, dir, t.points[0], t.points[1], t.points[2]).is_some()
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 /// Möller–Trumbore: the distance along `dir`, if the ray meets the
 /// triangle in front of `origin`.
 fn ray_triangle(origin: V3, dir: V3, a: V3, b: V3, c: V3) -> Option<f32> {

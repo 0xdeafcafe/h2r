@@ -271,7 +271,14 @@ fn ours_at(f: &entry::EntryFn, esp: u32, init: Init, callees: &[Callee], answer:
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        Regs { eax, xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { 0 }, ..Default::default() }
+        // The lifted stub only writes the integer result and, for two
+        // callees, XMM0. Preserve the caller's high lanes on both sides.
+        Regs {
+            eax,
+            xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { c.xmm0.unwrap_or(0) },
+            xmm_hi: c.xmm_hi.map(Option::unwrap_or_default),
+            ..Default::default()
+        }
     });
     let ret = run.result.expect("the typed entry finished");
     (log, ret.eax, run.guest)
@@ -282,8 +289,15 @@ fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
     let mut got = vec![0u8; lifted.bytes.len()];
     ours.read(0, &mut got).unwrap();
     let dead = (STACK as usize - 0x1000)..(STACK as usize + 0x40);
-    let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
-    assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
+    // Compare the live slices in bulk. Only scan for a diagnostic byte
+    // on a mismatch (eight MiB per seed in an unoptimised test build).
+    for live in [0..dead.start, dead.end..got.len()] {
+        let (expected, actual) = (&lifted.bytes[live.clone()], &got[live.clone()]);
+        if expected != actual {
+            let i = expected.iter().zip(actual).position(|(a, b)| a != b).unwrap();
+            panic!("{why}: byte at {:#x}, lifted {:#04x}, native {:#04x}", live.start + i, expected[i], actual[i]);
+        }
+    }
 }
 
 /// One case: the typed entry and the lifted one from the same RAM.
@@ -393,6 +407,11 @@ mod anim {
     use super::*;
 
     pub const ENTRY: u32 = 0x0011_1650;
+    /// The seat vector's descriptor and bit words the `1c7380` stub names,
+    /// and the random stream's record (`[4e7408]`, its seed at `+4`).
+    const SEAT_DESCRIPTOR: u32 = 0x0060_c200;
+    const SEAT_BITS: u32 = 0x0060_c340;
+    const RANDOM_AT: u32 = 0x0060_c400;
     pub const AB: u32 = 0x350;
     pub const LIM: u32 = 0x3e0;
     const REC: u32 = 0x5c0;
@@ -400,8 +419,11 @@ mod anim {
     pub fn callees() -> Vec<Callee> {
         let c = |target, args, regs, masks, reads| Callee { target, args, regs, masks, reads };
         vec![
-            c(0x113910, 0, &[EAX], &[], &[]),
-            c(0x10eef0, 1, &[EAX, DL], &[], &[]),
+            // `113910`, `10eef0`, `10eea0`, `10ee70`, `111010`, `10ee20`,
+            // `110fc0`, `10dc70`, `10eaf0` and `1103a0` are Rust on the typed
+            // side (`sim_units::anim_leaves`) and the lifted bodies on the other:
+            // their own callees are the stubs (`1d9320`, `c7070`, `1ce180`).
+            c(0x1d9320, 0, &[ECX], &[], &[]),
             // `1daea0` (the clip's element) is the lifted body on one side and
             // Rust on the other, over the graph `dress` writes; what both
             // call is the preload under it.
@@ -417,8 +439,6 @@ mod anim {
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
             c(0xbfc90, 0, &[ECX], &[], &[]),
             c(0x1c7380, 0, &[EAX], &[], &[]),
-            c(0x10eea0, 0, &[ECX], &[], &[]),
-            c(0x10ee70, 1, &[], &[], &[]),
             c(0x13e420, 1, &[], &[], &[]),
             c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
             c(0x1c73a0, 2, &[EAX], &[], &[]),
@@ -430,19 +450,13 @@ mod anim {
             c(0x10f5f0, 0, &[EAX], &[], &[]),
             c(0xa7670, 0, &[EAX], &[], &[]),
             c(0xd6bc0, 1, &[], &[], &[]),
-            c(0x111010, 0, &[ECX], &[], &[]),
             c(0xc7070, 0, &[ECX], &[], &[]),
-            c(0x1103a0, 3, &[], &[(2, 0xff)], &[]),
             c(0x10f430, 7, &[EAX], &[], &[]),
             c(0x1ccba0, 0, &[EAX], &[], &[]),
-            c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
-            c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
-            c(0x10dc70, 0, &[EAX], &[], &[]),
-            c(0x10eaf0, 0, &[EAX], &[], &[]),
         ]
     }
 
@@ -453,11 +467,19 @@ mod anim {
             let m = mix(seed, n, s.target);
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
-                0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
+                0x10f5f0 => pool[(m as usize) % pool.len()],
                 0xb8bd0 => POSITION_BLOCK,
-                // The vector and the local vector the seat chain fills.
-                0x1c7380 | 0x1c73a0 => {
-                    let p = s.regs[if s.target == 0x1c7380 { EDI } else { ESI }];
+                // The seat vector `{base, descriptor, count}` (`10eea0` and
+                // `10ee70` read it) and the local vector the seat chain fills.
+                0x1c7380 => {
+                    let p = s.regs[EDI];
+                    ram.put(p, SEAT_BITS);
+                    ram.put(p + 4, SEAT_DESCRIPTOR);
+                    ram.put(p + 8, r.below(64));
+                    0
+                }
+                0x1c73a0 => {
+                    let p = s.regs[ESI];
                     for i in 0..3 {
                         ram.put(p + 4 * i, r.float());
                     }
@@ -471,7 +493,7 @@ mod anim {
                     }
                     0
                 }
-                0x10ee70 | 0x13e420 => 1 + m % 3,
+                0x13e420 => 1 + m % 3,
                 _ => m & 1,
             }
         }
@@ -546,6 +568,49 @@ mod anim {
         put(mem, REQUEST, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
         put(mem, REQUEST + 4, { let extra = any(r, &pool); r.pick(&[NONE, 0, extra]) });
         put8(mem, REQUEST + 8, &[r.next() as u8, r.next() as u8]);
+        // What the callees the typed side runs as Rust read: the body's state
+        // `+14c` (`10eef0`), the limits block's blink and countdown bytes,
+        // fade, scales and weights (`10dc70`, `10eaf0`), the definitions'
+        // rate `+1e8`, the random stream, and the seat vector's descriptor
+        // and bit words.
+        put(mem, b + 0x14c, r.pick(&[0x0600_0086, 0x0600_0085, 0x0600_0084, 0x0500_00cb, 0x0700_0039, 0x55]));
+        let c = b + LIM;
+        // `1103a0`: the word `+13c`, the seat bytes `+212` and `+213` (their
+        // words are the `+218` ones above), the seated objects' word `+17c`,
+        // and the channel name `+a4` and flag `+b0`.
+        put(mem, b + 0x13c, r.pick(&[NONE, 0, 7]));
+        put8(mem, b + 0x212, &[r.pick(&[0xff, 0, 1, 3]) as u8, r.pick(&[0xff, 0, 2]) as u8]);
+        for body in [UNIT_BODY, PARENT_BODY] {
+            put8(mem, body + 0x17c, &(r.pick(&[0, 1, 0xffff]) as u16).to_le_bytes());
+        }
+        put(mem, c + 0xa4, r.pick(&[0x0a00_022d, 0x0c00_06b3, 0x0500_000a, 0x0900_0008, NONE]));
+        put8(mem, c + 0xb0, &[r.pick(&[0, 0x10]) as u8]);
+        put8(mem, c + 2, &[r.pick(&[0, 1, 9]) as u8]);
+        put8(mem, c + 3, &[r.pick(&[0, 1, 4]) as u8]);
+        put8(mem, c + 0x36, &(r.pick(&[0xffff, 0]) as u16).to_le_bytes());
+        put(mem, c + 0x38, r.pick(&[NONE, 3]));
+        put(mem, c + 0x40, r.pick(&[0.0f32, 5.0e-5, 0.5, 1.0]).to_bits());
+        for k in 0..12 {
+            put8(mem, c + 0x50 + k, &[r.next() as u8]);
+        }
+        put(mem, c + 0x60, r.pick(&[0.0f32, 0.25, 0.5]).to_bits());
+        put(mem, c + 0x64, r.pick(&[0.0f32, 1.0, 3.0]).to_bits());
+        put(mem, c + 0x68, r.pick(&[0.0f32, 1.0]).to_bits());
+        put8(mem, c + 0x6c, &(r.below(14) as u16).to_le_bytes());
+        for k in 0..13 {
+            put8(mem, c + 0x6e + k, &[r.next() as u8]);
+        }
+        for d in 0..4u32 {
+            put(mem, DEFS + d * 0x400 + 0x1e8, r.pick(&[0.0f32, 2.0]).to_bits());
+        }
+        put(mem, 0x004e_7408, RANDOM_AT);
+        put(mem, RANDOM_AT + 4, r.next());
+        put8(mem, SEAT_DESCRIPTOR, &[r.pick(&[0, 4]) as u8]);
+        put8(mem, SEAT_DESCRIPTOR + 6, &(r.pick(&[0, 8]) as u16).to_le_bytes());
+        put(mem, SEAT_DESCRIPTOR + 0xc, r.pick(&[0, 0x10]));
+        for k in 0..32u32 {
+            put(mem, SEAT_BITS - 0x40 + 4 * k, r.next());
+        }
         pool
     }
 }
@@ -777,6 +842,9 @@ mod leaves {
         }
     }
 }
+
+#[path = "unit_differential/biped_update.rs"]
+mod biped_update;
 
 /// The biped update's systems with guest callees (slice K3).
 mod biped {
@@ -1164,7 +1232,7 @@ mod biped {
     /// look update and action callbacks run lifted on one side and typed on
     /// the other (their own guest callees are stubs, and no action is set,
     /// so no action callback runs); the seat updates, the movement and
-    /// animation steps, the post state, the entity event, the unit
+    /// animation steps, fall impact, the post state, the entity event, the unit
     /// animation state, the wake and the normalise are stubs on both.
     mod update {
         use super::*;
@@ -1172,6 +1240,7 @@ mod biped {
 
         const TIME: u32 = 0x0063_0000;
         const GLOBALS: u32 = 0x0063_0100;
+        const RANDOM_WORD: u32 = 0x0063_0600;
         const BLOCK: u32 = 0x200;
         const MATRICES: u32 = 0x600;
         const ACTION_RECORD: u32 = 0x500;
@@ -1195,10 +1264,14 @@ mod biped {
                 c(0xba350, 1, &[ESI], &[], &[]),
                 c(0x113410, 1, &[], &[], &[]),
                 // The action request, the fall update and the animation state.
+                // e6910 wakes the unit before the request handler at e6917.
+                c(points::OBJECT_WAKE.base, 0, &[EAX], &[], &[]),
                 // Every action descriptor names this handler (`dress`).
                 c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
-                // The fall impact `e4d90` runs typed and lifted (no callee).
+                // sim_biped::impact_tests covers the position, leaf and
+                // sweep queries and effect spawning inside the impact.
+                c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
                 // `b8d30` overwrites `eax` and `esi` before reading them,
                 // and at its second call the lifted `eax` is the first
@@ -1277,6 +1350,11 @@ mod biped {
             put(mem, points::GAME_GLOBALS.base, GLOBALS);
             put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
             put(mem, 0x0046_87a8, VECTOR);
+            // e414d advances the generator in place. e419e takes the
+            // cross product with the reference vector on the low-speed path.
+            put(mem, 0x004e_7408, RANDOM_WORD);
+            put(mem, RANDOM_WORD, r.0 as u32);
+            put(mem, 0x0046_87b0, VECTOR);
             // The parent: a vehicle, a biped or another type, its own
             // carrier or (flagged bit 26) none.
             put8(mem, OBJ_DATA + 12 + 3, &[r.pick(&[0, 1, 1, 1, 2]) as u8]);
@@ -1367,7 +1445,7 @@ mod biped {
         #[test]
         fn the_biped_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::update(cx)) };
+            let f = crate::biped_update::entry;
             let callees = callees();
             for seed in 1..=800u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
@@ -1932,7 +2010,9 @@ mod creature {
         #[test]
         fn the_creature_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update(cx)) };
+            // The lifted update still calls the leaves (`119380` and the rest):
+            // both sides keep them stubs.
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::creature_update_with(cx, typed::Leaves::Guest)) };
             let callees = callees();
             for seed in 1..=500u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
@@ -2002,3 +2082,6 @@ mod creature {
 
 #[path = "unit_differential/jump.rs"]
 mod jump;
+
+#[path = "unit_differential/movement_block.rs"]
+mod movement_block;

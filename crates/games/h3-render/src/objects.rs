@@ -31,6 +31,7 @@ use h3_tags::shader::Family;
 use super::probe::{Probe, Probes};
 use super::reference::ChangeColours;
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
+use native_render::frame_graph::probe::ObjectCull;
 use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
@@ -189,6 +190,8 @@ fn frame_about(n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 
 /// One Halo 3 part of a model, as its load gives it.
 pub struct PartInput {
+    /// A solar layer of an imported sky model.
+    pub solar_layer: crate::sky_sun::Layer,
     pub section: u16,
     pub part: u8,
     pub look: H3Look,
@@ -201,6 +204,9 @@ pub struct PartInput {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub key: PartKey,
+    /// World-space centre and radius for culling against a live probe
+    /// face. First-person and sky parts have no object sphere here.
+    pub sphere: Option<([f32; 3], f32)>,
     /// The record's palette rows, three per node.
     pub palette: Vec<[f32; 4]>,
     /// The object's light probe.
@@ -423,9 +429,12 @@ pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
 /// A part's vertices and its triangle-list indices on the GPU.
 #[derive(Clone)]
 struct Part {
+    solar_layer: bool,
+    disc: Option<crate::sky_sun::Centre>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    colour_sky: bool,
 }
 
 struct Resident {
@@ -449,16 +458,15 @@ const MAX_GROUPS: usize = 4096;
 /// A pipeline by its target formats and its kind: an object part's
 /// (`None`: opaque, depth written) or a sky part's by its blend mode
 /// ([`H3Objects::encode`]'s `sky`).
-type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>);
+type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>, bool);
 
 /// A device's resident Halo 3 object parts and the family pipeline they
 /// draw with.
 pub struct H3Objects {
     device: wgpu::Device,
     parts: HashMap<PartKey, Resident>,
-    /// The parts [`Self::add_model`] refused: Halo 3 parts the family does
-    /// not draw on an object. The frame leaves them out by name
-    /// ([`Self::unsupported`]) rather than hand them to the Halo 1 family.
+    /// Parts with invalid geometry stay owned by this renderer even when
+    /// upload fails. The frame leaves them out by name ([`Self::unsupported`]).
     unsupported: std::collections::HashSet<PartKey>,
     layouts: Layouts,
     /// The draw group (group 2): the palette, the probe and the atmosphere,
@@ -539,10 +547,8 @@ impl H3Objects {
                 refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
                 continue;
             }
-            if !object_family(p.look.shader.family) {
-                refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
-                continue;
-            }
+            // Terrain on scenery uses the same UVs and layer weights as
+            // structure terrain. Its SH rows come from the object's probe.
             self.textures.prepare(pack, &p.look.shader);
             let make = |label: &str, usage, bytes: &[u8]| {
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -555,9 +561,14 @@ impl H3Objects {
                 buffer
             };
             let part = Part {
+                solar_layer: p.solar_layer != crate::sky_sun::Layer::Static,
+                disc: if p.solar_layer == crate::sky_sun::Layer::Disc {
+                    crate::sky_sun::Centre::of(&p.vertices, &p.indices)
+                } else { None },
                 vertices: make("h3 object vertices", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&p.vertices)),
                 indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
                 index_count: p.indices.len() as u32,
+                colour_sky: colour_sky(&p.look.shader, &p.vertices, &p.indices),
             };
             self.unsupported.remove(&(model, p.section, p.part));
             self.parts.insert((model, p.section, p.part), Resident { look: p.look, part, texture_generation });
@@ -571,8 +582,7 @@ impl H3Objects {
         self.unsupported.retain(|&(m, _, _)| m != model);
     }
 
-    /// Whether part `key` is a Halo 3 part this set refused to hold (its
-    /// family draws the structure only): not drawn, and not Halo 1's.
+    /// Whether the geometry for this Halo 3 part failed to upload.
     pub fn unsupported(&self, key: PartKey) -> bool {
         self.unsupported.contains(&key)
     }
@@ -594,8 +604,9 @@ impl H3Objects {
     /// The family's object pipeline over these formats: an object part's
     /// (`sky` `None`), or a sky part's drawn with blend mode `sky`
     /// ([`sky_states`]).
-    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(color, depth, sky)) {
+    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>, colour_sky: bool) -> wgpu::RenderPipeline {
+        let key = (color, depth, sky, colour_sky);
+        if let Some(p) = self.pipelines.get(&key) {
             return p.clone();
         }
         let device = &self.device;
@@ -630,7 +641,7 @@ impl H3Objects {
             },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if colour_sky { "fs_sky_colour" } else { "fs_main" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: color, blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
@@ -648,7 +659,7 @@ impl H3Objects {
             multiview_mask: None,
             cache: None,
         });
-        self.pipelines.insert((color, depth, sky), pipeline.clone());
+        self.pipelines.insert(key, pipeline.clone());
         pipeline
     }
 
@@ -698,7 +709,7 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
-        let (group, live, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
+        let (group, live, _, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
             let mut u = object_uniform(&shader, curves, bumps, colours);
             if let (Some(pair), Some(row)) = (pair, shader.cook.and_then(|c| c.dynamic)) {
                 // Standard objects share the terrain's unused environment rows.
@@ -732,7 +743,7 @@ impl H3Objects {
         view: &ViewInputs,
         camera: Camera,
         level: Option<&Level>,
-        draws: &[Draw],
+        mut draws: Vec<&Draw>,
         sky: bool,
     ) -> Encoded {
         let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
@@ -783,8 +794,7 @@ impl H3Objects {
             entries: &entries,
         });
         // The opaque parts first, then the blended in the order given.
-        let mut order: Vec<&Draw> = draws.iter().collect();
-        order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
+        draws.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
         let mut recorded = Vec::with_capacity(draws.len());
         let align = super::draw_slots::alignment(&self.device.limits());
         let mut staged = 0usize;
@@ -793,11 +803,20 @@ impl H3Objects {
         let slot = crate::camera_atmosphere::slot();
         let setting = crate::camera_atmosphere::setting(slot);
         let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
-        for d in order {
+        let solar_motion = if sky {
+            crate::sky_sun::motion([eye[0], eye[1], eye[2]], || {
+                draws.iter().find_map(|d| self.parts.get(&d.key)?.part.disc?.world(&d.palette))
+            })
+        } else { None };
+        for d in draws {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
                 continue;
             };
+            let motion = solar_motion.filter(|_| resident.part.solar_layer);
+            if motion.is_some_and(|sun| !sun.visible) {
+                continue;
+            }
             // A model may have loaded against the previous BSP. Resolve
             // the new frame sequence before picking the compass heading.
             if resident.texture_generation != generation {
@@ -825,7 +844,9 @@ impl H3Objects {
             // The first three .w values hold dominant RGB. The fourth
             // travels with each draw and never contributes to SH.
             probe[3][3] = pair.map_or(0.0, |p| p.weight);
-            let packed = super::draw_slots::pack(&d.palette, &probe, &atmosphere, align, &mut self.blob);
+            let rotated = motion.map(|sun| sun.pose(&d.palette));
+            let palette = rotated.as_deref().unwrap_or(&d.palette);
+            let packed = super::draw_slots::pack(palette, &probe, &atmosphere, align, &mut self.blob);
             if packed.truncated {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?}: a palette of {} rows is cut to {}", d.key, d.palette.len(), super::draw_slots::CLASS_ROWS[packed.class]);
             }
@@ -840,7 +861,7 @@ impl H3Objects {
             // part's blended material too (with no depth write, after the
             // stage's opaque parts), an opaque one as the objects do.
             let mode = look.shader.blend_mode;
-            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode));
+            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode), sky && part.colour_sky);
             recorded.push(Recorded { material, group, offsets, part, pipeline });
         }
         let count = recorded.len();
@@ -923,16 +944,25 @@ fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
     std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
 }
 
-/// Standalone decals already have model triangles. They use the shared
-/// fragment stage's decal pass, with no scenario projection or fade.
-fn object_family(family: Family) -> bool {
-    matches!(family, Family::Standard | Family::Halogram | Family::Decal)
+/// Check once at upload. A mixed triangle needs the fragment's colour
+/// test, and glass can replace the vertex lighting with the probe again.
+fn colour_sky(s: &h3_tags::shader::Halo3Shader, vertices: &[ObjectVertex], indices: &[u32]) -> bool {
+    use h3_tags::shader::{Albedo, Glow};
+    s.family == Family::Standard
+        && s.fresnel.is_none()
+        && s.alpha_test.is_none()
+        && s.parallax.is_none()
+        && s.warp.is_none()
+        && s.overlay.is_none()
+        && s.self_illum.as_ref().is_none_or(|i| i.glow == Glow::Map && i.times_diffuse.is_none())
+        && matches!(s.albedo, Albedo::Default | Albedo::ConstantColor | Albedo::DetailBlend
+            | Albedo::TwoDetailOverlay | Albedo::TwoDetailBlackPoint | Albedo::ThreeDetailBlend)
+        && indices.iter().all(|&i| vertices[i as usize].colour[3] > 0.5)
 }
 
-/// The family's object WGSL: the world's ([`world::source`]) and the object
-/// vertex stage.
+/// Object and sky stages share the world's material definitions.
 pub fn source() -> String {
-    format!("{}\n{}", world::source(Family::Standard), super::OBJECT)
+    format!("{}\n{}\n{}", world::source(Family::Standard), super::OBJECT, include_str!("sky_colour.wgsl"))
 }
 
 struct Recorded {
@@ -1082,6 +1112,14 @@ impl Stage for ObjectStage {
         Some(self.pass)
     }
 
+    fn probe_objects(&self) -> bool {
+        self.pass == native_render::passes::Pass::Objects
+    }
+
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record_objects(t, view, Some(ObjectCull::new(view)))
+    }
+
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
         for draw in &mut self.draws {
             draw.bind_rows(rows);
@@ -1093,8 +1131,23 @@ impl Stage for ObjectStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record_objects(t, view, None)
+    }
+}
+
+impl ObjectStage {
+    fn record_objects(&self, t: &ExternalAttachments, view: &ViewInputs, face: Option<ObjectCull>) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
-        if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
+        if !native_render::passes::drawn(self.pass) || (face.is_some() && !self.probe_objects()) {
+            return nothing();
+        }
+        // Filter the usual sort list before making GPU resources or
+        // uploading palettes. Each entry borrows the displayed pose.
+        let mut draws: Vec<_> = self.draws.iter().collect();
+        if let Some(face) = face {
+            draws.retain(|d| d.sphere.is_some_and(|s| face.visible(s)));
+        }
+        if draws.is_empty() {
             return nothing();
         }
         if native_render::program::drawing_multiview() {
@@ -1109,7 +1162,7 @@ impl Stage for ObjectStage {
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
         let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), &self.draws, false);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1138,9 +1191,15 @@ impl Stage for SkyStage {
         Some(native_render::passes::Pass::Sky)
     }
 
-    /// The Halo 3 sky's own draw: what a 3D sky's bodies follow.
-    fn draws_sky(&self) -> bool {
+    fn mirrors(&self) -> bool {
         true
+    }
+
+    /// The sky is fixed in world space and its pipeline is double-sided.
+    /// Use the reflected clip rows and eye with the ordinary sky depth
+    /// test so the world already in the mirror occludes it.
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record(t, view)
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
@@ -1159,7 +1218,7 @@ impl Stage for SkyStage {
         };
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1169,30 +1228,35 @@ impl Stage for SkyStage {
     }
 }
 
-/// The alpha test a stored Halo 3 material's object caster pass draws
-/// with (docs/engine/native-render/lighting/native-shadows.md, "Cutout
-/// casters"): the standard family's `alpha_test=simple`, which discards a
-/// texel whose map alpha is below one half (`standard.wgsl`,
-/// `H3_ALPHA_REFERENCE`), read from `pack`'s map through the option's own
-/// transform and the wrap sampler. `Ok(None)`: the material does not test,
-/// or its map is missing from the pack (it reads white, which passes), so
-/// it casts solid. `alpha_test=multiply_map` tests a product of two maps
-/// and is refused.
+/// The same half-alpha test as `standard.wgsl` for object and structure
+/// shadows. Each map wraps and filters at its own transformed coordinate.
+/// A missing map reads white, so a lone multiply map is itself the mask
+/// (docs/engine/native-render/lighting/native-shadows.md, "Cutout casters").
 pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Result<Option<native_render::sun_casters::Cutout>, String> {
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
-    let Some(map) = shader.alpha_test else { return Ok(None) };
-    if shader.alpha_multiply.is_some() {
-        return Err("alpha_test=multiply_map tests the product of two maps".into());
-    }
-    let Some(texture) = map.and_then(|key| pack.get(key)) else { return Ok(None) };
-    let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
+    let Some(key) = shader.alpha_test else { return Ok(None) };
+    let read = |key: Option<u64>, transform| -> Result<Option<CutoutMap>, String> {
+        let Some(texture) = key.and_then(|key| pack.get(key)) else { return Ok(None) };
+        let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+        Ok(Some(CutoutMap {
+            width: texture.width,
+            height: texture.height,
+            alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
+            transform,
+            address: [CutoutAddress::Repeat; 2],
+            linear: true,
+        }))
+    };
+    let map = read(key, shader.alpha_test_transform)?;
+    let multiply = read(shader.alpha_multiply, shader.alpha_multiply_transform)?;
+    let (map, multiply) = match (map, multiply) {
+        (Some(map), multiply) => (map, multiply),
+        (None, Some(map)) => (map, None),
+        (None, None) => return Ok(None),
+    };
     Ok(Some(Cutout {
-        width: texture.width,
-        height: texture.height,
-        alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
-        transform: shader.alpha_test_transform,
-        address: [CutoutAddress::Repeat; 2],
-        linear: true,
+        map,
+        multiply,
         // alpha < 0.5 is discarded: a byte passes from 128 (127.5 / 255).
         compare: AlphaCompare::Greater,
         reference: 127,
@@ -1222,6 +1286,7 @@ mod tests {
         };
         let light = |handle| Light {
             handle,
+            first_person_spot: false,
             position: [0.0; 3],
             forward: [0.0, 0.0, 1.0],
             colour: [1.0; 3],
@@ -1300,11 +1365,22 @@ mod tests {
     fn draw(palette: Vec<[f32; 4]>, scene_rows: Option<std::ops::Range<u32>>) -> Draw {
         Draw {
             key: (1, 0, 0),
+            sphere: None,
             palette,
             probe: [[0.0; 4]; 4],
             change_colours: [[0.0; 3]; 4],
             functions: Default::default(),
             scene_rows,
+        }
+    }
+
+    #[test]
+    fn only_world_objects_opt_in_to_probe_faces_and_leave_mirrors_alone() {
+        use native_render::passes::Pass;
+        for pass in [Pass::Objects, Pass::FirstPerson, Pass::TransparentObjects] {
+            let stage = ObjectStage::new(Shared::default(), Vec::new(), pass, None);
+            assert_eq!(stage.probe_objects(), pass == Pass::Objects);
+            assert!(!stage.mirrors());
         }
     }
 
@@ -1329,9 +1405,8 @@ mod tests {
     }
 
     /// The object caster reads `alpha_test=simple`'s map: its alpha bytes,
-    /// the option's transform and the half-alpha reference; no test, a map
-    /// the pack lacks, and a multiply map are the solid, solid and refused
-    /// cases.
+    /// the option's transform and the half-alpha reference. A multiply
+    /// map has its own transform, and a missing map reads white.
     #[test]
     fn a_halo3_alpha_test_gives_the_caster_its_cutout() {
         use level_packs::texture_pack::{Format, Texture};
@@ -1348,17 +1423,32 @@ mod tests {
         };
         let tested = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_test_transform: [2.0, 3.0, 0.5, 0.25], ..Default::default() };
         let cut = alpha_cutout(&tested, &pack).unwrap().unwrap();
-        assert_eq!((cut.width, cut.height), (2, 1));
-        assert_eq!(cut.alpha, vec![255, 10]);
-        assert_eq!(cut.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert_eq!((cut.map.width, cut.map.height), (2, 1));
+        assert_eq!(cut.map.alpha, vec![255, 10]);
+        assert_eq!(cut.map.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert!(cut.multiply.is_none());
         assert!(cut.compare.passes(128, cut.reference) && !cut.compare.passes(127, cut.reference));
         assert_eq!(alpha_cutout(&Default::default(), &pack), Ok(None), "no test casts solid");
         let lacking = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(8)), ..Default::default() };
         assert_eq!(alpha_cutout(&lacking, &pack), Ok(None), "a map the pack lacks reads white");
         let no_map = h3_tags::shader::Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(alpha_cutout(&no_map, &pack), Ok(None));
-        let multiply = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_multiply: Some(7), ..Default::default() };
-        assert!(alpha_cutout(&multiply, &pack).is_err());
+        let mut multiply = h3_tags::shader::Halo3Shader {
+            alpha_multiply: Some(7),
+            alpha_multiply_transform: [1.0, 1.0, -0.125, 0.0],
+            ..tested
+        };
+        let product = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(product.map, cut.map);
+        assert!(product.covers([0.375, 0.5]));
+        assert!(!product.covers([0.875, 0.5]), "the second map opens a hole in the first");
+        multiply.alpha_test = Some(None);
+        let only_second = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(Some(only_second.map), product.multiply);
+        assert!(only_second.multiply.is_none());
+        multiply.alpha_test = Some(Some(7));
+        multiply.alpha_multiply = Some(8);
+        assert_eq!(alpha_cutout(&multiply, &pack).unwrap().unwrap(), cut);
     }
 
     /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the
@@ -1452,6 +1542,24 @@ mod tests {
         assert_eq!(atmosphere_at(&s, false, Halo2, 1), h3_tags::shader::ATMOSPHERE_OFF, "Halo 2's fog fogs an object part");
     }
 
+    #[test]
+    fn the_reflected_sky_uses_the_mirrored_eye_and_preserves_world_depth() {
+        use native_render::frame_graph::mirror;
+        let stage = SkyStage { objects: Arc::new(Mutex::new(None)), draws: Vec::new() };
+        assert!(stage.draws_sky() && stage.mirrors());
+        let mut view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: None };
+        view.constants[1] = [0.0, 0.0, 1.0, -5.0];
+        view.constants[3] = [1.0, 0.0, 0.0, 0.0];
+        view.constants[7] = [0.0, 0.0, 5.0, 1.0];
+        let reflected = mirror::inputs(&view, &mirror::reflected(&view.constants, 2.0), 2.0, None);
+        let sky = sky_view(&reflected);
+        assert_eq!(world::eye_of(&sky), [0.0, 0.0, -1.0, 1.0]);
+        assert_eq!(sky.constants[1], [0.0, 0.0, -1.0, -1.0]);
+        let frame = object_frame(&sky, Some([1.0; 3]));
+        assert_eq!(frame[30], 2.0, "sky clamps beyond the far plane");
+        assert_eq!(&frame[32..36], &native_render::family::frame_bytes(&reflected)[32..36], "the world's W depth still occludes the sky");
+    }
+
     /// A sky part's depth is clamped to the far plane, its range kept; an
     /// opaque sky part writes depth, a blended one does not.
     #[test]
@@ -1519,11 +1627,36 @@ mod tests {
             albedo: Albedo::DecalChangeColor,
             ..Default::default()
         };
-        assert!(object_family(decal.family));
-        assert!(!object_family(Family::Terrain));
         let u = object_uniform(&decal, [[Curve::Gamma2; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
         assert_eq!(&u[world::DECAL..world::DECAL + 3], &[1.0, f32::MAX, f32::MAX]);
         assert!(world::reads_change_colours(&decal));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn terrain_object_keeps_the_blend_map_and_reads_its_probe() {
+        use h3_tags::shader::{Halo3Shader, Layer, LAYERS};
+        let shader = Halo3Shader {
+            family: Family::Terrain,
+            blend: Some(11),
+            layers: vec![Layer::default(), Layer::default()],
+            ..Default::default()
+        };
+        let u = object_uniform(&shader, [[Curve::Linear; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
+        assert_eq!(&u[5..8], &[3.0, 1.0, 3.0], "object SH, terrain, two layers");
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut objects = H3Objects::new(&ctx.device, &ctx.queue, None);
+        let part = PartInput {
+            solar_layer: crate::sky_sun::Layer::Static,
+            section: 0,
+            part: 0,
+            look: H3Look { tag: map::TagId(42), shader },
+            vertices: vec![ObjectVertex::default(); 3],
+            indices: vec![0, 1, 2],
+        };
+        assert!(objects.add_model(&ctx.queue, 1, vec![part]).is_empty());
+        assert_eq!(objects.look((1, 0, 0)).unwrap().shader.blend, Some(11));
+        assert!(!objects.unsupported((1, 0, 0)));
     }
 
     #[test]
@@ -1649,6 +1782,23 @@ mod tests {
         f.insert(OCCUPIED_BOOST, 0.75);
         assert_eq!(colour_inputs(&pick([FrameInput::RandomGlow, FrameInput::Talking, FrameInput::DriverSeatPower]), &f), [Some(8), Some(32), Some(16)]);
         assert_eq!(colour_inputs(&pick([FrameInput::OccupiedBoost, FrameInput::RandomGlow, FrameInput::Talking]), &f), [Some(24), Some(8), Some(32)]);
+    }
+
+    #[test]
+    fn sky_colour_needs_every_drawn_vertex_and_supported_material_options() {
+        use h3_tags::shader::{Albedo, Halo3Shader};
+        let coloured = ObjectVertex { colour: [1.0; 4], ..Default::default() };
+        let vertices = [coloured, coloured, coloured, ObjectVertex::default()];
+        let mut shader = Halo3Shader { albedo: Albedo::TwoDetailOverlay, ..Default::default() };
+        assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
+        shader.scroll = Some([[0.0, -1.0, 22.0]; 6]);
+        assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 3]));
+        shader.fresnel = Some([0.0; 3]);
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 2]));
+        shader.fresnel = None;
+        shader.alpha_test = Some(None);
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 2]));
     }
 
     /// The family's fragment stage with the object vertex stage parses and

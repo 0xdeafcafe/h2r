@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 pub mod facts;
 pub mod host;
 
-pub use facts::{Disc, Facts, Layout, MapDir, MapFile};
+pub use facts::{Disc, Facts, Layout, MapDir, MapFile, TocFile};
 
 /// A game as the picker's tabs and labels name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +140,17 @@ pub trait Finder: Send + Sync {
     fn map(&self, map: &MapFile) -> Claim;
     /// The mode of a map belonging to this game.
     fn mode(&self, map: &MapFile) -> Mode;
+    /// Its edition of a container index (`.utoc`) in a folder: a UE5
+    /// IoStore install claimed by its head. Games without containers
+    /// leave every file unclaimed.
+    fn container(&self, _toc: &TocFile) -> Claim {
+        Claim::Unclaimed
+    }
+    /// The level a claimed container index names. Only called for a file
+    /// this finder claimed as a source.
+    fn container_level(&self, toc: &TocFile) -> Level {
+        Level { stem: toc.stem.clone(), mode: Mode::Shared }
+    }
     /// The picture of level `stem` of `source`, as the encoded PNG or JPEG
     /// bytes the game's own files give it, read at run time from the
     /// user's disc, folder or store (`data` is the data root). `None` when
@@ -217,6 +228,22 @@ impl Registry {
                     Ok(None) => {}
                 }
             }
+            for toc in &dir.tocs {
+                match self.claim(|f| f.container(toc), || toc_reason(toc)) {
+                    Ok(Some((finder, slug, edition))) => {
+                        let game = finder.game().key;
+                        let s = groups.entry((game, slug)).or_insert_with(|| Source {
+                            found: Found { game, slug, edition, path: dir.path.clone(), levels: Vec::new() },
+                            files: Vec::new(),
+                        });
+                        let entry = finder.container_level(toc);
+                        s.found.levels.push(entry);
+                        s.files.push(FileStamp { path: toc.path.clone(), bytes: toc.bytes, mtime: toc.mtime });
+                    }
+                    Err(reason) => out.unknown.push((toc.path.clone(), reason)),
+                    Ok(None) => {}
+                }
+            }
             out.sources.extend(groups.into_values());
         }
         let games = self.games();
@@ -259,6 +286,13 @@ fn disc_reason(disc: &Disc) -> String {
     }
 }
 
+fn toc_reason(toc: &TocFile) -> String {
+    if toc.head.len() < 16 {
+        return format!("{} bytes: too short for a container index", toc.head.len());
+    }
+    "container index not claimed by any registered game".into()
+}
+
 fn map_reason(map: &MapFile) -> String {
     if let Some(reason) = &map.error {
         return reason.clone();
@@ -278,7 +312,7 @@ fn map_reason(map: &MapFile) -> String {
 
 /// The editions the picker knows, in the order it lists them: the console
 /// discs first, then the maps on a PC. An edition not here sorts last.
-pub const EDITIONS: [&str; 6] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "PC", "Custom Edition"];
+pub const EDITIONS: [&str; 7] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "Xbox 360 DLC", "PC", "Custom Edition"];
 
 /// Where an edition sorts ([`EDITIONS`]).
 pub fn edition_rank(edition: &str) -> usize {

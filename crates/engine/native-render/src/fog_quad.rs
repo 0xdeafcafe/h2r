@@ -205,7 +205,7 @@ pub use gpu::{DepthWords, FogOtherTarget, FogQuadGpu, FogQuadTarget, blend};
 
 #[cfg(feature = "gpu")]
 mod gpu {
-    use super::{BLEND_COLOUR, FogOtherDraw, FogQuadDraw, blend_constant, faded_constant, plate_draws};
+    use super::{BLEND_COLOUR, FogOtherDraw, FogQuadDraw, faded_constant, plate_draws};
     use crate::flare_gpu::{self, DepthTest};
     use crate::glow::{GridFrame, PostSurface, Quad, QuadDepth, QuadDrawer};
     use crate::screen_gpu::{FragmentRaster, PostRaster, StripVertex};
@@ -416,7 +416,7 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 dest: [2.0 / t.guest.0 as f32, 2.0 / t.guest.1 as f32, reference, 0.0],
                 taps: [[0.0; 4]; 4],
             };
-            let [r, g, b, a] = blend_constant(BLEND_COLOUR);
+            let [r, g, b, a] = faded_constant(BLEND_COLOUR, crate::atmosphere::screen_fog_gain());
             let raster = PostRaster {
                 blend: Some(blend()),
                 blend_constant: wgpu::Color { r, g, b, a },
@@ -490,7 +490,9 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 .iter()
                 .map(|&([x, y], texcoords)| StripVertex { position: [x, y, 0.0, 1.0], texcoords })
                 .collect();
-            let [r, g, b, a] = faded_constant(BLEND_COLOUR, share);
+            // Reduce only the light scattered into the view. The depth
+            // ramp still attenuates the scene by the same source alpha.
+            let [r, g, b, a] = faded_constant(BLEND_COLOUR, share * crate::atmosphere::screen_fog_gain());
             let raster = PostRaster {
                 blend: Some(blend()),
                 blend_constant: wgpu::Color { r, g, b, a },

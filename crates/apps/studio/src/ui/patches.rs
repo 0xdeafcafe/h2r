@@ -4,7 +4,8 @@
 //! them, on and off, a maps picker that rescopes it and **Revert**. The
 //! picker's counts (variants, skips, maps that lack the tag) are computed
 //! before a scope is chosen (`App::picker_rows`). Drawn at the top of the
-//! Patches window (`ui::play`).
+//! Patches window (`ui::play`), under [`unsaved`]: the unsaved documents
+//! and drafts, the list Quit asks about, each with Review.
 use crate::ui::controls;
 use ::workspace::patches;
 use content::package::Maps;
@@ -32,7 +33,37 @@ fn short(tag: &str) -> String {
     )
 }
 
-pub(super) fn section(ui: &Ui, app: &mut App) {
+/// The unsaved documents and drafts, the one list Quit asks about
+/// (`App::unsaved_rows`), each with **Review**, which goes to it. Whether
+/// it drew any.
+pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
+    let rows = app.unsaved_rows();
+    if rows.is_empty() {
+        return false;
+    }
+    ui.text("Unsaved");
+    ui.same_line();
+    ui.text_colored(theme::FAINT, "\u{b7} Quit asks about these");
+    let mut review = None;
+    for (i, (edit, label)) in rows.iter().enumerate() {
+        let _id = ui.push_id(i);
+        ui.align_text_to_frame_padding();
+        ui.text(format!("\u{2022} {label}"));
+        ui.same_line();
+        if controls::ghost(ui, "Review", "unsaved-review") {
+            review = Some(edit.clone());
+        }
+    }
+    if let Some(edit) = review {
+        app.review_pending(&edit);
+    }
+    ui.separator();
+    true
+}
+
+/// The write target's patches. `quiet` (unsaved rows drawn above) keeps
+/// an empty list to one line, so the drawer never says it holds nothing.
+pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
     let view = app.patch_view();
     // The package and what its patches reach: `Scratch · 0 maps`.
     let mut name = view.package.chars();
@@ -42,11 +73,13 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     ui.same_line();
     ui.text_colored(theme::FAINT, format!("\u{b7} {reach}"));
     if let Some(e) = &view.error {
-        crate::ui::message::line(ui, "patches-1", &e, theme::ERROR);
+        crate::ui::message::line(ui, "patches-1", e, theme::ERROR);
     }
     // The one empty line, drawn here: the Patches panel's own state (its
     // sentence stays for the API) is not drawn beside it.
-    if view.rows.is_empty() {
+    if view.rows.is_empty() && quiet {
+        ui.text_disabled("No package patches yet");
+    } else if view.rows.is_empty() {
         theme::empty_state(
             ui,
             theme::icon::PACKAGE,

@@ -182,7 +182,9 @@ with the Halo 2 disc's shared maps.
   `--installed DATA` names (default: the one `h2 play` uses);
   `h2 play --live-local` reads the default data root. Campaign levels are
   `<data>/campaigns/halo1/<level>.map`, named by that folder's
-  `campaign.toml` and pictured by its `cards/<level>.png`. Multiplayer maps
+  `campaign.toml` and pictured by its `cards/<level>.png`; the store import
+  removes those maps for the levels the store holds, which are drawn as
+  [Store levels](#store-levels). Multiplayer maps
   are the `<data>/maps/<dir>/manifest.toml` packages with a variant whose
   `origin.game` is `halo1`: the Halo 1 sandbox's map (`h1/`) when there is
   one, else the first (the level is the same in both), named and pictured
@@ -242,10 +244,17 @@ under `<data>/live-art-levels/` for the run and removes it after.
   bare stem behind one more `<game>_` word, so `GameInfo.map` is
   `halo3_guardian` and never meets Halo 2's `zanzibar` or `beavercreek`.
   A Halo 2 map, or a slot that cannot be read, keeps the header's name.
+- **One level, one entry.** A Halo 1 level the store builds is added before
+  the converter's maps ([Halo 1 maps](#halo-1-maps)), and a converted map
+  whose stem is the same level (`a10`, `h1_a10` beside `halo1_a10`,
+  `live_art::halo1_base`) is left out.
 - **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
   `"name"` (the level's English name from `LevelInfo`, else any language it
   has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as
-  stored; a level without one lists it under `skipped`. Store levels are not
+  stored; a Halo 1 campaign level without one takes its card from the
+  import, `<data>/campaigns/halo1/cards/<level>.png`
+  (`live_store_levels::preview`), so its art needs no converted `.map`. A
+  level with neither lists it under `skipped`. Store levels are not
   in the catalogue (`catalog.json`).
 - **Cache key.** Each level's header, size and image build id (what it was
   built from: tags, sandbox, packages) join the art's cache key, so a
@@ -260,10 +269,20 @@ under `<data>/live-art-levels/` for the run and removes it after.
     (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
     `level_packs::texture_pack`, one per BSP, opened for the thread that
     loads the level: `live_store_levels::texture_packs`, `live_store_looks::activate`).
-    The first drawn layer's base map is the picture (BC blocks decoded, a
-    linear map encoded as sRGB), tiled by that layer's base transform scale,
-    cut out when the material is alpha tested. A blended material (glass,
-    halogram) and a normal-only map get no picture.
+    The picture is the first map the packs hold of the material's albedo
+    (BC blocks decoded, a linear map encoded as sRGB): the first drawn
+    layer's base map, then its detail map, the second and third detail
+    maps, then the self-illumination map, each tiled by its own transform
+    scale. A standard material with the default albedo is tinted by
+    `albedo_color`; a `constant_color` albedo ignores the maps and a
+    material with no map at all is a flat picture of `albedo_color` (the
+    mid-grey of a missing picture is gone). The base map cuts out when the
+    material is alpha tested. A blended material (glass, water, halogram)
+    and a normal-only map get no picture, except in a sky, where every
+    layer keeps its picture and blends by its blend mode
+    (`live_store_looks::sky_blend`: additive, alpha, opaque in
+    `asset.extras.blend`); a sky layer with no map stays empty for the
+    sky's own colours.
   - *Halo 1.* A material is a Halo 1 shader tag (`senv`, `soso`;
     `h1_contract::shaders`) in the map; its base map is a converted `bitm`,
     decoded as any Halo 2 bitmap, tiled once per texture coordinate. The
@@ -275,13 +294,16 @@ under `<data>/live-art-levels/` for the run and removes it after.
 - **Gaps.** A level's pictures that are not found are named in the
   manifest's `map/<stem>/shaders` note by reason (`halo 3 shader: base map
   not in the texture pack`, `halo 1 shader: no base map`). Not drawn from
-  the packs: the albedo tint and detail, bump and self-illumination maps,
+  the packs: the detail maps' multiplication, bump maps and the glow,
   the terrain's blend of layers (its first drawn layer stands for the
   surface), and decal and effect layers (`live_layers`), which keep Halo 2's
   reading. A map whose load fails or panics (a reader that assumes Halo 2's
   tags) is listed under `skipped` as `map/<stem>/geometry` with the reason;
-  the rest of the art builds. A Halo 3 level's preview is the disc's JPEG
-  (`preview.jpg`), copied as it is.
+  the rest of the art builds. A Halo 3 level's preview is the disc's wide
+  JPEG (`preview.jpg`, 463x152, Bungie's mark in its lower right corner)
+  covered to Halo 2's 220x207 and cropped to its centre, which leaves the
+  mark out, written as WebP (`live_art::halo1_preview`,
+  `content::map_list::picture_rgba`).
 - **Where.** The `--installed DATA` data root (default: the one `h2 play`
   uses); `h2 play --live-local` reads the default. Levels the store lacks
   are not drawn; run `h2 import` first.

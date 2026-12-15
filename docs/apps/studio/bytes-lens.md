@@ -1,7 +1,7 @@
 # The Bytes lens
 
 Status: Built. Not yet seen in a window: no build or run checked it.
-Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/apps/studio/src/ui/bytes_view.rs` (the lens, `draw`), `crates/apps/studio/src/ui/tags.rs` (`hex`). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `bytes_view.rs`'s `tests`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
+Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/apps/studio/src/app/field_addr.rs` (`FieldAddr`), `crates/apps/studio/src/ui/bytes_view.rs` (the lens, `draw`), `crates/apps/studio/src/ui/tags.rs` (`hex`). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `crates/apps/studio/src/app/tag_data_tests.rs` (`hash_data_*`), `bytes_view.rs`'s `tests`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
 Switch: none.
 
 A tag's Bytes lens is a hex editor that knows the tag's fields. The bytes
@@ -17,13 +17,15 @@ to a paired game like any field edit.
  Go to [0x40, +10, parts[1]]  [hex ▾][find…] Find Previous Next  ◯ Changes ◯ Big-endian  Bookmark
  ■ number ■ enum, flags ■ string id ■ reference ■ block, data ■ data bytes ■ padding ■ unknown
  64 bytes · selected +0x24..+0x27 (4 bytes) · read-only: <why>
+ Parts 2 › 1 › Value                                         ⎘  2 changes  ‹ change  change ›
+ Showing ( Descriptor │ Data 20 bytes )            (a data reference only)
 ┌ field tree ───────────┬ grid ─────────────────────────────────────────────┬ inspector ──────────┐
 │ ■ speed  2.5          │ 00000000  00 00 20 40 01 00 02 00  02 00 00 00 … │ parts[1].value      │
 │ ■ flags  ["loud"]     │ 00000010  63 6d 74 69 03 00 …                    │ u32 · +0x24 · 4     │
 │ ■ mode   auto         │ 00000020  ff ff ff ff 09 00 00 00  00 00 …       │ i8 … tag ref, text  │
-│ ▾ parts  2 elements…  │           (tinted per field, a rule where a       │ Copy hex  Copy as C │
-│   ▸ [0]               │            field starts, an accent rule where     │ Bookmarks           │
-│   ▾ [1]               │            an element starts)                     │ Changes from file   │
+│ ▾ parts  2 elements…  │           (tinted per field, a rule where a       │ Disc 9 Saved 9 Draft│
+│   ▸ 0                 │            field starts, an accent rule where     │ Copy hex  Copy as C │
+│   ▾ 1                 │            an element starts)                     │ Bookmarks           │
 │     ■ item  none      │                                                   │ Field details       │
 │     ■ value 9         │                                                   │ Data and resources  │
 └───────────────────────┴───────────────────────────────────────────────────┴─────────────────────┘
@@ -41,6 +43,22 @@ to a paired game like any field edit.
   with no layout keeps its plain dump (`tags::bsp_hex`).
 - **Tints.** Each leaf is tinted by its kind (`Tone`), neighbouring
   fields alternating in strength. Bytes nothing claims are faint.
+- **One selection.** The selection is one address, a `FieldAddr`
+  (`app/field_addr.rs`: tag, path, region, byte range), the same the
+  Fields row, search, Changes and Back use (`BytesView::selected_addr`,
+  `ByteMap::addr`). A path picks it (`BytesView::select_path`); a data
+  reference's bytes are `path#data` (`ByteMap::by_field_path`).
+- **Path bar.** The crumbs down to the selection (`ByteMap::crumbs`): a
+  list by its name and count (`Sequences 59`), an element by its index and
+  title (`12 reticle_sniper`), the field by its label. A crumb selects its
+  node; the copy button copies the `FieldAddr` path. The tree names
+  elements the same way (`ByteMap::words`).
+- **Descriptor / Data.** A data reference has two places: its descriptor
+  (size and pointer) and its bytes. **Showing ( Descriptor │ Data N
+  bytes )** moves the selection between them (`ByteMap::data_pair`).
+- **Change steps.** **‹ change** and **change ›** go to the change run
+  before or after the cursor and select its field (`byte_map::step_change`
+  over `byte_map::change_runs`); the count beside them is the runs'.
 - **Selection.** A click selects a byte, Shift+click or a drag extends,
   and arrows, Page Up/Down, Home and End move (Shift extends). A tree row
   selects its field's bytes. Either one selects that row in Fields
@@ -50,6 +68,14 @@ to a paired game like any field edit.
 - **Jumps.** A double click on a block or data pair, or **Go to the N
   elements**, goes to where they start. A double click on a reference, or
   **Open <name>**, opens the tag it names (`TagAction::Select`).
+- **Disc, Saved and Draft.** The inspector reads the field under the cursor
+  three ways (`byte_map::values`): **Disc**, the map as shipped (the
+  element's own file bytes, `TagDoc::read_origin`); **Saved**, with the
+  enabled packages (the loaded file until change records give it per
+  field); **Draft**, what the tab shows. Saved is in the accent where it
+  differs from Disc, Draft in amber where it differs from Saved. The
+  field's whole value wraps under its path, never cut, and **Copy value**
+  copies all of it; **Show in Fields** selects its row there.
 - **Inspector.** The cursor read as i8, u8, i16, u16, i32, u32, i64, u64,
   f32, angle (radians shown in degrees), string ID (the map's string),
   tag reference (`group:name`), tag datum, fourcc and text, little-endian
@@ -79,7 +105,7 @@ reset"); it and the lens share `app::byte_map`.
 
 | Param | What it adds |
 |---|---|
-| `path` | an element or a field (`tag_api::bytes_of`), the default |
+| `path` | an element or a field (`tag_api::bytes_of`), the default; `path#data` is a data reference's bytes (at most 64 KiB), not its descriptor |
 | `offset`, `len` | a range from the tag's start instead (to the end, at most 64 KiB) |
 | `fields` | `fields: [{offset, len, path, tone, type, value, target?, tag?}]`, `fields_truncated` |
 | `at`, `big` | `readings: {at, big, field, values: {i8 … string}}` |

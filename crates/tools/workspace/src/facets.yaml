@@ -3,7 +3,9 @@
 # value may be copied onto another object (`portable`) or is tied to the
 # object's own body (`bound`). `ladder: true` marks the facets the build
 # resolves by the role ladder (`workspace::facets`); the rest are listed by
-# `h2 sandbox explain` with the axis whose sandbox gives them.
+# `h2 sandbox explain` with the axis whose sandbox gives them. `refit: true`
+# marks a bound facet whose writer fits the donor's value to the object's
+# own body, so it climbs the ladder.
 #
 # A new facet is one row here.
 kinds: [unit, weapon, vehicle, hud, globals]
@@ -20,7 +22,7 @@ facets:
   - { name: weapon.triggers,   kind: weapon,  axis: weapons,  fit: bound,    holds: 'triggers, barrels, charge, heat' }
   - { name: weapon.aim,        kind: weapon,  axis: weapons,  fit: bound,    holds: 'aim assist, magnetism, lock-on' }
   - { name: weapon.melee,      kind: weapon,  axis: weapons,  fit: bound,    holds: the weapon's own blows }
-  - { name: vehicle.drive,     kind: vehicle, axis: vehicles, fit: bound,    holds: 'physics type, engine, suspension, boost' }
+  - { name: vehicle.drive,     kind: vehicle, axis: gameplay, fit: bound,    ladder: true,  refit: true, holds: 'physics type, engine, gears, ground laws, friction points' }
   - { name: vehicle.behaviour, kind: vehicle, axis: vehicles, fit: bound,    holds: 'flight, hover, turret and detach rules' }
   - { name: vehicle.seats,     kind: vehicle, axis: vehicles, fit: bound,    holds: seats and their weapons }
   - { name: vehicle.prompts,   kind: vehicle, axis: hud,      fit: portable, ladder: true,  holds: 'the entry prompt of each seat and the flip prompt it shows' }

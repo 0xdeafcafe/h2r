@@ -1,6 +1,7 @@
 //! The Devices workspace. The job belongs to App
 //! so changing pages never interrupts the build or loses its output.
 mod art;
+mod found;
 mod signing;
 mod targets;
 
@@ -9,7 +10,8 @@ use std::path::PathBuf;
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use crate::app::{App, panel_state::Loading};
-use crate::device_build::{self, Action, Options, State, Target};
+use crate::device_build::{self, Action, ContentMode, Options, State, Target};
+use crate::device_discovery::{self, Destination};
 use crate::theme::{self, Fonts};
 use crate::ui::{console, controls, states, toast};
 
@@ -43,16 +45,31 @@ pub(super) struct Panel {
     mappack: String,
     halo1: String,
     halo3: String,
+    // Custom map package names picked from the last look (`custom=`).
+    custom: Vec<String>,
     signing: signing::Signing,
     screen: String,
     checkout: Option<Result<PathBuf, String>>,
     error: Option<String>,
+    /// How the app on the destination was built, as chosen here for Data
+    /// when this Studio did not install it (`None`: not chosen).
+    installed: Option<ContentMode>,
+    /// What the last Data job started here sent, in words.
+    staged: Option<String>,
 }
 
 impl Panel {
     pub(super) fn open(&mut self) {
         self.checkout = Some(device_build::checkout());
         self.error = None;
+    }
+
+    /// Read the checkout once when the page shows first (an open from
+    /// `shell.open {page: "devices"}` has not read it).
+    pub(super) fn open_once(&mut self) {
+        if self.checkout.is_none() {
+            self.open();
+        }
     }
 
     pub(super) fn select(&mut self, target: Target) {
@@ -81,12 +98,35 @@ impl Panel {
             mappack: self.mappack.clone(),
             halo1: self.halo1.clone(),
             halo3: self.halo3.clone(),
+            custom: self.custom.clone(),
+            // Filled from the last look when the job is checked (`review`).
+            custom_data: String::new(),
             team: self.signing.team(PLATFORMS[self.platform]),
             signing_dir: self.signing.xbox_folder.clone(),
             screen: self.screen.clone(),
             external: self.external
                 && PLATFORMS[self.platform].apple()
                 && matches!(ACTIONS[self.action], Action::Build | Action::Install),
+        }
+    }
+
+    /// The destination as the recipe gets it: the last look's device for a
+    /// blank or named pick (`device_discovery::destination`), else as typed.
+    fn destination_id(&self, app: &App) -> String {
+        let typed = &self.devices[self.device_slot()];
+        match device_discovery::destination(app.device_build.scan.found.as_ref(), PLATFORMS[self.platform], typed) {
+            Ok(Destination::Device(id)) => id,
+            _ => typed.trim().to_owned(),
+        }
+    }
+
+    /// How the Apple app on the destination carries its content: what this
+    /// Studio installed there, else the choice made on the page. The flag
+    /// is true when it comes from an install.
+    fn installed_mode(&self, app: &App) -> (Option<ContentMode>, bool) {
+        match app.device_build.installed_mode(PLATFORMS[self.platform], &self.destination_id(app)) {
+            Some(mode) => (Some(mode), true),
+            None => (self.installed, false),
         }
     }
 
@@ -105,10 +145,20 @@ impl Panel {
             };
             if let Some(index) = targets::picker(ui, fonts, selected) {
                 self.platform = index;
+                self.installed = None;
                 self.error = None;
             }
         }
         ui.dummy([0., 1.]);
+        app.device_build.scan.poll();
+        // The first look starts when the page opens; tests never run xcrun.
+        if !cfg!(test)
+            && !busy
+            && app.device_build.scan.found.is_none()
+            && !app.device_build.scan.scanning()
+        {
+            crate::device_discovery::refresh(app);
+        }
         if busy {
             self.output(ui, app, fonts);
             return;
@@ -116,8 +166,10 @@ impl Panel {
 
         if width >= 770. {
             let left = (width * 0.59).floor();
-            theme::panel_pane(ui, "##device-settings", left, WindowFlags::empty(), || {
-                self.form(ui, dialogs);
+            // The gutter is kept, so the fields keep their width when the
+            // found content makes the form scroll.
+            theme::panel_pane(ui, "##device-settings", left, WindowFlags::ALWAYS_VERTICAL_SCROLLBAR, || {
+                self.form(ui, app, dialogs);
             });
             ui.same_line();
             let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
@@ -125,7 +177,7 @@ impl Panel {
                 self.review(ui, app, fonts);
             });
         } else {
-            self.form(ui, dialogs);
+            self.form(ui, app, dialogs);
             ui.separator();
             self.review(ui, app, fonts);
         }
@@ -174,11 +226,12 @@ impl Panel {
             toast::push("Copied device log");
         }
         if job.state == State::Succeeded && job.action == Some(Action::Data) {
-            controls::note(
-                ui,
-                "Transfer complete. Launch the app again with Run.",
-                Some(theme::OK),
-            );
+            let staged = if job.target.apple() {
+                staged_line(self.staged.as_deref())
+            } else {
+                "Transfer complete. Launch the app again with Run.".to_owned()
+            };
+            controls::note(ui, &staged, Some(theme::OK));
         }
         if job.state == State::Succeeded && job.action == Some(Action::Reload) {
             controls::note(
@@ -224,7 +277,7 @@ impl Panel {
         }
     }
 
-    fn form(&mut self, ui: &Ui, dialogs: bool) {
+    fn form(&mut self, ui: &Ui, app: &mut App, dialogs: bool) {
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
         // Keep the action itself stable as tabs appear and disappear.
@@ -285,8 +338,11 @@ impl Panel {
         if matches!(action, Action::Build | Action::Install | Action::Data) {
             let external = apple && self.external && action != Action::Data;
             let note = match target {
-                Target::Ios | Target::Tvos if action == Action::Data => {
-                    "Close the installed app. Copy the disc and optional Map Pack, then launch again with Run."
+                Target::Ios if action == Action::Data => {
+                    "For an ISO in Files build. Close the app: Data stages the disc, the optional Map Pack and the maps picked in its Incoming folder, which the app checks when it opens."
+                }
+                Target::Tvos if action == Action::Data => {
+                    "For a Separate ISO build. Close the app: Data stages the disc, the optional Map Pack and the maps picked in its Incoming folder, which the app checks when it opens."
                 }
                 Target::Ios if external => {
                     "The build uses the disc to generate code. Add the ISO separately with Data or Files."
@@ -306,6 +362,9 @@ impl Panel {
                 }
             };
             controls::note(ui, note, None);
+            if apple && action == Action::Data {
+                self.installed_choice(ui, app, target);
+            }
             if target.takes_iso(action)
                 && path_input(
                     ui,
@@ -344,7 +403,7 @@ impl Panel {
                     (
                         "Halo 3",
                         "device-halo3",
-                        "Optional · Halo 3 multiplayer ISO",
+                        "Optional · Halo 3 ISO",
                         &mut self.halo3,
                     ),
                 ] {
@@ -359,6 +418,9 @@ impl Panel {
                         None,
                     );
                 }
+                // What the look found goes under the fields, which stay put
+                // while it arrives.
+                self.detected_content(ui, app, action);
             }
         }
         if action == Action::Reload {
@@ -389,20 +451,33 @@ impl Panel {
         if action != Action::Build {
             let slot = self.device_slot();
             theme::group_header(ui, "Destination");
-            ui.set_next_item_width(ui.content_region_avail()[0]);
-            let hint = match target {
-                Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
-                Target::Quest | Target::QuestViewer => {
-                    "ADB serial · leave blank for one USB headset"
+            if self.detected_devices(ui, app, target) {
+                crate::device_discovery::refresh(app);
+            }
+            // Apple devices are picked from the list; typing is the folded
+            // fallback. The Xbox address and the Quest serial stay in view.
+            let open = !apple
+                || theme::fold(
+                    ui,
+                    "Enter manually##device-manual",
+                    !self.devices[slot].is_empty(),
+                );
+            if open {
+                ui.set_next_item_width(ui.content_region_avail()[0]);
+                let hint = match target {
+                    Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
+                    Target::Quest | Target::QuestViewer => {
+                        "ADB serial · leave blank for one USB headset"
+                    }
+                    Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
+                };
+                if ui
+                    .input_text("##device-destination", &mut self.devices[slot])
+                    .hint(hint)
+                    .build()
+                {
+                    self.error = None;
                 }
-                Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
-            };
-            if ui
-                .input_text("##device-destination", &mut self.devices[slot])
-                .hint(hint)
-                .build()
-            {
-                self.error = None;
             }
         }
         if matches!(action, Action::Build | Action::Install) {
@@ -416,11 +491,36 @@ impl Panel {
         }
     }
 
+    /// Data's question about the app on the destination: how it was built.
+    /// An install from this Studio answers it; otherwise it is asked, and
+    /// Data stays off until it is answered (`device_build::data_refusal`).
+    fn installed_choice(&mut self, ui: &Ui, app: &App, target: Target) {
+        let external = device_build::external_words(target);
+        match self.installed_mode(app) {
+            (Some(mode), true) => {
+                let words = if mode == ContentMode::Bundled { "Bundled" } else { external };
+                controls::note(ui, &format!("Installed from Studio as a {words} build."), None);
+            }
+            (picked, _) => {
+                controls::note(ui, "How was the installed app built?", None);
+                let selected = match picked {
+                    None => 0,
+                    Some(ContentMode::Bundled) => 1,
+                    Some(ContentMode::External) => 2,
+                };
+                if let Some(pick) = choice(ui, &["Not sure", "Bundled", external], "device-installed", selected) {
+                    self.installed = [None, Some(ContentMode::Bundled), Some(ContentMode::External)][pick];
+                    self.error = None;
+                }
+            }
+        }
+    }
+
     fn review(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         let action = ACTIONS[self.action];
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
-        let options = self.options();
+        let mut options = self.options();
         {
             let _font = ui.push_font(fonts.title);
             ui.text(LABELS[self.platform]);
@@ -447,7 +547,48 @@ impl Panel {
                         content.push("Halo 3 MP");
                     }
                 }
+                let maps = match options.custom.len() {
+                    0 => String::new(),
+                    1 => "1 custom map".into(),
+                    n => format!("{n} custom maps"),
+                };
+                if !options.external && !maps.is_empty() {
+                    content.push(&maps);
+                }
                 controls::note(ui, &content.join("  ·  "), None);
+            }
+        }
+        // Data to an Apple app: what it sends, and whether the app reads it.
+        let mut data_refused = None;
+        let mut sends = None;
+        if apple && action == Action::Data {
+            let found = app.device_build.scan.found.as_ref();
+            let custom_bytes = found.map_or(0, |f| {
+                f.content
+                    .iter()
+                    .filter_map(|c| c.custom.as_ref())
+                    .filter(|c| options.custom.contains(&c.name))
+                    .map(|c| c.bytes())
+                    .sum()
+            });
+            let root = match &self.checkout {
+                Some(Ok(root)) => Some(root.as_path()),
+                _ => None,
+            };
+            let parts = device_build::payload(&options, root, custom_bytes);
+            let (line, total) = payload_words(&parts);
+            controls::note(ui, &line, None);
+            sends = Some(total);
+            let (mode, _) = self.installed_mode(app);
+            data_refused = device_build::data_refusal(target, mode);
+            // A Bundled app takes maps only from an install: the way there,
+            // with the disc and the maps picked kept.
+            if mode == Some(ContentMode::Bundled)
+                && controls::action(ui, "Install with these maps", "device-install-instead")
+            {
+                self.action = ACTIONS.iter().position(|a| *a == Action::Install).unwrap_or(1);
+                self.external = false;
+                self.error = None;
             }
         }
         let label = match action {
@@ -491,14 +632,47 @@ impl Panel {
                 "Read device logs"
             }
         };
+        // Check the destination against the last lookup, as the recipe will:
+        // a blank one takes the single available device by its UDID, a
+        // stale pick is refused with why (device_discovery::destination).
+        let destination = if matches!(action, Action::Build | Action::Setup) {
+            Ok(())
+        } else {
+            let found = app.device_build.scan.found.as_ref();
+            device_discovery::destination(found, target, &options.device).map(|pick| {
+                if let Destination::Device(id) = pick {
+                    options.device = id;
+                }
+            })
+        };
+        // Custom maps go by name with the data root of the last look; a pick
+        // the look no longer lists, or lists as stale, is refused with why
+        // (device_discovery::custom_picks). A recipe without content and a
+        // Separate ISO build carry none.
+        let custom = if target.takes_iso(action) && !options.external {
+            let found = app.device_build.scan.found.as_ref();
+            device_discovery::custom_picks(found, &options.custom).map(|data| {
+                if let Some(data) = data {
+                    options.custom_data = data.display().to_string();
+                }
+            })
+        } else {
+            options.custom.clear();
+            Ok(())
+        };
         let command = options.preview(action);
         let reason = match &self.checkout {
             Some(Err(why)) => Some(why.as_str()),
             _ => self
                 .signing
                 .problem(target, action)
+                .or_else(|| destination.as_ref().err().map(String::as_str))
+                .or(data_refused.as_deref())
+                .or_else(|| custom.as_ref().err().map(String::as_str))
                 .or_else(|| command.as_ref().err().map(String::as_str)),
-        };
+        }
+        .map(str::to_owned);
+        let reason = reason.as_deref();
         if let Some(why) = reason {
             if action == Action::Reload
                 && self.screen.trim().is_empty()
@@ -509,7 +683,13 @@ impl Panel {
                 states::failed(ui, "Device command unavailable", why);
             }
         }
+        // A custom map pick the last look does not offer: the refusal's
+        // way out, beside it.
+        if custom.is_err() {
+            self.remove_missing(ui, app, "device-custom-remove-refused");
+        }
         if controls::primary_action_off(ui, label, "device-start", reason) && reason.is_none() {
+            self.staged = sends;
             self.error = app.device_build.start(options, action).err();
         }
         if let Ok(command) = command {
@@ -551,6 +731,32 @@ fn product(target: Target) -> PathBuf {
         Target::QuestViewer => "ship/platform/quest/app/build/manual/h2quest.apk",
     };
     PathBuf::from(path)
+}
+
+/// What a Data transfer sends, in words, and its total: each part with its
+/// size, and "at least" when a part's size is known only after packing.
+fn payload_words(parts: &[device_build::Part]) -> (String, String) {
+    use crate::device_discovery::size_words;
+    let (bytes, whole) = device_build::payload_total(parts);
+    let each = parts
+        .iter()
+        .map(|p| match p.bytes {
+            Some(b) => format!("{} {}", p.label, size_words(b)),
+            None => format!("{}, size after packing", p.label),
+        })
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let total = if whole { size_words(bytes) } else { format!("at least {}", size_words(bytes)) };
+    (format!("Sends {total}: {each}"), total)
+}
+
+/// The note after a Data job to an Apple app: the files are staged in the
+/// app's Incoming folder, which is not the app accepting them.
+fn staged_line(sent: Option<&str>) -> String {
+    let sent = sent.map(|s| format!(" ({s})")).unwrap_or_default();
+    format!(
+        "Staged on the device{sent}. Not accepted yet: the app checks the files when it next opens. Choose Run, then look for the maps in the game; Debug shows the app's console."
+    )
 }
 
 fn choice(ui: &Ui, labels: &[&str], id: &str, selected: usize) -> Option<usize> {
@@ -694,7 +900,7 @@ mod tests {
         app.dispatch(crate::app::Action::ShowHome);
         h.capture(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("Device builds###home-devices"))
+        h.step(&mut app, &click("Devices###home-devices"))
             .unwrap();
         assert!(h.scene.find("##device-iso").is_ok());
         assert!(h.scene.find("##device-halo1").is_ok());
@@ -713,6 +919,11 @@ mod tests {
         assert!(h.scene.find("##device-halo1").is_err());
         h.step(&mut app, &click("Data###device-task-4")).unwrap();
         assert!(h.scene.find("##device-mappack").is_ok());
+        // Apple destinations are picked from the lookup; typing is folded.
+        assert!(h.scene.find("##device-destination").is_err());
+        assert!(h.controls.iter().any(|c| c.label == "Refresh###device-refresh"));
+        h.step(&mut app, &click("Enter manually##device-manual"))
+            .unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
         h.step(&mut app, &click("Quest###device-target-2")).unwrap();
         assert!(h.scene.find("##device-iso").is_err());
@@ -756,9 +967,11 @@ mod tests {
         );
         h.step(&mut app, &click("Debug###device-task-3")).unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
-        h.step(&mut app, &click("Home###workspace-home-back"))
-            .unwrap();
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        // Devices is a page of the strip: Home is the bar's, and the menu
+        // brings the one Devices page back as it was left.
+        app.dispatch(crate::app::Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("Devices###home-devices").is_ok());
         app.window_menus.queued.push(WindowItem::DeviceBuilds);
         h.capture(&mut app, 3).unwrap();
         assert!(
@@ -767,5 +980,61 @@ mod tests {
                 .any(|c| c.label == "Read device logs###device-start")
         );
         assert_eq!(app.device_build.state, State::Idle);
+    }
+
+    #[test]
+    fn apple_data_asks_how_the_app_was_built_and_sends_bundled_users_to_install() {
+        use crate::headless::Headless;
+        use crate::script::{Button, Step};
+
+        let _turn = crate::headless::ONE_CONTEXT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1100.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("ws-device-data");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        // A look that found nothing: no device list, no custom map.
+        app.device_build.scan.found = Some(Default::default());
+        app.dispatch(crate::app::Action::ShowHome);
+        h.capture(&mut app, 3).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let has = |h: &Headless, label: &str| h.controls.iter().any(|c| c.label == label);
+        h.step(&mut app, &click("Devices###home-devices")).unwrap();
+        // Install and Data say how to make a custom map when none is found.
+        assert!(has(&h, "New scenario…###device-new-scenario"));
+        h.step(&mut app, &click("Data###device-task-4")).unwrap();
+        // Studio did not install this app: Data asks how it was built.
+        assert!(has(&h, "Not sure###device-installed-0"));
+        assert!(has(&h, "ISO in Files###device-installed-2"));
+        assert!(!has(&h, "Install with these maps###device-install-instead"));
+        // A Bundled app ignores transferred files: the way is Install.
+        h.step(&mut app, &click("Bundled###device-installed-1")).unwrap();
+        assert!(has(&h, "Install with these maps###device-install-instead"));
+        h.step(&mut app, &click("Install with these maps###device-install-instead")).unwrap();
+        assert!(has(&h, "Build, install and launch###device-start"));
+        assert!(has(&h, "Bundled###device-content-0"));
+        // An install from this Studio answers the question.
+        app.device_build.record_install(Target::Ios, "", ContentMode::External);
+        h.step(&mut app, &click("Data###device-task-4")).unwrap();
+        assert!(!has(&h, "Not sure###device-installed-0"));
+        assert!(!has(&h, "Install with these maps###device-install-instead"));
+        assert_eq!(app.device_build.state, State::Idle);
+    }
+
+    #[test]
+    fn a_data_job_to_an_apple_app_reports_staged_files_not_acceptance() {
+        let line = staged_line(Some("4.2 GB"));
+        assert!(line.starts_with("Staged on the device (4.2 GB)."), "{line}");
+        assert!(line.contains("Not accepted yet"), "{line}");
+        let parts = [
+            device_build::Part { label: "Halo 2 disc".into(), bytes: Some(4_200_000_000) },
+            device_build::Part { label: "Map Pack, if found".into(), bytes: None },
+        ];
+        let (words, total) = payload_words(&parts);
+        assert_eq!(total, "at least 4.2 GB");
+        assert_eq!(words, "Sends at least 4.2 GB: Halo 2 disc 4.2 GB  ·  Map Pack, if found, size after packing");
     }
 }

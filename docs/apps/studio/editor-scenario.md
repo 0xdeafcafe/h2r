@@ -12,9 +12,14 @@ The viewport draws the open map through the game's renderer (`level-frame`, `nat
 Opening a map's scenario in the **Browser** (or picking a map on the grid
 shown while no map is open) opens it, unless the open map has unsaved edits
 (the guard asks). **File > Export map...** asks for the path of a whole
-`.map` export. The base map stays untouched. **Save** writes the edit
-target's package and **Open package...** opens a map package in
-`<data>/maps` (scenario-editor.md §5, [maps.md](../../formats/content/maps.md) §8).
+`.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
+The base map stays untouched. **Save** writes the edit target's package
+(tag edits and level geometry; placements and a tag change no edit line
+says, such as a curve's data bytes, are not, so Save names them as not
+saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
+document, as search opens it) and, with a scenario open, the map packages
+made for it in `<data>/maps` (scenario-editor.md §5,
+[maps.md](../../formats/content/maps.md) §8).
 
 ### Properties
 
@@ -38,9 +43,9 @@ its words and titles `app/props.rs`.
 
 | Part | What it does |
 |---|---|
-| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
-| Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square |
-| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number shows faint on hover or drag; double-click types one, held to the span |
+| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The title and caption wrap rather than cut; when the title does not fit beside the tools, the tools take their own line under it. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
+| Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square. The column is 104 pt, or 45 % of a narrow panel while the value keeps 120 pt; a label that does not fit it, or a row too narrow for both, puts its value on the line under it, never cutting the label (`props::place`) |
+| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number sits in its own well at the right; double-click types one, held to the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
 | Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
@@ -58,6 +63,51 @@ The agent API covers the same commands: `tool.drop` (Snap to ground),
 `scenario.get`'s `shipped` (the map's values the reset square restores).
 `headless::frame_shots::the_properties_panel_draws_every_kind_with_one_set_of_controls`
 draws each kind (`11-properties-*.png`).
+
+### The level card
+
+The Outliner opens on the level as a card a few lines high, so the
+placement search under it stays in reach (`ui/outliner.rs`, counts and
+words in `app/map_facts.rs`).
+
+```
+side panel (300 pt)                  narrow (170 pt)
+┌──────┐ Ivory Tower                 Ivory Tower
+│ pic  │ 2 BSPs · 12,500 faces       2 BSPs · 12,500 faces
+└──────┘ A Covenant holy city on     A Covenant holy city
+         the edge of the Ring, w…    on the edge of the Ri…
+▸ Level details                      ▸ Level details
+[ Search placements ]                [ Search placements ]
+```
+
+| Part | What it shows |
+|---|---|
+| Thumbnail | The card's picture, 30 % of the row within 48–96 pt and no taller than 64 pt. Where the text beside it would keep less than 120 pt, the thumbnail waits in the details |
+| Name and summary | The card's name in bold, then the BSP and face counts from the area list (`App::level_outline`). A cut name is whole on hover |
+| Description | Its first two lines, wrapped; a cut description ends in an ellipsis and is whole on hover and in the details |
+| **Level details** | Closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the scenario path, file size, checksum, game types, dimensions, BSPs, faces, scripts and cutscenes as `controls::fact_row`s in one label column, so a long path wraps. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
+
+### Geometry picks
+
+A trigger volume, a collision surface or a pathfinding pick picked in the
+World shows on the data-view kit under **Properties** (`ui/inspector.rs`):
+a page header with its name, kind and **Frame**, then folds of fact rows.
+A volume's header adds **Delete**, its centre and size are X, Y, Z bars
+and its facing a bar, as the Properties panel's. A surface or a navigation
+pick is read only: its write chip says so.
+
+Something worth saying of the selected geometry is a notice under the
+header: what is wrong, why it matters, where it is (BSP, surface or
+polygon, and its centre), and **Frame it**, which puts it in view.
+
+| Notice | Tone | Where it comes from |
+|---|---|---|
+| Its plane or corners are not numbers | Amber | A collision surface (`surface_notices`) |
+| Only n corners | Amber | Fewer than three ring points |
+| It has no area | Amber | Its corners lie on one line |
+| Corners up to d wu off its plane | Amber | A ring point more than 0.05 wu off the plane, as Map Review's geometry check |
+| Collision with nothing drawn over it | Blue | A collision-only surface: an invisible wall, or a hole in the drawn geometry |
+| Outside the playable map | Amber | A bot polygon only a glitch reaches |
 
 ### Packages and Halo 1 in the Maps list
 
@@ -335,7 +385,7 @@ and saves one edit.
 
 ### New maps
 
-**File > New map…** (also **Content > Scenario > New map...**, Home's **New
+**File > New scenario…** (also **Content > Scenario > New scenario...**, Home's **New
 map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 
@@ -343,7 +393,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 |---|---|
 | **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**); the one picked says what it is and what a map made from it holds for the kind picked |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length (2 × 2); the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
@@ -368,13 +418,14 @@ paired game after the write, and any game sees it with its watcher
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
-The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, `range.yaml` and `incursion.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Template | Is |
 |---|---|
 | `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
 | `empty` | a floor plate under the sky; every retail mode starts |
 | `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
+| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 14 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
 
 | Step | What it makes | Code |
 |---|---|---|
@@ -392,16 +443,115 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 A new map plays from its tags as they are: the Game tab starts it by name with
 no package or build step ([game-view.md](game-view.md), "Which level the game opens").
 
+**Direct play.** `h2 play --level incursion` builds the starter
+over the disc with the same `starter_map::build` as Studio's `map.new`.
+`crates/apps/cli/src/starter_serve.rs` saves the map as
+`<data>/incursion-map/coagulation.map` beside a stamp of the build version,
+template and disc. A matching stamp skips the build. A pre-existing
+`H2_MAP_DIR` override or a failed build stops the launch.
+
+Default private play and `--endless` serve
+`<data>/incursion-native-map/coagulation.map` through `H2_MAP_DIR`.
+`crates/apps/cli/src/starter_serve/native.rs` adds the local Open kit to
+the starter and packs navigation. One player joins a private loopback
+Team Slayer host with unlimited lives, no time or score limit and friendly
+fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
+Director headlessly over the game's own local agent socket. Both binaries
+must carry the same known Git revision from `app::BuildInfo`. Direct play
+refuses a mismatch before opening the window or attaching the Director.
+On shutdown, Studio waits up to seven seconds for the Director's final
+result. The CLI reports a failed exit or forces termination after eight
+seconds. A closed game connection is expected only when the game reports
+a normal end. Any separate cleanup failure still fails the launch command.
+[Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
+own the native squad slots. Firefight waves stay off. Lab jobs such as
+`h2 lab run --level incursion --serve` leave the Director to the lab client.
+Explicit variants, explicit time limits, editor sessions, `h2 run` and
+`h2 serve` use the plain starter.
+
+**Offline validation.** Use a local Halo 2 disc image, a writable scratch
+directory and an installed data root with the extracted `tags` tree,
+including the `03a_oldmombasa` class properties. Leave `H2_MAP_DIR` unset.
+
+```sh
+h2 play "$H2_DISC" --level incursion --prepare-only --data "$ISOLATED_DATA" --kit-data "$INSTALLED_DATA"
+```
+
+This runs the same map preparation and validation without importing tags,
+building the game image, starting a game or requiring an editor. The kit
+root defaults to `--data`. Repeat the command with the same paths to check
+for `verified cached` and the same input digest. A hit checks the served
+file digest, map checksum, installed class and all 16 slots. A missing or
+damaged native output triggers a rebuild. Host readiness and actual actor
+placement require a running game.
+
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names
 that the base lacks, or a mode it does not cover stops the build and
 names the gap.
+
+#### The play volume
+
+A template may say where things can be beyond its built faces, and keep tags of its base that no placement names:
+
+| Field | Is | Code |
+|---|---|---|
+| `volume: {min, max}` | a box in world units joined with the structure's world box. Every spawn, flag, item, start, squad and crate is inside it, or the template is refused | `starter_map::template::Volume`, `content_kit::stage::kit::world_box` |
+| `multiplayer.sky` | sky tag path on the multiplayer base. A sky in the structure's mood takes precedence. Campaign uses a different base and ignores this field | `Template::sky_for` |
+| `multiplayer.keep` | tags of the base as `<group>:<path>`, each a root of the closure: in the map with all it reaches though nothing places it. A tag the base lacks stops the build by name | `Multiplayer::kept`, `starter_map::build::place` |
+| `multiplayer.roles` | a ground role (`ground.grass`) to the base `shad` it draws with; each is kept like `keep`. A role with no entry has no shader on the base | `Multiplayer::role` |
+
+Omitted fields leave the build key unchanged (`the_other_templates_have_no_volume_and_keep_nothing`).
+
+Why a volume. The collision BSP's space outside the brushes is open leaves of the map's one cluster (`collision_build`), so a point off the built faces has a location. Havok's world is the structure's world box (`sbsp +0x1ec`) grown by 64 u, and a body that leaves it is deleted (E, [geometry.md](../../games/h3/geometry.md#world-bounds)). Without a volume that box is the faces' box and 1 u (`WORLD_MARGIN`): on `empty` a body lives within about 75 u of the origin.
+
+The fixed level body has its own bounds. Havok reads the extrema of the
+collision vertices at `0x1eed40`. For a template with a volume,
+`content_kit::stage::kit::extend_level_shape` adds the two opposite
+corners of the joined box as vertices unused by any edge. A body over a
+live patch can then pair with the level anywhere in the volume, with no
+extra floor or walls in the collision mesh.
+
+Incursion's volume, lattice cells of 32 u with the pad at the origin:
+
+| Axis | Volume | Cells | Bodies live to |
+|---|---|---|---|
+| x | -32 to 1312 | -1 to 40 | -96 to 1376 |
+| y | -224 to 224 | -7 to 6 | -288 to 288 |
+| z | -32 to 160 | | -96 to 224 |
+
+Forty cells east of the pad hold five places of eight by six cells end to end; seven cells to each side let a place sit a place's depth north or south of the line. z holds a patch's 128 u of relief above the pad's plane with 32 u of air, and 32 u below it.
+
+| Not built for ground laid live | Effect |
+|---|---|
+| No kill volume | a fall off the laid ground ends at z -96, where Havok deletes the body |
+| No vehicle ceiling | a flying vehicle leaves through the top of the world and is deleted |
+| No pathfinding | AI on a patch fights from where it stands |
+| No lightmap off the pad | an object there takes the sky's lights or the default |
+| No reader of `roles` | a patch names its shader itself (`shad:<tag path>`) |
+| Forge | a Forge session's bounds are the cluster's, the pad's |
+
+The findings and the open points are in [notes/2026-12-14-incursion-scenario.md](notes/2026-12-14-incursion-scenario.md).
 
 **Where a tag-workspace project plugs in.** The base's tags come through
 `tags::repo::TagSource`. A disc map is `starter_map::build` over a
 `MapSource`. A project is a `TagSource` and a `content_kit::stage::map::Base`
 passed to `starter_map::build::build_over`, and adds its own tags to the
 closure through `content_kit::stage::map::Over::roots`.
+
+**A new structure, the scenario kept.** `starter_map::restructure`
+replaces the structure of a map made here with an imported mesh and keeps
+every placement, palette, script and name the user added since:
+
+| Step | Code |
+|---|---|
+| The package's map with its edits applied is the source and the base | `content::Library::resolve_package`, `content_kit::stage::map::Base::from_map` |
+| The old structure, lightmap, stage bitmaps, shaders, sky dome and pictures (`<dir>\bitmaps\import\`, `<dir>\shaders\import\`) are hidden | `content_kit::stage::map::rebuild_hidden` |
+| The scenario is the map's own: its skies block emptied (a base sky it names stays the sky), its BSP descriptor's section words dropped | `content_kit::stage::map::own_scenario` |
+| The rest is `build_over`'s: closure, tag set, the stage's tags, one BSP | `content_kit::stage::map::rebuild_over` |
+| The package saved in place: the new map its first layer, no edit layer; `structure.glb`, `structure.yaml` and `report.json` (`imported`, `structure` null, a note) written | `scenario_edit::Session::rewrite_package` |
+
+A package with no `report.json` is refused.
 
 Not built yet:
 

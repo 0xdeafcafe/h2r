@@ -19,15 +19,27 @@ pub enum WorkertownWaves {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wave {
     /// Poll the objective global until it reaches this value.
-    Control { value: i16, period: i16 },
+    Control {
+        /// The `g_wt_obj_control` value the wait needs.
+        value: i16,
+        /// Polling interval of the wait.
+        period: i16,
+    },
     /// Poll b_wt_spawn_a, including the authored upper bound.
-    Spawn { period: i16, timeout: i32 },
+    Spawn {
+        /// Polling interval of the wait.
+        period: i16,
+        /// Ticks before the wait gives up.
+        timeout: i32,
+    },
     /// A pause in just this placement thread.
     Sleep(i16),
     /// Index into Workertown.actors.squads. Some(count) means that below
     /// Heroic the source uses the two-argument ai_place overload.
     Place {
+        /// Index into `Workertown.actors.squads`.
         slot: usize,
+        /// The count passed to `ai_place` below Heroic, if any.
         below_heroic: Option<i16>,
     },
 }

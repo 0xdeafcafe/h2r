@@ -22,6 +22,7 @@ use tags::structure::{
 };
 
 use crate::coll_target::CollSource;
+use level_geo::store::StructureSections;
 use crate::grow::{self, Grown};
 use crate::import::section_source;
 use crate::level_collision::{GrownBlock, LevelEdit};
@@ -296,6 +297,10 @@ enum Source {
         record: RecordAt,
         /// Why a lightmap bucket reaches the section, if one does.
         bucket_lit: Option<String>,
+        /// Why the section is never written: the structure is a wide
+        /// twin's, whose sections are its `wgeo` tag's
+        /// ([`level_geo::store::WIDE_WRITE_REFUSAL`]).
+        wide: Option<String>,
         /// A cluster's structure: its level collision, portals and
         /// pathfinding, or why they could not be read. `None` for an
         /// instanced definition.
@@ -313,6 +318,8 @@ enum Source {
 /// What the sections of one structure BSP share when opened together.
 struct StructShared {
     render: StructureRender,
+    /// Its sections: a wide twin's are its `wgeo` tag's.
+    sections: StructureSections,
     bytes: Vec<u8>,
     lit: LitSets,
     level: Result<Arc<StructureLevel>, String>,
@@ -761,20 +768,30 @@ impl GeometrySession {
             TargetKind::Cluster | TargetKind::InstanceDef => {
                 if shared.is_none() {
                     let render = StructureRender::read(map, target.tag)?;
+                    // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+                    let sections = StructureSections::read(map, raw, target.tag).map_err(|e| Error::Refused {
+                        target: target.id(),
+                        reason: e.to_string(),
+                    })?;
                     let bytes = map.read_tag_bytes(target.tag)?;
                     let lit = lit_sets(map, target.tag, &render);
                     let level = level_rebuild::read(map, target.tag).map(Arc::new).map_err(|e| e.to_string());
-                    *shared = Some(StructShared { render, bytes, lit, level });
+                    *shared = Some(StructShared { render, sections, bytes, lit, level });
                 }
-                let StructShared { render, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
+                let StructShared { render, sections, bytes, lit, level: shared_level } = shared.as_ref().expect("read above");
                 let header = match target.kind {
                     TargetKind::Cluster => render.clusters.get(i).map(|c| &c.geometry),
                     _ => render.instance_definitions.get(i).map(|d| &d.geometry),
                 }
                 .ok_or_else(missing)?;
-                let section = header
-                    .load(raw, Some(render.material_count as usize))?
-                    .ok_or_else(missing)?;
+                let materials = Some(render.material_count as usize);
+                let section = match target.kind {
+                    TargetKind::Cluster => sections.cluster(i, header, raw, materials)?,
+                    _ => sections.definition(i, header, raw, materials)?,
+                }
+                .ok_or_else(missing)?;
+                // A twin's section is viewed, never written: its `sbsp` block is a part table.
+                let wide = sections.wide().is_some().then(|| level_geo::store::WIDE_WRITE_REFUSAL.to_owned());
                 let source = section_source(&section, None)?;
                 let src = SectionSource::new(
                     &section,
@@ -821,6 +838,7 @@ impl GeometrySession {
                         instances,
                         record,
                         bucket_lit,
+                        wide,
                         level,
                     },
                     original: Arc::new(mesh),
@@ -998,7 +1016,26 @@ impl GeometrySession {
                     reason,
                 })?;
         }
+        if let Some(reason) = self.bucket_refusal(t, &mesh) {
+            return Err(Error::Refused { target: t.id(), reason });
+        }
         Ok((mesh, last))
+    }
+
+    /// Why `mesh` cannot stand as `t`'s edit at edit time: its section is
+    /// lit by lightmap buckets (by vertex order) and `mesh` exports other
+    /// vertices or triangles than the untouched mesh does. A selection or a
+    /// move exports the same counts, so only a topology change is refused.
+    fn bucket_refusal(&self, t: Target, mesh: &Mesh) -> Option<String> {
+        let o = self.find(t)?;
+        let Source::Structure { bucket_lit: Some(why), .. } = &o.source else {
+            return None;
+        };
+        let (now, base) = (mesh.export(), o.original.export());
+        let same = now.positions.len() == base.positions.len()
+            && now.triangles == base.triangles
+            && now.materials == base.materials;
+        (!same).then(|| why.clone())
     }
 
     /// Apply `ops` to an open target as one undo step: all of them or,
@@ -1194,7 +1231,7 @@ impl GeometrySession {
                         if !e.2.iter().any(bsp_step::changes_surface) {
                             return None;
                         }
-                        &*e.1
+                        &e.1
                     }
                 };
                 Some(SectionEdit {
@@ -1315,10 +1352,13 @@ impl GeometrySession {
             };
             return (class, None, export);
         }
-        let source = o.original.source().expect("imported");
-        if export.positions.len() != source.positions.len()
-            || export.triangles != source.triangles
-            || export.materials != source.materials
+        // Against what the untouched mesh exports, which need not equal the
+        // raw source: an unedited mesh that a selection put in the undo state
+        // is not a grown one.
+        let base = o.original.export();
+        if export.positions.len() != base.positions.len()
+            || export.triangles != base.triangles
+            || export.materials != base.materials
         {
             let refused = if !self.is_local(o.target) {
                 Some("its raw block is in a shared cache, which the editor never writes".to_owned())
@@ -1413,8 +1453,12 @@ impl GeometrySession {
                 section,
                 bounds,
                 record,
+                wide,
                 ..
             } => {
+                if let Some(why) = wide {
+                    return Err(why.clone());
+                }
                 if class == WriteClass::Grown {
                     let g = grow::grow(
                         section,

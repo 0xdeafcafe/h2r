@@ -160,6 +160,11 @@ pub struct Perception {
     /// The other players with living units, and in Firefight the AI's
     /// actors, with ids from [`crate::firefight::ACTOR_ID_BASE`].
     pub others: Vec<Seen>,
+    /// In Firefight, every living actor wherever it is, in view or not:
+    /// what the hunt walks to (`crate::firefight::State::plan`). The sight
+    /// filter leaves it alone; nothing aims at or fights from it. Empty
+    /// outside Firefight.
+    pub quarry: Vec<Seen>,
     /// A team game: same-team players are friends. In free-for-all
     /// everyone is an enemy.
     pub teams: bool,
@@ -306,6 +311,7 @@ mod tests {
     fn look(me: Me, others: Vec<Seen>, teams: bool) -> HostPadState {
         step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: Some(me),
                 others,
@@ -365,6 +371,7 @@ mod tests {
     fn it_looks_up_at_a_target_above() {
         let up = step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: Some(me([1.0, 0.0, 0.0])),
                 others: vec![Seen {
@@ -394,6 +401,7 @@ mod tests {
     #[test]
     fn the_nearest_enemy_is_the_target() {
         let p = Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: Some(me([1.0, 0.0, 0.0])),
             others: vec![seen(9.0, 0.0, 1), seen(0.0, 2.0, 0), seen(4.0, 0.0, 1)],

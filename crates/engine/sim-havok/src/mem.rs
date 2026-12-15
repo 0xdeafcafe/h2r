@@ -186,6 +186,12 @@ impl<'a> Journal<'a> {
         self.writes.iter().map(|(&a, &v)| (a, v))
     }
 
+    /// Every write so far dropped: a replayed stretch of a resumable walk
+    /// whose writes the guest's memory already holds.
+    pub fn discard(&mut self) {
+        self.writes.clear();
+    }
+
     /// The words to store, in address order.
     pub fn finish(self) -> BTreeMap<u32, u32> {
         self.writes
@@ -299,10 +305,80 @@ fn bump(j: &mut Journal, addr: u32, delta: i32) -> Option<u32> {
     Some(v)
 }
 
+/// The class pool's page limit (docs/engine/sim-havok/havok-step.md,
+/// "Allocator", "Page limit"). Retail's `0x0022c830` stops at
+/// [`l::CLASS_PAGE_MAX`] pages (`0x76`, an immediate) and its counters
+/// start right after the last one, at `pool + 0xf0340`. A larger limit
+/// skips the page under the counters ([`l::CLASS_PAGE_SKIP`]): page `n`
+/// from `0x76` on lies one page further up, and the heap grows to hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClassPages {
+    /// Pages the class pool may carve.
+    pub max: u32,
+}
+
+impl ClassPages {
+    /// Retail's `0x76` pages in a `0x105470`-byte heap.
+    pub const RETAIL: Self = Self { max: l::CLASS_PAGE_MAX };
+
+    /// A limit of `max` pages; at most retail's keeps retail's heap.
+    pub const fn new(max: u32) -> Self {
+        Self { max }
+    }
+
+    /// Whether the limit is retail's.
+    pub const fn is_retail(&self) -> bool {
+        self.max == l::CLASS_PAGE_MAX
+    }
+
+    /// Where page `page` starts in the class pool at `pool`: retail's
+    /// `(page << 13) + pool + 0x4340`, one page further up from `0x76`.
+    pub const fn page(&self, pool: u32, page: u32) -> u32 {
+        let at = if page >= l::CLASS_PAGE_MAX { page + l::CLASS_PAGE_SKIP } else { page };
+        (at << 13).wrapping_add(pool).wrapping_add(l::CLASS_PAGES)
+    }
+
+    /// The heap's usable bytes (the word `0x00146b30` stores at `base -
+    /// 8`): retail's `0x105470`, or up to the end of the last page.
+    pub const fn heap_bytes(&self) -> u32 {
+        if self.max <= l::CLASS_PAGE_MAX {
+            crate::heap::HEAP_SIZE
+        } else {
+            l::CLASS_POOL_AT + l::CLASS_PAGES + (self.max + l::CLASS_PAGE_SKIP) * l::CLASS_PAGE_BYTES
+        }
+    }
+
+    /// The bytes `0x00146b30` reserves: the heap and the page its base is
+    /// rounded up past (`push 0x106470` at `0x00146b38` for retail's).
+    pub const fn reservation(&self) -> u32 {
+        self.heap_bytes() + 0x1000
+    }
+
+    /// The limit a heap of `heap_bytes` usable bytes holds: retail's for
+    /// retail's size, `None` for a size no limit gives.
+    pub fn of_heap(heap_bytes: u32) -> Option<Self> {
+        if heap_bytes == crate::heap::HEAP_SIZE {
+            return Some(Self::RETAIL);
+        }
+        let pages = heap_bytes.checked_sub(l::CLASS_POOL_AT + l::CLASS_PAGES)?;
+        if pages % l::CLASS_PAGE_BYTES != 0 {
+            return None;
+        }
+        let max = (pages / l::CLASS_PAGE_BYTES).checked_sub(l::CLASS_PAGE_SKIP)?;
+        (max > l::CLASS_PAGE_MAX).then_some(Self { max })
+    }
+}
+
 /// `0x0022c830`: the class pool's allocation, free list first, then the
 /// bump page, carving a page's worth of free blocks for small classes.
 /// The call counter moves even when the answer is null.
 pub fn class_allocate(j: &mut Journal, pool: u32, size: u32) -> Option<u32> {
+    class_allocate_in(j, pool, size, ClassPages::RETAIL)
+}
+
+/// [`class_allocate`] under `pages`: pages up to `pages.max`, from `0x76`
+/// on past the counters.
+pub fn class_allocate_in(j: &mut Journal, pool: u32, size: u32, pages: ClassPages) -> Option<u32> {
     class_vtable_ok(j, pool)?;
     if size as i32 > l::CLASS_PAGE_BYTES as i32 {
         return Some(0);
@@ -329,10 +405,10 @@ pub fn class_allocate(j: &mut Journal, pool: u32, size: u32) -> Option<u32> {
     if size as i32 <= 0x200 {
         if j.get(cursor)?.wrapping_add(slot) > j.get(limit)? {
             let page = j.get(page_count)?;
-            if page as i32 >= l::CLASS_PAGE_MAX as i32 {
+            if page as i32 >= pages.max as i32 {
                 return Some(0);
             }
-            let start = (page << 13).wrapping_add(pool).wrapping_add(l::CLASS_PAGES);
+            let start = pages.page(pool, page);
             j.put(pool + l::CLASS_PAGE_BASE, start)?;
             j.put(cursor, start)?;
             j.put(limit, start.wrapping_add(0x1fc0))?;
@@ -363,12 +439,12 @@ pub fn class_allocate(j: &mut Journal, pool: u32, size: u32) -> Option<u32> {
         }
     } else {
         let page = j.get(page_count)?;
-        if page as i32 >= l::CLASS_PAGE_MAX as i32 {
+        if page as i32 >= pages.max as i32 {
             return Some(0);
         }
         bump(j, pool + l::CLASS_PAGES_CARVED, 1)?;
         j.put(page_count, page + 1)?;
-        result = (page << 13).wrapping_add(pool).wrapping_add(l::CLASS_PAGES);
+        result = pages.page(pool, page);
         // A class whose block is a whole page keeps it.
         if (slot as i32) < l::CLASS_PAGE_BYTES as i32 {
             let mut node = result.wrapping_add(slot);
@@ -433,10 +509,15 @@ impl System {
     /// class pool, then the borrowed directory pool; a null from both
     /// reaches the overflow object, which declines.
     pub fn allocate(&self, j: &mut Journal, size: u32) -> Option<u32> {
+        self.allocate_in(j, size, ClassPages::RETAIL)
+    }
+
+    /// [`System::allocate`] with the class pool under `pages`.
+    pub fn allocate_in(&self, j: &mut Journal, size: u32, pages: ClassPages) -> Option<u32> {
         if self.mode == 1 {
             return directory_allocate(j, self.directory, size);
         }
-        let from_classes = class_allocate(j, self.classes, size)?;
+        let from_classes = class_allocate_in(j, self.classes, size, pages)?;
         if from_classes != 0 {
             return Some(from_classes);
         }
@@ -452,6 +533,14 @@ impl System {
     /// `0x00147320`: the pool whose address range holds `ptr` takes it back.
     /// Ranges compare signed, as retail's `jg`/`jge` do.
     pub fn free(&self, j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
+        self.free_in(j, ptr, size, ClassPages::RETAIL)
+    }
+
+    /// [`System::free`] with the class pool under `pages`: a block on a
+    /// page past the counters goes back to the class pool too. Retail's
+    /// `0x00147320` bounds the class pool at its counters (`classes +
+    /// 0xf0340`, an immediate), so such a block needs this route.
+    pub fn free_in(&self, j: &mut Journal, ptr: u32, size: u32, pages: ClassPages) -> Option<()> {
         if ptr == 0 {
             return Some(());
         }
@@ -459,6 +548,12 @@ impl System {
         let classes = self.classes as i32;
         if classes.wrapping_add(l::CLASS_PAGES as i32) <= at
             && at <= classes.wrapping_add(l::CLASS_PAGE_COUNT as i32)
+        {
+            return class_free(j, self.classes, ptr, size);
+        }
+        if !pages.is_retail()
+            && pages.page(self.classes, l::CLASS_PAGE_MAX) as i32 <= at
+            && at < pages.page(self.classes, pages.max) as i32
         {
             return class_free(j, self.classes, ptr, size);
         }
@@ -990,5 +1085,93 @@ mod retail_tests {
         assert_eq!(h.w(base + l::CLASS_POOL_AT), l::POOL_BASE_VTABLE);
         // The base and the count stay.
         assert_eq!((h.w(crate::heap::BASE_GLOBAL), h.w(l::MEM_INITS)), (base, 2));
+    }
+
+    #[test]
+    fn retail_pages_are_retails_heap_and_addresses() {
+        let r = ClassPages::RETAIL;
+        assert!(r.is_retail());
+        assert_eq!((r.heap_bytes(), r.reservation()), (0x105470, 0x106470));
+        assert_eq!(r.page(CLS, 0), CLS + 0x4340);
+        assert_eq!(r.page(CLS, 0x75), CLS + 0x4340 + 0x75 * 0x2000);
+        assert_eq!(r.page(CLS, 0x75) + 0x2000, CLS + l::CLASS_PAGE_COUNT, "the last page ends at the counters");
+        assert_eq!(ClassPages::of_heap(0x105470), Some(r));
+    }
+
+    #[test]
+    fn a_raised_limit_skips_the_counter_page_and_grows_the_heap() {
+        let p = ClassPages::new(0xf0);
+        // Page 0x76 starts one page past the counters.
+        assert_eq!(p.page(CLS, 0x76), CLS + l::CLASS_PAGE_COUNT + 0x2000);
+        assert_eq!(p.page(CLS, 0x75), ClassPages::RETAIL.page(CLS, 0x75));
+        // The last page ends at the heap's end: base + 0x15040 is the pool.
+        let base = CLS - l::CLASS_POOL_AT;
+        assert_eq!(p.page(CLS, 0xef) + 0x2000, base + p.heap_bytes());
+        assert_eq!(p.heap_bytes(), 0x1f_b380);
+        assert_eq!(p.reservation(), 0x1f_c380);
+        assert_eq!(ClassPages::of_heap(p.heap_bytes()), Some(p));
+        assert_eq!(ClassPages::of_heap(p.heap_bytes() + 4), None);
+        // The borrowed pool object stays under the skipped page.
+        assert!(base + 0x105410 < p.page(CLS, 0x76));
+    }
+
+    /// Every word an allocation changed between the counters and the
+    /// first page past them: only the page count and the class's counters.
+    fn counter_page_writes(before: &HashMap<u32, u32>, h: &Heap) -> Vec<u32> {
+        let (lo, hi) = (CLS + l::CLASS_PAGE_COUNT, CLS + l::CLASS_PAGE_COUNT + 0x2000);
+        let mut changed: Vec<u32> = h.0.keys().copied()
+            .filter(|&a| (lo..hi).contains(&a) && before.get(&a).copied().unwrap_or(0) != h.w(a))
+            .collect();
+        changed.sort();
+        changed
+    }
+
+    #[test]
+    fn an_allocation_past_page_0x75_skips_the_counters() {
+        let mut h = Heap::default();
+        vtables(&mut h);
+        classes(&mut h, CLS);
+        let pages = ClassPages::new(0x78);
+        h.0.insert(CLS + l::CLASS_PAGE_COUNT, 0x76);
+        let before = h.0.clone();
+        // A small class: a fresh page, carved into free blocks.
+        let page = h.run(|j| class_allocate_in(j, CLS, 40, pages)).unwrap();
+        assert_eq!(page, CLS + l::CLASS_PAGE_COUNT + 0x2000);
+        assert_eq!(h.w(CLS + l::CLASS_PAGE_COUNT), 0x77);
+        assert_eq!(h.w(CLS + l::CLASS_PAGE_LIMIT), page + 0x1fc0);
+        let w = 4 * 4;
+        assert_eq!(h.w(CLS + l::CLASS_FREE_HEADS + w), page + 0xf0);
+        assert_eq!(
+            counter_page_writes(&before, &h),
+            [CLS + l::CLASS_PAGE_COUNT, CLS + l::CLASS_CHARGED + w, CLS + l::CLASS_FREE + w]
+        );
+        // A whole page: the next one up.
+        let big = h.run(|j| class_allocate_in(j, CLS, 0x2000, pages)).unwrap();
+        assert_eq!(big, page + 0x2000);
+        // The limit holds: no page 0x78.
+        assert_eq!(h.run(|j| class_allocate_in(j, CLS, 0x2000, pages)), Some(0));
+        // Retail's limit gives no page past 0x75, whatever the heap.
+        h.0.insert(CLS + l::CLASS_PAGE_COUNT, 0x76);
+        assert_eq!(h.run(|j| class_allocate(j, CLS, 0x2000)), Some(0));
+    }
+
+    #[test]
+    fn a_block_past_the_counters_frees_into_the_class_pool_only_under_its_limit() {
+        let mut h = Heap::default();
+        let sys = system(&mut h, 2);
+        let pages = ClassPages::new(0x78);
+        h.0.insert(CLS + l::CLASS_PAGE_COUNT, 0x76);
+        let block = h.run(|j| sys.allocate_in(j, 0x2000, pages)).unwrap();
+        assert_eq!(block, pages.page(CLS, 0x76));
+        let w = 4 * 16;
+        // Retail's ranges miss it: no pool takes it back.
+        let before = h.0.clone();
+        assert_eq!(h.run(|j| sys.free(j, block, 0x2000)), None);
+        assert_eq!(h.0, before);
+        h.run(|j| sys.free_in(j, block, 0x2000, pages)).unwrap();
+        assert_eq!(h.w(CLS + l::CLASS_FREE_HEADS + w), block);
+        assert_eq!(h.w(CLS + l::CLASS_FREE + w), 1);
+        // And the free list hands it out again.
+        assert_eq!(h.run(|j| sys.allocate_in(j, 0x2000, pages)), Some(block));
     }
 }

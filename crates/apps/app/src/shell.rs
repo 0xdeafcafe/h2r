@@ -236,7 +236,25 @@ fn owned_policy(hidden: bool) -> winit::platform::macos::ActivationPolicy {
     if hidden { ActivationPolicy::Prohibited } else { ActivationPolicy::Accessory }
 }
 
+/// Keeps macOS from napping the process. App Nap drops a process whose
+/// window is covered to background priority, and on a busy machine the game
+/// then stops ticking and its agent socket stops answering. The activity is
+/// held for the life of the process; the display and the machine may still
+/// sleep.
+#[cfg(target_os = "macos")]
+fn hold_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let reason = NSString::from_str("the game runs while its window is covered");
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical,
+        &reason,
+    );
+    std::mem::forget(activity);
+}
+
 pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitReport> {
+    #[cfg(target_os = "macos")]
+    hold_awake();
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(target_os = "macos")]
@@ -431,6 +449,14 @@ impl Shell {
             .with_inner_size(LogicalSize::new(w.max(160), h.max(120)))
             .with_min_inner_size(LogicalSize::new(160, 120))
             .with_visible(!self.config.hidden);
+        // The editor measures its picture pane in framebuffer pixels, the
+        // same units as a later host.window.resize. Scaling a second time
+        // allocates four times the requested pixels on a 2x display.
+        if let Some((width, height)) = self.config.editor_pixels {
+            attrs = attrs
+                .with_min_inner_size(PhysicalSize::new(64_u32, 64))
+                .with_inner_size(PhysicalSize::new(width, height));
+        }
         if let Some((index, count)) = self.config.tile
             && let Some(monitor) = event_loop.primary_monitor()
         {
@@ -515,7 +541,6 @@ impl Shell {
             native_size: surface.native_size.clone(),
             gfx: crate::share_context(&ctx),
             sink,
-            hidden_editor: self.config.hidden && self.config.tool_owned,
             input: Some(input),
             keyboard,
             mixer: Arc::clone(audio.mixer()),

@@ -443,10 +443,8 @@ fn compact_definitions(c: &mut Converted) -> Result<()> {
         })?;
         *slot = Some(0i16);
     }
-    let mut next = 0usize;
-    for slot in remap.iter_mut().flatten() {
+    for (next, slot) in remap.iter_mut().flatten().enumerate() {
         *slot = i16::try_from(next).map_err(|_| invalid("too many zone instance definitions"))?;
-        next += 1;
     }
     let originals = c
         .definitions
@@ -673,6 +671,7 @@ fn combine(
         a.leaf_clusters.extend(b.leaf_clusters);
         a.definitions.extend(b.definitions);
         a.scaled_definitions += b.scaled_definitions;
+        a.instance_clusters.add(b.instance_clusters);
         a.placements.extend(b.placements);
         a.materials.extend(b.materials);
         a.collision_materials.extend(b.collision_materials);

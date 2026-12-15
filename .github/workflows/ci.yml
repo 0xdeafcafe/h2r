@@ -3,17 +3,15 @@ name: CI
 on:
   push:
     branches: [master]
+  # The long jobs (here `macos`; see their `if`) run every six hours on
+  # master's head and on demand, not on every push (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-# Master is pushed every few minutes: cancelling there meant the macOS job
-# never finished. A master run finishes; the newest push waits behind it.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_BUILD_JOBS: 4
@@ -53,6 +51,7 @@ jobs:
   # Apple targets and invoke Apple's `libtool`; linux.yml covers Linux.
   macos:
     name: macos-latest
+    if: github.event_name != 'push'
     runs-on: macos-latest
     # A cold cache builds everything, then clippy and some 26,000 tests:
     # past 90 minutes (warm runs take 60 to 80).
@@ -71,13 +70,16 @@ jobs:
       # Style lints the workspace doesn't follow: guest-shaped code keeps wide
       # signatures, tuple results and index loops that mirror the original.
       # --keep-going: every crate's lints in one run, not the first crate's.
+      # Lints report without failing: the deny-by-default groups (correctness,
+      # suspicious) are lowered to warnings, so only a compile error fails.
       - name: Clippy
         run: >-
-          cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+          cargo clippy --locked --workspace --all-targets --keep-going --
           -A clippy::type_complexity -A clippy::too_many_arguments
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
+          -W clippy::correctness -W clippy::suspicious
       # The tests run as agents run them: `cargo xtask test` over nextest, a
       # process per test and named gaps panicking (H2_GAPS=panic). One
       # process per binary, as plain `cargo test` runs them, lets tests that

@@ -1,14 +1,14 @@
 # Bake in the background: the level's lighting kept current
 
 Status: Built. Tested with a fake bake job and a fake runner; not yet run on a real level.
-Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `app::light_bake::gate::tests`, `light_bake` bundle tests in `level_packs`.
+Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/app/light_bake/gate.rs` (`verdict`, `custom_manifest`, `App::light_bake_verdict`), `crates/apps/studio/src/app/light_bake.rs` (`Phases`, `LightBake::reload_refusal`), `crates/apps/studio/src/app/jobs/task.rs` (`ChildJob::started_line`), `crates/apps/studio/src/play/light_reload.rs` (`send_lighting_reload`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `app::light_bake::gate::tests`, `app::light_bake::tests` (`a_panicked_bake_keeps_start_first_panic_and_cleanup_apart`, `a_bakes_reload_only_applies_to_its_own_map`), `light_bake` bundle tests in `level_packs`.
 Switch: none (`lighting.bake.auto {enabled: true}` opts in to baking by itself; off by default).
 
 Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
-Studio bakes maps made with File > New map. A custom map can carry a
+Studio bakes maps made with File > New scenario. A custom map can carry a
 lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
 (a patch, a conversion, a download, a mode of a map), keep the lighting they
 shipped with and are never baked by Studio.
@@ -27,7 +27,7 @@ map ──> Library::choose ──> no package: the disc's map ─────�
 
 | `custom_manifest` asks | Refused as |
 |---|---|
-| `[package] tool = "studio"` (File > New map writes it; a download drops it) | "was not made with Studio's File > New map" |
+| `[package] tool = "studio"` (File > New scenario writes it; a download drops it) | "was not made with Studio's File > New scenario" |
 | `[base] derived = true` (the package carries its whole map; the disc's is not read) | "patches a disc map" |
 | no `[[variant]]` | "is a converted map" |
 | no `[package] mode` | "is a mode of another map" |
@@ -38,13 +38,14 @@ Studio writes a package):
 
 | Way in | A map that is not custom |
 |---|---|
-| `App::light_bake_start` (Bake, the Lightmaps window, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
+| `App::light_bake_start` (Bake, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
+| a structure import's bake (`App::bake_imported`: `structure.import`, File > New map from mesh, Replace structure from mesh; [structure-import.md](structure-import.md#lighting)) | no bake; the import stands, lit flat, and answers `bake: {skipped}` with the reason |
 | the `bake-lightmaps` background job (`job.start`) | REFUSED before any job or log; it needs `map` |
 | `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
 | Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |
 | this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
 | the recipe (`App::light_recipe_write`, `lighting.recipe.set`) | REFUSED: it feeds no bake |
-| `lighting.lightmaps` and the Lightmaps window | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay |
+| `lighting.lightmaps` and the Bake section | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay in the World toolbar |
 | the Environment tool's Bake section, BSP editing's "Needs rebake" | not shown |
 
 Bakes are offline, in a process of Studio's own. The game's own rebuild
@@ -149,6 +150,35 @@ moved light is also not bounded to the areas by its range yet
 edit does not by itself name a new bundle or retrace; the model marks the
 BSPs dirty and the baker needs the materials' look in the hash and the
 transport's key before that mends anything.
+
+## A bake's phases
+
+A bake's life is read from its job's log as five phases, each kept apart
+(`app::light_bake::Phases`; `lighting.bake.result` answers them as
+`lifecycle`, apart from each BSP's compute `phases`), so a failure says where
+it happened:
+
+| Phase | Read from | `lifecycle` |
+|---|---|---|
+| Worker start | the job's `h2 started, pid N` line, logged once the process runs (`app/jobs/task.rs`, `ChildJob::started_line`) | `started_ms` |
+| First panic | the first stderr line with `panicked at`, and its message on the next line | `panic {at_ms, text}` |
+| Cleanup | the job's end line once its process is reaped: `success`, `failed` or `stopped` | `cleanup {at_ms, how}` |
+| Output | the bundles the log names | `output` |
+| Reload | the paired game's `lighting.reload` of this bake | `reload {state: waiting, applied, skipped, not_applied}` |
+
+A failed bake's `error` is its first panic when it has one: the stderr
+after it is the unwind's (`note: run with RUST_BACKTRACE=1`).
+
+**A reload only applies to its own map.** A bake that ends well asks the
+paired game to reload (`light_bake_settle`), and the reload goes only when
+the game plays the baked map (`LightBake::reload_refusal`, compared as
+`MapMatch` does: no case, no path or `.map`). A game on another map, or
+one whose map is not known, is not asked: the reload reads
+`refused` with the reason, the bake's `lifecycle.reload` reads `skipped`
+(`Play::send_lighting_reload`, `play/light_reload.rs`), and the game's
+next load of the baked map reads the bundle. Studio's own World retakes
+the bundle only when the bake is of the open map. `lighting.reload`
+with no bake behind it is sent as asked.
 
 ## The scan, priority and large levels
 

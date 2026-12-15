@@ -190,6 +190,7 @@ pub struct Entry {
     pub call: Thunk,
     replaces: bool,
     tags_only: Option<TagsThunk>,
+    no_tags: bool,
 }
 
 /// The body of an entry that reads the AI's tags and its arguments and nothing else: a hook may
@@ -198,7 +199,7 @@ pub type TagsThunk = fn(&crate::tags::AiTags, &Args) -> Ret;
 
 impl Entry {
     pub const fn new(addr: u32, sig: Sig, call: Thunk) -> Self {
-        Self { addr, sig, call, replaces: false, tags_only: None }
+        Self { addr, sig, call, replaces: false, tags_only: None, no_tags: false }
     }
     /// Marks the entry as reading only the tags and its arguments: `body` gives what `call` gives,
     /// with no store.
@@ -218,5 +219,15 @@ impl Entry {
     }
     pub const fn is_replaces_guest(&self) -> bool {
         self.replaces
+    }
+    /// Marks the entry as reading no tag: its hook reads none before the call, so the guest may call it
+    /// while no map's tags are there to read (a player made or reset at a map's load).
+    pub const fn reads_no_tags(mut self) -> Self {
+        self.no_tags = true;
+        self
+    }
+    /// Whether the entry's body reads the AI's tags.
+    pub const fn reads_tags(&self) -> bool {
+        !self.no_tags
     }
 }

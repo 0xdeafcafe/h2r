@@ -87,14 +87,20 @@ a smaller development pack containing the menu, The Heretic, Zanzibar
 and shared resources. Other levels need the full pack.
 
 On full builds the optional `halo1=`, `halo3=` and `mappack=` inputs
-select additional discs. The [Devices tab](../studio/home.md#device-builds)
-offers the same choices. Halo 3 supplies multiplayer levels.
+select additional discs, and `custom=` with `customdata=` selects custom
+maps ([building.md](../cli/building.md#arguments)). The
+[Devices page](../studio/agent-api/agent-api-workspace.md#device-builds) offers the same choices.
+Halo 3 supplies multiplayer levels.
 
-`ship/platform/pack-content.sh` stages the selected games in a fresh
-`bootcache/h2data`. The `device-imports` marker names the games and a
-transfer ID. At launch the host validates the level records, copies the
-permitted assets and rebuilds the level index. Existing saves and player
-variants stay in place. Omitting a game leaves prior installed data intact.
+`ship/platform/pack-content.sh` stages the selected games and custom
+maps in a fresh `bootcache/h2data`. The `device-imports` marker names a
+transfer ID, then `halo1`, `halo3` and `maps` (custom maps), in that
+order. At launch the host (`crates/apps/h2host/src/maps/imports.rs`)
+validates the level records and each custom map's manifest and file
+hashes, copies the permitted assets and the files each manifest names to
+`<data>/maps/<name>`, and rebuilds the level index. The game lists the
+maps at boot as it does on a Mac. Existing saves and player variants stay
+in place. Omitting a game or map leaves prior installed data intact.
 
 Close the game before replacing its data. Use the same signing key for
 updates to keep the app's saved data.

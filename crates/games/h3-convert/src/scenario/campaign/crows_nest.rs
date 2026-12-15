@@ -346,7 +346,7 @@ fn verify(root: &Block, pitch: i16, reach: Reach, bytes: &[u8]) {
         }
         let regroup = host.log.iter().find(|e| e.index == 31).unwrap();
         assert_eq!(regroup.arguments, [145, 81]);
-        let shut = host.log.iter().filter(|e| e.index == 258).next_back().unwrap();
+        let shut = host.log.iter().rfind(|e| e.index == 258).unwrap();
         // The neutral host resolves every device name to NONE.
         assert_eq!(shut.arguments, [u32::MAX, 0]);
         assert_eq!(shut.tick, regroup.tick);

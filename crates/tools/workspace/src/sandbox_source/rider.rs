@@ -1,15 +1,19 @@
 //! Retail maps prune the player's graph to the vehicles that can appear
-//! there. A mixed campaign can introduce a vehicle from another level.
-//! Complete only its missing seats from installed copies of the *same*
-//! graph with the same skeleton. Never change the player's existing modes.
+//! there. A mixed sandbox can introduce a vehicle from another level or
+//! another game. [`complete`] copies its missing seats from installed
+//! copies of the *same* graph with the same skeleton; [`share`] then gives
+//! each seat label still missing a mode the graph already has, of the same
+//! seat kind. Never change the player's existing modes.
 
-use super::sheets::child;
+use super::SeatKind;
+use super::sheets::{child, ref_at};
 use crate::edit::def_of;
 use level_store::{SourceKind, key::Game};
+use map::FourCC;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tags::defs::{Record, Str, Val, decode, encode_as};
-use tags::repo::{Body, LooseTag, TagRepo, Tree, Value};
+use tags::repo::{Body, LooseTag, TagKey, TagRepo, Tree, Value};
 
 fn labels(tree: &Tree, at: u32, name: u32) -> impl Iterator<Item = &String> {
     child(tree, 0, at)
@@ -32,6 +36,146 @@ pub(super) fn seats(vehicle: &Tree) -> impl Iterator<Item = &String> {
     labels(vehicle, 0x1c8, 4)
 }
 
+/// The mode names of a rider graph (`jmad` modes, `+0x34`).
+pub(super) fn modes(graph: &Tree) -> BTreeSet<String> {
+    labels(graph, 0x34, 0).cloned().collect()
+}
+
+/// A vehicle's seat: its label (`+0x4`) and its flags (`+0x0`), whose
+/// driver and gunner bits give its [`SeatKind`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Seat {
+    pub label: String,
+    pub flags: u32,
+}
+
+impl Seat {
+    pub fn kind(&self) -> SeatKind {
+        SeatKind::of(self.flags)
+    }
+}
+
+/// Each seat of a vehicle (`vehi` seats, `+0x1c8`), in block order.
+pub(super) fn seat_rows(vehicle: &Tree) -> Vec<Seat> {
+    let Some(node) = child(vehicle, 0, 0x1c8).and_then(|i| vehicle.nodes.get(i)) else {
+        return Vec::new();
+    };
+    if node.size == 0 {
+        return Vec::new();
+    }
+    node.fields
+        .iter()
+        .filter_map(|(offset, field)| match field {
+            Value::String(label) if offset % node.size == 4 => {
+                let at = (offset - 4) as usize;
+                let flags = node
+                    .bytes
+                    .get(at..at + 4)
+                    .and_then(|b| <[u8; 4]>::try_from(b).ok())
+                    .map_or(0, u32::from_le_bytes);
+                Some(Seat {
+                    label: label.clone(),
+                    flags,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Gives each seat of `seats` whose label the graph has no mode for
+/// (`modes`, the graph's own names) one of its modes of the same seat
+/// kind, recorded in `aliases` (label to mode, [`super::seat_modes::add`]).
+/// The ladder's rungs are tried in order, each rung's vehicles in order,
+/// each vehicle's seats in order: the first seat of the kind whose label
+/// is a mode of the graph gives it. A label already in `modes` or in
+/// `aliases` is left alone. Returns the labels no rung gives a mode.
+pub(super) fn share(
+    modes: &BTreeSet<String>,
+    seats: &[Seat],
+    ladder: &[Vec<&[Seat]>],
+    aliases: &mut BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut gaps = Vec::new();
+    for seat in seats {
+        if modes.contains(&seat.label) || aliases.contains_key(&seat.label) {
+            continue;
+        }
+        let kind = seat.kind();
+        let found = ladder
+            .iter()
+            .flat_map(|rung| rung.iter().flat_map(|donor| donor.iter()))
+            .find(|d| d.kind() == kind && modes.contains(&d.label));
+        match found {
+            Some(d) => {
+                aliases.insert(seat.label.clone(), d.label.clone());
+            }
+            None if !gaps.contains(&seat.label) => gaps.push(seat.label.clone()),
+            None => {}
+        }
+    }
+    gaps
+}
+
+/// The player units the resolved map spawns (any game's, retail Halo 2's
+/// too) and the seats of each vehicle it can spawn. Netgame equipment can
+/// name collections, and the multiplayer globals can supply vehicles
+/// absent from the scenario's palette.
+pub(super) fn multiplayer(
+    globals: &TagKey,
+    scenario: &TagKey,
+    mut read: impl FnMut(&TagKey) -> tags::repo::Result<Option<LooseTag>>,
+) -> tags::repo::Result<(BTreeSet<TagKey>, BTreeMap<TagKey, Vec<Seat>>)> {
+    let mut players = BTreeSet::new();
+    let mut wanted = BTreeMap::new();
+    let globals = read(globals)?;
+    let Some(tree) = globals.as_ref().and_then(LooseTag::tree) else {
+        return Ok((players, wanted));
+    };
+    // matg.player_representations[2,3].unit after the biped swap.
+    if let Some(reps) = child(tree, 0, 0x138).and_then(|i| tree.nodes.get(i)) {
+        for i in [2, 3] {
+            if let Some(key) = ref_at(reps, i * reps.size as usize + 0xb0) {
+                players.insert(key);
+            }
+        }
+    }
+    if players.is_empty() {
+        return Ok((players, wanted));
+    }
+    let mut pending = vec![scenario.clone()];
+    if let Some(mulg) = tree.nodes.first().and_then(|n| ref_at(n, 0x168)) {
+        pending.push(mulg);
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(key) = pending.pop() {
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let tag = read(&key)?;
+        let Some(tree) = tag.as_ref().and_then(LooseTag::tree) else {
+            continue;
+        };
+        if key.group == FourCC(*b"vehi") {
+            wanted.insert(key.clone(), seat_rows(tree));
+            // A mounted turret can be a separate vehicle attached by
+            // the hull's model variant. It owns the gunner's seat.
+            if let Some(model) = tree.nodes.first().and_then(|n| ref_at(n, 0x34)) {
+                pending.push(model);
+            }
+            continue;
+        }
+        for (_, field) in tree.nodes.iter().flat_map(|n| &n.fields) {
+            if let Value::Ref(k) = field
+                && matches!(&k.group.0, b"vehi" | b"vehc" | b"itmc")
+            {
+                pending.push(k.clone());
+            }
+        }
+    }
+    Ok((players, wanted))
+}
+
 pub(super) fn complete(
     store: &Path,
     graph: &mut LooseTag,
@@ -47,7 +191,7 @@ pub(super) fn complete(
     if wanted.is_empty() {
         return Ok(());
     }
-    let original = skeleton(base).ok_or("missing campaign rider skeleton")?;
+    let original = skeleton(base).ok_or("missing rider skeleton")?;
 
     // Use only currently installed disc copies. Every graph and raw
     // resource comes from the tag repository, never from another scenario.

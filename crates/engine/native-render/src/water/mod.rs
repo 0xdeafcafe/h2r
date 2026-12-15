@@ -24,6 +24,7 @@
 
 pub mod edges;
 pub mod gpu;
+mod mirror;
 pub mod reference;
 pub mod ripple;
 pub mod sim;
@@ -265,7 +266,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
     };
     let rows: [[f32; 4]; LOOK_FLOATS / 4] = [
         [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], f32::from(look.paired_normals()), 0.0],
-        if look.paired_normals() { scrolled(param::DISPLACEMENT_XFORM, param::NORMAL_SCROLL) } else { v(param::DISPLACEMENT_XFORM, 4) },
+        if look.paired_normals() { scrolled(param::DISPLACEMENT_XFORM, param::NORMAL_SCROLL) } else { scrolled(param::DISPLACEMENT_XFORM, param::DISPLACEMENT_SCROLL) },
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
         [p[param::DETAIL_SLOPE_SCALE], p[param::DETAIL_SLOPE_SCALE + 1], p[param::DETAIL_SLOPE_SCALE + 2], p[param::DETAIL_SLOPE_STEEPNESS]],
         [p[param::DISPLACEMENT_RANGE], p[param::DISPLACEMENT_RANGE + 1], p[param::DISPLACEMENT_RANGE + 2], p[param::WAVE_VISUAL_DAMPING_DISTANCE]],

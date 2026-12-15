@@ -3,13 +3,14 @@
 use super::{Cache, Raw};
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;
+use level_geo::store::StructureSections;
 use map::TagId;
 use std::collections::{BTreeMap, BTreeSet};
 use tags::{
     DecodedTag, TagData,
     geometry::{RawSource, Section, unpack_normpacked3},
     structure::{
-        GeometryHeader, InstancedGeometryInstance, Lightmap, LightmapGroup, LightmapRenderInfo,
+        InstancedGeometryInstance, Lightmap, LightmapGroup, LightmapRenderInfo,
         StructureRender, load_bucket,
     },
 };
@@ -77,12 +78,9 @@ struct Mesh {
 }
 
 impl Mesh {
-    fn load(
-        header: &GeometryHeader,
-        raw: &mut dyn RawSource,
-        materials: usize,
-    ) -> Result<Option<Self>> {
-        let Some(section) = header.load(raw, Some(materials))? else {
+    /// The mesh of an owner's section, `None` when it has none.
+    fn of(section: Option<Section>) -> Result<Option<Self>> {
+        let Some(section) = section else {
             return Ok(None);
         };
         let vertices = section.vertices(None)?;
@@ -278,6 +276,7 @@ fn run<'a, T>(stream: &'a [T], first: usize, count: usize, fallback: &'a [T]) ->
 
 fn measure(
     bsp: &StructureRender,
+    sections: &StructureSections,
     g: &LightmapGroup,
     pages: &[Size],
     raw: &mut dyn RawSource,
@@ -288,7 +287,7 @@ fn measure(
     let mut lit_vertices = 0;
     let materials = bsp.material_count as usize;
     for (i, c) in bsp.clusters.iter().enumerate() {
-        if let Some(mesh) = Mesh::load(&c.geometry, raw, materials)? {
+        if let Some(mesh) = Mesh::of(sections.cluster(i, &c.geometry, raw, Some(materials))?)? {
             lit_vertices += mesh.own.colours;
             m.mesh(
                 &mesh,
@@ -304,7 +303,8 @@ fn measure(
     let definitions = bsp
         .instance_definitions
         .iter()
-        .map(|d| Mesh::load(&d.geometry, raw, materials))
+        .enumerate()
+        .map(|(di, d)| Mesh::of(sections.definition(di, &d.geometry, raw, Some(materials))?))
         .collect::<Result<Vec<_>>>()?;
     let buckets = bucket_streams(g, raw)?;
     for (i, inst) in bsp.instances.iter().enumerate() {
@@ -323,7 +323,7 @@ fn measure(
             let b = buckets
                 .get(usize::from(r.bucket))
                 .context("placement bucket outside group")?;
-            let n = usize::from(bsp.instance_definitions[di].geometry.info.unknown_0c);
+            let n = super::solver::opaque_vertices(sections, &bsp.instance_definitions[di].geometry, di)?;
             uv = run(&b.uv, first.into(), n, uv)?;
             vectors = run(&b.incident, first.into(), n, vectors)?;
         }
@@ -399,7 +399,9 @@ pub(super) fn report(
         }
         let (placed, baked, _, _) = super::solver::lamp::baked(map, files, index)?;
         let census = Census { glowing: &glowing, placements: placed, baked_spheres: baked.len() };
-        let group = group_report(&bsp, g, &pages, &mut Raw(files), &lights, &census)
+        // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+        let sections = super::solver::structure_sections(map, files, &bsp)?;
+        let group = group_report(&bsp, &sections, g, &pages, &mut Raw(files), &lights, &census)
             .with_context(|| format!("BSP {index} geometry census"))?;
         println!("{description} {group}");
     }
@@ -418,6 +420,7 @@ struct Census<'a> {
 
 fn group_report(
     bsp: &StructureRender,
+    sections: &StructureSections,
     g: &LightmapGroup,
     pages: &[Size],
     raw: &mut dyn RawSource,
@@ -445,7 +448,7 @@ fn group_report(
             "{header} geometry=unmeasured(checksum-mismatch) texels_per_world_unit=n/a aligned_15deg=n/a"
         ));
     }
-    let (m, lit_vertices) = measure(bsp, g, pages, raw, lights, census.glowing)?;
+    let (m, lit_vertices) = measure(bsp, sections, g, pages, raw, lights, census.glowing)?;
     let density = m.density().map_or("n/a".into(), |d| format!("{d:.3}"));
     let pct = if m.vectors == 0 {
         "n/a".into()
@@ -499,18 +502,21 @@ mod tests {
                 .groups
                 .remove(0)
         };
-        let row = group_report(&bsp, &read(&bytes), &[[32, 64]; 2], &mut EmptyRaw, &[], &Census::default()).unwrap();
+        let row = group_report(&bsp, &StructureSections::retail(), &read(&bytes), &[[32, 64]; 2], &mut EmptyRaw, &[], &Census::default()).unwrap();
         assert!(row.contains("page_sizes=[32x64:2]"));
         assert!(row.contains("geometry=unmeasured(checksum-mismatch)"));
         assert!(row.contains("aligned_15deg=n/a"));
         bytes[0x108..0x10c].copy_from_slice(&77u32.to_le_bytes());
         bytes[0x120..0x124].copy_from_slice(&u32::MAX.to_le_bytes());
         let census = Census { glowing: &[], placements: 3, baked_spheres: 1 };
-        let row = group_report(&bsp, &read(&bytes), &[], &mut EmptyRaw, &[], &census).unwrap();
+        let row = group_report(&bsp, &StructureSections::retail(), &read(&bytes), &[], &mut EmptyRaw, &[], &census).unwrap();
         assert!(row.contains("page_sizes=[] bitmap=absent"));
         assert!(row.contains("texels_per_world_unit=n/a aligned_15deg=0/0 (n/a)"));
         assert!(row.contains("clusters=0 triangles=0 lit_vertices=0 texels=0"), "{row}");
         assert!(row.contains("light_placements=3 baked_spheres=1"), "{row}");
+        // The same row through a wide store of the structure's sections.
+        let wide = StructureSections::from_wide(level_geo::LevelGeo::new(level_geo::GeoLimits::RETAIL), 0);
+        assert_eq!(group_report(&bsp, &wide, &read(&bytes), &[], &mut EmptyRaw, &[], &census).unwrap(), row);
     }
 
     #[test]
@@ -523,7 +529,7 @@ mod tests {
             pitch: -std::f32::consts::FRAC_PI_4,
             params: Some(h1_assets::sky::h2::LightParams {
                 flags: 0x43,
-                word_04: 0,
+                word_18: 0,
                 color: [1.0; 3],
                 power: 1.0,
                 falloff_distance: 0.0,

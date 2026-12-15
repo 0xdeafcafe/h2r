@@ -409,10 +409,11 @@ pub const DENSITY: f32 = 28_317.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhysicsKind {
     /// One body from the collision hulls (one enclosing piece per
-    /// collision node, the wheels and treads included) or source mass
-    /// points: the body Havok needs for object contacts, the vehicle
-    /// moving by Halo 1's physics (docs/games/h1/physics.md, "Havok
-    /// interplay").
+    /// collision node, the wheels and treads held above the hull's lowest
+    /// point, [`held_wheels`]) or source mass points: the body Havok needs
+    /// for object contacts on Halo 1's step, and the body Halo 2's update
+    /// drives on its friction points' springs (docs/games/h1/physics.md,
+    /// "Havok interplay", "Which objects").
     Vehicle,
     /// A scripted flyer, built from its collision or its own mass
     /// points, and with the source inertia tensor when it has one.
@@ -1086,9 +1087,8 @@ pub struct Converter<'a> {
     sprite_bitmaps: HashMap<(u32, i16, usize), TagId>,
     /// Meter copies of Halo 1 bitmaps ([`Self::meter_bitmap`]), by tag.
     meter_bitmaps: HashMap<u32, TagId>,
-    /// Base maps with a reflection mask as their alpha
-    /// ([`Self::masked_bitmap`]), by (base, mask) tag.
-    masked_bitmaps: HashMap<(u32, u32), Option<TagId>>,
+    /// Reflection and cut-out masks by source tag and derived part.
+    masked_bitmaps: HashMap<(u32, String), Option<TagId>>,
     /// Plasma pictures with their brightness as alpha
     /// ([`Self::brightest_bitmap`]), by (bitmap tag, gain bits).
     brightest_bitmaps: HashMap<(u32, u32), Option<TagId>>,
@@ -1119,8 +1119,9 @@ pub struct Converter<'a> {
     /// ([`Self::effect_after_detonation`]), so one that leads back to
     /// itself is a named error instead of a recursion.
     detonations_open: Vec<u32>,
-    /// Projectile effects whose primary damage is applied by the projectile.
-    detonation_effects: HashMap<(u32, usize), TagId>,
+    /// Projectile detonation effects, by source and the primary damage part
+    /// the projectile applies itself.
+    detonation_effects: HashMap<(u32, Option<usize>), TagId>,
     /// Per Halo 1 `pctl`, its emitter types and converted particle states.
     pctl_done: HashMap<u32, particles_conv::ParticleTypes>,
     /// Looping effects that carry a particle system at a given object marker.
@@ -1530,7 +1531,7 @@ impl<'a> Converter<'a> {
     /// converts here: sounds, projectiles, decals, lights, debris and
     /// particle systems. Parts without a converter are listed in the report.
     pub fn effect(&mut self, tag: &Tag) -> Result<TagId> {
-        self.with_dependencies(tag, |c| c.effect_uncached(tag, None))
+        self.with_dependencies(tag, |c| c.effect_uncached(tag, false, None))
     }
 
     fn with_dependencies(
@@ -1565,7 +1566,9 @@ impl<'a> Converter<'a> {
         Ok(id)
     }
 
-    fn effect_after_detonation(&mut self, tag: &Tag, primary: usize) -> Result<TagId> {
+    /// Effect `tag` as a projectile's detonation makes it (`_detonation`),
+    /// without its `primary` damage part when the projectile applies it.
+    fn effect_after_detonation(&mut self, tag: &Tag, primary: Option<usize>) -> Result<TagId> {
         let key = (tag.id.0, primary);
         if let Some(id) = self.detonation_effects.get(&key) {
             return Ok(*id);
@@ -1579,16 +1582,21 @@ impl<'a> Converter<'a> {
             .into());
         }
         self.detonations_open.push(tag.id.0);
-        let got = self.effect_uncached(tag, Some(primary));
+        let got = self.effect_uncached(tag, true, primary);
         self.detonations_open.pop();
         let id = got.map_err(|e| h1_convert::Error::no_rebuild(&self.h1.header().name, &tag.name, e))?;
         self.detonation_effects.insert(key, id);
         Ok(id)
     }
 
+    /// Halo 1 effect `tag` built. A projectile's detonation effect
+    /// (`detonation`) takes the detonation's location names
+    /// ([`crate::rebuild::detonation_place`]) and leaves out the part
+    /// `primary_detonation_part`, the damage the projectile applies itself.
     fn effect_uncached(
         &mut self,
         tag: &Tag,
+        detonation: bool,
         primary_detonation_part: Option<usize>,
     ) -> Result<TagId> {
         let (e, particles) = crate::particles::effect_for_conversion(self.h1, tag)?;
@@ -1630,12 +1638,17 @@ impl<'a> Converter<'a> {
             }));
         }
         let mut next = targets.into_iter();
-        let root = crate::rebuild::effect(&e, &mut |_| next.next().flatten())?;
+        let place = if detonation {
+            crate::rebuild::detonation_place(&e.locations)
+        } else {
+            crate::rebuild::effect_place(&e.locations)
+        };
+        let root = crate::rebuild::effect_at(&e, place, &mut |_| next.next().flatten())?;
         let (root, roles) =
             crate::provenance::capture(|| self.effect_particle_systems(tag, &e, &particles, root, &mut rep));
         let root = root?;
         self.tree.reports.push(rep);
-        let name = if primary_detonation_part.is_some() {
+        let name = if detonation {
             format!("{}_detonation", tag.name)
         } else {
             tag.name.clone()
@@ -2295,7 +2308,9 @@ impl<'a> Converter<'a> {
         for b in &bindings {
             let m = b.map;
             let id = match b.derive {
-                Derive::ReflectionMask(mask) => self.masked_bitmap(m.bitmap, mask),
+                Derive::ReflectionMask(_) | Derive::CutoutMask(_) => {
+                    self.masked_bitmap(m.bitmap, b.derive)
+                }
                 Derive::Brightest(gain) => self.brightest_bitmap(m.bitmap, gain),
                 Derive::ChangeColour(slot) => self.change_colour_bitmap(m.bitmap, slot),
                 Derive::CutoutBump => self.cutout_bump(m.bitmap),
@@ -2418,17 +2433,16 @@ impl<'a> Converter<'a> {
         self.cached(tag, conv).ok()
     }
 
-    /// The Halo 1 base map `base` with half the red channel of `mask` (a
-    /// `soso`'s multipurpose map) as its alpha, DXT5, on every image
-    /// (`h1_assets::bitmaps::mask::convert_reflection_mask`), `<base
-    /// name>_reflection_<mask leaf>`, built once per pair. `None` when
-    /// either does not read or decode, or their images do not pair.
-    fn masked_bitmap(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let key = (base.0, mask.0);
+    /// Apply the same mask and name as a structure material.
+    fn masked_bitmap(&mut self, base: h1_map::TagId, derive: h1_convert::shad::Derive) -> Option<TagId> {
+        let key = (base.0, h1_convert::textures::derived_part(self.h1, derive)?);
         if let Some(t) = self.masked_bitmaps.get(&key) {
             return *t;
         }
-        let out = self.bake_mask(base, mask);
+        let tag = self.h1.tag(base).ok()?;
+        let out = h1_convert::textures::bake_derived(self.h1, tag, derive)
+            .ok()
+            .map(|conv| self.tree.push(&format!("{}_{}", tag.name, key.1), conv));
         self.masked_bitmaps.insert(key, out);
         out
     }
@@ -2509,14 +2523,6 @@ impl<'a> Converter<'a> {
             .map(|conv| self.tree.push(&format!("{}_reflection_half", tag.name), conv));
         self.half_alphas.insert(base.0, out);
         out
-    }
-
-    fn bake_mask(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let tag = self.h1.tag(base).ok()?.clone();
-        let mtag = self.h1.tag(mask).ok()?.clone();
-        let conv = h1_assets::bitmaps::mask::convert_reflection_mask(self.h1, &tag, &mtag).ok()?;
-        let leaf = mtag.name.rsplit('\\').next().unwrap_or(&mtag.name);
-        Some(self.tree.push(&format!("{}_reflection_{leaf}", tag.name), conv))
     }
 
     /// Puts `obj`'s change colours in Halo 2's slots
@@ -3597,8 +3603,9 @@ impl<'a> Converter<'a> {
     /// A physics model from Halo 1's collision: each collision node's
     /// first BSP cut into its solid convex cells ([`crate::physics`]).
     /// A vehicle gets one rigid body on the object (node -1) holding every
-    /// node's cells placed by the model's default pose, of Halo 1's `phys`
-    /// mass; a device one body per collision node, on the model node of
+    /// node's cells placed by the model's default pose, its wheels and
+    /// treads cut at the hull's lowest point ([`held_wheels`]), of Halo 1's
+    /// `phys` mass; a device one body per collision node, on the model node of
     /// that name, so each moves with its node as the door opens. A body
     /// over [`crate::physics::MAX_PIECES`] cells keeps one enclosing piece
     /// per node, and a vehicle's body always does
@@ -3690,6 +3697,7 @@ impl<'a> Converter<'a> {
             }
         };
         let volume: f32 = parts.iter().flat_map(|p| &p.1).map(|h| h.volume).sum();
+        let mut wheels_note = String::new();
         let bodies = match kind {
             PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer | PhysicsKind::Crate => {
                 let phys = match &source {
@@ -3707,6 +3715,18 @@ impl<'a> Converter<'a> {
                     Transform { r, t }
                 };
                 let total = parts.iter().map(|p| p.1.len()).sum::<usize>();
+                // A vehicle's wheels and treads are held above its hull's
+                // lowest point (`held_wheels`): Halo 2 holds a vehicle up
+                // on its friction points' springs, so its body clears the
+                // ground.
+                let wheels = match (&kind, &phys) {
+                    (PhysicsKind::Vehicle, Some(p)) => wheel_nodes(p, &model.nodes),
+                    _ => Vec::new(),
+                };
+                let (parts, wheel_parts): (Vec<_>, Vec<_>) =
+                    parts.into_iter().partition(|(n, _)| !wheels.contains(n));
+                let (parts, wheel_parts) =
+                    if parts.is_empty() { (wheel_parts, Vec::new()) } else { (parts, wheel_parts) };
                 let mut pieces = Vec::new();
                 for (node, cells) in parts {
                     let m = place(node);
@@ -3716,6 +3736,27 @@ impl<'a> Converter<'a> {
                         cap(cells, total)
                     };
                     pieces.extend(cells.iter().map(|h| h.transformed(&m)));
+                }
+                if !wheel_parts.is_empty() {
+                    let floor = pieces
+                        .iter()
+                        .flat_map(|h| h.vertices.iter())
+                        .map(|v| v[2])
+                        .fold(f32::INFINITY, f32::min);
+                    let placed: Vec<Vec<physics::Hull>> = wheel_parts
+                        .into_iter()
+                        .map(|(node, cells)| {
+                            let m = place(node);
+                            cells.iter().map(|h| h.transformed(&m)).collect()
+                        })
+                        .collect();
+                    let held = held_wheels(&placed, floor);
+                    wheels_note = format!(
+                        " ({} wheel and tread nodes, {} pieces held above the hull's lowest point {floor:.3})",
+                        placed.len(),
+                        held.len()
+                    );
+                    pieces.extend(held);
                 }
                 let mass = phys
                     .as_ref()
@@ -3754,7 +3795,7 @@ impl<'a> Converter<'a> {
             .collect();
         let pieces: usize = bodies.iter().map(|b| b.pieces.len()).sum();
         let how = format!(
-            "built from Halo 1's coll: {} rigid bodies, {pieces} convex pieces{}",
+            "built from Halo 1's coll: {} rigid bodies, {pieces} convex pieces{}{wheels_note}",
             bodies.len(),
             if enclosed {
                 " (over the piece cap: one enclosing piece per node)"
@@ -4356,6 +4397,79 @@ pub fn weapon_classes(votes: HashMap<(String, String), usize>) -> HashMap<String
         }
     }
     best.into_iter().map(|(k, (_, c))| (k, c)).collect()
+}
+
+/// The model nodes of a vehicle's wheels and treads: each node a gripping
+/// powered mass point rides ([`h1::POWERED_GROUND_FRICTION`]; the
+/// warthog's four tire nodes, the scorpion's tread nodes) and every node
+/// under one. Node 0 (the hull) is never one.
+///
+/// Halo 1 moves a vehicle on its mass points alone, so its collision may
+/// reach below them: the warthog's tires go 0.02 below the origin and its
+/// scenario spots stand them on the ground. Halo 2 holds a vehicle up on
+/// its friction points' springs and keeps the body's shapes clear of the
+/// ground (V: the retail warthog's and scorpion's physics models' lowest
+/// points are 0.18 and 0.22 above the origin). Built whole into the body,
+/// the converted warthog's tires spawned up to 0.14 into Blood Gulch's
+/// ground (a game run, `havok.contacts`, 2026-11-19), and Havok's
+/// depenetration threw it over.
+pub fn wheel_nodes(phys: &h1::Physics, nodes: &[h1_assets::models::h1::Node]) -> Vec<i16> {
+    let grips: Vec<i16> = phys
+        .mass_points
+        .iter()
+        .filter(|m| {
+            m.powered_mass_point >= 0
+                && phys
+                    .powered_flags
+                    .get(m.powered_mass_point as usize)
+                    .is_some_and(|f| f & h1::POWERED_GROUND_FRICTION != 0)
+        })
+        .map(|m| m.model_node)
+        .filter(|&n| n > 0)
+        .collect();
+    (0..nodes.len() as i16)
+        .filter(|&n| {
+            let mut at = n;
+            for _ in 0..nodes.len() {
+                if grips.contains(&at) {
+                    return true;
+                }
+                match nodes.get(at as usize) {
+                    Some(x) if x.parent >= 0 => at = x.parent,
+                    _ => break,
+                }
+            }
+            false
+        })
+        .collect()
+}
+
+/// A vehicle's wheel and tread pieces cut at `floor`, the lowest point of
+/// the rest of its body: one list of object-space convex pieces per wheel
+/// node in, what is above `floor` of each enclosed in one piece out; a
+/// node with nothing above it gives none.
+///
+/// Above the hull the wheels stay solid, so objects meet them on either
+/// step (V, the retail scorpion's `phmo`, coagulation: two tread shapes out
+/// to 1.13 either side where its hull reaches 0.53; with the converted
+/// scorpion's treads left out the player walked through them, a game run
+/// on Blood Gulch, 2026-11-19). Below it a wheel would meet the ground
+/// before the springs do ([`wheel_nodes`]).
+pub fn held_wheels(wheels: &[Vec<crate::physics::Hull>], floor: f32) -> Vec<crate::physics::Hull> {
+    if !floor.is_finite() {
+        return Vec::new();
+    }
+    wheels
+        .iter()
+        .filter_map(|cells| {
+            let cut: Vec<_> = cells.iter().filter_map(|h| h.above(floor)).collect();
+            match cut.len() {
+                0 => None,
+                1 => cut.into_iter().next(),
+                _ => crate::physics::enclosing(&cut),
+            }
+        })
+        .collect()
 }
 
 /// Halo 1's default unit camera track, in every Halo 1 map: the track a

@@ -47,6 +47,8 @@ mod showcase_gpu;
 mod stereo_gpu;
 #[path = "transparent_sort_gpu.rs"]
 mod transparent_sort_gpu;
+#[path = "wide_twin.rs"]
+mod wide_twin;
 #[path = "world_layers_gpu.rs"]
 mod world_layers_gpu;
 

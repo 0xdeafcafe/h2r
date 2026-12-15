@@ -2,6 +2,25 @@ use super::*;
 use crate::play::tests::paired;
 
 #[test]
+fn held_launch_waits_for_in_level_status_before_requesting_the_edit_index() {
+    let (_temp, game, mut app, mut play) = paired("held-index", "example", SessionKind::Local);
+    let _boundary = game.boundary.lock().unwrap();
+    app.pairing.held = true;
+    play.world_cut.reset();
+    play.edits.own_start = true;
+    play.edits.map_requested = false;
+    let mut status = serde_json::to_value(play.status.as_ref().unwrap()).unwrap();
+    status["load"] = Value::Null;
+    status["at"]["phase"] = json!(agent_proto::Phase::Loading);
+    status["at"]["mode"] = json!("multiplayer");
+    play.on_event(&mut app, link::Event::Poll(status.clone()));
+    assert!(!play.edits.map_requested, "a map name during activation is provisional");
+    status["at"]["phase"] = json!(agent_proto::Phase::Gameplay);
+    play.on_event(&mut app, link::Event::Poll(status));
+    assert!(play.edits.map_requested, "the first in-level poll can verify the map");
+}
+
+#[test]
 fn reload_waits_for_the_receipts_exact_activation_and_copy_checksum() {
     let (_temp, game, mut app, mut play) = paired("activation", "example", SessionKind::Local);
     // Keep socket traffic at the boundary while delivering the host observations.

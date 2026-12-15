@@ -1143,7 +1143,7 @@ pub async fn teardown(cx: &mut AiCx<'_>) {
     }
 }
 
-/// `1e2f50`: the AI's actor update for the tick: five actors are picked from the rotating cursor, the flocks
+/// `1e2f50`: the AI's actor update for the tick: [`crate::Limits::perception_per_tick`] actors (retail five) are picked from the rotating cursor, the flocks
 /// run, then each active actor takes its upkeep (a unit-less one its swarm's or its unit's) or its prelude and update.
 pub async fn actor_update(cx: &mut AiCx<'_>) {
     {
@@ -1162,9 +1162,10 @@ pub async fn actor_update(cx: &mut AiCx<'_>) {
     while let Some(h) = f1e46c0(cx, &mut it) {
         cx.actor_mut(h).set_selected(0);
     }
-    // Five actors after the cursor, then the actors up to it.
+    // The slice of actors after the cursor, then the actors up to it. A slice that holds every live
+    // actor ends with the cursor at none (`-1`), which a retail reader takes as "start from the first".
     let cursor = cx.ai.globals.cursor();
-    let mut left: i16 = 5;
+    let mut left = cx.ai.limits.perception_per_tick.min(i16::MAX as u32) as i16;
     let mut last: u32 = 0;
     let mut it = ActorIter::new(true);
     let mut wrapped = true;
@@ -1650,4 +1651,107 @@ pub fn f1e4500(cx: &mut AiCx, actor: Handle, level: i16) {
     let a = cx.actor_mut(actor);
     a.set_level2(level);
     a.set_o88(0);
+}
+
+#[cfg(test)]
+mod perception_rate_tests {
+    use super::*;
+    use crate::Ai;
+    use crate::entry::Ret;
+    use crate::limits::Limits;
+    use crate::nav::Nav;
+    use crate::records::Actor;
+    use crate::tags::AiTags;
+    use crate::x::{Host, HostFuture, Stores};
+    use sim_world::{Rng, Tick};
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    struct Quiet;
+
+    impl Host for Quiet {
+        fn callout<'a>(&'a mut self, _: u32, _: &'a mut Args, _: Stores<'a>) -> HostFuture<'a> {
+            Box::pin(async { Ret::none() })
+        }
+        fn read_mem(&mut self, _: u32, out: &mut [u8]) {
+            out.fill(0);
+        }
+        fn write_mem(&mut self, _: u32, _: &[u8]) {}
+    }
+
+    /// `n` active actors with nothing to update, in an AI that is on, under `limits`.
+    fn store(n: usize, limits: Limits) -> Ai {
+        let mut ai = Ai::with_limits(limits);
+        ai.globals.set_on(1);
+        ai.globals.set_enabled(1);
+        for _ in 0..n {
+            let h = ai.actors.alloc(Actor::default()).expect("room");
+            let a = ai.actors.get_mut(h).expect("live");
+            a.set_active(1);
+            a.set_update_level(0);
+        }
+        ai
+    }
+
+    /// One `actor_update`; the tags hold no scenario, so the flocks' pass returns at once.
+    fn tick(ai: &mut Ai) {
+        let mut objects = crate::cx::Objects::default();
+        let players = crate::cx::Players::default();
+        let game = crate::cx::Game::default();
+        let (mut rng, tags, nav, mut host) = (Rng::new(1), AiTags::default(), Nav::default(), Quiet);
+        let mut cx = AiCx {
+            ai,
+            objects: &mut objects,
+            players: &players,
+            game: &game,
+            rng: &mut rng,
+            tick: Tick::new(100, 30),
+            tags: &tags,
+            nav: &nav,
+            host: &mut host,
+        };
+        let mut f = std::pin::pin!(actor_update(&mut cx));
+        let mut c = Context::from_waker(Waker::noop());
+        while f.as_mut().poll(&mut c).is_pending() {}
+    }
+
+    fn selected(ai: &Ai) -> Vec<usize> {
+        (0..ai.actors.high_water() as u16)
+            .filter(|&i| ai.actors.handle_at(i).is_some_and(|h| ai.actors.get(h).expect("live").selected() != 0))
+            .map(usize::from)
+            .collect()
+    }
+
+    #[test]
+    fn retail_picks_five_a_tick_and_rotates_the_cursor() {
+        let mut ai = store(12, Limits::RETAIL);
+        ai.globals.set_cursor(-1);
+        tick(&mut ai);
+        assert_eq!((selected(&ai), ai.globals.cursor()), (vec![0, 1, 2, 3, 4], 4));
+        tick(&mut ai);
+        assert_eq!((selected(&ai), ai.globals.cursor()), (vec![5, 6, 7, 8, 9], 9));
+        tick(&mut ai);
+        assert_eq!((selected(&ai), ai.globals.cursor()), (vec![0, 1, 2, 10, 11], 2), "the slice wraps past the last actor");
+    }
+
+    #[test]
+    fn game_refreshes_every_actor_in_one_tick_and_leaves_the_cursor_at_none() {
+        let mut ai = store(60, Limits::GAME);
+        ai.globals.set_cursor(17);
+        tick(&mut ai);
+        assert_eq!(selected(&ai), (0..60).collect::<Vec<_>>());
+        assert_eq!(ai.globals.cursor(), -1);
+        tick(&mut ai);
+        assert_eq!(selected(&ai).len(), 60);
+        assert_eq!(ai.globals.cursor(), -1);
+    }
+
+    #[test]
+    fn retail_leaves_most_of_sixty_actors_unrefreshed() {
+        let mut ai = store(60, Limits::RETAIL);
+        ai.globals.set_cursor(-1);
+        tick(&mut ai);
+        assert_eq!((selected(&ai).len(), ai.globals.cursor()), (5, 4));
+    }
 }

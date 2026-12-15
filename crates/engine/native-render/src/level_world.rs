@@ -17,6 +17,7 @@ pub mod clusters;
 pub mod gi_volume;
 pub mod materials;
 pub mod sky_view;
+pub mod wall_light;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -417,7 +418,7 @@ pub struct GameWorld {
     /// Why a material or part does not draw, with how many.
     pub refused: BTreeMap<String, usize>,
     /// The parts that draw, in world order.
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
     /// The alpha tests the cascades draw the structure's parts with when
     /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
     /// sun map keeps the parts solid, as in the game.
@@ -535,7 +536,8 @@ impl GameWorld {
                 programs.insert(m, p);
             }
         }
-        let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        let mut world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
         let name = map.header().name.clone();
@@ -608,7 +610,8 @@ impl GameWorld {
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
             let mut day = self.clusters.day;
             day.light = light.cluster_sun(bake);
-            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            let mut records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            wall_light::install(&mut records, &self.world, &self.pages);
             set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(volume) = &self.volume {
                 set.install_volume(device, queue, Arc::clone(volume));
@@ -721,7 +724,7 @@ pub fn install_light(
 /// and keeping the attachments. `accumulation` is the layer-1 target the
 /// texture-accumulating passes sample.
 pub struct GameWorldDraw<'a> {
-    pub parts: &'a [(Owner, u8)],
+    pub parts: &'a [(Owner, u32)],
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,

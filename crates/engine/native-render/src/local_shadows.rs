@@ -420,7 +420,7 @@ fn take_offer_in(view: u8, draw: Option<u64>) -> Vec<Candidate> {
         return lights.clone();
     }
     let taken = {
-        let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+        let all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
         // The offer stays until the next tick replaces it, whatever kind of
         // draw took it: a two-eye draw keeps its own copy for its walks, and
         // the display frames that follow before the next tick still find it.

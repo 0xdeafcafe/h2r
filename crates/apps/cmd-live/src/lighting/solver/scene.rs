@@ -10,6 +10,7 @@ use super::{
 use anyhow::{Context, Result, bail, ensure};
 use assets::ResourceFiles;
 use bvh::{Bvh, Triangle};
+use level_geo::store::StructureSections;
 use h1_assets::sky::h2::{LightParams, Sky};
 use map::{Map, TagId};
 use mask::{Coverage, Materials};
@@ -265,6 +266,35 @@ fn select_light<R: Read + Seek>(
     ))
 }
 
+/// The structure's sections as its map file holds them: its `wgeo` tag's
+/// render block when it has one, in retail form, else the `sbsp`'s blocks
+/// (docs/engine/wide-geometry.md, "What the guest keeps").
+pub(in crate::lighting) fn structure_sections<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+) -> Result<StructureSections> {
+    StructureSections::read(map, &mut Raw(files), bsp.tag).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// Instanced definition `index`'s opaque-vertex count (section info
+/// `+0xc`), which sizes a placement's lightmap bucket run: the `sbsp`'s on
+/// a retail structure, the `wgeo` render block's on a wide twin
+/// (`StructureSections::opaque_vertices`). Refused when the render block
+/// has no section for the definition.
+pub(in crate::lighting) fn opaque_vertices(
+    sections: &StructureSections,
+    header: &tags::structure::GeometryHeader,
+    index: usize,
+) -> Result<usize> {
+    sections.opaque_vertices(index, header).with_context(|| {
+        format!(
+            "instanced definition {index}: the wgeo render block has no section for it, so no opaque-vertex \
+             count for a placement's lightmap bucket run"
+        )
+    })
+}
+
 fn world_geometry<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
@@ -273,8 +303,9 @@ fn world_geometry<R: Read + Seek>(
 ) -> Result<Vec<Triangle>> {
     let shaders = bsp_shaders(map, bsp.tag)?;
     let mut world = Vec::new();
-    for c in &bsp.clusters {
-        if let Some(section) = c.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+    let sections = structure_sections(map, files, bsp)?;
+    for (ci, c) in bsp.clusters.iter().enumerate() {
+        if let Some(section) = sections.cluster(ci, &c.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(
                 map,
@@ -292,8 +323,9 @@ fn world_geometry<R: Read + Seek>(
     let defs = bsp
         .instance_definitions
         .iter()
-        .map(|d| {
-            let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else {
+        .enumerate()
+        .map(|(di, d)| {
+            let Some(section) = sections.definition(di, &d.geometry, &mut Raw(files), Some(shaders.len()))? else {
                 return Ok(None);
             };
             let v = section.vertices(None)?;
@@ -622,6 +654,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
 ) -> Result<GiGeometry> {
     let shaders = bsp_shaders(map, bsp.tag)?;
     let mut materials = Materials::for_gi(map, palette)?;
+    let sections = structure_sections(map, files, bsp)?;
     let mut tris = Vec::new();
     let mut water = Vec::new();
     let mut out = Vec::new();
@@ -629,7 +662,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
     };
     for (c, cluster) in bsp.clusters.iter().enumerate() {
-        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+        if let Some(section) = sections.cluster(c, &cluster.geometry, &mut Raw(files), Some(shaders.len()))? {
             let v = section.vertices(None)?;
             add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
             take(&mut tris, &mut out, Some(c));
@@ -639,7 +672,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     for (i, instance) in bsp.instances.iter().enumerate() {
         let def = usize::try_from(instance.definition).context("negative placement definition")?;
         let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
-        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
+        let Some(section) = sections.definition(def, &d.geometry, &mut Raw(files), Some(shaders.len()))? else { continue };
         let v = section.vertices(None)?;
         let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
         add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;
@@ -647,59 +680,6 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         take(&mut water, &mut materials.water_tris, None);
     }
     Ok(GiGeometry { tris, water, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
-}
-
-/// The BSP's drawn triangles with their lightmap coordinates, vertex
-/// normals and BSP material index (the index into [`bsp_shaders`], which
-/// is returned beside them), as a converted level's bake reads them
-/// (`light_bake::level`): every drawn part of each cluster's section, then
-/// of each placement's definition (no cluster: the caller looks it up). A
-/// section with no lightmap stream gives none.
-pub(in crate::lighting) fn drawn_tris<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut ResourceFiles,
-    bsp: &StructureRender,
-) -> Result<(Vec<light_bake::level::DrawnTri>, Vec<TagId>)> {
-    let shaders = bsp_shaders(map, bsp.tag)?;
-    let mut out = Vec::new();
-    let mut take = |section: &Section, v: &Vertices, positions: &[Vec3], normals: Option<Vec<Vec3>>, cluster: Option<u32>| {
-        if v.lightmap_texcoords.len() != positions.len() {
-            return;
-        }
-        let normals = normals.filter(|n| n.len() == positions.len());
-        for part in section.parts.iter().filter(|p| p.is_drawn()) {
-            for tri in section.part_triangles(part) {
-                let i = tri.map(usize::from);
-                if i.iter().any(|&k| k >= positions.len()) {
-                    continue;
-                }
-                out.push(light_bake::level::DrawnTri {
-                    p: i.map(|k| positions[k]),
-                    normal: normals.as_ref().map(|n| i.map(|k| n[k])),
-                    lightmap_uv: i.map(|k| v.lightmap_texcoords[k]),
-                    material: u32::from(part.material),
-                    cluster,
-                });
-            }
-        }
-    };
-    for (c, cluster) in bsp.clusters.iter().enumerate() {
-        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
-            let v = section.vertices(None)?;
-            take(&section, &v, &v.positions, Some(v.normals.clone()), Some(c as u32));
-        }
-    }
-    for (i, instance) in bsp.instances.iter().enumerate() {
-        let def = usize::try_from(instance.definition).context("negative placement definition")?;
-        let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
-        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
-        let v = section.vertices(None)?;
-        let positions: Vec<Vec3> = v.positions.iter().map(|&p| placed_position(instance, p)).collect();
-        // A placement's normals turn with it.
-        let normals = v.normals.iter().map(|&n| instance.rotate(n)).collect();
-        take(&section, &v, &positions, Some(normals), None);
-    }
-    Ok((out, shaders))
 }
 
 #[cfg(test)]

@@ -34,6 +34,20 @@ pub(crate) struct Prepared {
     pub surfaces: Vec<PrepSurface>,
     pub planes: Vec<[f32; 4]>,
     pub report: Report,
+    /// Portal pieces: splitters for the 3D tree (`zones.rs`), never
+    /// surfaces.
+    pub portals: Vec<PrepPortal>,
+    /// Per input portal, its polygon welded (consecutive repeats removed).
+    pub portal_points: Vec<Vec<[f32; 3]>>,
+}
+
+/// One convex, planar piece of an input portal, on a plane of the shared
+/// list.
+#[derive(Clone, Debug)]
+pub(crate) struct PrepPortal {
+    pub source: usize,
+    pub pts: Vec<V3>,
+    pub plane: usize,
 }
 
 impl Prepared {
@@ -164,7 +178,11 @@ pub(crate) fn fan_split(ring: &[u32]) -> Vec<Vec<u32>> {
     out
 }
 
-pub(crate) fn prepare(polygons: &[Polygon], weld: f32) -> Result<Prepared> {
+/// `polygons` as surfaces and `portals` as splitters. Portals are welded
+/// with the same welder after every polygon and take their planes after
+/// every surface's, so the surfaces, their vertices and their plane
+/// indices are those of the polygons alone.
+pub(crate) fn prepare(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], weld: f32) -> Result<Prepared> {
     let mut welder = Welder::new(weld);
     let mut report = Report::default();
     // (ring in welded indices, source polygon)
@@ -216,6 +234,17 @@ pub(crate) fn prepare(polygons: &[Polygon], weld: f32) -> Result<Prepared> {
     }
     report.welded = welder.merged;
 
+    // Portals after every polygon, so no surface vertex moves.
+    let mut portal_rings: Vec<Vec<u32>> = Vec::with_capacity(portals.len());
+    for (i, portal) in portals.iter().enumerate() {
+        if !portal.iter().flatten().all(|c| c.is_finite()) {
+            return Err(Error::Invalid(format!(
+                "portal {i} has a coordinate that is not finite"
+            )));
+        }
+        portal_rings.push(portal.iter().map(|&p| welder.add(p)).collect());
+    }
+
     // Only vertices a surface uses, in first-use order.
     let mut remap = vec![u32::MAX; welder.points.len()];
     let mut points = Vec::new();
@@ -250,11 +279,64 @@ pub(crate) fn prepare(polygons: &[Polygon], weld: f32) -> Result<Prepared> {
             flip,
         });
     }
+
+    // Portal pieces: convex and planar like a surface's ring (triangles
+    // otherwise), with no ring limit since none is written.
+    let mut portal_pieces = Vec::new();
+    let mut portal_points = Vec::with_capacity(portal_rings.len());
+    for (source, raw) in portal_rings.iter().enumerate() {
+        let mut ring: Vec<u32> = Vec::with_capacity(raw.len());
+        for &v in raw {
+            if ring.last() != Some(&v) {
+                ring.push(v);
+            }
+        }
+        while ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        portal_points.push(ring.iter().map(|&v| welder.points[v as usize]).collect());
+        let Some(ring) = tidy_ring(&ring) else { continue };
+        let pts: Vec<V3> = ring
+            .iter()
+            .map(|&v| geom::wide(welder.points[v as usize]))
+            .collect();
+        let nv = geom::newell(&pts);
+        let l = geom::len(nv);
+        if l / 2.0 <= geom::AREA_EPS {
+            continue;
+        }
+        let n = nv.map(|c| c / l);
+        let d = geom::dot(n, geom::centroid(&pts));
+        let (lo, hi) = geom::extent(&pts, n, d);
+        let shapes: Vec<Vec<V3>> = if lo >= -PLANAR_EPS && hi <= PLANAR_EPS && convex(&pts, n) {
+            vec![pts]
+        } else {
+            let flat: Vec<[f32; 3]> = ring.iter().map(|&v| welder.points[v as usize]).collect();
+            mesh_edit::triangulate(&flat)
+                .into_iter()
+                .map(|t| t.iter().map(|&k| pts[k]).collect::<Vec<V3>>())
+                .filter(|t| geom::area(t) > geom::AREA_EPS)
+                .collect()
+        };
+        for shape in shapes {
+            let nv = geom::newell(&shape);
+            let n = nv.map(|c| c / geom::len(nv));
+            let d = geom::dot(n, geom::centroid(&shape));
+            let (plane, _) = find_plane(&mut planes, &mut buckets, &shape, n, d);
+            portal_pieces.push(PrepPortal {
+                source,
+                pts: shape,
+                plane,
+            });
+        }
+    }
     Ok(Prepared {
         points,
         surfaces,
         planes,
         report,
+        portals: portal_pieces,
+        portal_points,
     })
 }
 

@@ -76,13 +76,47 @@ cache dir), and skips anything it cannot remove. **Code**
 | Cache: a `*.sock` nobody listens on | 10 minutes old |
 | Each data root (`data/`, `data-vr/`, `H2_DATA`): `films/auto-*` | beyond the newest 20 |
 | `lightmaps/<bsp>/<state hash>.*` | beyond the newest 2 states and 7 days old |
-| `packages/cache/` | not used for 14 days (a hit refreshes the entry) |
+| `lightmaps/**/*.h2gi` (light transport and receiver caches) | not written for 14 days |
+| `lightmaps/<map>.<pid>.level.map` (a bake's served map, `lightmap_bake::served_map_file`) | at once when process `<pid>` is gone; else 14 days old |
+| `packages/cache/` | not used for 14 days (a hit refreshes the entry); every entry of a base map but the one used last; an entry whose base no map names, unused for a day; the least recently used beyond 4 GiB; a `base-ids/` file whose host file changed ("The packages cache") |
+| `cache/` | an older layout's caches: everything but what a current writer names goes at once. `forge-looks.json` stays, of `forge-looks-<key>.json` and `forge-blockout/` the newest file, and `forge-play/` copies not written for 14 days go |
 | `logs/` | 14 days old |
 | `*.tmp` outside `tags/` | 1 day old |
 
-Saves, settings, screenshots, named films, the asset store and converted
-maps are never swept. Each rule has a test (`host_dirs` tests,
-`tidy::tests`). **Test**
+Saves, settings, screenshots, named films and the asset store's tags are
+never swept. Each rule has a test (`host_dirs` tests, `tidy::tests`,
+`tidy::packages::tests`). **Test**
+
+Other waste goes where it is made, not in the sweep:
+
+| What | Goes | Code |
+| --- | --- | --- |
+| a raw resource of the asset store (`<data>/tags/raw/`) no tag, manifest, extent table or level image names | at the end of an extraction that emptied the tree, once an hour old ([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources") | `tags::repo::prune`, `tag_repo_build::extract::update` |
+| the `.tmp` of a texture pack, water pack or lightmap bundle whose write or rename failed | at once | `level_packs::write_whole` |
+| a Halo 3 level's `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders its last complete import did not write | after that import ([import.md](../../games/h3/import.md), "Stale BSP folders") | `h3_import::h3_store_bsp_dirs` |
+| the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` | after a Halo 1 store import, for each campaign level the store holds ([asset-store.md](../../games/h1/asset-store.md), "Import CLI") | `cmd_h1::h1_store_import::drop_converted_maps` |
+
+#### The packages cache
+
+`<data>/packages/cache/` keeps the maps the package rewrite built
+(`workspace::rewrite`): `<base>-<key>.splice` and `.json`, by the first 16
+hex digits of the base map's SHA-256 and of the key over the packages
+applied, and `base-ids/`, each base's SHA-256 by its host file's identity.
+`host_dirs::tidy::packages` knows a base as live when one of these names
+it:
+
+| Source | Which maps |
+| --- | --- |
+| `<data>/tags/stamps.txt`, column 6 | the disc's maps, and the store's levels reassembled from them |
+| `file` of `<data>/tags/maps/*.extents` and `*.converted` | the store's levels and converted levels |
+| `file` of `<data>/store/images/*.extents` | level images: Halo 1 and Halo 3 levels and store levels with packages, as served |
+| `<data>/maps/cache/*.map` names | materialised map packages |
+| a `base-ids/` file whose host file is unchanged | any map served from a host file: Studio's built packages, whole `.map` layers, the map pack |
+| the `map` of a live entry's receipt | a map built whole from a live base: mainmenu with its level pictures, the base of the set's rebuild over it |
+
+Without `stamps.txt` no base is taken for an orphan. A base served with
+no host file (a package served as an overlay) is in none of these: its
+entry is renewed on each use and goes only after a day unused.
 
 ## Namespace and default drives
 

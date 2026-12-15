@@ -36,7 +36,9 @@ connection to hold `session.claim`.
 | `world.effect_parts` | read | [`world.effect_parts`](agent-api-world.md#worldeffect_parts) |
 | `world.effect_systems` | read | [`world.effect_systems`](agent-api-world.md#worldeffect_systems) |
 | `object.markers` | read | [`object.markers`](agent-api-world.md#objectmarkers) |
+| `memory.state` | read | [`memory.state`](agent-api-world.md#memorystate) |
 | `memory.tags` | read | [`memory.tags`](agent-api-world.md#memorytags) |
+| `sim.pools` | read | [`sim.pools`](agent-api-world.md#simpools) |
 | `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
 | `net.replication` | read | [`net.replication`](agent-api-world.md#netreplication) |
 | `actors.net` | read | [`actors.net`](agent-api-world.md#actorsnet) |
@@ -67,6 +69,7 @@ connection to hold `session.claim`.
 | `render.markers` | read | [`render.markers`](agent-api-render.md#rendermarkers) |
 | `render.capture_clip`, `render.capture_clip.status` | act, read | [Headless display clips](agent-api-render.md#rendercapture_clip) |
 | `render.picture.open`, `render.picture.close`, `render.picture.status` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
+| `render.record.start`, `render.record.status`, `render.record.stop` | read | [`render.record`](agent-api-render.md#renderrecord) |
 | `render.coop_look` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
 | `render.compare`, `render.capture`, `render.scene`, `render.object`, `render.particles`, `render.sun_tiles`, `render.pick`, `render.lights.mask`, `render.flares`, `render.first_person`, `render.effects`, `render.target`, `render.view.current`, `render.head.current`, `sim.hashes` | read | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.spawn_view`, `render.view`, `render.flycam`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
@@ -91,6 +94,10 @@ connection to hold `session.claim`.
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
 | `world.instance.set`, `world.instance.remove`, `world.instance.clear` | act | [Live instances](agent-api-edit.md#live-instances) |
 | `world.instances` | read | [Live instances](agent-api-edit.md#live-instances) |
+| `world.patch.set`, `world.patch.stroke`, `world.patch.state`, `world.patch.remove`, `world.patch.clear` | act | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.patches`, `world.patch.at` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.ground` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.region.set` | act | [Incursion regions](agent-api-edit.md#incursion-regions) |
 | `edit.collision.pairs` | read | [Collision edits](agent-api-edit.md#collision-edits) |
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
 | `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |
@@ -129,6 +136,8 @@ connection to hold `session.claim`.
 | `state.save`, `load`, `list`, `drop`, `fork` | act (`list` read) | [`state`](agent-api-input.md#state-machine-snapshots) |
 | `bots.stats` | read | [Bot combat](agent-api-sim.md#bot-combat) |
 | `bots.add`, `bots.remove` | act | [Seating bots](agent-api-sim.md#seating-bots) |
+| `incursion.status` | read | [Incursion encounters](agent-api-sim.md#incursion-encounters) |
+| `incursion.encounter` | act | [Incursion encounters](agent-api-sim.md#incursion-encounters) |
 | `bots.bounce_to` | act | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `bots.bounce_status`, `superbounce.spots` | read | [Bounce routes](agent-api-sim.md#bounce-routes) |
 | `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
@@ -170,7 +179,7 @@ connection to hold `session.claim`.
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
-| `store.status` | read | [The tag store](agent-api-checks.md#the-tag-store) |
+| `store.status`, `store.imports` | read | [The tag store](agent-api-checks.md#the-tag-store) |
 
 A new method gets a row here and a section for its domain. The names
 live in `crates/extensions/agent-proto/src` (`method::ALL`, `hot::method::ALL`,

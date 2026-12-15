@@ -64,6 +64,12 @@ same ticks as `state_hashes_v1`, broken into named components with their
 values as text. The first row lists every component; each later row lists
 only those that changed (a component that goes away reads `-`).
 
+The command prints its verdict and exits 0 only when the reports agree on
+everything both carry (`sim_bench::diff::Verdict::agrees`): identical
+components or digests, a series cut short at its size bound, or sampled
+digests with no rolling digest to compare. A difference, rolling digests
+over different tick counts and reports it cannot compare exit non-zero.
+
 It is on in
 every `h2 sim run` unless the match file sets `components = false` or
 `detail = "training"`, and is

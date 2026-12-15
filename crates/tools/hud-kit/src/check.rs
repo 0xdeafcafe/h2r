@@ -27,7 +27,10 @@ pub enum Check {
     /// [`FRAME_SLACK`]) and the screen.
     Frame,
     /// No element's opaque pixels meet a retail widget's at any HUD state
-    /// of the sheet, and no widget element covers a reserved rectangle.
+    /// of the sheet, no widget element covers a reserved rectangle, and no
+    /// element of a HUD over the score plate (`Describe::over_plate`)
+    /// covers a widget of the plate, its second row and its time left
+    /// included (`hud_kit_core::plate`).
     Retail,
     /// No two elements that can show together overlap, texts included.
     Own,
@@ -419,7 +422,7 @@ fn hud_layout(src: &mut Source, d: &dyn Describe, modes: &[Mode], hud: Hud) -> R
         let st = preview::retail_states(mode, src.words).remove(0);
         for (s, v) in &states {
             let shot = preview::shot(src, &hud, &compiled, monitor, s, v, &d.world(s), &st)?;
-            per_shot(&mut r, src, &hud, v, &shot, &covers, d.over_prompt_modes());
+            per_shot(&mut r, src, &hud, v, &shot, &covers, d.over_prompt_modes(), d.over_plate());
             r.shots.push(shot);
         }
     }
@@ -490,6 +493,7 @@ fn per_shot(
     s: &Shot,
     retail: &[(String, Cover)],
     over_prompt: &[Mode],
+    over_plate: bool,
 ) {
     let state = Some(s.state.clone());
     let mode = Some(s.mode);
@@ -703,6 +707,28 @@ fn per_shot(
                             vec![d.id.into()],
                             format!("{} covers {what} ({})", d.id, show(&x)),
                         ));
+                    }
+                }
+            }
+            // The score plate, for a HUD over it: every piece a game may
+            // draw but the talking player's (voice is not built).
+            if over_plate {
+                use hud_kit_core::plate::{self, When};
+                for p in plate::pieces(s.mode).iter().filter(|p| p.when != When::Talking) {
+                    let rr = preview::plate_rect(&s.frame, p.rect);
+                    for c in claims(d) {
+                        if let Some(x) = c.intersect(&rr) {
+                            r.push(f(
+                                Check::Retail,
+                                vec![d.id.into()],
+                                format!(
+                                    "{} covers the score plate's {} ({})",
+                                    d.id,
+                                    p.name,
+                                    show(&x)
+                                ),
+                            ));
+                        }
                     }
                 }
             }

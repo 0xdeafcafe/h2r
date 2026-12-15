@@ -107,6 +107,26 @@ mod tests {
         }
     }
 
+    /// Halo 1's `globals\falling` flash: lighten, 1, ARGB 0.5, 1, 0, 0 at
+    /// `+0x4c` after a zero pad word; the response's colour is red, not the
+    /// pad and the first three channels.
+    #[test]
+    fn damage_flash_colour_is_read_after_the_pad() {
+        use tags::defs::{self, Defs, Val};
+        let mut bytes = vec![0; crate::arsenal::H1_JPT_MIN];
+        bytes[0x24..0x26].copy_from_slice(&1u16.to_le_bytes());
+        for (at, value) in [(0x34, 0.1_f32), (0x44, 1.0), (0x4c, 0.5), (0x50, 1.0), (0x54, 0.0), (0x58, 0.0)] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let root = crate::arsenal::damage(&bytes, None).unwrap();
+        let r = defs::from_built(Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap(), &root).unwrap();
+        let Some(Val::Block(responses)) = r.at("player_responses") else { panic!("no player responses") };
+        let want: Vec<u8> = [0.5_f32, 1.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        for response in responses {
+            assert_eq!(response.bytes("color", 16), Some(want.clone()));
+        }
+    }
+
     #[test]
     fn damage_radius_and_cutoff_come_from_halo1() {
         let mut b = vec![0; crate::arsenal::H1_JPT_MIN];
@@ -127,17 +147,17 @@ mod tests {
         assert_eq!(&root.bytes[0x12..0x14], &2u16.to_le_bytes());
         // Halo 1's extension (`h1=`), the root to its end; Halo 2's stun
         // words stay stun's.
-        assert_eq!(root.bytes.len(), 0xe8);
+        assert_eq!(root.bytes.len(), 0x120);
         assert_eq!(&root.bytes[0x34..0x3c], &[0; 8]);
         // The blast's push: Halo 1's `+0x1f4` in Halo 2's instantaneous acceleration.
         assert_eq!(&root.bytes[0x40..0x44], &2.5f32.to_le_bytes());
-        assert_eq!(&root.bytes[0xc8..0xdc], &[0; 0x14], "Halo 3's area is empty");
-        assert_eq!(&root.bytes[0xdc..0xe0], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+        assert_eq!(&root.bytes[0xc8..0x114], &[0; 0x4c], "Halo 3's area is empty");
+        assert_eq!(&root.bytes[0x114..0x118], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
         assert_eq!(
-            &root.bytes[0xe0..0xe4],
+            &root.bytes[0x118..0x11c],
             &(map::H1_DAMAGE_CATEGORY | 5).to_le_bytes(),
         );
-        assert_eq!(&root.bytes[0xe4..0xe8], &2.5f32.to_le_bytes());
+        assert_eq!(&root.bytes[0x11c..0x120], &2.5f32.to_le_bytes());
         let r = tags::defs::from_built(tags::defs::Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap(), &root).unwrap();
         assert_eq!(r.at("h1_damage_category"), Some(&tags::defs::Val::Int(i64::from(map::H1_DAMAGE_CATEGORY | 5))));
         assert_eq!(r.at("h1_death_impulse"), Some(&tags::defs::Val::Float(2.5)));

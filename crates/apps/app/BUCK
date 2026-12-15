@@ -85,6 +85,7 @@ workspace_library(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -134,6 +135,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -183,6 +185,7 @@ workspace_binary(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -233,6 +236,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -286,6 +290,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -339,6 +344,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -392,6 +398,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],
@@ -445,6 +452,7 @@ workspace_test(
         "config//os:macos": [
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:objc2-quartz-core",
             "//crates/apps/app-icon:app-icon",
         ],

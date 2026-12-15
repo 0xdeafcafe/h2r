@@ -1472,10 +1472,13 @@ pub(crate) fn damage_with_scale(
     if [0x34, 0x60, 0x74].iter().any(|at| f(*at) > 0.0) {
         let rd = d.child("player_responses").expect("damage response");
         let mut response = defs::default_record(rd);
+        // The flash colour is ARGB at `+0x4c..+0x5c`, after four bytes of
+        // padding at `+0x48` (zero in every disc `jpt!`) and before the low
+        // vibration's frequency at `+0x5c`.
         for (path, at) in [
             ("type", 0x24), ("duration", 0x34), ("fade_function", 0x38),
-            ("maximum_intensity", 0x44), ("color", 0x48), ("color+0x4", 0x4c),
-            ("color+0x8", 0x50), ("color+0xc", 0x54),
+            ("maximum_intensity", 0x44), ("color", H1_FLASH_COLOUR), ("color+0x4", H1_FLASH_COLOUR + 4),
+            ("color+0x8", H1_FLASH_COLOUR + 8), ("color+0xc", H1_FLASH_COLOUR + 0xc),
             ("low_frequency_vibration_duration", 0x60), ("high_frequency_vibration_duration", 0x74),
         ] {
             word(&mut response, path, u32_at(b, at))?;
@@ -1511,6 +1514,11 @@ pub(crate) fn damage_with_scale(
     defs::to_built_as(d, &r, tags::repo::TagFormat::Halo1, &mut |_| None)
         .map_err(|e| Error::Invalid(e.to_string()))
 }
+
+/// Halo 1 `jpt!` screen flash colour, float ARGB. V (Gephyrophobia): the
+/// frag grenade's `explosion` is 0, 1, 1, 0 (yellow), `globals\\falling`
+/// 0.5, 1, 0, 0 (red); the word before it is zero on every disc `jpt!`.
+pub const H1_FLASH_COLOUR: usize = 0x4c;
 
 /// Minimum Halo 1 `jpt!` bytes for the scalar damage and feedback fields.
 /// The last of them this converter reads is the damage impulse at `+0x1f4`

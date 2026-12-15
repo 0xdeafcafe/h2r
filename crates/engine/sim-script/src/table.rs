@@ -59,6 +59,8 @@ impl ScriptTable {
                 hs::vm::StateError::Trailing => RestoreError::Trailing { kind: kind::SCRIPTS },
                 hs::vm::StateError::Corrupt(what) => corrupt(what),
                 hs::vm::StateError::Globals { .. } => corrupt("globals"),
+                // Decoding a state builds no VM, so it checks no limit.
+                hs::vm::StateError::Limits(_) => corrupt("limits"),
             }),
             Some(_) => Err(corrupt("presence byte")),
         }

@@ -18,8 +18,13 @@ use editor_core::packages::PackageEntry;
 use h1_view::view::{self as halo1, H1Source, H1View};
 use scenario_edit::Reference;
 use scenario_edit::MapSource as EditSource;
-use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map};
+use scenario_edit::save::PreviewSnapshot;
+use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map_offering};
 
+use crate::play::PlayCopy;
+
+use super::tag_browse::SharedCacheFiles;
+use super::tag_doc::{TagDoc, TagRead};
 use super::{App, ToolKind};
 
 /// What an open makes of its read once it lands.
@@ -77,9 +82,80 @@ pub(super) enum Landed {
         /// A package's `MapId` and name; `Err` when the package did not
         /// resolve and the disc's map was read instead.
         package: Option<Result<(content::MapId, String), String>>,
+        /// Its tag document, when the worker read it beside the level.
+        tags: Option<TagsAhead>,
+        /// The play copy started beside the read ("The play copy").
+        copy: Option<PlayCopy>,
     },
     /// A Halo 1 map's view and the read-only level drawn from it.
     Halo1 { reference: Reference, view: H1View },
+}
+
+impl Landed {
+    fn take_tags(&mut self) -> Option<TagsAhead> {
+        match self {
+            Landed::Level { tags, .. } => tags.take(),
+            Landed::Halo1 { .. } => None,
+        }
+    }
+
+    fn take_copy(&mut self) -> Option<PlayCopy> {
+        match self {
+            Landed::Level { copy, .. } => copy.take(),
+            Landed::Halo1 { .. } => None,
+        }
+    }
+}
+
+/// What the worker needs to read the level's tag document beside the
+/// level (docs/apps/studio/loading.md, "The tag document"): the read the
+/// landing's first frame would otherwise do on the UI thread
+/// (`App::sync_tags`, called by the bench's `App::scenario_key`).
+pub(super) struct TagsPlan {
+    registry: &'static tags::registry::Registry,
+    /// The source's shared caches, for tags whose data is in one of them
+    /// (`App::mark_elsewhere`); none without a source.
+    shared: Option<SharedCacheFiles>,
+    /// The source the caches came from, checked again at the landing.
+    library: Option<PathBuf>,
+}
+
+/// The level's tag document, read on the worker.
+pub(super) struct TagsAhead {
+    /// What it was read from: the session's source once the level lands.
+    source: EditSource,
+    /// The map it was read as (`App::loaded` once the level lands).
+    own: String,
+    library: Option<PathBuf>,
+    read: TagRead,
+}
+
+impl TagsPlan {
+    /// Read `source`'s tags as `App::sync_tags` does, then mark the tags
+    /// whose data is in a shared cache. `None` when stopped or when the
+    /// read fails: the landing leaves the document to `App::sync_tags`,
+    /// which reads it again and reports the failure as it always does.
+    fn read(&self, source: &EditSource, own: &str, cancel: &AtomicBool) -> Option<TagsAhead> {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut map = source.open().ok()?;
+        let mut doc = TagDoc::new(self.registry);
+        doc.load(&mut map).ok()?;
+        drop(map);
+        if let Some(shared) = &self.shared {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            shared.resolve(&mut doc, own);
+        }
+        Some(TagsAhead {
+            source: source.clone(),
+            own: own.to_owned(),
+            library: self.library.clone(),
+            read: doc.into_read()?,
+        })
+    }
 }
 
 /// How far the open in flight is.
@@ -96,6 +172,11 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A quick read should never flash a loading indicator.
+    pub(crate) fn show_notice(&self) -> bool {
+        self.elapsed >= Duration::from_millis(750)
+    }
+
     /// The notice's step: `Opening ascension (1.4 s): the structure`.
     pub fn step_text(&self) -> String {
         format!(
@@ -123,6 +204,7 @@ struct Pending {
     /// 0 while preparing, then 1 + the [`ReadStage`] index.
     stage: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
+    preview: Arc<std::sync::OnceLock<workspace::serve::StorePreview>>,
     rx: mpsc::Receiver<Result<Landed, String>>,
 }
 
@@ -131,6 +213,8 @@ struct Pending {
 pub struct Loads {
     /// Read on a worker thread (the window) rather than inline.
     pub background: bool,
+    /// Only the interactive window owns an idle renderer.
+    pub keep_renderer_warm: bool,
     pending: Option<Pending>,
     /// Bumped by every open started, so an agent call that started one is
     /// told apart from one that did not (`api::Api::pump`).
@@ -146,6 +230,9 @@ pub struct Loads {
     /// once it landed: opens run inline, and the one that landed is not
     /// read again.
     replaying: bool,
+    /// The play copy the last landed open started, under its generation,
+    /// until Play takes it (`Play::begin_rest_copy`) or another open starts.
+    play_copy: Option<(u64, PlayCopy)>,
 }
 
 impl Loads {
@@ -181,7 +268,7 @@ impl Loads {
     fn end(&mut self, open: Open, outcome: Result<(), String>) {
         self.ended.push((open, outcome));
         if self.ended.len() > ENDED_KEPT {
-            self.ended.remove(0);
+            let _ = self.ended.remove(0);
         }
     }
 
@@ -193,6 +280,28 @@ impl Loads {
     /// Whether an open is in flight.
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(crate) fn opening_preview(&self) -> Option<&workspace::serve::StorePreview> {
+        let p = self.pending.as_ref()?;
+        if p.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        p.preview.get()
+    }
+
+    /// Only direct sources have an unambiguous launch name before the
+    /// worker resolves packages, patches and fallback levels.
+    pub(crate) fn opening_target(&self) -> Option<(String, bool)> {
+        let pending = self.pending.as_ref()?;
+        if pending.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        match &pending.open {
+            Open::Map { name } => Some((name.clone(), false)),
+            Open::Store { game, stem } => Some((game.map_name(stem), true)),
+            _ => None,
+        }
     }
 
     /// Changes whenever an open starts.
@@ -208,9 +317,22 @@ impl Loads {
         }
     }
 
+    /// The play copy of the open that landed last, when no open started
+    /// since. Play checks that it still fits the document.
+    pub(crate) fn take_play_copy(&mut self) -> Option<PlayCopy> {
+        let (generation, copy) = self.play_copy.take()?;
+        (generation == self.generation && self.pending.is_none()).then_some(copy)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_play_copy(&self) -> bool {
+        self.play_copy.is_some()
+    }
+
     /// Stop the open in flight: its thread stops at its next stage and
     /// its result is dropped unread.
     pub(super) fn supersede(&mut self, why: &str) {
+        self.play_copy = None;
         if let Some(p) = self.pending.take() {
             p.cancel.store(true, Ordering::Relaxed);
             let msg = format!("{}: {why}", p.label);
@@ -233,6 +355,9 @@ fn work(
     open: &Open,
     cache_key: &str,
     options: &scenario_edit::session::ReadOptions,
+    tags: Option<TagsPlan>,
+    copy: bool,
+    preview: Option<&std::sync::OnceLock<workspace::serve::StorePreview>>,
     stage: &AtomicUsize,
     cancel: &AtomicBool,
 ) -> Result<Landed, String> {
@@ -289,8 +414,54 @@ fn work(
     if cancel.load(Ordering::Relaxed) {
         return Err(scenario_edit::session::SUPERSEDED.into());
     }
-    let read = read_map(source, &name, cache_key, options, &mut progress).map_err(|e| e.to_string())?;
-    Ok(Landed::Level { read, package })
+    // Give the game the exact read-only image before building any editor
+    // geometry. Each open owns its slot, including when superseded.
+    if let Some(slot) = preview
+        && matches!(open, Open::Map { .. } | Open::Store { .. })
+        && let (Some(stem), Some(hash)) = (source.store_name(), source.store_hash())
+        && stem.eq_ignore_ascii_case(&name)
+    {
+        let _ = slot.set(workspace::serve::StorePreview {
+            stem: stem.to_owned(),
+            hash: hash.to_owned(),
+            imported: matches!(open, Open::Store { .. }),
+        });
+        #[cfg(any(unix, windows))]
+        crate::api::server::wake();
+    }
+    // The play copy starts once the scenario reads and writes beside the
+    // rest of the read ("The play copy"). A failed or stopped read drops
+    // it, and its file with it.
+    let mut early = None;
+    let mut start_copy = |source: &EditSource, snapshot: PreviewSnapshot| {
+        if !cancel.load(Ordering::Relaxed) {
+            early = PlayCopy::offered(source, snapshot);
+        }
+    };
+    let offer: Option<&mut dyn FnMut(&EditSource, PreviewSnapshot)> =
+        if copy { Some(&mut start_copy) } else { None };
+    let Some(plan) = tags else {
+        let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer)
+            .map_err(|e| e.to_string())?;
+        return Ok(Landed::Level { read, package, tags: None, copy: early });
+    };
+    // The tag document reads beside the level, from its own cursor over
+    // the same source: the landing takes both at once.
+    let tag_source = source.clone();
+    let (read, tags) = std::thread::scope(|s| {
+        let (tag_source, own) = (&tag_source, name.as_str());
+        let plan = &plan;
+        let tags = std::thread::Builder::new()
+            .name("studio-open-tags".into())
+            .spawn_scoped(s, move || plan.read(tag_source, own, cancel));
+        let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer);
+        // A tag read that did not start or panicked is left to the
+        // landing's own `App::sync_tags`.
+        let tags = tags.ok().and_then(|h| h.join().ok()).flatten();
+        (read, tags)
+    });
+    let read = read.map_err(|e| e.to_string())?;
+    Ok(Landed::Level { read, package, tags, copy: early })
 }
 
 impl App {
@@ -335,7 +506,7 @@ impl App {
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
-            let r = work(prep, &open, &cache_key, &options, &stage, &cancel);
+            let r = work(prep, &open, &cache_key, &options, None, false, None, &stage, &cancel);
             let tool = self.tool;
             return self.land(open, r, tool);
         }
@@ -347,13 +518,28 @@ impl App {
         self.saved_path = None;
         self.tag_browse = None;
         self.tool = ToolKind::Scenario;
+        let tags = Some(TagsPlan {
+            registry: self.tags.registry(),
+            shared: self.source.as_ref().map(SharedCacheFiles::of),
+            library: self.source.as_ref().map(|s| s.path().to_path_buf()),
+        });
+        // A level the World rests on in the native sandbox gets its play
+        // copy beside the read ("The play copy"); a store image needs none.
+        let copy = match &open {
+            Open::Map { name } => Some(name.as_str()),
+            Open::Package { entry, .. } | Open::Derived { entry, .. } => Some(entry.map.as_str()),
+            Open::Halo1 { .. } | Open::Store { .. } => None,
+        }
+        .is_some_and(|map| PlayCopy::wanted(self, map));
         let (tx, rx) = mpsc::channel();
         let job = open.clone();
+        let preview = Arc::new(std::sync::OnceLock::new());
+        let slot = preview.clone();
         let (s, c) = (stage.clone(), cancel.clone());
         let spawned = std::thread::Builder::new()
             .name("studio-open".into())
             .spawn(move || {
-                let r = work(prep, &job, &cache_key, &options, &s, &c);
+                let r = work(prep, &job, &cache_key, &options, tags, copy, Some(&slot), &s, &c);
                 if !c.load(Ordering::Relaxed) {
                     let _ = tx.send(r);
                     // The window takes it on its next turn.
@@ -372,6 +558,7 @@ impl App {
             tool: self.tool,
             stage,
             cancel,
+            preview,
             rx,
         });
     }
@@ -439,7 +626,20 @@ impl App {
     fn land(&mut self, open: Open, r: Result<Landed, String>, tool: ToolKind) {
         let _scope = mem_watch::scope("studio.map");
         let outcome = match r {
-            Ok(landed) => self.install_read(&open, landed, tool),
+            Ok(mut landed) => {
+                let tags = landed.take_tags();
+                let copy = landed.take_copy();
+                let r = self.install_read(&open, landed, tool);
+                // Of the revision just installed; Play checks the rest.
+                self.loads.play_copy = copy.filter(|_| r.is_ok()).map(|mut copy| {
+                    copy.landed(self.session.world_rev());
+                    (self.loads.generation, copy)
+                });
+                if let Some(tags) = tags {
+                    self.adopt_tags(tags);
+                }
+                r
+            }
             Err(e) => {
                 let msg = match &open {
                     Open::Map { name } | Open::Halo1 { name } => format!("{name}: {e}"),
@@ -464,6 +664,27 @@ impl App {
         self.loads.end(open, outcome);
     }
 
+    /// Make the tag document the worker read the Tags tool's, as
+    /// `App::sync_tags` would have read it now: only when the level it was
+    /// read for is the open one, from the same source, under the same
+    /// library. Otherwise it is dropped and `App::sync_tags` reads as ever.
+    fn adopt_tags(&mut self, tags: TagsAhead) {
+        let rev = Some(self.session.world_rev());
+        let fits = self.session.is_open()
+            && self.session.source() == Some(&tags.source)
+            && self.loaded.as_deref() == Some(tags.own.as_str())
+            && self.source.as_ref().map(|s| s.path()) == tags.library.as_deref();
+        // Already read since the landing: nothing to save.
+        let synced = self.tags.for_rev == rev && self.tags.is_open();
+        if !fits || synced {
+            return;
+        }
+        self.tags.allow_growth = self.session.allow_growth();
+        self.tags.adopt(tags.read);
+        self.tags.for_rev = rev;
+        self.tag_preview = None;
+    }
+
     /// Install a landed read; `Err` with what was logged when it opened
     /// short of what was asked.
     fn install_read(&mut self, open: &Open, landed: Landed, tool: ToolKind) -> Result<(), String> {
@@ -477,7 +698,7 @@ impl App {
         self.saved_path = None;
         self.tag_browse = None;
         let (read, package) = match landed {
-            Landed::Level { read, package } => (read, package),
+            Landed::Level { read, package, .. } => (read, package),
             Landed::Halo1 { reference, view } => {
                 let Open::Halo1 { name } = open else {
                     unreachable!("a Halo 1 read lands for a Halo 1 open")

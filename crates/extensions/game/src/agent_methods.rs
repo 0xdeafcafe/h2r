@@ -45,6 +45,7 @@ use serde_json::{Value, json};
 use crate::agent_glue::{AgentGlue, HOST_TCP_ENV, listen, session_view};
 
 mod matchmaking;
+mod incursion;
 
 /// The controller routes' feature alone, as `with_endpoint` adds it when
 /// XAPI pads are in, for the plan tests and the sim rig, which have no
@@ -108,6 +109,9 @@ pub fn with_endpoint<S: xapi::Storage>(
     match registry.add(&agent::sim::calls::CallsFeature(calls.clone())) {
         Ok(true) => {
             crate::hand_interact::set_calls(calls.clone());
+            if !replaying && allow_bot_add {
+                incursion::install(&agent, calls.clone());
+            }
             sim.set_calls(calls)
         }
         Ok(false) => logging::info!(
@@ -146,6 +150,8 @@ pub fn with_endpoint<S: xapi::Storage>(
     agent::ai::install(&agent);
     agent::pools::install(&agent);
     agent::tag_memory::install(&agent);
+    agent::game_state::install(&agent);
+    agent::sim_pools::install(&agent);
     // net.replication: the event counter is an observer of its own, so
     // H2_FEATURES can drop it and leave the method's other readings.
     match registry.add(&agent::net::NetFeature) {

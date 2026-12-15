@@ -30,7 +30,8 @@ fn methods_as_commands(methods: &[MethodDef]) -> impl Iterator<Item = BarEntry> 
         .filter(|d| command_methods::is_action(d))
         .map(|d| BarEntry {
             id: format!("method:{}", d.name),
-            kind: "command",
+            // Raw API methods: their own, advanced section of the bar.
+            kind: "method",
             label: d.name.into(),
             detail: d.summary.into(),
             shortcut: String::new(),

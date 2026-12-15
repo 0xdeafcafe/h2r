@@ -519,12 +519,7 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         } else {
             gather_camera
         };
-        // The headset's cover holds several times retail's solid angle: the
-        // flood's pools scale with it (`flood::Limits::for_window`).
-        let limits = match scene_extract::visibility::flood::Lens::new(&gather_camera) {
-            Some(lens) if cover.is_some() => scene_extract::visibility::flood::Limits::for_window(lens.window),
-            _ => scene_extract::visibility::flood::Limits::RETAIL,
-        };
+        let limits = gather_limits(&gather_camera);
         // The headset's cover lists several times retail's objects, and the
         // guest's list holds a fixed number: past it the walk drops the
         // objects of the later clusters, which then pop in and out. The
@@ -590,11 +585,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         }).expect("one_frame: game visibility");
         crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, 1);
         let (scene, view) = step.builder.open().expect("one_frame: missing game view");
-        if !view.clusters.is_empty() {
-            // The headset's parts are chosen by the cover the clusters were
-            // gathered by, not the retail camera's narrower frustum.
-            crate::native_world::draw_scene(mem, scene, view, &visible.placements, cover.map(|_| gather_camera));
-        }
+        // A host may still need the view's shadow pass for live geometry
+        // outside the BSP. The headset selects parts with the gather's cover.
+        crate::native_world::draw_scene(mem, scene, view, &visible.placements, cover.map(|_| gather_camera));
         for layer in [5, 8, 20, 7] {
             crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, layer);
         }
@@ -760,7 +753,7 @@ fn host_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
 /// the light host draws them as host lights in frames whose Lighting
 /// emits glow alone. Called once a game view, inside the step's lock, so
 /// the source must not reach the step.
-pub type GlowLights = fn(&dyn GuestMemory, &frame_scene::FrameScene, &frame_scene::View) -> Vec<frame_scene::Light>;
+pub type GlowLights = Arc<dyn Fn(&dyn GuestMemory, &frame_scene::FrameScene, &frame_scene::View) -> Vec<frame_scene::Light> + Send + Sync>;
 
 static GLOW_LIGHTS: Mutex<Option<GlowLights>> = Mutex::new(None);
 
@@ -772,7 +765,7 @@ pub fn set_glow_lights(source: Option<GlowLights>) {
 /// The open game view's glow lights ([`GlowLights`]); none with no source
 /// or no open view.
 pub(crate) fn glow_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
-    let Some(source) = *GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()) else {
+    let Some(source) = GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return Vec::new();
     };
     with_step(|step| match step.builder.open() {
@@ -1251,6 +1244,7 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     .chain(native_render::decal_scene::counters())
     .chain(native_render::part_scene::counters())
     .chain(native_render::shader_cache::counters())
+    .chain(native_render::stage_images::shared_counters())
     .chain(native_render::object_pass_memo_counters())
     .collect()
 }
@@ -1297,8 +1291,31 @@ impl Feature for FrameSceneStep {
     }
 }
 
+/// Widescreen projection, FOV and headset margins can all admit extra
+/// portals. Size the native flood for the lens that actually crosses them,
+/// or a full pool drops rooms behind windows as the camera turns.
+fn gather_limits(camera: &frame_scene::RenderCamera) -> scene_extract::visibility::flood::Limits {
+    use scene_extract::visibility::flood::{Lens, Limits};
+    Lens::new(camera).map_or(Limits::RETAIL, |lens| Limits::for_window(lens.window))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn widescreen_flood_has_room_for_portals_beyond_the_retail_pool() {
+        use scene_extract::visibility::flood::Limits;
+        let mut camera = frame_scene::RenderCamera { fov: 0.9, ..test_camera() };
+        assert_eq!(super::gather_limits(&camera), Limits::RETAIL);
+        // Horizontal 80 degrees at 16:9, with the display lens in the
+        // projection record. No headset or reprojection margin.
+        let sx = 1.0 / 40.0_f32.to_radians().tan();
+        camera.viewport = [0, 0, 1080, 1920];
+        camera.projection_xy = Some([sx, sx * 16.0 / 9.0, 0.0, 0.0]);
+        assert_eq!(super::gather_limits(&camera), Limits::scaled(2));
+        camera.projection_xy = Some([2.0, 2.0, 0.0, 0.0]);
+        assert_eq!(super::gather_limits(&camera), Limits::RETAIL);
+    }
+
     #[test]
     fn the_casters_are_tested_against_the_cover_only_while_one_is_held() {
         let retail = frame_scene::RenderCamera { fov: 1.0, ..test_camera() };

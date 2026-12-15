@@ -33,12 +33,12 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
     (
         m::GAME_STATUS,
-        "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it. Reading it takes the newest frame. Needs the window or --serve for the link fields",
+        "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it, and what the World draws over itself (recovery: starting, restarting, reconnecting, lost, crashed or failed). Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream}|null","exited":"{code,signal,why,log,restarts}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream}|null","exited":"{code,signal,why,log,restarts,pid,report:{path,frames,exception}|null}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)","recovery":"{state:none|starting|retrying|restarting|reconnecting|lost|crashed|failed|load_failed|stopped,...} (what the World draws over itself: starting {level,step,steps,elapsed_ms,slow,load}; retrying {why,elapsed_ms,slow}; restarting {why,restarts,max_restarts,backoff_ms,due_in_ms}; reconnecting {why,elapsed_ms,gives_up_in_ms}; lost, failed and load_failed {why}; stopped {}; crashed {why,code,signal,restarts,max_restarts,gave_up,log,tail,report})","world":"{phase:idle|starting|stalled|waiting_for_map|live|reconnecting|lost|exited|load_failed|retry_due|stopped,map,attempt,host,reason,stopped,run:{id,host,pid,build,map,log,attempt}|null,first_failure:{run,why,tail,log}|null} (the World as separate facts of process, link and picture: a dropped link is reconnecting, never exited; a deliberate stop stays stopped; the first failure and its log tail are kept across retries)"}"#,
         "null",
     ),
     (
@@ -70,6 +70,13 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
         "null",
     ),
     (
+        m::GAME_DEBUG_DROP_LINK,
+        "A fault for gate tests: end the link to the connected game as if its socket broke, leaving the game running. Studio reconnects on its own; game.status shows world.phase reconnecting and then live (or lost when the game is gone). Refused with no connected link. Needs the window or --serve",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
+    ),
+    (
         m::GAME_CAMERA,
         "The launched game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the session is not a game Studio launched",
         r#"{"mode":"player|free|editor","eye?":"[x, y, z], free only","yaw?":"radians","pitch?":"radians"}"#,
@@ -82,6 +89,13 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
         r#"{"to":"docked|window"}"#,
         r#"{"placement":"docked|window","requested":"docked|window"}"#,
         r#"{"to":"window"}"#,
+    ),
+    (
+        m::GAME_WAIT_FRAME,
+        "With level true wait for the open scenario past its loading frames. Wait for the game picture's first frame, or with after_frames (frames of an earlier answer) for a frame taken after that many; with min_tick, one the game drew at that tick or later. From the socket the call is held and answered between frames (each settle shows and polls the picture), so the window and --serve stay live; a direct call answers at once. ready is false when timeout_ms (at most 120000) passes first. frames counts the frames taken from this picture: a new picture (a new session, a reopened picture) counts from 0 again",
+        r#"{"timeout_ms":"integer, at most 120000","after_frames?":"integer (exclusive)","min_tick?":"integer","level?":"boolean"}"#,
+        r#"{"ready":"boolean","frames":"integer","frame":"integer|null, game.snapshot frame number","present":"integer|null, game present count","tick":"integer|null","state":"none|connecting|open|stalled|closed|failed","elapsed_ms":"integer"}"#,
+        r#"{"timeout_ms":0}"#,
     ),
 ];
 
@@ -100,8 +114,10 @@ impl Provider for Game {
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
             m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(stop(app)),
+            m::GAME_DEBUG_DROP_LINK => Some(drop_link(app)),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             m::GAME_PLACEMENT => Some(placement(app, &P(params))),
+            m::GAME_WAIT_FRAME => Some(super::game_wait::ask(&P(params)).map(|ask| ask.answer(app, std::time::Duration::ZERO))),
             _ => None,
         }
     }
@@ -139,6 +155,17 @@ fn start(app: &mut App, p: &P) -> Reply {
         app.pairing.modes.set(&document, mode);
     }
     Ok(reply)
+}
+
+/// `game.debug.drop_link`: the link breaks, the game runs on
+/// (`Play::drop_link`, taken once a frame).
+fn drop_link(app: &mut App) -> Reply {
+    let connected = app.pairing.published.as_ref().is_some_and(|v| v["state"] == "connected");
+    if !connected {
+        return Err(err(code::REFUSED, "no connected game link to drop"));
+    }
+    app.pairing.run.drop_link = true;
+    Ok(json!({ "requested": true }))
 }
 
 /// `game.stop`: ends the game Studio launched; a connected game is not
@@ -191,6 +218,13 @@ fn status(app: &mut App) -> Value {
     out["picture"] = json!(picture);
     out["exited"] = app.pairing.exited.as_ref().map_or(Value::Null, |e| e.json(app.pairing.restarts));
     out["restarts"] = json!(app.pairing.restarts);
+    out["recovery"] = app.pairing.recovery.json();
+    out["world"] = crate::play::recovery::world_json(
+        app.pairing.phase,
+        &app.pairing.recovery,
+        &app.pairing.run,
+        app.session.map_name(),
+    );
     out
 }
 

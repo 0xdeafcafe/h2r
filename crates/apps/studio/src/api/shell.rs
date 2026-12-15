@@ -17,23 +17,28 @@ use studio_proto::{code, method as m};
 use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
+use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, Doc, Refused};
 
 /// The name the Home tab answers to.
 pub const HOME: &str = "home";
+/// The pinned World page's key (`frame.strip` of `shell.tabs`).
+pub const WORLD: &str = "world";
 
 /// The tabs, in order, and the one in front. `front` is null when the Home
-/// tab is in front.
-pub fn tabs(app: &mut App) -> Value {
-    app.sync_tabs();
+/// tab is in front. A pure read: it does not sync the tabs (the window's
+/// frame does), and `body` is what the last frame drew (null before one).
+pub fn tabs(app: &App) -> Value {
     let front = app.front_doc().filter(|_| !app.home_front()).map(|d| app.doc_id(d));
     let tabs: Vec<Value> = app.tabs().iter().map(|t| app.tab_json(t)).collect();
     json!({
         "front": front,
         "home": app.home_front(),
+        "body": app.frame.body_drawn,
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
+        "frame": app.frame_view(),
     })
 }
 
@@ -124,6 +129,9 @@ fn answer(app: &mut App, doc: Doc, log: Vec<String>) -> Reply {
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
     let map = p.opt_str("map")?;
+    if let Some(page) = p.opt_str("page")? {
+        return open_page(app, p, page, discard);
+    }
     if let Some(asset) = p.opt_str("asset")? {
         if p.has("tag") {
             return Err(err(
@@ -184,13 +192,67 @@ fn open(app: &mut App, p: &P) -> Reply {
     answer(app, shown, log)
 }
 
+/// `shell.open {page}`: a page by its key, as `shell.tabs` lists it under
+/// `frame.strip` ([`App::open_page`], run as [`Action::OpenPage`], the
+/// menu rows' and the strip's own command): `home`, `world`, `tags`,
+/// `scripts` and `cinematics` (or `scripts:<map>`, `cinematics:<map>`), a
+/// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
+/// `packages`, `strings`, `fonts`), a single-instance tab open with
+/// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
+/// `campaigns`, `game-variants`), an open tab's key or id, a tool
+/// document's id that opens it, or an item's id (`film:<path>`,
+/// `shot:<path>`, `forge:<map>:<file>`, `tag:<group>:<path>`, a package,
+/// an item, a voice). There is one of each page: a page
+/// already open comes forward. Any other key is refused with the reason.
+fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
+    if p.has("asset") || p.has("tag") || p.has("map") {
+        return Err(err(code::INVALID_PARAMS, "shell.open takes page alone"));
+    }
+    app.sync_tabs();
+    // An open tab's API id (`doc.*`'s id, `map`) names its page too.
+    let key = match app.find_doc(page) {
+        Some(doc) if !app.is_page_key(page) => app.doc_key(doc),
+        _ => page.to_owned(),
+    };
+    if !app.is_page_key(&key) {
+        let strip: Vec<String> = app.strip_pages().into_iter().map(|p| app.page_key(p)).collect();
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("no page is {page:?} (the strip has: home, {})", strip.join(", ")),
+        ));
+    }
+    let log = run(app, Action::OpenPage(key.clone()), discard)?;
+    app.sync_tabs();
+    app.sync_pages();
+    let view = app.frame_view();
+    let home = view["front"] == HOME;
+    // The tab the page in front is, if it is one (World and the level's
+    // pages are the map's).
+    let front = match app.front_page() {
+        Page::Doc(doc) => Some(doc),
+        Page::World | Page::Scripts | Page::Cinematics => Some(Doc::Map),
+        _ => None,
+    };
+    let tab = front
+        .and_then(|doc| app.tabs().iter().find(|t| t.doc == doc))
+        .map_or(Value::Null, |t| app.tab_json(t));
+    Ok(json!({
+        "page": view["front"].clone(),
+        "front": front.map(|d| app.doc_id(d)),
+        "home": home,
+        "tab": tab,
+        "frame": view,
+        "log": log,
+    }))
+}
+
 /// `shell.dialogs`: every dialog and whether it is open.
 pub fn dialogs(app: &App) -> Reply {
     Ok(json!({"dialogs": app.dialog_list()}))
 }
 
 /// `shell.dialog`: opens (`open` true, the default) or closes a dialog, as
-/// its menu item and its Cancel do. `fields` presets the New map dialog.
+/// its menu item and its Cancel do. `fields` presets the New scenario dialog.
 pub fn dialog(app: &mut App, window: bool, p: &P) -> Reply {
     use crate::app::dialogs::DialogError;
     let id = p.str("id")?;
@@ -235,6 +297,26 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             answer(app, doc, log)
         }
         m::SHELL_CLOSE => {
+            // World is pinned: closing the scenario is `map`'s.
+            if tab_param(p)? == Some(WORLD) {
+                return Err(err(
+                    code::REFUSED,
+                    "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
+                ));
+            }
+            // A link page leaves the strip, as its Close page does; the
+            // page under it shows again.
+            if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {
+                app.close_link_page(page);
+                app.sync_tabs();
+                let view = app.frame_view();
+                return Ok(json!({
+                    "closed": !app.strip_pages().contains(&Page::Link(page)),
+                    "page": view["front"].clone(),
+                    "frame": view,
+                    "log": [],
+                }));
+            }
             let doc = doc_param(app, p)?;
             let log = run(app, Action::CloseDoc(doc), p.bool("discard")?)?;
             app.sync_tabs();

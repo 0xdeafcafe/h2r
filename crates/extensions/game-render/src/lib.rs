@@ -41,6 +41,10 @@ pub mod hud_overlay;
 pub mod loading_host;
 #[cfg(feature = "gpu")]
 pub mod instance_draw;
+#[cfg(feature = "gpu")]
+mod terrain_draw;
+#[cfg(feature = "gpu")]
+mod built_light;
 pub mod lights_agent;
 // Which levels' models read the live probe for their cubes, by the game crates' claims (docs/dev/multi-game.md, "Seams"). The seam lives in `engine` so a game crate registers it without depending on this crate.
 pub use engine::render::live_cubes;

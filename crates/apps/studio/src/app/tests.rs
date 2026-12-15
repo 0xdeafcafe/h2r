@@ -1,6 +1,7 @@
 //! App state and commands without a window, on the scenario crate's
 //! invented cache (no game data).
 use super::*;
+use super::edit_owner::EditOwner;
 use scenario_edit::{Command, Value, fixture};
 
 struct Temp(PathBuf);
@@ -175,7 +176,7 @@ fn undo_and_redo_go_through_actions() {
     app.dispatch(Action::Redo);
     assert_eq!(flag_x(&app), x0 + 5.0);
     app.dispatch(Action::Redo);
-    assert!(matches!(app.status(), Some(Status::Info(m)) if m == "nothing to redo"));
+    assert!(matches!(app.status(), Some(Status::Info(m)) if m.starts_with("nothing to redo; unsaved changes in")));
 }
 
 #[test]
@@ -218,6 +219,80 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     }
     assert_eq!(weapons(&app), n);
     assert!(!app.is_dirty());
+}
+
+/// The keys' and the Edit menu's placement edits need World in front with
+/// its viewport or Outliner holding the keys: behind a link page they are
+/// off and the selection, one placement or several, waits for the return
+/// to World.
+#[test]
+fn placement_edits_need_world_in_front_and_keep_the_selection_behind_a_page() {
+    use super::commands::MenuCommand;
+    use super::shell::{LinkPage, Page};
+    let t = Temp::new("hidden-delete");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_eq!(app.front_page(), Page::World);
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    let one = vec![(BlockKind::Weapons, 0)];
+    let many = vec![(BlockKind::Weapons, 0), (BlockKind::NetgameFlags, 0)];
+    for picked in [one, many] {
+        app.dispatch(Action::SelectMany(picked.clone()));
+        assert_eq!(app.session.selection(), picked);
+        app.frame.placement_keys = true;
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            assert!(c.item(&app).action.is_some(), "{c:?} runs in World with the keys");
+        }
+        // No viewport or Outliner focus: off, with the reason.
+        app.frame.placement_keys = false;
+        assert_eq!(MenuCommand::Delete.item(&app).off, Some("Click the viewport or the Outliner first"));
+        app.frame.placement_keys = true;
+
+        app.dispatch(Action::OpenFonts);
+        app.sync_pages();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+        assert_eq!(app.placement_edit_refusal(true), Some("Switch to World"));
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            let item = c.item(&app);
+            assert!(item.action.is_none(), "{c:?} is off behind Fonts");
+            assert_eq!(item.off, Some("Switch to World"));
+        }
+        assert_eq!(app.session.selection(), picked, "the selection waits behind the page");
+        assert_eq!(weapons(&app), n);
+
+        app.dispatch(Action::OpenPage("world".into()));
+        assert_eq!(app.front_page(), Page::World);
+        assert_eq!(app.session.selection(), picked, "World comes back with its selection");
+        assert!(MenuCommand::Delete.item(&app).action.is_some());
+    }
+}
+
+/// The Outliner draws Properties for what the inspector shows, a pick on
+/// open sky or the sun included: from an empty selection, and after a
+/// placement was selected (the sky pick clears it).
+#[test]
+fn the_outliner_shows_properties_for_a_sky_or_sun_pick() {
+    use crate::app::environment::SkyPick;
+    use crate::ui::inspector::has_scene_pick;
+    let t = Temp::new("sky-properties");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert!(!has_scene_pick(&app), "nothing picked");
+    for pick in [SkyPick::Sky, SkyPick::Clouds, SkyPick::Sun] {
+        app.pairing.environment.picked = Some(pick);
+        assert!(has_scene_pick(&app), "{pick:?} from an empty selection");
+        app.pairing.environment.picked = None;
+    }
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    assert!(has_scene_pick(&app), "a placement");
+    // A click on open sky: the selection clears and the sky is picked.
+    app.dispatch(Action::Select(None));
+    app.pairing.environment.picked = Some(SkyPick::Sky);
+    assert!(app.session.selected().is_none());
+    assert!(has_scene_pick(&app), "the sky after a placement");
 }
 
 /// The add menu places through the placing tool's own path
@@ -373,6 +448,50 @@ fn the_log_is_bounded_and_suggests_save_names() {
 
 // ---------- playlists ----------
 
+/// Blind review #35: the Playlists page with no file is the page, not an
+/// untitled document: the tab says Playlists, Save is off with the same
+/// reason as Save playlist file, and only the list shows the empty state.
+#[test]
+fn an_empty_playlists_page_is_no_document() {
+    use crate::app::panel_state::{Panel, State};
+    let mut app = App::new();
+    app.open_page("playlists").unwrap();
+    assert_eq!(app.doc_title(Doc::Playlists), "Playlists");
+    assert_eq!(app.save_action().unwrap_err(), crate::app::shell::NO_PLAYLIST_FILE);
+    let quiet = |s: State| matches!(s, State::Empty(e) if e.quiet);
+    assert!(!quiet(app.panel_state(Panel::PlaylistEntries)), "the entries ask for the file, once");
+    assert!(quiet(app.panel_state(Panel::PlaylistList)) && quiet(app.panel_state(Panel::PlaylistInspector)));
+    app.dispatch(Action::NewDefaultHopper);
+    assert_eq!(app.doc_title(Doc::Playlists), "untitled playlists");
+    assert!(app.save_action().is_ok());
+}
+
+/// Blind review #41 and #42: a playlist's receipts name it and what
+/// changed: removing it says so and how to bring it back, Undo removal
+/// does, and Undo and Redo name the field and the playlist and bring that
+/// playlist forward.
+#[test]
+fn playlist_receipts_name_the_playlist_and_the_change() {
+    let mut app = App::new();
+    app.dispatch(Action::NewDefaultHopper);
+    let last = |app: &App| app.log().last().map(|l| l.status.text().to_owned()).unwrap_or_default();
+    let was = app.hoppers.hoppers().unwrap()[0].clone();
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Clear { playlist: 0 }));
+    let said = last(&app);
+    assert!(said.starts_with("Rumble Pit: removed when the file is saved") && said.contains("Undo removal"), "{said}");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Restore { playlist: 0 }));
+    assert_eq!(last(&app), "Rumble Pit: brought back");
+    assert_eq!(app.hoppers.hoppers().unwrap()[0], was, "back whole");
+    app.dispatch(Action::EditPlaylist(PlaylistEdit::Description { playlist: 0, text: "AB".into() }));
+    assert_eq!(last(&app), "Rumble Pit: description set");
+    app.hopper_selected = 5;
+    app.dispatch(Action::UndoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Undid Description change in Rumble Pit");
+    assert_eq!(app.hopper_selected, 0, "the playlist it changed comes forward");
+    app.dispatch(Action::RedoIn(ToolKind::Playlists));
+    assert_eq!(last(&app), "Redid Description change in Rumble Pit");
+}
+
 fn hopper_file(t: &Temp) -> PathBuf {
     let p = t.0.join("multiplayer_hopper.dat");
     std::fs::write(&p, hopper_edit::fixture::sample().build()).unwrap();
@@ -449,6 +568,71 @@ fn quitting_asks_about_each_tool_with_unsaved_edits() {
     assert!(!app.should_quit());
     app.resolve(Answer::Discard);
     assert!(app.pending().is_none() && app.should_quit());
+}
+
+/// Blind-5 ux #5: Undo on the Skulls page takes the skull set's newest
+/// edit, never the playlist edit behind the page; with the set's history
+/// spent it reaches the playlist, names it and brings it forward. A set
+/// holding an edit it has no step for blocks Undo rather than letting a
+/// hidden step jump ahead of it.
+#[test]
+fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
+    use super::game_setup::{SetupAction, skulls::SkullsEdit};
+    use super::shell::Page;
+    let t = Temp::new("undo-skulls-first");
+    let mut app = app_with(&t);
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    app.open_page("skulls").unwrap();
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true })));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::Skulls)));
+    assert_eq!(app.edit_menu_text(true), "Undo in My skulls");
+    app.dispatch(Action::Undo);
+    assert!(app.game_setup.skulls.set.on.is_empty() && !app.doc_dirty(Doc::Skulls));
+    assert!(app.tool_dirty(ToolKind::Playlists), "the playlist edit is untouched");
+    assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
+    app.dispatch(Action::Redo);
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    // A name typed letter by letter is one step.
+    for name in ["W", "Wi", "Win"] {
+        app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Name(name.into()))));
+    }
+    app.dispatch(Action::Undo);
+    assert_eq!(app.game_setup.skulls.set.name, "My skulls");
+    assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+    app.dispatch(Action::Undo);
+    assert!(!app.doc_dirty(Doc::Skulls), "the Switch went back too");
+    // An edit with no step: nothing behind the page is taken.
+    app.game_setup.skulls.set.description = Some("untracked".into());
+    assert_eq!(app.edit_owner(true), None, "the set's own edit comes before the playlist's");
+    assert!(app.edit_menu_text(true).starts_with("Nothing to undo in Skulls"), "{}", app.edit_menu_text(true));
+    app.game_setup.skulls.set.description = None;
+    // The set clean and its history spent: Undo reaches the playlist.
+    assert!(!app.doc_dirty(Doc::Skulls));
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Playlists)));
+    app.dispatch(Action::Undo);
+    assert!(!app.tool_dirty(ToolKind::Playlists));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
+}
+
+/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// the row Quit asks about, rather than saying it holds nothing.
+#[test]
+fn the_pending_edits_drawer_lists_unsaved_documents() {
+    use super::panel_state::{Panel, State};
+    use super::pending_edits::{PendingEdit, Scope};
+    let t = Temp::new("drawer-unsaved");
+    let mut app = app_with(&t);
+    assert!(app.unsaved_rows().is_empty());
+    assert!(matches!(app.panel_state(Panel::Patches), State::Empty(_)));
+    app.dispatch(Action::NewDefaultHopper);
+    app.hoppers.edit(|h| h[0].title = "Changed".into());
+    let rows = app.unsaved_rows();
+    assert_eq!(rows.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>(), app.pending_edits(Scope::Exit));
+    assert_eq!(rows[0].0, PendingEdit::Tool(ToolKind::Playlists));
+    assert_eq!(rows[0].1, "Playlists");
+    assert_eq!(app.panel_state(Panel::Patches), State::Ready);
 }
 
 // ---------- packages and Halo 1 ----------
@@ -621,20 +805,77 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
 }
 
 #[test]
-fn save_rewrites_the_last_standalone_output() {
+fn export_map_writes_a_copy_and_save_keeps_its_destination() {
     let t = Temp::new("save-standalone");
     let map = t.map("example", &fixture::fixture());
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
+    let before = app.save_target();
     let output = t.0.join("mine.map");
     move_flag(&mut app, 7.0);
-    app.dispatch(Action::SaveMapAs(output.clone()));
-    assert_eq!(app.save_target(), SaveTarget::File(output.clone()));
+    app.dispatch(Action::ExportMap(output.clone()));
+    assert_eq!(app.save_target(), before, "the export is a copy, not the next Save's file");
     let first = std::fs::read(&output).unwrap();
     move_flag(&mut app, 9.0);
     app.dispatch(Action::Save);
+    assert_eq!(std::fs::read(&output).unwrap(), first, "Save leaves the exported copy alone");
+    assert_eq!(std::fs::read(&map).unwrap(), fixture::fixture());
+
+    // Save As is what moves the destination.
+    let mine = t.0.join("save-as.map");
+    app.dispatch(Action::SaveMapAs(mine.clone()));
+    assert_eq!(app.save_target(), SaveTarget::File(mine.clone()));
+    let saved = std::fs::read(&mine).unwrap();
+    move_flag(&mut app, 5.0);
+    app.dispatch(Action::Save);
     assert!(!app.is_dirty());
-    assert_ne!(std::fs::read(output).unwrap(), first);
+    assert_ne!(std::fs::read(&mine).unwrap(), saved);
+    assert_eq!(std::fs::read(output).unwrap(), first);
+}
+
+#[test]
+fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
+    let t = Temp::new("save-placement");
+    let map = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(map.clone()));
+    move_flag(&mut app, 7.0);
+    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+        panic!("a disc map saves to the edit target: {:?}", app.save_target());
+    };
+
+    // Save does not claim the move: it names it and asks for Export map.
+    app.dispatch(Action::Save);
+    let said = match app.status() {
+        Some(Status::Error(m)) => m.clone(),
+        other => panic!("Save claimed success: {other:?}"),
+    };
+    assert!(said.starts_with("Not saved") && said.contains("placements"), "{said}");
+    assert!(said.contains(&id) && said.contains("Export map"), "{said}");
+    assert!(app.take_export_offer());
+    assert!(!app.take_export_offer(), "the window opens it once");
+    assert!(app.is_dirty(), "the move is still unsaved");
+    assert_eq!(app.session.edits_beyond_lines(), ["placements"]);
+
+    // Reopened as it is on disk, the flag is where the disc has it, as
+    // Save said: nothing claimed the move.
+    let mut reopened = app_with(&t);
+    reopened.dispatch(Action::OpenSource(map.clone()));
+    assert!((flag_x(&reopened) - 7.0).abs() > 1e-6);
+
+    // Quitting: Save leaves the move, so the question stays and says why;
+    // Export map writes it and Quit goes on.
+    app.dispatch(Action::Quit);
+    assert!(!app.should_quit());
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    assert_eq!(app.pending(), Some(&Action::Quit), "the move is not saved, so the question stays");
+    let out = t.0.join("exported.map");
+    app.resolve(Answer::SaveAs(out.clone()));
+    assert!(app.should_quit());
+    let mut check = app_with(&t);
+    check.dispatch(Action::OpenSource(out));
+    assert!((flag_x(&check) - 7.0).abs() < 1e-6, "the export holds the move");
     assert_eq!(std::fs::read(map).unwrap(), fixture::fixture());
 }
 
@@ -1403,6 +1644,11 @@ fn tag_bookmarks_survive_restart_and_scope_visits_by_source_and_level() {
     assert!(again.saved_tags(true).iter().all(|&t| t != id));
 }
 
+/// The rows of the unsaved-edits list the held action shows.
+fn pending_labels(app: &App) -> Vec<String> {
+    app.pending_list().map(|l| l.edits.iter().map(|e| e.label(app)).collect()).unwrap_or_default()
+}
+
 #[test]
 fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     let t = Temp::new("exit-drafts");
@@ -1417,7 +1663,7 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     assert!(!app.should_quit());
     app.dispatch(Action::RestartStudio);
     assert_eq!(app.pending(), Some(&Action::RestartStudio));
-    assert!(app.pending_drafts().unwrap().iter().any(|name| name.contains("paint")));
+    assert!(pending_labels(&app).iter().any(|name| name.contains("paint")));
     app.resolve(Answer::Cancel);
     assert!(!app.should_quit());
     app.pixels_open("ui/paint", None).unwrap();
@@ -1429,14 +1675,109 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     font.set_metrics(u16::from(b'A'), Some(6), None, None).unwrap();
     app.font_edit.open = Some(font);
     app.dispatch(Action::Quit);
-    assert_eq!(app.pending_drafts().unwrap(), ["Font · test-8"]);
+    assert_eq!(pending_labels(&app), ["Font · test-8"]);
     app.resolve(Answer::Cancel);
     assert!(app.font_edit.open.as_ref().unwrap().unsaved());
     app.dispatch(Action::Quit);
     app.rules.text.push_str(" changed");
     app.resolve(Answer::Discard);
     assert!(!app.should_quit(), "a new draft needs a fresh confirmation");
-    assert_eq!(app.pending_drafts().unwrap().len(), 2);
+    assert_eq!(pending_labels(&app).len(), 2);
     app.resolve(Answer::Discard);
     assert!(app.should_quit());
+}
+
+/// The edit owner's one answer (`app::edit_owner`): the menu, the key and
+/// the prompt agree. An editor with unsaved changes either has a step to
+/// undo, or Undo's text names it.
+fn assert_edit_agrees(app: &App) {
+    use super::commands::MenuCommand;
+    assert_eq!(app.can_undo(), app.edit_owner(true).is_some());
+    assert_eq!(app.can_redo(), app.edit_owner(false).is_some());
+    assert_eq!(MenuCommand::Undo.item(app).action.is_some(), app.can_undo(), "the menu enables Undo on the owner");
+    assert_eq!(MenuCommand::Redo.item(app).action.is_some(), app.can_redo());
+    if app.is_dirty() {
+        let named = app.dirty_names();
+        assert!(!named.is_empty(), "dirty means a name to show");
+        let text = app.edit_menu_text(true);
+        assert!(
+            app.can_undo() || named.iter().all(|n| text.contains(n.as_str())),
+            "dirty with nothing to undo must say who: {text}"
+        );
+    } else {
+        assert!(app.dirty_names().is_empty());
+    }
+}
+
+#[test]
+fn undo_and_discard_ask_the_same_owner() {
+    let t = Temp::new("edit-owner");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_edit_agrees(&app);
+    assert_eq!(app.edit_menu_text(true), "Nothing to undo");
+
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
+    assert_edit_agrees(&app);
+    assert!(app.is_dirty() && app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    assert_eq!(app.dirty_names(), ["example".to_string()]);
+    assert_eq!(app.edit_menu_text(true), "Undo in example");
+}
+
+#[test]
+fn undo_reaches_the_map_from_a_tool_whose_own_stack_is_empty() {
+    let t = Temp::new("edit-owner-front");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    // The Hud tool has no stack of its own, and the map is dirty: Undo
+    // finds the map's step rather than saying there is nothing.
+    app.tool = ToolKind::Hud;
+    assert_edit_agrees(&app);
+    assert!(app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert!(!app.is_dirty());
+    assert_edit_agrees(&app);
+    assert!(app.can_redo());
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Tool(ToolKind::Scenario)));
+}
+
+#[test]
+fn other_dirty_editors_are_named_in_the_prompt_list() {
+    let t = Temp::new("edit-owner-others");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
+    assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
+    assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
+}
+
+#[test]
+fn a_cross_editor_undo_brings_its_owner_forward_and_redo_runs_there() {
+    use super::commands::MenuCommand;
+    let t = Temp::new("edit-owner-forward");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    app.tool = ToolKind::Hud;
+    // The menus name the editor behind the one in front.
+    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo in example");
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert_eq!(app.tool, ToolKind::Scenario, "the map comes to the front with its step");
+    assert_eq!(app.status().map(|s| s.text().to_owned()).as_deref(), Some("Undid in example"));
+    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo in example");
+    app.dispatch(Action::Redo);
+    assert!((flag_x(&app) - (x0 + 5.0)).abs() < 1e-6, "Redo works from the owner in front");
 }

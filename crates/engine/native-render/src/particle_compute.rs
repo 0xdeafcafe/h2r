@@ -594,6 +594,36 @@ pub struct ParticleDraw {
     /// The lit draw: the sun and the smoke's shadow on the colour
     /// ([`ParticleDraw::w_buffered_lit`]), with their bindings.
     lit: bool,
+    /// The soft draw ([`ParticleDraw::w_buffered_soft`]): it reads the
+    /// scene's depth (binding 17) and draws in a pass that holds the depth
+    /// attachment read-only.
+    soft: bool,
+}
+
+/// The soft entry of a draw's non-W fragment entry (`particle_draw.wgsl`,
+/// the `*_soft` entries), lit names included; `None` for a blend with none
+/// (one that writes depth, [`DrawPlan::depth_write`]).
+pub fn soft_fragment(entry: &str) -> Option<&'static str> {
+    Some(match entry {
+        "fs" => "fs_soft",
+        "fs_tested" => "fs_tested_soft",
+        "fs_colour_alpha_tested" => "fs_colour_alpha_tested_soft",
+        "fs_own_alpha" => "fs_own_alpha_soft",
+        "fs_additive_tint" => "fs_additive_tint_soft",
+        "fs_tint_tested" => "fs_tint_tested_soft",
+        "fs_distortion" => "fs_distortion_soft",
+        "fs_lit_tested" => "fs_lit_tested_soft",
+        "fs_lit_colour_alpha_tested" => "fs_lit_colour_alpha_tested_soft",
+        "fs_lit_tint_tested" => "fs_lit_tint_tested_soft",
+        _ => return None,
+    })
+}
+
+/// Whether a system of `blend` draws soft under the Soft Particles row:
+/// every blend but the one that writes depth (`particle_alphatest`), whose
+/// pass must write the depth attachment and is drawn hard.
+pub fn soft_blend(blend: Blend) -> bool {
+    !blend.plan().depth_write
 }
 
 /// A system's draw bindings: its two particle buffers, the view and the
@@ -626,8 +656,28 @@ impl ParticleDraw {
     /// smoke's opacity map besides (`crate::particle_light::bindings`).
     /// Unlit, it is [`ParticleDraw::w_buffered`].
     pub fn w_buffered_lit(device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, blend: Blend, lit: bool) -> Self {
+        Self::w_buffered_soft(device, color, depth, blend, lit, false)
+    }
+
+    /// [`ParticleDraw::w_buffered_lit`], soft when `soft` and the blend
+    /// draws soft ([`soft_blend`]): the `*_soft` entries
+    /// ([`soft_fragment`]), which read the scene's depth at binding 17 and
+    /// fade by it (docs/engine/native-render/objects/native-particles.md,
+    /// "Soft particles"). The main pipeline tests no depth on the
+    /// attachment (the fade drops what is behind); the early one
+    /// (`vs_early`) tests it as before. The pass must hold the depth
+    /// attachment read-only ([`ParticleDraw::soft`]).
+    pub fn w_buffered_soft(
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        blend: Blend,
+        lit: bool,
+        soft: bool,
+    ) -> Self {
         let lit = lit && crate::particle_light::lit_blend(blend);
-        Self::with_fragment(device, color, Some(depth), blend, true, wgpu::StencilState::default(), lit)
+        let soft = soft && soft_blend(blend);
+        Self::build(device, color, Some(depth), blend, true, wgpu::StencilState::default(), lit, soft)
     }
 
     /// [`ParticleDraw::w_buffered`] under `stencil`, the guest draw's
@@ -651,12 +701,33 @@ impl ParticleDraw {
         stencil: wgpu::StencilState,
         lit: bool,
     ) -> Self {
+        Self::build(device, color, depth, blend, w_buffered, stencil, lit, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: Option<wgpu::TextureFormat>,
+        blend: Blend,
+        w_buffered: bool,
+        stencil: wgpu::StencilState,
+        lit: bool,
+        soft: bool,
+    ) -> Self {
         let module = draw_module(device, "particle draw");
         let mut plan = blend.plan();
         if lit {
             plan.fragments = plan.fragments.map(crate::particle_light::lit_fragment);
         }
-        let build = |vertex: &str, fragment: &str| {
+        // The soft entry, where the draw is W-buffered on a depth target and
+        // the blend has one.
+        let soft_entry = soft
+            .then(|| soft_fragment(plan.fragments[0]))
+            .flatten()
+            .filter(|_| w_buffered && depth.is_some() && !plan.depth_write);
+        let compare = |tested: bool| if tested { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always };
+        let build = |vertex: &str, fragment: &str, tested: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particle draw"),
                 layout: None,
@@ -670,7 +741,7 @@ impl ParticleDraw {
                 depth_stencil: depth.map(|format| wgpu::DepthStencilState {
                     format,
                     depth_write_enabled: Some(plan.depth_write),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_compare: Some(compare(tested)),
                     stencil: stencil.clone(),
                     bias: Default::default(),
                 }),
@@ -689,12 +760,27 @@ impl ParticleDraw {
                 cache: None,
             })
         };
-        let pipeline = build("vs", plan.fragments[usize::from(w_buffered)]);
+        if let Some(entry) = soft_entry {
+            // Soft: the fade drops what is behind the scene's surface, so
+            // the main pipeline tests nothing on the attachment; the early
+            // one keeps the test, its W in the clip z.
+            let pipeline = build("vs_soft", entry, false);
+            let early = Some(build("vs_early_soft", entry, true));
+            return Self { pipeline, early, frame: plan.frame(), lit, soft: true };
+        }
+        let pipeline = build("vs", plan.fragments[usize::from(w_buffered)], true);
         // The depth-less fragment entry, with the depth in the vertex's
         // clip z, for a blend that only tests (a written depth stays the
         // fragment's).
-        let early = (w_buffered && depth.is_some() && !plan.depth_write).then(|| build("vs_early", plan.fragments[0]));
-        Self { pipeline, early, frame: plan.frame(), lit }
+        let early = (w_buffered && depth.is_some() && !plan.depth_write).then(|| build("vs_early", plan.fragments[0], true));
+        Self { pipeline, early, frame: plan.frame(), lit, soft: false }
+    }
+
+    /// Whether the draw is the soft one: it binds the scene's depth
+    /// ([`ParticleDraw::bind_soft`]) and its pass holds the depth attachment
+    /// read-only.
+    pub fn soft(&self) -> bool {
+        self.soft
     }
 
     /// Bind `system` for drawing with `view` (a [`crate::particle_system::View`]
@@ -732,8 +818,29 @@ impl ParticleDraw {
         frame: Option<&wgpu::TextureView>,
         light: Option<&crate::particle_light::LitResources>,
     ) -> DrawBinding {
+        self.bind_soft(device, system, view, texture, sampler, frame, light, None)
+    }
+
+    /// [`ParticleDraw::bind_frame`] with the depths a soft draw reads: the
+    /// scene's (a depth-only view of the pass's depth attachment) and the
+    /// transparent surfaces' (`crate::surface_depth`; with none drawn, any
+    /// depth texture, which the draw then does not read). A soft draw
+    /// without them is a bug: it panics; another ignores them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bind_soft(
+        &self,
+        device: &wgpu::Device,
+        system: &GpuParticles,
+        view: &wgpu::Buffer,
+        texture: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        frame: Option<&wgpu::TextureView>,
+        light: Option<&crate::particle_light::LitResources>,
+        depth: Option<(&wgpu::TextureView, &wgpu::TextureView)>,
+    ) -> DrawBinding {
         let frame = self.frame.then(|| frame.expect("a distortion draw binds the frame copy"));
         let light = self.lit.then(|| light.expect("a lit draw binds the sun and the smoke"));
+        let depth = self.soft.then(|| depth.expect("a soft draw binds the scene's and the surfaces' depths"));
         let groups = |pipeline: &wgpu::RenderPipeline| {
             let layout = pipeline.get_bind_group_layout(0);
             [0, 1].map(|i: usize| {
@@ -749,6 +856,10 @@ impl ParticleDraw {
                 }
                 if let Some(light) = light {
                     entries.extend(light.entries());
+                }
+                if let Some((scene, surfaces)) = depth {
+                    entries.push(wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(scene) });
+                    entries.push(wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(surfaces) });
                 }
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("particle draw"),

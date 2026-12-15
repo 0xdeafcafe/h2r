@@ -739,7 +739,7 @@ fn dispatch(
         }
         if let Some((why, kind)) = &stopped {
             release(&job);
-            let _ = tx.send(Event::NotSent(i, why.clone(), *kind));
+            let _ = tx.send(Event::NotSent(i, why.clone(), kind));
             continue;
         }
         if let Some((bytes, meta)) = cached(&job.dir) {

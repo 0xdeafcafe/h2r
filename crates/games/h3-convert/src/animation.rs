@@ -932,9 +932,14 @@ fn pull(
     }
     let what = format!("{}: inherited {}", g.path, anim.name);
     match encode(&anim.clip, anim.screen.is_some(), &what) {
-        Ok((blob, ..)) if blob.len() <= ANIMATION_CACHE_MIN && g.animations.len() < i16::MAX as usize => {}
+        Ok((blob, ..)) if blob.len() <= ANIMATION_BLOB_MAX && g.animations.len() < i16::MAX as usize => {}
+        Ok((blob, ..)) if blob.len() > ANIMATION_BLOB_MAX => {
+            lose("inherited animations over the animation cache bound (ANIMATION_BLOB_MAX)", 1);
+            f.added.insert((k, j), None);
+            return None;
+        }
         Ok(_) => {
-            lose("inherited animations over the animation cache or the 32767 limit", 1);
+            lose("inherited animations over the 32767 limit", 1);
             f.added.insert((k, j), None);
             return None;
         }
@@ -1340,13 +1345,29 @@ fn ik_blocks(list: &[(String, String)]) -> Vec<Block> {
 /// animation larger than this has a resource of its own.
 pub const RESOURCE_TARGET: usize = 0x8000;
 
-/// The smallest animation cache: `0x123230` sizes it 4 MiB for a campaign
-/// or multiplayer map and 3 MiB for the others, and the load `0x1237e0`
-/// reads a whole resource into it. A resource the cache cannot hold is
-/// not allocated (`0x1234a0` gives none after three flushes), and the load
-/// reads it to an address made from that none: an unmapped write in the
-/// job worker. No one animation may be larger.
-pub const ANIMATION_CACHE_MIN: usize = 0x30_0000;
+/// The most bytes one animation's blob may hold. The guest loads a whole
+/// resource into its animation cache to play any animation in it (`0x1237e0`),
+/// and a blob over [`RESOURCE_TARGET`] has a resource of its own. The cache
+/// fits itself to the loaded map's largest resource: retail's store (4 MiB
+/// in memory mode 1, 3 MiB in modes 2 to 5) plus the resource, carved from
+/// the map's arena depth (docs/engine/sim-anim/animation-cache.md,
+/// `fit_to_map`). No guest index caps the size: the cache's handles index
+/// `0x200` entries, not pages or bytes, a record's offset and a resource's
+/// size are `u32`, and the allocator's page count is an `i32`. What bounds
+/// a resource is the arena: the arena less retail's larger mode store.
+/// A blob over this can never load and is refused.
+pub const ANIMATION_BLOB_MAX: usize = (map::arena::ARENA.end - map::arena::ARENA.start) as usize - 0x40_0000;
+
+/// Refuses an animation whose blob of `len` bytes no animation cache can
+/// hold, naming the animation and [`ANIMATION_BLOB_MAX`].
+pub(crate) fn check_blob(len: usize, what: &str) -> Result<()> {
+    if len > ANIMATION_BLOB_MAX {
+        return Err(Error::Unsupported(format!(
+            "{what}: {len} bytes of keys, more than the animation cache can hold ({ANIMATION_BLOB_MAX:#x}, the map arena less the largest mode store)"
+        )));
+    }
+    Ok(())
+}
 
 /// The graph's animations packed into resources of at most
 /// [`RESOURCE_TARGET`] bytes, in order: each animation's resource index
@@ -1402,12 +1423,7 @@ pub fn convert_with(g: &Graph, sounds: &[Option<map::TagId>]) -> Result<(Block, 
     for anim in &g.animations {
         let what = format!("{}: {}", g.path, anim.name);
         let (blob, static_size, animated_size) = encode(&anim.clip, anim.screen.is_some(), &what)?;
-        if blob.len() > ANIMATION_CACHE_MIN {
-            return Err(Error::Unsupported(format!(
-                "{what}: {} bytes of keys, more than the animation cache holds ({ANIMATION_CACHE_MIN:#x})",
-                blob.len()
-            )));
-        }
+        check_blob(blob.len(), &what)?;
         blobs.push(blob);
         sizes.push((static_size, animated_size));
     }

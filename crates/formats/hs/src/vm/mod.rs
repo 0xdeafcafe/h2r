@@ -9,13 +9,15 @@
 //! `docs/formats/hs/hs_vm.md`.
 //!
 //! Host policies that the retail engine does not have (and that therefore
-//! report a [`Fault`] instead of corrupting memory): the 1,024-byte frame
-//! stack is bounded, one thread execution is bounded in steps, and a null
-//! cast or evaluator is an error rather than a call to address 0.
+//! report a [`Fault`] instead of corrupting memory): the frame stack is
+//! bounded, one thread execution is bounded in steps, and a null cast or
+//! evaluator is an error rather than a call to address 0. The stores and
+//! bounds are [`VmLimits`], sized by the map at load.
 mod convert;
 mod engine;
 mod eval;
 mod image;
+mod limits;
 pub mod mock;
 mod state;
 mod suspend;
@@ -28,6 +30,9 @@ pub use engine::{
 };
 pub use eval::{ArgumentStep, argument_step};
 pub use image::{Native, SLEEP_UNTIL_INDEX, VmImage};
+pub use limits::{
+    LimitError, Need, RETAIL_GLOBAL_CELLS, RETAIL_THREADS, STACK_BYTES, STEP_LIMIT, Store, VmLimits,
+};
 pub use thread::{Category, DORMANT, FINISHED, Schedule, ScheduleSlot, Thread, ThreadState};
 pub use state::{StateError, VmState};
 pub use suspend::{Answer, Pass, PendingCall, Started};
@@ -40,36 +45,6 @@ use thread::{Dest, FIRST_ENTRY, Pool};
 
 /// External globals occupy the first `0x41d` global cells (`0x00208ff0`).
 pub const EXTERNAL_GLOBALS: usize = 0x41d;
-/// Inline frame stack per thread (retail's, [`VmLimits::RETAIL`]).
-pub const STACK_BYTES: usize = 0x400;
-/// Host bound on evaluator dispatches in one thread execution. Retail
-/// evaluation cannot loop without sleeping, so hitting this is a fault.
-pub const STEP_LIMIT: usize = 1 << 20;
-
-/// What bounds a script run: retail's numbers are [`Self::RETAIL`], and a
-/// larger value is a parameter of the VM ([`Vm::with_limits`]), not new
-/// code (docs/engine/sim-rewrite.md, "Headroom").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VmLimits {
-    /// Thread pool slots (retail `0x140`).
-    pub thread_slots: usize,
-    /// Bytes of frames one thread may stack (retail `0x400`).
-    pub stack_bytes: usize,
-    /// Evaluator dispatches in one thread execution before a fault.
-    pub step_limit: usize,
-}
-impl VmLimits {
-    pub const RETAIL: Self = Self {
-        thread_slots: thread::THREAD_CAPACITY,
-        stack_bytes: STACK_BYTES,
-        step_limit: STEP_LIMIT,
-    };
-}
-impl Default for VmLimits {
-    fn default() -> Self {
-        Self::RETAIL
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum VmError {
@@ -150,7 +125,7 @@ impl fmt::Display for VmError {
                 )
             }
             Self::CastMask { index } => write!(f, "object cast {index} has no type mask"),
-            Self::StackOverflow => f.write_str("thread stack exceeds 1024 bytes"),
+            Self::StackOverflow => f.write_str("thread stack exceeds its byte limit"),
             Self::StepLimit => f.write_str("thread exceeded the step limit"),
             Self::ThreadPoolFull => f.write_str("thread pool is full"),
             Self::GlobalIndex(i) => write!(f, "global index {i:#06x} out of range"),
@@ -222,18 +197,29 @@ pub struct Vm<'a> {
 
 impl<'a> Vm<'a> {
     /// `hs_runtime_initialize` (`0x00208ff0`): empty thread pool, zeroed
-    /// external and scenario global cells, scheduler disabled.
+    /// external and scenario global cells, scheduler disabled. The limits
+    /// are the scenario's own ([`VmLimits::for_scenario`]): retail's for a
+    /// retail map.
     pub fn new(scenario: &'a Scenario, catalog: &'a Catalog, image: &'a VmImage) -> Self {
-        Self::with_limits(scenario, catalog, image, VmLimits::RETAIL)
+        Self::build(scenario, catalog, image, VmLimits::for_scenario(scenario))
     }
 
-    /// [`Self::new`] under `limits`.
+    /// [`Self::new`] under `limits`. A scenario the limits do not hold is
+    /// refused by name before anything runs.
     pub fn with_limits(
         scenario: &'a Scenario,
         catalog: &'a Catalog,
         image: &'a VmImage,
         limits: VmLimits,
-    ) -> Self {
+    ) -> Result<Self, LimitError> {
+        limits.admit(scenario)?;
+        Ok(Self::build(scenario, catalog, image, limits))
+    }
+
+    /// The thread pool grows to `limits.thread_slots` as threads are made;
+    /// the global cells are the engine's and one per scenario global; the
+    /// nodes are the scenario's own table.
+    fn build(scenario: &'a Scenario, catalog: &'a Catalog, image: &'a VmImage, limits: VmLimits) -> Self {
         Self {
             limits,
             scenario,

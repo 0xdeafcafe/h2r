@@ -387,6 +387,10 @@ pub const ENGINE_DATA: &[(FourCC, &[u32], u32)] = &[
 /// window. Keep their typed editor definitions, and cover just the words
 /// containing them in both inferred and definition-derived layouts.
 pub(crate) fn mark_inline_words(group: FourCC, root: &mut Struct) {
+    if &group.0 == b"scnr" {
+        mark_level_text(root);
+        return;
+    }
     let (path, offsets, stride): (&[u32], &[u32], u32) = match &group.0 {
         b"jmad" => (&[0xb4], &[0, 4], 0x18), // both pairs of quaternion components
         // The inline pixel shader starts at +6. Its bytes 0x2a..0x2e
@@ -403,6 +407,26 @@ pub(crate) fn mark_inline_words(group: FourCC, root: &mut Struct) {
     if element.size == stride {
         for &offset in offsets {
             element.fields.insert(offset, Field::Word);
+        }
+    }
+}
+
+/// The wide text of a scenario's level records (`scnr +0x398`): nine
+/// languages of a 32-character name, then nine of a 128-character
+/// description, from `+0x10` of a campaign record (`+0x8`, `0xb50` bytes) and
+/// `+0xc` of a multiplayer one (`+0x10`, `0xc64` bytes). Two CJK characters
+/// make a word inside the metadata window (U+53CD then U+800C reads
+/// `0x800c53cd`), so every word of the text is plain data. Retail text
+/// marks five of them by inference; a level whose text is not retail's
+/// puts such a pair anywhere.
+fn mark_level_text(root: &mut Struct) {
+    let Some(Field::Block(level)) = root.fields.get_mut(&0x398) else { return };
+    for (at, stride, text) in [(0x8, 0xb50, 0x10..0xb50), (0x10, 0xc64, 0xc..0xb4c)] {
+        let Some(Field::Block(record)) = level.fields.get_mut(&at) else { continue };
+        if record.size == stride {
+            for offset in text.step_by(4) {
+                record.fields.insert(offset, Field::Word);
+            }
         }
     }
 }

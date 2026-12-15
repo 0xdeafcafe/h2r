@@ -521,3 +521,169 @@ fn retail_levels_are_covered() {
         }
     }
 }
+
+#[test]
+fn cutting_a_two_sided_link_makes_two_one_sided_links_and_keeps_both_rings() {
+    use pathfind::trim::{NONE, cut_links};
+    // Three squares in a row: two shared sides.
+    let bsp = grid(3, 1, |_, _| 0.0);
+    let pf = generate(&bsp, 0, 4, &Options::default()).unwrap();
+    assert_eq!(pf.sectors.len(), 3);
+    assert_eq!(pf.links.len(), 10);
+    let two_sided: Vec<usize> = (0..pf.links.len())
+        .filter(|&i| pf.links[i].left_sector != NONE && pf.links[i].right_sector != NONE)
+        .collect();
+    assert_eq!(two_sided.len(), 2);
+
+    // Nothing flagged changes nothing, and a flag on a one-sided link is ignored.
+    assert_eq!(cut_links(&pf, &vec![false; pf.links.len()]), pf);
+    let one_sided = (0..pf.links.len()).find(|i| !two_sided.contains(i)).unwrap();
+    let mut only = vec![false; pf.links.len()];
+    only[one_sided] = true;
+    assert_eq!(cut_links(&pf, &only), pf);
+
+    // Cut the first shared side.
+    let mut cut = vec![false; pf.links.len()];
+    cut[two_sided[0]] = true;
+    let cut_pf = cut_links(&pf, &cut);
+    assert_eq!(cut_pf.links.len(), 11);
+    assert_eq!(cut_pf.vertices, pf.vertices);
+    assert_eq!(cut_pf.sectors.len(), 3);
+    assert_eq!(cut_pf.refs, pf.refs);
+    let problems = cut_pf.validate(Some(bsp.surfaces.len()));
+    assert!(problems.is_empty(), "{problems:?}");
+    // Both sectors still walk the same polygon they did.
+    for s in 0..3 {
+        assert_eq!(cut_pf.sector_polygon(s), pf.sector_polygon(s), "sector {s}");
+    }
+    // The cut side is two links now, each with one sector and the old
+    // vertices; the unused side loops on the link itself.
+    let old = pf.links[two_sided[0]];
+    let left = cut_pf.links[two_sided[0]];
+    let right = cut_pf.links[10];
+    assert_eq!((left.left_sector, left.right_sector), (old.left_sector, NONE));
+    assert_eq!((right.left_sector, right.right_sector), (NONE, old.right_sector));
+    for l in [left, right] {
+        assert_eq!((l.vertex1, l.vertex2), (old.vertex1, old.vertex2));
+    }
+    assert_eq!(usize::from(left.reverse_link), two_sided[0]);
+    assert_eq!(usize::from(right.forward_link), 10);
+    // The other shared side is untouched.
+    assert_eq!(cut_pf.links[two_sided[1]], pf.links[two_sided[1]]);
+    assert_eq!(round_trip(&cut_pf), cut_pf);
+
+    // Cutting every link leaves no two-sided link and closed rings.
+    let all = cut_links(&pf, &vec![true; pf.links.len()]);
+    assert_eq!(all.links.len(), 12);
+    assert!(all.links.iter().all(|l| (l.left_sector == NONE) != (l.right_sector == NONE)));
+    let problems = all.validate(Some(bsp.surfaces.len()));
+    assert!(problems.is_empty(), "{problems:?}");
+    for s in 0..3 {
+        assert_eq!(all.sector_polygon(s), pf.sector_polygon(s), "sector {s}");
+    }
+}
+
+#[test]
+fn corridor_keeps_a_native_round_trip_and_separates_stacked_floors() {
+    use pathfind::corridor::{from_quads, walk};
+    use pathfind::trim::cut_links;
+
+    let quad = |x: f32, a, b| [[x, -1., a], [x + 4., -1., b], [x + 4., 1., b], [x, 1., a]];
+    let surfaces = [
+        quad(28., 0., 0.),
+        quad(32., 0., 0.),
+        quad(36., 0., 2.),
+        quad(40., 2., 2.),
+        quad(40., 0., 0.),
+    ];
+    let pf = from_quads(&surfaces).unwrap();
+    assert_eq!(round_trip(&pf), pf);
+    assert_eq!(pf.links.len(), 17);
+    assert_eq!(pf.sector_for_surface(3, 42., 0.), Some(3));
+    assert_eq!(pf.sector_for_surface(4, 42., 0.), Some(4));
+    assert_eq!(walk(&pf, &[0, 1, 2, 3], 1.1).unwrap(), [0, 1, 2, 3]);
+    assert_eq!(walk(&pf, &[3, 2, 1, 0], 1.1).unwrap(), [3, 2, 1, 0]);
+    assert!(walk(&pf, &[3, 4], 1.1).is_err());
+    assert!(walk(&pf, &[0, 1], 2.1).is_err());
+
+    // A cleanly cut portal leaves every ring valid. Connectivity must
+    // actually be checked, even when the table passes validation.
+    let cut: Vec<_> = pf
+        .links
+        .iter()
+        .map(|l| l.left_sector == 1 && l.right_sector == 2)
+        .collect();
+    let split = cut_links(&pf, &cut);
+    assert!(split.validate(Some(5)).is_empty());
+    assert!(walk(&split, &[0, 1, 2, 3], 1.1).is_err());
+    assert!(walk(&split, &[3, 2, 1, 0], 1.1).is_err());
+
+    let mut missing = pf;
+    missing.refs[2] = Ref::NONE;
+    assert!(walk(&missing, &[0, 1, 2, 3], 1.1).is_err());
+}
+
+#[test]
+fn corridor_rejects_bad_support_and_never_welds_a_gap() {
+    use pathfind::corridor::{from_quads, walk};
+
+    let a = [[0., 0., 0.], [2., 0., 0.], [2., 2., 0.], [0., 2., 0.]];
+    let b = a.map(|[x, y, z]| [x + 2., y, z + 0.001]);
+    let separated = from_quads(&[a, b]).unwrap();
+    assert!(walk(&separated, &[0, 1], 1.).is_err());
+    assert!(from_quads(&[a, a]).is_err());
+    let mut bad = a;
+    bad[3][2] = 0.25;
+    assert!(from_quads(&[bad]).is_err());
+    bad[3][2] = f32::NAN;
+    assert!(from_quads(&[bad]).is_err());
+    assert!(from_quads(&[a.map(|[x, y, _]| [x, y, 2. * x])]).is_err());
+}
+
+#[test]
+fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
+    use pathfind::incursion::{OFFSETS, append, flight, tables};
+    let mut pad = level();
+    let prefix = pad.clone();
+    append(&mut pad).unwrap();
+    assert_eq!(&pad.edges[..prefix.edges.len()], prefix.edges.as_slice());
+    assert_eq!(
+        &pad.vertices[..prefix.vertices.len()],
+        prefix.vertices.as_slice()
+    );
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 80);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 272);
+    let pf = round_trip(&tables(&pad, 19).unwrap());
+    let mut used = std::collections::HashSet::new();
+    for index in 1..=4 {
+        for y in OFFSETS {
+            let f = flight(&pf, index, y).unwrap();
+            assert!(
+                f.surfaces
+                    .iter()
+                    .all(|&s| usize::from(s) >= prefix.surfaces.len())
+            );
+            assert!(f.sectors.iter().all(|&s| used.insert(s)));
+        }
+    }
+    let f = flight(&pf, 4, -34).unwrap();
+    let cut = pf
+        .links
+        .iter()
+        .map(|link| link.left_sector == f.sectors[1] && link.right_sector == f.sectors[2])
+        .collect::<Vec<_>>();
+    let broken = pathfind::trim::cut_links(&pf, &cut);
+    assert!(flight(&broken, 4, -34).is_err());
+    assert!(flight(&broken, 1, 23).is_ok());
+    pad.surfaces.last_mut().unwrap().flags = 1;
+    assert!(tables(&pad, 19).is_err());
+}
+
+#[test]
+fn corridor_refuses_guest_overflow_before_mutating_the_pad() {
+    let mut pad = level();
+    pad.planes.resize(0x8000, Plane([0., 0., 1., 0.]));
+    let before = pad.clone();
+    assert!(pathfind::incursion::append(&mut pad).is_err());
+    assert_eq!(pad, before);
+}

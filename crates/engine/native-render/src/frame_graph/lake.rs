@@ -10,8 +10,8 @@
 //! ([`super::Walk::lake_mirror`]) under the view's camera as drawn (a
 //! display frame's blend, each VR eye its own) reflected about the plane
 //! (`mirror::reflected`), with the oblique clip at the water
-//! (`mirror::inputs`), into a target of the scene's size
-//! (`Targets::lake`), at the view's own pixels. It is drawn after the op
+//! (`mirror::inputs`), into a target sized for its readers
+//! (`Targets::lake`, [`target_size`]). It is drawn after the op
 //! before the view's first stage that is layer 8 or draws water
 //! ([`anchor`]), where the copy is taken (`reflections::plan`), and the
 //! water passes read it: the march first, then the mirror at the
@@ -47,6 +47,49 @@ pub struct LakeMirror {
     pub view: u8,
     pub slot: usize,
     pub height: f32,
+    /// All views share the targets. Every reader must allow filtering.
+    pub filtered: bool,
+}
+
+/// Halve each filtered axis even below 720p. A smaller scene
+/// never allocates a larger mirror. Pixel-addressed passes stay 1:1.
+pub(super) fn target_size((w, h): (u32, u32), filtered: bool) -> (u32, u32) {
+    if filtered {
+        (w.div_ceil(2), h.div_ceil(2))
+    } else {
+        (w, h)
+    }
+}
+
+/// A filtered mirror can serve one more display frame at the same
+/// projection. The water still samples it with the current wave field.
+/// Alternate the two heights so both never skip on the same draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Image {
+    pub epoch: u64,
+    pub view: u8,
+    pub height: f32,
+    pub words: [u32; 48],
+    pub scissor: Option<gfx::ScissorRect>,
+    pub options: RenderOptions,
+    pub clear: [f32; 4],
+}
+
+#[derive(Default)]
+pub(super) struct History([Option<(u64, Image)>; PER_VIEW]);
+
+impl History {
+    /// Record only an image that was actually drawn. Even identical
+    /// cameras refresh objects, lighting and sky every other frame.
+    pub fn reuse(&mut self, draw: u64, slot: usize, image: Option<Image>) -> bool {
+        let previous = self.0[slot].take();
+        let Some(image) = image else { return false };
+        if draw % 2 != slot as u64 && previous.is_some_and(|(at, key)| at + 1 == draw && key == image) {
+            return true;
+        }
+        self.0[slot] = Some((draw, image));
+        false
+    }
 }
 
 /// The frame's lake mirrors: for each game view with water planes and an
@@ -57,6 +100,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -
         return Vec::new();
     }
     // Each game view's water planes and its anchor, in op order.
+    let mut filtered = true;
     let mut views: Vec<(u8, Option<usize>, Vec<WaterPlane>)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
@@ -64,6 +108,9 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -
             continue;
         }
         let planes = stage.water_planes();
+        if !planes.is_empty() {
+            filtered &= stage.filtered_water_mirrors();
+        }
         let anchors = stage.layer() == Some(super::reflections::LAYER) || !planes.is_empty();
         let n = match views.iter().position(|(v, _, _)| *v == slot.view) {
             Some(n) => n,
@@ -83,10 +130,27 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -
         let Some(at) = anchor.and_then(|i| i.checked_sub(1)) else { continue };
         let Some(camera) = cameras.get(view) else { continue };
         for (n, height) in choose(&camera, &planes).into_iter().enumerate() {
-            out.push(LakeMirror { at, view, slot: n, height });
+            out.push(LakeMirror { at, view, slot: n, height, filtered });
         }
     }
     out
+}
+
+/// Clip only for a single filtered reader. An additional reader could
+/// sample another part of the mirror, even from a sloped patch of water.
+pub(super) fn scissor(ops: &[FrameOp], cameras: &Cameras, lake: &LakeMirror, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+    if !lake.filtered {
+        return None;
+    }
+    let mut readers = ops.iter().filter_map(|op| match op {
+        FrameOp::Stage { slot, stage } if slot.view == lake.view && slot.slot.in_game_view() && stage.filtered_water_mirrors() => Some(stage),
+        _ => None,
+    });
+    let stage = readers.next()?;
+    if readers.next().is_some() {
+        return None;
+    }
+    stage.water_mirror_scissor(&cameras.get(lake.view)?, lake.height, size)
 }
 
 /// Whether op `i` of `ops` is where game view `view`'s mirrors and copy go
@@ -176,6 +240,24 @@ pub(crate) mod tests {
     use crate::stage::{Stage, StageWork};
     use frame_types::{Slot, SlotAt};
     use gfx::external::ExternalAttachments;
+
+    #[test]
+    fn stationary_filtered_mirrors_rotate_and_invalidate_on_changes() {
+        let image = Image { epoch: 1, view: 0, height: 2.0, words: [0; 48], scissor: None, options: RenderOptions::default(), clear: [0.0; 4] };
+        let mut history = History::default();
+        for draw in 0..8 {
+            let reused = [0, 1].map(|slot| history.reuse(draw, slot, Some(image)));
+            assert_eq!(reused, [draw % 2 == 1, draw != 0 && draw % 2 == 0]);
+        }
+        let mut moved = image;
+        moved.words[7] = 1;
+        for next in [None, Some(moved), Some(Image { view: 1, ..image }), Some(Image { epoch: 2, ..image }),
+            Some(Image { height: 0.5, ..image }), Some(Image { scissor: Some(gfx::ScissorRect::default()), ..image })] {
+            assert!(!history.reuse(8, 0, Some(image)));
+            assert!(!history.reuse(9, 0, next));
+        }
+        assert!(!history.reuse(13, 0, Some(image)));
+    }
 
     /// The invented scene: the camera 10 units above the water at z 0,
     /// looking down at 45 degrees along +x with a 1.2 radian lens, so the
@@ -278,13 +360,16 @@ pub(crate) mod tests {
         assert!(!crate::world::is_water_template("shaders\\shader_templates\\transparent\\one_add"));
     }
 
-    struct Probe(Option<u8>, Vec<WaterPlane>);
+    struct Probe(Option<u8>, Vec<WaterPlane>, bool);
     impl Stage for Probe {
         fn name(&self) -> &'static str {
             "probe"
         }
         fn layer(&self) -> Option<u8> {
             self.0
+        }
+        fn filtered_water_mirrors(&self) -> bool {
+            self.2
         }
         fn water_planes(&self) -> Vec<WaterPlane> {
             self.1.clone()
@@ -295,7 +380,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn stage(view: u8, layer: Option<u8>, planes: Vec<WaterPlane>) -> FrameOp {
-        FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Probe(layer, planes)) }
+        FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Probe(layer, planes, false)) }
     }
 
     pub(crate) fn cameras() -> Cameras {
@@ -307,6 +392,27 @@ pub(crate) mod tests {
             aux: Vec::new(),
             counts: Default::default(),
         }
+    }
+
+    #[test]
+    fn only_filtered_readers_can_share_smaller_mirrors() {
+        let dedicated = || FrameOp::Stage {
+            slot: SlotAt { slot: Slot::Opaque, view: 0 },
+            stage: Box::new(Probe(Some(8), vec![lake([0.0, 60.0], [-40.0, 40.0], 0.0)], true)),
+        };
+        let full = RenderOptions { reflections: Reflections::Full, ..Default::default() };
+        let mut ops = vec![stage(0, Some(7), Vec::new()), dedicated()];
+        let mirrors = plan(&ops, &cameras(), full);
+        assert_eq!(target_size((2560, 1662), mirrors[0].filtered), (1280, 831));
+        assert_eq!(target_size((1921, 1081), true), (961, 541));
+        assert_eq!(target_size((1280, 720), true), (640, 360));
+        assert_eq!(target_size((960, 540), true), (480, 270));
+        assert_eq!(target_size((512, 288), true), (256, 144));
+        assert_eq!(target_size((1920, 540), true), (960, 270));
+        ops.push(stage(1, Some(8), vec![lake([0.0, 60.0], [-40.0, 40.0], 0.0)]));
+        let mixed = plan(&ops, &cameras(), full);
+        assert_eq!(mixed.len(), 2);
+        assert!(mixed.iter().all(|m| target_size((2560, 1662), m.filtered) == (2560, 1662)));
     }
 
     /// Planar and Full plan the view's mirrors after the op before its
@@ -326,7 +432,7 @@ pub(crate) mod tests {
             let planned = plan(&ops, &cameras(), RenderOptions { reflections, ..Default::default() });
             assert_eq!(
                 planned,
-                [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -2.0 }]
+                [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0, filtered: false }, LakeMirror { at: 0, view: 0, slot: 1, height: -2.0, filtered: false }]
             );
         }
         assert!(plan(&ops, &cameras(), RenderOptions::default()).is_empty(), "Retail");
@@ -343,10 +449,10 @@ pub(crate) mod tests {
         let pool = lake([0.0, 60.0], [-40.0, 40.0], 0.0);
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
         let with_layer_8 = vec![stage(0, Some(7), Vec::new()), stage(0, Some(8), Vec::new()), stage(0, Some(15), vec![pool])];
-        assert_eq!(plan(&with_layer_8, &cameras(), planar), [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }]);
+        assert_eq!(plan(&with_layer_8, &cameras(), planar), [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0, filtered: false }]);
         let without = vec![stage(0, Some(7), Vec::new()), stage(0, Some(15), vec![pool])];
         let planned = plan(&without, &cameras(), planar);
-        assert_eq!(planned, [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }]);
+        assert_eq!(planned, [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0, filtered: false }]);
         assert!(anchor(&planned, 0, 1) && !anchor(&planned, 0, 0) && !anchor(&planned, 1, 1));
         let dry = vec![stage(0, Some(7), Vec::new()), stage(0, Some(15), Vec::new())];
         assert!(plan(&dry, &cameras(), planar).is_empty());

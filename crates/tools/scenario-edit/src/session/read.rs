@@ -11,7 +11,7 @@ use super::{
 };
 use crate::edit::History;
 use crate::geometry::{self, Camera};
-use crate::save::MapSource;
+use crate::save::{MapSource, PreviewSnapshot};
 use crate::scenario::{Changes, Scenario};
 use crate::scene::{Scene, SceneBuilder};
 use crate::{Error, Result};
@@ -117,6 +117,22 @@ pub fn read_map(
     options: &ReadOptions,
     progress: &mut dyn FnMut(ReadStage) -> bool,
 ) -> Result<ReadMap> {
+    read_map_offering(source, name, cache_key, options, progress, None)
+}
+
+/// [`read_map`], offering `snapshot` the level's [`PreviewSnapshot`]
+/// (with the saved areas loaded) and its source as soon as the scenario
+/// reads, before the structure: what a preview copy of the unedited level
+/// writes, so the copy can run beside the rest of the read
+/// (docs/apps/studio/loading.md, "The play copy").
+pub fn read_map_offering(
+    source: MapSource,
+    name: &str,
+    cache_key: &str,
+    options: &ReadOptions,
+    progress: &mut dyn FnMut(ReadStage) -> bool,
+    snapshot: Option<&mut dyn FnMut(&MapSource, PreviewSnapshot)>,
+) -> Result<ReadMap> {
     let mut stage = |s: ReadStage| {
         if progress(s) {
             Ok(())
@@ -137,6 +153,9 @@ pub fn read_map(
         },
         Err(e) => format!(", the saved areas were not read: {e}"),
     };
+    if let Some(offer) = snapshot {
+        offer(&source, PreviewSnapshot::new(&scenario));
+    }
     stage(ReadStage::Structure)?;
     let mut raw = geometry::RawFiles::open(&source)?;
     let started = timeline::host_clock::Instant::now();

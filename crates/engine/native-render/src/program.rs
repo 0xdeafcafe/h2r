@@ -197,6 +197,9 @@ pub struct MaterialProgram {
     /// The vertex uniforms but for the view's constants, surface and depth.
     pub vertex: VertexUniforms,
     pub pixel: PixelUniforms,
+    /// The final combiner's C0 follows the sky on a registered, unlit
+    /// transparent layer. Written after sampling the material's animation.
+    pub(crate) sky_modulated: bool,
     /// Required world streams. Bits 0..6 name [`INPUTS`]; a per-vertex
     /// lighting program that reads v6 requires [`crate::world::BAKED_COLOR_INPUT`].
     pub inputs: u16,
@@ -454,6 +457,7 @@ fn compile_with_sun(
         signed: t.signed,
         vertex: t.vertex,
         pixel: t.pixel,
+        sky_modulated: false,
         inputs: t.inputs,
         def: t.def,
         pixel_options: t.pixel_options,
@@ -2954,40 +2958,58 @@ struct BakedFile {
     queue: wgpu::Queue,
 }
 
-/// The BSP cluster each world batch draws in, for Dynamic's cluster
-/// constants ([`crate::cluster_light`]), index for index with
-/// `world.batches`: the cluster its draws belong to (a lightmap page and
-/// palette are one cluster's). A batch of placements, which no cluster owns,
-/// takes the cluster most of its placements are lit as
-/// ([`placement_clusters`]), so a slab or pillar in a shut room is lit as the
-/// room; [`crate::cluster_light::OUTDOOR`] where none is.
+/// Each draw reads one cluster's uniform and that cluster's probe grid.
+/// Split *before* reflection and shader-level batches copy the ranges.
+/// Keep the draw order, so indirect slots and part indices stay stable.
+pub fn split_lighting_clusters(world: &mut World, uses_clusters: impl Fn(u16) -> bool) {
+    // Other material families supply their own lighting. In particular,
+    // leave their multi-draw ranges intact even on a mixed BSP.
+    let placed = if world.draws.iter().any(|d| matches!(d.owner, Owner::Instance(_)) && uses_clusters(d.material)) {
+        placement_clusters(world)
+    } else {
+        HashMap::new()
+    };
+    split_by_cluster(world, placed, uses_clusters);
+}
+
+fn lighting_cluster(owner: Owner, placed: &HashMap<Owner, u32>) -> u32 {
+    use crate::cluster_light::OUTDOOR;
+    match owner {
+        Owner::Cluster(c) => c.min(OUTDOOR),
+        Owner::Instance(_) => placed.get(&owner).copied().unwrap_or(OUTDOOR),
+    }
+}
+
+fn split_by_cluster(world: &mut World, placed: HashMap<Owner, u32>, uses_clusters: impl Fn(u16) -> bool) {
+    let original = std::mem::take(&mut world.batches);
+    world.batches.reserve(original.len());
+    for batch in original {
+        let first = batch.first_draw as usize;
+        let lit = uses_clusters(batch.material);
+        let mut previous = None;
+        for i in first..first + batch.draw_count as usize {
+            let draw = &mut world.draws[i];
+            let cluster = if lit { lighting_cluster(draw.owner, &placed) } else { crate::cluster_light::OUTDOOR };
+            if previous != Some(cluster) {
+                world.batches.push(crate::world::Batch { first_draw: i as u32, draw_count: 0, ..batch });
+                previous = Some(cluster);
+            }
+            draw.batch = world.batches.len() as u32 - 1;
+            world.batches.last_mut().unwrap().draw_count += 1;
+        }
+    }
+    world.lighting_placements = Some(placed);
+}
+
+/// Split batches, including their shader levels, share one lighting record.
+/// Preview worlds without a placement survey use outdoor placement light.
 pub(crate) fn batch_clusters(world: &World) -> Vec<u32> {
-    let placed = placement_clusters(world);
-    world
-        .batches
-        .iter()
-        .map(|batch| {
-            let from = batch.first_draw as usize;
-            let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
-            let draws = world.draws.get(from..to).unwrap_or_default();
-            if let Some(c) = draws.iter().find_map(|d| match d.owner {
-                Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-                _ => None,
-            }) {
-                return c;
-            }
-            let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
-            let mut seen = std::collections::HashSet::new();
-            for d in draws {
-                if seen.insert(d.owner)
-                    && let Some(c) = placed.get(&d.owner)
-                {
-                    *votes.entry(*c).or_default() += 1;
-                }
-            }
-            votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
-        })
-        .collect()
+    let empty = HashMap::new();
+    let placed = world.lighting_placements.as_ref().unwrap_or(&empty);
+    world.batches.iter().map(|b| {
+        world.draws.get(b.first_draw as usize)
+            .map_or(crate::cluster_light::OUTDOOR, |d| lighting_cluster(d.owner, placed))
+    }).collect()
 }
 
 /// The cluster each placement of `world` is lit as; a placement left out
@@ -3156,8 +3178,8 @@ impl BundleBatches {
 
 /// What [`ProgramSet::install_sky`] publishes.
 struct SkyBatches {
-    /// Keep the per-cluster draw blocks when rebuilding bind groups.
-    draws: HashMap<u32, wgpu::Buffer>,
+    /// Per (cluster, missing page). A cluster can have both kinds of batch.
+    draws: HashMap<(u32, bool), wgpu::Buffer>,
     /// Per batch of the world, as `batch_groups`: `None` for a batch that
     /// samples no lightmap or whose program has no arm.
     batches: Vec<Option<BatchTextures>>,
@@ -4585,7 +4607,7 @@ impl ProgramSet {
                 };
                 let made = made.entry((*key, cluster)).or_insert_with(|| {
                     let mut layers = sky.layers.clone();
-                    layers.draw = sky.draws.get(&cluster).cloned();
+                    layers.draw = sky.draws.get(&(cluster, false)).cloned();
                     gpu.textures_bundle(device, Some(page), &layers)
                 });
                 if let Some(made) = made {
@@ -4905,7 +4927,7 @@ impl ProgramSet {
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
         let mut groups: HashMap<(u16, Option<LightmapKey>, u32), Option<BatchTextures>> = HashMap::new();
-        let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
+        let mut draws = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
         // The clusters the set was built with, when it was built over this world.
@@ -4919,10 +4941,13 @@ impl ProgramSet {
                 let cluster = clusters_of[batch_index];
                 // The sky groups are Dynamic's alone: the stage is on, in
                 // the batch's cluster.
+                let decoded = batch.lightmap.and_then(|key| self.pages.get(&key).and_then(Option::as_ref));
                 let layers = if gpu.program.pixel_options.dynamic_branch {
-                    let buffer = draws
-                        .entry(cluster)
-                        .or_insert_with(|| crate::cluster_light::draw_buffer(device, crate::cluster_light::DrawBlock::dynamic(cluster, false)));
+                    let buffer = draws.entry((cluster, decoded.is_none())).or_insert_with(|| {
+                        let mut draw = crate::cluster_light::DrawBlock::dynamic(cluster, false);
+                        draw.missing_page = decoded.is_none();
+                        crate::cluster_light::draw_buffer(device, draw)
+                    });
                     crate::bundle_world::BundleLayers { draw: Some(buffer.clone()), ..layers.clone() }
                 } else {
                     layers.clone()
@@ -4930,10 +4955,9 @@ impl ProgramSet {
                 groups
                     .entry((batch.material, batch.lightmap, cluster))
                     .or_insert_with(|| {
-                        // The arm under Dynamic draws no page texel (its
-                        // alpha only): a level with no lightmap, or a page
-                        // that did not decode, binds a white one.
-                        let page = match batch.lightmap.and_then(|key| self.pages.get(&key).and_then(Option::as_ref)) {
+                        // The stand-in satisfies the binding only. Its white
+                        // texel must never become the surface's daylight.
+                        let page = match decoded {
                             Some(page) => page.clone(),
                             None => stand_in.get_or_insert_with(|| texture(device, queue, &Image::solid([255; 4]), "no-bake page")).clone(),
                         };
@@ -5020,9 +5044,12 @@ impl ProgramSet {
             sky = sky.with_night(n);
         }
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
-        set.follow(&sky);
+        let gain = crate::cluster_light::dials::ambient() / crate::cluster_light::dials::AMBIENT;
+        set.follow_tinted(&sky, tint.map(|c| c * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)));
         // The probe volume's header follows the dials each frame.
-        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let mut header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let suns = self.sun_direction().zip(crate::sun_live::noted_light().map(|l| l.to_sun));
+        header.set_daylight(tint.map(|v| v * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)), suns);
         let mut writes = vec![state.shared.clusters.header_write(&header)];
         if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
             writes.extend(state.shared.clusters.writes(&set));
@@ -5553,7 +5580,9 @@ impl ProgramSet {
         let (prefix, rest) = bytes.split_at(VIEW_PREFIX);
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
-        writes.extend(self.families.iter().flat_map(|f| f.frame_write(view)));
+        writes.extend(self.families.iter().flat_map(|f| {
+            if selection.replay { f.replay_write(view) } else { f.frame_write(view) }
+        }));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {
@@ -7599,7 +7628,9 @@ mod tests {
         let arm = lit.pixel_options.lightmap_arm.expect("the bundle's arm");
         assert_eq!((arm.stage, arm.bump), (3, Some(2)), "lit at the bump");
         assert_eq!(arm.dot, Some(psh::ArmDot { combiner: 1, cd: false, offset: true }));
-        assert!(lit.wgsl.contains("select(clamp(al_s, f32(-1.0), f32(1.0)), 0.0, xps_lm.k.w > 0.5)"), "{}", lit.wgsl);
+        let offset = "clamp(al_s, f32(-1.0), f32(1.0))";
+        assert!(lit.wgsl.contains(&format!("select({offset}, mix(0.0, {offset}, dl_detail), xps_lm.k.w > 0.5)")),
+            "the combiner bumps the page share only, leaving the analytic light at its own bumped normal");
         assert!(lit.wgsl.contains("xps_lm_normal(t2.xyz * 2.0 - 1.0)"));
         shaders::validate(&lit.wgsl).expect("valid WGSL");
         // The lighting vector reaches no stage: the flat normal, retail's
@@ -8240,7 +8271,7 @@ mod tests {
             usage, view_formats: &[],
         });
         let color = texture(F::Rgba8Unorm, U::RENDER_ATTACHMENT | U::COPY_SRC);
-        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u8)], depth: &wgpu::Texture| {
+        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u32)], depth: &wgpu::Texture| {
             let selection = gpu.select_unculled(guest).unwrap();
             assert!(gpu.prepare_selection(&ctx.device, F::Rgba8Unorm, F::Depth32Float, &selection));
             let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));

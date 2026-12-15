@@ -52,8 +52,9 @@ const LIFT: f32 = f32::from_bits(0x3b44_9ba6);
 const SLIDE_SHARE: f32 = f32::from_bits(0x3f5d_b3d7);
 /// The most suspension bytes the vehicle holds (`+0x44c..+0x453`).
 pub const SUSPENSION_BYTES: usize = 8;
-/// Mass point flag bit 0: metallic (`0x37452`, **S**).
-const METALLIC: u32 = 1 << 0;
+/// Halo 1's ticks a second: the step's velocities are per tick, the
+/// speeds a material effect carries per second (Halo 2's).
+const TICKS: f64 = crate::gravity::TICKS_PER_SECOND;
 
 /// `0x35ec8`'s clamp, as the tail inlines it: below 0 is 0, above 1 is 1,
 /// and NaN passes (both compares are false).
@@ -191,11 +192,29 @@ pub fn crash(pose: &Pose, saved: [f32; 3], records: &[Record], tail: &TailWords,
 /// along the ground (record `+0x54`), the material effect of its surface
 /// at the contact, just above the surface, facing half the normal plus
 /// the slide's direction times `cos 30`.
-pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, events: &mut Vec<StepEvent>) {
+///
+/// Each effect names its mass point and carries what Halo 2's contact
+/// holds sort a friction point by (`0x228f30`): the point's ordinal among
+/// the points that ride a ground friction powered mass point with no
+/// antigravity ([`is_wheel`]: the wheels and treads, the points Halo 2
+/// gives friction points; a hull point or a hover vehicle's lifting point
+/// has none), its slide
+/// across its forward (`+0x10`) and the vehicle's speed, both per second.
+/// Halo 1 plays every point alike. This is the skid measure: the state's
+/// `slide` is the driver's sideways throttle (`0x3977a`), which a wheeled
+/// vehicle's turn leaves at 0.
+pub fn material_effects(records: &[Record], phys: &Phys, velocity: [f32; 3], tail: &TailWords, events: &mut Vec<StepEvent>) {
     if !tail.material_effects {
         return;
     }
-    for (r, mp) in records.iter().zip(&phys.points) {
+    let v = velocity.map(f64::from);
+    let speed = ((v[0] * v[0] + v[1] * v[1]) + v[2] * v[2]).sqrt() * TICKS;
+    let mut wheels = 0u8;
+    for (i, (r, mp)) in records.iter().zip(&phys.points).enumerate() {
+        let wheel = is_wheel(phys, mp.powered).then(|| {
+            wheels += 1;
+            wheels - 1
+        });
         if r.flags & flag::GROUND == 0 {
             continue;
         }
@@ -214,13 +233,34 @@ pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, event
             st(ld(r.plane[2]) * 0.5 + ld(st(inv * t[2]))),
         ];
         events.push(StepEvent::MaterialEffect {
+            point: i as u8,
             material: h2_material(r.material),
             position,
             direction,
             scale: st(clamp01(k)),
-            metal: mp.flags & METALLIC != 0,
+            wheel,
+            slip: (across(t, r.forward.map(ld)) * TICKS) as f32,
+            speed: speed as f32,
         });
     }
+}
+
+/// Whether a mass point riding powered mass point `powered` is a wheel or
+/// tread: the powered point has ground friction (flags bit 0) and no
+/// antigravity (bit 6), so Halo 2 gives it a friction point.
+fn is_wheel(phys: &Phys, powered: i16) -> bool {
+    usize::try_from(powered).ok().and_then(|i| phys.powered.get(i)).is_some_and(|p| p.flags & GROUND_FRICTION != 0 && p.flags & ANTIGRAVITY == 0)
+}
+
+/// Powered mass point flags (`phys::powered::FLAGS`): ground friction, antigravity.
+const GROUND_FRICTION: u32 = 1;
+const ANTIGRAVITY: u32 = 1 << 6;
+
+/// The length of `t` less its part along `f` (a unit vector).
+fn across(t: [f64; 3], f: [f64; 3]) -> f64 {
+    let along = (t[0] * f[0] + t[1] * f[1]) + t[2] * f[2];
+    let c: [f64; 3] = std::array::from_fn(|i| t[i] - along * f[i]);
+    ((c[0] * c[0] + c[1] * c[1]) + c[2] * c[2]).sqrt()
 }
 
 /// `0x36870` (**E**): one tick of the at-rest coast. The rest timer

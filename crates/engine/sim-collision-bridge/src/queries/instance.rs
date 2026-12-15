@@ -136,6 +136,9 @@ pub struct InstanceHit {
     surface: Hit,
     material: u16,
     plane: [u32; 4],
+    /// The definition BSP is wide (docs/engine/wide-geometry.md): its id
+    /// in the installed level.
+    wide: Option<u32>,
 }
 
 impl InstanceHit {
@@ -143,8 +146,17 @@ impl InstanceHit {
         self.surface.fraction
     }
 
+    /// On a wide definition BSP, its id and the surface hit: the ids the
+    /// result record does not hold ([`Self::writes`]).
+    pub fn wide(&self) -> Option<(u32, &Hit)> {
+        self.wide.map(|id| (id, &self.surface))
+    }
+
     /// Writes relative to the caller's result. Padding and hit position
-    /// keep the caller's bytes.
+    /// keep the caller's bytes. A hit on a wide definition BSP writes no
+    /// leaf, surface or plane word, as `Record::write_extra` in
+    /// [`super::query`] leaves them: `+0x4c`, `+0x50` none, `+0x54` 0,
+    /// `+0x58` and `+0x59` 0, `+0x5a` none.
     pub fn writes(&self, mut store: impl FnMut(u32, &[u8])) {
         store(0, &3u32.to_le_bytes());
         store(0x24, &self.material.to_le_bytes());
@@ -154,6 +166,15 @@ impl InstanceHit {
         store(4, &self.surface.fraction.to_le_bytes());
         for (i, value) in self.plane.iter().enumerate() {
             store(0x28 + 4 * i as u32, &value.to_le_bytes());
+        }
+        if self.wide.is_some() {
+            store(0x4c, &NONE.to_le_bytes());
+            store(0x50, &NONE.to_le_bytes());
+            store(0x54, &0u32.to_le_bytes());
+            store(0x58, &[0]);
+            store(0x59, &[0]);
+            store(0x5a, &u16::MAX.to_le_bytes());
+            return;
         }
         store(0x4c, &self.surface.leaf.to_le_bytes());
         store(0x50, &self.surface.surface.to_le_bytes());
@@ -301,12 +322,25 @@ pub(crate) fn placement(
         let row = record(&m, structure.wrapping_add(0xc), surface.material.into(), 20)?;
         m.u16(row.wrapping_add(8))?
     };
-    let plane = matrix.plane_with(fp, four(&m, surface.plane_addr)?, surface.plane & 0x8000 != 0);
+    // A wide BSP's crossed plane is its own (its hit holds no plane
+    // address); a guest BSP's is the 16 bytes at the hit's plane address.
+    let local = if bsp.is_wide() {
+        crate::bsp::crossed_plane(&m, &bsp, &surface)?
+    } else {
+        four(&m, surface.plane_addr)?
+    };
+    let plane = matrix.plane_with(fp, local, surface.flip);
+    // `world.bsp` answers a wide BSP only by its name; none should the
+    // level go between the two lookups (the hit is still hidden).
+    let wide = bsp
+        .is_wide()
+        .then(|| sim_collision::wide_level::named(addr).map_or(NONE, |(id, _)| id));
     Ok(Some(InstanceHit {
         key,
         surface,
         material,
         plane,
+        wide,
     }))
 }
 

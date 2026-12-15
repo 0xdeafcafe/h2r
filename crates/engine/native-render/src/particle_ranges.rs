@@ -212,6 +212,7 @@ mod tests {
             births,
             origin: Origin::default(),
             first_person: None,
+            born: None,
         }
     }
 

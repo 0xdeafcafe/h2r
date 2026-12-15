@@ -108,6 +108,15 @@ struct Stages {
 }
 
 impl Stages {
+    fn bytes(&self, conn: ConnId, id: u64) -> Result<&[u8], RpcError> {
+        let (owner, bytes) = self.bufs.get(&id)
+            .ok_or_else(|| invalid(format!("stage {id}: no such stage")))?;
+        if *owner != conn {
+            return Err(invalid(format!("stage {id} belongs to another connection")));
+        }
+        Ok(bytes)
+    }
+
     fn total(&self) -> usize {
         self.bufs.values().map(|(_, b)| b.len()).sum()
     }
@@ -152,13 +161,7 @@ fn raw_bytes(v: &Value, conn: ConnId, stages: &Stages, used: &mut Vec<u64>) -> R
                     .ok_or_else(|| invalid(format!("bytes: {k} must be a whole number")))
             };
             let id = num("stage")?;
-            let (owner, buf) = stages
-                .bufs
-                .get(&id)
-                .ok_or_else(|| invalid(format!("stage {id}: no such stage")))?;
-            if *owner != conn {
-                return Err(invalid(format!("stage {id} belongs to another connection")));
-            }
+            let buf = stages.bytes(conn, id)?;
             let at = o.get("at").and_then(Value::as_u64).unwrap_or(0) as usize;
             let len = match o.get("len") {
                 None | Some(Value::Null) => buf.len().saturating_sub(at),
@@ -380,9 +383,13 @@ pub fn add_edit_methods(
                 cached_file = Some((ctx.epoch, file(g)));
             }
             let idx = hot_tags::index::index(g).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+            let session = probe(g,ctx);
+            let incursion_local = region::is_incursion(ctx.at.map.as_deref())
+                && session.writes && !ctx.live_session.is_some_and(|live| live(g))
+                && region::solo(g, &session);
             let mut reply = json!({"at":ctx.at,"name":ctx.at.map,"file":cached_file.as_ref().and_then(|(_, file)| file.as_ref()),
                 "checksum":checksum,"scenario":format!("{:#010x}",idx.scenario),"epoch":ctx.epoch,
-                "session":probe(g,ctx),"bsp":hot_tags::raw::loaded_bsp(g)});
+                "session":session,"incursion_local":incursion_local,"bsp":hot_tags::raw::loaded_bsp(g)});
             if p.get("known_epoch").is_some_and(|e| e.as_u64() != Some(ctx.epoch)) {
                 let entries = hot_tags::index::all(g,&idx).map_err(|e| RpcError::new(code::UNAVAILABLE,e))?;
                 reply["loaded"] = json!(entries.into_iter().map(|e| e.datum).collect::<Vec<_>>());
@@ -393,6 +400,8 @@ pub fn add_edit_methods(
     let stages = Arc::new(Mutex::new(Stages::default()));
     collision::add_methods(agent, &editor, &guest, &session, &stages);
     instances::add_methods(agent, &guest, &session);
+    patches::add_methods(agent, &guest, &session);
+    region::add_methods(agent, &guest, &session, &stages);
     let (ed, g, probe, st) = (lock(&editor), guest.clone(), session.clone(), Arc::clone(&stages));
     agent.add_game_method(method::EDIT_BATCH, Access::Act, move |p, ctx| {
         let mut ed = ed.lock().unwrap_or_else(|e| e.into_inner());
@@ -731,6 +740,8 @@ pub fn watch_overrides(hub: &'static Hub, dir: PathBuf) -> hot_render::ReloadRep
 
 pub mod collision;
 pub mod instances;
+pub mod patches;
+pub mod region;
 
 #[cfg(test)]
 mod tests;

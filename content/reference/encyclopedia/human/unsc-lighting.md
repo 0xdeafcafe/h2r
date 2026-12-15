@@ -2,13 +2,17 @@
 title: UNSC lighting
 faction: human
 kind: aesthetic
-summary: How human spaces are lit: warm practical lamps, cold screens, alert reds and the city at night.
-see_also: [cairo-station, unsc-architecture, unsc-materials, unsc-navy, new-mombasa, unsc-signage]
+summary: "Light the task from a source the occupants can supply, from a public foyer to a tent on a ring."
+see_also: [cairo-station, unsc-architecture, unsc-materials, unsc-navy, new-mombasa, unsc-signage, human-expeditions]
 cards: []
 sources:
   - {title: "The Complete, Untold History of Halo (Bungie-era quotes only)", author: "Steve Haske (VICE)", date: "2017-05-30", url: "https://www.vice.com/en/article/the-complete-untold-history-of-halo-an-oral-history/"}
   - {title: "Making the Halo 2 E3 Demo: Art", author: "Bungie.net", date: "2003-07-17", url: "https://bnetarchive.haloman30.com/News/content43cd.html?cid=80"}
   - {title: "Halo 2 and Halo 3: ODST", author: "Bungie", date: "2004-2009", url: ""}
+  - {title: "The Art of Halo, mobile 85", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/85.webp"}
+  - {title: "The Art of Halo, mobile 90", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/90.webp"}
+  - {title: "The Art of Halo, mobile 107", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/107.webp"}
+  - {title: "The Art of Halo, mobile 108", author: "Eric S. Trautmann", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/108.webp"}
 ---
 # UNSC lighting
 
@@ -25,21 +29,16 @@ Human lighting should *come from objects the player can see*: a ceiling lamp, a 
 | Daylight | Warm sun, blue sky fill | Earth exteriors. |
 | City night | Orange sodium and neon | [[new-mombasa]] in ODST. |
 
-## Mood by place
+## Who supplies the light?
 
-- **Stations and ships** ([[cairo-station]], [[unsc-navy]]): low ambient, strong pools of light, a red or amber alert layer.
-- **Earth by day**: bright, hazy, with strong shadows.
-- **ODST night**: dark, wet and neon-lit, with a little warm window light; mostly noir.
+In *The Art of Halo*, mobile 107 splits a lane with cast shade. In an Earth theatre let the foyer windows announce the public way in. When the house goes dark, low lights let late arrivals find steps without washing the stage. The wet neon streets of [[new-mombasa]] at night belong to a different job and hour.
+
+On the [[unsc-ships|Pillar of Autumn]] bridge, small coloured displays gather around the crew on mobile 85. Mobile 90 shows a lamp in a dim passage. Keep the route readable when the operator turns a screen off. The painted working edge on mobile 108 suggests where contrast can survive a power loss.
+
+For a [[human-expeditions|ring stop]], face the tent opening towards the crossing and shade the desk so the lookout can see out. At dusk clip a hooded lamp to a pole above the manifest. Run its lead to the battery case beside the desk, clear of the exit. From the road, check that the lamp reveals hands at work without turning the whole fly into a lantern.
 
 ## Look
 
-Original suggestions.
-
-- Pair a **warm key** with a **cool fill**; keep a clear contrast between them.
-- Limit saturated light to one accent per room; do not mix more than two coloured lights.
-- Make lamps *visible* with a fixture shape and a bright emissive face.
-- Use dust, haze or smoke for visible beams; Covenant glow is soft and purple, so keep human beams crisp and white.
-- Shadows should be dark but not black; add bounce from floors.
-- **Avoid**: constant ambient fill, rainbow lighting, glowing trim, lens flares everywhere.
-
-See [[unsc-materials]] for how surfaces respond and [[unsc-architecture]] for where fixtures sit.
+- Light Earth theatre steps for late arrivals. Shield the stage.
+- Light ship consoles locally. Keep passages clear with screens off.
+- On a ring, clip a battery lamp over the tent desk. Shield the lookout from glare.

@@ -107,7 +107,8 @@ x87_helpers! {
     h2x87_v1_load_env,
 }
 
-/// `H2_ABI_VERSION`: 4 for the 96 MiB fast-memory layout.
+/// `H2_ABI_VERSION`: 4 for the fast-memory layout sized by guest RAM
+/// (`H2_RAM_SIZE`, in the build stamp through [`crate::compile::ram_size_flag`]).
 pub const ABI_VERSION: u32 = 4;
 pub const CALL: u32 = 1;
 pub const JUMP: u32 = 2;

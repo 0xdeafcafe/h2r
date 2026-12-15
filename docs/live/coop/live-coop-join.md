@@ -55,7 +55,7 @@ The game itself:
 | synchronous update | actions: 16 entries of `0x5c` (`0x138db0`; `0x14d6c3`); per-player entries 16 of `0x7c` at `+0x610` (1.3) | 16 | [local] |
 | bandwidth | 16 × `0x5c` × 30 ticks ≈ 44 KB/s from the host to *each* client, ~0.66 MB/s up for 15 clients, if the encoder `0xb2710` sends entries raw; ~5.5 KB/s at 2 | | [guess] |
 | difficulty, HUD by player count | none seen; only the co-op byte and difficulty are read on these paths | | [local], absence only |
-| AI targeting | unread | | |
+| AI player slots | `[0x4f55cc]` (`1c77f9`, `0x38`): two slots; the store holds `sim_ai::Limits::player_slots` (16, `Limits::GAME`), slots 0 and 1 the guest's, the rest the store's own, mirrored to a home in guest memory so each has an address. Ported over every slot: the slot fill, add, find and clear (`1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c7fe0`, `1c8390`), the update's slot walk (`1c81c0`), the seat checks (`1b8d80`, `1bbcc0`), the driver facing (`266640`) and the AI part of the players' swap and delete (`14c320`, `14c540`, hooks over the home). The lifted callers of `1c8180` and `1c8150` get any player's slot; [ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md), "Fixed counts" | 16 | [local]; tests only |
 
 So the engine runs 16 players already. What holds at two is the data
 (two starting locations) and the scripts (`player0`, `player1`).
@@ -246,7 +246,7 @@ second player is dead.
 | a joining console | the gather, cinematic and volume state starts fresh (13.2); a gate entered on the tick it joins gathers on the others only |
 
 - **Bandwidth at 16** (13.1) and the lockstep pace.
-- **Unread:** AI targeting with many players, the engine's handling of
+- **Unread:** the engine's handling of
   stragglers outside a new BSP, cinematic player handling beyond the
   stash, the update encoder.
 

@@ -44,6 +44,113 @@ fn generated_c_matches_the_interpreter_for_cs_sgdt_and_far_jmp() {
     assert_eq!(ends["flat-segments"].get("Returned"), Some(&STATES), "{:?}", ends["flat-segments"]);
 }
 
+/// Groups whose base moves inside the run (`c/span.rs`): pushes, pops and
+/// ESP adjustments, a frame pointer copied from ESP, pointer steps, SSE
+/// arithmetic between members, and a base reloaded from memory. The stack
+/// runs start on random pointers, a page boundary or unmapped (and
+/// wrapping) addresses, so groups fail their check part-way and retry each
+/// member in order: the fault, its PC and the earlier writes must match.
+#[test]
+fn generated_c_matches_the_interpreter_for_moving_span_bases() {
+    use iced_x86::code_asm::*;
+    let fixtures: [(&'static str, Asm); 7] = [
+        ("span-stack-pages", |a| {
+            a.mov(edx, esp)?;
+            a.mov(esp, ebp)?;
+            a.and(esp, -4096)?;
+            a.add(esp, 8)?;
+            a.push(eax)?; // page + 4
+            a.push(ecx)?; // page + 0
+            a.mov(dword_ptr(esp + 4), ebx)?;
+            a.push(esi)?; // the previous page, unmapped below the first
+            a.pop(ecx)?;
+            a.pop(eax)?;
+            a.add(esp, 4)?;
+            a.mov(esp, edx)?;
+            a.ret()
+        }),
+        ("span-stack-in-page", |a| {
+            a.mov(edx, esp)?;
+            a.lea(esp, ptr(ebp + 0x40))?;
+            a.push(eax)?;
+            a.push(ecx)?;
+            a.sub(esp, 8)?;
+            a.mov(dword_ptr(esp + 4), ebx)?;
+            a.push(dword_ptr(esp + 12))?;
+            a.pop(ecx)?;
+            a.add(esp, 12)?;
+            a.pop(eax)?;
+            a.mov(esp, edx)?;
+            a.ret()
+        }),
+        ("span-stack-unmapped", |a| {
+            a.mov(edx, esp)?;
+            a.mov(esp, eax)?; // an edge value or random: unmapped, maybe wrapping
+            a.push(ecx)?;
+            a.push(ebx)?;
+            a.push(esi)?;
+            a.mov(esp, edx)?;
+            a.ret()
+        }),
+        ("span-frame", |a| {
+            a.push(ebp)?;
+            a.mov(ebp, esp)?;
+            a.push(esi)?;
+            a.push(edi)?;
+            a.sub(esp, 8)?;
+            a.mov(dword_ptr(ebp - 12), eax)?;
+            a.mov(dword_ptr(esp), ecx)?;
+            a.mov(eax, dword_ptr(ebp + 4))?;
+            a.mov(ecx, dword_ptr(esp + 8))?;
+            a.add(esp, 8)?;
+            a.pop(edi)?;
+            a.pop(esi)?;
+            a.leave()?;
+            a.ret()
+        }),
+        ("span-walk", |a| {
+            a.mov(eax, dword_ptr(esi))?;
+            a.add(esi, 4)?;
+            a.mov(ecx, dword_ptr(esi))?;
+            a.lea(esi, ptr(esi + 8))?;
+            a.mov(dword_ptr(esi - 4), eax)?;
+            a.mov(word_ptr(esi), cx)?;
+            a.inc(esi)?;
+            a.mov(dl, byte_ptr(esi + 2))?;
+            a.sub(esi, 0x20)?;
+            a.mov(dword_ptr(esi), edx)?;
+            a.ret()
+        }),
+        ("span-sse", |a| {
+            a.movss(xmm0, dword_ptr(ebx))?;
+            a.mulss(xmm0, dword_ptr(ebx + 4))?;
+            a.divss(xmm0, dword_ptr(ebx + 8))?;
+            a.movss(xmm1, dword_ptr(ebx + 12))?;
+            a.movss(dword_ptr(ebx + 16), xmm0)?;
+            a.movss(dword_ptr(ebx + 20), xmm1)?;
+            a.movss(dword_ptr(ebx + 24), xmm0)?;
+            a.addss(xmm1, dword_ptr(ebx + 28))?;
+            a.movss(xmm2, dword_ptr(ebx + 32))?;
+            a.ret()
+        }),
+        ("span-base-reloaded", |a| {
+            a.mov(esi, dword_ptr(esi + 4))?;
+            a.mov(eax, dword_ptr(esi))?;
+            a.mov(ecx, dword_ptr(esi + 4))?;
+            a.mov(edx, dword_ptr(esi + 8))?;
+            a.ret()
+        }),
+    ];
+    let name = "generated_c_matches_the_interpreter_for_moving_span_bases";
+    let Some(ends) = differential(name, &fixtures) else { return };
+    // The frame stays inside the stack's page: every state returns.
+    assert_eq!(ends["span-frame"].get("Returned"), Some(&STATES), "{:?}", ends["span-frame"]);
+    assert!(ends["span-stack-unmapped"].contains_key("Memory"), "{:?}", ends["span-stack-unmapped"]);
+    for f in ["span-stack-in-page", "span-walk"] {
+        assert!(ends[f].contains_key("Returned"), "{f}: {:?}", ends[f]);
+    }
+}
+
 #[test]
 fn generated_c_matches_the_interpreter() {
     let ends = differential("generated_c_matches_the_interpreter", &fixtures());

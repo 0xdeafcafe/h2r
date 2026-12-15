@@ -11,6 +11,7 @@ pub fn registry() -> Registry {
     let mut registry = level_sources::host_registry();
     h1_store::finder::register(&mut registry);
     h3_map::finder::register(&mut registry);
+    evolved_map::finder::register(&mut registry);
     registry
 }
 
@@ -27,6 +28,12 @@ pub struct Snapshot {
     pub halo2_disc: PathBuf,
     /// First discovered Halo 3 image in path order.
     pub halo3_disc: Option<PathBuf>,
+    /// Every loose Halo 3 map (`h3x/`, [`Kind::Halo3XboxDlc`]) in path order:
+    /// the Halo 3 import reads them with the disc.
+    pub halo3_maps: Vec<PathBuf>,
+    /// First folder of Halo 2 Vista maps ([`Kind::Halo2Vista`]) in path order:
+    /// the `halo2-vista` converter reads it.
+    pub halo2_vista: Option<PathBuf>,
     inputs: BTreeMap<Kind, Vec<FileStamp>>,
     explicit_halo2: Option<PathBuf>,
 }
@@ -65,12 +72,18 @@ impl Snapshot {
             .or_else(|| first(Kind::Halo2Xbox))
             .unwrap_or_else(|| folder.join("halo2.iso"));
         let halo3_disc = first(Kind::Halo3Xbox);
+        let halo2_vista = first(Kind::Halo2Vista);
+        let mut halo3_maps: Vec<PathBuf> =
+            inputs.get(&Kind::Halo3XboxDlc).into_iter().flatten().map(|f| f.path.clone()).collect();
+        halo3_maps.sort();
         Self {
             folder: folder.to_owned(),
             scan,
             levels,
             halo2_disc,
             halo3_disc,
+            halo3_maps,
+            halo2_vista,
             inputs,
             explicit_halo2: explicit_halo2.map(Path::to_owned),
         }
@@ -271,6 +284,8 @@ mod tests {
         write(&p.join("h1pcce"), "Custom.map", &head(b"daeh", 0x261));
         write(&p.join("h2x"), "derelict.map", &h2_head(map::build::BUILD_STRING));
         write(&p.join("vista"), "lockout.map", &h2_head("11.08.30.00000"));
+        write(&p.join("h3x"), "Armory.map", &head(b"head", 11));
+        write(&p.join("h3x"), "sandbox.map", &head(b"head", 11));
 
         let s = scan(p);
         assert!(s.unknown.is_empty(), "{:?}", s.unknown);
@@ -279,9 +294,44 @@ mod tests {
         assert!(by(Kind::Halo1Pc).path.ends_with("h1pc"));
         assert_eq!(by(Kind::Halo1Ce).maps, ["custom"]);
         assert_eq!(by(Kind::Halo2XboxDlc).maps, ["derelict"]);
-        assert_eq!(by(Kind::Halo2Pc).maps, ["lockout"]);
-        assert_eq!(by(Kind::Halo2Pc).kind.status(), Status::Unsupported);
+        assert_eq!(by(Kind::Halo2Vista).maps, ["lockout"]);
+        assert_eq!(by(Kind::Halo2Vista).kind.status(), Status::Supported);
+        assert_eq!(Snapshot::gather(p, None).halo2_vista, Some(p.join("vista")));
         assert_eq!(by(Kind::Halo1Pc).bytes, 2 * HEAD_LEN as u64);
+        assert_eq!(by(Kind::Halo3XboxDlc).maps, ["armory", "sandbox"]);
+        assert!(by(Kind::Halo3XboxDlc).path.ends_with("h3x"));
+        assert_eq!(by(Kind::Halo3XboxDlc).kind.status(), Status::Supported);
+    }
+
+    /// The loose Halo 3 maps join the Halo 3 import: the snapshot hands
+    /// their files to it with the disc, and a map added to the folder is a
+    /// changed Halo 3 input for either row.
+    #[test]
+    fn loose_halo_3_maps_are_inputs_of_the_halo_3_import() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        write(
+            p,
+            "halo3.iso",
+            &image(&[
+                Node::File("default.xex", vec![7; 16]),
+                Node::Dir("maps", vec![Node::File("guardian.map", head(b"head", 11))]),
+            ]),
+        );
+        write(&p.join("h3x"), "armory.map", &head(b"head", 11));
+        let snap = Snapshot::gather(p, None);
+        // In path order: `h3x` sorts before `halo3.iso`.
+        assert_eq!(kinds(&snap.scan), [Kind::Halo3XboxDlc, Kind::Halo3Xbox]);
+        assert_eq!(snap.halo3_disc, Some(p.join("halo3.iso")));
+        assert_eq!(snap.halo3_maps, [p.join("h3x").join("armory.map")]);
+        assert_eq!(cmd_import::schedule::Part::of(Kind::Halo3XboxDlc), Some(cmd_import::schedule::Part::Halo3));
+        snap.recheck(&[Kind::Halo3Xbox]).unwrap();
+        write(&p.join("h3x"), "sandbox.map", &head(b"head", 11));
+        for pick in [Kind::Halo3Xbox, Kind::Halo3XboxDlc] {
+            let e = snap.recheck(&[pick]).unwrap_err();
+            assert!(e.contains("Halo 3"), "{e}");
+        }
+        assert_eq!(Snapshot::gather(p, None).halo3_maps.len(), 2);
     }
 
     #[test]
@@ -300,7 +350,6 @@ mod tests {
         write(p, "empty.map", b"");
         write(p, "text.map", &vec![b'x'; 4096]);
         write(p, "xbox1.map", &head(b"daeh", 5));
-        write(p, "h3.map", &head(b"head", 11));
         write(p, "odd.map", &head(b"daeh", 99));
         write(p, "readme.txt", b"ignored: neither a disc nor a map");
         write(p, "other.iso", &image(&[Node::File("default.xbe", xbe(0x1234_5678))]));
@@ -321,7 +370,6 @@ mod tests {
             names,
             [
                 "empty.map",
-                "h3.map",
                 "junk.iso",
                 "odd.map",
                 "other.iso",
@@ -439,7 +487,7 @@ mod tests {
         assert_eq!(after.scan.sources[1].mtime, 201);
         assert!(before.recheck(&[Kind::Halo1Ce]).is_err());
         assert!(before.recheck(&[Kind::Halo1Pc]).is_err());
-        before.recheck(&[Kind::Halo2Pc]).unwrap();
+        before.recheck(&[Kind::Halo2Vista]).unwrap();
 
         // A non-newest file changes without changing the edition's totals.
         set_time(&folder.join("A10.map"), 101);

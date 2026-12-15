@@ -52,6 +52,8 @@ mod light_lists;
 mod anim_records;
 #[path = "sim_collision_differential/mopp_box_walk.rs"]
 mod mopp_box_walk;
+#[path = "sim_collision_differential/level_keys.rs"]
+mod level_keys;
 #[path = "sim_collision_differential/mopp_ray_walk.rs"]
 mod mopp_ray_walk;
 #[path = "sim_collision_differential/vertices_cast.rs"]

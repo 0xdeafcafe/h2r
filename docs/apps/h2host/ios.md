@@ -65,8 +65,8 @@ Layouts follow player one's state (below). On foot:
   the rim, so turning back answers at once. 56 points is full deflection
   (80 while driving), with a 12% radial deadzone.
 * **Right side: look.** A drag anywhere on the right side turns the camera
-  by an angle, the way mouse look feels on the Mac but with no stick in
-  between: `crates/platform/input/src/touch_look.rs` turns points into yaw and
+  by an angle, as mouse look does on the Mac, with no stick in between:
+  `crates/platform/input/src/touch_look.rs` turns points into yaw and
   pitch, and the boot's touch hook (`crates/extensions/game-core/src/touch_glue.rs`) adds
   them to player one's facing in the player-control record once a tick.
   Halo's own stick path (its deadzone, response curve, maximum turn rate)
@@ -88,6 +88,12 @@ Layouts follow player one's state (below). On foot:
   - Gyro Aim adds the device's rotation (1:1 at 5) to the same turn.
   - Without the hook (a host with no boot features) touch look falls back
     to round 1's stick path.
+  - Determinism: the turn reaches the facing before the next action is
+    built, so films, Theater and the netcode carry it in the action's yaw
+    and pitch. It is taken from a host accumulator by a tick hook, not from
+    a pad read, so pad logs (`H2_INPUT_RECORD`) and a client's machine tape
+    do not hold it and their replays do not turn. Mouse look rides with
+    the pad read instead (docs/platform/input/input.md, "Mouse look").
 * **Buttons**, by Halo 2's Default layout: Fire (right trigger), Grenade
   (left trigger), Jump (A), Melee (B), Reload (X), Switch (Y), Crouch
   (left-stick click), Zoom (right-stick click), Swap Gren (Black), Light
@@ -277,7 +283,8 @@ VPN & Device Management.
 ## CI
 
 [The iOS workflow](../../../.github/workflows/ios.yml) runs on `macos-latest`
-for pushes to `master`, pull requests and manual dispatches. It builds
+every six hours on `master`'s head, for pull requests and manual
+dispatches. It builds
 `libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
 (`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
 (`ship/platform/ios/H2iOS` and `ship/platform/apple/*.swift`) against the

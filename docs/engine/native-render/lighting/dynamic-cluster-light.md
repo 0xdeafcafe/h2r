@@ -1,14 +1,38 @@
 # Dynamic cluster light
 
-Lighting Dynamic's lightmap stage reads no lightmap. The world shader's
-lightmap stage is `shaders::psh::DYNAMIC_LIGHT_WGSL`, and its constants are
+Dynamic uses the map's lightmap for local detail and the cluster's live
+lighting for changing conditions. The cluster stage is
+`shaders::psh::DYNAMIC_LIGHT_WGSL`. Its constants come from
 `native_render::cluster_light`.
 
+The branch shader samples the decoded page at Retail's coordinates and
+keeps its alpha. At the authored sun, `dynamic.detail` sets the page's
+share (default 0.94), including the material's bump combiner. Moving
+casters subtract only the additional shade beyond the static shadow map.
+
+The page follows the sky's change in light. A fully enclosed room keeps
+80% of its baked lighting independent of the sky, including white lamp
+light. This share fades smoothly to zero at 0.3 openness. Saturated local
+spill can retain more of its colour in shelter.
+
+As the true sun turns through 45 degrees
+or night falls, surfaces open to the sky shift to the live calculation.
+The measured sky view or portal openness determines how much changes.
+
+`GpuCluster::set_daylight` stores the sky ratio, sun departure and detail
+gain in the shared header. `xps_dl_daylight` applies them without exposing
+the page a second time. A batch missing its decoded page uses the live
+calculation alone, even if another batch in its cluster has a page.
+
 ```
-cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
+cluster record = hemisphere(n) + bounce * sun_scale * (0.5 - 0.5 n.z)
                + up to 4 cluster lights (diffuse, (1 - r/range)^2)
                + sun * max(0, dot(sun, n)) * xps_sun_lit(p, n)
 ```
+
+The ground bounce is stored at the authored sun's power. The live light's
+colour and strength scale it along with the direct sun and probe bounce.
+The room's lamps keep their own colour and strength at night.
 
 | Part | Where |
 |---|---|
@@ -18,7 +42,7 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Bump | `xps_dl_bump` lights the bump stage's normal, when the shader has one |
 | Fixed part (openness, chosen lights) | `ClusterSet::new`, once at load; openness from the geometry ("Openness") |
 | Sky-following part (hemisphere, bounce, sun colour) | `ClusterSet::follow(&SkyFollow)`, any frame; unchanged inputs leave `generation` alone |
-| Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
+| Per-draw block | `DrawBlock { cluster, gamma, missing_page, on }` identifies stand-in textures and selects Dynamic with `on` |
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}`; the probe volume's texture and sampler ride in the same layout ("Probe volume") |
 
 For scenario fixtures, `level_world::clusters::fixture_colour` approximates
@@ -27,13 +51,21 @@ page intensity from the brightest diffuse channel. It multiplies RGB by
 2.2 response for dim swatches while keeping the hue and full-strength
 primaries. The direct term, room fill and probe bounce share this input.
 
-A batch's cluster is its first cluster-owned draw's. A batch of
-placements takes the cluster most of its placements are lit as
+A material with a self-illumination colour emits into the probe grid if
+it has a mask or positive lightmap emission strength. Without a mask the
+whole surface emits at the authored strength. Colour alone emits nothing.
+
+`program::split_lighting_clusters` splits each material and page run
+where the lighting cluster changes, before reflection bindings and
+shader levels copy its draw ranges. Each surface samples its own
+cluster's probe volume.
+
+Placements share one visibility survey
 (`program::placement_clusters`, one BVH over the world's opaque triangles).
 From a placement's centre, over half the sky-view directions open means it
 is in the open (the outdoor record, `OUTDOOR`, 511). Otherwise it takes the
-first cluster surface straight down, else straight up: a broken wall or a
-pillar in a shut room is lit as the room.
+first cluster surface straight down, then checks straight up if that misses.
+This gives a broken wall or pillar the lighting of the surrounding room.
 
 When lighting or texture filtering changes,
 `ProgramSet` reuses the cluster's draw block and keys each binding by
@@ -47,6 +79,42 @@ day cycle changes the upload and nothing else (`ProgramSet::cluster_writes`
 uploads only when `generation` moved). At night the caller feeds the moon's
 light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 `cluster_light::night_now` is the hook for the night light).
+
+## Built ground
+
+Ground built on the level in a running match (the live terrain patches
+and instances) is no cluster's and has no lightmap, so the bodies' stage
+lights it with the outdoor record (`OUTDOOR`, `ClusterSet::outdoor`) under
+every Lighting value: `game-render` `built_light::sky` reads the record's
+hemisphere, bounce and sun each frame, and a vertex takes them by its
+baked shares of the sky and the sun
+([terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw").
+
+| Lighting | The record | The sun's shadow on built ground |
+|---|---|---|
+| Dynamic | followed through the day (`ClusterSet::follow`), the sun scaled by the sun block's tint, strength and exposure as the stage's is | the live sun's maps where the moving map covers it (built ground casts into that map too), the baked share past it |
+| Retail and the others | the authored day's, as the load made it | the baked share |
+
+## Indoor daylight
+
+`level_world::wall_light::install` estimates the diffuse colour once for
+each cluster below the probe openness threshold. It samples the decoded
+palette page at the UV centroid of each near-vertical triangle (absolute
+mean normal z below 0.5). The area-weighted median by luminance picks a
+single RGB sample, so unused atlas pixels, narrow seams and isolated
+lamps have little influence.
+
+The estimate reserves 40% of that sample
+for room fill at the default ambient setting. The rest of the lighting
+comes from live sky visibility, bounced light, fixtures and the sun.
+
+This fill replaces the analytic hemisphere, warm bounce and lamp fill.
+It follows the sky tint and fades into the night model. An explicit
+hemisphere override wins.
+
+Open clusters, absent or black samples and
+direct-colour pages use the geometric estimate below. There is no list
+of maps and no new bake or per-pixel lookup.
 
 ## Openness
 
@@ -93,7 +161,7 @@ The stage shades with the vertex's smooth world normal, not the face's.
 | `v2`, the world normal | `VertexOptions::world_normal` → varying `n` (location 9) | shading normal (`xps_dl_smooth`), turned to the side the eye sees |
 | face normal, `cross(dpdx, dpdy)` | the pixel | fallback where `n` is zero; the shadow lookup's offset |
 
-The sun shadow takes `xps_sun_lit_soft` where there is a smooth normal, so
+The sun shadow uses `xps_sun_lift` where there is a smooth normal, so
 the terminator follows the smooth shading. A low-poly cliff then shades as
 one surface, not as hard triangles.
 
@@ -137,10 +205,11 @@ its own wall's probe.
 | A cluster's record has 14 rows (224 bytes); rows 12 and 13 hold its box: origin and spacing, then dims and first atlas slice (dims.x 0 means no grid) | `cluster_light::ClusterSet::set_boxes`, `DYNAMIC_CLUSTER_STRIDE` |
 | The dials and the atlas size sit in a header record after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
 
-A cluster with a grid never draws under half its own ambient
-(`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`): the shut record already holds the
-sky's shut share, and the fill share alone cut that to a quarter again, so a
-room with no glow, no baked light and no sun in it drew nearly black.
+The default fill retains the room's indirect light where the probes
+see no sky because the cluster already accounts for enclosure. Sky visibility
+blends that fill towards the outdoor sky. Probe bounce and emissive
+radiance add to the result. A lower manual fill still has a half-ambient
+floor (`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`).
 
 The draw's cluster picks its box; the fetch is trilinear and clamped inside
 the box, so one grid never bleeds into the next. A cluster without a box
@@ -154,7 +223,7 @@ Halo 3) has no volume (`foreign` materials skip the build in
 |---|---|---|
 | `dynamic.gi` | 1 | 0 draws the cluster hemisphere and bounce as without a volume |
 | `dynamic.gi.bounce` | 1 | scale on the sun bounce |
-| `dynamic.gi.fill` | 0.25 | share of the cluster's hemisphere and bounce kept where the volume sees no sky |
+| `dynamic.gi.fill` | 1 | share of the room's indirect light kept where the volume sees no sky |
 
 ## Dials
 
@@ -175,7 +244,7 @@ level by the lightmap root's marker word at `+0x38`).
 | Game | Source |
 |---|---|
 | Halo 2 | `game-render::native_cluster_glue::Halo2Source` uses the map's bounds, sky and placed lights |
-| Halo 1 | `h1_render::ConvertedClusters` (lower hemisphere half the sky) |
+| Halo 1 | `h1_render::ConvertedClusters` (lower hemisphere half the sky). `page_sun` limits direct light to the luminance left after the upper sky at default ambient. A converted page stores full light as 0.5 because the surface pass doubles it. |
 | Halo 3 | `h3_render::ImportedClusters`, claimed by `h3_render::MARKER` |
 
 The game and the standalone world read those inputs through

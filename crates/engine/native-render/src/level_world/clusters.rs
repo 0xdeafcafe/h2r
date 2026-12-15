@@ -240,7 +240,7 @@ mod tests {
             mid: [0; 4],
             params: Some(map::sky::LightParams {
                 flags: 0xc,
-                word_04: 0,
+                word_18: 0,
                 color,
                 power: 50.0,
                 falloff_distance: 0.0,

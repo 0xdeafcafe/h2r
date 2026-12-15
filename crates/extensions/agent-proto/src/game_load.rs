@@ -27,6 +27,10 @@ pub const GAME_TYPES: &[&str] = &[
     "territories",
 ];
 
+/// `variant`'s name for a Firefight match, on an installed Firefight kit
+/// map (`game.levels`' `firefight`).
+pub const FIREFIGHT: &str = "firefight";
+
 /// The `goof` game type `name` names (`"koth"` and `"king_of_the_hill"`
 /// are King of the Hill), any case.
 pub fn game_type(name: &str) -> Option<u32> {
@@ -53,6 +57,10 @@ pub struct LoadParams {
     /// variant (default slayer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
+    /// Firefight only: a built-in wave set's name (`game.levels`' `sets`;
+    /// default the first that suits the map).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
 }
 
 /// One level `game.load` takes.
@@ -68,8 +76,14 @@ pub struct Level {
 pub struct Levels {
     pub campaign: Vec<Level>,
     pub multiplayer: Vec<Level>,
+    /// The installed Firefight kit maps, as `firefight-<base>`.
+    #[serde(default)]
+    pub firefight: Vec<Level>,
     pub difficulties: Vec<String>,
     pub variants: Vec<String>,
+    /// The built-in wave sets a Firefight `set` names.
+    #[serde(default)]
+    pub sets: Vec<String>,
 }
 
 /// `game.load`'s result, after the next tick.
@@ -83,6 +97,9 @@ pub struct Loaded {
     pub difficulty: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
+    /// A Firefight match's wave set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
     /// The game's options check passed.
     pub check: bool,
     /// The options were queued for the next transition.
@@ -108,7 +125,7 @@ mod tests {
     #[test]
     fn load_params_need_a_scenario_and_refuse_strays() {
         let p: LoadParams = serde_json::from_value(json!({"scenario": "lockout"})).unwrap();
-        assert_eq!((p.difficulty, p.variant), (None, None));
+        assert_eq!((p.difficulty, p.variant, p.set), (None, None, None));
         assert!(serde_json::from_value::<LoadParams>(json!({})).is_err());
         assert!(
             serde_json::from_value::<LoadParams>(json!({"scenario": "x", "map": "y"})).is_err()

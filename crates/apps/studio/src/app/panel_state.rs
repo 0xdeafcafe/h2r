@@ -4,7 +4,9 @@
 //! (`ui::states`) and `shell.state` answers it without a frame.
 //!
 //! A panel is never blank: with nothing to show it says what goes there
-//! and names the one command that fills it ([`Fix`]). An error says what
+//! and names the one command that fills it ([`Fix`]). Panels side by side
+//! that wait on the same missing thing ask once: the central one says it,
+//! the others are quiet ([`State::quiet`]). An error says what
 //! failed, why, and what to do, in one plain line each ([`plain`]).
 
 use serde_json::{Value, json};
@@ -43,6 +45,9 @@ impl Kind {
 pub enum Fix {
     /// File > Open disc or map.
     OpenSource,
+    /// File > Open maps folder: offered beside [`Fix::OpenSource`] where a
+    /// folder of maps fills the page as well.
+    OpenFolder,
     /// Show Project, where the levels are picked.
     ShowLevels,
     /// The Problems panel's Check.
@@ -51,6 +56,8 @@ pub enum Fix {
     NewPlaylist,
     /// Start Studio's own game on the open map.
     StartGame,
+    /// Open the bar's game link menu, where a running game is paired.
+    PairGame,
     /// Bring the Log forward.
     ShowLog,
 }
@@ -59,10 +66,12 @@ impl Fix {
     pub fn id(self) -> &'static str {
         match self {
             Fix::OpenSource => "open_source",
+            Fix::OpenFolder => "open_folder",
             Fix::ShowLevels => "show_levels",
             Fix::CheckProblems => "check_problems",
             Fix::NewPlaylist => "new_playlist",
             Fix::StartGame => "start_game",
+            Fix::PairGame => "pair_game",
             Fix::ShowLog => "show_log",
         }
     }
@@ -70,11 +79,13 @@ impl Fix {
     /// The button's label: sentence case, no full stop.
     pub fn label(self) -> &'static str {
         match self {
-            Fix::OpenSource => "Open a disc or scenario...",
+            Fix::OpenSource => "Open disc or map...",
+            Fix::OpenFolder => "Open maps folder...",
             Fix::ShowLevels => "Show the levels",
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
             Fix::StartGame => "Start the game",
+            Fix::PairGame => "Pair a game...",
             Fix::ShowLog => "Show the log",
         }
     }
@@ -88,11 +99,14 @@ pub struct Loading {
     /// 0 to 1; `None` draws a spinner.
     pub fraction: Option<f32>,
     pub cancel: bool,
+    /// The panel draws nothing: another surface already says the work is
+    /// under way. `shell.state` answers it all the same.
+    pub quiet: bool,
 }
 
 impl Loading {
     pub fn step(step: impl Into<String>) -> Self {
-        Self { step: line(&step.into()), fraction: None, cancel: false }
+        Self { step: line(&step.into()), fraction: None, cancel: false, quiet: false }
     }
 
     pub fn fraction(mut self, fraction: f32) -> Self {
@@ -104,6 +118,11 @@ impl Loading {
         self.cancel = true;
         self
     }
+
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
 }
 
 /// Nothing to show: one line saying what goes here, and the command that
@@ -112,6 +131,10 @@ impl Loading {
 pub struct Empty {
     pub what: String,
     pub fix: Option<Fix>,
+    /// The panel draws nothing: a panel beside it waits on the same
+    /// missing thing and says so with the one prompt and action, so the
+    /// window never asks twice. `shell.state` answers it all the same.
+    pub quiet: bool,
 }
 
 /// Something failed: what, why and the command that fixes it.
@@ -154,11 +177,19 @@ pub enum State {
 
 impl State {
     pub fn empty(what: impl Into<String>) -> Self {
-        State::Empty(Empty { what: line(&what.into()), fix: None })
+        State::Empty(Empty { what: line(&what.into()), fix: None, quiet: false })
     }
 
     pub fn empty_with(what: impl Into<String>, fix: Fix) -> Self {
-        State::Empty(Empty { what: line(&what.into()), fix: Some(fix) })
+        State::Empty(Empty { what: line(&what.into()), fix: Some(fix), quiet: false })
+    }
+
+    /// This state, drawn as nothing when it is empty ([`Empty::quiet`]).
+    pub fn quiet(self) -> Self {
+        match self {
+            State::Empty(e) => State::Empty(Empty { quiet: true, ..e }),
+            other => other,
+        }
     }
 
     pub fn stale(what: impl Into<String>) -> Self {
@@ -211,6 +242,7 @@ impl State {
                 o["cancel"] = json!(l.cancel);
             }
             State::Error(f) => o["why"] = json!(f.why),
+            State::Empty(e) if e.quiet => o["quiet"] = json!(true),
             State::Ready | State::Empty(_) | State::Stale(_) => {}
         }
         if let Some(fix) = self.fix() {
@@ -536,13 +568,13 @@ impl App {
                 State::empty_with(format!("Open a scenario to {what}"), Fix::OpenSource)
             }
         };
-        // A level loading on its worker: the panels that show it wait on
-        // it, with its stage (`app::loading`).
+        // A level loading on its worker (`app::loading`): the panels that
+        // show it wait quietly, the World's line being the one indication.
         if let Some(p) = self.loading()
             && matches!(panel, P::Scene | P::Scripts | P::Viewport | P::Inspector)
         {
             return State::Loading(
-                Loading::step(p.step_text()).fraction(p.step as f32 / p.of.max(1) as f32),
+                Loading::step(p.step_text()).fraction(p.step as f32 / p.of.max(1) as f32).quiet(),
             );
         }
         match panel {
@@ -622,6 +654,7 @@ impl App {
                 if !self.pairing.pending.is_empty()
                     || !self.pairing.journal.is_empty()
                     || self.patch_state.shown > 0
+                    || !self.pending_edits(super::pending_edits::Scope::Exit).is_empty()
                 {
                     State::Ready
                 } else {
@@ -666,11 +699,14 @@ impl App {
                     State::empty("Open a package in the Browser to see its items")
                 }
             }
+            // The entries in the middle ask for the file, once; the list
+            // (whose strip opens one) and the inspector wait quietly.
             P::PlaylistList | P::PlaylistEntries | P::PlaylistInspector => {
                 if self.hoppers.is_open() {
                     State::Ready
                 } else {
-                    State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist)
+                    let state = State::empty_with("Open a playlist file, or start a blank one", Fix::NewPlaylist);
+                    if panel == P::PlaylistEntries { state } else { state.quiet() }
                 }
             }
             P::ScreenList | P::HudList => State::Ready,
@@ -681,35 +717,46 @@ impl App {
                     State::empty("Pick a screen in the list to see it")
                 }
             }
+            // The preview asks for the pick; the inspector waits quietly.
             P::ScreenInspector => {
                 if self.ui_screens.pick.is_some() {
                     State::Ready
                 } else {
-                    State::empty("Pick a screen to see its checks")
+                    State::empty("Pick a screen to see its checks").quiet()
                 }
             }
             P::HudPreview | P::HudInspector => {
                 if self.hud.session.is_some() {
                     State::Ready
                 } else {
-                    State::empty("Pick a map in the list to see its HUDs")
+                    // With no map to choose, the one way to get some.
+                    let state = if self.maps().is_empty() && self.packages().is_empty() {
+                        State::empty_with("No maps to choose from. Open a disc, a map or a folder of maps", Fix::OpenSource)
+                    } else {
+                        State::empty("Choose a map on the left to see its HUDs")
+                    };
+                    if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }
+            // Without a level the canvas alone asks for one, with the one
+            // action; the list and the inspector wait quietly until a
+            // level gives them something to show.
             P::TextureList => {
                 if self.session.is_open() {
                     State::Ready
                 } else {
-                    no_level("edit its bitmaps")
+                    no_level("edit its bitmaps").quiet()
                 }
             }
             P::TextureCanvas | P::TextureInspector => {
-                if !self.session.is_open() {
+                let state = if !self.session.is_open() {
                     no_level("edit its bitmaps")
                 } else if self.textures.layer().is_none() {
                     State::empty("Pick a bitmap in the list to paint it")
                 } else {
                     State::Ready
-                }
+                };
+                if panel == P::TextureInspector { state.quiet() } else { state }
             }
         }
     }
@@ -767,6 +814,18 @@ impl App {
     }
 }
 
+/// Whether a link's reason is the game still coming up: its map name, its
+/// editable tag index or its loaded map are not there yet.
+fn is_waiting(why: &str) -> bool {
+    why.starts_with("waiting for") || why.starts_with("the game is loading")
+}
+
+/// `text` as a sentence: its first letter in capitals.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -806,6 +865,29 @@ mod tests {
         assert_eq!(j["action"]["label"], "Show the log");
     }
 
+    /// While a scenario reads, the panels that show it report the read
+    /// and draw nothing for it; Cancel ends it.
+    #[test]
+    fn a_scenario_read_is_quiet_in_the_panels_that_wait_on_it() {
+        let t = crate::play::testing::Temp::new("panel-quiet-read");
+        t.map("alpha");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.loads.background = true;
+        app.dispatch(crate::app::Action::OpenSource(t.0.clone()));
+        app.dispatch(crate::app::Action::SelectMap("alpha".into()));
+        assert!(app.loading().is_some(), "not taken until polled");
+        for panel in [Panel::Scene, Panel::Scripts, Panel::Viewport, Panel::Inspector] {
+            let State::Loading(l) = app.panel_state(panel) else {
+                panic!("{panel:?} is not waiting on the read");
+            };
+            assert!(l.quiet, "{panel:?} would draw its own progress");
+        }
+        app.cancel_load();
+        assert!(app.loading().is_none());
+        assert_ne!(app.panel_state(Panel::Scene).kind(), Kind::Loading);
+    }
+
     #[test]
     fn a_loading_state_clamps_its_fraction() {
         let l = Loading::step("Reading the disc.").fraction(7.0).cancellable();
@@ -819,6 +901,7 @@ mod tests {
     fn every_fix_and_panel_has_its_own_id_and_a_sentence_case_label() {
         let fixes = [
             Fix::OpenSource,
+            Fix::OpenFolder,
             Fix::ShowLevels,
             Fix::CheckProblems,
             Fix::NewPlaylist,
@@ -888,16 +971,19 @@ mod tests {
         assert_eq!(app.panel_state(Panel::Problems).fix(), Some(Fix::CheckProblems));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
 
-/// Whether a link's reason is the game still coming up: its map name, its
-/// editable tag index or its loaded map are not there yet.
-fn is_waiting(why: &str) -> bool {
-    why.starts_with("waiting for") || why.starts_with("the game is loading")
-}
-
-/// `text` as a sentence: its first letter in capitals.
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    /// A missing level is asked for once: the textures canvas says it with
+    /// its action, and the list and inspector beside it stay quiet.
+    #[test]
+    fn a_missing_prerequisite_is_asked_for_in_one_panel() {
+        let app = App::new();
+        let quiet = |p: Panel| matches!(app.panel_state(p), State::Empty(Empty { quiet: true, .. }));
+        let canvas = app.panel_state(Panel::TextureCanvas);
+        assert!(matches!(canvas, State::Empty(Empty { quiet: false, fix: Some(_), .. })), "{canvas:?}");
+        assert!(quiet(Panel::TextureList) && quiet(Panel::TextureInspector));
+        assert!(!quiet(Panel::ScreenPreview) && quiet(Panel::ScreenInspector));
+        assert!(!quiet(Panel::HudPreview) && quiet(Panel::HudInspector));
+        // Quiet in the window, answered all the same.
+        assert_eq!(app.panel_state(Panel::TextureList).kind(), Kind::Empty);
+    }
 }

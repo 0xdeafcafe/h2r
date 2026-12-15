@@ -63,7 +63,7 @@ use crate::onto::{BuiltMap, build_map_settled, scope_of};
 use crate::rewrite::{Served, ServedMap, applied_to, merge};
 
 /// The images' folder under the data root.
-pub const IMAGES_DIR: &str = "store/images";
+pub const IMAGES_DIR: &str = tags::repo::prune::LEVEL_IMAGES_DIR;
 /// Extension of an image's skeleton.
 pub const IMAGE_EXT: &str = "img";
 /// Extension of an image's extent table.

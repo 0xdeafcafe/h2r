@@ -16,7 +16,8 @@ pub const DAY_MIN: f32 = -0.5;
 pub const DAY_MAX: f32 = 0.5;
 /// The night's bounds, which a dark sun widens to.
 pub const NIGHT_MIN: f32 = -1.0;
-pub const NIGHT_MAX: f32 = 3.0;
+// Keep shaded rooms below their daylight brightness as the eye adapts.
+pub const NIGHT_MAX: f32 = 0.75;
 /// The largest share of the way to the target the exposure moves a tick
 /// (30 a second).
 pub const RATE: f32 = 0.02;
@@ -74,12 +75,13 @@ impl ExposureDoc {
                 Some(x) => x.as_f64().map(|f| f as f32).ok_or_else(|| format!("exposure.{k} is a number")),
             }
         };
+        let day_max = num("day_max", d.day_max)?;
         let doc = Self {
             target: num("target", d.target)?,
             day_min: num("day_min", d.day_min)?,
-            day_max: num("day_max", d.day_max)?,
+            day_max,
             night_min: num("night_min", d.night_min)?,
-            night_max: num("night_max", d.night_max)?,
+            night_max: num("night_max", d.night_max.max(day_max))?,
             rate: num("rate", d.rate)?,
         };
         doc.check()?;
@@ -124,6 +126,15 @@ mod tests {
         let doc = ExposureDoc { target: -3.0, day_max: 0.75, night_max: 4.0, rate: 0.05, ..d };
         assert_eq!(ExposureDoc::from_json(&doc.json()).unwrap(), doc);
         assert_eq!(ExposureDoc::from_json(&json!({})).unwrap(), d, "a missing field is the default's");
+    }
+
+    #[test]
+    fn night_adaptation_preserves_the_difference_between_sunlight_and_shade() {
+        let d = ExposureDoc::default();
+        assert!(2.0_f32.powf(d.night_max - d.day_max) * 0.5 < 1.0);
+        let wide = ExposureDoc::from_json(&json!({"day_max": 1.5})).unwrap();
+        assert_eq!(wide.night_max, wide.day_max);
+        assert_eq!(ExposureDoc::from_json(&json!({"night_max": 3.0})).unwrap().night_max, 3.0);
     }
 
     #[test]

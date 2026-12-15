@@ -1,3 +1,4 @@
+| ... around a point | `SIM_COLLISION_QUERY` (`0x1697c0`), then the rows above | `place_squad_around` | built; not run | "A squad at a point". One cast a cell, flags `0x840005`, six stack words (the flags, the start, the vector, two ignored objects of none, the record) with the vectors and the `0x5c`-byte record in the feature's `0x80` bytes of guest memory (`guest::GROUND_SCRATCH`); AL is the hit and the record's `+8` its position. The start's facing is the yaw and pitch at `+0x14` of the starting location, radians. The call goes to the query's address as any guest call does, so it is answered by whatever answers the engine's own casts: the native query, with live ground, where it is installed |
 # Firefight
 
 Status: Partly built. The definition format, validator, the built-in
@@ -128,7 +129,8 @@ replication:
 | Rounds and the round timer | the game engine globals entity | **E** (field labels) |
 | Respawn, weapons on the map, vehicles | the variant | **Code**, `crates/formats/variants` |
 
-Slayer's rules do not run: the score to win is unreachable, a kill scores
+Slayer's rules do not run: the record has no score to win (setting 2 is 0,
+as the time limit, setting 10, is; `GameVariant::firefight`), a kill scores
 nothing by itself, and the game ends only when
 the director says so (a `Finish` command through the engine's own game
 end). A player kill scores only through the director's `Score`
@@ -306,7 +308,7 @@ pub struct GameState { players: Vec<PlayerSeen { slot, alive, team }>,
                       kills: Vec<Kill { class, killer, assist }>,
                       player_kills: Vec<PlayerKill { killer, victim }>,
                       ship: ShipSeen { ready, paths: Vec<bool> } }
-pub enum Command { PlaceSquad { slot, class, count, zone, weapon_tier },
+pub enum Command { PlaceSquad { slot, class, count, zone, weapon_tier, at: Option<Spot> },
                    DropSquad { slot, class, count, zone, weapon_tier },
                    ShipHover { on }, ShipUnload, ShipLeave { zone }, Target { slot, team },
                    Hunt { slot }, EraseSquad { slot }, Round { index }, Wave { index },
@@ -338,9 +340,26 @@ pub enum Outcome { Won, Lost, TeamWon { team }, Draw }
   all are placed, `Cleanup`, `Intermission` for the next wave's gap, and
   `Done`. `Round` (with the round's new `Skull` commands) and `Wave` are
   issued when a wave starts. A wave ends when no actor is alive.
+- **Advance.** The host orders every enemy squad to hunt as it is placed:
+  `PlaceSquad` and a drop on foot or by ship emit `Place` then `Hunt`, and
+  a pod squad's `Hunt` follows its `Place` on landing
+  (`Host::place_and_hunt`), at the slot's target base. The guest then makes
+  the squad aware of every living player. An allied squad's `Ally` gives
+  it its hold order after its placement.
+- **Renewal.** One `Hunt` does not last: a hunted squad pauses 3 to 5 s,
+  runs at 2.2 wu/s for about 10 s, then its actors' combat status decays
+  to idle (1) and they wander at 0.5 wu/s for the rest of the match (lab
+  job 0155, 2026-12-14). So `Host::post_tick` sends `Hunt { slot }` again
+  for each enemy slot with a living actor whose combat status is 0 or 1
+  (`Game::actors_idle_by_squad`), at most once per `HUNT_RENEW` (90 ticks,
+  3 s) after the slot's last hunt, placement or renewal. Allied, erased and
+  pod-waiting slots are left. The renewal is logged like the director's
+  commands (no author), runs while the director is held, and stops once
+  the match is stopped or finished. `firefight.state` counts them as
+  `hunt_renewals`.
 - **Cleanup.** Once some of the wave has died and at most three actors
-  are alive, each remaining squad gets `Hunt` (it is sent at the
-  players). Sixty seconds later what is left gets `EraseSquad` and the
+  are alive, each remaining squad gets a second `Hunt` (it is sent at the
+  players again, and made aware of them again). Sixty seconds later what is left gets `EraseSquad` and the
   wave ends.
 - **The reserve and the cap.** A wave's squads are placed in definition
   order, at most two a step, while the next one fits: live actors plus
@@ -491,6 +510,16 @@ scenarios ([rules-engine.md](../rules/rules-engine.md#firefight-ai-and-bounces))
   `ally_rules_give_the_same_commands`; `tests/factions.rs` holds the
   admission rules.
 
+- A kit with no drop zone runs in the script too: `zoneless` is true
+  on a tick with no `ff_drop` record. `observe_squads` then takes a slot
+  that shows more actors than it counts as a squad of the wave
+  (`squad_state = reported`), `on tick` raises `wave_actors` to the most
+  actors seen and moves `spawning` to `fighting` at the first one, and
+  the wave clears as any other. The test is
+  `with_no_drop_zone_a_wave_is_the_squads_the_operator_places`
+  (`crates/formats/rules/tests/firefight.rs`); "The open kit" lists what
+  else reads a zone.
+
 - Two teams run in the script too. Each team's pool and score are
   globals (`pool_0`, `pool_1`, `score_0`, `score_1`), the player's team
   a per-player variable `on join` fixes from `team_of`, and a slot's
@@ -636,6 +665,10 @@ A snapshot is refused while a match runs.
    keeps no pool, one team's or two, so `Lives` and `TeamLives` set the
    director's (`FirefightHost::set_lives`, `FirefightHost::set_team_pool`;
    the director's own set the count it holds, an operator's changes it), and
+   an operator's `Skull` is recorded in the director's mask once it is set
+   in the game (`FirefightHost::set_skull`: the HUD's skull row and the
+   score's skull factor read the mask, and the script sets its own
+   entries' bits; `an_operators_skull_is_the_directors_and_the_huds`), and
    the director spends a team's respawns from its pool and holds them at
    0, through the same `Respawn` entry as one team; the HUD reads the
    pools from the mode blob. `Finish` ends the game through the engine's
@@ -683,6 +716,122 @@ A snapshot is refused while a match runs.
    the bases, each team's lives and whether a wave is on. The runtime
    sends it at the start and whenever it changes, and clears it when the
    match is done.
+
+#### A squad at a point
+
+`PlaceSquad` carries an optional `at`, a `firefight::Spot`
+(`crates/formats/firefight/src/spot.rs`): the squad's starts are written
+around a point in place of the zone's firing positions. The zone still
+becomes the squad's (scenario squad `+0x38`), so its firing positions and
+orders are the zone's. A placement at a point may name no zone
+(`firefight::NO_ZONE`, 255): the squad's zone is then none (`0xffff`),
+which is every placement on a kit with no zones. Only the agent API's
+`firefight.command` makes one, and the host for the landing of a pod
+sent to a point; the director's own placements have none.
+
+| Field | In the log | From the call |
+|---|---|---|
+| `point` | three `i32`, 1/512 world unit | `at: [x, y, z]`, world units, finite and within 100000 |
+| `radius` | `u16`, 1/512 world unit | `radius`, 0 to 32 world units, 3 when absent |
+| `facing` | `u16`, 1/65536 turn from +x towards +y; absent keeps each start's authored facing | `facing`, a yaw in radians |
+
+The log hashes integers alone (`host_log::Entry::canonical_bytes`), so the
+call's world units become fixed point before the entry is appended
+(`runtime::command`). An entry without `at` has the bytes it always had.
+
+```
+  . . .       X  the point
+ . o o .      o  ring 1: 6 cells, 1 world unit from the point
+. o X o .     .  ring 2: 12 cells
+ . o o .
+  . . .       rings out to the radius: under 1 holds the point alone,
+              3 holds 37 cells
+```
+
+`Spot::offsets` gives the cells in the order they are taken: the point
+first, then each ring outwards, a ring's cells from a seeded first cell
+in golden-ratio order, so the first few of a ring stand around the point.
+The seed is the entry's own integers (`spot::seed`: the slot and the
+point). The cells are made with additions and multiplications alone, so
+every machine that applies the entry computes the same floats.
+
+`guest::place_squad_around` then, for each cell in order, casts the
+ground under it with the engine's collision query (`0x1697c0`,
+`SIM_COLLISION_QUERY`), straight down from 1 world unit above the point
+to 6 below it (`spot::GROUND_ABOVE`, `GROUND_BELOW`), with the flags
+`0x840005`: the structure, the instances the pathfinding data knows and
+front sides, which are the AI's place lookup's flags (`0x84000d`) without
+the objects. Live ground (a terrain patch or a live hull) answers the
+cast as the level does, so a squad stands on a patch
+([actors-on-live-ground.md](../../engine/sim-ai/actors-on-live-ground.md)).
+A cell with ground becomes a start at the ground's height, in world
+space (reference frame none), facing the yaw when the spot has one; a
+cell with none is passed over. The casts stop when there is a start for
+each actor and each of the squad's start records, or after 256.
+
+| Refused | Where | How it is reported |
+|---|---|---|
+| a coordinate not finite or beyond 100000, a radius outside 0 to 32, a yaw not finite | `runtime::command`, before the log | `INVALID_PARAMS` |
+| more actors than the radius holds cells | `runtime::command`; `Host::apply` for an entry from the log | `INVALID_PARAMS`; an `errors` row |
+| no ground under the point from 1 above to 6 below | `guest::place_squad_around`, before the squad is written | an `errors` row: "no ground within 6 world units below [x, y, z] for slot N" |
+| fewer cells with ground than actors | the same | an `errors` row: "only K of the C actors of slot N have ground within R world units of [x, y, z]" |
+
+The casts read the collision world of the machine that applies the entry.
+The level is the same on every machine; live ground is the same only
+where each machine holds the same patches and hulls, so an entry with
+`at` replays to the same starts on a machine and in a film that hold the
+same live ground.
+
+#### Arrivals at a point
+
+`DropSquadAt` is `DropSquad` to a point: it carries the same `Spot` and
+goes through no fall and no path of the kit's. Only the agent API's
+`firefight.command` makes one (`drop_squad` with `at`).
+
+| Arrival | At the entry (`Host::apply`) | At the tick boundary (`runtime::make_calls`) | Later, as the host's own entries (`Host::arrivals`) |
+|---|---|---|---|
+| `foot` | `SquadOp::Place` with the point, then the hunt | `guest::place_squad_around` | none |
+| `pod`, or `auto` for a class that is not Covenant | the first free squad pod is the squad's (`SquadPods::start_at`); `Game::fall_at` | `ship::fall_at`: the ground under the point, then the fall from 40 world units above it (`POINT_FALL`, under the volume's top) straight down in `FALL_TICKS` (75) | `PlaceSquad` with the same `at` and zone when the fall is over |
+| `ship`, `phantom`, `pelican`, or `auto` for a Covenant class | the route (`spot::Route::to`) in the play volume; `Game::drop_squad_at`; the hunt | `ship::drop_squad_at`: the ground under the point, the ship put at the run-in, its hover hold on, the squad placed in it and the rest on foot around the point | `ShipUnload` at +240 ticks (`FLY_TICKS`), `ShipLeave` with zone `NO_ZONE` at +300 (`UNLOAD_TICKS` later), `ShipHover` off at +540 |
+
+```
+ run_in o                          o run_out     40 wu above the hover (CLIMB),
+         \                        /              or the volume's top if lower
+          \                      /
+  side of  '-----> o hover -----'                6 wu over the point (Phantom),
+  the play         |                             4 (Pelican): spot::hover_height
+  volume           X the point
+
+  the nearest of the four sides (-x, +x, -y, +y on a tie), square to it;
+  the approach is the distance to that side, 240 wu at most (APPROACH);
+  the ship leaves on the same heading, as far again or to the far side
+```
+
+The play volume is the loaded structure's world box (`guest::world_box`,
+`[0x4e0348] + 0x1ec`, the box Havok's world is built from), so a route
+stays inside the world. `Route::to` uses additions, multiplications and
+comparisons alone, and every machine that applies the entry flies the
+same floats. The host keeps each ship kind's last route: a `ShipLeave`
+whose zone is `NO_ZONE` flies out along it.
+
+The ground under the point is one cast of the collision query, from 1
+world unit above the point to 6 below (`ship::ground_under`, the cast
+`guest::ground` makes for a start), so a pod lands on live ground and a
+ship is sent only over ground. The cast is a guest call, made at the
+tick boundary after the entry is applied; the flight it allows comes
+back to the match in `runtime::Made::launches` and begins that tick.
+
+| Outcome | What the host does |
+|---|---|
+| no ground under the point | the entry is refused with "no ground within 6 world units below [x, y, z]: nothing arrives there" (`ship::NoGround`); `Host::no_ground` frees the pod (counted `no_ground`) or drops the ship's errand, and no squad is placed |
+| no free squad pod | on foot around the point (`no_free_pod`) |
+| no ship of the kind in the world, the ship already out (its hover hold is on), no play volume read, or a point outside the volume's sides | on foot around the point |
+| a ship on an errand to a point | the director is told the kind is not ready (`observe`), so its own squads walk or fall until the hold ends |
+
+`Host::arrivals` logs the landing and the errand's entries on the host
+whether the director runs or is held, so an operator who holds the
+director still sees its squads land. A replica and a film apply the same
+entries at the same ticks.
 
 ### The kit
 
@@ -865,8 +1014,9 @@ default, `firefight_kit::Config::dropship`):
 
 - **The tag.** The Phantom, `objects\vehicles\phantom\phantom`, copied in by the
   stage-two transplant from the first donor that carries it
-  (`transplant::add`, a `vehi` root; the command adds Outskirts,
-  `03a_oldmombasa`, as a donor when the disc has it and no class named it).
+  (`transplant::add`, a `vehi` root; the command and the built-in kits
+  add Outskirts, `03a_oldmombasa`, as a donor when the tag tree has it and no
+  class named it).
   A map built from Halo 1's campaign already holds Halo 1's Covenant
   dropship (the Spirit, `vehicles\c_dropship\c_dropship`, a set piece the
   sandbox leaves the level's own) and uses it with no donor. `auto` takes the
@@ -1108,7 +1258,9 @@ firing positions, preferring cover that faces the nearer base. After the
 drops come `ff_base_00` and `ff_base_01`, each one area with up to 8
 firing positions around its base, and the orders `ff_hunt_00` and
 `ff_hunt_01`, whose primary areas are that base's area only, so a squad
-hunted at team N pushes into base N, then `ff_hold_00` and `ff_hold_01`,
+hunted at team N pushes into base N, and which force the combat status 4,
+`combat` (the `scnr` order's `enum16` at `+0x28`: none, asleep, idle,
+alert, combat), then `ff_hold_00` and `ff_hold_01`,
 whose one primary area is the first area of the base's zone: the order an
 allied squad is given, to stay on that ground (`firefight-kit/src/ai.rs`
 `hold_orders`; the engine's reading of the one-area order is not run). The kit refuses maps without six
@@ -1174,6 +1326,17 @@ retail data leaves surfaces with no sector
 ([pathfinding.md](../tags/pathfinding.md), "Trimming"); firing
 positions take their sectors' new indices.
 
+**Walls the structure lacks.** The nav mesh is built from the structure
+BSP's collision and the world-space rings of its instanced-geometry
+placements (Coagulation has 63: rocks, base corner pillars). A sector under
+an obstacle has no standing room, so it has no link in the bot mesh and is
+out of the map (`usable_sectors` drops it; the zone chooser works on the
+walk graph, so it cannot pick it). Before the sectors are kept, `nav.rs`
+(`blocked_links`) flags every two-sided link whose two sectors the bot mesh
+does not walk between, and `pathfind::trim::cut_links` makes each two
+one-sided links, so no AI path crosses an obstacle that stands on a seam
+([pathfinding.md](../tags/pathfinding.md), "Trimming").
+
 The pinned map writer keeps existing datums, BSP load addresses and raw
 resources in place. The scenario and each BSP point to their new arrays
 in ordinary tag memory. The new `char` tag's entry does not fit before a
@@ -1238,6 +1401,67 @@ takes an insertion pod.
 Its tags count in the pods' bytes and `PodReport::tags`. A build that cannot
 install it is a `PodRefused` and goes without pods. The engine has not loaded
 the vehicle (**S**).
+
+#### The open kit
+
+A map with no room for drop zones (one pad, its ground laid live as
+patches) takes the open kit: the same transplant with nothing authored
+on the ground.
+
+| | The kit | The open kit (`firefight_kit::Mode::Open`) |
+|---|---|---|
+| Tags | the classes' characters, bipeds and weapons, the ships, the pods | the same |
+| Squads | sixteen `ff_slot_NN` and one `ff_class_<name>` a class | the same; each slot squad has 8 starts (`ai::OPEN_STARTS`) at the park, in no zone |
+| Zones, firing positions | `ff_drop_NN`, `ff_base_NN` | none |
+| Orders | `ff_hunt_NN`, `ff_hold_NN` | none |
+| Ships | parked, with an `ff_path_NN` a zone | parked 60 world units over the park (`ship::PARK_HEIGHT`), no path |
+| Pods | parked, with an `ff_fall_NN` a zone | parked at the top of the park's fall (`sky::plan_open`, `Falls::park`), no zone fall; the open starts keep their player falls |
+| Sectors | the structure's | the structure's (`nav::prepare_with`) |
+| Starting locations | rewritten to the home team | kept as the map has them |
+
+The park is the mean of the map's starting locations (`Navigation::park`,
+`bases::Source::Park`).
+
+A map asks for it by its ground's mode:
+
+| Where | How |
+|---|---|
+| `h2 firefight kit MAP --open` | builds `<data>/maps/firefight-open-MAP`; refused with `--probe` or `--layout` |
+| a workspace map's `ground.yaml` | `mode: open` (`workspace::ground::GroundMode`, `GroundJob::mode`; `boot::map_ground::recipe_of`) |
+| a Forge document's ground recipe | the parameter `mode` = `"open"` (`forge_doc::GroundMode`, `ForgeDoc::ground_mode`); its ground stamp differs from the kit's |
+| code | `firefight_kit::ground::Recipe::new(Mode::Open)`; `ff_drop` and `ff_base` labels are refused |
+
+The starter templates (`content/new-map/*.yaml`, `starter_map`) build no
+kit and offer no Firefight mode: a map made from one, such as Incursion,
+takes the open kit as a second step, by its ground file or the command.
+
+`firefight.kit` answers `open: true` on it, with `zones`, `bases`,
+`hunt_orders` and `pods.falls` empty, the sixteen `slots`, the `classes`,
+the parked `ships` (`ready` once `volume` is read) and the pods.
+
+The host runtime starts on a kit with no zone (`Host::start`), and what
+reads a zone has nothing to read:
+
+| Reads a zone | With none |
+|---|---|
+| `place_squad` and `drop_squad` without `at` (the zone's firing positions, fall, path) | `INVALID_PARAMS`: "the kit has no zone N (it has 0)"; a squad is placed with `at` and no `zone` |
+| a squad's firing positions and its orders' areas | a squad with no zone has neither ([actors-on-live-ground.md](../../engine/sim-ai/actors-on-live-ground.md#squads-with-no-zone)) |
+| the hunt order (`ff_hunt_NN` at a base) | `guest::hunt` gives no order and makes the squad aware of every living player |
+| the director's own squads (`pick_zone`, `place_next`, `place_ally`) | it places none: a wave is the squads the operator places (below) |
+| the sight pass and each zone's distance | not run |
+| `target` and `ally` (a team's base) | refused: the kit has no base |
+| two player teams (a base each) | `Host::start` refuses the definition |
+| the Clankers' bases and drop zones (`runtime::bot_context`) | empty |
+
+What reads none: each player's lives and the shared pool, respawns, the
+warmup and intermission clocks, the round, set and wave counters, the
+skulls, scoring, the bonus round's clock, the HUD's mode blob and the end
+of the match. With no `ff_drop` record (`zoneless` in `firefight.rules`)
+the script announces a wave and waits in `spawning`; a slot that shows
+more actors than the script counts becomes the wave's, the wave is
+fought from the first such squad, it is as large as the most actors it
+has shown, and it is cleared when they are dead, which starts the
+intermission and the next wave as on any kit.
 
 ### Scoring and stats
 
@@ -1430,9 +1654,19 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 | Tool | Command or screen | Output |
 | --- | --- | --- |
 | `h2 firefight kit` | `h2 firefight kit MAP [--home red\|blue] [--disc ISO] [--data DIR] [--replace]` | `<data>/maps/firefight-MAP`, a map package that is MAP's Firefight variant |
+| `h2 firefight kit --open` | `h2 firefight kit MAP --open` | `<data>/maps/firefight-open-MAP`: the open kit, with no drop zone or base ("The open kit") |
 | Studio | the map's ground: `ground.build`, then `ground.save {name?}` ([editor agent API](../../apps/studio/agent-api/agent-api.md)) | `maps/<name>/map.toml` and `ground.yaml` in the edit target, and the built ground |
 | Forge | place drops, bases and cover, then save the map variant ([forge-firefight.md](../../extensions/forge/forge-firefight.md)) | a map variant with a ground recipe, which Change Map lists for Firefight |
 | Studio's Firefight tool | the Map home's Firefight tab or `firefight.*`: drops, defend points, cover, crates and the wave table, then Save ([game-setup.md](../../apps/studio/game-setup.md#firefight)) | `map-variants/<map>/firefight.h2mapvariant` in the edit target: the marks, crates, ground recipe and wave set |
+
+An agent starts a match without the lobby: `game.load {"scenario":
+"firefight-coagulation"}` queues a local game on that installed kit
+(`firefight-<map>`, its list name `Firefight · Coagulation` or its `m-…`
+alias) with the Firefight variant record of a built-in wave set, `set`
+naming it (default the first). The set must suit the map; `variant` names
+a retail game type instead to play it on the kit. Difficulty and skulls are
+the settings' choices, as in a lobby start
+([agent-api-host.md](../../extensions/agent/agent-api-host.md#loading-a-level)).
 
 ### Game Setup
 
@@ -1526,14 +1760,25 @@ team red, no layout). No one runs `h2 firefight kit` for them. At the start of `
 `firefight_kit::builtin::pending` which of the eleven packages
 (`<data>/maps/firefight-<map>`) is missing or stale and, if any is, runs
 `firefight_kit::builtin::ensure` on a worker thread while the game boots,
-over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows are
+over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows and the ship donors are
 read from (once, when a kit is built).
 A package is current when its manifest is on disk and the stamp beside it
 (`<data>/maps/.firefight-kit-<map>.stamp`) names the kit version, the
-layout's hash and the `variant` shape (a kit built as a map named
-`Firefight – <map>` before the variant shape is stale and replaced); a package with no stamp, such as one `h2 firefight kit`
+layout's hash, the `variant` shape (a kit built as a map named
+`Firefight – <map>` before the variant shape is stale and replaced) and
+`ships` (a kit built before it copied the dropship and pod donors is stale); a package with no stamp, such as one `h2 firefight kit`
 built, is replaced. Nothing is built, and the disc is not read, when both
-are current. The kits carry the Elite only (no classes), and a map that
+are current. The kits carry the Elite only (no classes) and, like `h2 firefight kit`,
+the dropship and the pods: the donors `firefight_kit::builtin::SHIP_DONORS`
+(Outskirts for the Phantom and the pod, Delta Halo's approach for the Pelican)
+that the tag tree has extracted, and the hover the campaign holds each ship at
+(`builtin::HOVER_MAPS`, surveyed from the disc once a run). Which donors a
+kit used is the same on every machine with the same disc and tree. A tag tree
+with no donor manifest builds the kit without ship or pod, and the report
+says why (`Report::notes`: `Coagulation: no Phantom (dropship: no donor map's
+tags carry ...)`; `Outcome::Built` carries the `ShipReport`s and `PodReport`);
+`firefight.kit` shows what the loaded kit carries
+([agent-api-modes.md](../../extensions/agent/agent-api-modes.md), "Kit"). A map that
 does not fit its tag headroom takes the fit steps of "The kit" before it is
 refused. Each map's result is a report: current, built, or refused with a
 reason short enough for a panel line (`Zanzibar: 6 KB over, sectors`); one
@@ -1569,24 +1814,28 @@ without ground with "No AI ground." and does not choose them
 
 ### The HUD
 
-The HUD shows what Halo 3: ODST's Firefight HUD shows, in Halo 2's pieces
-and pictures of ours: the score, the lives, the set's numeral with a circle
-a round and a bar a wave, a meter of the enemies left, a slot for each skull
-on and a centred line for what begins
-(`firefight/hud.rs`). All of it is a function of the **mode blob**,
+The HUD is a block over Halo 2's score plate, in the plate's own font and
+colour, ordered as Halo 3: ODST's Firefight HUD is: the skulls on as a row
+of badges; under it where the match is (the set, a pip for each round and
+each wave); under that what is left (the enemies of the wave, the lives
+beside their mark). A centred line says what begins (`firefight/hud.rs`).
+The plate shows the score, so the HUD has no score line.
+
+The HUD reads the **mode blob**,
 `hud::Mode`: the stage (warmup, spawning, fighting, cleanup,
 intermission, won, lost, team 0 won, team 1 won, draw), the round and
 wave with their totals, whether the wave is a boss wave, the actors
 alive plus those still in the reserve while a wave is on, the skulls on
 (a bit a session skull index, only the ten of `hud::FIREFIGHT_SKULLS`: the nine with an engine effect and Iron),
 the set (and whether the definition is endless), the bonus round's ticks
-left, the wave's total actors (the enemies meter's full length; in a bonus
-round its length in ticks), the one-team score, the team count, and the
+left, the wave's total actors (in a bonus round its length in ticks; the
+HUD draws no meter of it), the one-team score, the team count, and the
 lives (the shared pool, each player's own up to eight players, or each
 team's pool). Each player's own lives are a mask of their roster slots
 and a count each, in slot order. With two teams the blob carries both scores and a mask of
-team 1's slots, so each viewer sees its own team's pool. Version 4
-encodes to 26 bytes with one shared pool, 42 with eight players' own
+team 1's slots, so each viewer sees its own team's pool.
+
+Version 4 encodes to 26 bytes with one shared pool, 42 with eight players' own
 lives, 34 with two team pools and 48 with two teams and eight players'
 own lives, inside the 51 bytes left of the actor channel's 63-byte mode
 state by the script role's 12-byte header
@@ -1612,41 +1861,122 @@ and "DRAW".
 **The layout** (`hud/layout.rs`, `hud::layout::layout`) is a pure function
 of the blob, the viewer's roster slot, the scope and the screen (full
 640x480, half 640x240, quarter 320x240). The block sits at the bottom
-right in the frame (x 48..592, y 36..444 at full size), right-justified,
-in 14 px lines stacked up from `PLATE_TOP` (44, assumed) above the retail
-score plate:
+right of the frame (x 48..592, y 36..444 at full size), over the score
+plate.
 
-| Element | Full and half | Quarter |
+Offsets are from the frame's bottom right corner: a text's is its
+line's right end and top, a picture's its cell's left and top. A line of
+the font is 21 px and its capitals 11 (rows 5 to 16). The ids are the
+kit's.
+
+| Element | Shows | Full and half | Quarter |
+|---|---|---|---|
+| `ff.skull.0..6` | the skulls on: seven places of 20 px from the right, each a badge. Place `k` shows the `k`th skull on, so the row has no gap | -145..-5, top -132 | top -118 |
+| `ff.set` | `Set 2`, where the sets repeat | ends -87, top -112 | top -98 |
+| `ff.round.pip.0..2` | a circle a round, 10 px, the last at the right | -81..-51, top -106 | top -92 |
+| `ff.wave.pip.0..4` | a slanted bar a wave, 8 by 10 px, the last at the right | -45..-5, top -106 | top -92 |
+| `ff.wave` | the wave as words, in the pips' place, where pips do not show it: `Wave 6 of 6`; in a bonus round its clock, `Bonus 0:42` | ends -6, top -112 | top -98 |
+| `ff.round` | the round as words, with them: `Round 7 of 12`; `Set 2  Round 7 of 12` where the sets repeat | ends -108, top -112 | none |
+| `ff.enemies` | `Enemies 12`: the actors alive and still to come, while a wave is on; none between waves or in a bonus round | ends -56, top -91 | top -77 |
+| `ff.lives` | the lives as a number, `7`: at 1 it blinks as it appears, at 0 it is the warning colour; the viewer's own count when unshared; none in a test or at the end | ends -19, top -91 | top -77 |
+| `ff.lives.icon` | the lives' mark, a head and shoulders 12 px square, right of the count: filled, hollow at 0 | -17..-5, top -86 | top -72 |
+| `ff.banner` | the game's own timed centred line, over the respawn timer: the game places, draws and fades it | 40 px above the frame's bottom | hidden |
+
+Full and half screen (640 wide), three skulls on, set 2, round 2 of 3,
+wave 3 of 5:
+
+```
+                      WAVE 3                          <- banner (the game's line)
+                   Respawn in 4                       <- the game's own
+
+                                    [G][C][F]         skull badges, 20 px      -132
+                      Set 2  (#)(@)( )  //#//         set, rounds, waves       -112
+                              Enemies 12    4 [l]     enemies, lives, mark      -91
+                                           (5:00)     plate: time left          -70
+                                          Holdout     plate: variant's name     -56
+                         110 [e][===========] <       plate: the viewer's row   -34
+                          95 [e][===========]         plate: a rival's row      -16
+
+   (#) / done, part strength   (@) # the one on, full strength   ( ) / to come
+```
+
+Quarter screen (320 wide): the same block from the quarter's own corner,
+one plate line lower; it has no words for the round and no banner.
+
+```
+            [G][C][F]         -118
+   Set 2  (#)(@)( )  //#//     -98
+      Enemies 12    4 [l]      -77
+                   (5:00)      -56   plate: time left
+     110 [e][=========] <      -34   plate: the viewer's row
+```
+
+An element keeps its slot whatever it shows, so nothing moves from state
+to state (`the_readouts_keep_their_slots_on_every_screen`). Words end at
+-6 in font 6 because the plate's own text does and is, and a picture's
+cell ends at -5 with its ink a pixel inside it, so the block and the plate
+read as one column.
+
+**The skull row** shows the skulls that are on and nothing for one that is
+off. Place `k` from the right shows the `k`th skull on in slot order
+(Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, and Iron, which
+has no session skull of ours yet), so the lit badges stand edge to edge
+and end with the lines (`kit::packed`, `the_skulls_on_are_a_packed_row`).
+
+Each 20 px badge has its own 18 px plate so the backing fits any row length.
+The plate has rounded corners, a faint fill in the HUD text colour, a
+brighter rim and the skull glyph at full strength. The game's text shadow gives the plate a dark edge over bright
+ground. Assassins, Angry and Low Gravity have no picture and so no badge;
+their banners still name them.
+
+**Pips.** A pip has three pictures: still to come (a ring, a thin slash),
+done (filled, at about half strength) and the one that is on (filled,
+larger, at full strength), which blinks as its round or wave begins. The
+kit's runtime draws one style, so what a pip says is in its picture. The
+rounds and waves fill from the left and end at the right (`kit::pips`).
+
+There are three round pips and five wave pips: a set's rounds and a
+round's waves in every definition we ship. A definition with more of
+either, and a bonus round, which shows its clock, say the same as words in
+the pips' place, `Round 7 of 12   Wave 3 of 5` (`layout::as_pips`); pips
+and words never show together.
+
+**The plate** is measured (`hud_kit_core::plate`;
+[the note](notes/2026-12-14-score-plate.md) has the tag's records, the
+frames and the method). The scoreboard tag (`ui\hud\scoreboard`) puts each
+widget at an offset from the frame's bottom right corner, and the frames of
+a match agree with it:
+
+| Piece | When | From the corner |
 |---|---|---|
-| `score` | `SCORE 1234567`; two teams `RED a BLUE b`; hidden if the plate shows the total (`PLATE_SHOWS_TOTAL`) | hidden |
-| `lives` | `LIVES 7`, `LAST LIFE` at 1, `NO LIVES` (warning look) at 0; the viewer's own count when unshared; none in a test or at the end | one line down |
-| `progress` | words only for what the pips cannot say: `BONUS 0:42` in a bonus round, `ROUND 7 OF 12` in a definition with over three rounds (`layout::progress_text`) | one line down |
-| `enemies` | a 92 by 8 meter (the battery strip): actors left over the wave's total; in a bonus round the time left | hidden |
-| `set`, `round_0..2`, `wave_0..4` | the pips' row between the meter and the skulls, right-justified: the set's numeral (endless only), a circle a round (8 by 10 on a 9 px pitch; only with three rounds or fewer), a slanted bar a wave (6 by 10 on 7; none in a bonus round). Lit for the one on and those done, faint for those to come | one line down |
-| `skull_0..6` | seven fixed slots over the pips, 16 px on an 18 px pitch from the right (14 px on 14 at half): Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, Iron (no skull of ours yet). A skull on is shown in its slot, off is hidden; a slot never moves (`a_skull_slot_never_moves`). The picture is 14 px square in either size | none |
-| `banner` | the game's own timed centred line, 40 px above the frame's bottom, over the respawn timer: the game places, draws and fades it | hidden |
+| the viewer's row: bar, emblem, score | every game | bar -84..0 by -34..-18; emblem from -101, 16 px; digits end -103 |
+| a rival's row | another player or team has a score | the same, at -16..0 |
+| the variant's name | every game; not in a quarter | ends -6, line top -56 |
+| the time left | a game with a time limit | ends -6, line top -70 (-56 in a quarter) |
+| the talking player's name and icon | while a player talks; not in a quarter | ends -22, line top -88 |
 
-```
-                      WAVE 3                       <- banner (the game's line)
-                   Respawn in 4                    <- the game's own
+The lower line stands one line of the font above the highest of these a
+Firefight game can show, the time left, so nothing of the block meets the
+plate with one score row or two, with a time limit or without
+(`the_block_clears_the_plate_with_one_row_and_with_two`). A Firefight
+record has no time limit; a wave test in a Forge session can have one. The
+talking player's line is the one piece not cleared: it would lie on the
+lower line. Voice is not built
+([live-voice.md](../../platform/voice/live-voice.md)); the block rises
+above `plate::TALKER_UP` when it is, by counting `When::Talking` in
+`Screen::plate_top`.
 
-                                [s][s][s][s][s][s][s]   skull slots
-                                    2  o o o  / / / / /   set, rounds, waves
-                                   [=========----]      enemies left
-                                           BONUS 0:42   only when the pips cannot say it
-                                              LIVES 7
-                                           SCORE 3400
-                                        [ score plate ]
-```
-
-`Screen::retail` holds the weapon, grenades, tracker and plate
-rectangles, assumed from the census and marked to verify in the code;
-`layout::check` fails a layout with an element outside the frame, on one
-of them or on another, or a skull off its slot
-(`every_state_passes_the_layout_checks`,
-`no_element_overlaps_a_retail_rectangle`). A monitor sees the banner
-alone, a biped no lives (`the_pips_show_the_set_the_round_and_the_wave`
-holds the pips in each).
+`Screen::retail` holds the weapon, the grenades and the tracker with the
+shield over it, measured on the same frames, and every piece of the plate
+but the talker's. `layout::check` fails a layout with an element outside
+the frame, on one of them or on another, an element off its slot, or
+words wider than their slot (`every_state_passes_the_layout_checks`,
+`no_element_overlaps_a_retail_rectangle`). Hidden elements are held to it
+too; the one pair that may share a place is the round or the wave as words
+and a pip or the set's words, while one of the two is hidden. No frame of a split screen
+exists: a split screen is given the full screen's sizes at the same
+corners, and the kit's `retail` check places the tags' own split-screen
+widgets. A monitor sees the banner alone, a biped no lives.
 
 **Banners** (`hud/banners.rs`). `banners::events` reads what began between
 two blobs, in the order set, round, skull, wave, after what completed
@@ -1662,35 +1992,55 @@ queue (`banners_queue_set_round_skull_wave`).
 The HUD is the HUD kit's `firefight` HUD
 (`hud_kit_core::views::firefight`, `content/modes/huds/firefight.hud.yaml`;
 [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"), drawn by Halo 2's own HUD
-code. It is twenty-one elements, one layout: `ff.score`, `ff.lives` and
-`ff.progress` (text, right-justified, in the HUD font), `ff.enemies` (the
-battery strip as a meter), `ff.set` (text), `ff.round.0` to `ff.round.2`
-and `ff.wave.0` to `ff.wave.4` (gauges of two pictures, faint and lit),
-`ff.skull.0` to `ff.skull.6` (gauges of two pictures, off and on) and
-`ff.banner` (the kit's `Banner` channel: the game's timed centred line).
-The offsets in the YAML are the layout's numbers; the half screen gives the
-lines the same places, a quarter gives only the lives and progress lines
-and the pips, one line lower.
+code. It is twenty-two elements, one layout: `ff.lives`, `ff.enemies`,
+`ff.wave`, `ff.round` and `ff.set` (text, right-justified, in the HUD
+font, the plate's own font 6), sixteen gauges (`ff.lives.icon`,
+`ff.round.pip.0` to `.2`, `ff.wave.pip.0` to `.4` and `ff.skull.0` to
+`.6`: a text widget whose one character is a picture of a run, picked by
+the value's fill) and `ff.banner` (the kit's `Banner` channel: the game's
+timed centred line). The offsets in the YAML are the layout's numbers
+(`the_kit_draws_each_element_in_the_layouts_slot`); the half screen gives
+every element the same place, and a quarter all but the round's words,
+one plate line lower. The kit knows the plate too
+(`Describe::over_plate`): its pictures draw a stand-in of the plate under
+the block, and its `retail` check fails an element on any piece of it.
 `hud::state_of` reads the layout's elements into the kit's `State` and
 `hud::view_on` into its `Values`, for one roster slot, scope and screen.
 
-**Skull pictures** are ours. `font::strokes` holds each skull's glyph (the
-strokes the skull menu's model picture also uses, `game::skull_glyphs`);
-`font::skulls` rasterises the seven slots' skulls to 14 px, off faint and on
-lit, at U+E600 to U+E60D, and the font rewrite adds them to every font file
-(`bot_mark::patch`, the `glyphs` kit), as it adds the charge ring
-(`skull_pictures_come_from_our_strokes`). The pips are ours too
-(`font::skulls::Pip`, U+E60E to U+E611: a disc for a round, five discs in a
-leaning row for a wave's bar; `a_pip_is_a_circle_or_a_slanted_bar_off_or_on`).
-No disc or ODST art: ODST gives what is shown and in what order, not a pixel.
+**The pictures** are ours, drawn in code in white with alpha, so the HUD's
+text colour tints them (`font::skulls`). `font::strokes` holds each
+skull's glyph (the strokes the skull menu's model picture also uses,
+`game::skull_glyphs`). The font rewrite adds all sixteen to every font
+file (`bot_mark::patch`, the `glyphs` kit), as it adds the charge ring
+(`skull_pictures_come_from_our_strokes`):
+
+| Code units | Picture | Size |
+|---|---|---|
+| U+E620 | the badge's plate alone | 20 px |
+| U+E621 to U+E627 | the seven slots' badges: the plate with the skull's glyph lit on it | 20 px |
+| U+E628 to U+E62A | a round's pip: to come, done, on | 10 px |
+| U+E62B to U+E62D | a wave's pip: to come, done, on | 8 by 10 px |
+| U+E62E, U+E62F | the lives' mark: hollow, filled | 12 px |
+
+The words are in the game's own font 6, and no disc art is copied. A
+gauge's string is its one picture, hung from the line's top in a font
+whose baseline is 16 down. A pip and the lives' mark end above the
+baseline, so the HUD walk shapes a gauge in the measure's room and not in
+its own measured rectangle, whose bottom the line draw would find above
+the baseline
+([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md),
+"The override seam").
 
 **Motion.** A skull switched on blinks three times in half a second and
 stays lit (`Motion::Arrive`; `a_skull_blinks_three_times_when_switched_on`):
-the kit restamps a value whose shown, fill or motion changed, so a skull
-that goes from hidden to shown starts the blink and the others keep their
-own. A pip blinks the same way as its round or wave begins, and so does
-the line at the last life; no lives left shows in the warning colour, and
-the meter eases. The banner is the game's timed line, so the game fades it:
+the kit restamps a value whose shown, fill or motion changed, so the place
+a skull takes starts the blink and the places that keep their skull keep
+their own. A skull of an earlier slot takes the first place, and the ones
+after it move a place and blink with it. The pip that is on blinks as its
+round or wave begins. The lives' count and mark blink the same way at the
+last life, and no lives left shows the count in the warning colour beside
+the hollow mark; the enemies and the set are steady words. The
+banner is the game's timed line, so the game fades it:
 `Banners` publishes each text for its three seconds, the kit writes the line
 when a user's text changes (`hud_kit::banner_for`), and the game shows it for
 `BANNER_TICKS`. The match's end is written once and fades like any other.
@@ -1836,8 +2186,8 @@ log.
 | Method | Access | Purpose |
 |---|---|---|
 | `firefight.state` | read | whether the mode runs and why not, the role, set, round, wave, phase (the bonus round included), reserve, pool, live actors against the cap, the log head, and the entries the engine refused, and the placements no actor was ever seen for |
-| `firefight.command` | act | append one director command to the log on a host, or hold or run the director; refused on a client and in playback |
-| `firefight.kit` | read | whether the loaded map carries the kit, its slots, zones, classes and hunt order |
+| `firefight.command` | act | append one director command to the log on a host (a squad placed or dropped at a point with `at`), or hold or run the director; refused on a client and in playback |
+| `firefight.kit` | read | whether the loaded map carries the kit, its slots, zones, classes and hunt order, whether it is the open kit and the play volume |
 
 [agent-api.md](../../extensions/agent/agent-api-modes.md#firefight) has the params and
 results.
@@ -1858,13 +2208,19 @@ boundary. Every address below is **E** unless the row says otherwise.
 | Place a squad with a count | `AI_SQUAD_PLACE` (`0x201520`), behind `HS_AI_PLACE_COUNTED` (291) | `place_squad` | traced; run R1 | Evaluator 291 resolves its two arguments, keeps the `ai` value only for a plain squad (top two bits clear, `0x2a5045`), and calls `0x201520` with the count in EAX and four stack words: the squad index, start -1, 0 and 1 (`0x2a5052`); it then stores the `ai` value at AI globals `+0x364`. The one-argument overload (290) reaches the same routine through `0x273480` with the count -1, which takes the squad's normal or legendary count by difficulty (`0x2015c5`). The routine returns at once while AI globals `+1` is clear (`0x20152e`), which retail leaves clear on every multiplayer map (`ai_initialize_for_new_map`, `0x1c79e5`); the `firefight` feature's gate hook initialises a kit map's AI ("The host runtime"). Start -1 lets `AI_CHOOSE_SQUAD_START` pick each actor's start, and the pool of starts refills when it runs out (`0x203ac5`), so a count over the squad's starts reuses them. The third word, when set, skips the given start's availability check and its emitter's deferred placement action. The fourth goes to `AI_SPAWN_AT_SQUAD_START` as its flags. The later seat attempt chooses a vehicle by palette. `place_squad` counts the squad's AI units (`sim_state::visit_ai_units`, by scenario squad index, with or without a replication entity, since a local game publishes none) before and after the call and refuses a placement that added none, naming the slot, the class row and the zone; the runtime's `read_actors` counts the same way for `GameState`, and `Host::post_tick` reports a placement whose slot shows no actor 90 ticks later (`placements_unseen`). [Retail trace](../../extensions/game/notes/2026-11-24-vehicle-actions.md). |
 | ... its character and zone | scenario squad `+0x36` and `+0x38`, its starts' positions | `place_squad` | traced | Nothing chooses them at the call. `AI_SPAWN_AT_SQUAD_START` reads, for each actor, the start's character (`+0x20`) or else the squad's (`+0x36`), as an index into the character palette (scenario `+0x178`, `0x2037cc`); a squad with neither places nobody. The squad's areas while it has no order come from its zone `+0x38` (`0x204f93`), and its actors appear at its starts' positions. So `place_squad` writes the palette index, the zone, and the zone's firing positions into the slot squad's starts, then places: tag memory every applying machine writes the same way. The weapon tier is not applied, since the stage-one kit authors one weapon |
 | Actors' team | `AI_SET_TEAM` (`0x275b60`), behind `HS_AI_SET_TEAM` (322) | `place_squad`, after the placement | traced | The evaluator passes the `ai` value in EAX and the team in BX (`0x2a587a`). The routine accepts a squad or a group, writes the runtime squad's team byte (`+0x76`, `0x275bf4`), then each actor's team (`+0x24`, which `world.ai` reports) and its unit's (`+0x138`, `0x275c99`). Placement copies a nonzero squad team byte onto each new unit (`0x20187a`), but team 0 reads as unset there, so the body sets the team after every placement |
-| Hunt | `AI_SET_ORDERS` (`0x275cb0`), behind `HS_AI_SET_ORDERS` (333) | `hunt` | built | The evaluator passes the `ai` value in EAX and the order index in CX (`0x2a5c39`). The routine ignores an index outside the scenario's order block (`+0x240`, `0x275ce6`) and hands a squad to `0x202e90`, a group to `0x203120`. There is no built-in hunt: it is an order the kit authors, which `hunt` finds by its name `ff_hunt`. The kit writes it as order 0 of an empty block (`ai::hunt_order`): no style, script or follow target, and every area of every drop zone as its primary area set, so a squad sent to it engages from across the arena. A base map that already has orders is refused, since the kit does not merge into another block's child arrays. A kit with no zone areas is refused with the Hunt order named |
+| Hunt | `AI_SET_ORDERS` (`0x275cb0`), behind `HS_AI_SET_ORDERS` (333) | `hunt` | built | The evaluator passes the `ai` value in EAX and the order index in CX (`0x2a5c39`). The routine ignores an index outside the scenario's order block (`+0x240`, `0x275ce6`) and hands a squad to `0x202e90`, a group to `0x203120`. There is no built-in hunt: it is an order the kit authors, which `hunt` finds by its name `ff_hunt`. The kit writes it as order 0 of an empty block (`ai::hunt_order`): no style, script or follow target, and, per base, `ff_hunt_NN` with that base's area only as its primary area set (`ai::hunt_orders`), so a squad sent to it pushes into that base. It forces the combat status 4, `combat` A base map that already has orders is refused, since the kit does not merge into another block's child arrays. A kit with no zone areas is refused with the Hunt order named |
+| Aware of the players | `AI_SEE_OBJECT` (`0x273d30`: squad in EAX, one stack argument, the object), the routine behind `HS_AI_SEE_OBJECT` (`0x2a53b0`, `ai_magically_see_object`) | `hunt`, `see_players` | built; not run | One call a living player (a player slot with a salt and a current unit at player `+0x2c` not -1; bots are players), after the hunt order and each time it is given, so a squad placed on a big map goes for the players at once. The evaluator reads its arguments from a script thread, so the guest calls the routine as the Halo 1 runtime does |
 | An ally's team and hold | `AI_SET_TEAM` (`0x275b60`) then `AI_SET_ORDERS` (`0x275cb0`), as above | `ally` | built; not run | The kit's `ff_hold_NN` order, found by name as `ff_hunt_NN` is (`KitLayout::hold_orders`). The team is the players' engine team, not a faction's. A base with no such order is an error naming it |
 | Erase a squad | `AI_ERASE` (`0x2736c0`), behind `HS_AI_ERASE` (297) | `erase_squad` | traced; run R2 for bodies | `ai_erase` passes the `ai` value as its one stack argument (`0x2a523b`). For each actor the routine deletes the actor (`0x1e2a90`) and then its unit (`OBJECT_DELETE`) or swarm (`0x28e200`); an actor the AI is updating at that moment is marked instead (`+0x0d`, `0x2736fc`). It then walks the objects the squad placed (runtime squad `+0x70`, linked through object `+0x3a4`) and deletes each one `0xbeb30` does not keep. Whether a dead actor's body is still on that list is what R2 settles |
 | Fly a ship along its path | `OBJECT_SET_TRANSFORM` (`0xb7430`), the pose of `rules::vehicles::Flight` | `fly` (`Game::fly`), `Flights` (`rules/world/vehicles/flight.rs`), `put_ship` | built; rules-world R7 and R3 | The host flies the ship along a keyed path with no AI pilot. `Game::fly` hands the match the ship, the path's points and the ticks; the match begins a flight on the tick it applies the entry and every tick after puts the ship at the flight's pose, facing the path's tangent, as a put at the boundary (`put_ship`: the object's own `up` made perpendicular to the tangent, `notify` set). The pose is 16.16 integer math, so every machine and a film put the ship in the same place. A flight that has run its ticks puts the ship on the last point once and is reported as an arrival (`Match::take_arrived`). At most 4 ships fly at once; a second flight of a ship replaces its first with no arrival. The next physics step can move the body again, with riders aboard and with contacts, which only a run settles ([R7](../../extensions/game/notes/2026-11-24-vehicle-actions.md)). Whether a client sees the ship move is rules-world R3 |
 | Place a squad into a ship | `VEHICLE_LOAD` (`0x11b0c0`), `OBJECT_LIST_FROM_AI` (`0x272ea0`), `OBJECT_DELETE` | `place_squad_in` (`Game::drop_squad` through `drop_squad`) | built; rules-world R7 | Retail placement cannot seat into a given ship ([R6](../../extensions/game/notes/2026-11-24-vehicle-actions.md)), so the body places `min(count, free seats)` actors with every start of the slot squad at the ship's position, then loads the squad's actor list into the ship through the retail `vehicle_load_magic` body with the all-seats mapping. The free seats are the capacity the caller names less the bipeds attached to the ship. An actor the load left unattached is deleted, so none stands under the ship; a load that seats none is refused. The actors are read from the actors pool and not from the replicated ones, since a new actor has no entity until the tick's replication. The load's layout is read from the call at `0x2a411c`: the ship in EDX, the mapping and the list on the stack. The list cast takes the squad on the stack, as its HS caller at `0x2a5b5b` pushes it, and writes the list datum over that slot (`0x272ebf`). Every Firefight guest call is checked against its point's signature before it is made (`GuestCall::shape_error`), and a call of the wrong shape is refused by name, so a callee never reads or writes the entry's own frame |
 | Hold the ship, unload it | `VEHICLE_HOVER` (`0xf0fd0`), `VEHICLE_UNLOAD` (`0x11b2b0`, mapping -1) | `ship::hover`, `ship::unload` (`Game::hover`, `Game::unload`) | named; rules-world R7 | The director's `ShipHover` and `ShipUnload`, made at the boundary as the rules runtime makes `hover` and `unload`; each is refused for a ship no longer in the world |
 | Land the rest on foot | `AI_SQUAD_PLACE` | `drop_squad` | built | `drop_squad` places the remainder of the squad (`count` less those aboard) as `place_squad` does, in the same slot squad, so a wave never waits on the ship: a ship with no free seat, not in the world or whose load the engine refuses leaves the whole squad on foot, and the reason is printed |
+| Fall a pod to a point | the collision query `0x1697c0` (through `guest::ground`'s cast), `OBJECT_SET_TRANSFORM` | `ship::fall_at` (`Game::fall_at`), `ship::ground_under` | built; not run | One cast from 1 world unit above the point to 6 below gives the ground; the pod is put 40 above it (under the world box's top) and its flight to the ground begins that tick (`Made::launches`). No hit is `ship::NoGround`, which the runtime hands to `Host::no_ground` |
+| Send a ship to a point | the same cast, `VEHICLE_HOVER`, `VEHICLE_LOAD`, `AI_SQUAD_PLACE` | `ship::drop_squad_at` (`Game::drop_squad_at`) | built; not run | The ground under the point is looked for first; then the ship is put at the route's run-in, its hover hold set, the squad placed in it (`place_squad_in`) and the rest placed on foot around the point. The flight along the run-in begins that tick |
+| The play volume | the active structure `[0x4e0348]`, its world box at `+0x1ec` (`x0 y0 z0 x1 y1 z1`) | `world_box` (`Game::world_box`) | read from [geometry.md](../../games/h3/geometry.md) "World bounds"; not run | None for no structure, a box that is not finite or one with no extent. `firefight.kit`'s `volume` and the box a route is cut to |
+| A squad with no zone | scenario squad `+0x38` = `0xffff` | `place_squad_around` with `NO_ZONE` | built; not run | The squad's starts are the sampled ground around the point, with no firing position index. The areas of a squad with no order come from its zone (`0x204f93`), which takes none (**S**, one read of the routine) |
+| Hunt with no order | `AI_SEE_OBJECT` | `hunt` on a kit with no order and no base | built; not run | No order is given; the squad is made aware of every living player. A kit with bases and no order is still an error naming the order |
 | Credit a player's score | `SCORE_ADD` (`0x15b7c0`) | `credit_score` | traced | Slayer's kill callback is its engine's vtable slot `+0x78` (engine 2 at `0x55e4d8`), which `0x15ce70` calls last (`0x15d6a4`); it calls `0x15b7c0` with the score change in EAX and the killer's player datum on the stack (`0x2bc05d`). The routine adds the change's low 16 bits, signed, to row `+0x00` at `+0x308 + 0x1c * slot` of the game engine globals, clamps to ±30,000 (`0x15b849`), marks the statborg entity's player bit for replication (`0x15b88a`), updates the team score in a team game, checks the score limit when it is nonzero, and returns true. It refuses, returning false, without a game engine, while engine `+0x6c` is not 1, and on a machine where engine `+0xc04` is not 1 (unless game globals `+0x0c` is 4). `credit_score` passes the salted player datum and treats false as an error |
 | Lives and respawn | `PLAYER_OUT_OF_LIVES` (`0x15db30`), `PLAYER_RESPAWN_READY` (`0x15dd40`), `PLAYER_ENTITY_DIRTY` (`0xa7840`), `PLAYER_SPAWN` (`0x14f2e0`) | `engine_holds_respawns`, `respawn`; `Lives` writes nothing | traced; run R3 | No routine sets lives: the engine writes player `+0x1ac` itself. Round start sets it to the variant's lives setting (game globals `+0x1b8`, 0 meaning unlimited, `0x157d03`), and a death takes one on the authority (`0x15d01e`, gated by `GAME_ENGINE_AUTHORITATIVE`), then marks the player entity's bit `0x20` for clients (`0x15d03d`; a client applies it at `0x24e257`). The players update spawns a waiting player through `PLAYER_SPAWN` only when `PLAYER_RESPAWN_READY` says so (`0x14d430`), which refuses a player `PLAYER_OUT_OF_LIVES` reports: a positive lives setting, no unit and no lives left. So the hold is the variant's lives setting at 1, and `respawn` gives one life and marks bit `0x20`; the engine respawns the player when its respawn delay runs out and takes the life at the next death. The pool stays in the mode blob, so `Lives` changes nothing in the game. A team whose players are all out of lives leaves the playing-teams mask (`0x1925c6`); whether that ends the Slayer round before the director's `Finish` is part of R3 |
 | End the game | `GAME_END` (`0x1389c0`, no arguments, `ret`) | `end_game` | traced; run R4 | The routine latches game globals `+0x1128` once, sets the end delay at `+0x112c` from the tick rate and clears `+0x1129`; it checks nothing else. The engine's own round-over path ends a game in three steps (`0x15b5f9` to `0x15b624`): engine state `+0xc04` to 2, `GAME_END` unless latched, then the engine's changed flag (`+0`, bit `0x20`), skipping the first two while game globals `+0x0c` is 4. A client ends when the engine globals entity carries bit 4 (`0x24e52a`). `end_game` takes the same three steps and refuses in mode 4; whether a client ends with it is R4 |
@@ -1897,6 +2253,19 @@ run on the lab host with a kit map that carries a ship: R7 flies the ship
 ship at the flown position. The load's register and stack layout is
 confirmed by the same run: `place_squad_in` seats the free seats and no
 unattached actor stands under the ship.
+
+The open kit's runs are on a map built with it (`h2 firefight kit MAP
+--open`, or a workspace map whose `ground.yaml` says `mode: open`), in
+a Firefight game, with the director held for O2 to O5:
+
+| Run | Command | Expected |
+|---|---|---|
+| O1 | `h2 agent firefight.kit` and `h2 agent firefight.state` | `open` true, no zones or bases, sixteen slots, the classes, `volume` equal to the map's play volume, each ship `ready`; the state is running as `Host` |
+| O2 | `h2 agent firefight.command '{"command":{"place_squad":{"slot":0,"class":"elite","count":3,"weapon_tier":0,"at":[X,Y,Z],"radius":4}}}'`, then `h2 agent world.ai` | three actors of slot 0 on the ground around the point, aware of the player; the squad's zone none does not fault |
+| O3 | `drop_squad` with `"arrival":"pod"` and `at`, then `h2 agent sim.objects` over 75 ticks and `h2 agent world.ai` | the pod falls from 40 world units above the live ground to it; the log gains the host's `place_squad` at the same point and the squad stands around it |
+| O4 | `drop_squad` with `"arrival":"phantom"` and `at`, then again with `"pelican"` | the ship appears at the volume's nearest side, flies level to the hover point in 240 ticks, the log gains `ship_unload`, `ship_leave` with zone 255 and `ship_hover` off, and the squad is on the ground; `firefight.kit` shows the ship not `ready` in between |
+| O5 | `drop_squad` with `at` over no ground | `firefight.state`'s refused entries name "no ground within 6 world units below"; `firefight.kit`'s `pods.squad_fallbacks.no_ground` is 1 for a pod; no actor is placed |
+| O6 | `h2 agent firefight.command '{"director":"run"}'`, then O2 twice | `phase` is `spawning` until the first squad shows, then `fighting`; with every actor dead the intermission runs and `wave` goes up by one; lives and the round clock behave as on any kit |
 
 Kills come from `SimEvent::ActorKilled` (AN6), which is filled only while
 the object update runs in Rust. The killer's
@@ -1934,7 +2303,7 @@ are slices of [ai-networking.md](../../live/actor-net/ai-networking.md); P numbe
 | **FF5** | Agent API: `firefight.state`, `firefight.command`, `firefight.kit`; `lives` and `score` on `sim.view`'s `player` root | S | FF4 | `crates/extensions/agent/src/firefight.rs`, `crates/extensions/agent-proto/src/firefight.rs`, `crates/extensions/agent/src/sim/state.rs`, [agent-api.md](../../extensions/agent/agent-api-modes.md#firefight) | `state_reports_the_director`, `command_is_refused_on_a_client_and_in_playback`, `kit_reads_the_loaded_scenario`, `the_view_reports_each_players_lives`, `the_view_reports_each_players_score` | the methods answer over a fake game |
 | **FF6** | Stats: `Score` and `ActorKilled` to film events, the Live projection's Firefight summary, the web stats page | M | FF2, AN6 | `crates/live/live-proto/src/{film/events,firefight}.rs`, `crates/live/live-server/`, `crates/live/live-worker/`, `web/` | `a_scripted_match_projects_to_the_golden_summary`, `the_firefight_summary_is_the_golden_one_and_players_cannot_write_it`, `the_firefight_summary_is_the_same_on_the_worker`, `firefight_scores_do_not_touch_ranks`, `a_two_team_match_projects_wins_by_team`, `credits_pair_each_kill_with_its_class_and_assist`, `a_firefight_score_is_a_game_event_and_a_running_objective_score_in_the_film`, `firefight_scores_become_running_objective_scores`, `reads the server's golden summary as it is` (web) | both homes give the same summary |
 | **FF7** | Skulls: the host-only AI set, the round schedule, multipliers, the AI readers' campaign gate | S | FF4 | `crates/extensions/game-core/src/skulls_mp.rs`, `crates/extensions/game-rules/src/rules/firefight/tests/skulls.rs`, `crates/hooking/guest-layout/src/points/skull_gates.rs`, `crates/engine/engine/src/skull_gate.rs` | `ai_skulls_apply_on_the_host_only`, `a_round_switches_its_skulls_on`, `multipliers_multiply` | skulls.md's "In Firefight" table gives each skull's scope with a test. Built, tests only, with the campaign gate answered at each AI reader's `jne` on the host (`a_hosts_ai_skulls_pass_each_readers_campaign_gate`, `every_ai_skull_gate_has_the_multiplayer_skulls_before_unless_turned_off`, `assassins_cloaks_an_actor_in_the_campaign_and_where_the_gate_is_answered`, and the XBE checks in `crates/apps/boot/tests/skull_gates_xbe.rs`). Also tested: `the_skull_array_gets_exactly_the_hosts_ai_set`, `every_firefight_skull_has_a_scope_and_an_engine_index`, `a_skull_already_on_is_not_switched_on_again`, `a_round_skull_scores_from_its_first_wave` |
-| **FF8** | HUD and screens: wave banner, enemies left, lives, the set, round and wave pips, the Game Setup row and its options page (**built**) | M | FF2, AN4, AN5 | `crates/extensions/game-rules/src/firefight/{hud,options}.rs`, `crates/engine/hud-kit-core/src/views/firefight.rs`, `crates/extensions/game-core/src/ui_kit/` | `Page` tables for the options page (`the_options_page_steps_and_opens_pickers`, `the_wave_set_row_offers_the_maps_set_first_on_its_map`, `a_map_set_value_plays_on_its_map_and_falls_back`); `the_hud_reads_only_the_mode_blob`; the kit's checks in every state and mode (`the_firefight_hud_draws_and_passes_on_the_synthetic_sheet`, `every_blob_gives_the_kits_one_layout`, `the_firefight_hud_compiles_to_records_in_every_mode`, `the_pips_show_the_set_the_round_and_the_wave`, `the_pips_fill_from_the_left`, `a_local_users_banner_is_its_own_values`) | a client with only the mode blob draws the same HUD as the host |
+| **FF8** | HUD and screens: wave banner, enemies left, lives, the set, the round and the wave, the Game Setup row and its options page (**built**) | M | FF2, AN4, AN5 | `crates/extensions/game-rules/src/firefight/{hud,options}.rs`, `crates/engine/hud-kit-core/src/views/firefight.rs`, `crates/extensions/game-core/src/ui_kit/` | `Page` tables for the options page (`the_options_page_steps_and_opens_pickers`, `the_wave_set_row_offers_the_maps_set_first_on_its_map`, `a_map_set_value_plays_on_its_map_and_falls_back`); `the_hud_reads_only_the_mode_blob`; the kit's checks in every state and mode (`the_firefight_hud_draws_and_passes_on_the_synthetic_sheet`, `every_blob_gives_the_kits_one_layout`, `the_firefight_hud_compiles_to_records_in_every_mode`, `the_readouts_keep_their_slots_on_every_screen`, `the_block_clears_the_plate_with_one_row_and_with_two`, `a_local_users_banner_is_its_own_values`) | a client with only the mode blob draws the same HUD as the host |
 | **FF9** | Live: the variant bytes, `NewSession.firefight`, 1-to-4-player hopper entries, the lobby's local kit check | M | FF1 | `crates/formats/variants/src/ext.rs`, `crates/live/live-proto/`, `crates/live/live-server/`, `crates/live/live-worker/`, `crates/tools/hopper-edit/` | `the_mode_bytes_round_trip_and_leave_the_crc_valid`, `a_joiner_without_the_kit_map_is_refused_before_load`, `first_playlist_accepts_one_to_four_players`, `an_oversize_def_is_refused`, the parity suite; built: `firefight_match_round_trips_and_is_left_out_when_none`, `firefight_match_is_validated`, `sessions_carry_the_hosts_firefight_match`, `guests_read_the_firefight_match_their_host_advertises`, `each_multiplayer_start_names_its_match_for_the_session`, `each_builtin_is_found_by_its_hash_prefix`, `a_hopper_takes_the_builtin_firefight_sets`, `a_crossfire_variant_is_accepted_by_its_hash_prefix`, `the_builtin_firefight_sets_are_offered_crossfire_with_teams`, `firefight_seats_balance_two_teams_and_fill_one`, `firefight_sessions_seat_clankers_on_player_teams_only`, `a_firefight_session_seats_balanced_clankers_on_the_worker` | both homes offer 1 to 4 players and refuse unsupported sizes and missing local kits. A retail variant is unchanged |
 | **FF10** | Dedicated host: the Firefight host class and admission, the kit in the host's map set, the strip keeping AI data | S | FF3, FF4, P5 | `crates/live/live-proto/src/{hosts,host_pack}.rs`, `crates/apps/cmd-host/src/host_cmd/{pack,process}.rs`, `crates/apps/cmd-host/src/server_map.rs`, `crates/live/host-data/`, [dedicated-host.md](../../live/live-server/dedicated-host/dedicated-host.md) | `a_firefight_match_takes_a_whole_slot_class`, `strip_keeps_squads_and_sectors`; built: `a_whole_slot_class_needs_an_empty_pack_and_keeps_it`, `a_firefight_lease_takes_the_whole_slot_class`, `the_bundle_carries_each_maps_firefight_kit_and_the_host_places_it`, `only_kit_packages_and_their_index_are_firefight_payload` | admission tests; the coordinator's host run in notes |
 | **FF11** | `h2 sim run` Firefight matches: Clankers as the players, on one team or balanced across two (the `[firefight]` table: `set`, `difficulty`, `teams`, `lives`, `skulls`; examples `docs/runtime/sim-examples/firefight-beavercreek.toml` and `firefight-beavercreek-crossfire.toml`), a report with rounds, score and tick times. `host.metrics` reports `game_cpu_ms_per_tick_p99` over the last 30 steady gameplay seconds from per-tick game-thread CPU deltas | M | FF4 | `crates/live/sim-bench/`, `crates/extensions/game-core/src/host_metrics.rs`, [sim.md](../../live/sim-bench/sim.md), [agent-api.md](../../extensions/agent/agent-api-host.md#hostmetrics) | `a_firefight_match_toml_parses`, `firefight_bots_are_on_player_teams_only`, `two_team_firefight_balances_omitted_teams`, `the_report_has_rounds_and_score`, `a_firefight_match_finds_its_kit_package`, `a_firefight_table_becomes_the_pages_choices`, `the_firefight_examples_load`, `rolling_p99_counts_individual_gameplay_intervals_and_expires_at_30s` | a match file runs headless (coordinator) and feeds P5. The p99 comes from individual gameplay samples and resets between matches |
@@ -1962,6 +2331,11 @@ point: it needs the kit, the director and probe P2.
 
 ## Not verified
 
+- That a squad placed at a point (`place_squad` with `at`) stands where
+  its starts were written, on the level and on live ground, and that the
+  starting location's facing at `+0x14` turns the actors: read from the
+  code and the tag layout, not run
+  ([note](../../engine/sim-ai/notes/2026-12-14-actors-on-live-ground.md)).
 - That the engine accepts generated sectors and added `char` tags on a
   multiplayer map, and that actors placed there fight.
 - That actors and players on different teams damage each other under
@@ -1976,6 +2350,10 @@ point: it needs the kit, the director and probe P2.
 - That a film's playback starts the match before the first Firefight
   record is handed over, and that the hook order puts the hand-over
   before the next tick's pre-tick in a real playback.
+- That a hunt order's forced combat status 4 keeps a placed squad moving
+  at combat speed, and that `AI_SEE_OBJECT` makes an idle actor go for a
+  player across a large open map (the layout fixes the value's name; the
+  engine's reading of it is not run).
 - That actors on a third team fight both player teams of a team game,
   and that a squad's `ff_hunt_NN` order makes it push into that base.
 - That the engine spawns each team at the starting locations whose team
@@ -1983,13 +2361,16 @@ point: it needs the kit, the director and probe P2.
   names on retail maps.
 - That Beaver Creek yields six drops away from both bases.
 - Whether team 1 reads as blue in the game, as the HUD's "BLUE" assumes.
-- The HUD in a game: the lines, the meter, the pips, the skull slots and
-  the banner (that the game's timed line draws over the respawn timer
-  without covering it, and for a user in monitor mode)
-  through `hud.render` and a live match on the lab Mac, clear of the retail
-  score plate, weapon, grenades and tracker in every screen mode (the
-  rectangles and the plate's 44 px are assumed from the census), and the
-  battery strip's 92 by 8 on a multiplayer map.
+- The HUD in a game: the skull row, the pips, the lines and the banner (that
+  the game's timed line draws over the respawn timer without covering it,
+  and for a user in monitor mode) through `hud.kit.render` and a live match
+  on the lab Mac, clear of the score plate, weapon, grenades and tracker
+  in split screen (the plate's places are the tag's in every mode; the
+  other pieces are measured at full size only), with a second score row
+  and with a time limit (no frame shows either), and that a skull's
+  picture draws in a game and an operator's skull lights its slot: no
+  frame of [the note](notes/2026-12-14-score-plate.md) shows a gauge of
+  glyphs drawn, and the note has the two causes read from the code.
 - That team play turned on at `GAME_ACTIVATE` (the scenario is loaded
   then, so the kit reads) makes a team game of a lobby that was free for
   all, which team each person then plays on, and that a guest's game

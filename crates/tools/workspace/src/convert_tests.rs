@@ -44,6 +44,8 @@ struct Fake {
     kept: bool,
     /// The converter's version: a bump changes every unit's key.
     version: String,
+    /// Units this run leaves for a later one.
+    defer: Vec<String>,
     ran: RefCell<Vec<String>>,
 }
 
@@ -60,6 +62,7 @@ impl Fake {
             fail: Vec::new(),
             kept: false,
             version: "1".into(),
+            defer: Vec::new(),
             ran: RefCell::new(Vec::new()),
         }
     }
@@ -109,6 +112,10 @@ impl Converter for Fake {
                 output: Some(self.out.join(n)),
             })
             .collect())
+    }
+
+    fn defers(&self, unit: &Unit) -> bool {
+        self.defer.contains(&unit.name)
     }
 
     fn convert(
@@ -256,6 +263,39 @@ fn a_converter_version_bump_is_stale_and_a_current_stamp_is_not() {
     run(&data, &p, &conv, false);
     assert_eq!(conv.take_ran(), ["a", "b", "c"]);
     assert_eq!(look(&conv).to_convert, 0);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// The import before boot leaves stale campaign levels for later: a
+/// deferred unit is neither converted nor counted to convert, its stamp
+/// line stays stale, and a later run that does not defer it converts it.
+#[test]
+fn a_deferred_unit_is_left_stale_for_a_later_run() {
+    let data = temp("defer");
+    let p = package("converter = \"fake\"\n");
+    let mut conv = Fake::new(&data.join("out"), &ABC);
+    run(&data, &p, &conv, false);
+    conv.take_ran();
+    conv.version = "2".into();
+    conv.defer = vec!["b".into()];
+    let look = pending(&data, std::slice::from_ref(&p), &[&conv as &dyn Converter], &mut |_| {});
+    assert_eq!(look.to_convert, 2);
+    assert_eq!(look.deferred.iter().map(|r| r.unit.as_str()).collect::<Vec<_>>(), ["b"]);
+    let out = run(&data, &p, &conv, false);
+    assert_eq!(conv.take_ran(), ["a", "c"]);
+    assert_eq!(out.deferred.len(), 1);
+    assert!(out.failed.is_empty(), "{out:?}");
+    // b's line still holds the old key, so b is still to convert.
+    let stamp = Stamp::read(&stamp_path(&data, "conv")).unwrap();
+    assert!(stamp.items[0].done.contains_key("b"));
+    let again = pending(&data, std::slice::from_ref(&p), &[&conv as &dyn Converter], &mut |_| {});
+    assert_eq!((again.held, again.to_convert, again.deferred.len()), (2, 0, 1));
+    // The later run: b alone converts.
+    conv.defer.clear();
+    let later = run(&data, &p, &conv, false);
+    assert_eq!(conv.take_ran(), ["b"]);
+    assert!(later.deferred.is_empty());
+    assert_eq!(later.held, 2);
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -477,7 +517,12 @@ fn the_convert_builder_checks_the_recipe_and_changes_no_map() {
 #[test]
 fn our_conversion_packages_check_clean_and_name_their_converter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
-    for (id, converter) in [("halo1", "halo1"), ("halo3", "halo3"), ("map-pack", "map-pack")] {
+    for (id, converter) in [
+        ("halo1", "halo1"),
+        ("halo2-vista", "halo2-vista"),
+        ("halo3", "halo3"),
+        ("map-pack", "map-pack"),
+    ] {
         let loaded = Loaded::from_dir(&root.join(id)).unwrap();
         assert_eq!(check_package(&loaded), vec![], "{id}");
         let names: Vec<String> = loaded

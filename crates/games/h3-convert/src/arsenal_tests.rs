@@ -862,7 +862,7 @@ fn the_damage_conversion_s_fields_are_in_halo_2_s_definition() {
     put(&mut r, "h3_area_of_effect_spike_damage_bump", Num::Float(0.25)).unwrap();
     set(&mut r, "h3_custom_response_label", Val::text("label")).unwrap();
     let b = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
-    assert_eq!(b.bytes.len(), 0xdc, "a Halo 3 jpt! ends before Halo 1's extension");
+    assert_eq!(b.bytes.len(), 0x114, "a Halo 3 jpt! ends before Halo 1's extension");
 }
 
 // ---- the Halo 3 weapon kinds (docs/games/h3/weapon-sim.md, slice 3) ---------------
@@ -1696,6 +1696,80 @@ fn a_damage_response_becomes_player_responses_and_the_effects_camera() {
     assert!(lost.iter().any(|l| l.contains("the damage effect's own are kept")), "{lost:?}");
 }
 
+/// The directional flash is carried in the `jpt!`'s Halo 3 extension:
+/// `impact_bullet_slow`'s two classes (V midship `drdf`), each in its own
+/// slot, the shape once; a later `all` class does not replace them; a
+/// response with no flashing class carries zeros.
+#[test]
+fn a_damage_response_s_directional_flash_is_carried_per_slot() {
+    let class = |ty: u32, colour: &[f32]| {
+        drdf_class(|b| {
+            b.u32("type", ty)
+                .u32("directional_flash_fade_function", 3)
+                .f32s("directional_flash_duration", &[0.5])
+                .f32s("size", &[0.35])
+                .f32s("inner_scale", &[0.4])
+                .f32s("outer_scale", &[0.05])
+                .f32s("directional_flash_flash_color", colour);
+        })
+    };
+    let all = drdf_class(|b| {
+        b.u32("type", 2).f32s("directional_flash_duration", &[2.0]).f32s("size", &[0.9]).f32s("directional_flash_flash_color", &[1.0, 1.0, 1.0, 1.0]);
+    });
+    let classes = drdf_classes(vec![class(0, &[0.5, 0.0, 0.5, 0.75]), class(1, &[0.5, 0.9, 0.0, 0.0]), all]);
+    let jd = h2(b"jpt!");
+    let mut r = defs::default_record(jd);
+    let lost = directional_flash(&mut r, &classes).unwrap();
+    assert_eq!(h2_floats(&r, "h3_directional_flash_duration"), [0.5, 0.5], "an all class does not replace a slot's own");
+    assert_eq!(r.at("h3_directional_flash_fade_shielded"), Some(&Val::Enum(3)));
+    assert_eq!(r.at("h3_directional_flash_fade_unshielded"), Some(&Val::Enum(3)));
+    assert_eq!(h2_float(&r, "h3_directional_flash_size"), 0.35);
+    assert_eq!(h2_float(&r, "h3_directional_flash_inner_scale"), 0.4);
+    assert_eq!(h2_float(&r, "h3_directional_flash_outer_scale"), 0.05);
+    assert_eq!(h2_floats(&r, "h3_directional_flash_shielded_color"), [0.5, 0.0, 0.5, 0.75]);
+    assert_eq!(h2_floats(&r, "h3_directional_flash_unshielded_color"), [0.5, 0.9, 0.0, 0.0]);
+    assert!(lost.iter().any(|l| l.contains("the first's are kept")), "{lost:?}");
+    let b = defs::to_built_as(jd, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
+    assert_eq!(&b.bytes[0xdc..0xe0], &0.5f32.to_le_bytes(), "the shielded duration at +0xdc");
+
+    let mut r = defs::default_record(jd);
+    let none = drdf_classes(vec![drdf_class(|b| {
+        b.u32("type", 2).f32s("size", &[0.5]);
+    })]);
+    assert!(directional_flash(&mut r, &none).unwrap().is_empty());
+    assert_eq!(h2_floats(&r, "h3_directional_flash_duration"), [0.0, 0.0], "no flashing class, no glow");
+    assert_eq!(h2_float(&r, "h3_directional_flash_size"), 0.0);
+}
+
+/// An effect that names a damage response: the response's classes come
+/// first, so Halo 2's pick of the first response of a hit's class takes
+/// theirs, and the effect's own keep their rumble but lose their flash.
+#[test]
+fn a_damage_responses_classes_come_before_the_effects_own_flashless_responses() {
+    let rd = child(h2(b"jpt!"), "player_responses");
+    let mut own = defs::default_record(rd);
+    put(&mut own, "response_type", Num::Int(1)).unwrap();
+    put(&mut own, "type", Num::Int(1)).unwrap();
+    put(&mut own, "duration", Num::Float(0.75)).unwrap();
+    put(&mut own, "maximum_intensity", Num::Float(0.5)).unwrap();
+    put(&mut own, "low_frequency_vibration_duration", Num::Float(0.1)).unwrap();
+    let mut class = defs::default_record(rd);
+    put(&mut class, "response_type", Num::Int(2)).unwrap();
+    put(&mut class, "duration", Num::Float(0.6)).unwrap();
+    let mut responses = vec![own];
+    assert!(responses_with_classes(&mut responses, vec![class]).unwrap());
+    assert_eq!(responses.len(), 2);
+    assert_eq!(responses[0].at("response_type"), Some(&Val::Enum(2)), "the class first");
+    assert_eq!(h2_float(&responses[0], "maximum_intensity"), 0.0, "Halo 3's own flash intensity");
+    assert_eq!(responses[1].at("type"), Some(&Val::Enum(0)));
+    assert_eq!(h2_float(&responses[1], "duration"), 0.0);
+    assert_eq!(h2_float(&responses[1], "maximum_intensity"), 0.0);
+    assert_eq!(h2_float(&responses[1], "low_frequency_vibration_duration"), 0.1, "the rumble stays");
+
+    let mut quiet = vec![defs::default_record(rd)];
+    assert!(!responses_with_classes(&mut quiet, Vec::new()).unwrap(), "nothing to clear");
+}
+
 /// A weapon's firing damage names a damage response: it becomes a Halo 2 damage effect of no
 /// damage that holds the shot's shake, rumble and flash.
 #[test]
@@ -1761,6 +1835,30 @@ fn a_pickup_takes_halo_2_s_own_tags_where_halo_2_has_the_same_thing() {
 }
 
 #[test]
+fn library_export_keeps_conversion_failures_and_panics_separate_from_losses() {
+    assert_eq!(library_export(|| Ok(())), Ok(()));
+    assert_eq!(library_export(|| Err(invalid("bad effect"))), Err("library export: bad effect".into()));
+    assert_eq!(library_export(|| panic!("bad effect")), Err("library export: the conversion panicked".into()));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_unplayable_library_effects_remain_named_losses() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    for (map, group, name, why) in [
+        ("guardian", *b"effe", r"halo3\objects\weapons\pistol\needler\fx\projectile", NO_PART),
+        ("construct", *b"foot", r"halo3\fx\material_effects\objects\characters\sentinel_constructor", "no sound or effect Halo 2 plays"),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let key = TagKey::new(FourCC(group), name);
+        let library = effect_library(&mut set, "halo3\\", &[], None, None, |k| k != &key);
+        assert!(library.errors.is_empty(), "{map}: {:?}", library.errors);
+        assert!(library.losses.iter().any(|(k, w)| k == &key && w.contains(why)), "{map}: {:?}", library.losses);
+        assert!(!library.tags.iter().any(|out| out.key == key));
+    }
+}
+
+#[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_exports_standalone_lights_and_lenses_without_scenario_roots() {
     let mut set = guardian_set().expect("set H3_ISO");
@@ -1775,7 +1873,7 @@ fn disc_guardian_exports_standalone_lights_and_lenses_without_scenario_roots() {
     let first = expected.iter().find(|key| key.group == FourCC(*b"ligh")).unwrap().clone();
     expected.remove(&first);
     let converted = effect_library(&mut set, prefix, &[], None, None, |k| !expected.contains(k));
-    assert!(converted.keys.is_empty());
+    assert!(converted.errors.is_empty(), "{:?}", converted.errors);
     let mut keys = BTreeSet::new();
     for tag in converted.tags {
         assert!(keys.insert(tag.key.clone()), "duplicate {}", tag.key);
@@ -1798,7 +1896,7 @@ fn disc_guardian_equipment_body_is_not_a_second_pickup() {
     assert_eq!(body.at("h3_equipment_kind"), Some(&Val::Int(0)));
     assert!(!o.tags.iter().any(|t| t.key.group == FourCC(*b"itmc")));
     let pickup = find(&set, "eqip", "bubbleshield_equipment");
-    assert!(convert_item(&mut set, pickup, "halo3\\", &globals, kind).is_err());
+    assert!(matches!(convert_item(&mut set, pickup, "halo3\\", &globals, kind), Err(Error::EquipmentRoleRequired(_))));
 }
 
 #[test]

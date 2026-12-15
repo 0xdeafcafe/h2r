@@ -826,7 +826,15 @@ pub fn decode_section(
             }
             n
         }
-        None if vertex_count == Some(0) && parts.is_empty() && indices.is_empty() => 0,
+        // An owner with no geometry, or a wide map's part table: parts that
+        // name no index, with no indices and no streams
+        // (docs/engine/wide-geometry.md, "What the guest keeps").
+        None if vertex_count == Some(0)
+            && indices.is_empty()
+            && parts.iter().all(|p| p.index_count == 0) =>
+        {
+            0
+        }
         None => return Err(Error::Invalid("section has no vertex streams")),
     };
     if vertex_count.is_some_and(|n| n != vertices) {
@@ -972,88 +980,112 @@ impl Section {
     /// Decode every interpreted stream. Compressed (s16) streams need
     /// `compression`; non-finite bounds or float attributes are rejected.
     pub fn vertices(&self, compression: Option<&Compression>) -> Result<Vertices> {
-        let mut out = Vertices::default();
-        if let Some(c) = compression
-            && !c.position.iter().chain(&c.texcoord).all(|x| x.is_finite())
-        {
-            return Err(Error::Invalid("non-finite compression bounds"));
-        }
-        let bounds = || compression.ok_or(Error::Invalid("compressed stream without bounds"));
-        for vb in &self.vertex_buffers {
-            let rows = self.data(vb).chunks_exact(usize::from(vb.stride));
-            match vb.kind {
-                VertexKind::Position => {
-                    out.positions = rows
-                        .map(|r| [f32_at(r, 0), f32_at(r, 4), f32_at(r, 8)])
-                        .collect();
-                }
-                k if k.is_position() => {
-                    let p = bounds()?.position;
-                    let skin: (&[usize], &[usize]) = match k {
-                        VertexKind::OneNode => (&[6], &[]),
-                        VertexKind::TwoNodes => (&[8, 9], &[10, 11]),
-                        VertexKind::ThreeNodes => (&[6, 7, 8], &[9, 10, 11]),
-                        VertexKind::FourNodes => (&[8, 9, 10, 11], &[12, 13, 14, 15]),
-                        _ => (&[], &[]),
-                    };
-                    for r in rows {
-                        out.positions.push([
-                            expand(snorm16(r, 0), p[0], p[1]),
-                            expand(snorm16(r, 2), p[2], p[3]),
-                            expand(snorm16(r, 4), p[4], p[5]),
-                        ]);
-                        let (ni, wi) = skin;
-                        if ni.is_empty() {
-                            continue;
-                        }
-                        let mut nodes = [0u8; 4];
-                        let mut weights = [0f32; 4];
-                        for (k, &at) in ni.iter().enumerate() {
-                            nodes[k] = r[at];
-                            weights[k] = wi.get(k).map_or(1.0, |&w| f32::from(r[w]) / 255.0);
-                        }
-                        out.node_indices.push(nodes);
-                        out.node_weights.push(weights);
-                    }
-                }
-                VertexKind::Texcoord => {
-                    out.texcoords = rows.map(|r| [f32_at(r, 0), f32_at(r, 4)]).collect();
-                }
-                VertexKind::CompressedTexcoord => {
-                    let t = bounds()?.texcoord;
-                    out.texcoords = rows
-                        .map(|r| {
-                            [
-                                expand(snorm16(r, 0), t[0], t[1]),
-                                expand(snorm16(r, 2), t[2], t[3]),
-                            ]
-                        })
-                        .collect();
-                }
-                VertexKind::TangentFrame => {
-                    for r in rows {
-                        out.normals.push(unpack_normpacked3(u32_at(r, 0)));
-                        out.binormals.push(unpack_normpacked3(u32_at(r, 4)));
-                        out.tangents.push(unpack_normpacked3(u32_at(r, 8)));
-                    }
-                }
-                VertexKind::LightmapTexcoord => {
-                    out.lightmap_texcoords = rows.map(|r| [snorm16(r, 0), snorm16(r, 2)]).collect();
-                }
-                _ => {}
-            }
-        }
-        let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
-        if !out.positions.iter().all(|p| finite(p)) || !out.texcoords.iter().all(|t| finite(t)) {
-            return Err(Error::Invalid("non-finite vertex attribute"));
-        }
-        Ok(out)
+        decode_vertices(
+            self.vertex_buffers
+                .iter()
+                .map(|vb| (vb.kind, vb.stride, self.data(vb))),
+            compression,
+        )
     }
+}
+
+/// Decode every interpreted stream of `(kind, stride, bytes)` in descriptor
+/// order, as [`Section::vertices`] does; for sections held elsewhere (the
+/// widened ones of `level-geo`).
+pub fn decode_vertices<'a>(
+    streams: impl IntoIterator<Item = (VertexKind, u8, &'a [u8])>,
+    compression: Option<&Compression>,
+) -> Result<Vertices> {
+    let mut out = Vertices::default();
+    if let Some(c) = compression
+        && !c.position.iter().chain(&c.texcoord).all(|x| x.is_finite())
+    {
+        return Err(Error::Invalid("non-finite compression bounds"));
+    }
+    let bounds = || compression.ok_or(Error::Invalid("compressed stream without bounds"));
+    for (kind, stride, data) in streams {
+        if stride == 0 {
+            return Err(Error::Invalid("zero-stride vertex stream"));
+        }
+        let rows = data.chunks_exact(usize::from(stride));
+        match kind {
+            VertexKind::Position => {
+                out.positions = rows
+                    .map(|r| [f32_at(r, 0), f32_at(r, 4), f32_at(r, 8)])
+                    .collect();
+            }
+            k if k.is_position() => {
+                let p = bounds()?.position;
+                let skin: (&[usize], &[usize]) = match k {
+                    VertexKind::OneNode => (&[6], &[]),
+                    VertexKind::TwoNodes => (&[8, 9], &[10, 11]),
+                    VertexKind::ThreeNodes => (&[6, 7, 8], &[9, 10, 11]),
+                    VertexKind::FourNodes => (&[8, 9, 10, 11], &[12, 13, 14, 15]),
+                    _ => (&[], &[]),
+                };
+                for r in rows {
+                    out.positions.push([
+                        expand(snorm16(r, 0), p[0], p[1]),
+                        expand(snorm16(r, 2), p[2], p[3]),
+                        expand(snorm16(r, 4), p[4], p[5]),
+                    ]);
+                    let (ni, wi) = skin;
+                    if ni.is_empty() {
+                        continue;
+                    }
+                    let mut nodes = [0u8; 4];
+                    let mut weights = [0f32; 4];
+                    for (k, &at) in ni.iter().enumerate() {
+                        nodes[k] = r[at];
+                        weights[k] = wi.get(k).map_or(1.0, |&w| f32::from(r[w]) / 255.0);
+                    }
+                    out.node_indices.push(nodes);
+                    out.node_weights.push(weights);
+                }
+            }
+            VertexKind::Texcoord => {
+                out.texcoords = rows.map(|r| [f32_at(r, 0), f32_at(r, 4)]).collect();
+            }
+            VertexKind::CompressedTexcoord => {
+                let t = bounds()?.texcoord;
+                out.texcoords = rows
+                    .map(|r| {
+                        [
+                            expand(snorm16(r, 0), t[0], t[1]),
+                            expand(snorm16(r, 2), t[2], t[3]),
+                        ]
+                    })
+                    .collect();
+            }
+            VertexKind::TangentFrame => {
+                for r in rows {
+                    out.normals.push(unpack_normpacked3(u32_at(r, 0)));
+                    out.binormals.push(unpack_normpacked3(u32_at(r, 4)));
+                    out.tangents.push(unpack_normpacked3(u32_at(r, 8)));
+                }
+            }
+            VertexKind::LightmapTexcoord => {
+                out.lightmap_texcoords = rows.map(|r| [snorm16(r, 0), snorm16(r, 2)]).collect();
+            }
+            _ => {}
+        }
+    }
+    let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
+    if !out.positions.iter().all(|p| finite(p)) || !out.texcoords.iter().all(|t| finite(t)) {
+        return Err(Error::Invalid("non-finite vertex attribute"));
+    }
+    Ok(out)
 }
 
 /// Expand a triangle strip into triangles, alternating winding and dropping
 /// degenerate triangles (strips join runs with repeated indices).
 pub fn strip_triangles(strip: &[u16]) -> Vec<[u16; 3]> {
+    strip_triangles_of(strip)
+}
+
+/// [`strip_triangles`] over indices of any width (the `u32` ones of a
+/// widened section).
+pub fn strip_triangles_of<I: Copy + PartialEq>(strip: &[I]) -> Vec<[I; 3]> {
     let mut out = Vec::with_capacity(strip.len().saturating_sub(2));
     for (i, w) in strip.windows(3).enumerate() {
         let (a, b, c) = (w[0], w[1], w[2]);
@@ -1067,6 +1099,11 @@ pub fn strip_triangles(strip: &[u16]) -> Vec<[u16; 3]> {
 
 /// Split an index list into triangles, dropping degenerate ones.
 pub fn list_triangles(list: &[u16]) -> Vec<[u16; 3]> {
+    list_triangles_of(list)
+}
+
+/// [`list_triangles`] over indices of any width.
+pub fn list_triangles_of<I: Copy + PartialEq>(list: &[I]) -> Vec<[I; 3]> {
     list.as_chunks::<3>()
         .0
         .iter()

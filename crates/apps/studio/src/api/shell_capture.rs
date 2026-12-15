@@ -65,9 +65,8 @@ pub(super) fn call(
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
         Some("content") => Some("##bar-content-list"),
-        Some("rules") => Some("##bar-rules-list"),
         Some("engine") => Some("##bar-engine-list"),
-        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content, rules or engine")),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content or engine")),
     };
     if menu.is_some() && p.get("chat").is_some() {
         return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));
@@ -150,13 +149,33 @@ pub(super) fn call(
         .iter()
         .map(|w| json!({"name": w.name, "rect": w.rect, "docked": w.docked, "transient": w.transient}))
         .collect();
+    // The panels the last frame drew, each with its rectangle and width,
+    // and every labelled widget's rectangle (`items: false` leaves them out).
+    let panels: Vec<Value> = app
+        .frame
+        .dock_seen
+        .iter()
+        .map(|(panel, r)| json!({"id": panel.id(), "rect": [r.x, r.y, r.w, r.h], "width": r.w}))
+        .collect();
+    let items: Vec<Value> = if p.has("items") && !p.bool("items")? {
+        Vec::new()
+    } else {
+        h.scene
+            .items
+            .iter()
+            .map(|i| json!({"label": i.label, "window": i.window, "rect": i.rect}))
+            .collect()
+    };
     Ok(json!({
         "path": out.display().to_string(),
         "size": size,
         "scale": scale,
         "scope": app.scope().id(),
         "tool": super::tool_name(app.tool),
+        "body": app.frame.body_drawn,
         "windows": windows,
+        "panels": panels,
+        "items": items,
         "widgets": h.scene.items.len(),
         "findings": findings.iter().map(layout_check::Finding::json).collect::<Vec<_>>(),
     }))

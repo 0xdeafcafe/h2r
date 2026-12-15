@@ -189,7 +189,15 @@ The shadow pass takes the render-state test on the stage's raw texel alpha, as i
 
 A test no stage changes is uniform: solid when it passes, nothing cast when it fails (`Cutout::empty`). Without a render-state test, a stage with `ALPHAKILL` kills a texel whose alpha is 0 (`shaders::psh::interp`), which is the test `GREATER` than 0 on that stage. The stage gives the alpha, its transform `c[18 + stage]`, addressing and filter.
 
-A material with no test, or `ALWAYS`, casts solid; one whose test cannot be read is logged once as a gap and casts solid. A stored Halo 3 `rmsh` takes its `alpha_test=simple` map's alpha against one half (`h3_render::objects::alpha_cutout`, the standard family's own test) through the option's transform and the wrap sampler; the map is the level's texture pack's, which installs after the models may load, so an object model's Halo 3 cutouts are read when the first caster pass asks (`native_objects_glue::ModelCutouts`) and the model's pack is the first level installed. `alpha_test=multiply_map` and a missing map cast solid (the map missing reads white, which passes).
+Materials without an alpha test or with `ALWAYS` cast solid shadows. The loader reports unreadable tests and keeps those casters solid.
+
+Halo 3 structure and object casters use `h3_render::objects::alpha_cutout`. For `alpha_test=simple`, the test reads one mask from the level pack. For `alpha_test=multiply_map`, it multiplies two alpha samples.
+
+Each map applies its own scale and offset to the mesh UV, wraps and filters bilinearly. Alpha below one half lets light through. Each missing map contributes one, so a lone map still cuts holes.
+
+The structure loader adds each mask by BSP material slot before `GpuWorld::attach_sun`. Slots with matching texture keys and transforms for both maps share the same mask and GPU buffer (`h3_render::world::sun_cutouts`). Models can load before the pack, so `native_objects_glue::ModelCutouts` resolves their masks when the first caster pass asks.
+
+`sun_tiles_gpu::cut_block` holds both transforms, dimensions, addressing and filters in one uniform. The second width is zero for a single mask. `cut_texels` packs the alpha bytes consecutively in one storage buffer with padding only at the end. The tile, cascade and fixed world shaders pass raw UVs to the shared fragment test. `sun_casters::Cutout::covers` uses the same sampling order on the CPU.
 
 A Halo 1 shader (`cutouts::other_game_shader`) casts solid without a per-material error: its alpha test is not read yet, and the object casters log that once as one gap (`native_objects_glue::caster_cutouts`). A pass with both a render-state test and `ALPHAKILL` takes the render-state test alone. Cutout casters draw with no culling, so a card casts from both sides.
 

@@ -70,6 +70,13 @@ impl ContentMaps {
             .cloned()
     }
 
+    /// The package served as the map `name` (its alias, else its base
+    /// map's name), when exactly one is.
+    pub fn by_name(&self, name: &str) -> Option<ContentMap> {
+        let path = self.path_for_name(name)?;
+        self.get(&path)
+    }
+
     pub(crate) fn path_for_name(&self, name: &str) -> Option<String> {
         let file = format!("{}.map", name.to_ascii_lowercase());
         let maps = self.0.lock().unwrap_or_else(|e| e.into_inner());

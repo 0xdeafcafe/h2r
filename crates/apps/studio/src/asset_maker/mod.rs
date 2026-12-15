@@ -151,6 +151,9 @@ pub fn sheet(original: &(u32, u32, Vec<u8>), candidates: &[(u32, u32, Vec<u8>)],
 #[derive(Clone, Debug)]
 pub struct LikeSet {
     pub id: u64,
+    /// The bitmap as the request named it (the Make window's `like`): the
+    /// window shows only the sets of the image it is on.
+    pub key: String,
     pub bitmap: String,
     pub image: usize,
     pub traits: Traits,
@@ -161,6 +164,9 @@ pub struct LikeSet {
     pub dir: PathBuf,
     pub original: PathBuf,
     pub sheet: Option<PathBuf>,
+    /// Why the sheet could not be made; it is not tried again until
+    /// `App::make_like_retry_sheet`.
+    pub sheet_error: Option<String>,
     /// What Keep wrote.
     pub kept: Option<Value>,
 }
@@ -175,6 +181,9 @@ pub struct CodeRun {
     pub params: Map<String, Value>,
     pub started: Instant,
     pub script_mtime: Option<SystemTime>,
+    /// The SHA-256 of the script as the run started: Keep copies the
+    /// script only while it still is this one.
+    pub script_sha256: Option<String>,
     pub state: CodeState,
     pub kept: Option<Value>,
 }
@@ -221,6 +230,7 @@ impl CodeRun {
             "output_kind": self.described.output,
             "params": self.described.params.iter().map(code::Param::json).collect::<Vec<_>>(),
             "values": self.params,
+            "script_current": !self.script_changed(),
             "kept": self.kept,
         });
         match &self.state {
@@ -251,6 +261,9 @@ pub struct MakeUi {
     pub open: bool,
     /// The bitmap and image the window makes one like.
     pub like: Option<(String, usize)>,
+    /// The maker chosen in the table, kind and route: nothing generates
+    /// before one is (`App::make_choose`).
+    pub chosen: Option<(crate::app::asset_maker::MakeKind, crate::app::asset_maker::MakeRoute)>,
     pub notes: String,
     pub package: String,
     pub tag: String,
@@ -265,6 +278,9 @@ pub struct MakeUi {
     pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// What Keep would write, for the package and tag in the fields.
     pub check: TargetCheck,
+    /// The owner chose to replace a recipe already at the kept asset's
+    /// recipe folder (Make with code's Keep).
+    pub replace_recipe: bool,
 }
 
 /// The makers' state, on the app.

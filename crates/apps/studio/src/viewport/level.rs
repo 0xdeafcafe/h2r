@@ -640,11 +640,6 @@ impl LevelView {
         self.frame = Some(hosted);
         self.frame.as_ref()
     }
-
-    /// Whether the level has drawn through the game's renderer.
-    pub(crate) fn drew(&self) -> bool {
-        self.drawn.is_some()
-    }
 }
 
 #[cfg(test)]

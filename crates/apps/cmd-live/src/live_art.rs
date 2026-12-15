@@ -580,6 +580,12 @@ pub struct Disc {
     pub key: String,
 }
 
+/// A Halo 1 level's stem without its game prefix: the store's
+/// `halo1_a10`, the converter's `h1_a10` and a bare `a10` are one level.
+fn halo1_base(stem: &str) -> &str {
+    stem.strip_prefix("halo1_").or_else(|| stem.strip_prefix("h1_")).unwrap_or(stem)
+}
+
 impl Disc {
     /// Walks the disc's directory once and reads each map's header.
     pub fn scan(path: &Path) -> Result<Self> {
@@ -685,7 +691,19 @@ impl Disc {
                 self.parts.retain(|p| !staged.contains(&p.0));
             }
             let taken = |m: &MapFile| m.name().eq_ignore_ascii_case(&f.stem);
-            if self.maps.iter().any(taken) || self.halo1.iter().any(taken) {
+            // One Halo 1 level under its three names (`a10`, `h1_a10`, the
+            // store's `halo1_a10`): the first added is kept, and given the
+            // other's preview when it has none (the store has no campaign
+            // pictures; the converter does).
+            let same_level =
+                |m: &MapFile| halo1_base(m.name()).eq_ignore_ascii_case(halo1_base(&f.stem));
+            if self.maps.iter().any(taken) {
+                continue;
+            }
+            if let Some(kept) = self.halo1.iter_mut().find(|m| same_level(m)) {
+                if let Some(info) = kept.halo1.as_mut().filter(|i| i.preview.is_none()) {
+                    info.preview = f.info.preview.clone();
+                }
                 continue;
             }
             self.parts.push((
@@ -1288,12 +1306,24 @@ pub fn write_pieces(pieces: &[Piece], dir: &Path) -> Result<BTreeMap<String, Ent
     })
 }
 
-/// Copies a level's picture (a PNG, or the JPEG of a Halo 3 level) into
-/// `dir` as `<key>.png` or `<key>.jpg`.
+/// Copies a level's picture into `dir`: a PNG (Halo 1's cards) as
+/// `<key>.png`; the JPEG of a Halo 3 level (Bungie's wide, watermarked
+/// picture) covered to Halo 2's 220x207 and cropped to its centre, which
+/// leaves the watermark in the right-hand corner out, as `<key>.webp`.
 fn halo1_preview(path: &Path, dir: &Path, key: &str) -> Result<Entry> {
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let (width, height, ext) = crate::live_halo1::picture_size(&bytes)
         .with_context(|| format!("{} is no PNG or JPEG", path.display()))?;
+    let (bytes, width, height, ext) = if ext == "jpg" {
+        use content::map_list::{PREVIEW_H, PREVIEW_W, picture_rgba};
+        let rgba = picture_rgba(&bytes).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        let (w, h) = (PREVIEW_W as u32, PREVIEW_H as u32);
+        let webp = live_server::art_pack::webp(&rgba, w, h, crate::live_looks::WEBP_QUALITY)
+            .map_err(|e| anyhow::anyhow!("encoding {}: {e}", path.display()))?;
+        (webp, w, h, "webp")
+    } else {
+        (bytes, width, height, ext)
+    };
     let file = format!("{key}.{ext}");
     let to = dir.join(&file);
     if let Some(parent) = to.parent() {
@@ -1511,10 +1541,11 @@ pub fn run(
                 Err(e) => eprintln!("halo1: not imported: {e:#}"),
             }
         }
-        disc.add_halo1(crate::live_halo1::installed(&root));
         // Halo 1 and Halo 3 levels the store builds, each under its qualified
         // map name (docs/live/live-server/art/live-art.md, "Store levels").
         disc.add_halo1(crate::live_store_levels::installed(&root));
+        // Converted Halo 1 maps a store level does not already cover.
+        disc.add_halo1(crate::live_halo1::installed(&root));
     }
     // Installed mods, resolved over this disc's (and the map pack's) maps;
     // offset-patched ones are written beside the output while it runs.
@@ -1866,6 +1897,7 @@ mod tests {
         assert_eq!(disc.add_halo1(halo1_found("teacup", 1, b"s1")), 0, "a Halo 2 stem is kept");
         assert_eq!(disc.add_halo1(halo1_found("h1_alpha", 1, b"s1")), 1);
         assert_eq!(disc.add_halo1(halo1_found("h1_alpha", 1, b"s1")), 0, "once");
+        assert_eq!(disc.add_halo1(halo1_found("halo1_alpha", 1, b"s1")), 0, "one level, three names");
         let h1: Vec<_> = disc.halo1_maps().map(|m| m.name().to_string()).collect();
         assert_eq!(h1, ["h1_alpha"]);
         assert_eq!(disc.maps_of(CacheType::Multiplayer).count(), 1, "not among the disc's maps");

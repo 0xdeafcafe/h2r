@@ -136,8 +136,8 @@ pub fn match_pick(pick: &Value, lights: &[LightInfo], reach: f32) -> Option<usiz
     let d2 = |l: &LightInfo| (0..3).map(|i| (l.position[i] - p[i]).powi(2)).sum::<f32>();
     lights
         .iter()
-        .filter(|l| d2(*l) <= reach * reach)
-        .min_by(|a, b| d2(*a).total_cmp(&d2(*b)))
+        .filter(|l| d2(l) <= reach * reach)
+        .min_by(|a, b| d2(a).total_cmp(&d2(b)))
         .map(|l| l.index)
 }
 

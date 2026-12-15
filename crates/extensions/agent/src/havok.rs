@@ -134,17 +134,19 @@ fn digest_method(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
 fn islands_method(v: Value) -> Result<Value, RpcError> {
     let IslandsParams {} = params(v)?;
     let (by_reason, solved) = sim_havok::island_solve::fallbacks();
+    let (commit_guest_calls, commit_stranded) = engine::sim_physics::parity::commit_counts();
     let islands = Islands {
         solved,
         declined: by_reason.iter().map(|(_, n)| n).sum(),
         fallbacks: fallbacks(&by_reason),
         integrate: takeover_arm(&engine::sim_physics::parity::ISLAND_INTEGRATE, &sim_havok::island_integrate::fallbacks()),
         deactivation: takeover_arm(&engine::sim_physics::parity::DEACTIVATION, &sim_havok::deactivation::fallbacks()),
-        polygon: takeover_arm(&engine::sim_physics::parity::STRUCTURE_POLYGON, &sim_havok::structure::fallbacks()),
         convex: takeover_arm(&engine::sim_physics::parity::CONVEX_AGENT, &sim_havok::convex::fallbacks()),
         query: takeover_arm(&engine::sim_physics::parity::CONVEX_QUERY, &sim_havok::closest::fallbacks()),
         point: takeover_arm(&engine::sim_physics::parity::CONTACT_POINT, &sim_havok::contact_point::fallbacks()),
         commit: takeover_arm(&engine::sim_physics::parity::CONTACT_COMMIT, &sim_havok::commit::fallbacks()),
+        commit_guest_calls,
+        commit_stranded,
     };
     Ok(serde_json::to_value(islands).expect("islands serialise"))
 }
@@ -364,14 +366,15 @@ mod tests {
         assert!(read().integrate.fallbacks[1].count > after.integrate.fallbacks[1].count);
         let reasons: Vec<_> = after.deactivation.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "deactivator", "object", "float", "monitor", "unobserved"]);
-        let reasons: Vec<_> = after.polygon.fallbacks.iter().map(|f| f.reason.as_str()).collect();
-        assert_eq!(reasons, ["memory", "ring", "float", "unobserved"]);
         let reasons: Vec<_> = after.convex.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "closest", "points", "float", "monitor", "unobserved"]);
         let reasons: Vec<_> = after.query.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "shape", "float", "monitor", "unobserved"]);
         let reasons: Vec<_> = after.point.fallbacks.iter().map(|f| f.reason.as_str()).collect();
         assert_eq!(reasons, ["memory", "commit", "float", "unobserved"]);
+        // The counters only grow, and other tests may run the arm meanwhile.
+        let (guest, stranded) = engine::sim_physics::parity::commit_counts();
+        assert!(after.commit_guest_calls <= guest && after.commit_stranded <= stranded);
         assert_eq!(islands_method(json!({"reset": true})).unwrap_err().code, code::INVALID_PARAMS);
     }
 

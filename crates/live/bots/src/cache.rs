@@ -52,7 +52,7 @@ pub const VERSION: u32 = 4;
 /// generator. Every file built by another version is stale and is built
 /// again (`crate::autonav`); the `generator_output_is_pinned` test in
 /// `nav/tests.rs` fails when the output changes and this does not.
-pub const GENERATOR: u32 = 7;
+pub const GENERATOR: u32 = 8;
 
 /// The header's length: magic, format version, [`Stamp`].
 pub const HEADER_LEN: usize = 20;
@@ -204,28 +204,38 @@ pub fn file_name_for(map: &str, bsp: usize, profile: &crate::movement::MovementP
     format!("{safe}.{bsp}.bots")
 }
 
-/// Builds a structure BSP's data from its collision.
-pub fn build(bsp: &Bsp) -> Result<MapData, String> {
-    build_with(bsp, crate::vis::Threads::foreground())
+/// Builds a structure BSP's data from its collision and the world-space
+/// rings of its instanced geometry (`tags::structure::instance_collision_rings`;
+/// none for a caller with only a collision BSP).
+pub fn build(bsp: &Bsp, obstacles: &[Vec<[f32; 3]>]) -> Result<MapData, String> {
+    build_with(bsp, obstacles, crate::vis::Threads::foreground())
 }
 
-pub(crate) fn build_with(bsp: &Bsp, threads: crate::vis::Threads) -> Result<MapData, String> {
-    Ok(build_geometry(bsp, 0, 0, threads)?.1)
+pub(crate) fn build_with(
+    bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
+    threads: crate::vis::Threads,
+) -> Result<MapData, String> {
+    Ok(build_geometry(bsp, obstacles, 0, 0, threads)?.1)
 }
 
 /// Generate the engine's pathfinding element alongside the bot mesh that
 /// uses its sector indices. The element carries the owning BSP's checksum
 /// and one reference per instanced-geometry placement.
+/// `obstacles` are the placements' world-space collision rings: fanned into the
+/// walls after the structure's, so sight, standing room and crossings see them.
 pub fn build_with_pathfinding(
     bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
     instances: usize,
     checksum: u32,
 ) -> Result<(PathfindingData, MapData), String> {
-    build_geometry(bsp, instances, checksum, crate::vis::Threads::foreground())
+    build_geometry(bsp, obstacles, instances, checksum, crate::vis::Threads::foreground())
 }
 
 fn build_geometry(
     bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
     instances: usize,
     checksum: u32,
     threads: crate::vis::Threads,
@@ -239,6 +249,9 @@ fn build_geometry(
         |ring| Walls::fan_polygon(ring.iter().map(|&(_, v)| bsp.vertices[v].point), &mut tris),
     )
     .map_err(|e| e.to_string())?;
+    for ring in obstacles {
+        Walls::fan_polygon(ring.iter().copied(), &mut tris);
+    }
     let walls = Walls::new(tris).with_glass(crate::glass::panes(bsp));
     let nav = NavMesh::from_collision(
         &pf,

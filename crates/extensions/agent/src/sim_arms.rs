@@ -23,7 +23,6 @@ use agent_proto::sim_arms::{Arm, SimArms, Subsystem, method};
 use engine::sim_anim::graph_walk as walk;
 use engine::sim_anim::manager::arm as manager;
 use sim_collision as world;
-use engine::sim_objects::functions::arm as function;
 use engine::sim_objects::functions::parity as objects;
 use engine::sim_objects::native_walk;
 use engine::sim_physics::parity as physics;
@@ -50,7 +49,7 @@ fn read(switches: &Switches) -> SimArms {
         subsystems: vec![
             checked_native("physics", physics_arms()),
             subsystem(switches, "objects", {
-                let mut arms = vec![objects_wire(objects::status()), function_wire(function::status())];
+                let mut arms = vec![objects_wire(objects::status())];
                 arms.extend(walk_wire(native_walk::stats()));
                 arms
             }),
@@ -65,6 +64,7 @@ fn read(switches: &Switches) -> SimArms {
             }),
             subsystem(switches, "effects", with_outside(effect_ports, &sim_bridge::sim_effects::outside())),
             effects_parts(sim_bridge::sim_effects_parts::status()),
+            pools(&sim_effects::drops::all()),
         ],
     }
 }
@@ -146,6 +146,24 @@ fn effects_parts(parts: EffectParts) -> Subsystem {
     verdict("effects-parts", String::new(), true, arms)
 }
 
+/// The guest's effect, light and particle arrays: one arm an array
+/// (`pools.<name>`), its `declined` the allocations the full array refused
+/// this process (`sim_effects::drops`). On, with no switch; clean while
+/// nothing was refused.
+fn pools(drops: &[(sim_effects::drops::Pool, u64)]) -> Subsystem {
+    let arms: Vec<Arm> = drops
+        .iter()
+        .map(|&(pool, declined)| Arm { name: format!("pools.{}", pool.name()), declined, ..Arm::default() })
+        .collect();
+    Subsystem {
+        name: "pools".to_owned(),
+        switch: String::new(),
+        on: true,
+        clean: arms.iter().all(|a| a.declined == 0),
+        arms,
+    }
+}
+
 /// The effect ports' calls run outside their `supported` check, added to
 /// each port's `declined` (`sim_bridge::sim_effects::outside`).
 fn with_outside(mut arms: Vec<Arm>, outside: &[(&str, u64)]) -> Vec<Arm> {
@@ -158,7 +176,7 @@ fn with_outside(mut arms: Vec<Arm>, outside: &[(&str, u64)]) -> Vec<Arm> {
 }
 
 fn physics_arms() -> Vec<Arm> {
-    physics::status()
+    let mut arms: Vec<Arm> = physics::status()
         .into_iter()
         .map(|(name, matched, mismatched, declined)| Arm {
             name: name.to_owned(),
@@ -168,7 +186,19 @@ fn physics_arms() -> Vec<Arm> {
             answered: 0,
             declined,
         })
-        .collect()
+        .collect();
+    arms.extend(commit_arms(physics::commit_counts()));
+    arms
+}
+
+/// The contact commit arm's guest calls (`answered`: the effect calls inside
+/// Halo's listener and the listeners and removals no port answers) and stranded calls (`declined`: a kernel
+/// decline after a guest call had run).
+fn commit_arms((guest_calls, stranded): (u64, u64)) -> Vec<Arm> {
+    vec![
+        Arm { name: "physics.contact.commit.guest_calls".to_owned(), answered: guest_calls, ..Arm::default() },
+        Arm { name: "physics.contact.commit.stranded".to_owned(), declined: stranded, ..Arm::default() },
+    ]
 }
 
 fn objects_wire(s: objects::Status) -> Arm {
@@ -194,18 +224,6 @@ fn respawn_wire(s: respawn::Status) -> Arm {
 /// panics.
 fn leaf_wire(l: leaf::Leaf, s: leaf::Status) -> Arm {
     Arm { name: format!("seats.leaf.{}", l.name()), answered: s.answered, ..Arm::default() }
-}
-
-/// The function value's arm; `dropped` audits count as declined.
-fn function_wire(s: function::Status) -> Arm {
-    Arm {
-        name: "objects.function".to_owned(),
-        checked: s.checked,
-        matched: s.matched,
-        mismatched: s.mismatched,
-        answered: s.answered,
-        declined: s.declined_total() + s.dropped,
-    }
 }
 
 /// The walks in Rust, one arm per body (`objects.walk.<entry>`): its
@@ -289,11 +307,12 @@ mod tests {
     fn an_idle_process_reads_zeros_and_is_not_clean() {
         let r = read(&Switches::default());
         let names: Vec<_> = r.subsystems.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["physics", "objects", "anim", "collision", "seats", "effects", "effects-parts"]);
+        assert_eq!(names, ["physics", "objects", "anim", "collision", "seats", "effects", "effects-parts", "pools"]);
         for s in &r.subsystems {
             assert_eq!(s.switch, "", "{}: no switch", s.name);
             assert!(s.on, "{}: always on", s.name);
-            assert!(!s.clean, "{}", s.name);
+            // An idle process refused no allocation: `pools` is the one clean.
+            assert_eq!(s.clean, s.name == "pools", "{}", s.name);
             for a in &s.arms {
                 assert_eq!(
                     (a.checked, a.matched, a.mismatched, a.answered, a.declined),
@@ -318,6 +337,15 @@ mod tests {
     }
 
     #[test]
+    fn the_commit_arm_reports_guest_and_stranded_calls() {
+        let c = commit_arms((7, 2));
+        assert_eq!((c[0].name.as_str(), c[0].answered, c[0].declined), ("physics.contact.commit.guest_calls", 7, 0));
+        assert_eq!((c[1].name.as_str(), c[1].answered, c[1].declined), ("physics.contact.commit.stranded", 0, 2));
+        let names: Vec<String> = physics_arms().into_iter().map(|a| a.name).collect();
+        assert!(names.ends_with(&c.iter().map(|a| a.name.clone()).collect::<Vec<_>>()));
+    }
+
+    #[test]
     fn the_switch_reads_from_the_features() {
         let r = read(&Switches::default());
         assert!(r.subsystems[0].on, "physics");
@@ -338,15 +366,6 @@ mod tests {
     fn sources_map_onto_the_arm_fields() {
         let o = objects_wire(objects::Status { answered: 7, ported_kind: 2, ported_float: 1 });
         assert_eq!((o.checked, o.answered, o.declined), (0, 10, 0));
-        let f = function_wire(function::Status {
-            checked: 8,
-            matched: 8,
-            mismatched: 0,
-            answered: 5,
-            declined: [1, 2, 3, 0, 0, 1],
-            dropped: 2,
-        });
-        assert_eq!((f.name.as_str(), f.checked, f.answered, f.declined), ("objects.function", 8, 5, 9));
         let body = walk::Stats {
             native: 3,
             ..Default::default()
@@ -406,6 +425,29 @@ mod tests {
     }
 
     #[test]
+    fn pools_name_each_array_and_count_its_refusals_as_declined() {
+        use sim_effects::drops::Pool;
+        let drops: Vec<(Pool, u64)> = Pool::ALL.iter().map(|&p| (p, u64::from(p == Pool::Light) * 3)).collect();
+        let p = pools(&drops);
+        let names: Vec<&str> = p.arms.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "pools.effect",
+                "pools.effect_location",
+                "pools.light",
+                "pools.particle",
+                "pools.particle_emitter",
+                "pools.particle_system",
+                "pools.particle_location"
+            ]
+        );
+        assert_eq!((p.arms[2].declined, p.arms[2].answered, p.arms[0].declined), (3, 0, 0));
+        assert!(p.on && p.switch.is_empty() && !p.clean);
+        assert!(pools(&Pool::ALL.map(|p| (p, 0))).clean);
+    }
+
+    #[test]
     fn the_wire_shape_is_stable() {
         let v = serde_json::to_value(SimArms {
             subsystems: vec![verdict("objects", "impl.sim.native.objects".into(), true, vec![arm("a", 2, 0)])],
@@ -445,6 +487,6 @@ mod tests {
         let line = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
         let arms: SimArms = serde_json::from_value(reply["result"].clone()).unwrap();
-        assert_eq!(arms.subsystems.len(), 7);
+        assert_eq!(arms.subsystems.len(), 8);
     }
 }

@@ -12,7 +12,10 @@
 //! | cache: `*.sock` nobody listens on       | older than [`SOCKET_AGE`]         |
 //! | data: `films/auto-*`                    | beyond the newest [`AUTO_FILMS`]  |
 //! | data: `lightmaps/<bsp>/<hash>.*`        | beyond the newest [`LIGHTMAP_STATES`] states and older than [`LIGHTMAP_AGE`] |
-//! | data: `packages/cache`                  | not used for [`CACHE_AGE`]        |
+//! | data: `lightmaps/**/*.h2gi`             | not written for [`CACHE_AGE`]     |
+//! | data: `lightmaps/<map>.<pid>.level.map` | its process gone, or older than [`CACHE_AGE`] |
+//! | data: `packages/cache`                  | not used for [`CACHE_AGE`]; one entry per base map; orphans; over a cap ([`packages`]) |
+//! | data: `cache/` (no current writer)      | at once; of the census and block-out rasters the newest stays; `forge-play` after [`CACHE_AGE`] |
 //! | data: `logs`                            | older than [`CACHE_AGE`]          |
 //! | data: `*.tmp`                           | older than [`TMP_AGE`]            |
 //!
@@ -202,10 +205,15 @@ fn sweep_cache(cache: &Path, now: SystemTime, r: &mut Report) {
     }
 }
 
+#[path = "tidy_packages.rs"]
+pub mod packages;
+
 fn sweep_data(root: &Path, now: SystemTime, r: &mut Report) {
     auto_films(&root.join("films"), r);
     lightmaps(&root.join("lightmaps"), now, r);
-    expire(&root.join("packages").join("cache"), CACHE_AGE, now, r);
+    packages::sweep(root, now, r);
+    lightmap_scratch(&root.join("lightmaps"), now, r);
+    old_data_cache(&root.join("cache"), now, r);
     expire(&root.join("logs"), CACHE_AGE, now, r);
     tmp_files(root, now, r);
 }
@@ -253,7 +261,7 @@ fn lightmaps(dir: &Path, now: SystemTime, r: &mut Report) {
             entry.1.push((f.path(), meta));
         }
         let mut states: Vec<_> = states.into_values().collect();
-        states.sort_by(|a, b| b.0.cmp(&a.0));
+        states.sort_by_key(|b| std::cmp::Reverse(b.0));
         for (newest, files) in states.into_iter().skip(LIGHTMAP_STATES) {
             if now.duration_since(newest).unwrap_or_default() < LIGHTMAP_AGE {
                 continue;
@@ -280,6 +288,127 @@ fn tmp_files(dir: &Path, now: SystemTime, r: &mut Report) {
         } else if path.extension().is_some_and(|x| x == "tmp") && age(&meta, now) >= TMP_AGE {
             remove_file(&path, &meta, r);
         }
+    }
+}
+
+/// The bake's scratch under `lightmaps/`: light transport and receiver
+/// caches (`**/*.h2gi`) not written for [`CACHE_AGE`], and the maps a bake
+/// serves itself (`lightmaps/<map>.<pid>.level.map`,
+/// `h2 lighting lightmaps`): at once when that process is gone, else
+/// after [`CACHE_AGE`].
+fn lightmap_scratch(dir: &Path, now: SystemTime, r: &mut Report) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if meta.is_dir() {
+            h2gi_files(&path, now, r);
+        } else if let Some(rest) = name.strip_suffix(".level.map") {
+            let gone_pid = rest
+                .rsplit_once('.')
+                .and_then(|(_, pid)| pid.parse::<u32>().ok())
+                .is_some_and(|pid| !running(pid));
+            if gone_pid || age(&meta, now) >= CACHE_AGE {
+                remove_file(&path, &meta, r);
+            }
+        }
+    }
+}
+
+/// `*.h2gi` under `dir` not written for [`CACHE_AGE`].
+fn h2gi_files(dir: &Path, now: SystemTime, r: &mut Report) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if meta.is_dir() {
+            h2gi_files(&path, now, r);
+        } else if path.extension().is_some_and(|x| x == "h2gi") && age(&meta, now) >= CACHE_AGE {
+            remove_file(&path, &meta, r);
+        }
+    }
+}
+
+/// Whether process `pid` is running (`kill -0`). When that cannot be
+/// asked, it is taken to be.
+fn running(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        let asked = std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        !matches!(asked, Ok(s) if !s.success())
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// What `<data>/cache/` holds that a current writer names: the Forge
+/// looks census (`forge-looks.json`, the one the game reads, and
+/// `forge-looks-<key>.json`), the Forge play copies (`forge-play/`) and
+/// the block-out rasters (`forge-blockout/`).
+const DATA_CACHE_KEPT: &[&str] = &["forge-looks.json", "forge-play", "forge-blockout"];
+
+/// The data root's `cache/`: everything no current writer names goes at
+/// once (an older layout's caches); of the census by key only the newest
+/// stays, of the block-out rasters the newest file, and play copies not
+/// written for [`CACHE_AGE`] go.
+fn old_data_cache(dir: &Path, now: SystemTime, r: &mut Report) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut census: Vec<(SystemTime, PathBuf, fs::Metadata)> = Vec::new();
+    for e in entries.flatten() {
+        let path = e.path();
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if path.extension().is_some_and(|x| x == "tmp") {
+            // A write under way, or abandoned: [`tmp_files`]' rule.
+            continue;
+        }
+        if name.starts_with("forge-looks-") && name.ends_with(".json") && meta.is_file() {
+            census.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), path, meta));
+        } else if name == "forge-play" && meta.is_dir() {
+            expire(&path, CACHE_AGE, now, r);
+        } else if name == "forge-blockout" && meta.is_dir() {
+            newest_only(&path, r);
+        } else if meta.is_dir() {
+            expire(&path, Duration::ZERO, now, r);
+            let _ = fs::remove_dir(&path);
+        } else if !DATA_CACHE_KEPT.contains(&name.as_ref()) {
+            remove_file(&path, &meta, r);
+        }
+    }
+    census.sort_by_key(|b| std::cmp::Reverse(b.0));
+    for (_, path, meta) in census.into_iter().skip(1) {
+        remove_file(&path, &meta, r);
+    }
+}
+
+/// Every file directly in `dir` but the newest.
+fn newest_only(dir: &Path, r: &mut Report) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut files: Vec<(SystemTime, PathBuf, fs::Metadata)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let meta = fs::symlink_metadata(e.path()).ok().filter(|m| m.is_file())?;
+            if e.path().extension().is_some_and(|x| x == "tmp") {
+                return None;
+            }
+            Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), e.path(), meta))
+        })
+        .collect();
+    files.sort_by_key(|b| std::cmp::Reverse(b.0));
+    for (_, path, meta) in files.into_iter().skip(1) {
+        remove_file(&path, &meta, r);
     }
 }
 

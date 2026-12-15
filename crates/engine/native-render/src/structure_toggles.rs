@@ -34,7 +34,7 @@ pub enum Target {
     /// Every structure part of the layer.
     Layer(u8),
     /// One part of one cluster or placement, in every layer.
-    Part(Owner, u8),
+    Part(Owner, u32),
 }
 
 impl Target {
@@ -79,8 +79,7 @@ impl Target {
                 "{name:?}: {owner:?} is neither clusterN nor instanceN"
             ));
         };
-        let part = u8::try_from(number(part, "part")?)
-            .map_err(|_| format!("{name:?}: part is not below 256"))?;
+        let part = number(part, "part")?;
         Ok(Target::Part(owner, part))
     }
 }
@@ -89,7 +88,7 @@ impl Target {
 static LAYERS_OFF: AtomicU32 = AtomicU32::new(0);
 /// Whether any part is hidden: the check every frame reads first.
 static ANY_PART: AtomicBool = AtomicBool::new(false);
-static PARTS_OFF: Mutex<Option<HashSet<(Owner, u8)>>> = Mutex::new(None);
+static PARTS_OFF: Mutex<Option<HashSet<(Owner, u32)>>> = Mutex::new(None);
 
 /// Hides (`on` false) or shows `target` from the next stage that reads it.
 pub fn set_drawn(target: Target, on: bool) {
@@ -127,7 +126,7 @@ pub fn layer_drawn(layer: u8) -> bool {
 }
 
 /// Whether part `part` of `owner` draws, apart from its layer.
-pub fn part_drawn(owner: Owner, part: u8) -> bool {
+pub fn part_drawn(owner: Owner, part: u32) -> bool {
     if !ANY_PART.load(Ordering::Acquire) {
         return true;
     }
@@ -140,7 +139,7 @@ pub fn part_drawn(owner: Owner, part: u8) -> bool {
 
 /// Whether a structure part of layer `layer` draws: its layer and its own
 /// switch both on.
-pub fn drawn(layer: u8, owner: Owner, part: u8) -> bool {
+pub fn drawn(layer: u8, owner: Owner, part: u32) -> bool {
     layer_drawn(layer) && part_drawn(owner, part)
 }
 
@@ -151,7 +150,7 @@ pub fn any_hidden() -> bool {
 }
 
 /// `parts` without the ones hidden in `layer`, in order.
-pub fn retain_drawn(layer: u8, parts: &mut Vec<(Owner, u8)>) {
+pub fn retain_drawn(layer: u8, parts: &mut Vec<(Owner, u32)>) {
     if !any_hidden() {
         return;
     }
@@ -175,6 +174,10 @@ mod tests {
                 "structure.instance4.part0",
                 Target::Part(Owner::Instance(4), 0),
             ),
+            (
+                "structure.cluster12.part300",
+                Target::Part(Owner::Cluster(12), 300),
+            ),
         ] {
             assert_eq!(Target::parse(name), Ok(target), "{name}");
             assert_eq!(target.toggle(), name);
@@ -190,7 +193,7 @@ mod tests {
             ("structure.layer-1", "not a number"),
             ("structure.cluster3", "is not structure.layer"),
             ("structure.cluster.part1", "not a number"),
-            ("structure.cluster3.part256", "not below 256"),
+            ("structure.cluster3.part4294967296", "too large"),
             ("structure.sky1.part0", "neither clusterN nor instanceN"),
         ] {
             let e = Target::parse(name).unwrap_err();

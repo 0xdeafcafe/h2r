@@ -5,9 +5,10 @@
 
 use std::io::{Read, Seek};
 
-use map::{Map, TagId};
+use map::{Map, RawPointer, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
-use tags::structure::streams::baked_colors;
+use tags::structure::streams::{baked_colors, stream_lighting_vectors};
+use level_geo::{GeoCaps, GeoLimits, LevelGeo, WideSection, wgeo};
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -243,39 +244,96 @@ pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Vec<T
         .collect())
 }
 
+/// What [`section_input`] reads of a section, so a retail section is read
+/// in place and not widened (`WideSection::from_retail` copies every
+/// stream) on the load path, and a wide one reads the same way
+/// (docs/engine/wide-geometry.md, "One store, two sources").
+trait SectionSource {
+    fn vertex_count(&self) -> usize;
+    /// Streams in descriptor order: kind, type id, stride and bytes.
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])>;
+    fn vertices(&self) -> Option<tags::geometry::Vertices>;
+    /// Every part in order, a part not drawn as no triangles; `None` when
+    /// a part's range is past the indices.
+    fn parts(&self) -> Option<Vec<PartInput>>;
+}
+
+/// A part of `kind` as builder input: a part not drawn has no triangles
+/// and becomes no draw.
+fn part_input(kind: u16, material: u16, drawn: bool, triangles: impl FnOnce() -> Option<Vec<[u32; 3]>>) -> Option<PartInput> {
+    Some(match drawn {
+        true => PartInput { material, transparent: kind == PART_TRANSPARENT, triangles: triangles()? },
+        false => PartInput { material, transparent: false, triangles: Vec::new() },
+    })
+}
+
+impl SectionSource for Section {
+    fn vertex_count(&self) -> usize {
+        Section::vertex_count(self)
+    }
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])> {
+        self.vertex_buffers.iter().map(|vb| (vb.kind, vb.type_id, vb.stride, self.data(vb)))
+    }
+    fn vertices(&self) -> Option<tags::geometry::Vertices> {
+        Section::vertices(self, None).ok()
+    }
+    fn parts(&self) -> Option<Vec<PartInput>> {
+        self.parts
+            .iter()
+            .map(|p| part_input(p.kind, p.material, p.is_drawn(), || {
+                Some(self.part_triangles(p).into_iter().map(|t| t.map(u32::from)).collect())
+            }))
+            .collect()
+    }
+}
+
+impl SectionSource for WideSection {
+    fn vertex_count(&self) -> usize {
+        self.vertex_count as usize
+    }
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])> {
+        self.streams.iter().map(|s| (s.kind, s.type_id, s.stride, &s.data[..]))
+    }
+    fn vertices(&self) -> Option<tags::geometry::Vertices> {
+        WideSection::vertices(self, None).ok()
+    }
+    fn parts(&self) -> Option<Vec<PartInput>> {
+        self.parts
+            .iter()
+            .map(|p| part_input(p.kind, p.material, p.is_drawn(), || self.part_triangles(p)))
+            .collect()
+    }
+}
+
 /// A decoded section as builder input; `None` when its vertices do not
 /// decode.
 pub fn section_input(s: &Section) -> Option<SectionInput> {
+    input_of(s)
+}
+
+/// A widened section (`level_geo::WideSection`, its counts and indices
+/// past `u16`) as builder input, read as [`section_input`] reads a retail
+/// one; `None` when its vertices do not decode or a part's range is past
+/// its indices.
+pub fn section_input_wide(s: &WideSection) -> Option<SectionInput> {
+    input_of(s)
+}
+
+fn input_of(s: &impl SectionSource) -> Option<SectionInput> {
     let tangent_frame = VertexKind::TangentFrame;
-    if let Some(frame) = s.stream(tangent_frame)
-        && tangent_frame.expected_stride().is_some_and(|stride| frame.stride < stride)
+    if let Some((.., stride, _)) = s.streams().find(|&(kind, ..)| kind == tangent_frame)
+        && tangent_frame.expected_stride().is_some_and(|expected| stride < expected)
     {
         return None;
     }
-    let v = s.vertices(None).ok()?;
+    let v = s.vertices()?;
     if v.positions.len() != s.vertex_count() {
         return None;
     }
     Some(SectionInput {
         // Every part, in the section's order, so a part's position is its
-        // index (what a transparent entry names); a part not drawn has no
-        // triangles and becomes no draw.
-        parts: s
-            .parts
-            .iter()
-            .map(|p| match p.is_drawn() {
-                true => PartInput {
-                    material: p.material,
-                    transparent: p.kind == PART_TRANSPARENT,
-                    triangles: s.part_triangles(p),
-                },
-                false => PartInput {
-                    material: p.material,
-                    transparent: false,
-                    triangles: Vec::new(),
-                },
-            })
-            .collect(),
+        // index (what a transparent entry names).
+        parts: s.parts()?,
         source: None,
         positions: v.positions,
         uvs: v.texcoords,
@@ -283,17 +341,221 @@ pub fn section_input(s: &Section) -> Option<SectionInput> {
         normals: v.normals,
         binormals: v.binormals,
         tangents: v.tangents,
-        lighting: lighting_vectors(s),
+        lighting: s.streams().find_map(|(_, kind, stride, data)| stream_lighting_vectors(kind, stride, data)).unwrap_or_default(),
         bucket_colors: false,
-        baked_colors: s.vertex_buffers.iter().rev().find_map(|vb|
-            baked_colors(vb.type_id, vb.stride, s.data(vb))).unwrap_or_default(),
+        baked_colors: s.streams().rev().find_map(|(_, kind, stride, data)|
+            baked_colors(kind, stride, data)).unwrap_or_default(),
     })
 }
 
 fn map_section(s: &Section, section: u32) -> Option<SectionInput> {
     let mut input = section_input(s)?;
-    input.source = Some(world::light_parts::SourceSection::from_section(u16::try_from(section).ok()?, s));
+    input.source = Some(world::light_parts::SourceSection::from_section(section, s));
     Some(input)
+}
+
+/// [`map_section`] for a section of a `wgeo` render block.
+fn map_wide_section(s: &WideSection, section: u32) -> Option<SectionInput> {
+    let mut input = section_input_wide(s)?;
+    input.source = Some(world::light_parts::SourceSection::from_wide(section, s));
+    Some(input)
+}
+
+/// A wide section with no vertices and no parts: an owner with no
+/// geometry, as a retail one whose geometry block is none.
+fn is_empty_wide(s: &WideSection) -> bool {
+    s.vertex_count == 0 && s.parts.is_empty()
+}
+
+/// Where `owner`'s section is in a `wgeo` render block: the structure's
+/// clusters in index order, then its instanced definitions in index order
+/// (docs/engine/wide-geometry.md, "The `wgeo` tag").
+fn wide_index(clusters: usize, owner: SectionOwner) -> usize {
+    match owner {
+        SectionOwner::Cluster(i) => i as usize,
+        SectionOwner::InstanceDefinition(i) => clusters + i as usize,
+    }
+}
+
+/// Whether `geo` is the render of a structure of `clusters` clusters and
+/// `definitions` instanced definitions: one section each, every section
+/// within the tag's limits. `what` names the map and the structure.
+fn check_wide(geo: &LevelGeo, clusters: usize, definitions: usize, what: &dyn std::fmt::Display) -> Result<(), Error> {
+    let want = clusters + definitions;
+    if geo.sections.len() != want {
+        return Err(format!(
+            "{what}: the wgeo render block holds {} sections, the structure has {want} ({clusters} clusters, {definitions} instanced definitions)",
+            geo.sections.len()
+        )
+        .into());
+    }
+    geo.fits().map_err(|n| format!("{what}: a wgeo section is past the tag's limits ({n})"))?;
+    Ok(())
+}
+
+/// A structure's clusters' inputs, its instanced definitions' inputs, and
+/// the count of sections that did not build.
+type StructureInputs = (Vec<Option<SectionInput>>, Vec<Option<SectionInput>>, u32);
+
+/// A structure's sections as builder input, each `None` when the owner
+/// has no geometry or its section does not build. From `wide` when the map
+/// has a `wgeo` render block for the structure ([`check_wide`] first),
+/// else from each owner's own geometry block (`retail`), which the wide
+/// path never reads.
+fn structure_inputs<E>(
+    clusters: usize,
+    definitions: usize,
+    wide: Option<&LevelGeo>,
+    what: &dyn std::fmt::Display,
+    mut retail: impl FnMut(SectionOwner) -> Result<Option<Section>, E>,
+) -> Result<StructureInputs, Error> {
+    if let Some(geo) = wide {
+        check_wide(geo, clusters, definitions, what)?;
+    }
+    let mut failed = 0u32;
+    let mut one = |owner: SectionOwner, index: u32| {
+        let input = match wide {
+            Some(geo) => {
+                let s = &geo.sections[wide_index(clusters, owner)];
+                if is_empty_wide(s) {
+                    return None;
+                }
+                map_wide_section(s, index)
+            }
+            None => match retail(owner) {
+                Ok(Some(s)) => map_section(&s, index),
+                Ok(None) => return None,
+                Err(_) => None,
+            },
+        };
+        if input.is_none() {
+            failed += 1;
+        }
+        input
+    };
+    let cluster_inputs: Vec<_> = (0..clusters as u32).map(|i| one(SectionOwner::Cluster(i), i)).collect();
+    let definition_inputs: Vec<_> =
+        (0..definitions as u32).map(|i| one(SectionOwner::InstanceDefinition(i), i)).collect();
+    Ok((cluster_inputs, definition_inputs, failed))
+}
+
+/// Largest `wgeo` collision block read, checked before reading.
+const MAX_COLLISION_BLOCK: u32 = 1 << 30;
+
+/// The root of `wgeo` tag `id`.
+fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error> {
+    let tag = map.tag(id)?.clone();
+    let location = tag.location.ok_or("the tag has no payload")?;
+    let bytes = map.read_tag_bytes(id)?;
+    let view = TagView::new(&bytes, location.address);
+    Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
+}
+
+/// The admitted root of the map's `wgeo` tag for BSP `bsp`, and the name
+/// its errors carry: `None` when no tag names `bsp`'s scenario structure
+/// slot. A tag this build cannot read all of ([`GeoCaps::BUILT`],
+/// "Admission"), or two tags for one slot, is an error naming the map.
+fn wide_root<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<(wgeo::Root, String)>, Error> {
+    let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let name = map.header().name.clone();
+    let slot = scenario_bsps(map)?
+        .iter()
+        .position(|&(id, _)| id == bsp)
+        .ok_or_else(|| format!("map {name}: BSP {:#010x} is not a scenario structure", bsp.0))?;
+    let mut found = None;
+    for id in ids {
+        let root = wgeo_root(map, id).map_err(|e| format!("map {name}: wgeo tag {:#010x}: {e}", id.0))?;
+        if usize::try_from(root.structure).ok() != Some(slot) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(format!("map {name}: two wgeo tags name structure {slot}").into());
+        }
+        found = Some(root);
+    }
+    let Some(root) = found else { return Ok(None) };
+    let what = format!("map {name}: the wgeo tag of structure {slot}");
+    root.admit(&GeoCaps::BUILT).map_err(|e| format!("{what} is refused ({e})"))?;
+    Ok(Some((root, what)))
+}
+
+/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
+/// `wgeo` tag"), for [`load_world`] and [`load_sections`]: the map's
+/// `wgeo` tag whose root names `bsp`'s scenario structure slot, its render
+/// block decoded under the tag's limits (`level_geo::store::structure_geo`).
+/// `None` when no tag names the slot or the tag places no render block:
+/// the structure's sections are the `sbsp`'s own. A tag that places a
+/// block this build has no reader for (`level_geo::GeoCaps::BUILT`, "Admission"),
+/// two tags for one slot, a root or block that does not read, a section
+/// whose part count the `sbsp`'s guest part table disagrees with, or a
+/// section of more than 256 parts ("What the guest keeps") is a load error
+/// naming the map, the structure and the section.
+pub fn wide_geometry<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<LevelGeo>, Error> {
+    level_geo::store::structure_geo(map, raw, bsp)
+}
+
+/// A structure's `wgeo` collision block, undecoded, the limits it is
+/// decoded under (`sim_collision_bridge::wide_install`), and its path refs
+/// block's refs, decoded, when the tag places one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideCollision {
+    pub limits: GeoLimits,
+    pub block: Vec<u8>,
+    /// Each structure surface's pathfinding ref (`level_geo::paths`); none
+    /// when the tag places no path refs block.
+    pub path_refs: Option<Vec<u32>>,
+}
+
+/// The collision block of BSP `bsp`'s `wgeo` tag (docs/engine/wide-geometry.md,
+/// "Loading and naming"), with its path refs block, read under the same
+/// admission as [`wide_geometry`]: `None` when no tag names the slot or the
+/// tag places no collision block. A path refs block with no collision
+/// block, or one that does not read, is an error naming the map and the
+/// structure.
+pub fn wide_collision<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<WideCollision>, Error> {
+    let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
+    if root.collision == wgeo::RawRef::NONE {
+        if root.path_refs != wgeo::RawRef::NONE {
+            return Err(format!("{what}: a path refs block with no collision block").into());
+        }
+        return Ok(None);
+    }
+    if root.collision.size > MAX_COLLISION_BLOCK {
+        return Err(format!("{what}: the collision block's {} bytes exceed the read budget", root.collision.size).into());
+    }
+    let pointer =
+        RawPointer::decode(root.collision.offset).ok_or_else(|| format!("{what}: the collision block has no pointer"))?;
+    let block = raw
+        .read_raw(pointer, root.collision.size)
+        .map_err(|e| format!("{what}: the collision block does not read ({e})"))?;
+    let path_refs = match root.path_refs {
+        r if r == wgeo::RawRef::NONE => None,
+        r => {
+            // One `u32` a surface past the count: under the surface limit.
+            let budget = 4 + 4 * u64::from(root.limits.surfaces);
+            if u64::from(r.size) > budget {
+                return Err(format!("{what}: the path refs block's {} bytes exceed the surface limit's {budget}", r.size).into());
+            }
+            let pointer =
+                RawPointer::decode(r.offset).ok_or_else(|| format!("{what}: the path refs block has no pointer"))?;
+            let bytes = raw
+                .read_raw(pointer, r.size)
+                .map_err(|e| format!("{what}: the path refs block does not read ({e})"))?;
+            Some(level_geo::paths::decode(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?)
+        }
+    };
+    Ok(Some(WideCollision { limits: root.limits, block, path_refs }))
 }
 
 /// The page a cluster's or instance's render info names: none for page
@@ -307,11 +569,16 @@ fn key(info: Option<&LightmapRenderInfo>) -> Option<LightmapKey> {
     })
 }
 
-/// Loads BSP `index` of the scenario.
+/// Loads BSP `index` of the scenario. With `wide` (the structure's
+/// [`wide_geometry`]), its clusters' and instanced definitions' sections
+/// are the `wgeo` render block's and their `sbsp` geometry blocks are not
+/// read; a block whose section count is not the structure's clusters plus
+/// definitions, or a section past the tag's limits, is a load error.
 pub fn load_world<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
     index: usize,
+    wide: Option<&LevelGeo>,
 ) -> Result<LoadedWorld, Error> {
     let bsps = scenario_bsps(map)?;
     let &(bsp_id, lightmap) = bsps.get(index).ok_or("no such BSP")?;
@@ -328,34 +595,18 @@ pub fn load_world<R: Read + Seek>(
         .as_ref()
         .map_or((&[][..], &[][..]), |g| (&g.cluster_render_info[..], &g.instance_render_info[..]));
     let materials = Some(bsp.material_count as usize);
-    let mut failed = 0u32;
+    let what = format!("map {} structure {index}", map.header().name);
+    let (cluster_inputs, defs, failed) =
+        structure_inputs(bsp.clusters.len(), bsp.instance_definitions.len(), wide, &what, |owner| match owner {
+            SectionOwner::Cluster(i) => bsp.clusters[i as usize].geometry.load(raw, materials),
+            SectionOwner::InstanceDefinition(i) => bsp.instance_definitions[i as usize].geometry.load(raw, materials),
+        })?;
     let mut b = WorldBuilder::new();
-    for (ci, c) in bsp.clusters.iter().enumerate() {
-        match c.geometry.load(raw, materials) {
-            Ok(Some(s)) => match map_section(&s, ci as u32) {
-                Some(input) => b.add_section(Owner::Cluster(ci as u32), &input, &Placement::IDENTITY, key(clusters.get(ci))),
-                None => failed += 1,
-            },
-            Ok(None) => {}
-            Err(_) => failed += 1,
+    for (ci, input) in cluster_inputs.iter().enumerate() {
+        if let Some(input) = input {
+            b.add_section(Owner::Cluster(ci as u32), input, &Placement::IDENTITY, key(clusters.get(ci)));
         }
     }
-    let defs: Vec<Option<SectionInput>> = bsp
-        .instance_definitions
-        .iter()
-        .enumerate()
-        .map(|(i, d)| match d.geometry.load(raw, materials) {
-            Ok(Some(s)) => map_section(&s, i as u32).or_else(|| {
-                failed += 1;
-                None
-            }),
-            Ok(None) => None,
-            Err(_) => {
-                failed += 1;
-                None
-            }
-        })
-        .collect();
     // An instance's lightmap coordinates are its own, in a bucket of the
     // lightmap group, not the definition's (which every placement shares).
     let buckets = group.as_ref().map(|g| bucket_streams(g, raw)).unwrap_or_default();
@@ -433,15 +684,22 @@ pub enum SectionOwner {
 /// `World::replace_section`). For a live edit's native refresh
 /// (docs/apps/studio/realtime-edits.md, "The native refresh"). An owner that
 /// does not exist or does not decode is an error: the host reloads the
-/// world.
+/// world. With `wide`, the sections are the `wgeo` render block's, as
+/// [`load_world`] takes them.
 pub fn load_sections<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
     bsp: TagId,
     wanted: &[SectionOwner],
+    wide: Option<&LevelGeo>,
 ) -> Result<Vec<(Owner, SectionInput)>, Error> {
     let structure = StructureRender::read(map, bsp)?;
     let materials = Some(structure.material_count as usize);
+    let clusters = structure.clusters.len();
+    if let Some(geo) = wide {
+        let what = format!("map {} BSP {:#010x}", map.header().name, bsp.0);
+        check_wide(geo, clusters, structure.instance_definitions.len(), &what)?;
+    }
     let mut out = Vec::new();
     for &owner in wanted {
         let (geometry, owners) = match owner {
@@ -461,9 +719,21 @@ pub fn load_sections<R: Read + Seek>(
                 (&d.geometry, placed)
             }
         };
-        let section = geometry.load(raw, materials)?.ok_or("the section has no geometry")?;
         let index = match owner { SectionOwner::Cluster(i) | SectionOwner::InstanceDefinition(i) => i };
-        let input = map_section(&section, index).ok_or("the section's vertices do not decode")?;
+        let input = match wide {
+            Some(geo) => {
+                let section = &geo.sections[wide_index(clusters, owner)];
+                if is_empty_wide(section) {
+                    return Err("the section has no geometry".into());
+                }
+                map_wide_section(section, index)
+            }
+            None => {
+                let section = geometry.load(raw, materials)?.ok_or("the section has no geometry")?;
+                map_section(&section, index)
+            }
+        };
+        let input = input.ok_or("the section's vertices do not decode")?;
         out.extend(owners.into_iter().map(|o| (o, input.clone())));
     }
     Ok(out)
@@ -979,5 +1249,197 @@ mod tests {
         let packed = pack_normpacked3(unpack_normpacked3(min));
         assert_eq!(packed, 0x401 | 0x401 << 11 | 0x201 << 22);
         assert_eq!(unpack_normpacked3(packed), [-1.0; 3]);
+    }
+}
+
+#[cfg(test)]
+mod wide_tests {
+    use super::*;
+    use level_geo::GeoLimits;
+    use crate::world::light_parts::SourceSection;
+    use level_geo::render::{WidePart, WideStream};
+    use tags::geometry::{BlockResource, GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section};
+    use tags::geometry_write::{ResourceData, SectionData, encode_section};
+    use tags::structure::STRUCTURE_SECTION;
+
+    fn b16(v: &[u16]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    fn b32(v: impl IntoIterator<Item = u32>) -> Vec<u8> {
+        v.into_iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    /// A structure part element: kind 2, `flags`, material 7.
+    fn part(flags: u16, first: u16, count: u16, first_subpart: u16) -> Vec<u8> {
+        let mut p = vec![0u8; 0x48];
+        p[0..2].copy_from_slice(&2u16.to_le_bytes());
+        p[2..4].copy_from_slice(&flags.to_le_bytes());
+        p[4..6].copy_from_slice(&7u16.to_le_bytes());
+        p[6..8].copy_from_slice(&first.to_le_bytes());
+        p[8..10].copy_from_slice(&count.to_le_bytes());
+        p[0xa..0xc].copy_from_slice(&first_subpart.to_le_bytes());
+        p[0xc..0xe].copy_from_slice(&1u16.to_le_bytes());
+        p
+    }
+
+    fn resource(kind: ResourceKind, field: u16, secondary: u16, bytes: Vec<u8>) -> ResourceData {
+        ResourceData { kind, unknown_1: 2, field, secondary, declared_size: bytes.len() as u32, bytes: Some(bytes) }
+    }
+
+    /// An invented structure section of four vertices: a list part of two
+    /// triangles and a strip part, with positions, texture coordinates, a
+    /// tangent frame, lighting vectors (stream `30`) and baked colours.
+    fn retail_section() -> Section {
+        let positions = b32([0.0f32, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0].map(f32::to_bits));
+        let uvs = b32([0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0].map(f32::to_bits));
+        let frame = b32((0..12).map(|i| 0x0040_0100 + i));
+        let lighting = b32((0..4).map(|i| 0x1234_5678 + i));
+        let colors = (0..16).map(|i| i as u8 * 9).collect();
+        let mut descriptors = vec![0u8; 0xa0];
+        for (slot, (type_id, stride)) in [(0x01, 12), (0x18, 8), (0x1b, 12), (0x30, 4), (0x2e, 4)].into_iter().enumerate() {
+            descriptors[slot * 0x20..slot * 0x20 + 2].copy_from_slice(&[type_id, stride]);
+        }
+        let data = SectionData::new(
+            vec![0; STRUCTURE_SECTION.section_size as usize],
+            vec![
+                resource(ResourceKind::Block, 0, 0x48, [part(0xb, 0, 6, 0), part(0, 6, 4, 1)].concat()),
+                resource(ResourceKind::Block, 8, 8, b16(&[0, 6, 0xffff, 0, 6, 4, 0xffff, 1])),
+                resource(ResourceKind::Block, 0x20, 2, b16(&[0, 1, 2, 1, 3, 2, 0, 1, 2, 3])),
+                resource(ResourceKind::Block, 0x38, 0x20, descriptors),
+                resource(ResourceKind::VertexBuffer, 0x38, 0, positions),
+                resource(ResourceKind::VertexBuffer, 0x38, 1, uvs),
+                resource(ResourceKind::VertexBuffer, 0x38, 2, frame),
+                resource(ResourceKind::VertexBuffer, 0x38, 3, lighting),
+                resource(ResourceKind::VertexBuffer, 0x38, 4, colors),
+            ],
+        );
+        let e = encode_section(&STRUCTURE_SECTION, &data).unwrap();
+        let table: Vec<u8> = e.resources.iter().flat_map(BlockResource::encode).collect();
+        let view = TagView::new(&table, 0x1000);
+        let mut record = vec![0u8; GeometryBlockInfo::SIZE];
+        let mut put = |at: usize, v: u32| record[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        put(0, 0x4000);
+        put(4, e.block.len() as u32);
+        put(8, e.section_size);
+        put(0xc, e.resource_size);
+        put(0x10, e.resources.len() as u32);
+        put(0x14, 0x1000);
+        put(0x18, 0xe100_0004);
+        put(0x20, u32::MAX);
+        let info = GeometryBlockInfo::decode(&view, &record, 0).unwrap();
+        let block = LoadedBlock::parse(&info, e.block.clone()).unwrap();
+        decode_section(block, &STRUCTURE_SECTION, None).unwrap()
+    }
+
+    #[test]
+    fn a_retail_section_builds_the_same_input_widened() {
+        let retail = retail_section();
+        let wide = WideSection::from_retail(&retail);
+        let (a, b) = (section_input(&retail).unwrap(), section_input_wide(&wide).unwrap());
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        // Every stream the input reads is there, so the comparison covers them.
+        assert_eq!(a.positions.len(), 4);
+        assert_eq!((a.uvs.len(), a.normals.len(), a.lighting.len(), a.baked_colors.len()), (4, 4, 4, 4));
+        assert_eq!(a.lighting, lighting_vectors(&retail));
+        assert_eq!(a.parts[0].triangles, [[0, 1, 2], [1, 3, 2]]);
+        assert_eq!(a.parts[1].triangles, [[0, 1, 2], [1, 3, 2]]);
+        let (a, b) = (map_section(&retail, 5).unwrap(), SourceSection::from_wide(5, &wide));
+        assert_eq!(format!("{:?}", a.source.unwrap()), format!("{b:?}"));
+    }
+
+    #[test]
+    fn a_section_past_16_bit_counts_builds_every_triangle() {
+        const VERTICES: u32 = 70_000;
+        let list: Vec<u32> = (0..23_000 * 3).collect();
+        let strip = [69_996, 69_997, 69_998, 69_999];
+        let wide_part = |flags: u16, first: usize, count: usize| WidePart {
+            kind: 2,
+            flags,
+            material: 1,
+            first_index: first as u32,
+            index_count: count as u32,
+            first_subpart: 0,
+            subpart_count: 0,
+            raw: Vec::new(),
+        };
+        let wide = WideSection {
+            vertex_count: VERTICES,
+            streams: vec![WideStream {
+                slot: 0,
+                kind: VertexKind::Position,
+                type_id: 0x01,
+                stride: 12,
+                data: (0..VERTICES).flat_map(|i| [i as f32, (i % 2) as f32, (i % 3) as f32]).flat_map(f32::to_le_bytes).collect(),
+            }],
+            indices: [&list[..], &strip[..]].concat(),
+            parts: vec![wide_part(0x8, 0, list.len()), wide_part(0, list.len(), strip.len())],
+            subparts: Vec::new(),
+            opaque_vertices: 0,
+        };
+        let mut input = section_input_wide(&wide).expect("a wide section builds");
+        assert_eq!(input.positions.len(), VERTICES as usize);
+        assert_eq!(input.parts[0].triangles.len(), 23_000);
+        assert_eq!(input.parts[0].triangles.last(), Some(&[68_997, 68_998, 68_999]));
+        assert_eq!(input.parts[1].triangles, [[69_996, 69_997, 69_998], [69_997, 69_999, 69_998]]);
+        input.source = Some(SourceSection::from_wide(0, &wide));
+
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &input, &Placement::IDENTITY, None);
+        let world = b.finish();
+        assert_eq!(world.stats.dropped_triangles, 0);
+        let drawn: u32 = world.draws.iter().map(|d| d.index_count).sum();
+        assert_eq!(drawn, 3 * 23_002, "every triangle is drawn");
+        assert!(world.indices.iter().any(|&i| i > 0xffff));
+        assert!(world.light_parts.contains_key(&(Owner::Cluster(0), 1)));
+
+        // A part whose range is past the indices does not build.
+        let mut short = wide.clone();
+        short.parts[1].index_count = 5;
+        assert!(section_input_wide(&short).is_none());
+    }
+
+    fn no_geometry() -> WideSection {
+        WideSection::none()
+    }
+
+    /// A structure of two clusters, the second with no geometry, and one
+    /// instanced definition: `load_world`'s section path builds from a
+    /// `wgeo` render block what it builds from the `sbsp`'s blocks, and
+    /// reads no `sbsp` block doing it.
+    #[test]
+    fn a_wgeo_structure_builds_what_its_retail_sections_build() {
+        let retail = |owner: SectionOwner| -> tags::Result<Option<Section>> {
+            Ok((owner != SectionOwner::Cluster(1)).then(retail_section))
+        };
+        let a = structure_inputs(2, 1, None, &"retail", retail).unwrap();
+        let wide = WideSection::from_retail(&retail_section());
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide.clone(), no_geometry(), wide] };
+        let unread = |_: SectionOwner| -> tags::Result<Option<Section>> { panic!("the wide path reads an sbsp geometry block") };
+        let b = structure_inputs(2, 1, Some(&geo), &"wide", unread).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert!(a.0[0].is_some() && a.0[1].is_none() && a.1[0].is_some());
+        assert_eq!((a.2, b.2), (0, 0));
+        // The definition's section is the block's third: it carries its own index.
+        let source = |s: &Option<SectionInput>| format!("{:?}", s.as_ref().unwrap().source);
+        assert_eq!(source(&b.1[0]), format!("{:?}", Some(SourceSection::from_wide(0, &geo.sections[2]))));
+    }
+
+    #[test]
+    fn a_wgeo_block_of_another_count_or_past_its_limits_is_a_load_error() {
+        let wide = WideSection::from_retail(&retail_section());
+        let unread = |_: SectionOwner| -> tags::Result<Option<Section>> { Ok(None) };
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide.clone(), wide.clone()] };
+        let e = structure_inputs(2, 1, Some(&geo), &"map test structure 0", unread).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "map test structure 0: the wgeo render block holds 2 sections, the structure has 3 (2 clusters, 1 instanced definitions)"
+        );
+        // Retail's limits, and a section of 70,000 vertices.
+        let mut big = wide.clone();
+        big.vertex_count = 70_000;
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide, big] };
+        let e = structure_inputs(1, 1, Some(&geo), &"map test structure 0", unread).unwrap_err();
+        assert!(e.to_string().starts_with("map test structure 0: a wgeo section is past the tag's limits ("), "{e}");
     }
 }

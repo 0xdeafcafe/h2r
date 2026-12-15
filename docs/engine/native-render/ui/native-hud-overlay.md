@@ -232,7 +232,7 @@ flowchart LR
 | String | `0x0022a871`: the table's string; the named input through `_ftol` as `%d`, `0%d`, `00%d`; or the name of the record's player (`+0x228` while `+0x224` is set, through `0x0016bae0`), else nothing | `hud_overlay::localized`, `walk::number_text`, `hud::player_name` |
 | Measure | `0x0013e9c0` in 0, 0, 1000, 1000; its callback `0x0013e8e0` | `UiText::shape`, `walk::text_bounds` |
 | Rectangle | `0x0022ac08`: starts, centres or ends at the origin, less the window's corner | `walk::text_rect` |
-| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads`; a string a seam gives is shaped on one line, in the measure's room at the rectangle's place ([the override seam](#the-override-seam)) |
+| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads`; a string a seam gives is shaped on one line, in the measure's room across and down at the rectangle's place ([the override seam](#the-override-seam)) |
 | Colours | `0x0013f4ab`: `[0x004686cc]`'s block times 255 through `_ftol`; the shadow `[0x004686d4]`'s at the lesser alpha | `walk::text_colours` |
 
 | Rule | Why |
@@ -298,7 +298,122 @@ A feature that changes what a widget shows answers at `native_hud::seam` instead
 
 Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overlap, and the kit's monitor-mode gate hides any other widget, so Halo 1's answer comes first. A read a seam makes that faults panics, named for the seam. `hud_native::draw_widget` writes a seam's colour over both endpoints of the predicted material's stages 1, 2 and 4 (`dwPSConstant0` and `dwPSConstant1`, words 10 and 18 on), where Halo 2's gradient and solid widgets take theirs.
 
-A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game-core/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Test: `a_seams_string_keeps_its_last_word_on_one_line`.
+A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game-core/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The room is the measure's down as well (1000 from the rectangle's top). The line draw skips a row whose baseline the rectangle's bottom is not below (`0x0013f331`), and the rectangle is as high as the string's measure: a letter's glyph is a cell of the whole line, past the baseline, but a picture a kit adds to the font (`font::skulls`, `font::ring`) hangs from the line's top and can end above it, so a HUD kit gauge, whose string is one picture, measured a rectangle that drew nothing ([the note](../../../formats/firefight/notes/2026-12-14-score-plate.md)). The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Tests: `a_seams_string_keeps_its_last_word_on_one_line`, `a_seams_picture_that_ends_above_the_baseline_is_drawn`.
+
+### Text scale
+
+A text widget holds a scale per screen mode (`+0x34`, `+0x38`, `+0x3c`) that the guest's draw does not read. `walk::text_widget` gives it as `TextPlace::scale` when it is positive, and `native_hud::walk::lay_out_text` applies it only to a converted definition's widget: one whose tag is not in Halo 2's format (`sim_tags::formats::of(walk.definition)`). A Halo 2 definition's text, and a converted one with no scale (0), lay out exactly as the guest's.
+
+| Step | At scale `s` |
+|---|---|
+| Measure | the string at the font's own size, as unscaled |
+| Rectangle | the measure's bounds times `s` about its origin, then justified and placed as the guest's (`walk::text_rect`) |
+| Glyphs | shaped at the font's size from the rectangle's top left in the measure's extent (the same lines), then each glyph's place and size scaled by `s` about that corner: advance and height both `s` times the font's |
+| Shadow | one pixel right and down, unscaled |
+
+A converted Halo 3 text carries its font's size there ([hud.md](../../../games/h3/hud.md#text-size)). Tests: `a_converted_texts_scale_sizes_its_glyphs_and_their_advance`, `a_text_without_a_scale_or_in_a_halo_2_definition_lays_out_as_before`.
+
+### Empty shield warning
+
+A player HUD with a legacy shield meter gets bitmap special type
+`0x0800` (`walk::DEPLETION_METER`, clear of the digit bits and the dual
+reticle halves `0x0400` and `0x0401`) from
+`workspace::sandbox_health::shield_warning`: the shield on input 1, the HUD
+clock on input 2. An idle bitmap widget laid on that meter (the same
+anchor, flags, registrations, offsets and effects: its frame) gets
+`0x0806` (`walk::DEPLETION_FRAME`) and the same two inputs. The native
+layered shield keeps its own draw: Halo 2's `shield_mask` pulses its frame
+red through its own shader, `widget_flash_red_pulse`, on input `0x16`
+(the HUD clock while the shield is under 0.2), 2.5 times a second
+([health.md](../../../games/h1-runtime/health.md), "HUD").
+
+While the shield reads zero they flash as Halo 3's shield does
+([the note](../../../games/h3/notes/2026-12-15-shield-empty-evidence.md)):
+
+| Piece | Rest | Peak | Where |
+|---|---|---|---|
+| the meter, drawn whole | `WARNING_REST`, `#032037` | `WARNING_PEAK`, `#f02525` | `walk::bitmap_widget` gives its shader a fill of 1; `walk::depletion_colour`, applied by `hud_native::tint_meter` |
+| the frame | its own colours | `#f02525` | `walk::frame_warning`, applied by `hud_native::blend` |
+| a glow, special type `0x0810` (`walk::DEPLETION_GLOW`), its own inputs | a tenth of its texels' alpha (`GLOW_REST`) in `GLOW_COLOUR`, `#ff1111` | all of it | shown only while empty (`walk::target_shown`); `walk::glow_colour` by way of `target_colour`, applied by `hud_native::tint` through `widget_gradient_flash`; its shader is given no inputs |
+
+The Halo 3 converter writes the glow itself (`h3_convert::hud::GLOW_SPECIAL`:
+the shield on input 16, the HUD clock on input 2), not the build.
+
+`walk::warning_strength` is the flash: rest to peak in `WARNING_RISE`
+(0.15 seconds) and as long back, on the HUD clock. A frame's shader is
+given zeros for the two inputs it reads the warning from, since
+`widget_gradient_flash` would take the first as a flash amount of its own.
+An explicit seam colour takes priority over both. `tint_meter` changes only
+the RGB endpoints selected by `widget_legacy_meter` in stages 2 and 3 and
+`blend` only the RGB of the tinted stages' endpoints, so shape and opacity
+stay the material's.
+
+Tests: `a_depleted_meter_flashes_red_until_the_first_recharge`,
+`the_warning_flash_rises_and_falls_in_equal_time`,
+`an_empty_depletion_meter_is_drawn_whole`,
+`a_depletion_frame_moves_to_the_flash_colour_and_gives_its_shader_no_inputs`,
+`a_warning_moves_the_tinted_endpoints_and_keeps_their_alpha`,
+`a_depletion_glow_shows_only_while_its_meter_is_empty_and_pulses_its_alpha`.
+
+### Health meter colours
+
+The health meter a `health: halo1` build adds to a player HUD
+([health.md](../../../games/h1-runtime/health.md), "The health meter in the HUD")
+is a legacy meter: the body on input 1, the HUD clock on input 2. Its
+bitmap special type says which shield meter it wraps, and
+`walk::vitality_colour` gives its colour by its fill:
+
+| Fill | `0x0805` (`walk::VITALITY_METER`), beside a legacy shield | `0x0807` (`walk::LAYERED_VITALITY_METER`), beside the layered shield |
+|---|---|---|
+| above `VITALITY_CAUTION` (0.5) | the shader's own, as the shield meter's | the layered meter's first layer for the user's state (`walk::shield_layer_colours`): `#0078f0`, the Elite's `#9c46c1` |
+| down to `VITALITY_DANGER` (0.25) | `CAUTION_COLOUR`, `#fee181` (Halo 2's `ui\hud\shaders\dashlight_yellow`, colour 3), steady | the same |
+| at or under it | `DANGER_REST` to `WARNING_PEAK`: `#602525` to `#f02525` | `LAYERED_DANGER`: `#910000` to `#ff0000` (Halo 2's `widget_gradient_flash` pair) |
+
+The low colours flash on `walk::warning_strength`, as the empty shield
+does. `render_bridge::native_hud::walk` takes the colour where
+`depletion_colour` gives none, and `hud_native::tint_meter` applies it the
+same way, so a lit segment and an unlit one share the colour and differ in
+opacity. Test:
+`a_vitality_meter_is_yellow_at_half_and_flashes_red_at_a_quarter`.
+
+### Target reticles
+
+Halo 2's own crosshairs turn red on HUD input `0x12` (the unit's
+"autoaimed", record `+0x20` at 1 or more). The Halo 1 and Halo 3
+converters write their crosshairs with no inputs, so the build marks them
+in every HUD it reads (`workspace::sandbox_reticle`, from the store as it
+is) and the walk answers the marks:
+
+| Mark (bitmap widget) | Walk (`hud_kit_core::walk`) |
+|---|---|
+| input 4 `0x12` and special `0x0803` (`FOLLOW_RETICLE`) or a dual half (`0x0400`, `0x0401`) | drawn always; on a target its colour is `TARGET_COLOUR` (`#f60606`, Halo 3's enemy crosshair red) in place of any seam colour (`target_colour`) |
+| input 4 `0x12` and special `0x0802` (`REST_RETICLE`) | drawn only off a target (`target_shown`) |
+| input 4 `0x12` and special `0x0801` (`TARGET_RETICLE`) | drawn only on a target, in `TARGET_COLOUR` |
+
+Both marks are needed: a stock widget that reads `0x12` with any other
+special type keeps its own colour. The colour goes on the combiner
+constants of stages 1, 2 and 4 (`hud_native::tint`), which
+`widget_gradient_flash` colours from; a Halo 3 crosshair baked through
+`player_training` (which passes its texel through) therefore rests on
+`0x0802` and has a `0x0801` copy through `widget_gradient_flash`.
+
+| Source | Widgets the build marks |
+|---|---|
+| Halo 1 | `h1_crosshair`, `h1_scope`: centred, `widget_gradient_flash`, no inputs |
+| Halo 3, baked | `_h3_hud` HUD, centred, `player_training`, no inputs, special 0: `0x0802` plus a `0x0801` copy |
+| Halo 3, not baked | centred, `widget_gradient_flash`, no inputs, special 0, in a `_h3_hud` HUD |
+
+Only Halo 3 widgets named for a crosshair follow the target. The
+`scope` and `scope_mask` sprites use `0x0804`. The walk extends their
+outermost texels to the view edges, preserving the size of the opening
+and the seams between mirrored quadrants.
+
+Tests: `a_stock_widget_on_the_autoaimed_input_keeps_its_own_colour`,
+`a_reticle_on_the_autoaimed_input_turns_red_only_on_a_target`,
+`the_target_copy_and_the_rest_sprite_take_turns`,
+`our_special_types_stay_clear_of_the_digits_and_the_reticle_halves`,
+`a_left_reticle_half_with_no_inputs_is_no_depleted_meter`
+(`walk_tests.rs`); `sandbox_reticle_tests.rs` for the marks.
 
 ### Digit widgets
 
@@ -428,6 +543,85 @@ The target's alpha is the clear's zero, so the composite adds the target scaled 
 Hook (`native_hud::place_sensor`): `HUD_SENSOR_DRAW` before, optional, sitting inside `h1-hud-text`'s hook. Tests: `native_hud::sensor`'s (the call frame, reads, causes), `hud_sensor`'s `a_blips_quad_*`, `a_pulsing_blip_*` and `a_bitmap_not_in_the_texture_cache_*`, `native_render::hud_sensor`'s (the words, the list, its plan) and `ui_gpu`'s `the_motion_sensor_draws_its_target_then_composites_it_by_the_hud_value` (the passes on known bitmaps, read back).
 
 The rest of the HUD draw is in [the HUD draw in Rust](#the-hud-draw-in-rust). A screen effect's draw from the scene is the post's transaction over `0x0002d140`.
+
+### The damage glow
+
+A HUD whose definitions hold a bitmap widget of special type `0x0811`
+(`hud_kit_core::damage_glow::SPECIAL`, the Halo 3 converter's
+`DAMAGE_GLOW_SPECIAL`) draws a glow on the view's edge for each recent
+hit to the user's unit. The walk never lays the marker out
+(`walk::target_shown`); the HUD draw finds it (`damage_glow::marked`) and
+draws the glow before the definitions' widgets, so it lies under them.
+
+```mermaid
+flowchart LR
+  D[damage report d9640] --> E[SimEvent::Damage]
+  E --> R[sim_objects::recent_hits: tick, player, jpt!, side, shielded]
+  W[walk_definitions] -->|marker in a walked definition| G[native_hud::damage_glow::overlay]
+  R --> G
+  J[jpt! Halo 3 extension: h3_directional_flash_*] --> G
+  F[DefaultGlow the HUD's game registered] -->|effect has none| G
+  G --> M[damage_glow::mesh: 32 x 24 flat cells over the window]
+  M --> H[Host::hud_piece]
+  H --> O[HUD list, place_hud]
+  G --> K[damage_glow::drawn: the agent read hud.damage]
+```
+
+| Input | Read |
+|---|---|
+| The user's player | `[[0x004e8c20] + 0xc + 4 * user]`, its slot index against each hit's player |
+| The game tick and the seconds a tick | `[[0x00510c54] + 8]`, `+4` |
+| A hit's flash | its `jpt!`'s `h3_directional_flash_*` for the shielded or unshielded slot (`sim_bridge::tag_store`); with a duration of 0 there, the default the HUD's game registered (below) |
+| The fade | the game's transition table for the flash's fade function, `0x0046bd48 + 1024 * function`, linear between bytes (`engine::sim_objects::damage_flash::shape`) |
+| The hit's side | the report's direction reversed, in the render camera's axes (`0x004b9da0`: forward `+0xc`, up `+0x18`; right is forward cross up) |
+| The view | the render window (`0x004b9dd0`), on the HUD's 640 by 480 frame |
+
+Each live hit, newest first and at most four, is a slot of Halo 3's
+`chud_directional_damage` (`hud_kit_core::damage_glow`): centre on the
+view's edge in the hit's direction, radius `size` view heights, alpha
+`colour.a * inner_scale` at the centre and `colour.a * outer_scale`
+outside the radius, both times the fade's transition of the part of the
+duration left (`fade(1 - age / duration)`, as Halo 2 fades its screen
+flash at `0x00154481`), the raised cosine between. The slots add up and
+the sum is scaled to at most 0.3 alpha. Each cell corner takes that sum
+as a straight-alpha colour; the cells are flat quads (`Combiner::Flat`),
+alpha blended. The mapping from `size`, `inner_scale` and `outer_scale`
+is Design, not verified ([hud.md](../../../games/h3/hud.md), "Damage
+glow").
+
+#### The default response
+
+A hit whose damage effect carries no directional flash (a weapon of
+another game, or a Halo 3 effect that names no damage response) takes
+the default of the game whose HUD drew the marker:
+`hud_kit_core::damage_glow::DefaultGlow`, registered at startup with
+`register_default` and claimed by the marker's special type
+(`default_for`). `h3_render::register` registers Halo 3's
+(`h3_render::damage_glow::Halo3Glow`: `impact_bullet_slow`'s flash per
+class). A HUD whose marker no default claims draws nothing for such a
+hit, and `hud.damage` names it (`source: none: ...`).
+
+| Rule | Why |
+|---|---|
+| A HUD without the marker draws no glow | the engine names no game; the converter adds the marker to a Halo 3 unit's HUD only |
+| The default comes from the HUD's game, never from a pair of games | a Halo 1 or Halo 2 weapon under Halo 3's HUD glows as Halo 3's own bullets do; the weapon's tags are not touched |
+| `recent_hits` is fed at the damage report, kept 16 deep, and never read by the simulation | output only, as `sim_objects::hud_aux` |
+| A hit from straight ahead, behind, above or below sits at the view's centre | it has no side on the screen |
+| A glow with no host is a gap, logged once (`hud: the damage glow has no host`) | no guest draw to fall back to |
+| Each frame's glow is kept per user (`damage_glow::drawn`: marker, window, slots, cells, placed) | the agent read `hud.damage` ([agent-api-host.md](../../../extensions/agent/agent-api-host.md), "Damage feedback: `hud.damage`") |
+
+Tests: `sim_objects::recent_hits`'s
+`a_players_hits_are_kept_with_their_side_and_shield_and_age_out`;
+`hud_kit_core::damage_glow`'s `a_flash_fades_by_its_transition_and_ends_at_its_duration`,
+`a_hit_with_no_flash_of_its_own_takes_the_default_its_huds_marker_claims`,
+`a_glow_sits_on_the_view_edge_on_the_hits_side`,
+`the_slots_sum_as_the_shader_and_cap_at_three_tenths`,
+`the_mesh_covers_the_view_with_the_shaders_corners`;
+`native_hud::damage_glow`'s
+`a_hit_from_the_right_is_on_the_right_and_one_from_below_at_the_bottom`,
+`the_transition_reads_the_games_table_and_function_zero_is_linear`,
+`a_glow_from_the_right_at_1280_by_720_is_a_square_on_the_right_edge`;
+`h3_render::damage_glow`'s `halo_3s_hud_marker_takes_the_slow_bullets_flash_by_class`.
 
 ## Strings
 

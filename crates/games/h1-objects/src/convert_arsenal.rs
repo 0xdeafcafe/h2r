@@ -213,10 +213,14 @@ impl Converter<'_> {
                 primary = Some((id, index, has_damage));
             }
         }
+        // A point effect takes the detonation's location names, not an
+        // impact's (rebuild::effect_location): its own `_detonation` copy.
+        let point = crate::rebuild::detonation_place(&effect.locations) == crate::rebuild::EffectPlace::Detonation;
         let Some((primary, index, _)) = primary else {
-            return Ok((Some(self.effect(tag)?), None));
+            let effect = if point { self.effect_after_detonation(tag, None)? } else { self.effect(tag)? };
+            return Ok((Some(effect), None));
         };
-        let effect = self.effect_after_detonation(tag, index)?;
+        let effect = self.effect_after_detonation(tag, Some(index))?;
         Ok((Some(effect), Some(self.damage(primary)?)))
     }
 

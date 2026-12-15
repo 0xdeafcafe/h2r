@@ -37,6 +37,11 @@ name, cache aliases and override filename. `resolve_from` validates the
 selected tag index and looks up IDs in that map and the main menu. The
 public `game.levels` list validates every candidate.
 
+A lab start with a qualified Halo 3 disc stem such as `halo3/riverworld`
+prepares that map with the active converter before launch. It skips
+unrelated imports and leaves the whole-disc receipt alone. A later
+`game.load` uses the installed content for the requested level.
+
 ### A name the disc and the store both have
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
@@ -93,6 +98,21 @@ have: the load fails and the game falls back to the main menu
 `H2_MAP_DIR` holding a play copy of the map (Studio's edits) keeps that
 route instead. `maps.load` queues the same slot path
 (`test_maps::request`).
+
+### The main menu as a level
+
+`--level mainmenu` (or `halo2/mainmenu`, `level_boot::names_main_menu`)
+asks for the main menu itself. Studio starts it this way to preview the
+menu's flythrough ([cinematics.md](../studio/cinematics.md#the-main-menu)).
+
+| Step | What happens |
+|---|---|
+| Resolve | `level_boot::main_menu_request` reads `mainmenu.map`'s header from the disc (cache type 2, main menu) and takes its scenario path. A disc without it is refused |
+| Install | no menu replacement: the game's own first `request_mainmenu` loads it, from the `H2_MAP_DIR` copy when there is one |
+| Loaded mark | its activation (mode 3, its scenario) is the wanted game (`is_wanted`), so an `--editor-hold` game holds on the menu as on a level |
+
+It has no variant, Forge or bots (each needs a multiplayer level), and the
+run says `play: starting mainmenu main menu (...)`.
 
 A film's game plays the same way: `level_boot::Request::recorded` takes the
 options block the film holds (`film::start::GameStart::options`) and the

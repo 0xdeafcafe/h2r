@@ -413,9 +413,12 @@ kind = "sky-preset"
 source = "tags/h1_swamp_fog.skyp.yaml"
 maps = ["c10"]
 
-# Halo 3: eleven levels, ten assigned: the ten multiplayer maps the disc import
-# loads by their stems; Last Resort's stem is Halo 2 Zanzibar's, so it is
-# picker-only and a bare `zanzibar` stays on Earth's coast.
+# Halo 3. Bare Zanzibar belongs to Halo 2.
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_ark.skyp.yaml"
+maps = ["070_waste", "h3:070_waste", "halo3_070_waste"]
+
 [[item]]
 kind = "sky-preset"
 source = "tags/h3_narrows.skyp.yaml"

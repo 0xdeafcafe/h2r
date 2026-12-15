@@ -336,3 +336,136 @@ fn opening_a_film_confirms_only_the_game_that_would_be_replaced() {
     assert!(app.films.confirm_watch.is_none());
     assert_eq!(app.pairing.requests.len(), 2, "external game is protected");
 }
+
+/// A clip of the film `film` as Theater saves it.
+fn theater_clip(film: &str, from: u64, to: u64, title: &str) -> Clip {
+    Clip { film: film.into(), from_tick: from, to_tick: to, title: title.into() }
+}
+
+#[test]
+fn clips_come_from_theaters_list_with_their_films_resolved() {
+    let dir = root();
+    write_film(&dir.path().join("films/match.h2film"), "lockout", 3000);
+    // Theater's own writer: Studio reads the same file.
+    boot::theater_ui::adapter::update_clips(&clips_file(dir.path()), |clips| {
+        clips.push(theater_clip("match", 300, 900, "Clip 1"));
+        clips.push(theater_clip("match", 2900, 3300, "Too long"));
+        clips.push(theater_clip("gone", 30, 60, "Orphan"));
+    })
+    .unwrap();
+    let scan = scan(&[dir.path().to_owned()]);
+    assert_eq!(scan.clips.len(), 3);
+    let ok = scan.clips.iter().find(|c| c.clip.title == "Clip 1").unwrap();
+    assert_eq!(ok.problem, None);
+    assert_eq!(ok.film_path.as_deref(), Some(dir.path().join("films/match.h2film").as_path()));
+    assert_eq!(ok.map, "lockout");
+    assert_eq!(ok.seconds(), 20.0);
+    assert_eq!(ok.json()["from_s"], 10.0);
+    let long = scan.clips.iter().find(|c| c.clip.title == "Too long").unwrap();
+    assert!(long.problem.as_deref().unwrap().contains("after the film's end"), "{long:?}");
+    let orphan = scan.clips.iter().find(|c| c.clip.title == "Orphan").unwrap();
+    assert!(orphan.film_path.is_none());
+    assert!(orphan.problem.as_deref().unwrap().contains("not in"), "{orphan:?}");
+    // A film is found by its clips' titles.
+    let mut films = Films::default();
+    films.take(scan);
+    films.search = "too long".into();
+    assert_eq!(films.items().len(), 1);
+    films.search = "orphan".into();
+    assert!(films.items().is_empty(), "the orphan clip names no listed film");
+    assert_eq!(films.find_clips("orphan").len(), 1);
+    assert_eq!(films.find_clips("").len(), 3);
+}
+
+#[test]
+fn a_clip_is_made_renamed_and_deleted_in_theaters_list() {
+    let dir = root();
+    let path = dir.path().join("films/match.h2film");
+    write_film(&path, "lockout", 3000);
+    let mut films = Films::default();
+    films.take(scan(&[dir.path().to_owned()]));
+    let made = films.add_clip(&path, 300, 600, None).unwrap();
+    assert_eq!(made.clip.title, "Clip 1", "Theater's own name");
+    let named = films.add_clip(&path, 900, 1200, Some(" Triple kill ")).unwrap();
+    assert_eq!(named.clip.title, "Triple kill");
+    assert!(films.add_clip(&path, 300, 600, Some("again")).unwrap_err().contains("already a clip"));
+    assert!(films.add_clip(&path, 600, 600, None).is_err(), "an empty range");
+    assert!(films.add_clip(&path, 2000, 3001, None).is_err(), "past the end");
+    // Theater reads what Studio wrote.
+    let listed = boot::theater_ui::adapter::load_clips(&clips_file(dir.path())).unwrap();
+    assert_eq!(listed.len(), 2);
+    let root = dir.path().to_owned();
+    let renamed = films.rename_clip(&root, &made.clip, "Opening").unwrap();
+    assert_eq!(renamed.title(), "Opening");
+    assert!(films.rename_clip(&root, &made.clip, "  ").is_err());
+    films.delete_clip(&root, &made.clip).unwrap();
+    assert!(films.delete_clip(&root, &made.clip).unwrap_err().contains("No clip"));
+    assert_eq!(films.clips.len(), 1);
+    // The list is read again after a restart.
+    let mut again = Films::default();
+    again.take(scan(&[root]));
+    assert_eq!(again.clips.len(), 1);
+    assert_eq!(again.clips[0].title(), "Triple kill");
+    assert!(path.is_file(), "the film stays");
+}
+
+fn paused_state(tick: u64, paused: bool) -> State {
+    let mut s = state(tick, None);
+    s.paused = paused;
+    s
+}
+
+#[test]
+fn a_clip_seeks_to_its_in_and_pauses_at_its_out() {
+    let mut player = Player::default();
+    let row = ClipRow {
+        root: "r".into(),
+        clip: theater_clip("f", 300, 600, "Clip 1"),
+        film_path: Some("r/films/f.h2film".into()),
+        map: "lockout".into(),
+        tps: 30,
+        problem: None,
+    };
+    player.clip = Some(ClipPlay::of(&row));
+    let now = Instant::now();
+    player.take_state(paused_state(0, false), now);
+    assert_eq!(player.clip_step(), Some(FilmOp::Seek(300)), "the first state seeks to the in");
+    player.take_state(state(0, Some((300, 300, SeekSource::Forward))), now);
+    assert_eq!(player.clip_step(), None, "no stop while the jump runs");
+    player.take_state(paused_state(450, false), now);
+    assert_eq!(player.clip_step(), None);
+    player.take_state(paused_state(601, false), now);
+    assert_eq!(player.clip_step(), Some(FilmOp::Pause), "the out pauses it");
+    assert!(player.clip.as_ref().unwrap().ended);
+    player.take_state(paused_state(602, true), now);
+    assert_eq!(player.clip_step(), None, "paused once");
+    assert_eq!(player.json()["clip"]["ended"], true);
+    assert_eq!(player.replay_clip(), vec![FilmOp::Seek(300), FilmOp::Play]);
+    player.take_state(paused_state(310, false), now);
+    assert_eq!(player.clip_step(), None);
+    player.take_state(paused_state(600, false), now);
+    assert_eq!(player.clip_step(), Some(FilmOp::Pause), "armed again");
+}
+
+#[test]
+fn opening_a_clip_opens_its_film_with_the_range() {
+    let dir = root();
+    let path = dir.path().join("films/match.h2film");
+    write_film(&path, "lockout", 3000);
+    let mut app = crate::App::default();
+    app.films.take(scan(&[dir.path().to_owned()]));
+    let made = app.films.add_clip(&path, 300, 600, None).unwrap();
+    app.open_clip(&made).unwrap();
+    assert_eq!(app.pairing.requests.len(), 1);
+    let clip = app.films.player.clip.as_ref().expect("the player has the range");
+    assert_eq!((clip.clip.from_tick, clip.clip.to_tick), (300, 600));
+    assert_eq!(app.films.player.phase, Phase::Starting);
+    // A plain film open drops the range.
+    app.open_film(&path);
+    assert!(app.films.player.clip.is_none());
+    // A clip whose film is gone does not open.
+    let mut orphan = made.clone();
+    orphan.film_path = None;
+    orphan.problem = Some("gone".into());
+    assert_eq!(app.open_clip(&orphan).unwrap_err(), "gone");
+}

@@ -290,13 +290,12 @@ fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
 
 #[test]
 fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
-    for (kind, gap) in [(Type::Boat, BOAT)] {
-        let mut o = object(0, 1.0);
-        let before = o.clone();
-        let input = Input { control: Control { jump: true, ..Control::default() }, ..Input::default() };
-        assert_eq!(step(&mut o, &words(kind), &bare(), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
-        assert_eq!(o, before);
-    }
+    let (kind, gap) = (Type::Boat, BOAT);
+    let mut o = object(0, 1.0);
+    let before = o.clone();
+    let input = Input { control: Control { jump: true, ..Control::default() }, ..Input::default() };
+    assert_eq!(step(&mut o, &words(kind), &bare(), None, &[], &input, &mut Plane::ground(0.0)), Outcome::Unported(gap));
+    assert_eq!(o, before);
 }
 
 #[test]
@@ -310,7 +309,19 @@ fn an_attached_vehicle_stops_and_wakes() {
     let tail = ran(step(&mut o, &words(Type::Turret), &graph, Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
     // `0x39c64`: the pose words and the animation, as the end of every
     // path.
-    let posed = StepEvent::Pose { steering: 0.0, speed: 0.0, thrust: 0.0, brake: 0.0, suspension: vec![] };
+    let posed = StepEvent::Pose {
+        steering: 0.0,
+        speed: 0.0,
+        slide: 0.0,
+        thrust: 0.0,
+        brake: 0.0,
+        treads: [0.0; 2],
+        hover: 0.0,
+        flight: 0.0,
+        engine: 0.0,
+        gear: 0,
+        suspension: vec![],
+    };
     assert_eq!(tail, Tail { events: vec![posed, StepEvent::Animate], physics: false });
     let pose = o.pose.unwrap();
     assert_eq!((pose.velocity, pose.angular, o.flags), ([0.0; 3], [0.0; 3], 0));
@@ -373,14 +384,18 @@ fn unposed(events: Vec<StepEvent>) -> Vec<StepEvent> {
 
 #[test]
 fn pose_words_follow_halo_1s_vehicle_pose() {
-    // `0x36500`: the turn, the speed and the wheels' travel; the brake
-    // word has no Halo 1 slot. The suspension keeps the graph's entries:
+    // `0x36500`: the turn, the speed and the wheels' travel, the back
+    // wheels' (the brake word, no Halo 1 slot) the front's; the treads'
+    // travel for Halo 2's tread words. The suspension keeps the graph's entries:
     // entry 1 has no animation and entry 2's mass point is not powered,
     // so the converted graph holds entries 0 and 3, in that order.
     let mut o = object(0, 1.0);
     if let Body::Vehicle(v) = &mut o.body {
         v.turn = 0.25;
         v.speed = 0.5;
+        v.slide = 0.125;
+        v.hover = 0.375;
+        v.flight = 0.625;
         v.travel = [0.75, 0.5, 0.125];
         v.suspension = [10, 20, 30, 40, 50, 0, 0, 0];
     }
@@ -398,8 +413,21 @@ fn pose_words_follow_halo_1s_vehicle_pose() {
     // Attached: the step goes straight to its end (`0x394a1`).
     let input = Input { attached: true, ..Input::default() };
     let tail = ran(step(&mut o, &words(Type::Turret), &t, Some(&p), &[], &input, &mut Plane::ground(0.0)));
-    // The speed a second's: 0.5 a tick is 15.
-    let posed = StepEvent::Pose { steering: 0.25, speed: 15.0, thrust: 0.75, brake: 0.0, suspension: vec![10, 40] };
+    // The speed and slide a second's: 0.5 a tick is 15. The engine is the
+    // speed over the larger limit (1), in the one gear.
+    let posed = StepEvent::Pose {
+        steering: 0.25,
+        speed: 15.0,
+        slide: 3.75,
+        thrust: 0.75,
+        brake: 0.75,
+        treads: [0.5, 0.125],
+        hover: 0.375,
+        flight: 0.625,
+        engine: 0.5,
+        gear: 0,
+        suspension: vec![10, 40],
+    };
     assert_eq!(tail.events, vec![posed, StepEvent::Animate]);
 
     // No graph, no pose and no animation.

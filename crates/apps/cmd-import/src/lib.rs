@@ -30,7 +30,10 @@ pub enum Kind {
     /// A folder of Halo 2 Xbox (version 8, retail build) maps, as h2x DLC.
     Halo2XboxDlc,
     /// A folder of Halo 2 Vista maps.
-    Halo2Pc,
+    Halo2Vista,
+    /// A folder of loose Halo 3 Xbox 360 (cache version 11) maps, as h3x
+    /// DLC: imported with the Halo 3 disc, whose shared maps they read.
+    Halo3XboxDlc,
 }
 
 /// Whether the installer can take a source.
@@ -53,28 +56,37 @@ impl Kind {
             Kind::Halo1Pc => "Halo PC levels",
             Kind::Halo1Ce => "Halo Custom Edition maps",
             Kind::Halo2XboxDlc => "Halo 2 Xbox DLC maps",
-            Kind::Halo2Pc => "Halo 2 Vista maps",
+            Kind::Halo2Vista => "Halo 2 Vista maps",
+            Kind::Halo3XboxDlc => "Halo 3 Xbox 360 DLC maps",
         }
     }
 
     /// Whether the installer takes it.
     pub fn status(self) -> Status {
         match self {
-            Kind::Halo2Pc => Status::Unsupported,
-            _ => Status::Supported,
+            Kind::Halo2Xbox
+            | Kind::MapPack
+            | Kind::Halo2XboxDlc
+            | Kind::Halo2Vista
+            | Kind::Halo1Xbox
+            | Kind::Halo1Pc
+            | Kind::Halo1Ce
+            | Kind::Halo3Xbox
+            | Kind::Halo3XboxDlc => Status::Supported,
         }
     }
 
     /// Every kind.
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Halo2Xbox,
         Kind::MapPack,
         Kind::Halo2XboxDlc,
-        Kind::Halo2Pc,
+        Kind::Halo2Vista,
         Kind::Halo1Xbox,
         Kind::Halo1Pc,
         Kind::Halo1Ce,
         Kind::Halo3Xbox,
+        Kind::Halo3XboxDlc,
     ];
 
     /// A stable short name: the agent API's (Studio's `content.sources`).
@@ -83,11 +95,12 @@ impl Kind {
             Kind::Halo2Xbox => "halo2",
             Kind::MapPack => "mappack",
             Kind::Halo2XboxDlc => "dlc",
-            Kind::Halo2Pc => "halo2-vista",
+            Kind::Halo2Vista => "halo2-vista",
             Kind::Halo1Xbox => "halo1-xbox",
             Kind::Halo1Pc => "halo1-pc",
             Kind::Halo1Ce => "ce",
             Kind::Halo3Xbox => "halo3",
+            Kind::Halo3XboxDlc => "halo3-dlc",
         }
     }
 
@@ -104,9 +117,9 @@ impl Kind {
     /// The game it belongs to.
     pub fn game(self) -> Game {
         match self {
-            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Pc => Game::Halo2,
+            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Vista => Game::Halo2,
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Game::Halo1,
-            Kind::Halo3Xbox => Game::Halo3,
+            Kind::Halo3Xbox | Kind::Halo3XboxDlc => Game::Halo3,
         }
     }
 }

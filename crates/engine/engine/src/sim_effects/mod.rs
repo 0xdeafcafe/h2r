@@ -1,4 +1,4 @@
-//! Effects, particles, contrails and decals: phase 6 of the simulation
+//! Effects, particles and contrails: phase 6 of the simulation
 //! rewrite (docs/engine/sim-rewrite.md, "Effects (phase 6)"; contracts in
 //! docs/engine/sim-effects/sim-effects.md). Every port is installed, always, by
 //! `sim_bridge::sim_effects`.
@@ -7,14 +7,14 @@
 //! return addresses of the guest calls it makes. At each, [`Port::run`]
 //! works from the registers and the retail stack frame alone, so a
 //! return to its Rust continuation carries on from that state. The effect
-//! clock, particle step, contrail clock and decal clock are gathered from
-//! the datums for one step and written back before the next guest call.
+//! clock, particle step and contrail clock are gathered from the datums
+//! for one step and written back before the next guest call. The decals
+//! are `sim_bridge::sim_decal_build`'s entries over the Rust store.
 //!
 //! The ports share one guarantee with the earlier phases: every RNG draw
 //! (`[0x4e7408]` words) happens in retail order, on the game thread.
 
 mod contrails;
-mod decals;
 mod events;
 mod particle_birth;
 mod particles;
@@ -55,7 +55,7 @@ impl Port {
 
 /// Every port, in a fixed order. The set of entries is disjoint.
 pub fn ports() -> impl Iterator<Item = &'static Port> {
-    [events::PORTS, particles::PORTS, particle_birth::PORTS, contrails::PORTS, decals::PORTS]
+    [events::PORTS, particles::PORTS, particle_birth::PORTS, contrails::PORTS]
         .into_iter()
         .flatten()
 }
@@ -65,7 +65,6 @@ mod tests;
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_effects::contrails", contrails::GUEST_CALLS),
-    ("engine::sim_effects::decals", decals::GUEST_CALLS),
     ("engine::sim_effects::events", events::GUEST_CALLS),
     ("engine::sim_effects::particle_birth", particle_birth::GUEST_CALLS),
     ("engine::sim_effects::particles", particles::GUEST_CALLS),

@@ -2,12 +2,18 @@
 //! navigation wake is unconditional after the population wait.
 use super::*;
 
+/// Workertown's Flood dispersal (`sc_wt_disperse`) and exit nav point (`cs_wt_navpoint_end`).
 #[derive(Debug)]
 pub struct WorkertownExit {
+    /// Index of `gr_wt_flood` in the scenario's squad groups.
     pub group: usize,
+    /// Index of `nav_workertown_end` in the scenario's cutscene flags.
     pub flag: usize,
+    /// Task count of `obj_wt_flood/main_gate` at or below which the Flood disperse.
     pub limit: i16,
+    /// Polling interval of the dispersal wait.
     pub period: i16,
+    /// Ticks the nav point script waits for `g_wh_obj_control` before showing the nav point.
     pub timeout: i32,
 }
 
@@ -37,6 +43,7 @@ fn flag(e: &Expr) -> bool {
     e.ty == "cutscene_flag" && e.named("nav_workertown_end") && e.kind == Kind::Literal(0x0023_ffff)
 }
 
+/// Reads and checks Workertown's dispersal and exit nav point scripts.
 pub fn read_workertown_exit<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,

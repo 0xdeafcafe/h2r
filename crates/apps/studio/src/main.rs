@@ -301,7 +301,12 @@ fn ini_path() -> PathBuf {
     content::store::default_data_root().join("h2-editor.ini")
 }
 
+mod incursion_companion;
+
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
+        return incursion_companion::run();
+    }
     // The agent API's client: `h2-editor call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
@@ -374,9 +379,17 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
-    // A plain start shows the window first, then opens the sources and the
-    // last level from it, the level on its worker (docs/apps/studio/loading.md,
-    // "Starting"). A start that names what to show reads it all here.
+    // A run that did not end last time offers a safe start (Get Started,
+    // the default layout, no game) over its session; this run's marker
+    // goes down now and comes up at a clean exit (`App::begin_run`).
+    if normal_session {
+        app.begin_run(!explicit_document && args.restore.is_none());
+    }
+    // A plain start shows the window first, then opens the sources and
+    // holds the last session for Get Started's Continue, which checks it
+    // before it reopens anything (docs/apps/studio/home.md, "Get Started").
+    // A start that names what to show (`--map`, `--tool`, ...) skips Get
+    // Started and reads it all here; `--restore` (a restart) applies at once.
     let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
     let mut startup = None;
     if window_session && !names_document && !scripted {
@@ -557,12 +570,15 @@ fn main() -> Result<()> {
     }
     // The window listens too, so an agent drives what the user sees.
     let mut chat_listener = None;
+    let mut director_listener = None;
     let listening = if args.no_listen {
         None
     } else {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
                 app.set_agent_socket(Some(socket.clone()));
+                app.incursion_door = Some(l.0.incursion_door());
+                studio::director::live::Config::recover(app.data_root());
                 // The Chat's listener: the whole API but the owner's
                 // verdicts (docs/apps/studio/studio-chat.md, "Scope").
                 let chat = studio::app::chat_session::chat_socket(&socket);
@@ -572,6 +588,16 @@ fn main() -> Result<()> {
                         chat_listener = Some(c);
                     }
                     Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                }
+                // The Director's listener: director.act, director.obs, director.terrain, director.site, director.places and director.templates
+                // only (docs/apps/studio/director.md).
+                let director = studio::api::server::director_socket(&socket);
+                match l.0.director(&director) {
+                    Ok(d) => {
+                        app.set_director_socket(Some(director));
+                        director_listener = Some(d);
+                    }
+                    Err(e) => app.info(format!("the Director's socket is off: {e}")),
                 }
                 Some(l)
             }
@@ -598,6 +624,7 @@ fn main() -> Result<()> {
     // The window reads levels on a worker and stays live while they load
     // (docs/apps/studio/loading.md).
     app.loads.background = true;
+    app.loads.keep_renderer_warm = normal_session;
     let mut runner = Runner {
         startup,
         drawn: false,
@@ -606,6 +633,7 @@ fn main() -> Result<()> {
         api,
         listening,
         _chat_listener: chat_listener,
+        _director_listener: director_listener,
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
@@ -632,9 +660,24 @@ const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// `h2-editor --serve`: the agent API with no window, until killed.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
-    let (_listener, rx) = studio::api::server::listen(socket)
+    let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2-editor: agent API on {} (no window)", socket.display());
+    app.incursion_door = Some(listener.incursion_door());
+    studio::director::live::Config::recover(app.data_root());
+    // The Director's listener, as the window opens it: a headless run can
+    // put the Director's own session on a game (docs/apps/studio/director.md).
+    let director = studio::api::server::director_socket(socket);
+    let _director_listener = match listener.director(&director) {
+        Ok(d) => {
+            app.set_director_socket(Some(director));
+            Some(d)
+        }
+        Err(e) => {
+            eprintln!("h2-editor: the Director's socket is off: {e}");
+            None
+        }
+    };
     let mut api = studio::api::Api::new();
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
@@ -656,8 +699,8 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
 }
 
 /// What a plain start opens once the window is on screen: the sources,
-/// then the restart's level or the last session's (its level loads on its
-/// worker, `studio::app::loading`).
+/// then the restart's level (its level loads on its worker,
+/// `studio::app::loading`), or Get Started with the last session held.
 struct Startup {
     sources: Vec<PathBuf>,
     restore: Option<PathBuf>,
@@ -695,6 +738,8 @@ struct Runner {
     )>,
     /// The Chat's listener, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
+    /// The Director's listener, beside the agent API's socket on its queue.
+    _director_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
     /// The next frame tried while the window is covered ([`Win::covered`]).
@@ -1292,7 +1337,7 @@ impl GameWin {
         };
         let Self { window, platform, renderer, ui: game_ui, ctx, .. } = self;
         with_game_ctx(main, ctx, |ctx| {
-            platform.prepare_frame(ctx, &**window).map_err(imgui_err)?;
+            platform.prepare_frame(ctx, window).map_err(imgui_err)?;
             let ui = ctx.frame();
             {
                 let mut gpu = Gpu {
@@ -1305,7 +1350,7 @@ impl GameWin {
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }
-            platform.prepare_render(ui, &**window).map_err(imgui_err)?;
+            platform.prepare_render(ui, window).map_err(imgui_err)?;
             let view = frame.texture.create_view(&Default::default());
             let mut enc = device.create_command_encoder(&Default::default());
             {
@@ -1559,6 +1604,9 @@ impl ApplicationHandler for Runner {
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
                 eprintln!("h2-editor: the workspace was not saved: {why}");
             }
+            if self.save_session {
+                self.app.end_run();
+            }
             win.shutdown(&self.app);
             event_loop.exit();
         }
@@ -1577,6 +1625,10 @@ impl ApplicationHandler for Runner {
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
+        }
+        // A Continue whose level did not land returns to Get Started.
+        if self.app.settle_continue() {
+            self.redraw.wake(std::time::Instant::now(), "continue settled");
         }
         // A seek of the game lands, a release included, whether or not the
         // preview plays or the Cinematics panel is open.

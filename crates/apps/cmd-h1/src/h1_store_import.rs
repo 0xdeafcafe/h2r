@@ -3,7 +3,7 @@
 //! status|errors`. The import itself, shared with the browser, is
 //! `h1_import::import`; everything it exports answers here too.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use cli_help::Help;
@@ -12,7 +12,9 @@ use h1_store::Store;
 pub use h1_import::import::*;
 
 /// [`h1_import::import::import`], with the Halo 1 disc recorded as a
-/// read-only input of the process (`safe_out::protect`) first.
+/// read-only input of the process (`safe_out::protect`) first. After an
+/// import that wrote, the old converter's campaign maps of the levels the
+/// store holds go ([`drop_converted_maps`]).
 pub fn import(
     r: &Request,
     say_out: &mut dyn FnMut(String),
@@ -20,7 +22,44 @@ pub fn import(
     if let Some(p) = r.iso.filter(|p| p.is_file()) {
         crate::safe_out::protect(p);
     }
-    h1_import::import::import(r, say_out)
+    let sum = h1_import::import::import(r, say_out)?;
+    if !r.dry_run {
+        for path in drop_converted_maps(r.data) {
+            say_out(format!("removed {}: the store holds its level", path.display()));
+        }
+    }
+    Ok(sum)
+}
+
+/// Removes `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map`, the
+/// old converter's output (docs/games/h1/asset-store.md, "Import CLI"),
+/// for each Halo 1 campaign level the store holds: the game takes those
+/// levels from the store, and the art takes their cards. The folder's
+/// `campaign.toml`, `cards/`, `*.hud.toml`, `import.stamp` and
+/// `import-timing.txt` stay. Returns the files removed.
+pub fn drop_converted_maps(data: &Path) -> Vec<PathBuf> {
+    use h1_store::key::Game;
+    let dir = crate::h1_import::campaign_dir(data);
+    let store = content::store::tags_root(data);
+    let mut gone = Vec::new();
+    for entry in h1_store::LevelEntry::list_in(Game::Halo1, &store) {
+        if entry.kind != h1_store::LevelKind::Campaign {
+            continue;
+        }
+        // The campaign list names a level by its scenario's name.
+        let scenario = entry.scenario.path.rsplit('\\').next().unwrap_or(&entry.stem);
+        let mut names = vec![entry.stem.to_ascii_lowercase(), scenario.to_ascii_lowercase()];
+        names.dedup();
+        for name in names {
+            for path in [dir.join(format!("{name}.map")), dir.join("h2").join(format!("{name}.map"))] {
+                if path.is_file() && std::fs::remove_file(&path).is_ok() {
+                    gone.push(path);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(dir.join("h2"));
+    gone
 }
 
 pub static STORE_HELP: Help = Help {
@@ -72,5 +111,57 @@ mod help_tests {
     #[test]
     fn help_documents_every_flag() {
         cli_help::assert_help_documented!(super::STORE_HELP, &[]);
+    }
+}
+
+#[cfg(test)]
+mod converted_map_tests {
+    use super::*;
+    use h1_store::key::Game;
+
+    /// A store level entry for the campaign level `stem`.
+    fn enter(data: &Path, stem: &str) {
+        let entry = h1_store::LevelEntry {
+            stem: stem.to_owned(),
+            kind: h1_store::LevelKind::Campaign,
+            source: h1_store::SourceKind::Disc,
+            sandbox: "h1".to_owned(),
+            scenario: tags::repo::TagKey::new(map::FourCC(*b"scnr"), format!("halo1\\levels\\{stem}\\{stem}")),
+            variants: Default::default(),
+            info: Default::default(),
+        };
+        let levels = content::store::tags_root(data).join(Game::Halo1.dir()).join("levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        std::fs::write(levels.join(format!("{stem}.toml")), entry.to_toml()).unwrap();
+    }
+
+    #[test]
+    fn the_converted_maps_of_stored_levels_go_and_the_rest_stays() {
+        let data = tempfile::tempdir().unwrap();
+        let data = data.path();
+        enter(data, "a10");
+        assert_eq!(h1_store::LevelEntry::list_in(Game::Halo1, &content::store::tags_root(data)).len(), 1);
+        let dir = crate::h1_import::campaign_dir(data);
+        std::fs::create_dir_all(dir.join("h2")).unwrap();
+        std::fs::create_dir_all(dir.join(content::names::CARDS_DIR)).unwrap();
+        let kept = [
+            dir.join("campaign.toml"),
+            dir.join("cards/a10.png"),
+            dir.join("a10.hud.toml"),
+            dir.join("import.stamp"),
+            dir.join("import-timing.txt"),
+            // A level the store does not hold keeps its map.
+            dir.join("b30.map"),
+        ];
+        for p in kept.iter().chain([&dir.join("a10.map"), &dir.join("h2/a10.map")]) {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let gone = drop_converted_maps(data);
+        assert_eq!(gone, vec![dir.join("a10.map"), dir.join("h2/a10.map")]);
+        for p in &kept {
+            assert!(p.is_file(), "{} stays", p.display());
+        }
+        assert!(!dir.join("h2").exists(), "the emptied h2 folder goes");
+        assert!(drop_converted_maps(data).is_empty(), "nothing left the second time");
     }
 }

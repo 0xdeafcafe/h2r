@@ -132,13 +132,20 @@ fn corrupt(file: &str, why: impl Into<String>) -> Error {
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        hostfs::create_dir_all(dir)?;
-    }
     let tmp = path.with_extension(format!("tmp{}", timeline::process_id()));
-    hostfs::write(&tmp, bytes)?;
-    hostfs::rename(&tmp, path)?;
-    Ok(())
+    let written = (|| -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            hostfs::create_dir_all(dir)?;
+        }
+        hostfs::write(&tmp, bytes)?;
+        hostfs::rename(&tmp, path)
+    })();
+    // The error names the file (a full disk fails every write alike), and
+    // only this write's temporary file is removed.
+    written.map_err(|e| {
+        let _ = hostfs::remove_file(&tmp);
+        Error::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+    })
 }
 
 fn read_opt(path: &Path) -> Result<Option<String>> {

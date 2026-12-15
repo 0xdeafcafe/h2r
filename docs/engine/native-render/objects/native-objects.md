@@ -130,6 +130,21 @@ Tests: `transparents_sort_by_class_then_far_to_near`, `the_view_depth_is_negated
 
 #### Load and residency
 
+For a held Studio launch, `native_objects_glue::prepare_editor_objects`
+starts decoding and uploading the requested map's object definitions
+when boot mounts the preview VFS. Up to four readers feed the bounded
+queue during guest startup. The worker keeps its GPU set private.
+
+At activation the object loader identifies the requested level by the
+active slot's filename when it qualifies the cache name. This uses the
+same rule as telemetry and keeps two sources with the same bare name
+distinct. The loader checks the level, checksum, metadata,
+definition order, stream formats, live cube mode and the palettes used
+for decoding. A mismatch or a failed preparation takes the normal load
+path. Only the activation worker publishes the full set, including
+skies, developer models and shadow casters. The first frame still waits
+for every render set.
+
 Objects enter the graph once their map load publishes resident models and the material pipelines are ready on a following frame. A completed load without models, a missing requested variant or a failed pipeline compilation raises a named error.
 
 The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
@@ -169,18 +184,22 @@ Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderMod
 
 A `wgpu::ShaderModule` keeps the naga IR it was parsed from for as long as it lives (wgpu's Metal backend writes each pipeline's MSL from it), which came to about 125 MiB over the few hundred modules a map leaves behind. The cache therefore keeps each source and owns the modules: a program (`pipelines::Pipelines`) parks its module there and each pipeline build asks for it (`shader_cache::ask`), and when the last pipeline job of a burst ends with nothing queued and no load reading models (`shader_cache::settle_when_idle`), every made module of the device is taken back (`shader_cache::settle`) and its IR frees. A variant asked for after that is still built as before, its module parsed once more from the kept source on the build's worker; at steady state nothing is asked for and nothing is reparsed. The kept sources' bytes are gauged as `native.shader_module_source_bytes`.
 
-The object load reads, parses and uploads side by side. A parse is a few tenths of a second of naga on one core over a few hundred distinct sources a map, and reading a model (geometry, materials, stage images) is the other serial part. `load_objects` starts a reader thread (`native_objects_glue::LoadAhead`) with its own handle on the map (`opened_with`, the metadata shared by `Arc`): it reads each definition's render model in order, then the sky models, at most four messages queued, and offers the borrowed program sources (`LitModelInput::prewarm`) to one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
+The object load reads, parses and uploads side by side. `native_objects_glue::LoadAhead` starts model readers: half the cores, at most four (`reader_count`), for a load larger than the queue, and one for a smaller load; none when `H2_SHADER_THREADS=0`. Each has a map handle (`opened_with`, metadata shared by `Arc`) and its own decoder.
+
+Under a short lock each reader reserves the next upload slot in a shared queue of at least four and two per reader (`queue_depth`), resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts.
+
+The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
 
 ```
-reader:   read d0 ─ read d1 ─ read d2 ─ …  read sky   (one message per definition, ≤ 4 ahead)
+slots:    d0        d1        d2        …  sky   (ordered even when d1 finishes before d0)
              │ model   │         │
 loader:      upload d0 ─ upload d1 ─ upload d2 ─ …  upload sky
              │ sources
 workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at most 8)
 ```
 
-- The reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
-- The reader's decodes are its own: its stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
+- A reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
+- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`OnceTable`) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once the skies are uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
 - The prewarm lives until the loader has uploaded the skies (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
 - Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
 - The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
@@ -193,7 +212,7 @@ The compile before the upload is shared the same way: `object_program::object_pa
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 
-A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once by the reader.
+A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once across the readers (`SharedDecodes`).
 
 A staging set (`LitObjects::empty_with_layout`) starts with nothing shared, so a refreshed model uploads its edited images again. An image rewrite (`LitObjects::rewrite_image`) writes the shared texture, so every program that binds it sees the edit. `LitObjects::created` counts what a set made. The size of the saving is in [notes/native-objects-resources.md](../../../graphics/notes/native-objects-resources.md).
 
@@ -251,7 +270,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | more model slots than the table, an unmounted model's node maps | `ModelSlots`, `NodeMaps` | |
 | a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |
 | region, permutation, section, variant or blend-group indices past their tables | `RegionCount`, `PermutationBytes`, `Permutation`, `Section`, `VariantIndex`, `VariantRegion`, `SectionIndex`, `BlendLod`, `BlendGroup` | reads the table as is |
-| an attachment whose object function the evaluator declines (`functions::value` returns `Err`: the map's constants do not load, or a name or object state `sim_objects::functions::evaluator` does not answer) | `FunctionOverlay` | `0x0004c043` calls `bab40(object, function, &value)`: the scripted override (body `+0xc0` bit 9, `0x0010aac0`), then the built-in names (0 and `one` 0x030005a6 answer 1.0, `zero` 0x040005a7 false, `0x000bac8e`), then the export evaluator `0x000ba8c0`. `setup::sections::overlay_value` asks the Rust evaluator (`engine::sim_objects::functions::arm::function_answer`, the one the shader function values use) for the last two, so an export function or a scripted override draws its overlay with the value as alpha (above the distance epsilon; false is 0). A decline is `FrameModelsError::FunctionOverlay`, which the frame step logs once and draws nothing for |
+| an attachment whose object function the evaluator declines (`functions::value` returns `Err`: the map's constants do not load, or a name or object state `sim_objects::functions::evaluator` does not answer) | `FunctionOverlay` | `0x0004c043` calls `bab40(object, function, &value)`: the scripted override (body `+0xc0` bit 9, `0x0010aac0`), then the built-in names (0 and `one` 0x030005a6 answer 1.0, `zero` 0x040005a7 false, `0x000bac8e`), then the export evaluator `0x000ba8c0`. `setup::sections::overlay_value` asks the Rust evaluator (`engine::sim_objects::functions::library::function_answer`, the one the shader function values use) for the last two, so an export function or a scripted override draws its overlay with the value as alpha (above the distance epsilon; false is 0). A decline is `FrameModelsError::FunctionOverlay`, which the frame step logs once and draws nothing for |
 | a render record's owner that does not read as a frame object | `OwnerRead` | |
 
 A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3.
@@ -285,7 +304,7 @@ The frame path's walk builds no copy. The sim builds it at publish, the overlay 
 
 A shader property whose input is not game time (`input` non-zero) or whose range input is named reads the object's function value: `0x0001b230` calls the current lighting's callback (record `+0x48`, `0x000be8b0`) with its context (`+0x44`, the object) and the name. The callback is `0x000bab40`'s value of the name, or 0 when `bab40` answers false. The cutscene bipeds' skin and hair constants (layers 1, 7, 15, 17) are driven this way.
 
-The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name.
+The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::library::function_value`), plus the zero name.
 
 The frame path's walk (`frame_models`) runs no evaluator. The sim evaluates the names of each object the walk draws at publish (`setup::publish_answers::functions`, into `frame_scene::ObjectFunctions`; `view::walked`: the visible roots but the first person's owner, and their attachments, not a root published only for its attachment's light): name 0, the inputs of every `shad` the object's records can draw with (its render model's materials, `mode +0x64`; the camouflage shader `[0x00485a80] + 0xd0`; the hlmt's variant overlay row `+0x64` at `+0x80`, `+0x88`, `+0xec`, `+0xf4`; the function overlay's shader `+0xf4`) and the function overlay's name (`+0xf8`). The walk gives each lighting the names its parts' shaders read from those answers (`functions::fill` with the records); a name the sim did not publish is logged once (`object function unpublished`) and left out. The function overlay's alpha takes the published answer too (`functions::published_value`).
 
@@ -306,7 +325,7 @@ The base level's emblem names (`bc970`, through `bcfa2`: the emblem toggle and a
 
 A scripted override (body `+c0` bit 9) is answered here from the script variable table (`Library::value_scripted`, as `bab40` asks `0x0010aac0` first, and `ba8c0` asks it for each export's input name). The table at `[0x005107f4]` has 32 rows of `0x14` bytes (name, start, end, start tick, length in ticks) and, at `+0x280`, each row's object handle. The first row of the object and name gives `end` once `tick - start tick` reaches the length (signed compare) or the length is 0, else `start + (elapsed / length) * (end - start)` with the tick at `[[0x00510c54] + 8]`.
 
-No row goes on to the built-in names and the exports as for any object. A cutscene's projection (Cortana's hologram) is such an object: the script's `object_set_function_variable` writes its rows. The sim's shadow arm keeps declining overrides (`Decline::Override`): its prediction carries `bab40`'s `ecx`, which the override path leaves as it was.
+No row goes on to the built-in names and the exports as for any object. A cutscene's projection (Cortana's hologram) is such an object: the script's `object_set_function_variable` writes its rows. In the sim the typed `bab40` (`sim_objects::functions::values::value`) makes the guest call of `0x0010aac0` for an override.
 
 A declined name leaves the draw its refusal `animated constants: object_animation`, and the setup says the name and the reason (`Decline::name`) once a run (`object_functions`, `object function declined`). The plasma shields' names are `shield_hit` (the Master Chief's, property 1) and `shield_glow_source` (the Elite's, properties 1 and 20), exports of the biped definition driven by the base level's `current_shield_damage` (body `+f4`); the emblem parts' are `emblem_toggle_foreground`, `emblem_foreground_index` and `emblem_background_index`; the skin's, `shield_vitality`, `elite_burnt` and `scripted_object_function_a` (world `+70`). A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 
@@ -534,6 +553,10 @@ See [the object program inputs](native-objects-programs.md#object-lighting).
 ### Live instances
 
 See [the object program inputs](native-objects-programs.md#live-instances).
+
+### Terrain patches
+
+See [the object program inputs](native-objects-programs.md#terrain-patches).
 
 ### Object programs
 

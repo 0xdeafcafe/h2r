@@ -321,8 +321,8 @@ fn build_map_with<R: Read + Seek>(
         return Err("the scenario has no structure BSP".into());
     }
     let placements = traversals::Placements::read(&bytes, map)?;
-    let pads = pads::read(&view, map)?;
-    let starts = scenario_starts(&view)?;
+    let pads = pads::read(&bytes, map)?;
+    let starts = scenario_starts(&bytes, map)?;
     let mut out = Vec::with_capacity(bsps.len());
     for id in bsps {
         let tag = map.tag(id).map_err(|x| e(&x))?.clone();
@@ -340,7 +340,8 @@ fn build_map_with<R: Read + Seek>(
         let at =
             coll.first().ok_or("a BSP has no collision")?.as_ptr() as usize - b.as_ptr() as usize;
         let bsp = tags::collision::Bsp::decode_structure(&b, loc.address, at).map_err(|x| e(&x))?;
-        let mut data = cache::build_with(&bsp, threads)?;
+        let obstacles = tags::structure::instance_collision_rings(&v).map_err(|x| e(&x))?;
+        let mut data = cache::build_with(&bsp, &obstacles, threads)?;
         link_and_mark(&mut data, &placements, &starts, &pads);
         data.places = crate::places::Places::build_with(&data.nav, &data.walls, &starts, threads);
         data.places.pads = pads
@@ -353,11 +354,13 @@ fn build_map_with<R: Read + Seek>(
     Ok(out)
 }
 
-/// The scenario's player starts (`+0x100`, 0x34 each), the finite ones.
-fn scenario_starts(view: &tags::geometry::TagView<'_>) -> Result<Vec<[f32; 3]>, String> {
-    Ok(view
-        .block(view.bytes(), 0x100, 0x34)
-        .map_err(|x| x.to_string())?
+/// The scenario's finite player starts (`+0x100`, 0x34 each). Like equipment
+/// and traversal placements, these can live outside the scenario payload.
+fn scenario_starts<R: Read + Seek>(
+    scenario: &[u8],
+    map: &mut map::Map<R>,
+) -> Result<Vec<[f32; 3]>, String> {
+    Ok(traversals::rows(map, scenario, 0x100, 0x34)?
         .into_iter()
         .map(|r| {
             std::array::from_fn(|k| f32::from_le_bytes(r[k * 4..k * 4 + 4].try_into().unwrap()))
@@ -395,14 +398,11 @@ pub fn mark_in_map<R: Read + Seek>(
     map: &mut map::Map<R>,
     data: &mut MapData,
 ) -> Result<usize, String> {
-    use tags::geometry::TagView;
     let scenario = map.scenario().ok_or("no scenario")?.clone();
-    let location = scenario.location.ok_or("the scenario has no payload")?;
     let bytes = map.read_tag_bytes(scenario.id).map_err(|x| x.to_string())?;
-    let view = TagView::new(&bytes, location.address);
     let placements = traversals::Placements::read(&bytes, map)?;
-    let pads = pads::read(&view, map)?;
-    let starts = scenario_starts(&view)?;
+    let pads = pads::read(&bytes, map)?;
+    let starts = scenario_starts(&bytes, map)?;
     Ok(link_and_mark(data, &placements, &starts, &pads))
 }
 

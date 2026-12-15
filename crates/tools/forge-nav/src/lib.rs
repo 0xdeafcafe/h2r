@@ -334,7 +334,7 @@ pub fn generate(input: &Input) -> Result<Generated, String> {
         }
     }
 
-    let mut data = bots::cache::build(&level)?;
+    let mut data = bots::cache::build(&level, &[])?;
     let mut edges = data.nav.edges.clone();
     // A merged solid keeps the level's surfaces whole, so a floor's polygon
     // has no side where a ramp stands on it: the ramp's side walks down onto

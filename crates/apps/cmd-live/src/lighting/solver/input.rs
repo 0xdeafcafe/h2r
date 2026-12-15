@@ -4,11 +4,12 @@
 //! `native_render::load::decode_lightmap` reads them. The BSP's first
 //! lightmap group owns those bindings (docs/engine/native-render/world/native-world.md, "What a world pass reads").
 use super::{
-    Raw,
+    Raw, opaque_vertices,
     solve::{Triangle, Vertex},
 };
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;
+use level_geo::store::StructureSections;
 use map::{Map, TagId};
 use std::{
     cell::Cell,
@@ -297,6 +298,8 @@ pub(super) fn load<R: Read + Seek>(
             }
         }
     };
+    // A wide twin's sections are its `wgeo` tag's (docs/engine/wide-geometry.md).
+    let sections = super::structure_sections(map, files, bsp)?;
     let mut raw = Raw(files);
     let mut next_chart = 0;
     // Triangles with no vertex normals take their winding normal.
@@ -308,10 +311,7 @@ pub(super) fn load<R: Read + Seek>(
         let Some(key) = page_key(&group.cluster_render_info[i])? else {
             continue;
         };
-        let Some(s) = c
-            .geometry
-            .load(&mut raw, Some(bsp.material_count as usize))?
-        else {
+        let Some(s) = sections.cluster(i, &c.geometry, &mut raw, Some(bsp.material_count as usize))? else {
             if c.geometry.info.total_vertex_count != 0 {
                 inputs
                     .warnings
@@ -357,6 +357,7 @@ pub(super) fn load<R: Read + Seek>(
         .collect::<Result<_>>()?;
     append_instances(
         bsp,
+        &sections,
         group,
         &mut raw,
         &mut buckets,
@@ -422,6 +423,7 @@ pub(super) fn placed_position(inst: &InstancedGeometryInstance, local: [f32; 3])
 
 fn append_instances(
     bsp: &StructureRender,
+    sections: &StructureSections,
     group: &LightmapGroup,
     raw: &mut dyn RawSource,
     buckets: &mut [Bucket],
@@ -434,9 +436,10 @@ fn append_instances(
     let defs = bsp
         .instance_definitions
         .iter()
-        .map(|d| {
-            d.geometry
-                .load(raw, Some(bsp.material_count as usize))?
+        .enumerate()
+        .map(|(di, d)| {
+            sections
+                .definition(di, &d.geometry, raw, Some(bsp.material_count as usize))?
                 .as_ref()
                 .map(Mesh::read)
                 .transpose()
@@ -469,7 +472,7 @@ fn append_instances(
             .map(|&p| placed_position(inst, p))
             .collect();
         let normals: Vec<_> = mesh.normals.iter().map(|&n| inst.rotate(n)).collect();
-        let n = usize::from(bsp.instance_definitions[di].geometry.info.unknown_0c);
+        let n = opaque_vertices(sections, &bsp.instance_definitions[di].geometry, di)?;
         ensure!(
             n <= positions.len(),
             "instance {i} opaque-vertex count exceeds position count"

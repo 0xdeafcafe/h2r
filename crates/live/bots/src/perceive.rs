@@ -20,7 +20,9 @@ fn sight_line(me: Me, at: Vec3, height: f32) -> Option<(Vec3, Vec3)> {
 }
 
 pub(crate) fn in_view(me: Me, at: Vec3, height: f32, map: Option<&MapData>) -> bool {
-    map.is_some_and(|m| sight_line(me, at, height).is_some_and(|(a, b)| m.walls.clear(a, b)))
+    sight_line(me, at, height).is_some_and(|(a, b)| {
+        map.is_none_or(|m| m.walls.clear(a, b)) && crate::mind::live::clear(a, b, map.is_none())
+    })
 }
 
 // ---- visual range (docs/live/bots/bots.md section 3.1, "Visual range") ----

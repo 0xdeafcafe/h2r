@@ -32,6 +32,8 @@ timeline = { path = "../../runtime/timeline" }
 map = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
 tags-material = { workspace = true, optional = true }
+# Sections past retail's 16-bit counts, as `load::section_input_wide` builds them (docs/engine/wide-geometry.md).
+level-geo = { path = "../level-geo" }
 wgpu = { version = "30", optional = true }
 shaders = { path = "../../formats/shaders", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }

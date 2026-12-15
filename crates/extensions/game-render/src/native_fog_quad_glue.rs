@@ -111,31 +111,6 @@ struct FogQuadPass {
     draw: Arc<FogQuadDraw>,
 }
 
-#[cfg(test)]
-mod ramp_tests {
-    use super::*;
-    use native_render::atmosphere::SkyTint;
-
-    /// The ramp's view follows the hour at one dome step: another hue (dusk
-    /// against dawn) or haze is another key; the same is the same.
-    #[test]
-    fn the_ramps_view_is_keyed_by_its_hue_and_haze_too() {
-        let dusk = SkyTint { dome: 0.5, hue: [1.4, 0.8, 0.5], haze: [0.9, 0.8, 0.7], ..SkyTint::NONE };
-        let dawn = SkyTint { hue: [0.6, 0.9, 1.4], ..dusk };
-        let hazier = SkyTint { haze: [0.5, 0.5, 0.5], ..dusk };
-        assert_eq!(ramp_salt(&dusk), ramp_salt(&dusk));
-        assert_ne!(ramp_salt(&dusk), ramp_salt(&dawn), "another hue at the same dome step");
-        assert_ne!(ramp_salt(&dusk), ramp_salt(&hazier), "another haze");
-        let drift = SkyTint { hue: [1.401, 0.8, 0.5], ..dusk };
-        assert_eq!(ramp_salt(&dusk), ramp_salt(&drift), "a drift under a 64th makes no new view");
-        // The same key means the same bytes: the transform sees the rounded values.
-        assert_eq!(quantized(&dusk).hue, quantized(&drift).hue, "one bucket, one set of applied values");
-        assert_eq!(ramp_salt(&quantized(&dusk)), ramp_salt(&dusk), "rounding what the key rounds changes no key");
-        let other_step = SkyTint { dome: 0.6, ..dusk };
-        assert_ne!(ramp_salt(&dusk), ramp_salt(&other_step));
-    }
-}
-
 impl Stage for FogQuadPass {
     fn name(&self) -> &'static str {
         "fog quad"
@@ -231,7 +206,7 @@ impl Stage for FogOtherPass {
         } else {
             native_render::sky_compose::note(|s| s.plate = Some(false));
         }
-        let ramp = self.ramp.as_ref().map(|b| live_ramp(b)).map(|b| texture_view(&t.device, &t.queue, &b));
+        let ramp = self.ramp.as_ref().map(live_ramp).map(|b| texture_view(&t.device, &t.queue, &b));
         let mut live = (*self.draw).clone();
         live.combiner = live_fog(live.combiner);
         let (draw, guest, z_scale) = (Arc::new(live), view.guest_size, view.z_scale);
@@ -275,4 +250,29 @@ impl Host for Draw {
 
 pub fn install() {
     native_fog_quad::set_host(Arc::new(Draw));
+}
+
+#[cfg(test)]
+mod ramp_tests {
+    use super::*;
+    use native_render::atmosphere::SkyTint;
+
+    /// The ramp's view follows the hour at one dome step: another hue (dusk
+    /// against dawn) or haze is another key; the same is the same.
+    #[test]
+    fn the_ramps_view_is_keyed_by_its_hue_and_haze_too() {
+        let dusk = SkyTint { dome: 0.5, hue: [1.4, 0.8, 0.5], haze: [0.9, 0.8, 0.7], ..SkyTint::NONE };
+        let dawn = SkyTint { hue: [0.6, 0.9, 1.4], ..dusk };
+        let hazier = SkyTint { haze: [0.5, 0.5, 0.5], ..dusk };
+        assert_eq!(ramp_salt(&dusk), ramp_salt(&dusk));
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&dawn), "another hue at the same dome step");
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&hazier), "another haze");
+        let drift = SkyTint { hue: [1.401, 0.8, 0.5], ..dusk };
+        assert_eq!(ramp_salt(&dusk), ramp_salt(&drift), "a drift under a 64th makes no new view");
+        // The same key means the same bytes: the transform sees the rounded values.
+        assert_eq!(quantized(&dusk).hue, quantized(&drift).hue, "one bucket, one set of applied values");
+        assert_eq!(ramp_salt(&quantized(&dusk)), ramp_salt(&dusk), "rounding what the key rounds changes no key");
+        let other_step = SkyTint { dome: 0.6, ..dusk };
+        assert_ne!(ramp_salt(&dusk), ramp_salt(&other_step));
+    }
 }

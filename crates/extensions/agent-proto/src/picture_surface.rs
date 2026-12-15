@@ -385,7 +385,7 @@ impl SurfaceBlock {
     /// Ends a hold taken by [`take_newest`](Self::take_newest).
     pub fn release(&self, slot: usize) {
         let held = self.held(slot);
-        let _ = held.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+        let _ = held.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
     }
 
     /// The reader's hold count on `slot` (tests and status).

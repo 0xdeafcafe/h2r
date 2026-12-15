@@ -856,6 +856,9 @@ impl Harness<'_> {
 }
 
 fn image() -> Option<(&'static lifted::image::Image, &'static ir::interp::FlatMemory)> {
+    // The fixtures answer `bd090`'s animation callees as guest calls; their
+    // leaf ports are held to the guest in `sim_native_differential.rs`.
+    engine::sim_native::pose_callees::set_enabled(false);
     static RAM_IMAGE: std::sync::OnceLock<ir::interp::FlatMemory> = std::sync::OnceLock::new();
     let image = lifted::image::Image::get()?;
     let ram = RAM_IMAGE.get_or_init(|| {
@@ -3735,6 +3738,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
             ramp_rate: self.f32(d + 0x25c),
             flags_2ac: self.g.u8(d + 0x2ac).unwrap(),
             contacts: self.u32(d + 0x2e8) as i32,
+            engine_top: self.f32(d + 0x264),
             blocks: (0..count.max(0) as u32)
                 .map(|i| ::sim_objects::vehicle::Block {
                     flags: self.u32(block + 0x4c * i + 4),

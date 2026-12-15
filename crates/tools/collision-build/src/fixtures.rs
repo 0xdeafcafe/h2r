@@ -82,6 +82,61 @@ pub fn sheet() -> Vec<Polygon> {
     ]
 }
 
+/// Cells of a box level: `CELL` apart on a grid in x and y, two layers in z.
+const CELL: f32 = 5.0;
+
+/// A level of `count` boxes from `seed`: one per cell of a grid `CELL`
+/// apart (two layers), each turned about z and tilted about x by its own
+/// angles and of its own size (half sizes 0.4 to 1.2, so it never leaves
+/// its cell), every seventh a two-sided tilted sheet instead, on a floor
+/// facing up under them all. No two polygons overlap.
+pub fn boxes(seed: u64, count: usize) -> Vec<Polygon> {
+    let mut rng = Rng(seed);
+    let side = ((count as f64 / 2.0).sqrt().ceil() as usize).max(1);
+    let mut out = Vec::new();
+    for i in 0..count {
+        let (x, y, z) = (i % side, (i / side) % side, i / (side * side));
+        let centre = [x as f32 * CELL, y as f32 * CELL, z as f32 * CELL];
+        let half = [rng.range(0.4, 1.2), rng.range(0.4, 1.2), rng.range(0.4, 1.2)];
+        let (turn, tilt) = (rng.range(-3.1, 3.1), rng.range(-0.5, 0.5));
+        let place = |p: [f32; 3]| -> [f32; 3] {
+            let (s, c) = tilt.sin_cos();
+            let p = [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c];
+            let (s, c) = turn.sin_cos();
+            let p = [p[0] * c - p[1] * s, p[0] * s + p[1] * c, p[2]];
+            [p[0] + centre[0], p[1] + centre[1], p[2] + centre[2]]
+        };
+        if i % 7 == 6 {
+            let sheet = [[-half[0], -half[1], 0.0], [half[0], -half[1], 0.0], [half[0], half[1], 0.0], [-half[0], half[1], 0.0]];
+            out.push(Polygon::new(sheet.iter().map(|&p| place(p)).collect(), 0).two_sided());
+            continue;
+        }
+        for mut poly in cube(half.map(|h| -h), half) {
+            poly.points = poly.points.iter().map(|&p| place(p)).collect();
+            out.push(poly);
+        }
+    }
+    let far = side as f32 * CELL;
+    out.push(Polygon::new(
+        vec![[-CELL, -CELL, -CELL / 2.0], [far, -CELL, -CELL / 2.0], [far, far, -CELL / 2.0], [-CELL, far, -CELL / 2.0]],
+        0,
+    ));
+    out
+}
+
+/// Portal quads across a [`boxes`] level of `count`: one on each plane
+/// between two columns of cells, through the first layer.
+pub fn box_portals(count: usize) -> Vec<Vec<[f32; 3]>> {
+    let side = ((count as f64 / 2.0).sqrt().ceil() as usize).max(1);
+    let far = side as f32 * CELL;
+    (1..side)
+        .map(|x| {
+            let at = (x as f32 - 0.5) * CELL;
+            vec![[at, -CELL, -CELL / 2.0], [at, far, -CELL / 2.0], [at, far, CELL / 2.0], [at, -CELL, CELL / 2.0]]
+        })
+        .collect()
+}
+
 /// A seeded generator (SplitMix64).
 pub struct Rng(pub u64);
 

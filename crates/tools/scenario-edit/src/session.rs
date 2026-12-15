@@ -30,7 +30,9 @@ pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
-pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
+pub use read::{
+    ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
 /// An open map.
@@ -231,8 +233,9 @@ pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the sou
 /// (`+0x1c` of the header) against what the map and the edits now use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TagMemory {
-    /// The most `+0x1c` may be for this map type
-    /// (`map::writer::max_metadata_size`).
+    /// The most `+0x1c` may be for this map type on our runtime's arena
+    /// (`map::writer::max_metadata_size`, which follows the arena's growth,
+    /// `map::arena::GROWTH`).
     pub limit: u32,
     /// `+0x1c` of the map as opened.
     pub source: u32,
@@ -592,6 +595,12 @@ impl Session {
     /// Whether the open map is a new map (no disc base).
     pub fn is_derived(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.derived)
+    }
+
+    /// Whether the open map is a level the tag store serves, opened through
+    /// the import (not a new map, whatever its package state).
+    pub fn is_store_import(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.imported && d.source.is_store())
     }
 
     /// Show a map read-only (closing any open map).
@@ -1047,6 +1056,31 @@ impl Session {
         self.doc
             .as_ref()
             .is_some_and(|d| d.scenario.changes() != d.saved)
+    }
+
+    /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
+    pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
+        self.doc
+            .as_ref()
+            .map(|d| d.scenario.edits_beyond_lines())
+            .unwrap_or_default()
+    }
+
+    /// Count the edits as they are as saved without writing the map: the
+    /// caller wrote every one elsewhere (an edit target's lines and map
+    /// patch). The undo history stays.
+    pub fn mark_saved(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved = doc.scenario.changes();
+            doc.history.seal();
+        }
+    }
+
+    /// Write the edited map to `path` as a copy: what [`Self::save_as`]
+    /// writes, not counted as saved (the map's Save goes elsewhere).
+    pub fn export_to(&self, path: impl AsRef<Path>) -> Result<u64> {
+        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
+        save::save_as(&doc.source, &doc.scenario, path.as_ref())
     }
 
     /// Write the edited map to `path`: the source with the changed fields

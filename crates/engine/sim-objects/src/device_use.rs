@@ -14,13 +14,15 @@
 //! | `1078f0` usable from here | `esi` object, `edi` the viewer's facing -> `al` | a control not marked "any side" is used from in front of its front marker only |
 //! | `1516c0` interaction test | `eax` candidate; stack: player, best record (`ret 8`) | a device the player aims at, usable from where the player stands, may replace the best candidate (`151320`) |
 //! | `107520` notify | stack: object (`ret 4`) | the device and its children flag a change and are marked |
+//! | `1071e0` group set | stack: group, value (`ret 8`) -> `al` | the group moves to the value; each device of it triggers its tag or flags its effect, and is marked |
 //!
-//! The guest keeps what is not a device's: the group set `1071e0` and
-//! `107430` (Rust in the script leaves, a guest call here), the marks
-//! (`b7360`), the trigger `107980` (Rust in `sim_bridge::sim_device`), the
-//! aim and view helpers `cafc0`, `11e5e0` and the candidate comparison
-//! `151320`, the marker lookup `b8d30`. Each answer is the callee's `eax`
-//! where retail's caller can read it.
+//! The guest keeps what is not a device's: the group set at once `107430`
+//! (Rust in the script leaves, a guest call here; the lifted `107370`
+//! still calls it), the marks (`b7360`), the object iterator `baeb0`, the
+//! effect flag `b58c0`, the trigger `107980` (Rust in
+//! `sim_bridge::sim_device`), the aim and view helpers `cafc0`, `11e5e0` and
+//! the candidate comparison `151320`, the marker lookup `b8d30`. Each answer
+//! is the callee's `eax` where retail's caller can read it.
 //!
 //! Names. A device has a power group (`+130`, its value `+134`) and a
 //! position group (`+13c`, its value `+140`) ([`crate::device_slots`]); a
@@ -114,6 +116,29 @@ mod group {
 const PLAYER_SIZE: u32 = 0x21c;
 const PLAYER_UNIT: u32 = 0x2c;
 
+/// The object iterator `1071e0` builds for `baeb0` (16 bytes): the type
+/// mask, a byte and a word cleared, the handle `baeb0` writes (`+8`, none
+/// to begin) and the iterator's cookie.
+pub mod iterator {
+    pub const MASK: u32 = 0x0;
+    pub const FLAG: u32 = 0x4;
+    pub const SLOT: u32 = 0x6;
+    pub const HANDLE: u32 = 0x8;
+    pub const COOKIE: u32 = 0xc;
+    pub const COOKIE_VALUE: u32 = 0x8686_8686;
+    pub const SIZE: u32 = 0x10;
+}
+
+/// The definition's tags a group set triggers on a device of the power
+/// group: the increasing one when the value is above 0, else the
+/// decreasing one.
+const INCREASING: u32 = 0x108;
+const DECREASING: u32 = 0x100;
+/// The body's effect handle, and the effect flag the group set raises on
+/// a device of the position group.
+const EFFECT: u32 = 0xd4;
+const EFFECT_FLAG: u32 = 0x800;
+
 /// The marker `1078f0` asks `b8d30` for (a string id), and where the
 /// forward vector lies in the block `b8d30` fills.
 pub const FRONT_MARKER: u32 = 0x0500_008f;
@@ -136,10 +161,18 @@ pub trait UseHost {
     fn u32(&self, addr: u32) -> u32;
     fn set_u8(&mut self, addr: u32, v: u8);
     fn set_u32(&mut self, addr: u32, v: u32);
+    fn set_u16(&mut self, addr: u32, v: u16) {
+        self.set_u8(addr, v as u8);
+        self.set_u8(addr.wrapping_add(1), (v >> 8) as u8);
+    }
     /// A read retail makes without checking its address (the group a
     /// device without a power group names): the word, or 0 where nothing
     /// is mapped.
     fn peek_u32(&self, addr: u32) -> u32;
+    /// The 16 bytes of guest stack the group set's object iterator lives
+    /// in ([`iterator`]): retail's, the 16 bytes under the group set's
+    /// return address.
+    fn iterator(&self) -> u32;
 
     /// The object datum array (`[4e0300]`).
     fn object_array(&self) -> u32;
@@ -155,8 +188,18 @@ pub trait UseHost {
     /// `b7360(eax: object) -> eax`: the object and its parents are marked.
     fn mark_chain(&mut self, object: u32) -> impl Future<Output = u32> + Send;
     /// `1071e0(group, value) -> al`: the group moves to the value; 1 when
-    /// it did. Its `eax`.
+    /// it did. Its `eax`: the live host runs [`group_set`].
     fn group_set(&mut self, group: u32, value: f32) -> impl Future<Output = u32> + Send;
+    /// `baeb0(iterator) -> eax`; `ret 4`: the next object of the iterator's
+    /// mask, its handle written at the iterator's `+8`; the body, 0 at the
+    /// end.
+    fn object_next(&mut self, iterator: u32) -> impl Future<Output = u32> + Send;
+    /// `b58c0(effect, flags)`; `ret 8`: the effect takes the flags.
+    fn attach_effect(&mut self, effect: u32, flags: u32) -> impl Future<Output = ()> + Send;
+    /// `107980(eax: field, edx: object)` from the group set's walk: as
+    /// [`UseHost::trigger`], its frame under the group set's (retail's
+    /// `esp` at the call is `0x28` under the group set's entry).
+    fn group_trigger(&mut self, object: u32, field: u32) -> impl Future<Output = u32> + Send;
     /// `107430(group; xmm0: value)`.
     fn group_set_immediate(&mut self, group: u32, value: f32) -> impl Future<Output = ()> + Send;
     /// `107980(eax: field, edx: object)`: the effect or sound the tag
@@ -431,6 +474,75 @@ pub async fn notify<H: UseHost>(h: &mut H, object: u32) -> u32 {
         pending.extend(children.into_iter().rev().map(|c| (c, false)));
     }
     eax
+}
+
+/// The value a group set moves to: below 0 is 0, above 1 is 1, a NaN
+/// stays (`comiss` against 0, then against `[45dbc0]`, one). Retail stores
+/// it over its own stack argument.
+pub fn clamp_unit(value: f32) -> f32 {
+    if 0.0 > value {
+        0.0
+    } else if value > 1.0 {
+        1.0
+    } else {
+        value
+    }
+}
+
+/// `1071e0 (group, value: stack) -> al`; `ret 8`. The value is clamped
+/// ([`clamp_unit`]). No group, a group already at the value (`ucomiss`: a
+/// NaN equals nothing) or one flagged both "change only once" and "set"
+/// answers 0. Otherwise the group takes the set flag and the value, and
+/// the iterator ([`iterator`], mask [`DEVICES`]) walks the devices: one
+/// whose power group (`+130`) is the group triggers its definition's
+/// increasing tag (`+108`) when the value is above 0, else its decreasing
+/// tag (`+100`) (`107980`), and is marked (`b7360`); one whose position
+/// group (`+13c`) is the group has its effect (`+d4`, when there is one)
+/// flagged `0x800` (`b58c0`) and is marked. It answers 1.
+///
+/// The rest of `eax` is a leftover no caller reads (the entry's, the
+/// record offset with the compare's flags, the flag word, or the
+/// iterator's last answer).
+pub async fn group_set<H: UseHost>(h: &mut H, datum: u32, value: f32) -> u8 {
+    let value = clamp_unit(value);
+    if datum == NONE {
+        return 0;
+    }
+    let record = element(h, datum);
+    if f32::from_bits(h.u32(record + group::VALUE)) == value {
+        return 0;
+    }
+    let flags = h.u16(record + group::FLAGS);
+    if flags & group::ONCE != 0 && flags & group::SET != 0 {
+        return 0;
+    }
+    h.set_u16(record + group::FLAGS, flags | group::SET);
+    h.set_u32(record + group::VALUE, value.to_bits());
+    let it = h.iterator();
+    h.set_u32(it + iterator::COOKIE, iterator::COOKIE_VALUE);
+    h.set_u32(it + iterator::MASK, DEVICES);
+    h.set_u8(it + iterator::FLAG, 0);
+    h.set_u16(it + iterator::SLOT, 0);
+    h.set_u32(it + iterator::HANDLE, NONE);
+    let mut body = h.object_next(it).await;
+    while body != 0 {
+        let definition = h.definition(h.u32(body + at::DEFINITION));
+        let object = h.u32(it + iterator::HANDLE);
+        if h.u32(body + at::POWER_GROUP) == datum {
+            let field = h.u32(definition + if value > 0.0 { INCREASING } else { DECREASING });
+            h.group_trigger(object, field).await;
+            h.mark_chain(object).await;
+        }
+        if h.u32(body + at::POSITION_GROUP) == datum {
+            let effect = h.u32(h.object_body(object) + EFFECT);
+            if effect != NONE {
+                h.attach_effect(effect, EFFECT_FLAG).await;
+            }
+            h.mark_chain(object).await;
+        }
+        body = h.object_next(it).await;
+    }
+    1
 }
 
 /// The `0x11ba10 (eax: object) -> eax` read the HUD's press-to-use prompt

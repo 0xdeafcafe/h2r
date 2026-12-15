@@ -156,6 +156,36 @@ pub(super) fn require_object(root: &Block, index: usize, name: &str, expected: u
     Ok(())
 }
 
+/// A source scenery a script names only through the generic object
+/// operations (`object_destroy`, `object_create_anew`). The object
+/// conversion writes a scenery with physics as a crate
+/// (`crate::objects`, `bloc` with its `phmo`), so the converted name row
+/// may say either. Bound when the row has one of the two types and the
+/// matching placement block's row names it back. Any other type, a
+/// missing placement row or a broken back-reference is refused.
+pub(super) fn require_scenery_or_crate(root: &Block, index: usize, name: &str) -> Result<()> {
+    use crate::scenario::{CRATE_PLACEMENT, SCENERY_PLACEMENT, placement};
+    use map::scenario_layout::{BlockKind, block};
+    let (at, width) = if require_object(root, index, name, object_type::SCENERY).is_ok() {
+        (block(BlockKind::Scenery).offset, SCENERY_PLACEMENT)
+    } else {
+        require_object(root, index, name, object_type::CRATE)?;
+        (block(BlockKind::Crates).offset, CRATE_PLACEMENT)
+    };
+    let stride = OBJECT_NAME_STRIDE as usize;
+    let row = usize::from(word(table(root, OBJECT_NAMES, stride)?, index * stride + 0x22));
+    let placed = table(root, at, width)?
+        .chunks_exact(width)
+        .nth(row)
+        .ok_or_else(|| invalid(format!("missing placement {row} for campaign object {name}")))?;
+    if usize::from(word(placed, placement::NAME)) != index {
+        return Err(invalid(format!(
+            "campaign object {name} at {index}: placement {row} names another object"
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn call(n: &mut fade::Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
     let (id, mut head) = n.typed_call(op, name, ty);
     for &arg in args {
@@ -202,4 +232,60 @@ fn entry_requires_all_alternative_commit_volumes_into_slot_one() {
     rows[4] = 1;
     rows[2] = 2;
     assert!(!commits_installed(&rows, 1..=3));
+}
+
+// Cortana's big_screen (name 127) and the flood blockages are scenery with
+// physics in the source, written as crates (docs/games/h3/campaign.md,
+// "Cortana campaign opening"). The bindings take the crate and stay strict.
+#[cfg(test)]
+#[test]
+fn a_scenery_written_as_a_crate_binds_by_its_crate_placement() {
+    use crate::scenario::{CRATE_PLACEMENT, SCENERY_PLACEMENT, placement};
+    use map::build::Fixup;
+    use map::scenario_layout::{BlockKind, block};
+    let stride = OBJECT_NAME_STRIDE as usize;
+    let name_row = |name: &str, ty: u8, row: u16| {
+        let mut r = vec![0u8; stride];
+        r[..name.len()].copy_from_slice(name.as_bytes());
+        r[0x20..0x22].copy_from_slice(&u16::from(ty).to_le_bytes());
+        r[0x22..0x24].copy_from_slice(&row.to_le_bytes());
+        r
+    };
+    let placed = |width: usize, names: &[u16]| {
+        let mut b = vec![0u8; width * names.len()];
+        for (i, &n) in names.iter().enumerate() {
+            b[i * width + placement::NAME..][..2].copy_from_slice(&n.to_le_bytes());
+        }
+        b
+    };
+    let child = |offset: u32, bytes: Vec<u8>, count: usize| Fixup {
+        offset,
+        kind: FixupKind::Block { count: count as u32, child: Block::new(bytes) },
+    };
+    let root = |screen: u8, scenery: &[u16], crates: &[u16]| {
+        let names = [name_row("other", object_type::SCENERY, 0), name_row("big_screen", screen, 1)];
+        let mut root = Block::new(vec![0; 0x400]);
+        root.fixups.push(child(OBJECT_NAMES, names.concat(), names.len()));
+        root.fixups.push(child(block(BlockKind::Scenery).offset, placed(SCENERY_PLACEMENT, scenery), scenery.len()));
+        root.fixups.push(child(block(BlockKind::Crates).offset, placed(CRATE_PLACEMENT, crates), crates.len()));
+        root
+    };
+    // Promoted: the name row says crate, crate row 1 names it back.
+    let promoted = root(object_type::CRATE, &[0], &[7, 1]);
+    require_scenery_or_crate(&promoted, 1, "big_screen").unwrap();
+    assert!(require_object(&promoted, 1, "big_screen", object_type::SCENERY).is_err());
+    // A scenery left as scenery still binds through its scenery row.
+    require_scenery_or_crate(&root(object_type::SCENERY, &[0, 1], &[]), 1, "big_screen").unwrap();
+    // Refused: a missing crate row, a row naming another object, an
+    // unrelated type, another name, a scenery row that does not name it.
+    let refused = [
+        (root(object_type::CRATE, &[0], &[7]), "big_screen"),
+        (root(object_type::CRATE, &[0], &[7, 0]), "big_screen"),
+        (root(object_type::MACHINE, &[0], &[7, 1]), "big_screen"),
+        (promoted.clone(), "big_scree"),
+        (root(object_type::SCENERY, &[0, 0], &[7, 1]), "big_screen"),
+    ];
+    for (i, (root, name)) in refused.iter().enumerate() {
+        assert!(require_scenery_or_crate(root, 1, name).is_err(), "case {i}");
+    }
 }

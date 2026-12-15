@@ -16,9 +16,15 @@ use tags::collision::{Bsp, Child, Child2d};
 
 use crate::{MAX_RING, TWO_SIDED, query};
 
-/// Every problem found; empty means the BSP passes.
+/// Every problem found; empty means the BSP passes. A surface may carry
+/// no material ([`crate::NO_MATERIAL`]), as retail structure surfaces do.
 pub fn check(bsp: &Bsp, materials: usize) -> Vec<String> {
-    let mut out = bsp.validate(materials);
+    let none = format!(" material {} out of range", crate::NO_MATERIAL);
+    let mut out: Vec<String> = bsp
+        .validate(materials)
+        .into_iter()
+        .filter(|p| !(p.starts_with("surface ") && p.ends_with(&none)))
+        .collect();
     if !out.is_empty() {
         return out;
     }

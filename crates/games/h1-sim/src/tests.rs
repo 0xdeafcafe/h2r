@@ -606,44 +606,89 @@ fn material_types_map_names_once_per_generation() {
     assert_eq!(&*crate::seam::material_types(&d.view()), &[Some(STONE)]);
 }
 
-/// The route a vehicle in `format` takes under the sandbox's Gameplay
-/// (`model`, `own_game`) with Halo 1's step registered.
+/// A Halo 2 vehicle definition the level build made an `h1mv` record for:
+/// it carries the mark naming the entry, as a converted one does.
+const MADE: u32 = 0xe600_000c;
+
+/// The route the vehicle `definition` in `format` takes under the
+/// sandbox's Gameplay (`model`, `own_game`) with Halo 1's step registered.
 fn vehicle_route(
     model: sim_objects::movement::MovementModel,
     own_game: bool,
     format: sim_tags::formats::TagFormat,
+    definition: u32,
 ) -> sim_objects::movement::Route {
-    use sim_objects::movement::{Data, Kind, route, vehicle_game};
+    vehicle_route_body(model, own_game, format, definition, false)
+}
+
+/// [`vehicle_route`] for a definition with or without a complete Halo 2
+/// body (`sim_objects::vehicle_body::Halo2Body::complete`).
+fn vehicle_route_body(
+    model: sim_objects::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    definition: u32,
+    halo2_body: bool,
+) -> sim_objects::movement::Route {
+    use sim_objects::movement::{Data, Kind, route};
     let mut steps = sim_objects::steps::MovementSteps::default();
     crate::seam::register_in(&mut steps);
-    let game = vehicle_game(model, own_game, format);
-    let claim = steps.claim(game, Kind::Vehicle, format);
+    let mut host = Host::new(definition);
+    host.tags.tag(MADE, *b"vehi", 0x60_0000, self::definition(Some(ENTRY)));
+    let game = steps.vehicle_model(model, own_game, format, halo2_body);
+    let claim = steps.claim_vehicle(game, definition, &mut host);
     route(game, Kind::Vehicle, Data { claim, globals: false })
 }
 
 #[test]
-fn gameplay_picks_whether_halo_1s_step_moves_a_vehicle() {
+fn gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle() {
     use sim_objects::movement::MovementModel::{Halo1, Halo2, Halo3};
     use sim_objects::movement::Route;
     use sim_tags::formats::TagFormat;
-    // Halo 2: every vehicle runs Halo 2's update, a Halo 1 one too.
-    for format in TagFormat::ALL {
-        assert_eq!(vehicle_route(Halo2, false, format), Route::Halo2, "halo2 {format:?}");
+    // Halo 1: its step on every vehicle that names an entry, native or
+    // made; one that names none is a gap.
+    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo1, VEHI), Route::Registered(Halo1));
+    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo2, MADE), Route::Registered(Halo1));
+    for format in [TagFormat::Halo2, TagFormat::Halo3] {
+        assert_eq!(vehicle_route(Halo1, false, format, HALO2), Route::Gap(Halo1), "{format:?}");
     }
-    // Halo 1: its step on its vehicles; the rest are Halo 2's, no gap.
-    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo1), Route::Registered(Halo1));
-    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo2), Route::Halo2);
-    assert_eq!(vehicle_route(Halo1, false, TagFormat::Halo3), Route::Halo2);
-    // Halo 3: Halo 1's step moves nothing.
-    for format in TagFormat::ALL {
-        assert_eq!(vehicle_route(Halo3, false, format), Route::Halo2, "halo3 {format:?}");
+    // Halo 2 and Halo 3: a Halo 1 vehicle with no complete Halo 2 body is
+    // pinned to Halo 1's step; one with it (a refit drive, wheel phantom
+    // and all) and the rest run Halo 2's update.
+    for model in [Halo2, Halo3] {
+        assert_eq!(vehicle_route(model, false, TagFormat::Halo1, VEHI), Route::Registered(Halo1), "{model}");
+        assert_eq!(vehicle_route_body(model, false, TagFormat::Halo1, VEHI, true), Route::Halo2, "{model}");
+        assert_eq!(vehicle_route_body(Halo1, false, TagFormat::Halo1, VEHI, true), Route::Registered(Halo1));
+        assert_eq!(vehicle_route(model, false, TagFormat::Halo1, HALO2), Route::Gap(Halo1), "{model}: no entry");
+        for definition in [MADE, HALO2] {
+            assert_eq!(vehicle_route(model, false, TagFormat::Halo2, definition), Route::Halo2, "{model}");
+        }
     }
     // Its own game: a Halo 1 vehicle runs Halo 1's step whatever the model.
     for model in [Halo1, Halo2, Halo3] {
-        assert_eq!(vehicle_route(model, true, TagFormat::Halo1), Route::Registered(Halo1));
-        assert_eq!(vehicle_route(model, true, TagFormat::Halo2), Route::Halo2);
+        assert_eq!(vehicle_route(model, true, TagFormat::Halo1, VEHI), Route::Registered(Halo1));
+        assert_eq!(vehicle_route(model, true, TagFormat::Halo2, MADE), Route::Halo2);
     }
 }
+
+#[test]
+fn a_vehicle_claim_reads_the_mark_once_into_the_store() {
+    use sim_objects::steps::MovementStep;
+    let step = crate::seam::Halo1Movement;
+    let mut host = Host::new(VEHI);
+    assert!(step.claims_vehicle(VEHI, &mut host));
+    // The store answers next time, with the tags gone.
+    host.tags = Tags::default();
+    assert!(step.claims_vehicle(VEHI, &mut host));
+    assert!(!step.claims_vehicle(HALO2, &mut host));
+    // Another game's record: Halo 1's step names the vehicle Halo 1's.
+    let mut steps = sim_objects::steps::MovementSteps::default();
+    crate::seam::register_in(&mut steps);
+    let h2 = sim_objects::movement::MovementModel::Halo2;
+    assert_eq!(steps.vehicle_record(h2, VEHI, &mut host), Some(sim_objects::movement::MovementModel::Halo1));
+    assert_eq!(steps.vehicle_record(h2, HALO2, &mut host), None);
+}
+
 
 /// Halo 2's hover hold (`vehicle_hover`, a `recording_play_and_hover`'s
 /// end) sets Halo 1's plane hold on the vehicle, and its release clears it.

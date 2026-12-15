@@ -109,10 +109,9 @@ fn air_of(app: &App) -> Option<(level_light::sky_preset_package::Hand, bool)> {
         return None;
     }
     let pick = d.preset.as_deref()?;
-    let dir = super::sky_tags::sky_dir(app)?;
+    let lib = super::sky_library::read(app).ok()?;
     let map = open_map(app).ok()?;
-    let presets = level_light::sky_preset_package::load_dir(&dir);
-    level_light::sky_selection::plan(&presets, &map, Some(pick), &d.edits).ok()??.hand(&dir)
+    level_light::sky_selection::plan(&lib.presets, &map, Some(pick), &d.edits).ok()??.hand(&lib.dir)
 }
 
 /// What the air was last put as: the pick, none for no overlay.
@@ -242,11 +241,49 @@ pub fn materialize(app: &mut App) -> Result<(), String> {
     whole
 }
 
-/// The `content/sky` package's sky presets, as Studio reads them (the
-/// package the paired game read, else the checkout's).
+/// The sky presets as Studio reads them: the `content/sky` package's (the
+/// package the paired game read, else the checkout's), a local `sky-*`
+/// package's over a shipped one of its name, and a draft held in the
+/// library over either (`app::sky_library::read`).
 pub fn presets(app: &App) -> Result<level_light::sky_preset_package::Presets, String> {
-    let dir = super::sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and Studio runs outside a checkout")?;
-    Ok(level_light::sky_preset_package::load_dir(&dir))
+    super::sky_library::read(app).map(|lib| lib.presets)
+}
+
+/// What [`rewear`] did: whether the bodies were placed again, and what was
+/// said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rewear {
+    pub bodies: bool,
+    pub said: Vec<String>,
+}
+
+/// Puts preset `name` in force again after its source changed (a library
+/// draft set, reverted or saved, `app::sky_library`), when the sky wears
+/// it: the bodies resolved again with the owner's edits over them, by the
+/// one resolution a pick and a load use, and the air put again. The pick
+/// and the edits stay; no undo step (the bodies are a view of the pick, as
+/// in [`materialize`]). A resolution that is not whole leaves the bodies as
+/// they were and says why. `None` when the sky does not wear `name`.
+pub fn rewear(app: &mut App, name: &str) -> Option<Rewear> {
+    if super::sky_library::worn(app).as_deref() != Some(name) {
+        return None;
+    }
+    let d = &app.pairing.environment.draft;
+    let (pick, edits) = (d.preset.clone(), d.edits.clone());
+    let mut out = Rewear { bodies: false, said: Vec::new() };
+    match resolve_selection(app, pick.as_deref(), &edits) {
+        Ok(sel) if sel.resolution.complete() => {
+            app.pairing.environment.draft.bodies = sel.resolution.bodies;
+            put(&app.pairing.environment.draft);
+            out.bodies = true;
+            out.said = sel.resolution.notes;
+        }
+        Ok(sel) => out.said.push(format!("the bodies stay as they were: {}", sel.resolution.failures.join("; "))),
+        Err(why) => out.said.push(format!("the bodies stay as they were: {why}")),
+    }
+    *AIR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    sync_air(app);
+    Some(out)
 }
 
 /// The open level's bare name.

@@ -29,7 +29,7 @@ use crate::sim_ai_host::GuestHost;
 const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 35] = [
+const POINTS: [&Point; 52] = [
     &points::AI_UPDATE_BEHAVIORS,
     &points::AI_BEHAVIOUR_MARK_STACK,
     &points::AI_BEHAVIOUR_FIND,
@@ -54,10 +54,19 @@ const POINTS: [&Point; 35] = [
     &points::AI_PROP_REFS_SWEEP,
     &points::AI_SWARM_OBJECT_DROP,
     &points::AI_SWARM_OBJECTS_CLEAR,
+    &points::AI_SWARM_SPAWN,
+    &points::AI_SWARM_SPAWNERS_RELEASE,
     &points::AI_MAP_DISPOSE,
     &points::AI_RECORDED_NEW_MAP,
     &points::AI_RECORDED_DISPOSE_MAP,
     &points::AI_PATH_REQUEST,
+    &points::AI_PATH_SEARCH,
+    &points::AI_PATH_SEARCH_LOOP,
+    &points::AI_PATH_RECORD_COST,
+    &points::AI_PATH_RECORD_WALK,
+    &points::AI_PATH_RECORD_AT,
+    &points::AI_PATH_OPEN_SIFT_DOWN,
+    &points::AI_PATH_OPEN_PUSH,
     &points::AI_FRIENDLY_RAY,
     &points::AI_FRIENDLY_ARC,
     &points::AI_UNIT_OF_OTHER_TEAM,
@@ -65,6 +74,14 @@ const POINTS: [&Point; 35] = [
     &points::AI_TEAM_RELATION,
     &points::AI_INJURY_NOTICE,
     &points::AI_KILL_NOTICE,
+    &points::AI_LEVEL_PLAYER_SLOTS,
+    &points::AI_PLAYER_SLOT_ADD,
+    &points::AI_PLAYER_SLOTS_EMPTY,
+    &points::AI_PLAYER_SLOTS_FORGET_OBJECT,
+    &points::AI_SEAT_HELD,
+    &points::AI_PLAYER_SEAT_NOTICE,
+    &points::AI_PLAYER_SLOT_INDEX,
+    &points::AI_PLAYER_SLOT_OF,
 ];
 
 /// The points of the written senses' entries (lane 3), by address.
@@ -260,18 +277,26 @@ async fn run_tags_only(cx: Cx, addr: u32, sig: Sig, body: sim_ai::entry::TagsThu
     })
 }
 
-/// Installs every entry of `sim-ai` the guest calls from outside the AI.
-pub(crate) fn install(b: &mut Builder) {
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[],
     // The functions the ports call that stay the guest's.
-    b.calls_guest_slice(engine::ai_update::callees::ADDRESSES);
-    b.calls_guest_slice(sim_ai::lifecycle::GUEST_CALLS);
+    calls: &[engine::ai_update::callees::ADDRESSES, sim_ai::lifecycle::GUEST_CALLS],
+    install,
+};
+
+/// Installs every entry of `sim-ai` the guest calls from outside the AI, and the home of the player
+/// slots past the guest's two with the players' delete and swap hooks that empty them
+/// ([`install_player_slots`]).
+pub(crate) fn install(b: &mut Builder) {
+    install_player_slots(b);
     for (_, entries) in sim_ai::all_entries() {
         for e in entries {
             if NOT_INSTALLED.contains(&e.addr) {
                 continue;
             }
             let (addr, sig, thunk) = (e.addr, e.sig, e.call);
-            let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
+            let needs_tags = e.reads_tags() && !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook = match e.tags_only() {
                 Some(body) => {
@@ -286,6 +311,42 @@ pub(crate) fn install(b: &mut Builder) {
             }
         }
     }
+}
+
+/// The player slots past the guest's two (docs/engine/sim-ai/ai-port-plan.md, "Fixed counts"): their
+/// home in guest memory, which every crossing mirrors ([`sim_ai::guest::set_more_player_slots_home`]),
+/// so `1c8180` answers a guest address for any player's slot; and the AI part of the players' delete
+/// `14c540` and swap `14c320` over that home. The lifted bodies empty slots 0 and 1 of a player that
+/// goes; these hooks empty the rest at the same moment ([`sim_ai::guest::forget_player_at_home`]): the
+/// delete at its entry (`eax` the player, `14c554`), each side of the swap at the engine's notice
+/// `158000` it makes just before (`ebx` the old datum, `14c4ca`, `14c50f`). The rest of both stays
+/// lifted: the players array, the datum and the engine's notices are not the AI's.
+fn install_player_slots(b: &mut Builder) {
+    match b.guest_alloc(sim_ai::guest::HOME_BYTES, runtime::guest::Permissions::RW) {
+        Ok(home) => sim_ai::guest::set_more_player_slots_home(home),
+        Err(e) => {
+            logging::gap!((), "sim-ai gap: no guest home for the player slots past two ({e:?}); 1c8180 answers none for them");
+            return;
+        }
+    }
+    b.raw().before(&points::PLAYERS_DELETE, "sim-ai: 0x14c540 player slots", |c| {
+        let player = c.cpu.eax;
+        forget_at_home(c, player);
+        Ok(hooks::Flow::Continue)
+    });
+    b.raw().before(&points::ENGINE_PLAYERS_SWAPPED, "sim-ai: 0x14c320 player slots", |c| {
+        let old = c.cpu.ebx;
+        forget_at_home(c, old);
+        Ok(hooks::Flow::Continue)
+    });
+}
+
+/// [`sim_ai::guest::forget_player_at_home`] over the call's memory.
+fn forget_at_home(c: &hooks::Call<'_>, player: u32) {
+    let rt = std::sync::Arc::clone(c.ctx.runtime());
+    let mut mem = rt.memory();
+    let m: &mut dyn guest_layout::memory::GuestMemory = &mut *mem;
+    sim_ai::guest::forget_player_at_home(m, sim_ai::guest::more_player_slots_home(), player);
 }
 
 #[cfg(test)]

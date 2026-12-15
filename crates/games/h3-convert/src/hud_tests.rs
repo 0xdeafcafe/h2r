@@ -20,11 +20,22 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         bitmap: Some(H3Id(0xe000_0001)),
         sequence: 2,
         active_animation: None,
+        flashing_animation: None,
         animation: None,
         string: None,
+        font: None,
         mirror: [false; 2],
-        render: Render::default(),
+        render: if shader == "meter_single_color" { row_render(0.4) } else { Render::default() },
     }
+}
+
+/// A score row meter's render data as the disc's scoreboard has it: the
+/// unfilled alpha in `custom_scalar_b`, named by `scalar_output_d`.
+fn row_render(unfilled: f32) -> Render {
+    let mut r = Render::default();
+    r.scalars[3] = "custom_scalar_b".into();
+    r.custom_scalars[1] = unfilled;
+    r
 }
 
 fn collection(name: &str, class: &str, place: Option<Placement>, widgets: Vec<Widget>) -> Collection {
@@ -499,7 +510,9 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
             _ => None,
         })
     };
-    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32));
+    // Every piece with a bitmap, and the damage glow's marker.
+    assert!(plan.damage_glow);
+    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32 + 1));
     assert_eq!(widgets(&all).unwrap() - widgets(&none).unwrap(), meters as u32, "the meters add their widgets");
 }
 
@@ -705,6 +718,13 @@ fn the_scoreboards_rows_are_fed_as_halo_2s_and_stacked_at_the_bottom_right() {
         collections: vec![row("friendly_area", "s_b_friendly", "friendly_score"), row("enemy_area", "s_b_enemy", "enemy_score")],
     });
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    // Each row's backing draws just before its meter, at its place.
+    let backings: Vec<_> = plan.pieces.iter().enumerate().filter(|(_, p)| p.role.backing()).map(|(i, p)| (i, p.role, p.offset)).collect();
+    assert_eq!(
+        backings,
+        [(0, Role::Retail(&retail::PLAYER_SCORE_BACKING), plan.pieces[1].offset), (3, Role::Retail(&retail::OTHER_PLAYER_SCORE_BACKING), plan.pieces[4].offset)]
+    );
+    plan.pieces.retain(|p| !p.role.backing());
     // No matching ramp leaves the source text placement intact.
     let original = plan.clone();
     align_score_rows(&mut plan, |_| None);
@@ -785,18 +805,38 @@ fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
     names.sort();
     assert_eq!(
         names,
-        ["bomb_defusal", "other_player_score", "other_player_score", "player_score", "player_score", "talking_player", "time_left", "variant_name"],
+        // Each row: its backing, its meter and its score.
+        [
+            "bomb_defusal",
+            "other_player_score",
+            "other_player_score",
+            "other_player_score",
+            "player_score",
+            "player_score",
+            "player_score",
+            "talking_player",
+            "time_left",
+            "variant_name"
+        ],
         "losses:\n{}",
         plan.losses.join("\n")
     );
+    for p in plan.pieces.iter().filter(|p| p.role.text()) {
+        eprintln!("{}: style {:?}, state {:02x?}", p.name, p.style, p.state);
+        assert!(p.style.is_some(), "{}: Halo 3 names its font", p.name);
+    }
     let meter = plan.pieces.iter().find(|p| p.name == "friendly_score" && p.role.meter()).unwrap();
     assert_eq!((meter.anchor, meter.offset, meter.registration), (Anchor::BottomRight, (0, 0), [1.0, 1.0]));
     let bitmap = h3_map::bitmap::Bitmap::read(&m.read_typed(meter.bitmap.unwrap()).unwrap()).unwrap();
     let (w, h) = sprite_size(&bitmap, meter.sequence).unwrap();
     assert_eq!((w, h), (144, 31));
     align_score_rows(&mut plan, |_| Some(h));
-    for (role, y) in [(&retail::PLAYER_SCORE_TEXT, -20), (&retail::OTHER_PLAYER_SCORE_TEXT, -35)] {
+    // Each score's ink centred on its 31-row meter at the score's scale.
+    let up = -(SCOREBOARD_SPACING * SCALE).round();
+    for (role, bottom) in [(&retail::PLAYER_SCORE_TEXT, 0.0), (&retail::OTHER_PLAYER_SCORE_TEXT, up)] {
         let number = plan.pieces.iter().find(|p| p.role == Role::Retail(role)).unwrap();
+        let s = number.style.map_or(1.0, |t| t.scale);
+        let y = (bottom - 0.5 * h as f32 * SCALE - ink_rows(0.5, s)).round() as i16;
         assert_eq!((number.offset, number.justify), ((-83, y), 2));
     }
     assert!(plan.losses.iter().any(|l| l.contains("who_am_i")), "{:?}", plan.losses);
@@ -937,4 +977,206 @@ fn disc_conduit_reserve_uses_centred_sprites_at_the_authored_point() {
             assert_eq!((word(at) as i16, word(at + 2) as i16), (-85, 7));
         }
     }
+}
+
+/// Halo 3's font names give the face and its nominal size; a text of
+/// Conduit 18 at widget scale 1 draws in Halo 2's Conduit 13 at
+/// 18 / 13 of [`SCALE`], and the `nhdt` widget carries it.
+#[test]
+fn a_texts_halo_3_font_sets_its_drawn_scale() {
+    assert_eq!(font_size("f_06_conduit_18"), Some(("conduit", 18.0)));
+    assert_eq!(font_size("f_10_pragmata_14"), Some(("pragmata", 14.0)));
+    assert_eq!(font_size("conduit"), None);
+    let style = text_style("f_06_conduit_18", 1.0).unwrap();
+    assert_eq!(style.font, h1hud::TEXT_FONT);
+    assert!((style.scale - 18.0 * SCALE / 13.0).abs() < 1e-6, "{}", style.scale);
+    // About 10.6 HUD pixels of a 13 pixel face.
+    assert!((style.scale * h1hud::TEXT_FONT_SIZE - 10.64).abs() < 0.01);
+    let c = collection("ammo_area", "weapon_stats", Some(place("top_right", [0.0; 2], [12.0, -8.0], [1.0; 2])), vec![]);
+    let mut w = Widget { text: true, bitmap: None, ..widget("count", "text_simple", "weapon_ammo_reserve", Some(place("parent", [0.0; 2], [0.0; 2], [2.0, 2.0])), &[]) };
+    w.font = Some("f_06_conduit_18".into());
+    let p = piece(&c, &w, Role::Count(input::RESERVE_COUNT), h1hud::STATE).unwrap();
+    let s = p.style.unwrap().scale;
+    assert!((s - 2.0 * 18.0 * SCALE / 13.0).abs() < 1e-6, "the widget's scale too: {s}");
+    // The ink's centre is registered at the point at that scale.
+    assert_eq!(p.offset.1, (-8.0 * SCALE).round() as i16 - (11.0 * s).round() as i16);
+    // A sprite has no style; the text widget writes its scale in every mode.
+    assert_eq!(piece(&c, &widget("icon", "simple", "zero", None, &[]), Role::Static, h1hud::STATE).unwrap().style, None);
+    let text = |scale| h1hud::TextWidget {
+        name: "t".into(),
+        inputs: [0; 4],
+        state: [0; 20],
+        anchor: Anchor::TopLeft,
+        flags: 0,
+        shader: map::TagId(0),
+        string: "x",
+        justification: 0,
+        offset: (0, 0),
+        font: h1hud::TEXT_FONT,
+        scale,
+    };
+    let b = text(Some(0.5)).bytes();
+    for at in h1hud::text::SCALES {
+        assert_eq!(&b[at..at + 4], &0.5f32.to_le_bytes());
+    }
+    assert!(text(None).bytes()[0x34..0x40].iter().all(|&v| v == 0), "no scale writes 0, drawn at the font's size");
+}
+
+/// A score drawn at its font's scale has its digits' ink centred on its
+/// meter: the ink rows of Halo 2's font at that scale, not unscaled.
+#[test]
+fn a_scaled_score_is_centred_on_its_meter_from_the_fonts_ink() {
+    let meter = widget("friendly_score", "meter_single_color", "s_b_friendly_score", Some(place("parent", [1.0, 1.0], [0.0, 0.0], [1.0, 1.0])), &[]);
+    let mut score = Widget { text: true, bitmap: None, string: Some("chud_out_b".into()), ..meter.clone() };
+    score.place = Some(place("parent", [1.0, 1.0], [-140.0, 4.0], [1.0, 1.0]));
+    score.font = Some("f_06_conduit_18".into());
+    let row = collection("friendly_area", "undefined_use_parent", Some(place("s_b_friendly", [0.0; 2], [0.0; 2], [1.0; 2])), vec![meter, score]);
+    let mut plan = plan_scoreboard(&Chud { collections: vec![row] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    align_score_rows(&mut plan, |_| Some(31));
+    let text = plan.pieces.iter().find(|p| p.role == Role::Retail(&retail::PLAYER_SCORE_TEXT)).unwrap();
+    let s = text.style.unwrap().scale;
+    // The 31-row bar is 18.3 HUD pixels tall, its centre 9.2 above the corner.
+    let centre = -0.5 * 31.0 * SCALE;
+    let ink = f32::from(text.offset.1) + ink_rows(0.5, s);
+    assert!((ink - centre).abs() <= 0.5, "ink centre {ink}, meter centre {centre}");
+    assert_eq!(text.offset.1, -18, "9 rows of ink centre at {s}, not Halo 2's unscaled 11");
+}
+
+/// Halo 3's own gates: the variant's name on `variant_name_available`
+/// keeps Halo 2's every-game words; one on the round's start, a state
+/// Halo 2's HUD has no word for, is a loss and not drawn all game; the
+/// time left and the talking player take the words of their states.
+#[test]
+fn scoreboard_pieces_carry_halo_3s_gates() {
+    let text = |name: &str, states: &[&str]| Widget {
+        text: true,
+        bitmap: None,
+        string: Some("chud_out_a".into()),
+        ..widget(name, "text_simple", "zero", Some(place("parent", [1.0, 1.0], [0.0, -50.0], [1.0, 1.0])), states)
+    };
+    let at = || Some(place("bottom_right", [0.0; 2], [0.0; 2], [1.0; 2]));
+    let plan_of = |c: &str, w: Widget| plan_scoreboard(&Chud { collections: vec![collection(c, "undefined_use_parent", at(), vec![w])] });
+    // Halo 3's own: the collection's `variant_name_available` (the disc's
+    // `ui\chud\scoreboard`).
+    let named = plan_of("variant_name", text("variant_name", &["game_engine_state.variant_name_available"]));
+    assert!(named.losses.is_empty(), "{:?}", named.losses);
+    assert_eq!(named.pieces[0].state, retail::VARIANT_NAME.state);
+    let start = plan_of("variant_name", text("variant_name", &["game_engine_state.round_start_period"]));
+    assert!(start.pieces.is_empty() && start.losses[0].contains("round_start_period"), "{:?}", start.losses);
+    let always = plan_of("variant_name", text("variant_name", &["game_state.multi_team"]));
+    assert_eq!(always.pieces[0].state, retail::VARIANT_NAME.state);
+    let word = |s: &[u8; 20], at: usize| u16::from_le_bytes([s[at], s[at + 1]]);
+    // Time left: Halo 2's own words already ask for a time limit.
+    let time = plan_of("time_remaining", text("time", &["game_engine_state.time_left_available"]));
+    assert_eq!((word(&time.pieces[0].state, 6), word(&time.pieces[0].state, 14)), (0x40, 0x80));
+    // The talking player's name: Halo 2's own word D 0x800 already.
+    let speaker = plan_of("speaker_name", text("name", &["game_engine_state.talking_player_available"]));
+    assert_eq!(speaker.pieces[0].state, retail::TALKING_PLAYER.state);
+    // A state with no complement on a piece shown in every game: its bit alone.
+    let armed = plan_of("variant_name", text("variant_name", &["game_engine_state.arming_meter_available"]));
+    let s = armed.pieces[0].state;
+    assert_eq!([0, 2, 4, 6].map(|at| word(&s, at)), [0, 0, 0, 0x400]);
+    assert_eq!(word(&s, 8), 0x400, "still hidden on A 0x400");
+    // Two states Halo 2 cannot ask for together.
+    let either = plan_of("speaker_name", text("name", &["game_engine_state.arming_meter_available", "game_engine_state.time_left_available"]));
+    assert!(either.pieces.is_empty() && either.losses[0].contains("either"), "{:?}", either.losses);
+    // The viewer's score is in every multiplayer game: its words stay.
+    let friendly = scoreboard_state(
+        &collection("friendly_area", "undefined_use_parent", at(), vec![]),
+        &text("friendly_score", &["game_engine_state.friendly_score_available"]),
+        &retail::PLAYER_SCORE_TEXT,
+    );
+    assert_eq!(friendly, Ok(retail::PLAYER_SCORE_TEXT.state));
+}
+
+/// A row's backing is Halo 3's unfilled meter: the frame (blue 0) keeps
+/// its alpha, the inside (blue 1) fades to the row's unfilled alpha, a
+/// dark texel (green under a half) dims; the colour is the widget's.
+#[test]
+fn a_rows_backing_keeps_the_frame_and_fades_the_inside() {
+    // Texels of the disc's `scoreboard_meter` sequence 0: the top edge,
+    // the inside, the shadow under it.
+    let texels = [0xff, 0xde, 0x00, 0xff, 0xff, 0x99, 0xff, 0xb3, 0x9b, 0x29, 0x4c, 0xff];
+    let out = backing_texels(&texels, 0.4);
+    let alpha: Vec<u8> = out.chunks_exact(4).map(|t| t[3]).collect();
+    assert_eq!(alpha[0], 0xff, "the frame at its own alpha");
+    assert_eq!(alpha[1], (0xb3 as f32 * 0.4).round() as u8, "the inside at 0.4 of it");
+    let shadow = 255.0 * (1.0 - 0x4c as f32 / 255.0 * 0.6) * (2.0 * 0x29 as f32 / 255.0);
+    assert_eq!(alpha[2], shadow.round() as u8, "the shadow dimmed by its green");
+    assert!(out.chunks_exact(4).all(|t| t[..3] == [255; 3]), "white: the shader's colour is the row's");
+}
+
+/// The unfilled alpha is the custom scalar `scalar_output_d` names; an
+/// input or an animation there has no fixed value, and the row's backing
+/// is a named loss while its meter and score draw.
+#[test]
+fn a_rows_unfilled_alpha_is_its_named_custom_scalar() {
+    assert_eq!(unfilled_alpha(&row_render(0.5)), Ok(0.5));
+    let mut animated = row_render(0.5);
+    animated.scalars[3] = "flash_animation".into();
+    assert!(unfilled_alpha(&animated).unwrap_err().contains("flash_animation"));
+    let mut meter = widget("friendly_score", "meter_single_color", "s_b_friendly_score", Some(place("parent", [1.0, 1.0], [0.0; 2], [1.0; 2])), &[]);
+    meter.render = animated;
+    let row = collection("friendly_area", "undefined_use_parent", Some(place("s_b_friendly", [0.0; 2], [0.0; 2], [1.0; 2])), vec![meter]);
+    let plan = plan_scoreboard(&Chud { collections: vec![row] });
+    assert_eq!(plan.pieces.iter().map(|p| p.role).collect::<Vec<_>>(), [Role::Retail(&retail::PLAYER_SCORE)]);
+    assert!(plan.losses[0].contains("its backing"), "{:?}", plan.losses);
+}
+
+/// The backing takes its row meter's inputs, colour and words, through
+/// the shader that draws a texel's alpha in the widget's colour.
+#[test]
+fn a_rows_backing_is_fed_as_its_meter_in_the_rows_colour() {
+    for (b, m) in [(&retail::PLAYER_SCORE_BACKING, &retail::PLAYER_SCORE), (&retail::OTHER_PLAYER_SCORE_BACKING, &retail::OTHER_PLAYER_SCORE)] {
+        assert_eq!((b.inputs, b.special, b.state), (m.inputs, m.special, m.state));
+        assert_eq!(b.shader, "ui\\hud\\shaders\\widget_simple_custom");
+        assert!(Role::Retail(b).backing() && !Role::Retail(b).meter() && !Role::Retail(b).text());
+    }
+}
+
+/// Halo 3's `flahsy` as the disc's Spartan HUD has it: `chud_meter` on the
+/// shield, invisible while active, the `shields_out` flash on an empty
+/// shield, mirrored across its point, custom colour a `#ff1111`.
+fn flahsy() -> Widget {
+    let mut states = SHIELD_STATES.to_vec();
+    states.push("non_weapon_flash.shield_empty");
+    let mut w = widget("flahsy", "meter", "shield_amount", Some(place("parent", [1.02, 0.0], [0.0, -15.0], [1.7, 1.0])), &states);
+    w.active_animation = Some("ui\\chud\\animations\\invisible".into());
+    w.flashing_animation = Some("ui\\chud\\animations\\shields_out".into());
+    w.mirror = [true, false];
+    w.render.colours = ["custom_color_a"; 6].map(String::from);
+    w.render.custom[0] = [0xff, 0x11, 0x11];
+    w
+}
+
+#[test]
+fn the_empty_shields_glow_is_planned_mirrored_on_both_sides() {
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![flahsy()]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    assert_eq!(plan.pieces.len(), 2);
+    assert!(plan.pieces.iter().all(|p| p.role == Role::Glow && p.registration[1] == 0.5));
+    // The sprite's right edge on the point, and its copy's left edge.
+    assert!((plan.pieces[0].registration[0] - 1.01).abs() < 1e-6 && plan.pieces[0].flags == 0);
+    assert!((plan.pieces[1].registration[0] + 0.01).abs() < 1e-6 && plan.pieces[1].flags == 1);
+    assert_eq!(plan.pieces[0].scale, [1.7 * SCALE, SCALE]);
+}
+
+#[test]
+fn a_glow_in_another_colour_is_drawn_in_the_spartans_and_named() {
+    let mut w = flahsy();
+    // The Elite's: black filled side, its unfilled side the enemy crosshair red.
+    w.render.colours[2] = "crosshair_enemy".into();
+    w.render.colours[3] = "crosshair_enemy".into();
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![w]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert_eq!(plan.pieces.len(), 2);
+    assert!(plan.losses.len() == 1 && plan.losses[0].contains("#ff1111"), "{:?}", plan.losses);
+    // Without its flash it is no glow: a widget drawn only by a flash.
+    let mut w = flahsy();
+    w.flashing_animation = None;
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![w]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert!(plan.pieces.is_empty() && plan.losses[0].contains("drawn only by a flash"), "{:?}", plan.losses);
 }

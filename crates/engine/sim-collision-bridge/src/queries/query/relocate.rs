@@ -15,6 +15,7 @@ pub(super) fn nudge(
     structure: u32,
     index: i16,
     hit_bsp: Option<u32>,
+    wide_leaf: Option<u32>,
     record: &mut Record,
 ) -> Result<(), Bail> {
     let m = Read(&*g, (0, 0));
@@ -37,7 +38,9 @@ pub(super) fn nudge(
     };
     let mut pos = std::array::from_fn(|i| record.word(8 + 4 * i));
     let last = record.word(0x1c);
-    let model_leaf = record.word(0x4c);
+    // A hit on a wide definition BSP (docs/engine/wide-geometry.md) keeps
+    // its leaf beside the record; `+0x4c` is none.
+    let model_leaf = wide_leaf.unwrap_or(record.word(0x4c));
     if last == NONE && (model.is_none() || model_leaf == NONE) {
         return Ok(());
     }

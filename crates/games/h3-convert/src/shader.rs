@@ -56,7 +56,7 @@ pub const FOLIAGE_APPROXIMATED: &[&str] = &[
 ];
 
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
-/// diffuse (its specular a loss) or off. `material_3`'s drawn options are
+/// diffuse, diffuse with highlights, or off. `material_3`'s drawn options are
 /// the four-material ones ([`FOUR_MATERIAL_DIFFUSE`] and
 /// [`FOUR_MATERIAL_SPECULAR`]). Only four simultaneous layers exclude
 /// detail bumps. A fourth channel with a gap can still sample them.
@@ -82,8 +82,7 @@ fn terrain_specular(option: &str) -> bool {
 
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
-    "a diffuse_plus_specular layer's specular",
-    "simple (dynamic) lights",
+    "specular response to local simple lights",
 ];
 
 /// The picks the [`Family::Standard`] family draws: category and the
@@ -121,7 +120,7 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// The picks the [`Family::Halogram`] family draws (docs/games/h3/materials.md,
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
-    ("albedo", &["default", "constant_color"]),
+    ("albedo", &["default", "constant_color", "two_detail_overlay"]),
     ("self_illumination", &["simple", "illum_detail", "self_illum_times_diffuse", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
@@ -166,9 +165,6 @@ pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
         .filter(|(c, o, _)| picks.iter().any(|(pc, po)| pc == c && po == o))
         .map(|(.., why)| *why)
         .collect();
-    if picks.iter().any(|(c, o)| c.starts_with("material_") && terrain_specular(o)) {
-        out.push("a diffuse_plus_specular terrain layer: drawn diffuse only");
-    }
     if picks.iter().any(|(c, o)| c == "environment_map" && o == "dynamic") {
         out.push("a terrain's dynamic environment_map: drawn from its authored cube bitmap, not a cube made at run time");
     }
@@ -222,6 +218,14 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
                 if !allowed.contains(&picked) {
                     return Err(format!("{category}={picked}"));
                 }
+            }
+            // Detail 2 shares the overlay map slot. Detail 3 shares
+            // plasma's mask slot. Neither may replace a live sample.
+            if picks.iter().any(|(c, o)| c == "albedo" && o == "two_detail_overlay")
+                && picks.iter().any(|(c, o)| (c == "overlay" && o != "none")
+                    || (c == "self_illumination" && o == "plasma"))
+            {
+                return Err("two_detail_overlay shares a texture slot with overlay or plasma".into());
             }
             Ok(Family::Halogram)
         }
@@ -307,6 +311,8 @@ pub struct Params {
     /// Textures: name, the bitmap's path (`None`: none), the float
     /// constant holding its transform (`None`: none).
     pub textures: Vec<(String, Option<String>, Option<usize>)>,
+    /// The plasma mask's only component is stored in RGB by the texture pack.
+    pub plasma_mask_luminance: bool,
     /// `blend_mode` (`+0x68`): the index default.xex's blend setter takes
     /// (docs/games/h3/materials.md, "Blend modes").
     pub blend_mode: BlendMode,
@@ -458,13 +464,31 @@ impl Params {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 
+    fn terrain_lobe(&self, i: usize) -> Option<h3_tags::shader::TerrainSpecular> {
+        let scalar = |name| self.float(&format!("{name}_m_{i}")).map(|v| v[0])
+            .filter(|v| v.is_finite() && *v >= 0.0);
+        let tint = self.float(&format!("specular_tint_m_{i}"))?;
+        let blend = scalar("albedo_specular_tint_blend")?;
+        let power = scalar("specular_power")?;
+        scalar("fresnel_curve_steepness")?;
+        if power == 0.0 || blend > 1.0 || !tint[..3].iter().all(|v| v.is_finite() && *v >= 0.0) {
+            return None;
+        }
+        Some(h3_tags::shader::TerrainSpecular {
+            coefficient: scalar("specular_coefficient")?,
+            power,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            albedo_blend: blend,
+        })
+    }
+
     // The charted opaque branch masks the specular lobes with base alpha.
     // Keep the authored anti-shadow control even when it is nonzero.
     fn phong(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::TwoLobePhong> {
         let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
         if !has("material_model", "two_lobe_phong")
             || !has("specular_mask", "specular_mask_from_diffuse")
-            || !has("environment_mapping", "dynamic")
             || !has("blend_mode", "opaque")
             || self.blend_mode != BlendMode::OPAQUE
         {
@@ -472,13 +496,20 @@ impl Params {
         }
         let scalar = |name| self.float(name).map(|v| v[0]);
         let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
-        let [r, g, b] = rgb("env_tint_color")?;
-        let dynamic = [r, g, b, scalar("env_roughness_scale")?];
+        // The area and analytical lobes also exist without a cubemap.
+        let (dynamic, environment) = if has("environment_mapping", "dynamic") {
+            let [r, g, b] = rgb("env_tint_color")?;
+            (Some([r, g, b, scalar("env_roughness_scale")?]), scalar("environment_map_specular_contribution")?)
+        } else if has("environment_mapping", "none") {
+            (None, 0.0)
+        } else {
+            return None;
+        };
         let p = h3_tags::shader::TwoLobePhong {
             coefficient: scalar("specular_coefficient")?,
             area: scalar("area_specular_contribution")?,
             analytical: scalar("analytical_specular_contribution")?,
-            environment: scalar("environment_map_specular_contribution")?,
+            environment,
             normal_tint: rgb("normal_specular_tint")?,
             normal_power: scalar("normal_specular_power")?,
             glancing_tint: rgb("glancing_specular_tint")?,
@@ -486,12 +517,12 @@ impl Params {
             fresnel_steepness: scalar("fresnel_curve_steepness")?,
             albedo_blend: scalar("albedo_specular_tint_blend")?,
             anti_shadow: scalar("analytical_anti_shadow_control")?,
-            dynamic: Some(dynamic),
+            dynamic,
         };
         (p.rows()
             .into_iter()
             .flatten()
-            .chain(dynamic)
+            .chain(dynamic.into_iter().flatten())
             .all(|x| x.is_finite() && x >= 0.0)
             && p.normal_power > 0.0
             && p.glancing_power > 0.0
@@ -680,19 +711,24 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         weight("transparency_bias"),
                         0.0,
                     ];
-                    let mut ramps = [[0.0f32; 3]; 6];
-                    for (parameter, kind, ramp) in &params.animated {
-                        let at = ["waterfall_layer0", "waterfall_layer1", "waterfall_layer2"].iter().position(|n| *n == parameter.as_str());
-                        if let (Some(k), 5 | 6) = (at, kind) {
-                            ramps[2 * k + (*kind as usize - 5)] = *ramp;
-                        }
-                    }
-                    shader.scroll = ramps.iter().any(|r| r[2] > 0.0).then_some(ramps);
                     third = Some("waterfall_layer2");
                     Some("waterfall_layer1")
                 }
                 _ => None,
             };
+            // These are the three slots read with h3_scroll_xform. Resolve
+            // names before a plasma can reuse the third slot for its mask.
+            let first = if pick_of("albedo") == "waterfall" { "waterfall_layer0" } else { "detail_map" };
+            let slots = [Some(first), second, third];
+            let mut ramps = [[0.0; 3]; 6];
+            for (parameter, kind, ramp) in &params.animated {
+                if matches!(kind, 5 | 6)
+                    && let Some(k) = slots.iter().position(|&n| n == Some(parameter.as_str()))
+                {
+                    ramps[2 * k + (*kind as usize - 5)] = *ramp;
+                }
+            }
+            shader.scroll = ramps.iter().any(|r| r[2] > 0.0).then_some(ramps);
             let pick = pick_of("self_illumination");
             if pick != "off" && !pick.is_empty() {
                 let detail = pick == "illum_detail";
@@ -751,6 +787,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.color = color("color_medium").unwrap_or([0.0; 4]);
                         s.colors = [color("color_wide").unwrap_or([0.0; 4]), color("color_sharp").unwrap_or([0.0; 4])];
                         s.scalars[0..3].copy_from_slice(&[scalar("thinness_medium"), scalar("thinness_wide"), scalar("thinness_sharp")]);
+                        s.scalars[3] = f32::from(params.plasma_mask_luminance);
                         // The alpha mask map takes the third map's slot.
                         third = Some("alpha_mask_map");
                     }
@@ -986,7 +1023,12 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     continue;
                 }
                 let (b, d, n) = (format!("base_map_m_{i}"), format!("detail_map_m_{i}"), format!("bump_map_m_{i}"));
-                let diffuse = terrain_specular(pick).then(|| params.float(&format!("diffuse_coefficient_m_{i}"))).flatten();
+                let diffuse = if terrain_specular(pick) {
+                    shader.terrain_specular[i] = params.terrain_lobe(i);
+                    params.float(&format!("diffuse_coefficient_m_{i}"))
+                } else {
+                    None
+                };
                 let l = layer([&b, &d, &n], texture(&n).is_some_and(|(p, _)| p.is_some()), diffuse, &mut bitmaps);
                 shader.layers.push(l);
             }
@@ -1013,8 +1055,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             // and each layer's contribution, Fresnel steepness and
             // specular tint (docs/games/h3/materials.md, "The terrain
             // family"). A dynamic one whose bitmap is missing draws none.
-            if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
-                let path = texture("environment_map").and_then(|(p, _)| p);
+            // Even a material without a cube shares the tint and Fresnel
+            // constants with the highlights (e.g. riverworld_ground).
+            let cube = picks.iter().any(|(c, o)| c == "environment_map" && o != "none");
+            if cube || shader.terrain_specular.iter().any(Option::is_some) {
+                let path = if cube { texture("environment_map").and_then(|(p, _)| p) } else { None };
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
                     cubes.push(p.clone());
@@ -1222,11 +1267,16 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
                 params.frames.push((name.clone(), sid(m, o.int("input_name").unwrap_or(0))));
             }
         }
-        let path = v
+        let bitmap = v
             .tag_ref("bitmap_reference")
-            .filter(|r| !r.datum.is_none())
-            .and_then(|r| m.tag_name(r.datum))
-            .map(str::to_owned);
+            .filter(|r| !r.datum.is_none());
+        if name == "alpha_mask_map" && let Some(reference) = bitmap {
+            use h3_map::bitmap::{Bitmap, Format};
+            let mask = Bitmap::read(&m.read_typed(reference.datum)?)?;
+            params.plasma_mask_luminance = mask.images.first()
+                .is_some_and(|im| matches!(im.format, Format::Y8 | Format::R8));
+        }
+        let path = bitmap.and_then(|r| m.tag_name(r.datum)).map(str::to_owned);
         let transform = v
             .int("texture_transform_constant_index")
             .and_then(|i| usize::try_from(i).ok());

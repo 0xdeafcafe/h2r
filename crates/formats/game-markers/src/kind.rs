@@ -226,7 +226,7 @@ impl Build {
         let radius = if class == Item::Vehicle { 1.0 } else { PAD };
         self.pad(radius, false);
         // Halo 3 Forge's start-location cone, where the item comes back.
-        self.put(Part::Pad, false, |m, c| shapes::start_cone(m, c));
+        self.put(Part::Pad, false, shapes::start_cone);
         match class {
             Item::Weapon => self.facing(PAD, PAD + 0.20, false),
             Item::Vehicle => self.facing(1.0, 1.4, false),
@@ -749,11 +749,11 @@ impl Kind {
             Kind::Hill(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
                 // Halo 3 Forge's ground marker inside the plasma boundary.
-                b.put(Part::Body, false, |m, c| shapes::stake(m, c));
+                b.put(Part::Body, false, shapes::stake);
             }
             Kind::Territory(area) | Kind::Site(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
-                b.put(Part::Body, false, |m, c| shapes::stake(m, c));
+                b.put(Part::Body, false, shapes::stake);
             }
             Kind::TeleporterSender => {
                 Self::portal(&mut b);

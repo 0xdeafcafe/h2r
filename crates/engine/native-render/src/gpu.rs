@@ -389,6 +389,11 @@ impl PassStencil {
 #[derive(Default)]
 pub struct WorldSelection {
     pub texaccum: Option<(u32, u32)>,
+    /// A mirror or probe sharing the view's lighting and exposure
+    /// ([`crate::family::ShaderFamily::replay_write`]).
+    pub replay: bool,
+    /// A selected family material requests a live environment cube.
+    pub live_probe: bool,
     spans: Vec<(usize, usize, usize)>,
     pub(crate) materials: HashMap<u16, MaterialUse>,
     pub(crate) vertices: HashSet<(u16, Option<u32>)>,
@@ -450,7 +455,7 @@ impl WorldSelection {
 }
 
 pub struct GpuWorld {
-    part_slots: std::collections::HashMap<(Owner, u8), usize>,
+    part_slots: std::collections::HashMap<(Owner, u32), usize>,
     /// Each level batch by the batch it is over and its shader level
     /// ([`World::level_batches`]).
     level_batches: std::collections::HashMap<(usize, u8), usize>,
@@ -1434,12 +1439,15 @@ impl GpuWorld {
                 .entry(cut_key)
                 .or_insert_with(|| {
                     let none = crate::sun_casters::Cutout {
-                        width: 1,
-                        height: 1,
-                        alpha: vec![255],
-                        transform: [1.0, 1.0, 0.0, 0.0],
-                        address: [crate::sun_casters::CutoutAddress::Repeat; 2],
-                        linear: false,
+                        map: crate::sun_casters::CutoutMap {
+                            width: 1,
+                            height: 1,
+                            alpha: vec![255],
+                            transform: [1.0, 1.0, 0.0, 0.0],
+                            address: [crate::sun_casters::CutoutAddress::Repeat; 2],
+                            linear: false,
+                        },
+                        multiply: None,
                         compare: crate::sun_casters::AlphaCompare::Always,
                         reference: 0,
                     };
@@ -1574,6 +1582,38 @@ impl GpuWorld {
     pub fn world(&self) -> &World {
         &self.world
     }
+
+    /// The surfaces among the transparent `parts` (docs/engine/native-render/objects/native-particles.md,
+    /// "Surfaces in front"): each part this world holds whose material
+    /// does more than add light ([`GpuWorld::is_surface`]), as its range of
+    /// the world's indices over the world-space vertex buffer. `None` when
+    /// none is.
+    pub fn surfaces(&self, parts: impl IntoIterator<Item = (Owner, u32)>) -> Option<crate::surface_depth::Surfaces> {
+        let ranges: Vec<std::ops::Range<u32>> = parts
+            .into_iter()
+            .filter_map(|(owner, part)| self.world.transparent(owner, part))
+            .filter(|t| t.index_count > 0 && self.is_surface(t.material))
+            .map(|t| t.first_index..t.first_index + t.index_count)
+            .collect();
+        (!ranges.is_empty()).then(|| crate::surface_depth::Surfaces { vertices: self.vertices.clone(), indices: self.indices.clone(), ranges })
+    }
+
+    /// Whether a transparent part of `material` is a surface: a family's
+    /// material by the blend its pipeline is made with
+    /// ([`crate::family::ShaderFamily::described`]), another by its layer-15
+    /// passes ([`FogSet`]); either way, one that only adds light is not
+    /// (`crate::surface_depth::adds_light`). A material neither knows is not.
+    pub fn is_surface(&self, material: u16) -> bool {
+        let stencil = wgpu::StencilState::default();
+        let (colour, depth) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth24PlusStencil8);
+        if let Some(family) = self.programs.as_ref().and_then(|p| p.families().find(|f| f.has(material))) {
+            return family
+                .described(material, colour, depth, &stencil)
+                .is_some_and(|key| !crate::surface_depth::adds_light(key.color_target.blend));
+        }
+        self.layer(crate::layers_load::TRANSPARENT_LAYER).and_then(|set| set.adds_light(material)) == Some(false)
+    }
+
 
     /// The installed family `T` with what it draws on: `f` gets the family,
     /// the world and the world's program vertex and index buffers. `None`
@@ -1840,7 +1880,7 @@ impl GpuWorld {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         stencil: &gfx::state::StencilState,
@@ -1862,7 +1902,7 @@ impl GpuWorld {
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         stencil: &gfx::state::StencilState,
@@ -1897,7 +1937,7 @@ impl GpuWorld {
     pub fn culled_layer_draws(
         &mut self, layer: u8, uploads: &gfx::ring::SubmissionUploads, device: &wgpu::Device, queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat, depth_format: wgpu::TextureFormat, target_size: (u32, u32),
-        runs: &[&[(Owner, u8)]], view: &ViewInputs, fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
+        runs: &[&[(Owner, u32)]], view: &ViewInputs, fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         stencil: &gfx::state::StencilState, samples: &crate::fog_gpu::LayerSamples, camera: &RenderCamera,
         occlusion: Option<(&wgpu::Texture, &RenderCamera, PassViewport, u64)>,
         sampled: &HashMap<u8, wgpu::TextureView>,
@@ -1982,7 +2022,7 @@ impl GpuWorld {
         target_size: (u32, u32),
         viewport: [f32; 4],
         target_copy: gfx::external::TargetCopy,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         sampled: &[Option<wgpu::TextureView>],
     ) -> usize {
         let Some([x, y, w, h]) = viewport_scissor(viewport, target_size) else { return 0 };
@@ -2041,7 +2081,7 @@ impl GpuWorld {
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
         viewport: [f32; 4],
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         sampled: &[Option<wgpu::TextureView>],
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
@@ -2081,7 +2121,7 @@ impl GpuWorld {
         target_size: (u32, u32),
         viewport: [f32; 4],
         target_copy: gfx::external::TargetCopy,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         sampled: &[Option<wgpu::TextureView>],
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
@@ -2187,7 +2227,7 @@ impl GpuWorld {
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
         viewport: [f32; 4],
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
     ) -> usize {
         let Self { fog, program_vertices, indices, .. } = self;
         let Some(set) = fog.as_mut() else { return 0 };
@@ -2240,7 +2280,7 @@ impl GpuWorld {
         depth: &wgpu::TextureView,
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &crate::fog_gpu::LayerSamples,
     ) -> usize {
         self.encode_layer_stencil(layer, device, encoder, color, color_format, depth, depth_format,
@@ -2259,7 +2299,7 @@ impl GpuWorld {
         depth: &wgpu::TextureView,
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &crate::fog_gpu::LayerSamples,
         stencil: &PassStencil,
     ) -> usize {
@@ -2279,7 +2319,7 @@ impl GpuWorld {
         layer: u8,
         device: &wgpu::Device,
         sampled: &HashMap<u8, wgpu::TextureView>,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
     ) -> Result<(), &'static str> {
         match self.layers.get_mut(&layer) {
             Some(set) => set.supply(device, sampled, selected),
@@ -2296,9 +2336,9 @@ impl GpuWorld {
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &crate::fog_gpu::LayerSamples,
-    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+    ) -> Vec<((Owner, u32), Option<u16>, &'static str)> {
         self.layer_refused_stencil(layer, device, color_format, depth_format, selected, samples, &PassStencil::default())
     }
 
@@ -2309,10 +2349,10 @@ impl GpuWorld {
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &crate::fog_gpu::LayerSamples,
         stencil: &PassStencil,
-    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+    ) -> Vec<((Owner, u32), Option<u16>, &'static str)> {
         let Some(set) = self.layers.get_mut(&layer) else {
             return selected.iter().map(|&k| (k, None, "the layer has no set")).collect();
         };
@@ -2329,7 +2369,7 @@ impl GpuWorld {
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
         viewport: [f32; 4],
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         view: &ViewInputs,
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         samples: &crate::fog_gpu::LayerSamples,
@@ -2442,13 +2482,13 @@ impl GpuWorld {
     /// on this attachment pair, including the per-placement uniform offset.
     pub fn prepare_parts(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
-        parts: &[(Owner, u8)], camera: &RenderCamera,
+        parts: &[(Owner, u32)], camera: &RenderCamera,
     ) -> bool {
         self.select_parts(parts, camera).is_some_and(|selection| self.prepare_selection(device, color, depth, &selection))
     }
 
     /// Resolve this guest list against the current BSP and camera, once for all target copies.
-    pub fn select_parts(&self, parts: &[(Owner, u8)], camera: &RenderCamera) -> Option<WorldSelection> {
+    pub fn select_parts(&self, parts: &[(Owner, u32)], camera: &RenderCamera) -> Option<WorldSelection> {
         let frustum = Self::cull_frustum(camera, self.has_programs());
         let selection = self.select_unculled(parts)?;
         selection.spans.iter().flat_map(|&(_, first, end)| first..end)
@@ -2459,7 +2499,7 @@ impl GpuWorld {
     /// The guest's list as it is, every part kept whatever the camera sees:
     /// for a game view the GPU culls ([`GpuWorld::culled_selection_draws`]).
     /// `None` for a part the world does not hold or one with no triangles.
-    pub fn select_unculled(&self, parts: &[(Owner, u8)]) -> Option<WorldSelection> {
+    pub fn select_unculled(&self, parts: &[(Owner, u32)]) -> Option<WorldSelection> {
         self.select_unculled_at(parts, &HashMap::new())
     }
 
@@ -2469,7 +2509,7 @@ impl GpuWorld {
     /// (`frame_scene::FrameScene::structure_levels`). `None` too for a
     /// part at a level its material has no level batch for
     /// ([`Self::has_level`]).
-    pub fn select_unculled_at(&self, parts: &[(Owner, u8)], levels: &HashMap<(Owner, u8), u8>) -> Option<WorldSelection> {
+    pub fn select_unculled_at(&self, parts: &[(Owner, u32)], levels: &HashMap<(Owner, u32), u8>) -> Option<WorldSelection> {
         let mut selection = WorldSelection::default();
         for part in parts {
             let &slot = self.part_slots.get(part)?;
@@ -2477,7 +2517,11 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            let family = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
+            let family = self.programs.as_ref().and_then(|p| p.families().find(|f| f.has(draw.material)));
+            if !selection.live_probe {
+                selection.live_probe = family.is_some_and(|f| f.live_probe(draw.material));
+            }
+            let family = family.is_some();
             match levels.get(part).copied().unwrap_or(0) {
                 0 => selection.push(slot, draw, family),
                 level => {
@@ -2491,7 +2535,7 @@ impl GpuWorld {
 
     /// The material part `part` draws with at level 0; `None` for a part
     /// the world does not hold.
-    pub fn part_material(&self, part: (Owner, u8)) -> Option<u16> {
+    pub fn part_material(&self, part: (Owner, u32)) -> Option<u16> {
         self.part_slots.get(&part).map(|&slot| self.world.draws[slot].material)
     }
 
@@ -2537,7 +2581,7 @@ impl GpuWorld {
     /// stage has no layer 1 of its own, so the accumulation target holds
     /// nothing for those pixels, and a section drawn without some of its
     /// parts is drawn half.
-    pub fn display_complete_parts(&self, parts: &[(Owner, u8)]) -> Vec<(Owner, u8)> {
+    pub fn display_complete_parts(&self, parts: &[(Owner, u32)]) -> Vec<(Owner, u32)> {
         complete_owners(parts, |part| {
             let &slot = self.part_slots.get(part)?;
             let material = self.world.draws[slot].material;
@@ -2606,7 +2650,7 @@ impl GpuWorld {
 
     /// `parts` without those drawn with one of `materials` (at level 0,
     /// [`Self::part_material`]), in order.
-    pub fn without_materials(&self, parts: &[(Owner, u8)], materials: &[(u16, String)]) -> Vec<(Owner, u8)> {
+    pub fn without_materials(&self, parts: &[(Owner, u32)], materials: &[(u16, String)]) -> Vec<(Owner, u32)> {
         parts
             .iter()
             .copied()
@@ -3488,7 +3532,7 @@ fn encode_set(
     depth_format: wgpu::TextureFormat,
     target_size: (u32, u32),
     viewport: [f32; 4],
-    selected: &[(Owner, u8)],
+    selected: &[(Owner, u32)],
     samples: &crate::fog_gpu::LayerSamples,
     stencil: &PassStencil,
 ) -> usize {
@@ -3778,7 +3822,7 @@ mod tests {
 
 /// The parts of every owner whose parts all pass `drawable` (`None`: not
 /// loaded), in their given order.
-fn complete_owners(parts: &[(Owner, u8)], drawable: impl Fn(&(Owner, u8)) -> Option<bool>) -> Vec<(Owner, u8)> {
+fn complete_owners(parts: &[(Owner, u32)], drawable: impl Fn(&(Owner, u32)) -> Option<bool>) -> Vec<(Owner, u32)> {
     let refused: HashSet<Owner> = parts.iter()
         .filter(|part| drawable(part) != Some(true))
         .map(|&(owner, _)| owner)

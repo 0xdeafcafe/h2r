@@ -18,7 +18,8 @@
 //! Triangles are put in Halo 2's winding as the structure's are: counter-
 //! clockwise about their first vertex's normal, decided once for the whole
 //! model by majority ([`wind`]). A model whose meshes name more than one
-//! compression record per mesh, a part naming a material the model lacks,
+//! compression record per mesh, a part naming a material the model lacks
+//! (a part of material -1 draws nothing and is left out),
 //! and a skinned vertex naming a node the model lacks are errors. Actor attachments
 //! become a model variant region. Other instance placements and each
 //! mesh's PRT stream (checked by
@@ -152,29 +153,34 @@ fn indexed_buffers(
     path: &str,
     index: usize,
     rows: &[(String, h3_map::resource::ResourceData)],
+    local: Option<&h3_map::resource::ResourceData>,
     losses: &mut Vec<String>,
 ) -> Result<geometry::Buffers> {
     let Some((first, rest)) = rows.split_first() else {
         return Err(invalid(format!("{path}: empty render geometry resource {index}, no exact disc index match")));
     };
-    let read = |(origin, data): &(String, h3_map::resource::ResourceData)| {
-        geometry::read_buffers(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
+    let agrees = |data: &h3_map::resource::ResourceData| {
+        data.root == first.1.root && data.definition == first.1.definition && data.fixups == first.1.fixups
     };
-    let buffers = read(first)?;
+    if local.is_some_and(|r| !agrees(r)) {
+        return Err(invalid(format!("{path}: geometry resource {index} definition disagrees with {}", first.0)));
+    }
+    let hash = |(origin, data): &(String, h3_map::resource::ResourceData)| {
+        geometry::buffer_hash(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
+    };
+    let digest = hash(first)?;
     for other in rest {
-        if first.1.root != other.1.root
-            || first.1.definition != other.1.definition
-            || first.1.fixups != other.1.fixups
-            || read(other)? != buffers
-        {
+        if !agrees(&other.1) || hash(other)? != digest {
             return Err(invalid(format!(
                 "{path}: ambiguous geometry for empty resource {index}: {} and {} disagree",
                 first.0, other.0
             )));
         }
     }
+    // Decode one copy only after all matching sources agree.
+    let buffers = geometry::read_buffers(&first.1)?;
     let sources = rows.iter().map(|(origin, _)| origin.as_str()).collect::<Vec<_>>().join(", ");
-    losses.push(format!("empty render geometry resource {index}: exact disc buffers from {sources}"));
+    losses.push(format!("empty render geometry resource {index}: exact disc buffers from {sources} (SHA-256 {digest})"));
     Ok(buffers)
 }
 
@@ -299,12 +305,26 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
     let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
         && let Some(resources) = &set.resources
     {
+        // A vacant slot has no definition to corroborate a zero checksum.
+        // Stripped segments below retain that independent check.
+        if int(r, "import_info_checksum")? == 0 {
+            return Err(invalid(format!("{path}: vacant geometry resource {index} without an import checksum")));
+        }
         let rows = resources.model_geometry(&path, &tag)?;
-        indexed_buffers(&path, index, &rows, &mut out.losses)?
+        indexed_buffers(&path, index, &rows, None, &mut out.losses)?
     } else {
         let geo = resource_of(&zone, id, datum, "render model geometry")?;
         let play = set.main.play()?;
-        geometry::read_buffers(&set.read_resource(&zone, &play, geo)?)?
+        let data = set.read_resource(&zone, &play, geo)?;
+        let entry = &zone.resources[geo];
+        if entry.salt == (datum >> 16) as u16 && entry.stripped_geometry(&zone, &play)
+            && let Some(resources) = &set.resources
+        {
+            let rows = resources.model_geometry(&path, &tag)?;
+            indexed_buffers(&path, geo, &rows, Some(&data), &mut out.losses)?
+        } else {
+            geometry::read_buffers(&data)?
+        }
     };
     for (i, (s, d)) in block(r, "meshes")?.iter().zip(&defs).enumerate() {
         let ty = int(s, "vertex_type")?;
@@ -502,6 +522,9 @@ pub fn stream_colour(c: [f32; 3]) -> VertexColour {
     [b(c[2]), b(c[1]), b(c[0]), 255]
 }
 
+/// A mesh part's material index for none: the part is not drawn.
+const NO_MATERIAL: i16 = -1;
+
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one
 /// per mesh part, split where a section would pass [`SECTION_LIMIT`]
 /// vertices or indices.
@@ -517,7 +540,9 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
     };
     let (mut verts, mut indices) = (0usize, 0usize);
     for m in meshes {
-        for p in &m.mesh.parts {
+        // A part with no material (-1) draws nothing in Halo 3: an
+        // invisible blocker's mesh. It has no Halo 2 part either.
+        for p in m.mesh.parts.iter().filter(|p| p.material != NO_MATERIAL) {
             let mut b = Building::new(p.material, m.node);
             for t in &p.triangles {
                 let new = t.iter().filter(|i| !b.map.contains_key(i)).count();
@@ -590,7 +615,7 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
             .mesh
             .parts
             .iter()
-            .find(|p| p.material < 0 || p.material as usize >= model.materials.len())
+            .find(|p| p.material != NO_MATERIAL && (p.material < 0 || p.material as usize >= model.materials.len()))
         {
             return Err(invalid(format!(
                 "{}: mesh {i} part material {} of {}",
