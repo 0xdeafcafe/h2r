@@ -11,8 +11,9 @@
 //!
 //! must give the same picture: an unlit floor, a lightmapped floor under
 //! Retail (the retail page), under Dynamic with our bake bound
-//! (the cluster light ignores the baked ambient), and under Dynamic with
-//! no bake (the sky's sun, live, with the shadow at two sun angles).
+//! (the page's share at the authored daylight, and the cluster light alone;
+//! both ignore the baked ambient), and under Dynamic with no bake (the
+//! sky's sun, live, with the shadow at two sun angles).
 //! The 3D sky's planet draws in Studio's frame and a sun behind it
 //! dims the floor. No retail data: the level, its programs, its bake and
 //! its colours are invented here.
@@ -274,9 +275,29 @@ fn studios_view_draws_the_games_picture_of_the_level() {
     assert!(off <= total / 1000, "Studio's view and the game's frame differ in {off} of {total} pixels");
 }
 
-/// A lightmapped floor: under Retail both draw the retail page (orange),
-/// and under Dynamic both draw the sky and cluster light even with a
-/// custom bake bound. Changing the baked ambient cannot tint that light.
+/// `dynamic.detail` (the page's share of Dynamic at the authored daylight,
+/// docs/engine/native-render/lighting/dynamic-cluster-light.md) at `share`
+/// while held, back to its default when dropped, a failed assert included.
+struct Detail;
+
+impl Detail {
+    fn at(share: f32) -> Self {
+        native_render::cluster_light::dials::set_detail(share);
+        Self
+    }
+}
+
+impl Drop for Detail {
+    fn drop(&mut self) {
+        native_render::cluster_light::dials::set_detail(native_render::cluster_light::dials::DETAIL);
+    }
+}
+
+/// A lightmapped floor: under Retail both draw the retail page (orange).
+/// Under Dynamic with a custom bake bound, both keep the map's page as its
+/// share at the authored daylight (`dynamic.detail`), and with that share
+/// at 0 both draw the sky and cluster light alone. Changing the baked
+/// ambient cannot tint either.
 #[test]
 fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     let _one = one_look();
@@ -291,17 +312,25 @@ fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     let off = differing(&a, &b);
     assert!(off <= total / 1000, "Retail: Studio's view and the game's frame differ in {off} of {total} pixels");
 
-    // Opposite baked colours must produce the same Dynamic light.
+    // Opposite baked colours must produce the same Dynamic light, with the
+    // page's share (the default) and without it (the cluster light alone).
     let bake = invented_bake([0.05, 0.1, 0.4]);
-    let (a, b) = both(&ctx, &mut renderer, &game, Some(&bake), &look());
-    let px = centre(&a);
-    assert!(px[2] > px[0] && px[2] > 20, "Dynamic draws the blue open sky: {px:?}");
     let warm = invented_bake([0.8, 0.1, 0.01]);
-    let (warm_a, warm_b) = both(&ctx, &mut renderer, &game, Some(&warm), &look());
-    assert_eq!(centre(&warm_a), px, "the game ignores the baked ambient");
-    assert_eq!(centre(&warm_b), centre(&b), "Studio ignores the baked ambient");
-    let off = differing(&a, &b);
-    assert!(off <= total / 1000, "Dynamic with our bake: Studio's view and the game's frame differ in {off} of {total} pixels");
+    for (share, which) in [(native_render::cluster_light::dials::DETAIL, "the page's share"), (0.0, "cluster light alone")] {
+        let _detail = Detail::at(share);
+        let (a, b) = both(&ctx, &mut renderer, &game, Some(&bake), &look());
+        let px = centre(&a);
+        if share > 0.0 {
+            assert!(px[0] > px[2] + 40, "Dynamic at the authored daylight keeps the retail page's orange: {px:?}");
+        } else {
+            assert!(px[2] > px[0] && px[2] > 20, "Dynamic's cluster light alone draws the blue open sky: {px:?}");
+        }
+        let (warm_a, warm_b) = both(&ctx, &mut renderer, &game, Some(&warm), &look());
+        assert_eq!(centre(&warm_a), px, "{which}: the game ignores the baked ambient");
+        assert_eq!(centre(&warm_b), centre(&b), "{which}: Studio ignores the baked ambient");
+        let off = differing(&a, &b);
+        assert!(off <= total / 1000, "Dynamic with our bake, {which}: Studio's view and the game's frame differ in {off} of {total} pixels");
+    }
 }
 
 /// A 16 unit floor at z 0 and a 4 unit roof at z 4 over the origin, both
@@ -340,10 +369,15 @@ fn centre_light(rgba: &[u8]) -> u32 {
 /// and not under a low one from the side, and Studio's view draws the
 /// game's picture at both. Pins the sun frame's writes in
 /// `GameWorldDraw::encoded`: without them the block stays as made, with
-/// no sun, no shadow and one picture at every hour.
+/// no sun, no shadow and one picture at every hour. Drawn with the page's
+/// share (`dynamic.detail`) at 0: at the authored sun the page carries the
+/// static world's shade and the cascades subtract only moving casters'
+/// (dynamic-cluster-light.md), and this floor's invented page is one
+/// colour, so the roof's shade is the live light's alone.
 #[test]
 fn dynamic_follows_the_sun_with_the_cascades_shadow() {
     let _one = one_look();
+    let _detail = Detail::at(0.0);
     let Some(ctx) = adapter() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
