@@ -368,6 +368,35 @@ impl sim_tick::Seam for WorldSeam {
     ) -> Result<(), guest_layout::memory::MemFault> {
         crate::world::import_callout(callee.writes, world, m)
     }
+
+    /// A `Port` row's [`before`](Self::before) over the world lent to the
+    /// row (the object walks): `WORLD` holds the placeholder meanwhile.
+    fn bracket_before(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::scatter_dirty(row.seam_before(), world, m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
+        }
+        Ok(())
+    }
+
+    /// A `Port` row's [`after`](Self::after) over the lent world.
+    fn bracket_after(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::import_stores(row.writes, world, &mut *m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
+        }
+        Ok(())
+    }
 }
 
 /// The process's World ([`crate::world::WORLD`]) as the driver lends it to a
@@ -498,6 +527,8 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        // The object rows' biped and creature post updates (`sim_object_update`).
+        crate::sim_object_update::register_unit_posts();
         engine::tick_phases::object_walks::BATCH_READS.store(
             b.switches().implementation("sim.tick-walks", true),
             std::sync::atomic::Ordering::Relaxed,
@@ -669,6 +700,8 @@ pub(crate) mod tests {
         // The Havok heap's globals (`sim_havok::heap::GLOBALS`): all 0, no heap reserved.
         g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
         seats_globals(&mut g, zero);
+        // The object rows walk an empty pool.
+        engine::tick_phases::object_walks::test_idle(&mut g);
         g
     }
 
@@ -776,6 +809,29 @@ pub(crate) mod tests {
         p.callees().iter().any(|c| c.entry == p.entry)
     }
 
+    /// The deferred fire `fd910` and the collector `bf380`: the object rows'
+    /// callouts over the empty pool (`object_walks::test_idle`).
+    const WALK_CALLOUTS: [u32; 2] = [0x000f_d910, 0x000b_f380];
+
+    /// The guest calls of the rows in table order: each guest-called row's
+    /// entry, and the object rows' callouts over the empty pool (the post
+    /// walk's deferred fire; the final walk's deferred fire and collector).
+    fn phase_calls() -> Vec<u32> {
+        use engine::tick_phases::object_walks::{FINALIZE, POST};
+        let mut calls = Vec::new();
+        for p in SYSTEMS {
+            if !matches!(p.run, sim_tick::Run::World(_)) || own_callee(p) {
+                calls.push(p.entry);
+            }
+            match p.entry {
+                POST => calls.push(WALK_CALLOUTS[0]),
+                FINALIZE => calls.extend(WALK_CALLOUTS),
+                _ => {}
+            }
+        }
+        calls
+    }
+
     fn tick(from: u32) -> (entry::testing::Run, &'static Mutex<Ledger>) {
         tick_with(from, 1, 1)
     }
@@ -790,7 +846,7 @@ pub(crate) mod tests {
         // Row 1 is a `World` row: over an empty world its system calls the
         // prologue and the co-op walk, as callouts, before the first guest row.
         want.extend(PLAYERS_CALLOUTS);
-        want.extend(called().iter().map(|p| p.entry));
+        want.extend(phase_calls());
         // The seats' `World` rows come after the last guest row (the game
         // save's update); first person calls nothing with no mapped user, and
         // the HUD's four callees are its callouts.
@@ -820,12 +876,16 @@ pub(crate) mod tests {
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
             let hud = hud_callouts().contains(&c.target);
+            let walk = WALK_CALLOUTS.contains(&c.target);
             // The HUD keeps the saved `esi` (a 4 byte frame) under its return
             // address; its reserve covers the frame rounded up to 16, as scratch does.
             let reserve = if callout {
                 sim_tick::GUEST_RESERVE + 0x200
             } else if hud {
                 sim_tick::below(4)
+            } else if walk {
+                // The object walks' frame word under the tick's reserve.
+                sim_tick::GUEST_RESERVE + 4
             } else {
                 sim_tick::GUEST_RESERVE
             };
@@ -837,7 +897,7 @@ pub(crate) mod tests {
         let opened = 1 + open_callouts(true).len();
         let prologue = &run.calls[opened];
         assert_eq!((prologue.target, prologue.ecx), (PLAYERS_CALLOUTS[0], Some(RECORD)));
-        let phases = &run.calls[opened + PLAYERS_CALLOUTS.len()..][..called().len()];
+        let phases = &run.calls[opened + PLAYERS_CALLOUTS.len()..][..phase_calls().len()];
         for c in phases {
             assert_eq!((c.args.len(), c.ecx, c.ebx), (0, None, Some(RECORD)), "{:#x}", c.target);
         }
@@ -867,7 +927,7 @@ pub(crate) mod tests {
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
         let opened = 1 + open_callouts(true).len();
-        assert_eq!(run.calls.len(), opened + PLAYERS_CALLOUTS.len() + called().len() + hud_callouts().len() + 1);
+        assert_eq!(run.calls.len(), opened + PLAYERS_CALLOUTS.len() + phase_calls().len() + hud_callouts().len() + 1);
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -1116,10 +1176,13 @@ pub(crate) mod tests {
         // row 1 over an empty world calls the prologue and the co-op walk, and the
         // recorder sees each as a row, before and after. The engine's update
         // is a `World` row whose callee is the lifted function of its own
-        // entry: its callout is seamed under that name.
+        // entry: its callout is seamed under that name. The object rows are
+        // `World` rows bracketed by the row's own seam (`Seam::bracket_before`,
+        // whose default is `before`); their callouts have none.
+        let bracketed = |row: &sim_tick::System| engine::tick_phases::object_walks::is_row(row.entry);
         let expected: Vec<_> = SYSTEMS
             .iter()
-            .filter(|row| row.is_seam() || own_callee(row))
+            .filter(|row| row.is_seam() || own_callee(row) || bracketed(row))
             .flat_map(|row| [(true, row.name), (false, row.name)])
             .collect();
         let callouts = [
@@ -1144,7 +1207,7 @@ pub(crate) mod tests {
             log,
             callouts.into_iter().chain(expected.iter().copied()).chain(hud).chain(close).collect::<Vec<_>>()
         );
-        assert_eq!(expected.len(), 2 * called().len());
+        assert_eq!(expected.len(), 2 * (called().len() + 3));
         for row in SYSTEMS {
             // The sound history is its own typed store, imported and scattered by
             // its phase: the row writes no store a seam would copy back.

@@ -3,13 +3,14 @@
 //! level's pose and after-root) and `dd990` (the biped level's post update)
 //! in Rust, in the order retail's object update calls them (the node
 //! matrices' pose and after-root, then the type post update), and never
-//! calls their retail addresses.
+//! calls their retail addresses. A vehicle runs the unit's two, then its
+//! own pose `f0f50`, all as Rust.
 
 use std::collections::HashMap;
 
 use super::*;
 use crate::lights::block_on;
-use crate::poses_crate::{CHANNEL_EVALUATE, LOOKUP};
+use crate::poses_crate::{CHANNEL_EVALUATE, LOOKUP, VEHICLE_FRAME, VEHICLE_POSE_CHANNELS};
 
 const ARRAY: u32 = 0x0060_0000;
 const DATA_AT: u32 = 0x0060_0100;
@@ -69,7 +70,7 @@ impl UpdateHost for Fake {
         self.log.push(Event::Compose);
     }
     async fn creature_post_update(&mut self, entry: u32, object: u32) {
-        panic!("a biped reached the creature's post update ({entry:#x}, {object:#x})");
+        panic!("a unit reached the creature's post update ({entry:#x}, {object:#x})");
     }
     async fn biped_post_update(&mut self, entry: u32, object: u32) {
         self.log.push(Event::BipedPost(entry, object));
@@ -78,23 +79,39 @@ impl UpdateHost for Fake {
 
 /// Slot 1 a biped (type 0) whose descriptor's levels (object, unit, biped)
 /// hold retail's functions: the unit's pose and after-root, the biped's
-/// post update. The rest of memory reads 0, so `112070` evaluates its base
-/// channel first (`U+9c` not none) and `112dc0` looks its parent up first
-/// (`U+28` not none).
+/// post update. See [`unit_world`].
 fn biped() -> Fake {
+    let mut f = unit_world(Kind::Biped);
+    f.put(LEVELS + 0x200 + POST_SLOT, points::BIPED_POST_UPDATE.base);
+    f
+}
+
+/// Slot 1 a vehicle (type 1): the unit's pose and after-root, then the
+/// vehicle's own pose `f0f50` at level 2.
+fn vehicle() -> Fake {
+    let mut f = unit_world(Kind::Vehicle);
+    f.put(LEVELS + 0x200 + POSE_SLOT, points::VEHICLE_POSE.base);
+    f
+}
+
+/// Slot 1 of the unit kind `k` under a descriptor of three levels at
+/// [`LEVELS`], `0x100` apart, the unit level holding retail's pose and
+/// after-root; the pose's three arguments above [`ESP`]. The rest of
+/// memory reads 0, so `112070` evaluates its base channel first (`U+9c`
+/// not none) and `112dc0` looks its parent up first (`U+28` not none).
+fn unit_world(k: Kind) -> Fake {
     let mut f = Fake::default();
     f.put(points::OBJECTS.base, ARRAY);
     f.put(ARRAY + DATA, DATA_AT);
     f.put(DATA_AT + HEADER_BYTES + HEADER_BODY, BODY);
-    f.write_u8(BODY + BODY_KIND, Kind::Biped.type_byte());
-    f.put(DESCRIPTORS, DESC);
+    f.write_u8(BODY + BODY_KIND, k.type_byte());
+    f.put(DESCRIPTORS + 4 * u32::from(k.type_byte()), DESC);
     for n in 0..3 {
         f.put(DESC + ANCESTRY + 4 * n, LEVELS + 0x100 * n);
     }
-    let (unit, biped) = (LEVELS + 0x100, LEVELS + 0x200);
+    let unit = LEVELS + 0x100;
     f.put(unit + POSE_SLOT, points::SIM_UNIT_POSE.base);
     f.put(unit + AFTER_ROOT_SLOT, points::UNIT_AFTER_ROOT.base);
-    f.put(biped + POST_SLOT, points::BIPED_POST_UPDATE.base);
     f.put(ESP + 4, 1);
     f.put(ESP + 8, 2);
     f.put(ESP + 0xc, 3);
@@ -139,4 +156,38 @@ fn a_mods_unit_slot_stays_a_guest_call() {
     f.put(LEVELS + 0x100 + POSE_SLOT, modded);
     block_on(type_pose(&mut f, ESP, OBJECT));
     assert_eq!(f.log, [Event::Call(modded, ESP - DISPATCH_FRAME)]);
+}
+
+/// A vehicle reaches the unit's pose and after-root as Rust, then its own
+/// pose `f0f50` as Rust (its `f0760` the pose's last call), and has no
+/// post update slot.
+#[test]
+fn a_vehicle_reaches_the_unit_kernels_then_its_own_pose() {
+    let mut f = vehicle();
+    block_on(type_pose(&mut f, ESP, OBJECT));
+    let pose = f.log.len();
+    f.put(ESP + 4, MATRIX);
+    block_on(type_after_root(&mut f, ESP, OBJECT));
+    let after_root = f.log.len();
+    block_on(type_post_update(&mut f, ESP, 0, OBJECT));
+
+    let retail = [points::SIM_UNIT_POSE.base, points::UNIT_AFTER_ROOT.base, points::VEHICLE_POSE.base];
+    assert!(
+        !f.log.iter().any(|e| matches!(e, Event::Call(t, _) if retail.contains(t))),
+        "no slot reached as a guest call: {:x?}",
+        f.log
+    );
+    // Both poses enter at the same `ESP`: the dispatcher's frame, four
+    // arguments and the return address below `ESP`.
+    let pose_entry = ESP - DISPATCH_FRAME - 4 * 5;
+    assert_eq!(f.log[0], Event::Call(CHANNEL_EVALUATE, pose_entry - UNIT_POSE_FRAME), "112070 first: {:x?}", f.log);
+    assert_eq!(f.log[pose - 1], Event::Call(VEHICLE_POSE_CHANNELS, pose_entry - VEHICLE_FRAME), "f0f50 last: {:x?}", f.log);
+    assert_eq!(
+        f.log[..pose - 1].iter().filter(|e| matches!(e, Event::Call(VEHICLE_POSE_CHANNELS, _))).count(),
+        0,
+        "f0f50 runs after 112070"
+    );
+    let after_entry = ESP - DISPATCH_FRAME - 4 * 3;
+    assert_eq!(f.log[pose..after_root], [Event::Call(LOOKUP, after_entry - UNIT_AFTER_ROOT_FRAME)], "112dc0 next");
+    assert_eq!(f.log.len(), after_root, "a vehicle has no post update slot: {:x?}", f.log);
 }
