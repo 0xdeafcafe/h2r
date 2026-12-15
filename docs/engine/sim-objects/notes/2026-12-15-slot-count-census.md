@@ -51,6 +51,7 @@ decodes the real instructions with iced-x86, so the flag masks never count.
 | A3 | marks | layout confirmed | `0x4de2f8` is an in-use byte (`mov byte [0x4de2f8], 1` at `0xbb456`, `0` at `0xbb653`), `0x4de2fc` a generation (`inc` at `0xbb449`), `[0x4de300 + 4 * (handle & 0xffff)]` the mark, compared with and set to the generation (`0xbb4ef`, `0xbb4fd`). No bound check: the index is the handle's low 16 bits. `objects_initialize` clears all `0x802` words from `0x4de2f8` (`0xb684f`, `0xb6854`) |
 | B1 | `0x1cec30` | confirmed | `mov ebx, 0x200` (`0x1cec5b`), `mov edx, 0xa0`, allocation `0x1409b` from `[0x468758]`, stored at `[0x51e9b8]` (`0x1cec6b`) |
 | B2 | `0x1c38a0` | no count | no `0x200` compare. It reads `[0x51e9b8]` (`0x1c3909`) through the header (`+0x44`, element `0xa0`: `lea edx, [eax+4*eax]; shl edx, 5`) and tests bit 17 of the element's `+4`. The `- 0x200` was flag code |
+| B2 | the other 126 readers of `[0x51e9b8]` | no count | read in the lifted C (stamp 12-14): none has `0x200`, `0x1ff`, `0x1fe`, `0x201`, `0x27f`, `0x280` or a size from 512 as an instruction operand, except `lea eax, [ecx+0x280]` in `0x182b90` (`0x182ce2`), a field offset. The list: [havok-runtime.md](../../sim-havok/havok-runtime.md), "Readers of the array" |
 | B3 | `0x146b30` | confirmed | `push 0x106470` (`0x146b38`) with `0x101000` and `4` to `0x3312cc`, result at `[0x479888]` (`0x146b4e`) |
 | E | Havok broadphase | 16-bit node and endpoint indices, arrays grow | a three-axis sweep: node index and endpoint slot are `u16` (`sim-havok/src/broadphase.rs`, `Endpoint`, `Node`). The constructor `0x2e1d10` reserves `0x100` nodes and `0x202` endpoints per axis; the world builder grows them to `0x400` and `0x800` ([world-teardown.md](../../engine/world-teardown.md), "The world builder", row 4); an insert grows by doubling (`0x2e0f80`: needed `count + 2`, `cap * 2`, `0x2d9160`). Ceiling: 65,535 endpoints per axis, about 32,766 boxes. Not a limit at 2,048 components |
 
@@ -60,6 +61,5 @@ decodes the real instructions with iced-x86, so the flag masks never count.
 |---|---|
 | A13, **run** | every other listed immediate in the ~1,300 functions that name `0x4e0300`; only the six candidates above were read |
 | A4, A5, **run** | the complete list of functions that name an address in `0x4de2f8..0x4e0300`, against the five unported and seven ported readers |
-| B2, **run** | the other 126 readers of `[0x51e9b8]`: any `0x200` or `0x1ff` among them |
 | B4, B5, **run** | `0x76` and `0x106470` outside `0x22c830` and `0x146b30` |
 | A11 | whether anything indexes the `0x800`-byte block by cluster index (the 512-cluster reading) |

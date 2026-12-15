@@ -907,6 +907,12 @@ points! { ALL;
     /// retail) from the system allocator `[0x468758]`, called by the
     /// physics initialiser `0x1c25a0` (`sim_objects::physics_components`).
     PHYSICS_COMPONENTS_INITIALIZE @ 0x001c_ec30: [fn() ret 0]; "docs/engine/sim-havok/havok-runtime.md";
+    /// The Havok heap's reservation (`0x106470` bytes in retail), its base
+    /// at `[0x479888]`, called by `0x1c25a0` after the component array
+    /// (`sim_bridge::sim_physics_components`).
+    HAVOK_HEAP_RESERVE @ 0x0014_6b30: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// `VirtualAlloc` over `NtAllocateVirtualMemory`: the block or 0.
+    VIRTUAL_ALLOC @ 0x0033_12cc: [fn(addr: stack 0, size: stack 1, kind: stack 2, protect: stack 3) -> eax ret 16]; "docs/engine/sim-havok/havok-step.md";
     /// Wake every body of a physics component (`0x30bc60` on each body
     /// row), so a sleeping island re-collides. Retail pairs it with
     /// `OBJECT_WAKE` in the wake at `0x1ed340`.
@@ -3777,7 +3783,8 @@ points! { ALL;
     GEOMETRY_CACHE_DISPOSE @ 0x0012_d970: [fn() ret 0]; "docs/engine/render-bridge/guest-entries.md";
     /// `NtFreeVirtualMemory` through its wrapper: nonzero on success.
     VIRTUAL_FREE @ 0x0033_12fa: [fn(base: stack 0, size: stack 1, kind: stack 2) -> eax ret 12]; "docs/engine/render-bridge/guest-entries.md";
-    /// The fatal error for a failed free.
+    /// `GetLastError`: the thread's last error, read after a failed free
+    /// or allocation.
     FREE_FAILED @ 0x002d_1d3e: [fn() ret 0]; "docs/engine/render-bridge/guest-entries.md";
     // The walks' callouts' callees (`sim_objects::object_callouts`;
     // docs/engine/sim-bridge/lifted-to-rust-map.md, "Walk callouts").
