@@ -64,17 +64,29 @@ The [host](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
-`native_refusal` if unavailable. At each destination the host checks
-one native AI ally three quarters up the front ramp and one defender
-two world units onto the upper landing against the walk binding, class
-and teams.
+`native_refusal` if unavailable. The portal opens first. A living player
+within 42 world units horizontally of the ally or past its X coordinate
+on either fork activates the encounter.
+
+The host checks one ally on the
+ramp and one to three defenders on the upper landing against the walk
+binding, class and teams. Defenders stand three units apart.
+
+Vehicle
+travel at reveal and clearing the last group with the ally alive each
+add one defender. A player death resets the next group to one.
+
+An ally can transfer squads when boarding. The host verifies the seat
+and actor identity, then leaves the receiving squad intact on retirement.
+If the private Director fails, the desktop shows an error and keeps the
+game open. Restart Incursion to resume directed play.
 
 The seam and control remain navigation checks. A segment
 between the posts at 0.6 world units above each floor must clear the
 solid hulls. This checks geometry only. Placement failure ends the run.
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
-The encounter's `native.actors` list identifies the pair and `mobile: false`
+The encounter's `native.actors` list identifies the roster and `mobile: false`
 indicates that no travel orders are issued. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 

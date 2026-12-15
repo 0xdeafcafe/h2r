@@ -20,9 +20,15 @@ pub enum Stage {
     ObjectRead,
     ObjectReadWait,
     ObjectUpload,
+    /// Inside `ObjectUpload`: the loader thread making stage textures.
+    ObjectUploadTextures,
+    /// Inside `ObjectUpload`: the loader thread making vertex and index buffers.
+    ObjectUploadBuffers,
+    /// Inside `ObjectUpload`: the loader thread getting shader modules (a wait for a prewarm parse in flight shows here).
+    ObjectUploadModules,
 }
 
-const STAGES: usize = Stage::ObjectUpload as usize + 1;
+const STAGES: usize = Stage::ObjectUploadModules as usize + 1;
 const DISPATCH_NS: usize = STAGES + 1;
 const DISPATCH_STALLS: usize = STAGES + 2;
 pub(crate) const LABELS: [&str; STAGES + 3] = [
@@ -30,7 +36,8 @@ pub(crate) const LABELS: [&str; STAGES + 3] = [
     "setup_water_worker_ns", "setup_decorators_worker_ns", "setup_objects_worker_ns",
     "setup_layers_worker_ns", "setup_pipelines_worker_ns", "setup_nav_worker_ns",
     "setup_visibility_worker_ns", "setup_object_lane_wait_ns", "setup_object_read_ns",
-    "setup_object_read_wait_ns", "setup_object_upload_ns", "setup_over_33ms_frames",
+    "setup_object_read_wait_ns", "setup_object_upload_ns", "setup_object_upload_textures_ns",
+    "setup_object_upload_buffers_ns", "setup_object_upload_modules_ns", "setup_over_33ms_frames",
     "setup_dispatch_ns", "setup_dispatch_stalled_frames",
 ];
 

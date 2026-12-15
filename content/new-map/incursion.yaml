@@ -78,6 +78,7 @@ multiplayer:
   # Tags of the base the mode spawns from and nothing here places: each is in
   # the built map with all it reaches, so none is looked for at run time.
   keep:
+    - 'bipd:objects\characters\elite\elite_mp'
     - 'vehi:objects\vehicles\ghost\ghost'
     - 'vehi:objects\vehicles\scorpion\scorpion'
   # The ground roles the base has a shader for (content/incursion/templates/README.md,

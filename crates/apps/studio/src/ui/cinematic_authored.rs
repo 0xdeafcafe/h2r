@@ -286,7 +286,7 @@ pub fn inspector(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// The right-click menu of a package cinematic's handle in World `id`:
 /// remove the picked point or flag, or add one at the view.
 pub fn world_menu(ui: &Ui, app: &mut App, id: &str) {
-    let Some(_menu) = ui.begin_popup(id) else {
+    let Some(_menu) = crate::ui::controls::begin_popup_below(ui, id) else {
         return;
     };
     let picked = app.cinematics.authored.picked;

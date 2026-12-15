@@ -1543,18 +1543,37 @@ with editing around it.
 ```
 
 **Audition (built).** `app/audition.rs` decodes a permutation and plays
-it through the game's own sink; `ui/sound.rs` is the sound document: it
-draws the front tab's `snd!` while the Tags tool shows it (a browsed
-map, which has no tabs, shows the sound selected there). A row for each
+it through the game's own sink; `ui/sound.rs` is the sound document, the
+tag page's **Wave** tab. It draws the `snd!` of the tab's own address
+(`ui::sound::shown_id`), never the selection or the front tab, so a
+New line's setup, another tab or a voice in front leaves it its sound.
+The read runs on a worker (`app/audition_read.rs`, `App::sound_read`):
+the page asks for it when it opens, on any tab, and until it lands the
+tab draws a spinner line naming the map being read over the shape of a
+permutation row and a waveform band. The read decodes and measures every
+permutation and reads its mouth curve once; Play, the rows and the
+Fields tab's player then answer from that cache. A row for each
 permutation says its place, length, integrated loudness and peak, and the
 length of its mouth curve (`App::sound_rows`, the numbers
 `sound.measure` gives each permutation); a permutation that does not
 decode keeps its row with the reason. The waveform and the mouth track
 sit under the rows on one time axis; an **Actor** row picks whose head
 draws beside the mouth track with its `talk` overlay at the playhead's
-weight ([rich-editors.md](rich-editors.md), "Lipsync face"). `sound.read`,
+weight ([rich-editors.md](rich-editors.md), "Lipsync face"). The Fields
+tab's aside keeps a play toggle and the length only. `sound.read`,
 `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
-`sound.measure` and `lipsync.*` are the API.
+`sound.measure` and `lipsync.*` are the API; they wait for a read of the
+same sound in flight rather than read it twice.
+
+**No map open.** A sound no shown map holds is read, on a worker, from
+the source map that does (`App::sound_held`): the Index's reach, or
+before the Index is built every map of the source, the shared caches and
+the main menu first (`App::tag_locator_anywhere`). The tab shows its
+format, the map it came from, and each permutation's length, waveform
+and **Play**/**Stop**; it is read only, and says to open that map to
+edit it. A failure is one line with the fix (open a disc, or the map
+that holds it) and **Try again**. A looping sound (`lsnd`) needs its map
+shown and says so; a `udlg` points to its lines' sounds.
 
 **Waveform editing (built).** Edits apply to a package's source WAV and are
 kept as a list in `<name>.sound.yaml`, the sidecar of the `sound` item
@@ -1687,6 +1706,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
 | A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
+| A shader (`shad`) from the Browser | The level's surface | Changes the material of the faces under the pointer: every face of that material, or with Alt the flat area, or the selected faces when the face is one of them ([bsp-editing.md](bsp-editing.md#drop-a-shader-on-the-surface)) | No level is open; the pointer meets nothing; the faces already use the shader; the shader is not in the open map |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
 | A Scene list row | A row of the same block | The placement takes that slot (the block's tail is removed and added in the new order, one step) | Another block; netgame flags (areas and labels are by slot); a placement from the slot on has a scenario object name |
@@ -1810,13 +1830,13 @@ scrolls under the fixed note. The menus take their key text from the table
 | `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
 | `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
 | `clipboard.clear` | empty it |
-| `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal |
-| `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason |
+| `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
+| `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |
 | `shortcut.list {context?}` | the table's rows, the contexts and `clashes` (empty) |
 
 A payload is `{tag}`, `{files}`, `{element: {tag, path}}` or
 `{placements: [{block, index}]}`. A target is `{field: {tag, path}}`,
-`{viewport: [x, y, z]}`, `{list: {tag, path}}`, `{element: {tag, path}}`,
+`{viewport: [x, y, z]}`, `{surface: {origin, dir, narrow?}}` (the pointer's ray), `{list: {tag, path}}`, `{element: {tag, path}}`,
 `{placement: {block, index}}`, `{layer: id}` or `{window: {package?}}`.
 A clipboard or drop edit that requires a target returns `NO_TARGET` with none selected; a dropped map or
 variant over unsaved edits is `UNSAVED` without `discard`.
@@ -1890,7 +1910,7 @@ Rows are in build order.
 | AN5 (built) | **Retarget and glTF**: `anim.retarget`, `anim.import`, the node table | M | AN3 | a clip retargeted to a skeleton with one renamed and one longer bone keeps the end position within a bound; unmatched nodes are listed. `crates/tools/anim-edit/src/retarget/tests.rs`, `gltf/tests.rs` and `api/anim/transfer_tests.rs` |
 | AN6 | **Animation in the game** (built: `world.object.animate`, `game.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `game.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |
 | A2, A3, A4 | **Mouth curves** (rich-editors) | S, S, M | A1; M1 for A3 | as there |
-| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the front sound tab, `App::sound_rows`, `App::front_tag_doc`): the audition as a document, permutations with loudness, the mouth track row | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
+| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the sound of its Wave tab's address, `App::sound_rows`, `App::sound_read`): the audition as a document, permutations with loudness, the mouth track row | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
 | SN2 | **Import and encode** (built): `import.sound`, the `sound` builder, resample, ADPCM, the gestalt merge moved to `workspace::import` | M | PK2 | an invented WAV builds to a `snd!` that `app/audition.rs` decodes to the same samples within the codec's error; the gestalt of an invented map gains its rows and keeps the others |
 | SN3 (built) | **Waveform edits** (built: `crates/tools/sound-edit`, `app/sound_edit.rs`, `api/sound_edit.rs`): the edit list, `sound.edit`, `sound.render`, permutations as files | M | SN1, SN2 | each op on an invented wave gives the expected samples; the source file's bytes never change; reorder and undo give the earlier render |
 | SN4 (built: `App::voice_commit_sound`, `api/voice.rs`) | **Voices into packages**: `voice.commit` and cloned lines to the edit target | S | PK7 | a committed line is a `sound` item; a dataset or weights path is refused |

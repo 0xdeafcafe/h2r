@@ -39,6 +39,7 @@ pub fn project_of(job: &FreshJob<'_>) -> Result<Project, String> {
         kits: job.kits.to_vec(),
         ground: None,
         title: None,
+        studio: false,
         author: None,
         description: None,
         edits: Vec::new(),

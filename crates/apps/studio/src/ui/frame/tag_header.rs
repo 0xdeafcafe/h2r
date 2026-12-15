@@ -124,12 +124,7 @@ enum Writes {
 /// Where an edit goes. `access` is none until the tag's document is read
 /// (the chip names the target meanwhile); `maps` is how many maps hold the
 /// tag, none while the index is not ready.
-fn writes(browsing: Option<&str>, access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
-    if let Some(map) = browsing {
-        return Writes::ReadOnly(format!(
-            "Browsing {map}, read-only. Tag actions › Edit in a map opens a map that can write it."
-        ));
-    }
+fn writes(access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
     match access {
         Some(Access::Read(why)) | Some(Access::None(why)) => return Writes::ReadOnly((*why).to_owned()),
         None | Some(Access::Edit) => {}
@@ -335,8 +330,13 @@ impl Studio {
             let _title = ui.push_font(self.fonts.title);
             ui.set_cursor_pos([x0 + TITLE_X, centre(ui.text_line_height())]);
             let shown = controls::fit_text(ui, &name, identity.title_room);
+            let cut = shown != name;
             ui.text_colored(theme::TEXT, shown);
-            ui.set_item_tooltip(&name);
+            // Whole on hover only when cut: a tooltip that repeats the
+            // title just covers the lens tabs under it.
+            if cut {
+                ui.set_item_tooltip(&name);
+            }
         }
 
         // The path as stored, selectable with no input box around it while
@@ -367,8 +367,7 @@ impl Studio {
             } else if identity.path_room > 0.0 {
                 ui.set_cursor_pos([x0 + identity.path_x, text_y]);
                 ui.text_colored(theme::DIM, theme::fit_middle(ui, &key.path, identity.path_room));
-            }
-            if identity.path_room > 0.0 {
+                // The whole path on hover only where it is cut.
                 ui.set_item_tooltip(&key.path);
             }
         }
@@ -429,7 +428,7 @@ impl Studio {
         let mut open_scenario = false;
         let id = tag_api::find_tag(app.shown_tags(), &tag);
         let entry = id.and_then(|id| app.shown_tags().tag(id).cloned());
-        let editable = entry.as_ref().is_some_and(|t| t.access == Access::Edit) && app.browsing().is_none();
+        let editable = entry.as_ref().is_some_and(|t| t.access == Access::Edit);
         let scenario = key.group.0 == *b"scnr" && l.lens != "primary";
         ui.set_cursor_pos([
             x0 + commands.start + head.commands.nav + head.commands.space,
@@ -570,7 +569,9 @@ impl Studio {
         let (target, editable) = {
             let doc = app.shown_tags();
             let entry = id.and_then(|id| doc.tag(id));
-            let target = writes(app.browsing(), entry.map(|t| &t.access), &l.scope, maps);
+            // A browsed map's edit is saved over that map alone.
+            let scope = app.browsing().map_or_else(|| l.scope.clone(), |m| Scope::Level(m.to_owned()));
+            let target = writes(entry.map(|t| &t.access), &scope, maps);
             (target, entry.is_some_and(|t| t.access == Access::Edit))
         };
         // The Changes account's count (`tags::changes`): the drawer's and the
@@ -938,20 +939,16 @@ mod tests {
         let level = Scope::Level("outskirts".into());
         let access = Access::Edit;
         let edit = Some(&access);
-        assert_eq!(writes(None, edit, &level, Some(3)), Writes::To("outskirts only".into()));
-        assert_eq!(writes(None, edit, &Scope::Everywhere, Some(3)), Writes::To("all 3 maps".into()));
-        assert_eq!(writes(None, edit, &Scope::Everywhere, Some(1)), Writes::To("1 map".into()));
-        assert_eq!(writes(None, edit, &Scope::Everywhere, None), Writes::To("every map".into()));
+        assert_eq!(writes(edit, &level, Some(3)), Writes::To("outskirts only".into()));
+        assert_eq!(writes(edit, &Scope::Everywhere, Some(3)), Writes::To("all 3 maps".into()));
+        assert_eq!(writes(edit, &Scope::Everywhere, Some(1)), Writes::To("1 map".into()));
+        assert_eq!(writes(edit, &Scope::Everywhere, None), Writes::To("every map".into()));
         // Before the document is read, the chip still names the target.
-        assert_eq!(writes(None, None, &level, None), Writes::To("outskirts only".into()));
+        assert_eq!(writes(None, &level, None), Writes::To("outskirts only".into()));
         // Read-only says why, whole, never cut to a first clause.
         let why = "Shipped tags are read-only (the disc's). Copy it to a package to change it.";
         let read = Access::Read(why);
-        assert_eq!(writes(None, Some(&read), &level, Some(3)), Writes::ReadOnly(why.into()));
-        let Writes::ReadOnly(browse) = writes(Some("lockout"), edit, &level, None) else {
-            panic!("a browsed map's tag is read-only");
-        };
-        assert!(browse.contains("lockout"), "{browse}");
+        assert_eq!(writes(Some(&read), &level, Some(3)), Writes::ReadOnly(why.into()));
     }
 
     #[test]

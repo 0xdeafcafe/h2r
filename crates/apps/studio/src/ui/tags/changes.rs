@@ -36,6 +36,8 @@ struct Key {
     saved: bool,
     rev: u64,
     for_rev: Option<u64>,
+    /// The map browsed, when the account is a browsed map's.
+    browsing: Option<String>,
     receipt: Option<SaveReceipt>,
 }
 
@@ -59,8 +61,9 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
     let key = Key {
         only,
         saved,
-        rev: app.tags.rev(),
-        for_rev: app.tags.for_rev,
+        rev: app.shown_tags().rev(),
+        for_rev: app.shown_tags().for_rev,
+        browsing: app.browsing().map(str::to_owned),
         receipt: app.save_receipt().cloned(),
     };
     let at = cache.entries.iter().position(|e| e.key.only == only && e.key.saved == saved);
@@ -84,9 +87,9 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
 
 /// The changes of `id` its draft holds that no package does: what the
 /// write chip's `● 3 unsaved`, the drawer's **Changes 3** and the
-/// outline's foot say. None on a browsed map.
+/// outline's foot say, of the tag of the document the Tags tool shows.
 pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
-    if app.browsing().is_some() || app.tags.tag(id).is_none() {
+    if app.shown_tags().tag(id).is_none() {
         return 0;
     }
     Counts::of(records(app, cache, Some(id), false)).not_clean()
@@ -249,10 +252,6 @@ fn short_name(app: &App, id: TagId) -> String {
 /// The account of `id` as `fit` has room for. `cache` holds the records
 /// the page read this frame.
 pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagId, fit: Fit, actions: &mut Vec<Action>) {
-    if app.browsing().is_some() {
-        ui.text_disabled("A browsed map has no changes: open a map to edit it.");
-        return;
-    }
     let mine: Vec<Record> = records(app, cache, Some(id), true).to_vec();
     let all: Vec<Record> = if view.all { records(app, cache, None, true).to_vec() } else { Vec::new() };
     let shown = if view.all { &all } else { &mine };
@@ -325,7 +324,7 @@ const COPY: &str = "Copy changes to##changes-copy";
 fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     if controls::ghost(ui, "Checkpoint\u{2026}", "changes-checkpoint-open") {
         view.checkpoint.clear();
-        ui.open_popup(CHECKPOINT);
+        crate::ui::controls::open_popup_below(ui, CHECKPOINT);
     }
     ui.set_item_tooltip("Name this tag's draft as it is now, to come back to it in one step");
     // A copy moves Saved lines: the packages that hold this tag's.
@@ -339,7 +338,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     ui.same_line();
     let off = ui.begin_disabled_with_cond(from.is_empty());
     if controls::ghost(ui, "Copy to\u{2026}", "changes-copy-open") {
-        ui.open_popup(COPY);
+        crate::ui::controls::open_popup_below(ui, COPY);
     }
     off.end();
     ui.set_item_tooltip(if from.is_empty() {
@@ -347,7 +346,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     } else {
         "Write this tag's saved changes to another package, verified, then offer to remove them from the first"
     });
-    if let Some(_p) = ui.begin_popup(CHECKPOINT) {
+    if let Some(_p) = crate::ui::controls::begin_popup_below(ui, CHECKPOINT) {
         ui.text("Name the draft as it is now");
         ui.set_next_item_width(240.0);
         let done = ui.input_text("##changes-checkpoint-name", &mut view.checkpoint).enter_returns_true(true).build();
@@ -359,7 +358,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
             }
         }
     }
-    if let Some(_p) = ui.begin_popup(COPY) {
+    if let Some(_p) = crate::ui::controls::begin_popup_below(ui, COPY) {
         let packages = app.local_packages();
         let tag_ref = edit_lines::tag_ref(&app.tags, id);
         for f in &from {

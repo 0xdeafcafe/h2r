@@ -81,9 +81,9 @@ impl Objective {
     }
 
     #[cfg(feature = "rules")]
-    pub fn publish(&self, plan: &Plan, pos: Option<Point>) {
+    pub fn guidance(&self, plan: &Plan, pos: Option<Point>) -> crate::hud_kit::IncursionObjective {
         let (text, at, alternative) = if self.complete() {
-            ("Proceed to the exit", plan.exit, None)
+            ("Proceed to the exit", ("Exit", plan.exit), None)
         } else {
             let text = match (plan.sequence, self.current) {
                 (Sequence::Single, Zone::Yard) => "Hold the yard control",
@@ -98,9 +98,15 @@ impl Objective {
                 (Sequence::Relay, Zone::Yard) => "2 of 2 - Hold the yard",
                 (Sequence::Relay, Zone::Deck) => "2 of 2 - Hold the upper deck",
             };
-            let other =
-                (plan.sequence == Sequence::Either).then(|| plan.point(self.current.other()));
-            (text, plan.point(self.current), other)
+            let target = |zone| {
+                let label = match zone {
+                    Zone::Yard => "Yard",
+                    Zone::Deck => "Upper deck",
+                };
+                (label, plan.point(zone))
+            };
+            let other = (plan.sequence == Sequence::Either).then(|| target(self.current.other()));
+            (text, target(self.current), other)
         };
         crate::objective_hud::incursion(
             text,
@@ -108,6 +114,6 @@ impl Objective {
             at,
             alternative,
             (!self.complete()).then_some((self.held as i32, HOLD as i32)),
-        );
+        )
     }
 }

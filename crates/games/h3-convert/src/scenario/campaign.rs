@@ -106,11 +106,10 @@ fn merge_palettes(bsps: &mut [BspRef]) -> Result<()> {
 
 impl From<&crate::structure::Converted> for BspRef {
     fn from(c: &crate::structure::Converted) -> Self {
-        let centroids = c
-            .sections
-            .iter()
-            .map(|section| {
-                let b = section.bounds();
+        // Each cluster's centre over all its sections.
+        let centroids = (0..c.sections.len())
+            .map(|i| {
+                let b = c.cluster_bounds(i);
                 std::array::from_fn(|i| (b[2 * i] + b[2 * i + 1]) * 0.5)
             })
             .collect();

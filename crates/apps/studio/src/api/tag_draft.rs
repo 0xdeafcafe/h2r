@@ -1,5 +1,6 @@
-//! The open map's tag draft as API methods ([`super::Provider`], registered
-//! in [`super::seams`]): the Changes account (`tag.changes`), who owns a
+//! The tag draft of the Tags tool's document (the open map's or a browsed
+//! map's) as API methods ([`super::Provider`], registered in
+//! [`super::seams`]): the Changes account (`tag.changes`), who owns a
 //! field's bytes (`tag.owners`), Save of one tag with its verified receipt
 //! (`tag.save`), copying Saved changes between packages
 //! (`tag.copy_changes`) and named checkpoints (`tag.checkpoint.*`). The
@@ -22,7 +23,7 @@ pub struct TagDraft;
 
 const CHANGES: MethodDef = def(
     m::TAG_CHANGES,
-    "The Changes account of the open map's tags, or of one: each change of the draft against Saved (unsaved; skipped, failed or needs_export after a Save that could not make it Saved), then each line the enabled local packages give the map (saved, off, or skipped when their build skips it). Each row has the field's path and its words, its bytes (`at`, `len`), its Disc, Saved and Draft values, the package and patch that hold it and the tags that own its bytes. `counts` has one count per state; `unsaved` is the write chip's count",
+    "The Changes account of the tags the Tags tool shows (the open map's, or a browsed map's), or of one: each change of the draft against Saved (unsaved; skipped, failed or needs_export after a Save that could not make it Saved), then each line the enabled local packages give the map (saved, off, or skipped when their build skips it). Each row has the field's path and its words, its bytes (`at`, `len`), its Disc, Saved and Draft values, the package and patch that hold it and the tags that own its bytes. `counts` has one count per state; `unsaved` is the write chip's count",
     r#"{"tag?":"string|integer","state?":"unsaved|saved|skipped|needs_export|off|failed","saved?":"boolean (default true: the packages' lines too)"}"#,
     r#"{"changes":"[{tag,path,words,at,len,disc,saved,draft,state,why,package,patch,owners:[string]}]","counts":"{unsaved,saved,skipped,needs_export,off,failed}","unsaved":"integer"}"#,
     r#"{}"#,
@@ -38,7 +39,7 @@ const OWNERS: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::TAG_SAVE,
-    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the open map: `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. New patches reach `reach` (`all`, or a list of maps), else the bench's maps. `clean` only when every change was applied",
+    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the tag's map (the open map, or the map browsed in the Tags tool, whose edits are saved over it the same way and never into its file): `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. New patches reach `reach` (`all`, or a list of maps), else the bench's maps (a browsed map's: that map). `clean` only when every change was applied",
     r#"{"tag":"string|integer","package?":"string","reach?":"\"all\"|[string]"}"#,
     r#"{"package":"string","reach":"string","applied":"integer","skipped":"[string]","needs_export":"[string]","failed":"[string]","elsewhere":"[string]","clean":"boolean","line":"string"}"#,
     r#"{"tag":"itmc"}"#,
@@ -98,14 +99,16 @@ impl Provider for TagDraft {
 
 /// `<group>:<path>` of a tag, else its id.
 fn tag_name(app: &App, id: map::TagId) -> String {
-    crate::app::edit_lines::tag_ref(&app.tags, id).unwrap_or_else(|| format!("{:#010x}", id.0))
+    crate::app::edit_lines::tag_ref(app.shown_tags(), id).unwrap_or_else(|| format!("{:#010x}", id.0))
 }
 
 fn changes(app: &mut App, p: &P) -> Reply {
     let only = if p.has("tag") {
         Some(resolve(app, p)?)
     } else {
-        sync_open_tags(app)?;
+        if app.browsing().is_none() {
+            sync_open_tags(app)?;
+        }
         None
     };
     let state = p.opt_str("state")?;
@@ -133,8 +136,8 @@ fn changes(app: &mut App, p: &P) -> Reply {
 fn owners(app: &mut App, p: &P) -> Reply {
     let id = resolve(app, p)?;
     let path = p.str("path")?;
-    let addr = tag_api::addr(&app.tags, id, path).map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
-    let o = app.tags.owners(id, addr.at, addr.len);
+    let addr = tag_api::addr(app.shown_tags(), id, path).map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
+    let o = app.shown_tags().owners(id, addr.at, addr.len);
     Ok(json!({
         "path": addr.path.as_str(),
         "at": format!("{:#x}", addr.at),
@@ -143,7 +146,7 @@ fn owners(app: &mut App, p: &P) -> Reply {
         "shared": o.shared(),
         "world": o.world,
         "read_only": o.read_only,
-        "edit_both": app.tags.shares_allowed(id),
+        "edit_both": app.shown_tags().shares_allowed(id),
     }))
 }
 
@@ -160,7 +163,8 @@ fn save(app: &mut App, p: &P) -> Reply {
         .get("reach")
         .map(|v| ::workspace::patches::maps_from_json(v).map_err(|e| err(code::INVALID_PARAMS, format!("reach: {e}"))))
         .transpose()?;
-    let r = app.save_tags(&pkg, Some(id), reach).map_err(|e| err(code::FAILED, e))?;
+    let of = app.shown_of();
+    let r = app.save_tags(of, &pkg, Some(id), reach).map_err(|e| err(code::FAILED, e))?;
     Ok(receipt_json(&r))
 }
 

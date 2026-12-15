@@ -1,0 +1,357 @@
+//! A popup a button opens sits beside that button, never over it
+//! (docs/apps/studio/design-standards.md, "Popups open beside their
+//! button"). Dear ImGui opens a popup at the mouse, which puts it on top
+//! of the button it came from. Here the button's rectangle is kept when
+//! the popup opens ([`open_popup_below`]) and the popup is placed against
+//! it before each Begin ([`begin_popup_below`], [`place_next_popup`]):
+//! under it with a gap, left edges level, or right edges level when the
+//! button sits in the right half or near the right edge; above it when
+//! there is no room below; kept inside the viewport's work area; never
+//! narrower than the button. Context menus keep the mouse.
+use std::cell::RefCell;
+
+use dear_imgui_rs::{PopupToken, Ui, sys};
+
+/// The gap between a popup and the item it opens from.
+pub const POPUP_GAP: f32 = 2.0;
+/// The margin a popup keeps from the viewport's work area edges.
+const EDGE: f32 = 4.0;
+
+/// A screen rectangle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+}
+
+impl Rect {
+    fn w(&self) -> f32 {
+        self.max[0] - self.min[0]
+    }
+}
+
+/// Where a popup goes: `pos` with `pivot` as Dear ImGui's
+/// `SetNextWindowPos` takes them, and the tallest it may be there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub pos: [f32; 2],
+    pub pivot: [f32; 2],
+    /// The height of the room on the chosen side: the popup scrolls past
+    /// it rather than cover its button.
+    pub max_h: f32,
+}
+
+/// Place a popup of `size` against `anchor` inside `bounds`. Below the
+/// anchor `gap` down when it fits, else above when that fits, else on the
+/// side with more room, capped to it. Left edges level, or right edges
+/// level when the anchor's centre is in the right half of `bounds` or a
+/// left-aligned popup would cross its right edge; then x is kept inside
+/// `bounds`. The popup is at least as wide as the anchor. Above, the pivot
+/// holds its bottom edge at the gap, so a popup that shrinks or grows as
+/// it is used stays clear of the anchor.
+pub fn place(anchor: Rect, size: [f32; 2], bounds: Rect, gap: f32) -> Placement {
+    let w = size[0].max(anchor.w());
+    let h = size[1].max(0.0);
+    let mid = (bounds.min[0] + bounds.max[0]) * 0.5;
+    let anchor_mid = (anchor.min[0] + anchor.max[0]) * 0.5;
+    let right = anchor_mid > mid || anchor.min[0] + w > bounds.max[0];
+    let x = if right { anchor.max[0] - w } else { anchor.min[0] };
+    let x = x.min(bounds.max[0] - w).max(bounds.min[0]);
+    let below = bounds.max[1] - (anchor.max[1] + gap);
+    let above = (anchor.min[1] - gap) - bounds.min[1];
+    let up = h > below && (h <= above || above > below);
+    if up {
+        Placement { pos: [x, anchor.min[1] - gap], pivot: [0.0, 1.0], max_h: above.max(0.0) }
+    } else {
+        Placement { pos: [x, anchor.max[1] + gap], pivot: [0.0, 0.0], max_h: below.max(0.0) }
+    }
+}
+
+/// One popup a button opened: the popup's ID, the button's item ID and
+/// its rectangle when it opened the popup.
+struct Anchor {
+    popup: sys::ImGuiID,
+    item: sys::ImGuiID,
+    rect: Rect,
+}
+
+thread_local! {
+    static ANCHORS: RefCell<Vec<Anchor>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The last item's screen rectangle: the button that opens a popup, when
+/// called right after it.
+pub fn last_item_rect(ui: &Ui) -> Rect {
+    Rect { min: ui.item_rect_min(), max: ui.item_rect_max() }
+}
+
+fn popup_id(ui: &Ui, id: &str) -> sys::ImGuiID {
+    ui.get_id(id).raw()
+}
+
+/// Open popup `id` from the last item (its button): the popup opens
+/// under that item, not at the mouse, when begun through
+/// [`begin_popup_below`] or [`place_next_popup`].
+pub fn open_popup_below(ui: &Ui, id: &str) {
+    ui.open_popup(id);
+    remember(ui, id);
+}
+
+/// Open popup `id` from `rect` (screen): for a button drawn on a draw
+/// list with a hit test of its own, which leaves no item behind.
+pub fn open_popup_from(ui: &Ui, id: &str, rect: Rect) {
+    ui.open_popup(id);
+    keep(ui, id, 0, rect);
+}
+
+/// Keep the last item as the anchor of popup `id`, opened some other way
+/// while its button is the last item.
+pub fn remember(ui: &Ui, id: &str) {
+    // SAFETY: reads the last item's ID on the UI thread's context.
+    let item = unsafe { sys::igGetItemID() };
+    keep(ui, id, item, last_item_rect(ui));
+}
+
+fn keep(ui: &Ui, id: &str, item: sys::ImGuiID, rect: Rect) {
+    let popup = popup_id(ui, id);
+    ANCHORS.with(|a| {
+        let mut a = a.borrow_mut();
+        a.retain(|x| x.popup != popup);
+        a.push(Anchor { popup, item, rect });
+    });
+}
+
+/// Run `layout`, the items a helper draws after its button only to place
+/// the cursor, and leave the button the last item again: so a popup the
+/// caller opens on its click opens under the button.
+pub fn keep_last_item<R>(layout: impl FnOnce() -> R) -> R {
+    // SAFETY: copies the context's last-item record and puts it back, on
+    // the UI thread's context.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return layout();
+        }
+        let saved = (*ctx).LastItemData;
+        let out = layout();
+        (*ctx).LastItemData = saved;
+        out
+    }
+}
+
+/// Begin popup `id`, placed against the button that opened it through
+/// [`open_popup_below`]. A popup opened at the mouse (a right click)
+/// stays there.
+pub fn begin_popup_below<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+    place_next_popup(ui, id);
+    ui.begin_popup(id)
+}
+
+/// Place the next window, popup `id`, against the button that opened it
+/// through [`open_popup_below`]: for a site that begins the popup itself.
+/// Does nothing for a popup with no anchor kept, and forgets the anchor
+/// once the popup is closed. Call right before its Begin.
+pub fn place_next_popup(ui: &Ui, id: &str) {
+    let popup = popup_id(ui, id);
+    if !ui.is_popup_open(id) {
+        ANCHORS.with(|a| a.borrow_mut().retain(|x| x.popup != popup));
+        return;
+    }
+    // While the button is still the last item, follow it as it scrolls.
+    // SAFETY: reads the last item's ID on the UI thread's context.
+    let live = unsafe { sys::igGetItemID() };
+    let rect = ANCHORS.with(|a| {
+        let mut a = a.borrow_mut();
+        let x = a.iter_mut().find(|x| x.popup == popup)?;
+        if live != 0 && live == x.item {
+            x.rect = last_item_rect(ui);
+        }
+        Some(x.rect)
+    });
+    if let Some(rect) = rect {
+        place_against(ui, popup, rect);
+    }
+}
+
+/// Place the next window, popup `id`, against `anchor`, whoever opened
+/// it: for a menu that is always its button's (the shared dropdown).
+pub fn place_next_popup_against(ui: &Ui, id: &str, anchor: Rect) {
+    if ui.is_popup_open(id) {
+        place_against(ui, popup_id(ui, id), anchor);
+    }
+}
+
+fn place_against(ui: &Ui, popup: sys::ImGuiID, anchor: Rect) {
+    super::NEXT_POPUP_W.with(|w| w.set(0.0));
+    // SAFETY: reads and sets the next window's data and reads the popup's
+    // window from last frame, all on the UI thread's context.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let next = &(*ctx).NextWindowData;
+        let asked = (next.HasFlags & sys::ImGuiNextWindowDataFlags_HasSizeConstraint) != 0;
+        let (mut min, mut max) = ([0.0f32, 0.0], [f32::MAX, f32::MAX]);
+        let (callback, data) = if asked {
+            let r = next.SizeConstraintRect;
+            min = [r.Min.x.max(0.0), r.Min.y.max(0.0)];
+            max = [if r.Max.x < 0.0 { f32::MAX } else { r.Max.x }, if r.Max.y < 0.0 { f32::MAX } else { r.Max.y }];
+            (next.SizeCallback, next.SizeCallbackUserData)
+        } else {
+            (None, std::ptr::null_mut())
+        };
+        min[0] = min[0].max(anchor.w());
+        max = [max[0].max(min[0]), max[1].max(min[1])];
+        // The size it wants: its content as last laid out, within the
+        // caller's bounds (zero before it is first drawn: Dear ImGui hides
+        // a popup's first frame while it measures).
+        let size = window_size(popup);
+        let size = [size[0].clamp(min[0], max[0]), size[1].clamp(min[1], max[1])];
+        let vp = sys::igGetWindowViewport();
+        let bounds = if vp.is_null() {
+            let d = ui.io().display_size();
+            Rect { min: [EDGE, EDGE], max: [d[0] - EDGE, d[1] - EDGE] }
+        } else {
+            let (p, s) = ((*vp).WorkPos, (*vp).WorkSize);
+            Rect { min: [p.x + EDGE, p.y + EDGE], max: [p.x + s.x - EDGE, p.y + s.y - EDGE] }
+        };
+        let at = place(anchor, size, bounds, POPUP_GAP);
+        max[1] = max[1].min(at.max_h).max(1.0);
+        min[1] = min[1].min(max[1]);
+        sys::igSetNextWindowPos(
+            sys::ImVec2_c { x: at.pos[0], y: at.pos[1] },
+            sys::ImGuiCond_Always,
+            sys::ImVec2_c { x: at.pivot[0], y: at.pivot[1] },
+        );
+        sys::igSetNextWindowSizeConstraints(
+            sys::ImVec2_c { x: min[0], y: min[1] },
+            sys::ImVec2_c { x: max[0], y: max[1] },
+            callback,
+            data,
+        );
+    }
+}
+
+/// The size popup `popup`'s window wants from last frame: its content
+/// and padding, or its size when larger. Zero when it has no window yet.
+unsafe fn window_size(popup: sys::ImGuiID) -> [f32; 2] {
+    let Ok(name) = std::ffi::CString::new(format!("##Popup_{popup:08x}")) else {
+        return [0.0; 2];
+    };
+    // SAFETY: the caller is on the UI thread; the window, when found, is
+    // the context's own and lives across frames.
+    unsafe {
+        let w = sys::igFindWindowByName(name.as_ptr());
+        if w.is_null() {
+            return [0.0; 2];
+        }
+        let (c, p, s) = ((*w).ContentSizeIdeal, (*w).WindowPadding, (*w).SizeFull);
+        [s.x.max(c.x + p.x * 2.0), (c.y + p.y * 2.0).max(0.0)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: Rect = Rect { min: [0.0, 0.0], max: [1000.0, 800.0] };
+
+    #[test]
+    fn popup_anchor_opens_below_left_aligned() {
+        let button = Rect { min: [100.0, 50.0], max: [180.0, 74.0] };
+        let at = place(button, [200.0, 120.0], SCREEN, 2.0);
+        assert_eq!(at, Placement { pos: [100.0, 76.0], pivot: [0.0, 0.0], max_h: 724.0 });
+    }
+
+    #[test]
+    fn popup_anchor_flips_above_without_room_below() {
+        let button = Rect { min: [100.0, 700.0], max: [180.0, 724.0] };
+        let at = place(button, [200.0, 300.0], SCREEN, 2.0);
+        // The bottom edge sits the gap above the button, whatever height.
+        assert_eq!(at, Placement { pos: [100.0, 698.0], pivot: [0.0, 1.0], max_h: 698.0 });
+        assert!(at.pos[1] <= button.min[1]);
+    }
+
+    #[test]
+    fn popup_anchor_takes_the_roomier_side_when_neither_fits() {
+        let button = Rect { min: [100.0, 300.0], max: [180.0, 324.0] };
+        let at = place(button, [200.0, 900.0], SCREEN, 2.0);
+        assert_eq!(at, Placement { pos: [100.0, 326.0], pivot: [0.0, 0.0], max_h: 474.0 });
+        let button = Rect { min: [100.0, 500.0], max: [180.0, 524.0] };
+        let at = place(button, [200.0, 900.0], SCREEN, 2.0);
+        assert_eq!(at, Placement { pos: [100.0, 498.0], pivot: [0.0, 1.0], max_h: 498.0 });
+    }
+
+    #[test]
+    fn popup_anchor_right_aligns_in_the_right_half() {
+        let button = Rect { min: [800.0, 50.0], max: [880.0, 74.0] };
+        let at = place(button, [200.0, 120.0], SCREEN, 2.0);
+        assert_eq!(at.pos, [680.0, 76.0]);
+        // Near the right edge though left of centre: a wide popup.
+        let button = Rect { min: [400.0, 50.0], max: [480.0, 74.0] };
+        assert_eq!(place(button, [700.0, 120.0], SCREEN, 2.0).pos, [0.0, 76.0]);
+    }
+
+    #[test]
+    fn popup_anchor_clamps_inside_the_bounds_and_is_never_narrower() {
+        // A right-aligned popup wider than the room left of the button.
+        let button = Rect { min: [520.0, 50.0], max: [600.0, 74.0] };
+        assert_eq!(place(button, [700.0, 120.0], SCREEN, 2.0).pos, [0.0, 76.0]);
+        // A left-aligned popup that would cross the right edge.
+        let button = Rect { min: [10.0, 50.0], max: [90.0, 74.0] };
+        assert_eq!(place(button, [1200.0, 120.0], SCREEN, 2.0).pos, [0.0, 76.0]);
+        // A popup narrower than its button is laid out at the button's width.
+        let button = Rect { min: [700.0, 50.0], max: [900.0, 74.0] };
+        assert_eq!(place(button, [50.0, 120.0], SCREEN, 2.0).pos, [700.0, 76.0]);
+    }
+
+    /// Through Dear ImGui: a button near the bottom right opens its popup
+    /// above it, right edges level, at least as wide as the button; a
+    /// right click's popup stays at the mouse.
+    #[test]
+    fn popup_anchor_places_a_real_popup_against_its_button() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([800.0, 600.0], 1.0) else {
+            return;
+        };
+        let mut seen = None;
+        let mut button = None;
+        for frame in 0..4 {
+            h.draw(|ui| {
+                ui.window("Host###popup-anchor-test").position([0.0, 0.0], dear_imgui_rs::Condition::Always).size([800.0, 600.0], dear_imgui_rs::Condition::Always).build(|| {
+                    ui.set_cursor_screen_pos([600.0, 540.0]);
+                    ui.button_with_size("Wide button##anchor", [150.0, 24.0]);
+                    button = Some(last_item_rect(ui));
+                    if frame == 0 {
+                        open_popup_below(ui, "##anchor-list");
+                    }
+                    if let Some(_p) = begin_popup_below(ui, "##anchor-list") {
+                        ui.text("A row");
+                        ui.text("Another row");
+                        seen = Some((ui.window_pos(), ui.window_size()));
+                    }
+                });
+            })
+            .unwrap();
+        }
+        let b = button.expect("drawn");
+        let (pos, size) = seen.expect("the popup stays open");
+        assert!(size[0] >= b.w(), "{size:?}");
+        assert!((pos[0] + size[0] - b.max[0]).abs() < 1.0, "right edges level: {pos:?} {size:?} {b:?}");
+        assert!((pos[1] + size[1] - (b.min[1] - POPUP_GAP)).abs() < 1.0, "above: {pos:?} {size:?} {b:?}");
+    }
+
+    #[test]
+    fn popup_anchor_never_covers_its_button() {
+        for y in [0.0, 100.0, 390.0, 600.0, 776.0] {
+            for h in [10.0, 300.0, 790.0, 2000.0] {
+                let button = Rect { min: [300.0, y], max: [380.0, y + 24.0] };
+                let at = place(button, [200.0, h], SCREEN, 2.0);
+                let shown = h.min(at.max_h);
+                let (top, bottom) = if at.pivot[1] == 1.0 { (at.pos[1] - shown, at.pos[1]) } else { (at.pos[1], at.pos[1] + shown) };
+                assert!(bottom <= button.min[1] || top >= button.max[1], "y {y} h {h}: {top}..{bottom}");
+            }
+        }
+    }
+}

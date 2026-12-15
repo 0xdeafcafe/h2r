@@ -788,6 +788,36 @@ fields: {name?, kind?, starter?}}` and closes with `open: false`
 built from the dialog opens in block-out with the Plan tool on and the status
 line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
 
+`map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
+local project over a named retail map in the open source. `name` sets the
+title and the new map's directory and cache names. `package` defaults to the edit
+target. The optional `items` array names the existing package item indices
+whose map scopes are replaced with the fork's name.
+
+Use the returned `project` selector with `project.build` to write the
+derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
+The project keeps the base scenario and structure BSP.
+
+`scenery.place {project, from, tag, placements, collision?}`
+(`api/scenery.rs`) adds scenery from an extracted map `from` to a named
+local project in `onto` mode. Use `from: "halo3:guardian"` for scenery
+in the installed Guardian import. `tag` is a `scen:<path>` key.
+
+Each
+placement has `position: [x,y,z]` in world units, optional
+`rotation: [yaw,pitch,roll]` in radians and optional positive `scale`.
+The default rotation is zero and scale is one. `collision: "none"`
+(the default) uses a decorative copy and checks that it has no collision,
+physics or attached objects. `"keep"` preserves the donor's setup.
+
+The call validates the candidate project build before it saves the
+fork-scoped tag and scenario items. It returns the palette index and the
+new placement indices. Use `project.build` to write the revised map.
+
+Scenario edit recipes can set the scenery placement's `unique_id`,
+`origin_bsp_index`, `object_type`, `source` and `editor_folder_index` fields.
+Use a distinct ID for each added row and object type 6 for scenery.
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.
@@ -813,7 +843,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 
 | Method | What it does |
 |---|---|
-| `structure.import {file, title?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
+| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 

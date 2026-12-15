@@ -195,7 +195,6 @@ struct PathTree {
     tree: Tree,
     /// The document's tag index by row address.
     at: HashMap<String, usize>,
-    folders: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -203,10 +202,8 @@ pub(super) struct State {
     /// The tag last clicked in the list: active when no tag is in front.
     pub last: Option<TagId>,
     path: Option<PathTree>,
-    /// Folders open, and while a filter opens them all, the ones shut.
-    open: HashSet<String>,
-    shut: HashSet<String>,
-    shut_for: String,
+    /// Folders open, and while words open them all, the ones shut.
+    folds: tag_tree::Folds,
     /// The active tag last revealed in the path tree.
     revealed: Option<TagId>,
     scroll_to: Option<TagId>,
@@ -216,11 +213,7 @@ pub(super) struct State {
 impl State {
     /// Open the folders above the active tag and scroll to it.
     fn reveal(&mut self, t: &TagEntry) {
-        let folders = tag_tree::folders_of(&t.name);
-        for folder in &folders {
-            self.shut.remove(folder);
-        }
-        self.open.extend(folders);
+        self.folds.reveal(tag_tree::folders_of(&t.name));
         self.scroll_to = Some(t.id);
     }
 
@@ -254,14 +247,10 @@ impl State {
                 })
                 .collect();
             let tree = Tree::build(&rows);
-            let folders = tree.folders();
-            self.path = Some(PathTree { key, tree, at, folders });
+            self.path = Some(PathTree { key, tree, at });
         }
-        // A new filter opens every match again.
-        if self.shut_for != view.text {
-            self.shut.clear();
-            self.shut_for.clone_from(&view.text);
-        }
+        // Words open every match's folders; new words open them again.
+        self.folds.set_filter(&view.text);
         let current = active.and_then(|id| doc.tag(id));
         if let Some(t) = current {
             if self.revealed != Some(t.id) {
@@ -274,15 +263,8 @@ impl State {
         }
         let Some(path) = &self.path else { return };
         ui.text_disabled(map_tags::count_text(path.tree.total, doc.tags().len()));
-        let filtered = !view.text.trim().is_empty();
-        let shown: HashSet<String>;
-        let open = if filtered {
-            shown = path.folders.difference(&self.shut).cloned().collect();
-            &shown
-        } else {
-            &self.open
-        };
-        let rows = path.tree.rows(open);
+        let folds = &self.folds;
+        let rows = folds.rows(&path.tree);
         let target = self.scroll_to.take().and_then(|of| {
             let t = doc.tag(of)?;
             path.tree.position(&rows, &address_of(t))
@@ -307,7 +289,7 @@ impl State {
                             &format!("##{id}-dir-{folder}"),
                             theme::TreeRow {
                                 depth: row.depth,
-                                open: Some(open.contains(folder)),
+                                open: Some(folds.is_open(folder)),
                                 selected: false,
                                 icon: None,
                                 label: name,
@@ -342,10 +324,7 @@ impl State {
         });
         drop(dense);
         if let Some(folder) = toggle {
-            let set = if filtered { &mut self.shut } else { &mut self.open };
-            if !set.remove(&folder) {
-                set.insert(folder);
-            }
+            self.folds.toggle(&folder);
         }
     }
 

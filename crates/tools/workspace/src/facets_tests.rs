@@ -151,7 +151,7 @@ fn the_catalogue_parses_and_names_each_facet_by_its_kind() {
 #[test]
 fn homes_and_donors_are_checked_when_a_sandbox_is_read() {
     let ok = Sandbox::parse("bb.sandbox.yaml", BB).unwrap();
-    assert_eq!(ok.homes.get("unit.hud"), Some(&vec![crate::sandbox::Game::Halo1, crate::sandbox::Game::Halo2]));
+    assert_eq!(ok.homes.get("unit.hud"), Some(&vec![crate::sandbox::Game::named("halo1").unwrap(), crate::sandbox::Game::named("halo2").unwrap()]));
     assert_eq!(ok.donors.get("unit").map(String::as_str), Some("player.multiplayer"));
     for (from, to, row) in [
         ("  unit.hud: [halo1, halo2]", "  unit.jetpack: [halo1]", "homes.unit.jetpack"),

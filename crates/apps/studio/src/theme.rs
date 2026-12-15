@@ -1,4 +1,6 @@
-//! Studio uses neutral grey surfaces and one blue interaction accent.
+//! Forerunner steel, Covenant light: blue-slate surfaces in real steps,
+//! one violet accent for what the user selects and commits, plasma cyan
+//! for what the machine is doing.
 //! Studio bundles Inter for text, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
@@ -29,10 +31,15 @@ use crate::play::LinkTone;
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
 /// docs/apps/studio/frame.md, "Surfaces and controls": caption, body (and
-/// body strong, Medium), title and hero.
+/// body strong, Medium), micro, pane title, title and hero.
 pub const CAPTION_SIZE: f32 = 12.0;
 pub const FONT_SIZE: f32 = 13.0;
-pub const TITLE_SIZE: f32 = 16.0;
+/// A page's or a document's title: one per region.
+pub const TITLE_SIZE: f32 = 18.0;
+/// A pane's title (`Tags`, `Imports`, a dialog's), SemiBold.
+pub const PANE_TITLE_SIZE: f32 = 15.0;
+/// Chip and badge text and key caps, Medium.
+pub const MICRO_SIZE: f32 = 11.0;
 /// Home's greeting and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 22.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
@@ -73,7 +80,12 @@ pub struct Fonts {
     /// Inter SemiBold with the icons, for headings.
     pub bold: FontId,
     pub caption: FontId,
+    /// Inter SemiBold at [`TITLE_SIZE`]: a page's or a document's title.
     pub title: FontId,
+    /// Inter SemiBold at [`PANE_TITLE_SIZE`]: a pane's title.
+    pub pane_title: FontId,
+    /// Inter Medium at [`MICRO_SIZE`]: chip and badge text, key caps.
+    pub micro: FontId,
     /// Inter SemiBold at [`HERO_SIZE`]: Home's greeting, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
@@ -192,7 +204,7 @@ fn icons(size: f32) -> FontSource<'static> {
     )
 }
 
-/// The glyph order comes from assets/fonts/device-marks.py. Each code
+/// The glyph order comes from scripts/device-marks (Go). Each code
 /// belongs to this face alone, so draw the mark with its font selected.
 #[derive(Clone, Copy)]
 #[repr(u32)]
@@ -247,6 +259,9 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
     let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE), arrows(CAPTION_SIZE)]);
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE), arrows(TITLE_SIZE)]);
+    let pane_title =
+        atlas.add_font(&[source(INTER_SEMIBOLD, PANE_TITLE_SIZE), icons(PANE_TITLE_SIZE), arrows(PANE_TITLE_SIZE)]);
+    let micro = atlas.add_font(&[source(INTER_MEDIUM, MICRO_SIZE), icons(MICRO_SIZE), arrows(MICRO_SIZE)]);
     let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE), arrows(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
@@ -266,6 +281,8 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         bold,
         caption,
         title,
+        pane_title,
+        micro,
         hero,
         device_marks,
         icons,
@@ -283,7 +300,7 @@ thread_local! {
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
-    /// The SemiBold 16 font of a page header's title, set by [`load_fonts`].
+    /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
     static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The screen x the next [`tree_node`] labels are cut at
     /// ([`tree_label_clip`]).
@@ -305,25 +322,34 @@ pub(crate) const fn illustration_ink(packed: u32) -> [f32; 4] {
     rgb(r, g, b)
 }
 
-const fn grey(value: u8) -> [f32; 4] {
-    rgb(value, value, value)
-}
 const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-// Surfaces, dark to light: BG (the canvas: the clear, the bars and the
-// gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
-// (work) < POPUP < RAISED (things to press). Cool chrome frames neutral working surfaces.
-// docs/apps/studio/frame.md, "Surfaces and controls".
+// Surfaces get lighter toward the content: BG (the clear, the empty dock)
+// < WELL (cut back below everything) < CHROME (bars) < SIDEBAR = HEADER <
+// CANVAS (a document's body) < CARD < OVERLAY < CONTROL (things to press).
+// Blue-slate steel in real steps; two regions differ by a step and a 1 pt
+// line. docs/apps/studio/frame.md, "Surfaces and controls".
 
-/// The canvas: the swapchain clear, the empty dock space, the menu bar,
-/// the bar, the chain row, the drawer row and the gutter between panes.
-pub const BG: [f32; 4] = rgb(18, 21, 26);
-/// The menu bar, the bar, the chain row and the drawer row: the canvas.
-pub const CHROME: [f32; 4] = BG;
+/// The swapchain clear and the empty dock space.
+pub const BG: [f32; 4] = rgb(8, 10, 14);
+/// The bars: the menu bar, the global bar, the home strip, the drawer's
+/// tab row and the status row.
+pub const CHROME: [f32; 4] = rgb(16, 20, 26);
+/// A sidebar: the tag tree, the outliner, an inspector, the drawer's body.
+pub const SIDEBAR: [f32; 4] = rgb(22, 27, 35);
+/// A document's title band and its lens tab bar: the sidebar's fill.
+pub const HEADER: [f32; 4] = SIDEBAR;
+/// The content canvas: a document's body, a page (`WindowBg`).
+pub const CANVAS: [f32; 4] = rgb(29, 35, 45);
+/// A raised card on the canvas, its 30 pt head band, and the 1 pt light
+/// along its top edge inside the border.
+pub const CARD: [f32; 4] = rgb(39, 47, 59);
+pub const CARD_HEAD: [f32; 4] = rgb(45, 54, 67);
+pub const CARD_LIGHT: [f32; 4] = rgb(49, 59, 74);
 /// Where a film or screenshot is shown: near black, as a player's.
-pub const STAGE: [f32; 4] = [0.055, 0.055, 0.06, 1.0];
+pub const STAGE: [f32; 4] = rgb(8, 10, 14);
 /// White at `alpha`: a mark, a hairline or a wash over a picture.
 pub const fn white(alpha: f32) -> [f32; 4] {
     [1.0, 1.0, 1.0, alpha]
@@ -339,63 +365,181 @@ pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
 /// A picture drawn dimmed (a poster's still behind its play mark).
 pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
-/// Every pane (a card on the canvas).
-pub const PANEL: [f32; 4] = grey(35);
-/// Wells: text inputs, number fields, search, a checkbox's box, a preview
-/// well, the terminal, the code editor.
-pub const INPUT: [f32; 4] = grey(29);
-/// A secondary button, a combo, a field button or a card on a pane.
-pub const RAISED: [f32; 4] = grey(50);
-pub const RAISED_HOVER: [f32; 4] = grey(60);
+/// Wells: text inputs, number fields, search, a checkbox's box, a
+/// waveform, the hex dump, the terminal, the code editor, a picture stage.
+pub const INPUT: [f32; 4] = rgb(13, 16, 21);
+pub const WELL: [f32; 4] = INPUT;
+/// A well under the pointer.
+pub const WELL_HOVER: [f32; 4] = rgb(17, 21, 27);
+/// A secondary button, a combo, a field button: a raised control.
+pub const RAISED: [f32; 4] = rgb(48, 58, 73);
+pub const RAISED_HOVER: [f32; 4] = rgb(58, 70, 88);
 /// A raised control while it is held: darker than at rest, pressed in.
-pub const RAISED_PRESS: [f32; 4] = grey(42);
-/// The pane's primary verb ([`ButtonKind::Primary`]): a brighter raised
-/// face, its hover and its press.
-pub const PRIMARY: [f32; 4] = rgb(43, 94, 148);
-pub const PRIMARY_HOVER: [f32; 4] = rgb(49, 105, 165);
-pub const PRIMARY_PRESS: [f32; 4] = rgb(35, 77, 123);
-/// Popups, menu lists, tooltips, toasts and the palette.
-pub const POPUP: [f32; 4] = rgb(39, 44, 52);
-/// Section lines inside a pane, table lines.
-pub const RULE: [f32; 4] = grey(52);
-/// A popup's border, the scrollbar grab at rest.
-pub const RULE_STRONG: [f32; 4] = grey(69);
-/// A checkbox's or a switch's border under the pointer.
-pub const BOX_HOVER: [f32; 4] = grey(105);
+pub const RAISED_PRESS: [f32; 4] = rgb(40, 49, 64);
+pub const CONTROL: [f32; 4] = RAISED;
+pub const CONTROL_HOVER: [f32; 4] = RAISED_HOVER;
+pub const CONTROL_PRESS: [f32; 4] = RAISED_PRESS;
+/// The pane's primary verb ([`ButtonKind::Primary`]), a switch or a
+/// checkbox on, a slider's fill: Covenant violet, its hover and its press.
+pub const PRIMARY: [f32; 4] = rgb(98, 80, 224);
+pub const PRIMARY_HOVER: [f32; 4] = rgb(111, 92, 235);
+pub const PRIMARY_PRESS: [f32; 4] = rgb(84, 67, 196);
+/// A primary button's label: white, 5.6:1 on [`PRIMARY`], 4.8:1 on its hover.
+pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
+/// Overlays: popups, menu lists, combo lists, tooltips, toasts, the
+/// palette, dialogs; and a row under the pointer on one.
+pub const POPUP: [f32; 4] = rgb(43, 52, 66);
+pub const OVERLAY: [f32; 4] = POPUP;
+pub const POPUP_HOVER: [f32; 4] = rgb(54, 65, 83);
+/// Row separators, a waveform's centre line, table cell lines. Never on a
+/// card ([`RULE`] there).
+pub const LINE_SOFT: [f32; 4] = rgb(42, 50, 63);
+/// Pane edges, splitters at rest, section rules, the rule under a bar.
+pub const RULE: [f32; 4] = rgb(56, 67, 84);
+pub const LINE: [f32; 4] = RULE;
+/// Card borders, control and well borders, badge outlines, the scrollbar
+/// grab at rest.
+pub const RULE_STRONG: [f32; 4] = rgb(77, 91, 114);
+pub const LINE_STRONG: [f32; 4] = RULE_STRONG;
 /// The 1 pt border of wells and raised controls at rest. Bare commands
 /// have none.
-pub const CONTROL_BORDER: [f32; 4] = grey(65);
-/// That border under the pointer, while held, and on an open combo.
-pub const CONTROL_BORDER_HOVER: [f32; 4] = grey(88);
+pub const CONTROL_BORDER: [f32; 4] = RULE_STRONG;
+/// A control's border under the pointer, while held and on an open combo;
+/// an overlay's border; a hot splitter.
+pub const CONTROL_BORDER_HOVER: [f32; 4] = rgb(111, 128, 153);
+pub const LINE_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
+/// A checkbox's or a switch's border under the pointer.
+pub const BOX_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
-pub const TEXT: [f32; 4] = grey(236);
-/// Placeholders, disabled text, counts, units. Never a sentence. Bright
-/// enough for 4.5:1 on every surface it lands on: 4.9:1 on [`RAISED`],
-/// 5.4:1 on [`POPUP`].
-pub const FAINT: [f32; 4] = grey(160);
-/// A low-chroma blue separates persistent selection from neutral hover.
-pub const SELECT: [f32; 4] = rgb(40, 55, 72);
+/// What the user reads or edits. 13.4:1 on [`CANVAS`], 10.7:1 on [`POPUP`].
+pub const TEXT: [f32; 4] = rgb(232, 237, 244);
+/// Placeholders, counts, units, meta. Never a sentence. 4.5:1 or more on
+/// every surface but an overlay (4.45:1) and a raised control (4.1:1),
+/// where meta takes [`DIM`].
+pub const FAINT: [f32; 4] = rgb(142, 155, 174);
+/// Text that is permanently unavailable (exempt from AA).
+pub const DISABLED: [f32; 4] = rgb(94, 105, 121);
+/// Selection, the same on every surface: a violet the type glyphs and the
+/// state colours never use. A 2 pt [`ACCENT`] bar marks a selected row.
+pub const SELECT: [f32; 4] = rgb(46, 45, 85);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
-pub const SELECT_HOVER: [f32; 4] = rgb(49, 65, 83);
+pub const SELECT_HOVER: [f32; 4] = rgb(56, 54, 106);
 /// A selected tool or tab while it is held.
-pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
-/// A hovered row, a ghost button under the pointer.
-pub const HOVER: [f32; 4] = grey(45);
+pub const SELECT_PRESS: [f32; 4] = rgb(39, 38, 73);
+/// A hovered row, a ghost button under the pointer, where no [`surface`]
+/// guard says otherwise: [`Surface::Canvas`]'s.
+pub const HOVER: [f32; 4] = Surface::Canvas.hover();
 /// A pressed row or ghost button: a step darker than its hover.
-pub const PRESS: [f32; 4] = grey(39);
+pub const PRESS: [f32; 4] = Surface::Canvas.press();
 /// The words a filter matched, behind a row's title (the Outliner).
-pub const FILTER_MARK: [f32; 4] = rgba(150, 188, 242, 0.26);
-/// The scenario and model viewports' clear (sRGB).
-pub const VIEWPORT_BG: [f32; 4] = grey(30);
+pub const FILTER_MARK: [f32; 4] = rgb(77, 71, 126);
+/// The scenario and model viewports' clear (sRGB): a well.
+pub const VIEWPORT_BG: [f32; 4] = rgb(13, 16, 21);
 /// The plate under text on the viewport.
-pub const SCRIM: [f32; 4] = rgba(16, 16, 16, 0.60);
+pub const SCRIM: [f32; 4] = rgba(8, 10, 14, 0.66);
 /// The dim behind a modal (`ModalWindowDimBg`).
-pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
+pub const MODAL_DIM: [f32; 4] = rgba(8, 10, 14, 0.55);
 /// The colour of a floating thing's shadow rings (each ring sets its own
-/// alpha, [`float_shadows`]) and of a raised control's 1 pt drop edge.
-pub const SHADOW: [f32; 4] = grey(11);
+/// alpha, [`float_shadows`]), of a card's or a raised control's 1 pt drop
+/// edge and of a well's inner top shade.
+pub const SHADOW: [f32; 4] = rgb(3, 4, 6);
+
+/// The surface a pane or a region is drawn on, so a bare control, a row
+/// and a stripe take the hover, press and stripe fills that read on it
+/// ([`surface`]). Selection is the same on every surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    /// The bars ([`CHROME`]).
+    Chrome,
+    /// Sidebars, inspectors, the drawer's body and a document's header
+    /// ([`SIDEBAR`], [`HEADER`]).
+    Sidebar,
+    /// A document's body, a page ([`CANVAS`]).
+    #[default]
+    Canvas,
+    /// A card on the canvas ([`CARD`]).
+    Card,
+    /// A popup, a menu, a tooltip, a dialog ([`OVERLAY`]).
+    Overlay,
+}
+
+impl Surface {
+    /// The surface's own fill.
+    pub const fn fill(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => CHROME,
+            Surface::Sidebar => SIDEBAR,
+            Surface::Canvas => CANVAS,
+            Surface::Card => CARD,
+            Surface::Overlay => OVERLAY,
+        }
+    }
+
+    /// A row's or a bare control's fill under the pointer.
+    pub const fn hover(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => rgb(26, 32, 41),
+            Surface::Sidebar => rgb(31, 38, 49),
+            Surface::Canvas => rgb(38, 46, 58),
+            Surface::Card => rgb(49, 59, 74),
+            Surface::Overlay => POPUP_HOVER,
+        }
+    }
+
+    /// That fill while held: between the surface and its hover.
+    pub const fn press(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => rgb(21, 26, 34),
+            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Canvas => rgb(33, 40, 51),
+            Surface::Card => rgb(44, 53, 66),
+            Surface::Overlay => rgb(48, 58, 73),
+        }
+    }
+
+    /// An odd row's fill in a table or a `kv` list. Bars and overlays have
+    /// no stripes: their own fill.
+    pub const fn stripe(self) -> [f32; 4] {
+        match self {
+            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Canvas => rgb(35, 42, 53),
+            Surface::Card => rgb(43, 51, 64),
+            Surface::Chrome | Surface::Overlay => self.fill(),
+        }
+    }
+}
+
+thread_local! {
+    /// The surface being drawn on ([`surface`]).
+    static SURFACE: Cell<Surface> = const { Cell::new(Surface::Canvas) };
+}
+
+/// The surface being drawn on: [`Surface::Canvas`] unless a [`surface`]
+/// guard says otherwise.
+pub fn current_surface() -> Surface {
+    SURFACE.with(Cell::get)
+}
+
+/// Restores the surface on drop ([`surface`]).
+pub struct SurfaceGuard {
+    prev: Surface,
+}
+
+impl Drop for SurfaceGuard {
+    fn drop(&mut self) {
+        SURFACE.with(|c| c.set(self.prev));
+    }
+}
+
+/// Draw on `s` while the guard lives: [`control_fill`], [`tree_row`] and
+/// the tables read its hover, press and stripe. A pane pushes it once, as
+/// it pushes its [`density`].
+pub fn surface(ui: &Ui, s: Surface) -> SurfaceGuard {
+    let _ = ui;
+    SurfaceGuard { prev: SURFACE.with(|c| c.replace(s)) }
+}
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
 /// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
@@ -421,7 +565,7 @@ pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
 pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
-pub const WIDGET_ERROR: [f32; 4] = [1.0, 0.3, 0.25, 1.0];
+pub const WIDGET_ERROR: [f32; 4] = ERROR;
 pub const SAFE_FRAME: [f32; 4] = [0.4, 1.0, 0.45, 0.8];
 pub const HIDDEN_WIDGET: [f32; 4] = [0.6, 0.6, 0.6, 0.5];
 pub const OTHER_HUD: [f32; 4] = [1.0, 0.75, 0.2, 0.5];
@@ -619,34 +763,52 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 /// The edges of the selected volume.
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// Interaction accent for documents, selected tree rows, focus and the status strip.
-pub const ACCENT: [f32; 4] = rgb(150, 188, 242);
+/// Covenant violet: what is the user's. Underlines, focus rings, selected
+/// bars, edited marks, links, accent glyphs, a waveform's ink.
+pub const ACCENT: [f32; 4] = rgb(155, 138, 255);
+/// Accent text on [`OVERLAY`], [`CONTROL`] and [`SELECT`]; a link under
+/// the pointer; a primary button's border under the pointer.
+pub const ACCENT_BRIGHT: [f32; 4] = rgb(174, 162, 255);
+/// An accent chip's fill, an edited row's wash.
+pub const ACCENT_SOFT: [f32; 4] = rgb(47, 49, 79);
 /// An active element's bar in a field list (`fields::block_bar`).
-pub const ACTIVE_CONTROL: [f32; 4] = grey(72);
+pub const ACTIVE_CONTROL: [f32; 4] = RULE_STRONG;
 /// Labels, secondary text, unselected tabs, icons at rest.
-pub const DIM: [f32; 4] = grey(184);
+pub const DIM: [f32; 4] = rgb(170, 180, 195);
 /// Failed, refused, danger text. Only for something that failed or will
 /// destroy work.
-pub const ERROR: [f32; 4] = rgb(242, 132, 120);
-/// Done, connected, kept.
-pub const OK: [f32; 4] = rgb(132, 204, 158);
-/// Needs attention, unsaved outside, spend over a limit.
-pub const WARN: [f32; 4] = rgb(236, 194, 116);
-/// A neutral notice, running, the agent is working; a refusal that
-/// protects the owner.
-pub const INFO: [f32; 4] = rgb(142, 184, 232);
+pub const ERROR: [f32; 4] = rgb(255, 107, 94);
+/// Done, connected, kept, saved.
+pub const OK: [f32; 4] = rgb(61, 214, 140);
+/// Needs attention, unsaved, spend over a limit.
+pub const WARN: [f32; 4] = rgb(245, 185, 66);
+/// A neutral notice, read-only, a refusal that protects the owner. Not
+/// "running": that is [`ACTIVITY`].
+pub const INFO: [f32; 4] = rgb(90, 169, 255);
+/// Plasma cyan: what the machine is doing. Progress, a spinner, training,
+/// generating, the agent working, a job in flight.
+pub const ACTIVITY: [f32; 4] = rgb(45, 212, 232);
 /// The VR Performance tab's record stage segment, between the draw's blue
 /// and the GPU's accent.
 pub const STAGE_RECORD: [f32; 4] = [0.45, 0.72, 0.72, 1.0];
 /// The VR Performance tab's read-back stage segment, between the GPU's
 /// accent and the copy's grey.
 pub const STAGE_READBACK: [f32; 4] = [0.62, 0.55, 0.86, 1.0];
-/// A banner's or chip's fill on [`PANEL`]: the state colour at 14 %,
-/// pre-mixed. Text on it is [`TEXT`]; only the glyph takes the state colour.
-pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);
-pub const WARN_SOFT: [f32; 4] = rgb(65, 57, 45);
-pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
-pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
+/// A banner's or chip's fill: the state colour at 16 % on [`CANVAS`],
+/// pre-mixed. Text on it is [`TEXT`]; only the glyph or dot takes the
+/// state colour.
+pub const OK_SOFT: [f32; 4] = rgb(34, 64, 60);
+pub const WARN_SOFT: [f32; 4] = rgb(64, 59, 48);
+pub const ERROR_SOFT: [f32; 4] = rgb(65, 47, 53);
+pub const INFO_SOFT: [f32; 4] = rgb(39, 56, 79);
+pub const ACTIVITY_SOFT: [f32; 4] = rgb(32, 63, 75);
+/// The filled face of a destructive dialog's Enter target, its hover and
+/// its press; its label is white.
+pub const DANGER_FILL: [f32; 4] = rgb(201, 59, 48);
+pub const DANGER_FILL_HOVER: [f32; 4] = rgb(207, 65, 54);
+pub const DANGER_FILL_PRESS: [f32; 4] = rgb(168, 47, 38);
+/// A danger button held: under its [`ERROR_SOFT`] hover.
+pub const DANGER_PRESS: [f32; 4] = rgb(53, 36, 41);
 /// The bar row under the menu (the global bar and the chain row).
 pub const BAR: f32 = 32.0;
 pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
@@ -668,7 +830,7 @@ pub const ROW_H: f32 = 26.0;
 pub const ROW_H_COMPACT: f32 = 22.0;
 /// The viewport's tool strip and the bench's head rows.
 pub const STRIP_H: f32 = 34.0;
-/// The gap between two panes: the hairline the frame's rule shows through.
+/// The gap between two panes: a 1 pt hairline.
 pub const PANE_GAP: f32 = 1.0;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = 8.0;
@@ -679,20 +841,73 @@ pub const SEGMENT_GAP: f32 = 2.0;
 // ---- Shape (docs/apps/studio/frame.md, "Surfaces and controls") ----
 
 /// A control's radius: buttons of every kind, icon buttons, field
-/// buttons, chips, inputs, combos, number fields, tabs and the focus ring.
+/// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
-pub const CONTROL_R: f32 = 4.0;
+pub const CONTROL_R: f32 = 5.0;
 /// A check box's radius.
-pub const CHECK_R: f32 = 3.0;
-/// A child well's radius (`panel_body`, a well inside a pane).
-pub const CHILD_R: f32 = 4.0;
-/// A popup's, a menu's, a combo list's and a tooltip's radius.
-pub const POPUP_R: f32 = 6.0;
+pub const CHECK_R: f32 = 4.0;
+/// A child well's radius (`panel_body`, a well inside a pane; a waveform,
+/// hex or code block).
+pub const CHILD_R: f32 = 6.0;
+/// A card's radius on the canvas.
+pub const CARD_R: f32 = 8.0;
+/// A popup's, a menu's, a combo list's, a dialog's and a toast's radius.
+pub const POPUP_R: f32 = 8.0;
+/// A tooltip's radius.
+pub const TOOLTIP_R: f32 = 6.0;
+/// A chip's and a badge's radius: a pill, half its 18 pt height.
+pub const BADGE_R: f32 = 9.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
-/// Keyboard focus is a 1 pt accent outline inside the hit area.
-pub const FOCUS_RING_W: f32 = 1.0;
+/// Keyboard focus is a 2 pt accent ring inside the hit area, in place of
+/// the control's border.
+pub const FOCUS_RING_W: f32 = 2.0;
+/// The space between two cards on the canvas.
+pub const CARD_GAP: f32 = 12.0;
+/// A card's head band, comfortable and compact.
+pub const CARD_HEAD_H: f32 = 30.0;
+pub const CARD_HEAD_H_COMPACT: f32 = 26.0;
+/// A card body's padding, comfortable and compact.
+pub const CARD_PAD: [f32; 2] = [12.0, 10.0];
+pub const CARD_PAD_COMPACT: [f32; 2] = [10.0, 8.0];
+/// A disabled block's opacity (`disabled_alpha`).
+pub const DISABLED_ALPHA: f32 = 0.5;
+
+// ---- Motion (docs/apps/studio/design-standards.md, "Motion") ----
+//
+// Seconds. A frame is drawn only while something changes: an animation
+// asks for frames while it runs and stops when it ends, and nothing loops
+// at rest. With the system's Reduce Motion on every duration is 0.
+
+/// A hover fill fading in, and out (rows, ghost buttons, tabs).
+pub const ANIM_HOVER_IN: f32 = 0.08;
+pub const ANIM_HOVER_OUT: f32 = 0.14;
+/// Something sliding to a new place: a tab's underline, a segmented pill.
+pub const ANIM_MOVE: f32 = 0.16;
+/// A switch's thumb sliding and its track's colour cross-fading.
+pub const ANIM_SWITCH: f32 = 0.12;
+/// A fold's chevron turning (its body appears at once).
+pub const ANIM_FOLD: f32 = 0.10;
+/// A popup, a menu or a tooltip fading in and rising 4 pt; it closes at once.
+pub const ANIM_POPUP: f32 = 0.09;
+pub const ANIM_POPUP_RISE: f32 = 4.0;
+/// A keyboard focus ring fading in.
+pub const ANIM_FOCUS: f32 = 0.08;
+/// A toast sliding 12 pt in and fading, and fading out.
+pub const ANIM_TOAST_IN: f32 = 0.16;
+pub const ANIM_TOAST_OUT: f32 = 0.20;
+pub const ANIM_TOAST_SLIDE: f32 = 12.0;
+/// A determinate bar's fill easing to each new value.
+pub const ANIM_PROGRESS: f32 = 0.12;
+/// An indeterminate bar's pass, a spinner's turn and a live dot's period:
+/// the three looping forms, run only while what they report runs.
+pub const ANIM_SWEEP: f32 = 1.2;
+pub const ANIM_SPIN: f32 = 0.9;
+pub const ANIM_PULSE: f32 = 1.6;
+/// A finished job's fill held at [`OK`], then faded.
+pub const ANIM_DONE_HOLD: f32 = 0.6;
+pub const ANIM_DONE_FADE: f32 = 0.2;
 
 // ---- Space: two densities, chosen by the surface ----
 
@@ -842,7 +1057,7 @@ pub const CURSOR_INK_DARK: [f32; 4] = rgba(0, 0, 0, 1.0);
 pub const CURSOR_INK_LIGHT: [f32; 4] = rgba(255, 255, 255, 1.0);
 
 /// The script editor's frame, drawn under the text widget.
-pub const SCRIPT_FRAME: [f32; 4] = RAISED;
+pub const SCRIPT_FRAME: [f32; 4] = CARD;
 
 /// The script editor's highlight on each use of the name at the cursor.
 pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
@@ -887,7 +1102,7 @@ pub fn severity_colour(severity: &str) -> [f32; 4] {
 pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     use crate::app::rules_edit::Tone;
     match tone {
-        Tone::Busy => DIM,
+        Tone::Busy => ACTIVITY,
         Tone::Good => OK,
         Tone::Notice => link_colour(LinkTone::View),
         Tone::Bad => ERROR,
@@ -943,6 +1158,43 @@ pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &st
     }
     let text_ink = if on { TEXT } else { DIM };
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
+    nav_ring(ui);
+    clicked
+}
+
+/// The inset of a [`toggle_button`]'s glyph and label from its edges.
+const TOGGLE_PAD: f32 = 8.0;
+
+/// The width of a [`toggle_button`] with `glyph` (or none) and `text`.
+pub fn toggle_button_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
+    let glyph_w = glyph.map_or(0.0, |g| {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        ui.calc_text_size(g)[0] + 6.0
+    });
+    2.0 * TOGGLE_PAD + glyph_w + ui.calc_text_size(text)[0]
+}
+
+/// A setting as a button whose label is inside it, `control_h` high: the
+/// bordered well with the label dim at rest; while `on` the selected fill,
+/// the label bright and the glyph in the accent, so the pressed state is
+/// the label lit. One control, one word: no switch sits between two
+/// labels. Whether it was clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: bool) -> bool {
+    let w = toggle_button_width(ui, glyph, text);
+    let h = control_h();
+    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: on, hovered, held });
+    let mut tx = x + TOGGLE_PAD;
+    if let Some(g) = glyph {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
+        dl.add_text([tx, text_top(ui, y, h)], ink(colour), g);
+        tx += ui.calc_text_size(g)[0] + 6.0;
+    }
+    let colour = if on || hovered || held { TEXT } else { DIM };
+    dl.add_text([tx, text_top(ui, y, h)], ink(colour), text);
     nav_ring(ui);
     clicked
 }
@@ -1006,8 +1258,9 @@ pub fn apply(style: &mut Style) {
 
     // Shape and spacing (docs/apps/studio/frame.md, "Surfaces and
     // controls"). Panes take their hairlines from the frame, so windows
-    // have no border and no rounding. Wells (inputs, combos, number
-    // fields) have a 1 pt border; the button primitives draw none.
+    // have no border and no rounding. Every control keeps a 1 pt border:
+    // ImGui's own frames, popups and bordered child windows draw theirs
+    // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(CHILD_R);
     style.set_frame_rounding(CONTROL_R);
@@ -1016,9 +1269,14 @@ pub fn apply(style: &mut Style) {
     style.set_grab_rounding(GRAB_R);
     style.set_tab_rounding(CONTROL_R);
     style.set_window_border_size(0.0);
+    style.set_child_border_size(1.0);
     style.set_frame_border_size(1.0);
     style.set_popup_border_size(1.0);
     style.set_tab_border_size(0.0);
+    // A tab bar's 1 pt line under its tabs; the selected tab's accent bar
+    // is 2 pt.
+    style.set_tab_bar_border_size(1.0);
+    style.set_tab_bar_overline_size(2.0);
     // The comfortable density; data surfaces push the compact one
     // (`density`). 13 pt text in a 26 pt control (CONTROL_H).
     let sp = Density::Comfortable.space();
@@ -1035,7 +1293,7 @@ pub fn apply(style: &mut Style) {
     style.set_separator_text_border_size(1.0);
     style.set_separator_text_align([0.0, 0.5]);
     style.set_separator_text_padding([0.0, 6.0]);
-    style.set_disabled_alpha(0.45);
+    style.set_disabled_alpha(DISABLED_ALPHA);
     style.set_docking_separator_size(1.0);
 
     for (c, v) in style_colours() {
@@ -1047,35 +1305,32 @@ pub fn apply(style: &mut Style) {
 /// lands on) but the clear ones and the modal dim: the renderer blends in
 /// linear light.
 fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
-    let input_hover = grey(33);
-    let (grab, grab_hover, grab_active) = (grey(63), grey(81), grey(98));
-    let row_alt = grey(40);
     let clear = rgba(0, 0, 0, 0.0);
     use StyleColor as C;
     vec![
         (C::Text, TEXT),
         (C::TextDisabled, FAINT),
-        (C::WindowBg, PANEL),
-        (C::ChildBg, rgba(0, 0, 0, 0.0)),
+        (C::WindowBg, CANVAS),
+        (C::ChildBg, clear),
         (C::PopupBg, POPUP),
-        (C::Border, CONTROL_BORDER),
-        (C::BorderShadow, rgba(0, 0, 0, 0.0)),
+        (C::Border, RULE_STRONG),
+        (C::BorderShadow, clear),
         (C::FrameBg, INPUT),
-        (C::FrameBgHovered, input_hover),
-        (C::FrameBgActive, input_hover),
+        (C::FrameBgHovered, WELL_HOVER),
+        (C::FrameBgActive, WELL_HOVER),
         (C::TitleBg, CHROME),
         (C::TitleBgActive, CHROME),
         (C::TitleBgCollapsed, CHROME),
         (C::MenuBarBg, CHROME),
         (C::ScrollbarBg, clear),
-        (C::ScrollbarGrab, grab),
-        (C::ScrollbarGrabHovered, grab_hover),
-        (C::ScrollbarGrabActive, grab_active),
-        (C::CheckMark, TEXT),
-        // Mid greys, so a native slider's value stays readable where it
-        // crosses the thumb (about 5:1 against the text at rest).
-        (C::SliderGrab, grey(98)),
-        (C::SliderGrabActive, grey(120)),
+        (C::ScrollbarGrab, RULE_STRONG),
+        (C::ScrollbarGrabHovered, CONTROL_BORDER_HOVER),
+        (C::ScrollbarGrabActive, FAINT),
+        // White on a violet box (a native checkbox on).
+        (C::CheckMark, rgb(255, 255, 255)),
+        // A native slider's value stays readable where it crosses the thumb.
+        (C::SliderGrab, DIM),
+        (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
         (C::ButtonHovered, RAISED_HOVER),
         (C::ButtonActive, RAISED_PRESS),
@@ -1083,25 +1338,27 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::HeaderHovered, HOVER),
         (C::HeaderActive, PRESS),
         (C::Separator, RULE),
-        (C::SeparatorHovered, BOX_HOVER),
-        (C::SeparatorActive, TEXT),
-        (C::ResizeGrip, rgba(0, 0, 0, 0.0)),
-        (C::ResizeGripHovered, BOX_HOVER),
-        (C::ResizeGripActive, TEXT),
+        (C::SeparatorHovered, CONTROL_BORDER_HOVER),
+        (C::SeparatorActive, ACCENT),
+        (C::ResizeGrip, clear),
+        (C::ResizeGripHovered, CONTROL_BORDER_HOVER),
+        (C::ResizeGripActive, ACCENT),
+        // Underline tabs: no face, the surface's hover under the pointer and
+        // a 2 pt accent bar on the selected one.
         (C::Tab, clear),
-        (C::TabHovered, RAISED_HOVER),
-        (C::TabSelected, SELECT),
-        (C::TabSelectedOverline, DIM),
+        (C::TabHovered, Surface::Chrome.hover()),
+        (C::TabSelected, clear),
+        (C::TabSelectedOverline, ACCENT),
         (C::TabDimmed, clear),
-        (C::TabDimmedSelected, PANEL),
-        (C::TabDimmedSelectedOverline, rgba(0, 0, 0, 0.0)),
+        (C::TabDimmedSelected, clear),
+        (C::TabDimmedSelectedOverline, clear),
         (C::DockingPreview, SELECT_HOVER),
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, CHROME),
         (C::TableBorderStrong, RULE),
-        (C::TableBorderLight, RULE),
-        (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, row_alt),
+        (C::TableBorderLight, LINE_SOFT),
+        (C::TableRowBg, clear),
+        (C::TableRowBgAlt, Surface::Canvas.stripe()),
         (C::TextSelectedBg, SELECT_HOVER),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, MODAL_DIM),
@@ -1675,7 +1932,8 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
         }
         Face::Primary => {
             let fill = if s.held { PRIMARY_PRESS } else if s.hovered { PRIMARY_HOVER } else { PRIMARY };
-            (Some(fill), Some(if s.hovered || s.held { ACCENT } else { rgb(74, 131, 187) }))
+            // PRIMARY is 2.8:1 on the canvas, so its border carries the edge.
+            (Some(fill), Some(if s.hovered || s.held { ACCENT_BRIGHT } else { ACCENT }))
         }
         Face::Field => {
             let fill = if s.held { PRESS } else if s.hovered { HOVER } else { INPUT };
@@ -1836,7 +2094,13 @@ impl ButtonKind {
         } else {
             dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
         }
-        nav_ring(ui);
+        if self == Self::Primary {
+            if keyboard_focus(ui) {
+                focus_ring_ink(ui, TEXT);
+            }
+        } else {
+            nav_ring(ui);
+        }
         clicked
     }
 }
@@ -1856,19 +2120,22 @@ fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
     match kind {
         ButtonKind::Ghost if !hovered && !held => DIM,
         ButtonKind::Danger => ERROR,
+        ButtonKind::Primary => PRIMARY_INK,
         _ => TEXT,
     }
 }
 
 /// A bare control's one surface for the current interaction (clear at
-/// rest).
+/// rest): the [`current_surface`]'s hover and press, the selection fills
+/// on every surface.
 fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
+    let on = current_surface();
     match (selected, hovered, held) {
         (true, _, true) => SELECT_PRESS,
         (true, true, false) => SELECT_HOVER,
         (true, false, false) => SELECT,
-        (false, _, true) => PRESS,
-        (false, true, false) => HOVER,
+        (false, _, true) => on.press(),
+        (false, true, false) => on.hover(),
         (false, false, false) => FLAT_BUTTON,
     }
 }
@@ -1877,16 +2144,22 @@ fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
 /// when `on` a neutral selected fill with a bright glyph. `tip` is
 /// its tooltip ("" when the caller sets its own).
 pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool {
+    icon_button_sized(ui, glyph, id, tip, on, control_h())
+}
+
+/// [`icon_button`] `size` square, for a row shorter than a control (a
+/// table row's copy button). The glyph keeps 3 pt clear of each edge.
+pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, size: f32) -> bool {
     let label = format!("{glyph}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [control_h(), control_h()]);
+    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
     let colour = if on || hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
-    let h = control_h();
+    let h = size;
     let dl = paint();
     paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
     {
         // The glyph at 16 in the icons font, centred in the square.
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE.min(h - 6.0));
         let w = ui.calc_text_size(glyph)[0];
         dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
     }
@@ -2502,11 +2775,17 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 fn focus_ring(ui: &Ui) {
+    focus_ring_ink(ui, ACCENT);
+}
+
+/// [`focus_ring`] in `colour`: a primary button's is [`TEXT`], as violet
+/// on violet would vanish.
+fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
     let inset = FOCUS_RING_W * 0.5;
     paint()
-        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(ACCENT))
+        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
         .rounding(CONTROL_R)
         .thickness(FOCUS_RING_W)
         .build();
@@ -3131,17 +3410,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let w = ui.content_region_avail()[0].max(1.0);
     let (clicked, hovered, held) = press_box(ui, &hidden(id), [w, row_h()]);
     let dl = paint();
-    let fill = if held {
-        Some(PRESS)
-    } else if row.selected && hovered {
-        Some(SELECT_HOVER)
-    } else if row.selected {
-        Some(SELECT)
-    } else if hovered {
-        Some(HOVER)
-    } else {
-        None
-    };
+    let fill = Some(control_fill(row.selected, hovered, held)).filter(|f| *f != FLAT_BUTTON);
     if let Some(fill) = fill {
         dl.add_rect([x, y], [x + w, y + row_h()], ink(fill)).filled(true).build();
     }
@@ -3252,8 +3521,8 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     open
 }
 
-/// A form's section header: Medium text with the section gap above it, then a 1 pt
-/// rule from the text's end + 8 to the right edge.
+/// A sub-group's rule label: Medium [`DIM`] text with the section gap
+/// above it, then a 1 pt [`RULE`] from the text's end + 8 to the right edge.
 pub fn group_header(ui: &Ui, label: &str) {
     group_header_reserving(ui, label, 0.0);
 }
@@ -3266,7 +3535,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     let right = x + ui.content_region_avail()[0] - reserve;
     {
         let _medium = MEDIUM_FONT.with(Cell::get).map(|font| ui.push_font(font));
-        ui.text(label);
+        ui.text_colored(DIM, label);
     }
     let end = ui.item_rect_max()[0] + 8.0;
     if end < right {
@@ -3278,9 +3547,9 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
 /// A 1 pt pane rule that brightens and widens to 2 pt under the pointer.
 pub fn splitter_line(dl: &DrawListMut<'_>, a: [f32; 2], b: [f32; 2], hot: bool, active: bool) {
     let (colour, thickness) = if active {
-        (DIM, 2.0)
+        (ACCENT, 2.0)
     } else if hot {
-        (BOX_HOVER, 2.0)
+        (CONTROL_BORDER_HOVER, 2.0)
     } else {
         (RULE, 1.0)
     };
@@ -3885,7 +4154,7 @@ pub(crate) fn dialog_surface<'ui>(
     // ImGui reads window rounding and border (not the popup settings)
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
-    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), TITLE_SIZE);
+    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), PANE_TITLE_SIZE);
     let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
     let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
@@ -3910,13 +4179,13 @@ pub(crate) fn dialog_surface<'ui>(
     })
 }
 
-/// The popup look pushed while it lives: the popup fill, the strong
-/// border, rounding `POPUP_R` and the popup padding. Push it around a popup's
+/// The popup look pushed while it lives: the overlay fill, the overlay
+/// border ([`CONTROL_BORDER_HOVER`]), rounding `POPUP_R` and the popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
 /// around their rows).
 pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
     push_colour(StyleColor::PopupBg, POPUP);
-    push_colour(StyleColor::Border, RULE_STRONG);
+    push_colour(StyleColor::Border, CONTROL_BORDER_HOVER);
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     // SAFETY: on the UI thread's context; popped by `PopupStyle`'s drop.
     unsafe {
@@ -3936,8 +4205,8 @@ pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
 
 /// How many 1 pt rings a floating surface's shadow has, and the first
 /// ring's opacity (each further ring fades).
-const SHADOW_RINGS: usize = 6;
-const SHADOW_ALPHA: f32 = 0.22;
+const SHADOW_RINGS: usize = 10;
+const SHADOW_ALPHA: f32 = 0.30;
 
 /// The focus stroke of the text field being typed in, in whichever window
 /// holds it: every `input_text` gets the search box's outline
@@ -4021,7 +4290,7 @@ pub fn float_shadows() {
             for ring in 1..=SHADOW_RINGS {
                 let r = ring as f32;
                 let alpha = SHADOW_ALPHA * (1.0 - (r - 1.0) / SHADOW_RINGS as f32);
-                dl.add_rect([a[0] - r + 0.5, a[1] - r * 0.5 + 0.5], [b[0] + r - 0.5, b[1] + r * 1.5 - 0.5], faded(SHADOW, alpha))
+                dl.add_rect([a[0] - r + 0.5, a[1] - r * 0.5 + 0.5], [b[0] + r - 0.5, b[1] + r * 2.0 - 0.5], faded(SHADOW, alpha))
                     .rounding(rounding + r)
                     .build();
             }
@@ -4111,6 +4380,9 @@ pub mod icon {
     pub const POINTER: &str = "\u{e1c3}";
     pub const BINARY: &str = "\u{e1f2}";
     pub const DIFF: &str = "\u{e30c}";
+    pub const BOOKMARK: &str = "\u{e060}";
+    /// Lucide's bookmark-plus: mark the selection.
+    pub const BOOKMARK_PLUS: &str = "\u{e27d}";
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
     // The destinations of the document strip and the World rail, one
@@ -4200,30 +4472,67 @@ mod tests {
         let fills = [
             ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS),
             ("CONTROL_BORDER", CONTROL_BORDER), ("CONTROL_BORDER_RAISED", CONTROL_BORDER_RAISED),
-            ("BOX_HOVER", BOX_HOVER), ("RULE", RULE),
+            ("BOX_HOVER", BOX_HOVER), ("RULE", RULE), ("LINE_SOFT", LINE_SOFT),
             ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER), ("SELECT_HOVER", SELECT_HOVER),
+            ("FILTER_MARK", FILTER_MARK), ("ACCENT_SOFT", ACCENT_SOFT),
             ("OK_SOFT", OK_SOFT), ("WARN_SOFT", WARN_SOFT), ("ERROR_SOFT", ERROR_SOFT),
-            ("INFO_SOFT", INFO_SOFT),
+            ("INFO_SOFT", INFO_SOFT), ("ACTIVITY_SOFT", ACTIVITY_SOFT),
+            ("CARD_HEAD", CARD_HEAD), ("CARD_LIGHT", CARD_LIGHT), ("WELL_HOVER", WELL_HOVER),
+            ("BYTES_NUMBER cell", bytes_cell(BYTES_NUMBER)),
         ];
         for (name, c) in fills {
             assert_eq!(c[3], 1.0, "{name} is translucent");
+        }
+        for s in [Surface::Chrome, Surface::Sidebar, Surface::Canvas, Surface::Card, Surface::Overlay] {
+            for c in [s.fill(), s.hover(), s.press(), s.stripe()] {
+                assert_eq!(c[3], 1.0, "{s:?}");
+            }
         }
         for (c, v) in style_colours() {
             assert!(v[3] == 1.0 || v[3] == 0.0 || c == StyleColor::ModalWindowDimBg, "{c:?} has alpha {}", v[3]);
         }
     }
 
-    /// The canvas is one surface with the bars; wells sit between it and
-    /// the pane in value but are only drawn inside a pane.
+    /// Surfaces get lighter toward the content, bars darkest and raised
+    /// controls lightest; wells cut back down below everything but the clear.
     #[test]
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        assert_eq!(CHROME, BG);
-        assert_eq!(BAR_BG, BG);
-        let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER];
+        assert_eq!(BAR_BG, CHROME);
+        assert_eq!(HEADER, SIDEBAR);
+        let order = [BG, WELL, CHROME, SIDEBAR, CANVAS, CARD, OVERLAY, CONTROL, CONTROL_HOVER];
         for pair in order.windows(2) {
             assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
         }
+        // Each step tells two regions apart before their line does.
+        for (a, b, min) in [(CHROME, SIDEBAR, 1.06), (SIDEBAR, CANVAS, 1.08), (CANVAS, CARD, 1.15), (WELL, CANVAS, 1.2)] {
+            assert!(contrast(a, b) >= min, "{a:?} to {b:?}: {:.2}", contrast(a, b));
+        }
+        // Lines step up in strength.
+        for pair in [LINE_SOFT, RULE, RULE_STRONG, CONTROL_BORDER_HOVER].windows(2) {
+            assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
+        }
+    }
+
+    /// On every surface a row is lighter under the pointer than at rest and
+    /// a press sits between the two; the guard sets the surface and puts it
+    /// back.
+    #[test]
+    fn each_surface_has_its_hover_press_and_stripe() {
+        let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
+        for s in [Surface::Chrome, Surface::Sidebar, Surface::Canvas, Surface::Card, Surface::Overlay] {
+            assert!(lum(s.fill()) < lum(s.press()) && lum(s.press()) < lum(s.hover()), "{s:?}");
+            assert!(lum(s.stripe()) >= lum(s.fill()) && lum(s.stripe()) < lum(s.hover()), "{s:?}");
+        }
+        assert_eq!((HOVER, PRESS), (Surface::Canvas.hover(), Surface::Canvas.press()));
+        assert_eq!(bytes(Surface::Card.hover()), bytes(CARD_LIGHT));
+        assert_eq!(current_surface(), Surface::Canvas);
+        // The guard needs no frame: it only swaps the thread-local.
+        let restore = SurfaceGuard { prev: SURFACE.with(|c| c.replace(Surface::Sidebar)) };
+        assert_eq!(control_fill(false, true, false), Surface::Sidebar.hover());
+        assert_eq!(control_fill(true, true, false), SELECT_HOVER, "selection is the same everywhere");
+        drop(restore);
+        assert_eq!(current_surface(), Surface::Canvas);
     }
 
     /// Every control is lighter under the pointer than at rest and darker
@@ -4267,60 +4576,103 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// Small labels and the interaction accent stay readable as the surface lifts.
+    /// Text and the state colours stay AA where they are read
+    /// (docs/apps/studio/design-standards.md, "Colour").
     #[test]
     fn palette_contrast() {
-        for (name, c, min) in [("TEXT", TEXT, 12.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 3.5)] {
-            let r = contrast(c, PANEL);
-            assert!(r >= min, "{name} is {r:.2} on PANEL, under {min}");
-        }
-        for (name, c) in [("ACCENT", ACCENT), ("OK", OK), ("WARN", WARN), ("ERROR", ERROR), ("INFO", INFO)] {
-            for (surface, s) in [("PANEL", PANEL), ("POPUP", POPUP)] {
+        let surfaces = [CHROME, SIDEBAR, CANVAS, CARD, WELL];
+        for (name, c, min) in [("TEXT", TEXT, 11.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 4.5)] {
+            for s in surfaces {
                 let r = contrast(c, s);
-                assert!(r >= 5.0, "{name} is {r:.2} on {surface}, under 5");
+                assert!(r >= min, "{name} is {r:.2} on {s:?}, under {min}");
             }
         }
-        for colour in [DIM, TEXT, ACCENT] {
-            for fill in [BG, PANEL, HOVER, PRESS, SELECT, SELECT_HOVER, SELECT_PRESS, RAISED_PRESS, RAISED_HOVER] {
+        // Meta on an overlay or a raised control is DIM, FAINT being under 4.5 there.
+        for s in [OVERLAY, CONTROL, CONTROL_HOVER] {
+            assert!(contrast(DIM, s) >= 4.5, "DIM on {s:?}");
+        }
+        for (name, c) in [("ACCENT", ACCENT), ("OK", OK), ("WARN", WARN), ("ERROR", ERROR), ("INFO", INFO), ("ACTIVITY", ACTIVITY)] {
+            for s in [CHROME, SIDEBAR, CANVAS, CARD] {
+                let r = contrast(c, s);
+                assert!(r >= 4.5, "{name} is {r:.2} on {s:?}");
+            }
+        }
+        // Accent text on an overlay and on selection is the bright one.
+        for s in [OVERLAY, SELECT, SELECT_PRESS] {
+            assert!(contrast(ACCENT_BRIGHT, s) >= 5.0, "ACCENT_BRIGHT on {s:?}");
+        }
+        for colour in [DIM, TEXT] {
+            for fill in [BG, CANVAS, HOVER, PRESS, SELECT, SELECT_HOVER, SELECT_PRESS, RAISED_PRESS, RAISED_HOVER, POPUP_HOVER] {
                 assert!(contrast(colour, fill) >= 4.5, "{colour:?} on {fill:?}");
             }
         }
+        // Text on any soft fill is TEXT.
+        for soft in [OK_SOFT, WARN_SOFT, ERROR_SOFT, INFO_SOFT, ACTIVITY_SOFT, ACCENT_SOFT] {
+            assert!(contrast(TEXT, soft) >= 9.0, "{soft:?}");
+        }
+        // The bytes inks are AA on the well, their cells keep TEXT digits.
+        for ink in [BYTES_NUMBER, BYTES_CHOICE, BYTES_TEXT, BYTES_REFERENCE, BYTES_POINTER, BYTES_PAYLOAD, BYTES_PAD, BYTES_UNKNOWN] {
+            assert!(contrast(ink, WELL) >= 4.5, "{ink:?} on WELL");
+            assert!(contrast(TEXT, bytes_cell(ink)) >= 7.0, "TEXT on {ink:?}'s cell");
+        }
     }
 
+    /// The pre-mixed tints are the spec's (display sRGB, 32 % on the well).
     #[test]
-    fn working_surfaces_and_secondary_controls_stay_neutral() {
-        let neutrals = [
-            ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
-            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS),
-            ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
-            ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
-            ("HOVER", HOVER), ("PRESS", PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
-            ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
-            ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
-        ];
-        for (name, c) in neutrals {
+    fn a_bytes_cell_is_its_ink_on_the_well() {
+        for (ink, cell) in [
+            (BYTES_NUMBER, [38, 57, 84]),
+            (BYTES_CHOICE, [59, 48, 84]),
+            (BYTES_TEXT, [37, 70, 57]),
+            (BYTES_REFERENCE, [82, 58, 39]),
+            (BYTES_POINTER, [78, 44, 53]),
+            (BYTES_PAYLOAD, [48, 68, 75]),
+            (BYTES_PAD, [46, 50, 57]),
+            (BYTES_UNKNOWN, [70, 70, 43]),
+        ] {
+            let got = bytes(bytes_cell(ink));
+            for i in 0..3 {
+                assert!((got[i] - cell[i]).abs() <= 1, "{ink:?}: {got:?} not {cell:?}");
+            }
+        }
+    }
+
+    /// Surfaces are blue slate: blue the strongest channel, red the weakest.
+    #[test]
+    fn surfaces_and_lines_are_blue_slate() {
+        for (name, c) in [
+            ("BG", BG), ("CHROME", CHROME), ("SIDEBAR", SIDEBAR), ("CANVAS", CANVAS), ("CARD", CARD),
+            ("CARD_HEAD", CARD_HEAD), ("WELL", WELL), ("OVERLAY", OVERLAY), ("CONTROL", CONTROL),
+            ("LINE_SOFT", LINE_SOFT), ("RULE", RULE), ("RULE_STRONG", RULE_STRONG),
+            ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
+            ("HOVER", HOVER), ("PRESS", PRESS), ("VIEWPORT_BG", VIEWPORT_BG),
+        ] {
             let [r, g, b] = bytes(c);
-            assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
+            assert!(r < g && g < b, "{name} {:?} is not blue slate", [r, g, b]);
         }
     }
 
     #[test]
-    fn primary_actions_are_distinct_and_legible_on_every_surface() {
+    fn primary_actions_are_violet_and_legible() {
         for fill in [PRIMARY, PRIMARY_HOVER, PRIMARY_PRESS] {
-            assert!(contrast(TEXT, fill) >= 4.5);
+            assert!(contrast(button_ink(ButtonKind::Primary, false, false), fill) >= 4.5);
             let [r, g, b] = bytes(fill);
-            assert!(r < g && g < b && b - r > 64);
+            assert!(g < r && r < b && b - g > 100, "{fill:?} is not violet");
         }
-        assert!(contrast(PRIMARY, PANEL) > 2.0);
+        // PRIMARY is under 3:1 on the canvas, so its ACCENT border carries the edge.
+        assert!(contrast(PRIMARY, CANVAS) > 2.5);
+        assert!(contrast(ACCENT, CANVAS) >= 5.0);
+        assert_eq!(face_colours(Face::Primary, Press::default()).1, Some(ACCENT));
         assert!(contrast(POPUP, CHROME) > 1.25);
     }
 
     #[test]
-    fn persistent_selection_is_distinct_from_neutral_hover() {
+    fn persistent_selection_is_violet_and_apart_from_hover() {
         for fill in [SELECT, SELECT_HOVER, SELECT_PRESS] {
             let [r, g, b] = bytes(fill);
-            assert!(r < g && g < b && b - r >= 24);
-            assert!(contrast(ACCENT, fill) >= 4.5);
+            assert!(g <= r && r < b && b - r >= 30, "{fill:?}");
+            // The 2 pt bar is a line: 3:1.
+            assert!(contrast(ACCENT, fill) >= 3.0);
         }
     }
 
@@ -4333,8 +4685,8 @@ mod tests {
     }
 
     #[test]
-    fn command_surfaces_stay_neutral_until_selected() {
-        assert_eq!(bytes(ACCENT), [150, 188, 242]);
+    fn command_surfaces_stay_clear_until_selected() {
+        assert_eq!(bytes(ACCENT), [155, 138, 255]);
         assert!(contrast(BG, ACCENT) >= 7.0);
         for (hovered, held, normal, selected) in [
             (false, false, FLAT_BUTTON, SELECT),
@@ -4342,7 +4694,7 @@ mod tests {
             (true, true, PRESS, SELECT_PRESS),
         ] {
             assert_eq!(control_fill(false, hovered, held), normal);
-            assert_eq!(button_ink(ButtonKind::Primary, hovered, held), TEXT);
+            assert_eq!(button_ink(ButtonKind::Primary, hovered, held), PRIMARY_INK);
             assert_eq!(control_fill(true, hovered, held), selected);
         }
     }
@@ -4362,12 +4714,11 @@ mod tests {
         assert_eq!(STRIP_INSET_Y, 4.0);
     }
 
-    /// Pane boundaries remain visible on the canvas.
+    /// The canvas stands off the clear by more than a pane's own step.
     #[test]
     fn pane_stands_off_the_canvas() {
-        let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
-        // The canvas has a cool tint, the content surface is neutral.
-        assert_eq!([pr - br, pg - bg, pb - bb], [17, 14, 9]);
+        let ([pr, pg, pb], [br, bg, bb]) = (bytes(CANVAS), bytes(BG));
+        assert_eq!([pr - br, pg - bg, pb - bb], [21, 25, 31]);
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope
@@ -4735,8 +5086,8 @@ pub mod model_canvas {
 }
 
 /// The texture editor's transparency checker (`ui::textures`).
-pub const CHECKER_DARK: [f32; 4] = [0.16, 0.16, 0.16, 1.0];
-pub const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
+pub const CHECKER_DARK: [f32; 4] = CANVAS;
+pub const CHECKER_LIGHT: [f32; 4] = CARD_HEAD;
 /// The texture editor's pixel grid (`ui::textures`).
 pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 /// The texture editor's tiled-view seams (`ui::textures`).
@@ -4747,9 +5098,9 @@ pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
 pub mod tool_glyph;
 
 /// A value bar's fill at rest, under the pointer and while dragged.
-pub const VALUE_FILL: [f32; 4] = grey(62);
-pub const VALUE_FILL_HOVER: [f32; 4] = grey(74);
-pub const VALUE_FILL_DRAG: [f32; 4] = rgba(150, 188, 242, 0.42);
+pub const VALUE_FILL: [f32; 4] = PRIMARY;
+pub const VALUE_FILL_HOVER: [f32; 4] = PRIMARY_HOVER;
+pub const VALUE_FILL_DRAG: [f32; 4] = ACCENT;
 
 /// Geometry kinds: one look each wherever geometry is hovered, selected
 /// or edited (the outline, the face highlight, the badge and the label).
@@ -5046,7 +5397,7 @@ pub const AXIS_Z: [f32; 4] = [0.4, 0.55, 0.95, 1.0];
 /// The flare editor's dome picture and its schematic stage, and the
 /// light's centre (a point of light, or the image drawn at full colour).
 pub const DOME_SKY: [f32; 4] = [0.03, 0.04, 0.07, 1.0];
-pub const STAGE_BG: [f32; 4] = [0.05, 0.05, 0.06, 1.0];
+pub const STAGE_BG: [f32; 4] = STAGE;
 pub const LIGHT_POINT: [f32; 4] = [1.0, 1.0, 0.9, 1.0];
 pub const IMAGE_FULL: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
@@ -5059,15 +5410,35 @@ pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
 /// The cinematic timeline's markers.
 pub const TIMELINE_MARKER: [f32; 4] = [0.96, 0.64, 0.30, 1.0];
 
-/// The bytes view's tone bands behind the bytes, and their legend swatches.
-pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];
-pub const BYTES_CHOICE: [f32; 4] = [0.62, 0.45, 0.85, 1.0];
-pub const BYTES_TEXT: [f32; 4] = [0.35, 0.72, 0.52, 1.0];
-pub const BYTES_REFERENCE: [f32; 4] = [0.90, 0.58, 0.30, 1.0];
-pub const BYTES_POINTER: [f32; 4] = [0.85, 0.40, 0.48, 1.0];
-pub const BYTES_PAYLOAD: [f32; 4] = [0.48, 0.70, 0.74, 1.0];
-pub const BYTES_PAD: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
-pub const BYTES_UNKNOWN: [f32; 4] = [0.75, 0.72, 0.35, 1.0];
+/// The bytes view's eight roles: the legend swatch and a selected cell in
+/// the ink, a cell of the role in [`bytes_cell`] of it. Each ink is 4.5:1 or
+/// more on [`WELL`].
+pub const BYTES_NUMBER: [f32; 4] = rgb(92, 143, 219);
+pub const BYTES_CHOICE: [f32; 4] = rgb(158, 115, 217);
+pub const BYTES_TEXT: [f32; 4] = rgb(89, 184, 133);
+pub const BYTES_REFERENCE: [f32; 4] = rgb(230, 148, 77);
+pub const BYTES_POINTER: [f32; 4] = rgb(217, 102, 121);
+pub const BYTES_PAYLOAD: [f32; 4] = rgb(122, 179, 189);
+pub const BYTES_PAD: [f32; 4] = rgb(116, 124, 136);
+pub const BYTES_UNKNOWN: [f32; 4] = rgb(191, 184, 89);
+
+/// `over` at `alpha` on the opaque `under`, pre-mixed in display sRGB as
+/// the spec's tints are (the renderer would blend a translucent one in
+/// linear light, three times heavier).
+pub const fn premix(over: [f32; 4], under: [f32; 4], alpha: f32) -> [f32; 4] {
+    [
+        under[0] + (over[0] - under[0]) * alpha,
+        under[1] + (over[1] - under[1]) * alpha,
+        under[2] + (over[2] - under[2]) * alpha,
+        1.0,
+    ]
+}
+
+/// A hex cell's tint for a role's ink: the ink at 32 % on [`WELL`], with
+/// [`TEXT`] digits on it.
+pub const fn bytes_cell(ink: [f32; 4]) -> [f32; 4] {
+    premix(ink, WELL, 0.32)
+}
 
 // ---- Canvas colours of the texture and physics editors ----
 

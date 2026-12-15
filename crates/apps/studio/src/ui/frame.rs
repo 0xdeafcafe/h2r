@@ -593,7 +593,6 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         app.sync_bench();
-        self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
         app.sync_pages();
@@ -693,7 +692,7 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages and Devices
+    /// the dock holds or hides: the Engine pages, Devices and Imports
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with no
     /// game paired and says how to pair one.
     fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
@@ -706,6 +705,7 @@ impl Studio {
             LinkPage::Rendering => super::engine_rendering::draw(ui, app),
             LinkPage::Objects => super::engine_objects::draw(ui, app),
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
+            LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
         });
@@ -1120,6 +1120,14 @@ impl Studio {
     ) {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
+        // A sound's read starts when its page opens, on any tab: the Wave
+        // tab and the Fields tab's player find it read or reading.
+        if let Address::Tag { key, .. } = &l.address
+            && key.group.0 == *b"snd!"
+            && let Some(id) = super::sound::shown_id(app, key)
+        {
+            let _ = app.sound_read(id);
+        }
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") => {
@@ -1174,12 +1182,18 @@ impl Studio {
                     super::bsp_summary::draw(ui, app, key, actions);
                 });
             }
-            (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
+            (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
-                super::sound::window(ui, app, gpu, &mut self.sound);
-                // A looping sound's music editor (the sound editor draws
-                // nothing for one).
-                super::music::window(ui, app, &mut self.music);
+                match &key.group.0 {
+                    b"snd!" => super::sound::window(ui, app, gpu, &mut self.sound, key),
+                    b"lsnd" => super::music::window(ui, app, &mut self.music, key),
+                    // A dialogue tag is a list of its lines' sounds.
+                    _ => {
+                        pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
+                            theme::empty_card(ui, &self.fonts, "A dialogue tag lists its lines' sounds: open one from Fields", || {});
+                        });
+                    }
+                }
             }
             (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
                 let tag = ::workspace::edits::key_text(key);
@@ -1521,7 +1535,6 @@ impl Studio {
                 next(r);
                 self.review_window(ui, app, actions, gpu);
             }
-            Drawer::Imports => super::imports_panel::pane(ui, app, r),
             Drawer::Console => {
                 let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
                 next(log);
@@ -1671,9 +1684,9 @@ mod page_tests {
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
         agrees(&app, "dock");
 
-        // The Engine pages and Devices draw their own page, whatever the
+        // The Engine pages, Devices and Imports draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

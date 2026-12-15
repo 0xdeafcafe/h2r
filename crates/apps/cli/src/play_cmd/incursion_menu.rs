@@ -138,16 +138,18 @@ pub(super) fn blocked(editor: bool, lab: bool, external_map: bool) -> Option<&'s
 enum Preflight {
     Idle,
     Waiting(mpsc::Receiver<Result<(), String>>),
+    Failed(String),
     Ready,
 }
 
 #[cfg(unix)]
 impl Preflight {
-    fn check(&mut self, probe: impl FnOnce() -> Result<()> + Send + 'static) -> Result<(), String> {
-        const PENDING: &str = "Checking Ick. Press Start again.";
+    fn check(&mut self, retry: bool, probe: impl FnOnce() -> Result<()> + Send + 'static) -> Result<(), String> {
+        const PENDING: &str = "Incursion  |  Checking the Director...";
         let message = match self {
             Self::Ready => return Ok(()),
-            Self::Idle => PENDING.to_owned(),
+            Self::Failed(why) if !retry => return Err(why.clone()),
+            Self::Idle | Self::Failed(_) => PENDING.to_owned(),
             Self::Waiting(rx) => match rx.try_recv() {
                 Ok(Ok(())) => {
                     *self = Self::Ready;
@@ -155,18 +157,22 @@ impl Preflight {
                 }
                 Ok(Err(why)) => why,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    "Editor check interrupted. Retrying.".into()
+                    "Director check interrupted. Press Start to retry.".into()
                 }
                 Err(mpsc::TryRecvError::Empty) => return Err(PENDING.into()),
             },
         };
+        if !retry && matches!(self, Self::Waiting(_)) {
+            *self = Self::Failed(message.clone());
+            return Err(message);
+        }
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("incursion-preflight".into())
             .spawn(move || {
                 let result = probe().map_err(|error| {
                     eprintln!("play: Incursion preflight: {error:#}");
-                    "Check the local agent and Ick build. Press Start to retry.".to_owned()
+                    "Check that h2 and Ick are installed together and match. Press Start to retry.".to_owned()
                 });
                 let _ = tx.send(result);
             })
@@ -223,22 +229,17 @@ impl Replay {
         data: std::path::PathBuf,
     ) -> Arc<OnceLock<boot::game_code::Restart>> {
         let state = Mutex::new(Preflight::Idle);
-        let check = Arc::new(move || {
+        boot::incursion_menu::install_preflight(move |retry| {
             let data = data.clone();
             state
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .check(move || super::incursion::Companion::preflight(&data))
-        });
-        let prepare = check.clone();
-        boot::incursion_menu::install_preflight(move || {
-            let _ = prepare();
+                .check(retry, move || super::incursion::Companion::preflight(&data))
         });
         let launch = Arc::new(OnceLock::new());
         let target = launch.clone();
         boot::incursion_menu::install_launch(move |record| {
             let choice = Choice::selected(&record).map_err(|error| error.to_string())?;
-            check()?;
             let restart = super::restart_in_place_with(self.args(choice), true)
                 .ok_or("Cannot find h2 for the Incursion restart.")?;
             target
@@ -350,10 +351,10 @@ mod tests {
     fn preflight_never_restarts_a_pending_or_successful_check() {
         let (tx, rx) = mpsc::channel();
         let mut state = Preflight::Waiting(rx);
-        assert!(state.check(|| panic!("still pending")).is_err());
+        assert!(state.check(false, || panic!("still pending")).is_err());
         tx.send(Ok(())).unwrap();
-        state.check(|| panic!("already verified")).unwrap();
-        state.check(|| panic!("cached success")).unwrap();
+        state.check(false, || panic!("already verified")).unwrap();
+        state.check(true, || panic!("cached success")).unwrap();
     }
 
     #[test]
@@ -362,13 +363,16 @@ mod tests {
         tx.send(Err("first attempt failed".into())).unwrap();
         let mut state = Preflight::Waiting(rx);
         let (done, ran) = mpsc::channel();
+        for _ in 0..2 {
+            assert_eq!(state.check(false, || panic!("automatic retry")).unwrap_err(), "first attempt failed");
+        }
         let error = state
-            .check(move || {
+            .check(true, move || {
                 done.send(()).unwrap();
                 Ok(())
             })
             .unwrap_err();
-        assert_eq!(error, "first attempt failed");
+        assert!(error.contains("Checking"));
         ran.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
     }
 

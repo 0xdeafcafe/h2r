@@ -22,11 +22,13 @@
 //! footprint position is `(7 i + h) mod 16` for a third hash `h`, which
 //! visits all 16 when `n` is 16 or more. The same inputs on the same GPU
 //! give the same `V`.
-use crate::flat::{self, Ray};
+use crate::flat::{self, Ray, Record};
 use crate::gpu::{BATCH, Tracer};
 use crate::receivers::{self, FOOTPRINT, Mesh, Page};
-use crate::transport::{hash01, radical};
+use crate::transport::{hash01, par_map, radical};
 use crate::{V3, add, cross, dot, scale, unit};
+use std::ops::Range;
+use std::time::{Duration, Instant};
 
 /// Rays a texel traces at each tier (gpu-lightmaps.md, "The bake").
 pub const DRAFT: u32 = 1;
@@ -203,9 +205,156 @@ pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams)
         .expect("one page in, one out")
 }
 
+/// Where the sun's visibility went, for the bake's `sun phases` line
+/// (`bsp::Phases`, summed over a bake's calls, one a sun).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Times {
+    /// The texels' rays made on the cores, with each texel's counts and
+    /// the batch gathered into one `Vec`.
+    pub make: Duration,
+    /// The batches grouped, uploaded and submitted.
+    pub submit: Duration,
+    /// Waiting for the device to trace a batch.
+    pub device: Duration,
+    /// The hits read back, a card's back face flipped, and counted a texel.
+    pub count: Duration,
+    /// `V` made and the void texels filled ([`fill_void`]).
+    pub fill: Duration,
+    /// Rays traced, and the batches they went in.
+    pub rays: u64,
+    pub submits: u64,
+}
+
+impl std::ops::AddAssign for Times {
+    fn add_assign(&mut self, o: Times) {
+        self.make += o.make;
+        self.submit += o.submit;
+        self.device += o.device;
+        self.count += o.count;
+        self.fill += o.fill;
+        self.rays += o.rays;
+        self.submits += o.submits;
+    }
+}
+
+/// One covered texel of the pages a call traces: its page (an index into
+/// `pages`, not the page's own number), its index there, and the distance
+/// under which a back face makes its ray void.
+#[derive(Clone, Copy)]
+struct Spot {
+    page: u32,
+    at: u32,
+    near: f32,
+}
+
+/// What making one batch made: its rays in texel order, each texel's rays
+/// among them, and each texel's void count.
+struct Made {
+    rays: Vec<Ray>,
+    traced: Vec<u32>,
+    void: Vec<u32>,
+}
+
+/// Rays a batch holds at most. A batch is a run of whole texels and
+/// [`batch_texels`] takes the most whose rays can fill it, so a batch
+/// never goes over.
+pub(crate) const BATCH_RAYS: usize = BATCH;
+
+/// Texels a batch takes at most, whatever share of a texel's `rays` it
+/// keeps: the most whose rays can fill [`BATCH_RAYS`] between them.
+pub(crate) fn batch_texels(rays: u32) -> usize {
+    (BATCH_RAYS / rays as usize).max(1)
+}
+
+/// Texels a making task makes the rays of: enough that a task's pages are
+/// walked once, few enough that the cores balance over a batch.
+pub(crate) const MAKE_RUN: usize = 4096;
+
+/// `list[range]`'s rays made ([`texel_rays`]) on the cores, in texel order,
+/// each task a run of texels and its runs gathered in order.
+fn make_rays(
+    mesh: &Mesh,
+    pages: &[&Page],
+    list: &[Spot],
+    range: Range<usize>,
+    d: V3,
+    basis: (V3, V3),
+    params: &SunParams,
+) -> Made {
+    let part = |range: Range<usize>| -> Made {
+        let mut rays = Vec::new();
+        let (mut traced, mut void) = (
+            Vec::with_capacity(range.len()),
+            Vec::with_capacity(range.len()),
+        );
+        for &Spot { page: k, at, .. } in &list[range] {
+            let page = pages[k as usize];
+            let w = page.size[0];
+            let before = rays.len();
+            void.push(texel_rays(mesh, page, at % w, at / w, d, basis, params, &mut rays));
+            traced.push((rays.len() - before) as u32);
+        }
+        Made { rays, traced, void }
+    };
+    let runs = range.len().div_ceil(MAKE_RUN);
+    let parts = par_map(runs, |i| {
+        part(range.start + i * MAKE_RUN..(range.start + (i + 1) * MAKE_RUN).min(range.end))
+    });
+    let mut out = Made {
+        rays: Vec::with_capacity(range.len() * params.rays as usize),
+        traced: Vec::with_capacity(range.len()),
+        void: Vec::with_capacity(range.len()),
+    };
+    for p in parts {
+        out.rays.extend(p.rays);
+        out.traced.extend(p.traced);
+        out.void.extend(p.void);
+    }
+    out
+}
+
+/// A batch in flight: its texels of `list` at `start`, each of their ray
+/// and void counts, its ray count, and its submission. Its rays themselves
+/// are on the device; the next batch is being made while it traces.
+struct Flight {
+    start: usize,
+    rays: usize,
+    traced: Vec<u32>,
+    void: Vec<u32>,
+    pending: crate::gpu::Pending,
+}
+
+/// One batch's hits counted into its texels' `counts`: the batch's texels
+/// are `list`, their ray and void counts `traced` and `void`, their hits
+/// `records`, a texel's rays at its running offset.
+fn count_hits(
+    list: &[Spot],
+    traced: &[u32],
+    void: &[u32],
+    records: &[Record],
+    counts: &mut [Vec<Count>],
+) {
+    let mut at = 0usize;
+    for ((spot, &n), &v) in list.iter().zip(traced).zip(void) {
+        let c = &mut counts[spot.page as usize][spot.at as usize];
+        c.void += v;
+        for rec in &records[at..at + n as usize] {
+            match rec.hit() {
+                None => c.open += 1,
+                Some(h) if !h.front && h.t < spot.near => c.void += 1,
+                Some(_) => {}
+            }
+        }
+        at += n as usize;
+    }
+}
+
 /// [`visibility`] of several pages, their rays traced together in batches
-/// of up to [`BATCH`]: each texel's rays and answer are the ones it has
-/// alone.
+/// of up to [`BATCH_RAYS`]: each texel's rays and answer are the ones it
+/// has alone. The rays of a batch are made on the cores while the batch
+/// before traces, one batch in flight ([`Tracer::submit_grouped`], under
+/// [`Tracer::turn`]), and a batch's texels, in texel order, say whose hits
+/// are whose; no ray carries an owner.
 ///
 /// A ray whose first hit is a back face nearer than one texel
 /// ([`receivers::texel_world_size`], at most [`MAX_VOID_DISTANCE`])
@@ -214,48 +363,111 @@ pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams)
 /// [`crate::finish::BURIED`] of whose rays are void is invalid and takes
 /// its chart neighbours' `V` ([`fill_void`]).
 pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &SunParams) -> Vec<Vec<f32>> {
+    visibility_pages_timed(tracer, mesh, pages, params, &mut Times::default())
+}
+
+/// [`visibility_pages`] with where its time went ([`Times`]).
+pub fn visibility_pages_timed(
+    tracer: &Tracer,
+    mesh: &Mesh,
+    pages: &[&Page],
+    params: &SunParams,
+    times: &mut Times,
+) -> Vec<Vec<f32>> {
     assert!(params.rays > 0, "a texel traces at least one ray");
     let d = unit(params.direction).expect("a sun direction");
     let basis = frame(d);
     let mut counts: Vec<Vec<Count>> = pages.iter().map(|p| vec![Count::default(); p.texels.len()]).collect();
-    let mut rays: Vec<Ray> = Vec::new();
-    // Each ray's page, texel, and the distance under which a back face
-    // makes it void.
-    let mut owner: Vec<(u32, u32, f32)> = Vec::new();
-    let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<(u32, u32, f32)>, counts: &mut [Vec<Count>]| {
-        for (rec, &(k, o, near)) in tracer.trace_two_sided(rays).iter().zip(owner.iter()) {
-            let c = &mut counts[k as usize][o as usize];
-            match rec.hit() {
-                None => c.open += 1,
-                Some(h) if !h.front && h.t < near => c.void += 1,
-                Some(_) => {}
-            }
-        }
-        rays.clear();
-        owner.clear();
-    };
-    for (k, page) in pages.iter().enumerate() {
-        for y in 0..page.size[1] {
-            for x in 0..page.size[0] {
-                let at = (y * page.size[0] + x) as usize;
-                let texel = &page.texels[at];
-                if !texel.covered() {
-                    continue;
-                }
-                if rays.len() + params.rays as usize > BATCH {
-                    flush(&mut rays, &mut owner, &mut counts);
-                }
-                let near = receivers::texel_world_size(&mesh.tris[texel.tri as usize], page.size)
+    // The pages' covered texels in page and texel order, each with the
+    // distance under which a back face makes its ray void.
+    let list: Vec<Spot> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(k, page)| {
+            page.texels.iter().enumerate().filter(|(_, t)| t.covered()).map(move |(at, t)| Spot {
+                page: k as u32,
+                at: at as u32,
+                near: receivers::texel_world_size(&mesh.tris[t.tri as usize], page.size)
                     .unwrap_or(0.0)
-                    .min(MAX_VOID_DISTANCE);
-                let before = rays.len();
-                counts[k][at].void += texel_rays(mesh, page, x, y, d, basis, params, &mut rays);
-                owner.resize(owner.len() + rays.len() - before, (k as u32, at as u32, near));
-            }
-        }
+                    .min(MAX_VOID_DISTANCE),
+            })
+        })
+        .collect();
+    // The tracer's turn from the first submit to the last collect: the
+    // batches share its scratch, and a trace beside these (a group's shade,
+    // through the coalescer) must not meet a batch in flight.
+    let _turn = tracer.turn();
+    let mut flight: Option<Flight> = None;
+    let stride = batch_texels(params.rays);
+    for (b, batch) in list.chunks(stride).enumerate() {
+        crate::pace::progress(b, list.len().div_ceil(stride));
+        let at = Instant::now();
+        let made = make_rays(
+            mesh,
+            pages,
+            &list,
+            b * stride..b * stride + batch.len(),
+            d,
+            basis,
+            params,
+        );
+        times.make += at.elapsed();
+        times.rays += made.rays.len() as u64;
+        // The next batch grouped while this one is made; the batch before
+        // collected, its submit gone in, and its hits counted, while this
+        // one traces.
+        let at = Instant::now();
+        let grouped = tracer.group(&made.rays);
+        let grouped_at = at.elapsed();
+        let pending = if let Some(prev) = flight.take() {
+            let mut records = Vec::with_capacity(prev.rays);
+            let collected = tracer.collect(prev.pending, &mut records);
+            times.device += collected.wait;
+            let pending = tracer.submit_grouped(&made.rays, grouped);
+            times.submit += grouped_at + pending.upload() + pending.dispatch();
+            let at = Instant::now();
+            tracer.two_sided(&mut records);
+            count_hits(
+                &list[prev.start..prev.start + prev.traced.len()],
+                &prev.traced,
+                &prev.void,
+                &records,
+                &mut counts,
+            );
+            times.count += collected.readback + at.elapsed();
+            pending
+        } else {
+            let pending = tracer.submit_grouped(&made.rays, grouped);
+            times.submit += grouped_at + pending.upload() + pending.dispatch();
+            pending
+        };
+        times.submits += 1;
+        let Made { rays, traced, void } = made;
+        flight = Some(Flight {
+            start: b * stride,
+            rays: rays.len(),
+            traced,
+            void,
+            pending,
+        });
     }
-    flush(&mut rays, &mut owner, &mut counts);
-    pages
+    if let Some(prev) = flight.take() {
+        let mut records = Vec::with_capacity(prev.rays);
+        let collected = tracer.collect(prev.pending, &mut records);
+        times.device += collected.wait;
+        let at = Instant::now();
+        tracer.two_sided(&mut records);
+        count_hits(
+            &list[prev.start..prev.start + prev.traced.len()],
+            &prev.traced,
+            &prev.void,
+            &records,
+            &mut counts,
+        );
+        times.count += collected.readback + at.elapsed();
+    }
+    let at = Instant::now();
+    let out = pages
         .iter()
         .zip(counts)
         .map(|(page, counts)| {
@@ -276,7 +488,9 @@ pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &
             fill_void(page, &mut v);
             v
         })
-        .collect()
+        .collect();
+    times.fill += at.elapsed();
+    out
 }
 
 #[cfg(test)]
@@ -731,6 +945,78 @@ mod tests {
             }
         }
         assert!(shade > 0 && open > 0, "{shade} {open}");
+    }
+
+    /// [`world`]'s floor a page each of `pages` copies, side by side in x,
+    /// the wall shading the first: enough covered texels that a group of
+    /// them fills more than one batch.
+    fn paged_world(pages: usize) -> (Vec<Tri>, Mesh) {
+        let (tris, mesh) = world();
+        let mut all_tris = tris.clone();
+        let mut all_mesh = mesh.clone();
+        for p in 1..pages {
+            let dx = [12.0 * p as f32, 0.0, 0.0];
+            for t in &mesh.tris {
+                let mut t = t.clone();
+                t.page = p as u32;
+                for v in &mut t.v {
+                    v.position = [v.position[0] + dx[0], v.position[1], v.position[2]];
+                }
+                all_mesh.tris.push(t);
+            }
+            for t in &tris[..2] {
+                let mut t = t.clone();
+                for q in &mut t.p {
+                    q[0] += dx[0];
+                }
+                all_tris.push(t);
+            }
+        }
+        (all_tris, all_mesh)
+    }
+
+    /// A batch is a run of whole texels sized so it cannot pass
+    /// [`BATCH_RAYS`] whatever each texel keeps, at every tier.
+    #[test]
+    fn a_batch_of_texels_never_holds_more_rays_than_the_tracer_takes() {
+        for rays in [DRAFT, STANDARD, FINAL] {
+            assert!(batch_texels(rays) * rays as usize <= BATCH_RAYS, "{rays} rays");
+        }
+        assert_eq!(batch_texels(DRAFT), BATCH_RAYS);
+    }
+
+    /// Three pages' rays traced together, over batch boundaries that cut
+    /// through a page's texels, give each page the visibility it has alone:
+    /// a ray's hit does not depend on its batch, and a batch's texels, in
+    /// texel order, say whose hits are whose. The first page is shaded and
+    /// the others lit, so a miscounted owner cannot pass unnoticed.
+    #[test]
+    fn a_rays_batch_mates_do_not_change_its_visibility() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let (tris, mesh) = paged_world(3);
+        let bvh = Bvh::new(&tris);
+        let masks = Masks::new(&[Coverage::Solid]);
+        let scene = Scene::new(&tris, &bvh, &masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let pages = Rasteriser::new(&ctx.device, &ctx.queue).rasterise(&mesh, SIZE);
+        assert_eq!(pages.len(), 3, "a page a mesh page");
+        assert!(
+            pages.iter().map(|p| p.covered()).sum::<usize>() > batch_texels(STANDARD),
+            "the pages' texels fill more than one batch"
+        );
+        let refs: Vec<&Page> = pages.iter().collect();
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let params = SunParams::new([-s, 0.0, s], STANDARD);
+        let together = visibility_pages(&tracer, &mesh, &refs, &params);
+        for (k, page) in pages.iter().enumerate() {
+            let alone = visibility(&tracer, &mesh, page, &params);
+            assert_eq!(together[k], alone, "page {k}");
+        }
+        assert!(together[0].iter().any(|&v| v == 0.0), "the wall shades page 0");
+        assert!(together[1].iter().all(|&v| v == 1.0), "pages past the wall are lit");
     }
 
     #[test]

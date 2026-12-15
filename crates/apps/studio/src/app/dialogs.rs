@@ -28,11 +28,11 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
-    DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
+    DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
-    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "The version, the credits and the .ASS Error! photo", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
 /// The New scenario dialog's fields.

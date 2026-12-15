@@ -241,7 +241,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
     if reset {
         level_light::sky_light_package::release();
         if let Some(map) = &map {
-            let level = level_light::sky_light_package::Level { game: Some(crate::sandbox::game_word(map).to_owned()), bound: true };
+            let level = level_light::sky_light_package::Level { game: crate::sandbox::game_word(map).map(str::to_owned), bound: true };
             level_light::sky_light_package::reapply(&level);
         }
     } else if let Some(map) = &map {
@@ -330,7 +330,7 @@ fn selected_sky(
     let presets = level_light::sky_preset_package::load_dir(&dir);
     let state = level_light::sky_light_package::state();
     let map = state["map"].as_str().unwrap_or_default().to_owned();
-    let at = level_light::sky_preset_package::At { game: Some(crate::sandbox::game_word(&map)), slot: None };
+    let at = level_light::sky_preset_package::At { game: crate::sandbox::game_word(&map), slot: None };
     let plan = level_light::sky_selection::plan_at(&presets, &map, at, pick, edits)
         .map_err(|why| format!("preset: {why}"))?
         .ok_or_else(|| "preset: no preset is picked and none is this map's own".to_owned())?;

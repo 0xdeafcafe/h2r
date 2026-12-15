@@ -232,9 +232,10 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 | a `clds` tag with a value out of range | as with none, and `problems` says which value |
 | no `clds` tag, served from a converted store level with a `clouds.yaml` | the level's layer (`sky_tags::level_layer`) |
 | no `clds` tag | no clouds |
+| no `wrld` tag, served from a converted store level with a `world.yaml` | the level's world (`sky_tags::level_world`) |
 | no `wrld` tag | the default planet, its noon sun the sky tag's |
 
-A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). The converters do not write a `clds` tag yet.
+A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
 
 The renderer reads `sky_clouds::get` every frame: the layer in force with the session's `clouds.*` overrides over it.
 
@@ -528,7 +529,7 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Level | Game | Map | Source | Style | Why |
 |---|---|---|---|---|---|
 | Coagulation, Beaver Creek | Halo 2 | `coagulation`, `beavercreek` | `tags/multiplayer.clds.yaml` | veil | placed by and crossfades with `coag_cloudcover`: base 2600, 320 deep, white sun 1.0 at 45 degrees; reference tones `[0.59, 0.62, 0.64]`, `[0.76, 0.79, 0.81]`, `[0.88, 0.90, 0.91]` (blue-grey) |
-| Terminal | Halo 2 | `terminal` | `tags/multiplayer.clds.yaml` | veil | its sky has no listed layer: the procedural weather places the veil, coverage 0.35 |
+| Terminal | Halo 2 | `triplicate` | `tags/multiplayer.clds.yaml` | veil | its sky has no listed layer: the procedural weather places the veil, coverage 0.35 |
 | Zanzibar, Dune | Halo 2 | `zanzibar`, `dune` | `tags/zanzibar.clds.yaml` | veil | placed by and crossfades with `clouds_low`: base 1800, 220 deep, warm sun `[1.0, 0.93, 0.82]` 0.8; reference tones `[0.52, 0.51, 0.51]`, `[0.71, 0.68, 0.64]`, `[0.86, 0.82, 0.73]` (cream) |
 | Headlong | Halo 2 | `headlong` | `tags/headlong.clds.yaml` | veil, dusk stratus drawn out along the wind | placed by and crossfades with `nm_clouds_low` and `ec_misty`: base 1600, 200 deep, amber sun 0.3 at 15 degrees; reference tones `[0.39, 0.30, 0.25]`, `[0.49, 0.37, 0.29]`, `[0.63, 0.43, 0.27]` (amber) |
 | Burial Mounds | Halo 2 | `burial_mounds` | `tags/burial_mounds.clds.yaml` | veil, broken | placed by and crossfades with `moon_clouds`: base 2600, 300 deep, dusk sun 0.5 at 15 degrees; reference tones `[0.59, 0.42, 0.36]`, `[0.675, 0.495, 0.405]` (between the measured two), `[0.76, 0.57, 0.45]` (brown-orange) |
@@ -540,6 +541,52 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | soft veil | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 55 deep, shape tile 277, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
 
 Delta Tap (Sanctuary) has no `clds` tag: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have none; Halo 3's Guardian has none (a forest canopy). Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+
+### Every level's world and sky light
+
+Each Halo 2 level by its map file's stem, its world (`tags/<name>.wrld.yaml`; kinds in [day-night.md](../lighting/day-night.md)) and its sky light (`light/<name>.light.yaml`, [dynamic-live-gi.md](../lighting/dynamic-live-gi.md), "Sky light"). Maps sharing a sky share an item. `every_level_has_a_world` (`game_render::sky_tags`) holds this table to the package: every level in one `wrld` item.
+
+| Map | Level | World | Sky light |
+|---|---|---|---|
+| `00a_introduction` | The Heretic (intro) | `fixed` | `enclosed` |
+| `01a_tutorial` | The Armory | `fixed` | `enclosed` |
+| `01b_spacestation` | Cairo Station | `fixed` | `enclosed` |
+| `03a_oldmombasa`, `03b_newmombasa` | Outskirts, Metropolis | `earth` (planet, -4) | `haze` |
+| `04a_gasgiant`, `04b_floodlab` | The Arbiter, The Oracle | `fixed` | `alien` |
+| `05a_deltaapproach`, `05b_deltatowers` | Delta Halo, Regret | `delta` (ring) | `dusk` |
+| `06a_sentinelwalls`, `06b_floodzone` | Sacred Icon, Quarantine Zone | `delta` (ring) | `storm` |
+| `07a_highcharity`, `07b_forerunnership` | Gravemind, High Charity | `fixed` | `alien` |
+| `08a_deltacliffs` | Uprising | `delta` (ring) | `storm` |
+| `08b_deltacontrol` | The Great Journey | `delta` (ring) | `storm` |
+| `ascension` | Ascension | `planet` | `clear` |
+| `beavercreek`, `coagulation` | Beaver Creek, Coagulation | `delta` (ring) | `clear` |
+| `burial_mounds` | Burial Mounds | `planet` | `haze` |
+| `colossus` | Colossus | `fixed` | `alien` |
+| `cyclotron` | Ivory Tower | `planet` | `clear` |
+| `foundation` | Foundation | `planet` | `enclosed` |
+| `headlong` | Headlong | `earth` (planet) | `haze` |
+| `lockout` | Lockout | `fixed` | `snow` |
+| `midship` | Midship | `fixed` | `enclosed` |
+| `waterworks` | Waterworks | `planet` | `clear` |
+| `zanzibar`, `dune` | Zanzibar, Relic | `zanzibar` (planet, -6.2), `planet` | `clear` |
+| `backwash` | Backwash | `delta` (ring) | `storm` |
+| `containment` | Containment | `delta` (ring) | `clear` |
+| `deltatap` | Sanctuary | `delta` (ring) | `clear` |
+| `elongation` | Elongation | `fixed` | `enclosed` |
+| `gemini` | Gemini | `fixed` | `alien` |
+| `triplicate` | Terminal | `earth` (planet) | `storm` |
+| `turf` | Turf | `earth` (planet) | `haze` |
+| `warlock` | Warlock | `planet` | `storm` |
+| `derelict` | Desolation | `delta` (ring) | `clear` |
+| `highplains`, `highplains2` | Tombstone | `planet` | `haze` |
+
+Converted store levels take no package tag item (their image is built without the packages): the import writes `clouds.yaml` and `world.yaml` beside the level's entry ("The cloud tag"). Their `sky-light` items match the map's header name, the bare stem, so Halo 1's `beavercreek` and Halo 3's `zanzibar` take Halo 2's items of the same name.
+
+| Store level | World | Sky light |
+|---|---|---|
+| Halo 1, open (`bloodgulch`, `sidewinder`, `damnation`, `prisoner`, `wizard`, `hangemhigh`, `beavercreek`, `dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`, `a30`, `a50`, `b30`, `b40`, `c10`, `c40`) | `ring` (Alpha Halo, `h1_convert::sky_world`) | `clear`; `snow` for `sidewinder`, `icefields`, `prisoner`, `b40`; `storm` for `c10` |
+| Halo 1, closed (`boardingaction`, `carousel`, `chillout`, `longest`, `putput`, `ratrace`, `a10`, `c20`, `d20`, `d40`) | `fixed` | `enclosed` |
+| Halo 3 (`content/halo3/levels/<stem>.toml`) | `[world]`: `riverworld` planet 40, `cyberdyne` planet -3.4, `zanzibar` planet -6.2, `chill`, `shrine` fixed (the Ark), the rest planet at the sky's noon | `clear` (`riverworld`, `guardian`, `cyberdyne`, `deadlock`, `construct`), `haze` (`shrine`, `salvation`), `storm` (`isolation`), `snow` (`chill`, `snowbound`) |
 
 ## The preview
 

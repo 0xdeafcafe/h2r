@@ -184,10 +184,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
             CrumbKind::Element { list: block, index, count } => {
                 let popup = format!("##tag-path-pick-{i}");
                 if crumb(ui, &c.text, i, i + 1 == list.len()) {
-                    ui.open_popup(&popup);
+                    crate::ui::controls::open_popup_below(ui, &popup);
                 }
                 ui.set_item_tooltip("Pick another element of this list");
-                if let Some(_p) = ui.begin_popup(&popup)
+                if let Some(_p) = crate::ui::controls::begin_popup_below(ui, &popup)
                     && let Some(k) = element_picker(ui, app.shown_tags(), id, block, *index, *count)
                 {
                     pick(app, st, id, block, k, actions);

@@ -22,15 +22,8 @@ impl Packing {
                     weights.entry(member.source.bsp_index).or_insert_with(|| {
                         // The five vertex streams, indices, parts and subparts
                         // in h1_convert::structure::raw_block. No raw cloning.
-                        s.sections
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(i, section)| {
-                                let owner = if i < s.source_clusters {
-                                    i
-                                } else {
-                                    *s.spill_parents.get(i - s.source_clusters)? as usize
-                                };
+                        s.all_sections()
+                            .filter_map(|(owner, section)| {
                                 member.clusters.contains(&owner).then_some(
                                     40 * section.vertices.len()
                                         + 2 * section.indices.len()

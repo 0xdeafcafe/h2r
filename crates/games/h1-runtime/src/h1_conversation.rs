@@ -83,7 +83,7 @@ impl hooks::Feature for Conversations {
                 let converted = {
                     let mem = call.ctx.runtime().memory();
                     crate::health::loaded_map_name(&*mem)
-                        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+                        .is_ok_and(|name| h1_game::is_campaign_level(&name))
                 };
                 if !converted {
                     return Ok(Flow::Continue);

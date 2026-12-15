@@ -5,6 +5,8 @@ struct Fake {
     dual: Answer,
     health: Option<Health>,
     host: bool,
+    store: Option<Store>,
+    levels: &'static [&'static str],
 }
 
 impl Game for Fake {
@@ -13,6 +15,21 @@ impl Game for Fake {
     }
     fn name(&self) -> &'static str {
         "Fake"
+    }
+    fn label(&self) -> &'static str {
+        "Fake"
+    }
+    fn level_word(&self) -> &'static str {
+        if self.host { "fh" } else { "fg" }
+    }
+    fn words(&self) -> &'static [&'static str] {
+        if self.host { &[] } else { &["fake one"] }
+    }
+    fn store(&self) -> Option<Store> {
+        self.store
+    }
+    fn campaign_levels(&self) -> &'static [&'static str] {
+        self.levels
     }
     fn answer(&self, capability: Capability) -> Reply {
         let answer = if capability.required() { self.dual } else { Answer::Own };
@@ -30,14 +47,20 @@ impl Game for Fake {
 }
 
 const HEALS: Option<Health> = Some(Health { body_heals: true });
+const STORE: Option<Store> = Some(Store { dir: "noheal", key_prefix: "noheal\\", map_prefix: "noheal_", format: "noheal" });
 
-static A: Fake = Fake { key: "a", dual: Answer::Own, health: HEALS, host: false };
-static A_AGAIN: Fake = Fake { key: "a", dual: Answer::Own, health: HEALS, host: false };
-static NO_DUAL: Fake = Fake { key: "nodual", dual: Answer::Off, health: HEALS, host: false };
-static HOST: Fake = Fake { key: "host", dual: Answer::Own, health: HEALS, host: true };
-static HOST_AGAIN: Fake = Fake { key: "host2", dual: Answer::Own, health: HEALS, host: true };
-static NO_HEAL: Fake = Fake { key: "noheal", dual: Answer::Own, health: Some(Health { body_heals: false }), host: false };
-static NO_MODEL: Fake = Fake { key: "nomodel", dual: Answer::Own, health: None, host: false };
+const fn fake(key: &'static str, dual: Answer, health: Option<Health>, host: bool) -> Fake {
+    Fake { key, dual, health, host, store: None, levels: &[] }
+}
+
+static A: Fake = fake("a", Answer::Own, HEALS, false);
+static A_AGAIN: Fake = fake("a", Answer::Own, HEALS, false);
+static NO_DUAL: Fake = fake("nodual", Answer::Off, HEALS, false);
+static HOST: Fake = fake("host", Answer::Own, HEALS, true);
+static HOST_AGAIN: Fake = fake("host2", Answer::Own, HEALS, true);
+static NO_HEAL: Fake = Fake { store: STORE, levels: &["n10"], ..fake("noheal", Answer::Own, Some(Health { body_heals: false }), false) };
+static SAME_STORE: Fake = Fake { store: STORE, ..fake("samestore", Answer::Own, HEALS, false) };
+static NO_MODEL: Fake = fake("nomodel", Answer::Own, None, false);
 
 #[test]
 fn every_capability_has_a_distinct_word_that_reads_back() {
@@ -110,4 +133,30 @@ fn explain_names_the_models() {
     let table = explain(&NO_HEAL);
     assert!(table.contains("health model: the body does not heal"), "{table}");
     assert!(table.contains("HUD model:    the host's sensor table"), "{table}");
+}
+
+#[test]
+fn a_site_finds_a_game_by_its_folder_words_levels_and_models() {
+    let mut registry = Registry::default();
+    registry.register(&HOST).unwrap();
+    registry.register(&NO_HEAL).unwrap();
+    assert_eq!(registry.register(&SAME_STORE), Err(Refused::StoreTaken("samestore")));
+    assert_eq!(registry.of_store_dir("NOHEAL").map(|g| g.key()), Some("noheal"));
+    assert!(registry.of_store_dir("host").is_none(), "the host has no store");
+    assert_eq!(registry.of_word("fg").map(|g| g.key()), Some("noheal"));
+    assert_eq!(registry.of_word("Fake One").map(|g| g.key()), Some("noheal"));
+    assert_eq!(registry.of_word("host").map(|g| g.key()), Some("host"));
+    assert!(registry.of_word("nothing").is_none());
+    assert_eq!(registry.of_campaign_level("N10").map(|g| g.key()), Some("noheal"));
+    assert!(registry.of_campaign_level("n20").is_none());
+    assert_eq!(registry.of_models("noheal", "host").map(|g| g.key()), Some("noheal"));
+    assert_eq!(registry.of_models("host", "noheal").map(|g| g.key()), Some("noheal"));
+    assert_eq!(registry.of_models("host", "host").map(|g| g.key()), Some("host"));
+    assert_eq!(registry.of_models("unknown", "").map(|g| g.key()), Some("host"));
+}
+
+#[test]
+fn explain_names_the_store() {
+    assert!(explain(&NO_HEAL).contains("store:        noheal/ (maps noheal_*, tags noheal), level word fg"), "{}", explain(&NO_HEAL));
+    assert!(explain(&HOST).contains("store:        none"), "{}", explain(&HOST));
 }

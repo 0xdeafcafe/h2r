@@ -344,6 +344,19 @@ fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
     assert_eq!(contrast(&draw_posed(&ctx, &mut gpu, m)), 0);
     gpu.terrain_frequency = Some(0.25);
     assert!(contrast(&draw_posed(&ctx, &mut gpu, m)) > 230);
+
+    // The projected Z coordinate spans 256 texels in less than 64
+    // pixels. Only the smaller level is green. The flat authored UV
+    // channel has zero derivatives and would incorrectly select red.
+    let cliff = Image::from_rgba(1, 256, [255, 0, 0, 255].repeat(256), vec![[0, 255, 0, 255].repeat(128)]);
+    let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| Some(cliff.clone()));
+    let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    let rgba = draw_posed(&ctx, &mut gpu, m);
+    assert_eq!(rgba[centre..centre + 3], [0, 255, 0]);
+    // A replacement may reuse the material number for another image.
+    assert!(gpu.replace_model(&ctx.device, &ctx.queue, m, model(), &mut |_| Some(Image::solid([0, 0, 255, 255]))));
+    let rgba = draw_posed(&ctx, &mut gpu, m);
+    assert_eq!(rgba[centre..centre + 3], [0, 0, 255]);
 }
 
 /// A live edit's model replaces the uploaded one under the same index

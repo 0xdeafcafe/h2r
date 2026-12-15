@@ -148,7 +148,7 @@ pub(super) fn draw(
         let ly = y + li as f32 * LANE_H;
         let (top, bot) = (ly + 3.0, ly + LANE_H - 3.0);
         // The header: the lane's name and its value at the shown tick.
-        dl.add_rect([origin_x, ly], [x0, ly + LANE_H], theme::PANEL).filled(true).build();
+        dl.add_rect([origin_x, ly], [x0, ly + LANE_H], theme::CANVAS).filled(true).build();
         dl.add_text([origin_x + 38.0, ly + (LANE_H - ui.text_line_height()) * 0.5], theme::DIM, lane.name());
         if let Some(v) = lanes::value_at(lane, tl, &points, shown) {
             let text = readout(lane, &v);

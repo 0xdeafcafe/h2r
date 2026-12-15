@@ -27,10 +27,23 @@ The shared sign-in query and System Link keep their retail behaviour.
 ## Incursion from Custom Games
 
 On macOS or Linux, start a solo Split Screen, System Link or Xbox Live custom lobby.
-Open **Game Setup → Change Rules → Incursion**.
+Open **Game Setup → Change Rules → Incursion → Incursion**.
+The first selection opens the game type. The second selects its built-in variant.
+
+The preview shows **Incursion** alone. The status line shows the solo
+session, objective and exit choices when the Director is ready.
+
+Game Setup hides **Change Map** and **Map Variant** while Incursion is
+selected. Choosing another game type restores the map options.
+
 **Quick Options** sets Objectives, Exits, Respawn Time, Starting Weapon,
 Shields and the day-night cycle. Choose **Director** to let the local
 model pick objectives or exits as you play.
+
+Incursion shows the bundled battle illustration with a **PLACEHOLDER / WIP**
+label. A readable `<data-root>/incursion/lobby.png` replaces it on restart
+without the label. The 880 × 828 crop keeps the right edge of wide pictures
+clear of Quick Options. Other game types keep their own previews.
 
 Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
 the lobby and restarts the application into a private offline expedition.
@@ -38,8 +51,10 @@ The generated level takes the place of the lobby map. If the lobby is
 still checking for a matching build of Ick, the Halo 2 Editing Studio
 (`h2studio`), press Start again when ready.
 
-The private System Link lobby starts automatically. Wait for the map to
-load. The neural Director runs in the background without manual pairing.
+The private System Link lobby starts automatically behind **Loading
+Incursion**. Dialogs and map failures remain visible. The neural Director
+runs in the background without manual pairing. A Director error during
+play disables votes and leaves the game window open with a restart notice.
 
 The game clears its own starter map override on a fresh expedition.
 Externally supplied map overrides, lab jobs and Ick playtests retain control

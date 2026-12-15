@@ -190,6 +190,7 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>, particles: Vec<render_bri
         image,
         reference: false,
     };
+    crate::hud_overlay::incursion::draw(&scene);
     crate::hud_overlay::forge::draw();
     let mut frame = native_render::frame_builder().seal(scene, present);
     frame.particles = crate::native_particle_systems::seal(particles, frame.scene.id.map_epoch);

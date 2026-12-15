@@ -20,11 +20,12 @@ pub(crate) static HELP: Help = Help {
     see: &["docs/dev/game-capabilities.md"],
 };
 
-/// The games `h2-tools` hosts: the same ones boot registers.
+/// The games `h2-tools` hosts: the same ones boot registers, in its order.
 pub(crate) fn register() {
     h2_game::register();
     h1_game::register();
     h3_game::register();
+    campaign_evolved_game::register();
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {

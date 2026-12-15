@@ -119,7 +119,7 @@ pub fn dot_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, dot: Dot) -> 
     }
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     if ui.is_popup_open(&list) {
-        anchor_below(ui);
+        anchor_below(ui, &list);
     }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);

@@ -217,6 +217,8 @@ enum Fault {
     NativeReplacement,
     NativeDeath,
     NativeCountMismatch,
+    NativeDuplicateDefender,
+    NativeExtraWrongFloor,
     NativeJourney { missing_defender: bool },
     NativeWrongFloor,
     NativeStaleWalk,
@@ -239,6 +241,8 @@ impl Fault {
                 | Self::NativeReplacement
                 | Self::NativeDeath
                 | Self::NativeCountMismatch
+                | Self::NativeDuplicateDefender
+                | Self::NativeExtraWrongFloor
                 | Self::NativeJourney { .. }
                 | Self::NativeWrongFloor
                 | Self::NativeStaleWalk
@@ -479,8 +483,17 @@ impl GameLink for Game {
                     42.. if self.fault == Fault::DefeatedThenRefused => 712,
                     _ => 456,
                 };
-                let x = if self.fresh_position { x + 9 } else { x };
-                let parent = (self.tick == 6).then_some("0x0002");
+                let x = match (self.fresh_position, self.fault.native()) {
+                    (true, true) => x + 103,
+                    (true, false) => x + 9,
+                    _ => x,
+                };
+                let riding = match self.fault {
+                    Fault::NativeJourney { .. } => matches!(self.tick, 36 | 48 | 60),
+                    Fault::NativeDuplicateDefender | Fault::NativeExtraWrongFloor => self.tick == 24,
+                    _ => self.tick == 6,
+                };
+                let parent = riding.then_some("0x0002");
                 let z = if matches!(self.fault, Fault::NativeJourney { .. }) {
                     4
                 } else {
@@ -608,7 +621,7 @@ impl GameLink for Game {
                             assert_eq!(self.stops.len(), self.starts.len());
                             assert_eq!(self.webs, 3 * index as usize);
                             assert_eq!(params["traversal"], true);
-                            assert_eq!(params["squad_size"], 1);
+                            assert!((1..=3).contains(&params["squad_size"].as_u64().unwrap()));
                             assert_eq!(params["arrivals"], json!([]));
                         }
                         self.starts.push(params.clone());
@@ -655,18 +668,29 @@ impl GameLink for Game {
                     {
                         return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
-                    let slot = 2 * (index - 1);
+                    let slot = 4 * (index - 1);
                     let salt = index << 16;
+                    let defenders = plan["squad_size"].as_u64().unwrap();
                     let mut actors = json!([
                         {"role":"crew","slot":slot,"squad":slot+7,"team":0,"opposed_to_player":false,
                          "class_row":0,"character":2,"actor":salt+1,"unit":salt+0x10002,
-                         "position":plan["native"]["start"],"alive":true},
-                        {"role":"defender","slot":slot+1,"squad":slot+8,"team":1,"opposed_to_player":true,
-                         "class_row":0,"character":2,"actor":salt+2,"unit":salt+0x10003,
-                         "position":plan["native"]["deck"],"alive":true}
+                         "position":plan["native"]["start"],"alive":true}
                     ]);
+                    let [x, y, z]: [f32; 3] =
+                        serde_json::from_value(plan["native"]["deck"].clone()).unwrap();
+                    for j in 0..defenders {
+                        actors.as_array_mut().unwrap().push(json!({
+                            "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":1,
+                            "opposed_to_player":true,"class_row":0,"character":2,
+                            "actor":salt+2+j,"unit":salt+0x10003+j,
+                            "position":[x+3.*j as f32,y,z],"alive":true
+                        }));
+                    }
+                    if self.fault == Fault::NativeDuplicateDefender {
+                        actors[2]["unit"] = actors[1]["unit"].clone();
+                    }
                     let mut placement = actors.clone();
-                    let mut alive = 2;
+                    let mut alive = 1 + defenders;
                     if self.fault
                         == (Fault::NativeJourney {
                             missing_defender: true,
@@ -674,7 +698,9 @@ impl GameLink for Game {
                         && index == 4
                     {
                         actors.as_array_mut().unwrap().pop();
-                        alive = 1;
+                        alive -= 1;
+                    } else if self.fault == Fault::NativeExtraWrongFloor {
+                        placement[2]["position"][2] = json!(4.03);
                     } else if self.fault == Fault::NativeWrongFloor {
                         placement[1]["position"][2] = json!(4.03);
                     } else if self.fault == Fault::NativeEmptyActors {
@@ -684,7 +710,7 @@ impl GameLink for Game {
                             Fault::NativeStartReplyLost { replaced } if index == 1 => {
                                 actors[0]["position"][0] = json!(321.);
                                 actors[1]["alive"] = json!(false);
-                                alive = 1;
+                                alive -= 1;
                                 if replaced {
                                     actors[1]["unit"] = json!(0x30003);
                                 }
@@ -692,6 +718,12 @@ impl GameLink for Game {
                             Fault::NativeReplacement => actors[1]["unit"] = json!(0x30003),
                             Fault::NativeDeath => {
                                 actors[1]["alive"] = json!(false);
+                                alive -= 1;
+                            }
+                            Fault::NativeJourney { .. } if index == 2 && self.tick >= 48 => {
+                                for actor in &mut actors.as_array_mut().unwrap()[1..] {
+                                    actor["alive"] = json!(false);
+                                }
                                 alive = 1;
                             }
                             Fault::NativeCountMismatch => alive = 1,
@@ -734,6 +766,7 @@ fn malformed_or_substituted_native_rosters_retire_the_original_encounter() {
         Fault::NativeEmptyActors,
         Fault::NativeReplacement,
         Fault::NativeCountMismatch,
+        Fault::NativeDuplicateDefender,
     ] {
         let (game, _, result) = trial_source(false, fault, true, Some(42));
         assert!(result.unwrap_err().contains("native roster"));
@@ -774,6 +807,7 @@ fn verified_native_losses_keep_the_same_roster_through_handover() {
     let (game, rows, result) = trial_source(false, Fault::NativeDeath, true, Some(42));
     result.unwrap();
     assert_eq!(game.stops, [1, 2]);
+    assert_eq!(game.starts[1]["squad_size"], 2);
     assert!(rows.iter().any(|row| {
         let encounter = &row["obs"]["encounter"];
         encounter["index"] == 1
@@ -821,7 +855,7 @@ fn explicit_stop_reports_failure_until_native_retirement_is_confirmed() {
 }
 
 #[test]
-fn failed_native_handover_retries_only_the_old_pair_during_cleanup() {
+fn failed_native_handover_retries_only_the_old_squad_during_cleanup() {
     let (game, _, result) = trial_source(false, Fault::NativeStopRejected, true, Some(42));
     assert!(result.unwrap_err().contains("index 1, commit 23"));
     assert_eq!(game.commits, 3);
@@ -841,7 +875,7 @@ fn lost_native_stop_reply_is_reconciled_without_a_second_erase() {
 }
 
 #[test]
-fn all_four_native_crossings_require_both_identities_before_completion() {
+fn native_crossings_size_defenders_and_require_every_identity_before_completion() {
     for missing_defender in [false, true] {
         let fault = Fault::NativeJourney { missing_defender };
         let (game, rows, result) = trial_source(false, fault, true, Some(42));
@@ -856,6 +890,11 @@ fn all_four_native_crossings_require_both_identities_before_completion() {
                 .unwrap();
             let walk = &reveal["counts"]["walk"];
             let native = &start["native"];
+            // On foot, driving, driving after clearing dispatch with the
+            // ally alive, then driving past surviving defenders.
+            let defenders = [1usize, 2, 3, 2][i];
+            assert_eq!(start["squad_size"], defenders);
+            assert_eq!(reveal["plan"]["squad_size"], defenders);
             assert_eq!(start["index"], index);
             assert_eq!(native["generation"], reveal["counts"]["commit"]);
             assert_eq!(native["commit"], 23 + 10 * i);
@@ -874,12 +913,13 @@ fn all_four_native_crossings_require_both_identities_before_completion() {
                 continue;
             }
             let encounter = &sample.unwrap()["obs"]["encounter"];
-            assert_eq!(encounter["alive"], 2);
+            assert_eq!(encounter["alive"], 1 + defenders);
             let actors = &encounter["native"]["actors"];
-            for (j, role) in ["crew", "defender"].iter().enumerate() {
-                assert_eq!(actors[j]["role"], *role);
-                assert_eq!(actors[j]["slot"], i * 2 + j);
-                assert_eq!(actors[j]["opposed_to_player"], j == 1);
+            assert_eq!(actors.as_array().unwrap().len(), 1 + defenders);
+            for j in 0..=defenders {
+                assert_eq!(actors[j]["role"], if j == 0 { "crew" } else { "defender" });
+                assert_eq!(actors[j]["slot"], i * 4 + j);
+                assert_eq!(actors[j]["opposed_to_player"], j != 0);
                 assert_eq!(actors[j]["alive"], true);
             }
             assert_ne!(actors[0]["actor"], actors[1]["actor"]);
@@ -913,6 +953,7 @@ fn invalid_native_ground_or_nonce_never_authorizes_another_start() {
         ),
         (Fault::NativeStaleCut, "stale native region commit", 3, 0),
         (Fault::NativeWrongFloor, "unverified native landing", 3, 1),
+        (Fault::NativeExtraWrongFloor, "unverified native landing", 3, 1),
     ] {
         let (game, _, result) = trial_source(false, fault, true, Some(42));
         assert!(result.unwrap_err().contains(reason));

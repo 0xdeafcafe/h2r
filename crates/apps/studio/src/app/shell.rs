@@ -1251,7 +1251,7 @@ impl App {
             Doc::Tag(id) => {
                 if self.browsing().is_some() {
                     return self.error(
-                        "a browsed map's tags are read-only: open the map to open its tags",
+                        "a browsed map's tags open in place in the Tags tool, not as tabs (tabs are the open map's tags): open the map to open its tags in tabs",
                     );
                 }
                 self.sync_tags();
@@ -1318,7 +1318,7 @@ impl App {
             self.frame.home = false;
             self.frame.repository = false;
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
-                self.tag_browse = None;
+                self.set_browse(None);
             }
         }
         self.focus_doc(doc);
@@ -1681,7 +1681,7 @@ mod front_tests {
     use super::*;
     use crate::app::shell_tests::{Temp, app, kit_id};
 
-    /// **Edit only in <map>** on a tag's sheet opens that map for the tag:
+    /// A tag opened with its map (`Action::OpenFields`) opens that map for it:
     /// the map's tab, new on the strip, leaves the tag's tab in front and
     /// open as fields (the pick used to end on the scenario).
     #[test]

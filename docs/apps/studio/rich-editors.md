@@ -390,7 +390,7 @@ needs the native view ([editor.md](editor.md), "Lighting").
 
 | Edit | How | Refused when |
 |---|---|---|
-| A bitmap, a colour, a vector | fixed-length, in place | the tag is read-only (shared cache, browsed map) |
+| A bitmap, a colour, a vector | fixed-length, in place | the tag is read-only (its reason, `TagDoc::refusal`) |
 | A curve of an animated property | as "Curves" | as "Curves" |
 | Animate a parameter that is not animated, or stop animating one | not written | always, until the postprocess block is rebuilt whole: `Adding an animation changes the shader's compiled tables, which the editor does not rebuild.` |
 | Change the template | the reference, in place | the new template's bitmap, colour and vector counts or its bindings differ from the old one's (`TemplatePostprocess` compared), with the differing counts in the message |

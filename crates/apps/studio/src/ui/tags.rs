@@ -87,7 +87,6 @@ pub struct TagsUi {
     /// The Links groups opened past their first rows.
     links_open: HashSet<&'static str>,
     scopes: HashMap<(TagKey, String), Scope>,
-    opening_for_edit: Option<EditScope>,
     /// The folded lists' facts for the tag in front (`more`).
     more: Option<MoreFacts>,
     /// The Bench head drew the view switch and the search this frame
@@ -128,13 +127,6 @@ pub struct SheetDrawn {
     pub first_row: Option<f32>,
 }
 
-struct EditScope {
-    key: TagKey,
-    package: String,
-    map: String,
-    scope: Scope,
-}
-
 impl TagsUi {
     /// The user has chosen where this tag's edits go on the open map (a
     /// level scope, or every map), not just been handed the default.
@@ -156,7 +148,7 @@ impl TagsUi {
         self.scopes.insert((key.clone(), app.patch_package(None)), scope);
     }
 
-    /// A scope chosen for this tag before (the chip, **Edit in a map**)
+    /// A scope chosen for this tag before (the head's **Tag actions** menu)
     /// comes back with the tag's link: reopened, it edits where it did.
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);
@@ -173,39 +165,6 @@ impl TagsUi {
         {
             link.scope = scope.clone();
         }
-    }
-
-    /// An edit from a read-only browse opens a writable source through
-    /// the normal document flow. Install its explicit scope once it opens.
-    pub(super) fn follow_edit_scope(&mut self, app: &mut App) {
-        let Some(edit) = self.opening_for_edit.take() else { return };
-        let text = ::workspace::edits::key_text(&edit.key);
-        if app.pending().is_some_and(|action| {
-            matches!(action, Action::OpenFields { asset, .. } if asset == &format!("tag:{text}"))
-        }) {
-            self.opening_for_edit = Some(edit);
-            return;
-        }
-        let ready = app.loaded_map() == Some(edit.map.as_str())
-            && app.browsing().is_none()
-            && tag_api::find_tag(app.shown_tags(), &text).is_some_and(|id| {
-                app.shown_tags().selected == Some(id)
-                    && app.shown_tags().tag(id).is_some_and(|t| t.access == Access::Edit)
-            });
-        if ready {
-            self.confirm_scope(app, edit);
-        }
-    }
-
-    fn confirm_scope(&mut self, app: &mut App, edit: EditScope) {
-        let address = Address::tag(&edit.key);
-        app.frame.chain.open(Link {
-            address,
-            lens: "fields".into(),
-            selection: None,
-            scope: edit.scope.clone(),
-        });
-        self.scopes.insert((edit.key, edit.package), edit.scope);
     }
 }
 
@@ -573,14 +532,10 @@ pub fn fields(
 
 /// Why this tag cannot be edited here, whole on a band over the form (the
 /// head's write chip says **Read only** and keeps the reason in its
-/// tooltip). **Edit in a map** is in the head's **Tag actions** menu
-/// ([`tag_menu_items`]): an action, not a place, so never a crumb. A
-/// browsed map's tag has no band: the chip names the map browsed.
+/// tooltip). A browsed map's tags are edited as the open map's are.
 fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {
-    let browsing = app.browsing().is_some();
     match &t.access {
         Access::Edit => {}
-        Access::Read(_) if browsing => {}
         Access::Read(why) => {
             super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Read only here", why, None);
             if *why == crate::app::tag_doc::TOO_SHORT {
@@ -725,45 +680,6 @@ pub(in crate::ui) fn tag_menu_items(ui: &Ui, app: &mut App, st: &mut TagsUi, t: 
     if app.browsing().is_none() && t.access == Access::Edit {
         ui.separator();
         import_button(ui, Some(t.id), dialogs, actions);
-    }
-    if t.access != Access::Edit || app.browsing().is_some() {
-        edit_elsewhere(ui, app, st, &TagKey::new(t.group, &t.name), actions);
-    }
-}
-
-/// **Edit in a map**, the **Tag actions** submenu of a tag this sheet may
-/// not write: the maps that hold it, and every map at once. A pick opens
-/// that map with the tag's tab in front, its scope set
-/// (`TagsUi::follow_edit_scope`).
-fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
-    if key.group.0 == *b"scnr" {
-        return;
-    }
-    let address = Address::tag(key);
-    let mut maps = app.index().ok().and_then(|ix| ix.reach(&address)).unwrap_or_default();
-    let total = maps.len();
-    maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
-    let Some(home) = maps.first().cloned() else { return };
-    ui.separator();
-    let Some(_menu) = ui.begin_menu("Edit in a map###tag-edit-in") else {
-        return;
-    };
-    let mut choice = None;
-    if total > 1 && ui.selectable_config(format!("Edit in all {total} maps that use this tag")).build() {
-        choice = Some((home.clone(), Scope::Everywhere));
-    }
-    for map in maps {
-        if ui.selectable_config(format!("Edit only in {map}")).build() {
-            choice = Some((map.clone(), Scope::Level(map)));
-        }
-    }
-    if let Some((map, scope)) = choice {
-        let package = app.patch_package(None);
-        st.opening_for_edit = Some(EditScope { key: key.clone(), package, map: map.clone(), scope });
-        actions.push(Action::OpenFields {
-            asset: address.to_string(),
-            map: Some(map),
-        });
     }
 }
 
@@ -1409,7 +1325,7 @@ impl<'a> TagHeader<'a> {
                 .map_or_else(|| path.to_owned(), |edits| format!("{path} · {edits}")),
         ];
         if let Some(map) = &self.browsed {
-            lines.push(format!("in {map}, browsed read-only"));
+            lines.push(format!("in {map}, browsed"));
         }
         lines.extend(self.bsp.iter().chain(&self.shared).cloned());
         if let Some(link) = self.link {

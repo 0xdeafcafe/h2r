@@ -112,7 +112,7 @@ Under Lighting Dynamic built ground also joins the live sun ([dynamic-lighting.m
 
 | Role | How |
 |---|---|
-| Caster | each drawn model within 128 wu of the camera is a mesh of the sun's moving map (`built_light::casters`, `SunMesh`, about 0.2 MiB a patch), so built ground shadows the level and the objects on it |
+| Caster | each drawn model within 128 wu of the camera is a mesh of the sun's moving map (`built_light::casters`, `SunMesh`, about 0.2 MiB a patch). The map reaches 64 wu toward the light even when the base level holds only a small pad. |
 | Receiver | a second pipeline of the bodies' stage reads the sun's block and maps (`model_gpu::receive_source`, group 3): the sun takes the block's tint, strength and exposure as the cluster stage does, and where the moving map covers a fragment its lit fraction stands in the baked sun share's place, so a vehicle or an enemy shadows built ground. Past the map the baked share is the shadow |
 
 Under every other lighting the baked share is the whole shadow.

@@ -23,7 +23,7 @@ struct Group {
 }
 
 impl Patches {
-    pub(super) fn gather(&self, visible: &[u16], scale: f32, out: &mut Vec<Glow>) {
+    pub(crate) fn gather(&self, visible: &[u16], scale: f32, out: &mut Vec<Glow>) {
         if scale <= 0.0 {
             return;
         }

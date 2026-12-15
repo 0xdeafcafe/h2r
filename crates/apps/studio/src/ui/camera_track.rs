@@ -365,7 +365,7 @@ pub(crate) fn side_release(app: &mut App, drag: &SideDrag) {
 /// The selected point's menu: add a point before or after it, remove it,
 /// or trade its offset with a neighbour's (the pitch stays in order).
 pub(crate) fn point_menu(ui: &Ui, app: &mut App, asset: &str, id: &str) {
-    let Some(_p) = ui.begin_popup(id) else {
+    let Some(_p) = crate::ui::controls::begin_popup_below(ui, id) else {
         return;
     };
     let Some(i) = track::with(|e| e.selected) else {

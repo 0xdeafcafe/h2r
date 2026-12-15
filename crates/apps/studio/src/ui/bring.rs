@@ -19,17 +19,17 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     if super::controls::action(ui, "New from this", "bring-copy") {
         let path = tag.split_once(':').map_or(tag, |(_, p)| p);
         app.patch_state.bring = Some(BringOpen::new(tag, true, format!("{path}_copy")));
-        ui.open_popup(POPOVER);
+        crate::ui::controls::open_popup_below(ui, POPOVER);
     }
     ui.set_item_tooltip("Copy this tag to a new path in the write target…");
     ui.same_line();
     if super::controls::action(ui, "Bring into", "bring-take") {
         app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
-        ui.open_popup(POPOVER);
+        crate::ui::controls::open_popup_below(ui, POPOVER);
     }
     ui.set_item_tooltip("Bring this tag into the open scenario from a map that has it…");
     let open = app.patch_state.bring.clone().filter(|b| b.tag == tag);
-    let Some(_popover) = ui.begin_popup(POPOVER) else {
+    let Some(_popover) = crate::ui::controls::begin_popup_below(ui, POPOVER) else {
         // Closed by a click outside or Escape: nothing is left asking.
         if open.is_some() {
             app.patch_state.bring = None;

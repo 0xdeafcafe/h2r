@@ -1,7 +1,8 @@
 //! The Tags tool's browsing, resources and tag bundles as the agent API
 //! ([`super::Provider`], registered in [`super::seams`]): `tag.list` over
 //! the document the Tags tool shows, `tag.browse` (another map of the
-//! source, read-only: the shared caches), `tag.resources`, and
+//! source, edited as the open map is and saved over it: the shared caches,
+//! another level), `tag.resources`, and
 //! `tag.export` / `tag.import` through the window's own actions
 //! (`Action::TagExport`, `Action::TagImport`; `app::tag_bundle`).
 
@@ -31,7 +32,7 @@ const LIST: MethodDef = MethodDef {
 };
 const BROWSE: MethodDef = MethodDef {
     name: m::TAG_BROWSE,
-    summary: "Show another map of the source in the Tags tool, read-only (shared, single_player_shared, mainmenu or any other); without `map`, or with the open map's name, the open map again. tag.list, tag.read, tag.resources and tag.export then read it",
+    summary: "Show another map of the source in the Tags tool (shared, single_player_shared, mainmenu or any other); without `map`, or with the open map's name, the open map again. tag.list, tag.read, tag.resources and tag.export then read it, and tag.set and the other tag edits edit it: a draft over the disc and what the enabled packages give it, filed at Save (`map.save`, File > Save) as patches scoped to that map in the edit target (scratch when none is set), never into its map file. Leaving a browse keeps its unsaved edits until Save or the next browse of that map",
     params: r#"{"map?":"string"}"#,
     result: r#"{"map":"string|null","browsing":"boolean","total":"integer","groups":"{group: count}"}"#,
     example: r#"{"map":"shared"}"#,
@@ -242,7 +243,7 @@ fn import(app: &mut App, p: &P) -> Reply {
     if app.browsing().is_some() {
         return Err(err(
             code::REFUSED,
-            "a browsed map is read-only: tag.browse {} back to the open map, then import",
+            "a bundle imports into the open map, whose save writes the tags it adds: tag.browse {} back to the open map, then import",
         ));
     }
     let target = if p.has("tag") {
