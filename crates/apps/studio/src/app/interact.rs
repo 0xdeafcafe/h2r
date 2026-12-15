@@ -25,7 +25,7 @@ use tags::registry::{Field, Kind, Layout};
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
-use super::{Action, App, ToolKind, tag_api, tag_browse, tag_tree};
+use super::{Action, App, ToolKind, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
