@@ -86,15 +86,17 @@ impl WideRun {
         }
     }
 
-    /// The `0x48`-byte part element of part `i` with kind `kind`, its
-    /// ranges zero (the `sbsp`'s and the wide section's raw element).
-    fn element(&self, i: usize, kind: u16) -> [u8; PART] {
+    /// The `0x48`-byte part element of part `i` with kind `kind`: its index
+    /// ranges zero and `subparts` its subpart count (+c), 0 in the `sbsp`
+    /// (as a wide twin's: no subpart block there), 1 in the wide section's
+    /// raw element.
+    fn element(&self, i: usize, kind: u16, subparts: u16) -> [u8; PART] {
         let p = &self.parts[i];
         let mut e = [0u8; PART];
         put16(&mut e, 0, kind);
         put16(&mut e, 2, PART_FLAGS);
         put16(&mut e, 4, p.material);
-        put16(&mut e, 0xc, 1);
+        put16(&mut e, 0xc, subparts);
         let (centre, radius, b) = self.part_sphere(p);
         e[0x10..0x1c].copy_from_slice(&f32s(centre));
         e[0x2c..0x30].copy_from_slice(&radius.to_le_bytes());
@@ -106,7 +108,7 @@ impl WideRun {
     /// and the visibility code and table over the parts' boxes, as
     /// [`super::raw_block`] frames its resources.
     pub fn part_table_block(&self, kind: impl Fn(u16) -> u16) -> (Vec<u8>, Vec<[u8; 16]>) {
-        let parts: Vec<u8> = (0..self.parts.len()).flat_map(|i| self.element(i, kind(self.parts[i].material))).collect();
+        let parts: Vec<u8> = (0..self.parts.len()).flat_map(|i| self.element(i, kind(self.parts[i].material), 0)).collect();
         let boxes: Vec<[f32; 6]> = self.parts.iter().map(|p| self.part_sphere(p).2).collect();
         let (visibility, reorder) = visibility_boxes(&boxes);
         super::encode_block(&[(0, 0x00, PART as u16, parts), (1, 0x28, 0xffff, visibility), (0, 0x30, 2, reorder)])
@@ -153,7 +155,7 @@ impl WideRun {
                 index_count: p.count,
                 first_subpart: i as u32,
                 subpart_count: 1,
-                raw: self.element(i, kinds[i]).to_vec(),
+                raw: self.element(i, kinds[i], 1).to_vec(),
             })
             .collect();
         let subparts = self
