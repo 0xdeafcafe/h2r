@@ -245,7 +245,11 @@ row can save here; a row whose save fails keeps its reason under it and
 the action waits, so Studio stays open (and a map change keeps the map
 open). **Discard** runs only while the list is still what was shown; a
 new edit asks again. One dirty tool alone keeps that tool's own question,
-which offers Save as. `App::perform` (the agent API's actions) refuses
+which offers Save, Export map or Save as; a UI screen or the bitmaps
+alone, whose question has no save, get the list and its row **Save**
+(`App::pending_list_for`). The map's question on an edit target names
+the edits a package cannot hold (placements first) and offers **Export
+map...** in place of Save. `App::perform` (the agent API's actions) refuses
 the same rows beyond the tools unless the call discards.
 
 **Revert** puts the document back to the edit target's saved state and

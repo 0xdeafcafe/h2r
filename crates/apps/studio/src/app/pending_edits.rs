@@ -11,7 +11,9 @@
 //! row whose save fails, or that only its own editor saves, stays with the
 //! reason, and the action waits. A row's Save saves that row alone; once
 //! nothing is left the action goes on. A list with one dirty tool alone
-//! keeps the tool's own question, which offers Save as.
+//! keeps the tool's own question, which offers Save, Export map or Save
+//! as; a UI screen or the bitmaps alone, whose question has no save, get
+//! the list and its row Save.
 //!
 //! Each row keeps where its draft is edited and which draft it is
 //! ([`Draft`], the string group's map, language and package, the layout's
@@ -449,11 +451,14 @@ impl App {
     }
 
     /// The list `action` would be held on: none when it drops nothing, or
-    /// when one dirty tool is all (that tool's own question asks).
+    /// when one dirty tool is all and its own question can save it.
     pub(super) fn pending_list_for(&self, action: &Action) -> Option<PendingList> {
         let edits = self.pending_edits(scope_of(self, action)?);
         match edits.as_slice() {
-            [] | [PendingEdit::Tool(_)] => None,
+            [] => None,
+            // A UI screen's or the bitmaps' own question has no Save: the
+            // list's row has it (`save_tool`).
+            [PendingEdit::Tool(tool)] if !matches!(tool, ToolKind::UiScreens | ToolKind::Textures) => None,
             _ => Some(PendingList { edits, ..PendingList::default() }),
         }
     }
