@@ -38,8 +38,8 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>",
-    params: r#"{"tag":"string","path":"string","value":"any"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\""}"#,
     result: r#"{"value":"any"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
@@ -1111,10 +1111,21 @@ impl TagFields {
             m::TAG_SET => {
                 let path = p.str("path")?;
                 let value = p.get("value").cloned().unwrap_or(Value::Null);
+                // `shared: "both"`: the tab's answer Edit both, so a write into
+                // data another tag holds goes through (tag.owners names them).
+                match p.opt_str("shared")? {
+                    None => {}
+                    Some("both") => app.tags.allow_shared(id),
+                    Some(other) => {
+                        return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
+                    }
+                }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
                 perform(app, action)?;
-                let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
+                // A payload answers as its data reference reads: hex.
+                let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
+                let (at, _, f) = tag_api::resolve(&app.tags, id, field).map_err(failed)?;
                 Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
             }
             m::TAG_BLOCK_MOVE => {

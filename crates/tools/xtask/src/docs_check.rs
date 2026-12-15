@@ -125,7 +125,7 @@ const MAX_LINES: usize = 600;
 
 /// docs/<group>/<crate>/...: a folder under a crate group's docs names a
 /// crate. These folders hold a family of crates, or code outside crates/.
-const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "live/web"];
+const TREE_FAMILIES: &[&str] = &["games/h1", "games/h3", "games/evolved", "live/web"];
 /// Group-level folders that are not crates.
 const TREE_FOLDERS: &[&str] = &["notes"];
 /// Paths used as examples in doc comments, not citations.

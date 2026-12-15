@@ -226,6 +226,7 @@ fn walk_block(
             op: Op::Remove,
             like: None,
             index: Some(i),
+            to: None,
         });
     }
     for (i, (ex, ey)) in x.iter().zip(y).enumerate() {
@@ -246,6 +247,7 @@ fn walk_block(
                     op: Op::Add,
                     like,
                     index: None,
+                    to: None,
                 });
                 match walk(def, template, ey, &format!("{path}[{i}]"), out) {
                     Ok(()) => {
@@ -315,8 +317,14 @@ fn entry_between(
             let (op, n) = match b.op {
                 Op::Add => ("add", b.like),
                 Op::Remove => ("remove", b.index),
+                Op::Move => ("move", b.index),
             };
             m.insert("op".into(), Value::String(op.into()));
+            if b.op == Op::Move
+                && let Some(to) = b.to
+            {
+                m.insert("to".into(), number(to as u64));
+            }
             if let Some(n) = n {
                 let word = if b.op == Op::Add { "like" } else { "index" };
                 m.insert(word.into(), number(n as u64));
