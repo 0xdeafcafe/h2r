@@ -1,11 +1,15 @@
 //! The sim-to-render hand-off (docs/engine/frame-scene/frame-scene.md, section 6).
 //! Publish a sealed scene and the resources needed to draw it together.
-//! The publisher never waits: the newest scene replaces one the renderer
-//! has not taken, and the replacement is counted. A display-paced reader
+//! The publisher does not wait for an ordinary scene: the newest replaces
+//! one the renderer has not taken, and the replacement is counted. A scene
+//! a capture reads back is kept, and with [`KEPT_CAPACITY`] of them waiting
+//! the publisher waits for room (at most [`KEPT_WAIT`]), so a clip on a busy
+//! machine slows the sim instead of losing frames. A display-paced reader
 //! retains the last two **taken** scenes itself.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 use timeline::host_clock::Instant;
 
 /// Counts for this render session. A taken scene may still be drawing.
@@ -18,9 +22,15 @@ pub struct Stats {
     pub waiting: usize,
 }
 
-/// Kept scenes (a capture's) the queue holds at most. Past it a kept scene
-/// is published as any other and can be replaced; its capture then fails.
+/// Kept scenes (a capture's) the queue holds at most. A kept scene
+/// published with this many waiting waits for the render thread to take
+/// one.
 pub const KEPT_CAPACITY: usize = 8;
+
+/// How long a kept scene waits for room. Past it the scene is published as
+/// any other and can be replaced; its capture then fails, rather than a
+/// stalled render thread stopping the sim.
+pub const KEPT_WAIT: Duration = Duration::from_secs(5);
 
 struct Queue<T> {
     /// Oldest first, each with whether it is kept. Only the newest can be
@@ -30,6 +40,12 @@ struct Queue<T> {
     taken: u64,
     dropped: u64,
     disconnected: bool,
+}
+
+impl<T> Queue<T> {
+    fn kept(&self) -> usize {
+        self.scenes.iter().filter(|(_, kept)| *kept).count()
+    }
 }
 
 struct Shared<T> {
@@ -88,11 +104,22 @@ pub fn channel<T>(keeps: fn(&T) -> bool) -> (Publisher<T>, Receiver<T>) {
 
 impl<T> Publisher<T> {
     /// Hand over a scene, or return it if the render thread has exited.
-    /// Never waits: a scene the renderer has not taken is replaced unless
-    /// it is kept, and the replacement counts as dropped (here and in
-    /// `timeline::scenes_dropped`).
+    /// A scene the renderer has not taken is replaced unless it is kept,
+    /// and the replacement counts as dropped (here and in
+    /// `timeline::scenes_dropped`). Only a kept scene with
+    /// [`KEPT_CAPACITY`] kept ones waiting waits, for up to [`KEPT_WAIT`].
     pub fn publish(&self, scene: T) -> Result<(), T> {
+        let keeps = (self.0.keeps)(&scene);
         let mut queue = self.0.lock();
+        // wasm32's one thread is also the render thread: it never waits.
+        if keeps && cfg!(not(target_arch = "wasm32")) {
+            queue = self
+                .0
+                .changed
+                .wait_timeout_while(queue, KEPT_WAIT, |q| !q.disconnected && q.kept() >= KEPT_CAPACITY)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
         if queue.disconnected {
             return Err(scene);
         }
@@ -104,7 +131,7 @@ impl<T> Publisher<T> {
             queue.dropped += 1;
             timeline::scene_dropped();
         }
-        let kept = (self.0.keeps)(&scene) && queue.scenes.len() < KEPT_CAPACITY;
+        let kept = keeps && queue.kept() < KEPT_CAPACITY;
         queue.scenes.push_back((scene, kept));
         queue.published += 1;
         drop(queue);
@@ -166,8 +193,13 @@ impl<T> Receiver<T> {
     }
 
     fn take_front(&self, mut queue: MutexGuard<'_, Queue<T>>) -> Option<T> {
-        let (scene, _) = queue.scenes.pop_front()?;
+        let (scene, kept) = queue.scenes.pop_front()?;
         queue.taken += 1;
+        drop(queue);
+        // A publisher may be waiting for room for a kept scene.
+        if kept {
+            self.0.changed.notify_all();
+        }
         Some(scene)
     }
 
@@ -182,6 +214,7 @@ impl<T> Drop for Receiver<T> {
         queue.disconnected = true;
         let unread = std::mem::take(&mut queue.scenes);
         drop(queue);
+        self.0.changed.notify_all();
         drop(unread);
     }
 }
@@ -262,18 +295,43 @@ mod tests {
     }
 
     #[test]
-    fn kept_scenes_past_the_capacity_are_replaced_like_any_other() {
+    fn a_kept_scene_past_the_capacity_waits_for_the_render_thread() {
         let (tx, rx) = channel(even);
         let cap = KEPT_CAPACITY as u32;
-        for frame in 0..cap + 2 {
+        for frame in 0..cap {
             tx.publish(frame * 2).unwrap();
         }
+        let (done, published) = mpsc::channel();
+        let publisher = thread::spawn(move || {
+            tx.publish(cap * 2).unwrap();
+            done.send(tx.stats()).unwrap();
+        });
+        assert!(
+            published.recv_timeout(Duration::from_millis(100)).is_err(),
+            "a full queue of kept scenes holds the publisher"
+        );
+        assert_eq!(rx.try_take(), Some(0));
+        let stats = published.recv_timeout(Duration::from_secs(5)).expect("room made");
+        assert_eq!((stats.waiting, stats.dropped), (KEPT_CAPACITY, 0));
+        publisher.join().unwrap();
+        let taken: Vec<u32> = std::iter::from_fn(|| rx.try_take()).collect();
+        assert_eq!(taken, (1..=cap).map(|f| f * 2).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_stalled_render_thread_stops_holding_the_publisher_after_the_wait() {
+        let (tx, rx) = channel(even);
+        let cap = KEPT_CAPACITY as u32;
+        for frame in 0..cap {
+            tx.publish(frame * 2).unwrap();
+        }
+        let start = std::time::Instant::now();
+        tx.publish(cap * 2).unwrap();
+        assert!(start.elapsed() >= KEPT_WAIT);
+        tx.publish(cap * 2 + 1).unwrap();
         let stats = tx.stats();
         assert_eq!((stats.waiting, stats.dropped), (KEPT_CAPACITY + 1, 1));
-        let taken: Vec<u32> = std::iter::from_fn(|| rx.try_take()).collect();
-        let mut want: Vec<u32> = (0..cap).map(|f| f * 2).collect();
-        want.push((cap + 1) * 2);
-        assert_eq!(taken, want);
+        drop(rx);
     }
 
     #[test]
