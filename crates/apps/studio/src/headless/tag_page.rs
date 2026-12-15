@@ -325,3 +325,58 @@ fn the_bytes_lens_lays_out_at_each_width() {
     }
     drop(turn);
 }
+
+/// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
+/// "The tag document grid"): its fold stands on the panel's top edge;
+/// folded, the form runs to the rail, the panel's width less the rail's
+/// freed for the tab's body, the rail's top on the form's; its unfold
+/// brings the panel back at its width. One PNG of the folded page in `<temp>/studio-frame-shots/`
+/// (`tag-page-folded-1280x800.png`).
+#[test]
+fn folding_the_side_panel_frees_its_width_for_the_body() {
+    use crate::ui::tags::layout::RAIL;
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let size = [1280.0, 800.0];
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let dir = temp("fold");
+    let (mut app, ..) = crate::app::tag_tests::app(&dir);
+    app.frame.aside_folded = false;
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let open = app.tag_views.live.drawn;
+    let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel at 1280"));
+    assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
+    let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
+    assert!((fold[1] - aside[1]).abs() < 0.5, "the fold stands on the panel's top edge: {fold:?} {aside:?}");
+    assert!(fold[2] <= aside[2] + 0.5 && fold[0] >= aside[0], "inside the panel: {fold:?} {aside:?}");
+
+    h.step(&mut app, &Step::Click("##tag-aside-fold".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(app.frame.aside_folded, "the fold is the user's setting");
+    let folded = app.tag_views.live.drawn;
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    h.screenshot(&mut app, 4, &shots.join("tag-page-folded-1280x800.png")).unwrap();
+    assert!(folded.aside.is_none(), "folded: {folded:?}");
+    let rail = folded.rail.expect("the rail");
+    let wide = folded.form.expect("the form");
+    assert!((rail[2] - rail[0] - RAIL).abs() < 0.5 && (rail[2] - aside[2]).abs() < 0.5, "the rail at the right edge: {rail:?}");
+    assert!((rail[1] - wide[1]).abs() < 0.5, "the rail's top on the form's: {rail:?} {wide:?}");
+    assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
+    let freed = (wide[2] - wide[0]) - (form[2] - form[0]);
+    assert!((freed - (aside[2] - aside[0] - RAIL)).abs() < 1.0, "the panel's width less the rail's is freed: {freed} {form:?} {wide:?}");
+    for id in ["##tag-aside-unfold", "##tag-rail-preview", "##tag-rail-links", "##tag-rail-history"] {
+        let (r, _) = h.scene.find(id).unwrap_or_else(|_| panic!("{id} on the rail"));
+        assert!(r[0] >= rail[0] - 0.5 && r[2] <= rail[2] + 0.5, "{id} inside the rail: {r:?} {rail:?}");
+    }
+    h.step(&mut app, &Step::Click("##tag-aside-unfold".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(!app.frame.aside_folded);
+    let back = app.tag_views.live.drawn;
+    assert_eq!(back.aside.map(|a| a[2] - a[0]), Some(aside[2] - aside[0]), "the panel comes back at its width");
+    assert!(back.rail.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+    drop(turn);
+}

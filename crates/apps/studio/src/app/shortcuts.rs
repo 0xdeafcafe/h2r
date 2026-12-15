@@ -196,6 +196,9 @@ const fn alt(key: &'static str) -> Chord {
 const fn shift_alt(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: false, shift: true, alt: true }
 }
+const fn alt_cmd(key: &'static str) -> Chord {
+    Chord { key, cmd: true, ctrl: false, shift: false, alt: true }
+}
 const fn ctrl(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: true, shift: false, alt: false }
 }
@@ -250,6 +253,9 @@ pub enum Command {
     PreviewInGame,
     /// The open level's Environment tool (View > Environment).
     LightLens,
+    /// Fold the tag page's side panel to its rail, or show it again
+    /// (`App::frame.aside_folded`, the user's setting).
+    ToggleAside,
     /// The previous or next row of the Scene list.
     RowUp,
     RowDown,
@@ -325,6 +331,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("]"), X::Global, C::NextPage, "The next page of the strip"),
     shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),
@@ -811,6 +818,7 @@ mod tests {
             (C::ExportMap, "Shift+Cmd+S"),
             (C::LightLens, "Shift+Cmd+L"),
             (C::Home, "Cmd+1"),
+            (C::ToggleAside, "Alt+Cmd+0"),
         ] {
             assert_eq!(text(command), want, "{command:?}");
         }

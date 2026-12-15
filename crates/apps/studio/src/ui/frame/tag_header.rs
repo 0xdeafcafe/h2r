@@ -659,7 +659,7 @@ impl Studio {
     /// The view row under the head's rule: the view switch at the left
     /// (the lenses, a group's own editors standing in for its Fields lens),
     /// and, while the form shows, its one search and **Filter** at the
-    /// right, then the fold of the preview and Links on a wide sheet. With
+    /// right, then the drawer's buttons on a narrow sheet. With
     /// too little room for the search the sheet draws it above the rows.
     #[allow(clippy::too_many_arguments)]
     fn tag_view_row(
@@ -688,11 +688,9 @@ impl Studio {
         // A narrow page has no aside: its parts are buttons with counts that
         // open the drawer (`tags::drawer`).
         let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key), id));
-        let aside_w = match &drawer {
-            Some(labels) => sheet::drawer::width(ui, labels) + gap,
-            None if form && width >= sheet::WIDE => row + gap,
-            None => 0.0,
-        };
+        // The side panel's fold is on the panel's own top edge
+        // (`tags::aside_head`), not on this row.
+        let aside_w = drawer.as_ref().map_or(0.0, |labels| sheet::drawer::width(ui, labels) + gap);
         let filter_w = controls::menu_width(ui, &sheet::filter_label(&st.panel.settings));
         let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
         let tabs_w = if labels.len() < 2 { 0.0 } else { controls::segmented_width(ui, &owned) };
@@ -733,17 +731,6 @@ impl Studio {
         if let Some(labels) = &drawer {
             ui.set_cursor_pos([x0 + width - aside_w + gap, y]);
             sheet::drawer::buttons(ui, app, labels);
-        } else if aside_w > 0.0 {
-            ui.set_cursor_pos([x0 + width - row, y]);
-            let hidden = &mut app.frame.widths.links_hidden;
-            let (id, tip, dir) = if *hidden {
-                ("tag-aside-show", "Show the preview and Links", theme::Chevron::Left)
-            } else {
-                ("tag-aside-hide", "Fold the preview and Links away", theme::Chevron::Right)
-            };
-            if theme::chevron_button(ui, id, tip, dir) {
-                *hidden = !*hidden;
-            }
         }
     }
 }

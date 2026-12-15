@@ -1046,6 +1046,8 @@ impl Studio {
                         bsp_edit::open_light_lens(app);
                     }
                 }
+                // The tag page's side panel, the user's setting on every tag.
+                C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,

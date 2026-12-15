@@ -9,13 +9,14 @@
 //! ```text
 //! EDGE
 //! │◆ Title  snd! › sound\…\name ⎘          [chip · Save · Live] ‹ › Tag actions  Ask
-//! │Fields  Wave  Bytes                                   [search]        ⟩
+//! │Fields  Wave  Bytes                                   [search]
 //! │Sound › Flags                                                         ⎘
 //! ├──────────────┬┬───────────────────────────────────────┬┬────────────────┐
-//! │Outline     ⋯ ││▌Label ......... ? │ value ≤ 280  unit ⋯││ aside 320      │
+//! │Outline     ⋯ ││▌Label ......... ? │ value ≤ 280  unit ⋯││Preview ──── ⟩  │
 //! │▾ Sound    13 ││▌Label ......... ? │ value ≤ 280       ⋯││                │
 //! └──────────────┴┴───────────────────────────────────────┴┴────────────────┘
-//!   every pane's first row on one top edge; panes have no inset
+//!   every pane's first row on one top edge; panes have no inset;
+//!   folded, the aside is a RAIL (28) at the right edge
 //! ```
 
 // The grid names every measure, used or not yet: a tab's content (Bytes,
@@ -26,7 +27,7 @@ use super::layout::Span;
 use crate::theme;
 use crate::ui::controls::sheet;
 
-pub use super::layout::{ASIDE, GRIP, OUTLINE, PATH_BAR_H};
+pub use super::layout::{ASIDE, GRIP, OUTLINE, PATH_BAR_H, RAIL};
 pub use sheet::{LABEL as LABEL_MAX, LABEL_MIN, VALUE, WIDE};
 
 /// The document's inset from its window's left and right edges: the

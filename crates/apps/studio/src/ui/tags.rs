@@ -11,7 +11,7 @@ use tags::repo::TagKey;
 
 use crate::app::tag_bundle::{ExportOptions, ImportOptions};
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
-use crate::app::frame::{Link, Scope, TabOpen};
+use crate::app::frame::{Scope, TabOpen};
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
@@ -332,6 +332,63 @@ fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: 
     });
 }
 
+/// The tooltip of the side panel's fold and unfold, with their key.
+const FOLD_TIP: &str = "Fold the side panel to its rail (Alt+Cmd+0)";
+const UNFOLD_TIP: &str = "Show the side panel (Alt+Cmd+0)";
+
+/// The side panel's head at screen `at`, `w` wide, on the grid's top edge
+/// as the outline's head is: its first part's title, a hairline and the
+/// fold at the right (`##tag-aside-fold`). Its height, the row and the gap
+/// under it.
+fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 {
+    let h = theme::control_h();
+    let title = if sound { "Sound" } else { "Preview" };
+    let title_w = {
+        let _medium = theme::push_medium(ui);
+        ui.calc_text_size(title)[0]
+    };
+    let place = crate::ui::controls::sheet::HeadPlace::measured(at, w, h, title_w, 0.0, ui.text_line_height());
+    ui.set_cursor_screen_pos(place.title);
+    {
+        let _medium = theme::push_medium(ui);
+        ui.text(title);
+    }
+    let [x0, _, y] = place.rule;
+    let x1 = place.dots[0] - crate::ui::controls::sheet::GAP;
+    if x1 > x0 {
+        ui.get_window_draw_list().add_line([x0, y], [x1, y], theme::RULE).build();
+    }
+    ui.set_cursor_screen_pos(place.dots);
+    if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
+        app.frame.aside_folded = true;
+    }
+    h + grid::ROW_GAP
+}
+
+/// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
+/// a hairline down its left edge, the unfold at its top
+/// (`##tag-aside-unfold`) and one icon for each part under it; any of
+/// them opens the panel again. The parts are the aside's
+/// (`aside::draw`): the preview (a sound's player), Links and History.
+fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: bool) {
+    ui.get_window_draw_list().add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
+    let size = theme::control_h().min(w);
+    let left = x + ((w - size) * 0.5).round();
+    ui.set_cursor_screen_pos([left, y]);
+    let mut open = theme::chevron_button(ui, "tag-aside-unfold", UNFOLD_TIP, theme::Chevron::Left);
+    let preview = if sound { (icon::SOUND, "rail-preview", "Sound: its player") } else { (icon::EYE, "rail-preview", "Preview") };
+    for (i, (glyph, id, tip)) in [preview, (icon::TREE, "rail-links", "Links"), (icon::SCROLL, "rail-history", "History")]
+        .into_iter()
+        .enumerate()
+    {
+        ui.set_cursor_screen_pos([left, y + (size + grid::ROW_GAP) * (i + 1) as f32 + grid::SECTION_GAP]);
+        open |= theme::icon_button_sized(ui, glyph, &format!("tag-{id}"), tip, false, size);
+    }
+    if open {
+        app.frame.aside_folded = false;
+    }
+}
+
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"). The Bench head names the tag, says where edits go on its write
 /// chip, and holds the view switch, the one search and the **Tag actions**
@@ -393,7 +450,7 @@ pub fn fields(
     place_changes(app, st, id, form && width >= layout::WIDE_FROM);
     let ask = layout::Ask {
         widths: app.tag_views.live.widths,
-        aside: !app.frame.widths.links_hidden,
+        aside: !app.frame.aside_folded,
         second: st.second.is_some(),
         // An open curve editor takes the drawer on a narrow page.
         drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
@@ -475,11 +532,18 @@ pub fn fields(
             let (lo, hi) = layout::ASIDE_RANGE;
             app.tag_views.live.widths.aside = Some((ox + width - x).clamp(lo, hi));
         }
-        pane(ui, "##tag-aside", [ox + a.x, oy], [a.w, height], restore, &mut scroll.aside, || {
+        // The head stays put over the aside's scroll, its fold on the
+        // panel's top edge.
+        let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
+        pane(ui, "##tag-aside", [ox + a.x, oy + head], [a.w, (height - head).max(1.0)], restore, &mut scroll.aside, || {
             fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
         });
         drawn.aside = Some(rect(a));
+    }
+    if let Some(r) = panes.rail {
+        aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
+        drawn.rail = Some(rect(r));
     }
     let curve = fields::curve::is_open(&st.panel);
     if let Some(d) = panes.drawer

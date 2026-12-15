@@ -208,23 +208,36 @@ the aside's one width.
 EDGE (the document's content x: `grid::INSET`, 8 pt, in from the window for the head and the body alike)
 │
 │◆ sound_name  snd! › sounddialog…sound_name ⎘   [chip · Save · Live] ‹ › Tag actions  Ask   head, 34
-│Fields  Wave  Bytes                                     [Search fields][Filter]      ⟩   view row, 34
+│Fields  Wave  Bytes                                        [Search fields][Filter]   view row, 34
 │Sound › Flags                                                                         ⎘   path bar, 28
 ├─ outline 200 ─┬8┬───────────────── form ─────────────────────┬8┬─── aside 320 ───┐   one top edge
-│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │     ⋯ │ │ preview          │
-│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │     ⋯ │ │ Links            │
+│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │     ⋯ │ │Preview ──────── ⟩│
+│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │     ⋯ │ │ well, Links      │
 │  › Parts    2 │ │                                            │ │                  │
 └───────────────┴─┴────────────────────────────────────────────┴─┴──────────────────┘
  rows 22 (compact), gaps 8 in a row, 2 between rows, 8 above a section
+```
+
+Folded, the aside is a rail 28 wide (`layout::RAIL`) at the right edge,
+a grip from the form, which takes the rest:
+
+```text
+├─ outline 200 ─┬8┬──────────────────────── form ──────────────────────────────┬8┬28┐
+│Outline      ⋯ │ │▌Label ..... ? │ value ≤ 280 │ unit │                     ⋯ │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │                     ⋯ │ │ ◉│  preview (a sound: its player)
+│               │ │                                                          │ │ ⋔│  Links
+│               │ │                                                          │ │ ≡│  History
+└───────────────┴─┴──────────────────────────────────────────────────────────┴─┴──┘
 ```
 
 | Part | Rule |
 |---|---|
 | Edge | `grid::EDGE`. The head's type mark, the first tab's text, the first crumb's text, the outline's text and the field labels stand on it; hover fills and the tab underline hang into the inset left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt) |
 | Head | One row, every part on its centre line: the type mark, the title, the group code and the path (cut in its middle, whole on hover) with Copy, then the write chip, Save and how edits reach a game, then Back, Forward, **Tag actions** and Ask. Where the row has under 320 pt for the destination it takes a row of its own from the edge; a dock too narrow for the title beside the commands gives them one too |
-| View row | The lenses from the edge, segmented; the one search and the aside's fold at the right |
+| View row | The lenses from the edge, segmented; the one search at the right (on a narrow page, the drawer's buttons) |
 | Path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
 | Body | Panes with no inset, a grip of 8 between two, each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 at every width |
+| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0 folds and opens it; `tag.view {aside_folded}` sets it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
 | Rows | `grid::row()`: a control's height at the density drawn, 22 in the field sheet. Sheet rows ([The Sheet row](#the-sheet-row)); section heads are one centre line |
 | Gaps | `grid::GAP` 8 between the parts of a row, `ROW_GAP` 2 between rows, `SECTION_GAP` 8 above a section (the compact density's) |
 
