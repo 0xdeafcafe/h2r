@@ -7,16 +7,18 @@
 //! count, one raw-resource reference per block and the scenario structure
 //! slot the tag is for. Each block is a raw resource of explicit
 //! little-endian fields with offsets from its own start, so it reads the
-//! same wherever the map puts it. The `render`, `collision` and `path_refs`
-//! blocks are defined; the other two references are reserved and none.
+//! same wherever the map puts it. The `render`, `collision`, `path_refs`
+//! and `lit` blocks are defined; the last reference is reserved and none.
 //! [`Root::admit`] refuses a root that places a block the build has no
 //! reader for: [`GeoCaps::BUILT`] reads `render`, refuses `collision` until
 //! its hit readers, its physics and its guest plane readers are on and
 //! `path_refs` until its hit
-//! readers are, and no build reads a reserved one. The `collision` block's
+//! readers are, `lit` until its hit readers and its `lit` cap are, and no
+//! build reads the reserved one. The `collision` block's
 //! codec is `sim_collision::bsp::wide` (`encode_collision`,
 //! `decode_collision`): `sim-collision` depends on this crate, not the
-//! other way round. The `path_refs` block's is [`crate::paths`].
+//! other way round. The `path_refs` block's is [`crate::paths`], the
+//! `lit` block's [`crate::lit`].
 
 use std::fmt;
 
@@ -61,7 +63,7 @@ pub const RAW: &[(&str, &str, usize)] = &[
     ("render_raw", "render_size", 0x30),
     ("collision_raw", "collision_size", 0x38),
     ("path_refs_raw", "path_refs_size", 0x40),
-    ("reserved_2_raw", "reserved_2_size", 0x48),
+    ("lit_raw", "lit_size", 0x48),
     ("reserved_3_raw", "reserved_3_size", 0x50),
 ];
 
@@ -96,8 +98,11 @@ pub struct Root {
     /// The path refs block: each surface of the structure BSP mapped to
     /// its pathfinding ref ([`crate::paths`]).
     pub path_refs: RawRef,
-    /// Room for the later blocks; none until they are defined.
-    pub reserved: [RawRef; 2],
+    /// The lit block: each collision leaf's run of lightmap triangles
+    /// ([`crate::lit`]).
+    pub lit: RawRef,
+    /// Room for a later block; none until it is defined.
+    pub reserved: [RawRef; 1],
     /// The scenario's structure slot (`scnr+0x210`, the element index) whose
     /// BSP this geometry is: a map with several structures has one tag per
     /// slot, matched by this field and not by the tag's name.
@@ -114,7 +119,8 @@ impl Root {
             render: RawRef::NONE,
             collision: RawRef::NONE,
             path_refs: RawRef::NONE,
-            reserved: [RawRef::NONE; 2],
+            lit: RawRef::NONE,
+            reserved: [RawRef::NONE; 1],
             structure: 0,
         }
     }
@@ -140,7 +146,7 @@ impl Root {
         for w in words {
             out.extend_from_slice(&w.to_le_bytes());
         }
-        for r in [&self.render, &self.collision, &self.path_refs].into_iter().chain(&self.reserved) {
+        for r in [&self.render, &self.collision, &self.path_refs, &self.lit].into_iter().chain(&self.reserved) {
             out.extend_from_slice(&r.offset.to_le_bytes());
             out.extend_from_slice(&r.size.to_le_bytes());
         }
@@ -185,7 +191,8 @@ impl Root {
             render: raw(0x30),
             collision: raw(0x38),
             path_refs: raw(0x40),
-            reserved: [raw(0x48), raw(0x50)],
+            lit: raw(0x48),
+            reserved: [raw(0x50)],
             structure: w(0x58),
         })
     }
@@ -196,8 +203,10 @@ impl Root {
     /// [`GeoCaps::hit_readers`], [`GeoCaps::physics`] and
     /// [`GeoCaps::guest_planes`], the `path_refs`
     /// block [`GeoCaps::collision`] and [`GeoCaps::hit_readers`] (its reader
-    /// is the sector of a wide hit); the two reserved references have no
-    /// block defined, so no build reads one that is not none.
+    /// is the sector of a wide hit), the `lit` block [`GeoCaps::collision`],
+    /// [`GeoCaps::hit_readers`] and [`GeoCaps::lit`] (its reader is the
+    /// structure hit of a wide hit); the reserved reference has no block
+    /// defined, so no build reads it when it is not none.
     pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
@@ -208,7 +217,10 @@ impl Root {
         if self.path_refs != RawRef::NONE && !(caps.collision && caps.hit_readers) {
             return Err(Error::Unread("path_refs"));
         }
-        match RAW[3..]
+        if self.lit != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.lit) {
+            return Err(Error::Unread("lit"));
+        }
+        match RAW[4..]
             .iter()
             .zip(&self.reserved)
             .find(|(_, r)| **r != RawRef::NONE)
@@ -667,6 +679,17 @@ mod tests {
         assert_eq!((u32_at(&bytes, 0x38), u32_at(&bytes, 0x3c)), (0x4000_2000, 0x80));
         assert_eq!((u32_at(&bytes, 0x40), u32_at(&bytes, 0x44)), (0x4000_3000, 0x14));
         assert_eq!((u32_at(&bytes, 0x48), u32_at(&bytes, 0x54)), (u32::MAX, 0));
+        // A root without a lit block reads as before it was defined; one
+        // with it places it at 0x48.
+        assert_eq!(Root::decode(&bytes).unwrap().lit, RawRef::NONE);
+        root.lit = RawRef {
+            offset: 0x4000_4000,
+            size: 0x40,
+        };
+        let bytes = root.encode();
+        assert_eq!((u32_at(&bytes, 0x48), u32_at(&bytes, 0x4c)), (0x4000_4000, 0x40));
+        assert_eq!((u32_at(&bytes, 0x50), u32_at(&bytes, 0x54)), (u32::MAX, 0));
+        assert_eq!(Root::decode(&bytes), Ok(root));
         let e = Root::decode(&root.encode()[..SIZE - 1]).unwrap_err();
         assert!(matches!(e, Error::Truncated { what: "root", .. }), "{e}");
         let mut other = root.encode();
@@ -688,7 +711,7 @@ mod tests {
         };
         assert_eq!(root.admit(&none), Err(Error::Unread("render")));
         // A reserved block has no reader, whatever the build has.
-        root.reserved[1] = RawRef {
+        root.reserved[0] = RawRef {
             offset: 0x200,
             size: 8,
         };
@@ -699,6 +722,7 @@ mod tests {
             physics: true,
             guest_planes: true,
             decals: true,
+            lit: true,
         };
         let e = root.admit(&all).unwrap_err();
         assert_eq!(e, Error::Unread("reserved_3_raw"));
@@ -797,6 +821,34 @@ mod tests {
         let read = Root::decode(&root.encode()).unwrap();
         assert_eq!(read.path_refs, root.path_refs);
         assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("path_refs")));
+    }
+
+    #[test]
+    fn a_lit_block_is_refused_while_its_cap_is_off() {
+        assert!(!GeoCaps::BUILT.lit);
+        let mut root = Root::new(GeoLimits::RETAIL, 1);
+        root.lit = RawRef {
+            offset: 0x800,
+            size: 0x40,
+        };
+        let e = root.admit(&GeoCaps::BUILT).unwrap_err();
+        assert_eq!(e, Error::Unread("lit"));
+        assert_eq!(e.to_string(), "wgeo: the lit block has no reader in this build");
+        let with = GeoCaps {
+            hit_readers: true,
+            lit: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&with), Ok(()));
+        // The cap alone is not enough: the block is read under a wide hit.
+        let no_readers = GeoCaps {
+            hit_readers: false,
+            ..with
+        };
+        assert_eq!(root.admit(&no_readers), Err(Error::Unread("lit")));
+        let read = Root::decode(&root.encode()).unwrap();
+        assert_eq!(read.lit, root.lit);
+        assert_eq!(read.admit(&GeoCaps::BUILT), Err(Error::Unread("lit")));
     }
 
     /// A limit wide enough for `big`.
