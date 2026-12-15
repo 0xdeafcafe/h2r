@@ -1278,6 +1278,8 @@ fn scan_into(
 pub(crate) struct SharedGround {
     key: Option<u64>,
     scan: Option<Scan>,
+    /// The last tick's scan, kept for its buffers.
+    spare: Option<Scan>,
     /// Table walks made, for tests.
     scans: u32,
 }
@@ -1308,7 +1310,9 @@ pub(crate) fn share_ground<T>(store: &mut SharedGround, key: u64, f: impl FnOnce
     }
     if store.key != Some(key) {
         store.key = Some(key);
-        store.scan = None;
+        if let Some(old) = store.scan.take() {
+            store.spare = Some(old);
+        }
     }
     struct Restore<'a>(&'a mut SharedGround);
     impl Drop for Restore<'_> {
@@ -1333,21 +1337,34 @@ pub(crate) fn ground_for(
     vehicle_headers: Option<&mut Vec<crate::vehicle::read::VehicleHeader>>,
 ) -> R<()> {
     if !SHARED.with_borrow(Option::is_some) {
+        let _walk = crate::timing::span(crate::timing::Stage::ReadGround);
         return ground_into(m, near, out, vehicle_headers);
     }
     SHARED.with_borrow_mut(|shared| {
         let shared = shared.as_mut().expect("the scope checked above");
         if shared.scan.is_none() {
             shared.scans += 1;
-            let mut ground = Ground {
-                loose_grenades: Vec::new(),
-                held_power: Vec::new(),
-                weapons: Vec::new(),
-                supplies: Some(Vec::new()),
-                grenades: Vec::new(),
+            // The last tick's buffers, emptied: scan_into clears the
+            // ground's lists itself and gives `supplies` a list.
+            let (mut ground, mut vehicles) = match shared.spare.take() {
+                Some(Scan {
+                    ground, vehicles, ..
+                }) => (ground, vehicles),
+                None => (
+                    Ground {
+                        loose_grenades: Vec::new(),
+                        held_power: Vec::new(),
+                        weapons: Vec::new(),
+                        supplies: Some(Vec::new()),
+                        grenades: Vec::new(),
+                    },
+                    Vec::new(),
+                ),
             };
-            let mut vehicles = Vec::new();
+            vehicles.clear();
+            let walk = crate::timing::span(crate::timing::Stage::ReadGround);
             let result = scan_into(m, Senses::All, &mut ground, Some(&mut vehicles));
+            drop(walk);
             shared.scan = Some(Scan {
                 result,
                 ground,

@@ -681,7 +681,8 @@ impl Phantoms {
     /// gathers actions (`slot_action`). Removed phantoms' peers come out. When
     /// this console hosts no session any more, every phantom's peer comes
     /// out and the phantom waits for the next. Returns lines for the log.
-    pub fn tick(&self, m: &mut dyn GuestMemory, _frame: u64) -> Result<Vec<String>, MemFault> {
+    pub fn tick(&self, m: &mut dyn GuestMemory, frame: u64) -> Result<Vec<String>, MemFault> {
+        let _span = crate::timing::span_at(crate::timing::Stage::Maintenance, frame);
         let start = timeline::host_clock::Instant::now();
         let mut wrote = false;
         let mut result = self.maintain(m, &mut wrote);

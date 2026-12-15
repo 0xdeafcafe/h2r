@@ -85,11 +85,20 @@ pub fn game_thread_ns() -> u64 {
 }
 
 /// Adds the time from its creation to its drop to [`GAME_THREAD_NS`].
-pub(crate) struct GameThreadTimer(Instant, #[allow(dead_code)] timeline::sim_loop::Work);
+/// Each one is also a `game_thread` call of [`crate::timing`] at its tick.
+pub(crate) struct GameThreadTimer(
+    Instant,
+    #[allow(dead_code)] timeline::sim_loop::Work,
+    #[allow(dead_code)] crate::timing::Span,
+);
 
 impl GameThreadTimer {
-    pub(crate) fn start() -> Self {
-        Self(Instant::now(), timeline::sim_loop::work("bots"))
+    pub(crate) fn start(tick: u32) -> Self {
+        Self(
+            Instant::now(),
+            timeline::sim_loop::work("bots"),
+            crate::timing::span_at(crate::timing::Stage::GameThread, u64::from(tick)),
+        )
     }
 }
 
@@ -501,7 +510,7 @@ impl Thinker {
         if !matches!(self.mode, Mode::Overlap { .. }) || seats.len() < 2 {
             return self.sample_reports(tick, guest, seats);
         }
-        let _timer = GameThreadTimer::start();
+        let _timer = GameThreadTimer::start(tick);
         self.settle();
         // supply already holds the shared ground scan for this tick.
         let (mut pads, thoughts) = self.observe(tick, guest, seats, Some(caller));
@@ -531,8 +540,8 @@ impl Thinker {
         if !self.gathering() {
             return;
         }
-        let _timer = GameThreadTimer::start();
         let f = self.in_flight.take().unwrap();
+        let _timer = GameThreadTimer::start(f.tick);
         if let Some(pool) = &self.pool {
             pool.wait();
         }
@@ -564,7 +573,7 @@ impl Thinker {
         guest: &dyn GuestMemory,
         seats: &[Seat<'_>],
     ) -> Vec<Report> {
-        let _timer = GameThreadTimer::start();
+        let _timer = GameThreadTimer::start(tick);
         // The seats read one object scan between them (`arms::share_ground`).
         let mut ground = crate::arms::SharedGround::default();
         crate::arms::share_ground(&mut ground, u64::from(tick), || {

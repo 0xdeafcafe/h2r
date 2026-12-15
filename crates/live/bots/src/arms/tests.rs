@@ -761,6 +761,7 @@ fn a_shared_scan_keeps_each_bots_own_live_grenades() {
             },
             vehicles: Vec::new(),
         }),
+        spare: None,
         scans: 0,
     };
     let ids: Vec<Vec<u32>> = share_ground(&mut store, 3, || {

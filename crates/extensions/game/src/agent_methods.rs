@@ -861,6 +861,11 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent.add_game_method(agent_proto::sim::method::BOT_STATS, Access::Read, |v, _| {
         crate::sim_bots::stats(v, bots::phantom::global())
     });
+    // bots.timing: the bots' per-stage cost (docs/extensions/agent/agent-api-sim.md,
+    // "Bot timing"). A reset clears only the recorder.
+    agent.add_method(agent_proto::sim::method::BOT_TIMING, Access::Read, |v| {
+        crate::sim_bots::timing(v, bots::phantom::global())
+    });
     // bots.add, bots.remove: Clankers seated as phantom peers of the game
     // this console hosts (docs/extensions/agent/agent-api-sim.md, "Seating bots").
     crate::editor_bots::add_methods(agent);
@@ -1308,6 +1313,11 @@ mod tests {
         );
         let r = call(agent_proto::sim::method::BOT_STATS, json!({}));
         assert!(r["result"]["bots"].is_array(), "{r}");
+        let r = call(agent_proto::sim::method::BOT_TIMING, json!({}));
+        assert!(r["result"]["stages"].is_array(), "{r}");
+        assert_eq!(r["result"]["enabled"], true, "{r}");
+        let r = call(agent_proto::sim::method::BOT_TIMING, json!({"since": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
         let r = call(agent_proto_render::method::RENDER_STATS, Value::Null);
         assert!(r["result"].as_object().is_some_and(|o| o.contains_key("counters")), "{r}");
         let r = call(method::PROFILE_FALLBACKS, json!({"top": 3}));

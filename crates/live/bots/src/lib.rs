@@ -48,6 +48,7 @@ pub mod stats;
 pub mod stuck;
 pub mod tactics;
 pub mod think;
+pub mod timing;
 pub mod tuning;
 pub mod vehicle;
 pub mod vis;
@@ -460,6 +461,7 @@ impl Brain {
         mut observation: Observation,
         map: Option<&cache::MapData>,
     ) -> HostPadState {
+        let _think = timing::span_at(timing::Stage::Think, u64::from(observation.perception.tick));
         let p = &observation.perception;
         let tick = p.tick;
         let alive = p.me.is_some();
@@ -509,7 +511,9 @@ impl Brain {
             } else {
                 self.step_mind(observation, map, tick)
             };
+        let controller = timing::span(timing::Stage::ThinkController);
         let pad = self.controller.step(tick, intent, limits);
+        drop(controller);
         self.combat.thought(tick, started.elapsed());
         pad
     }
@@ -520,6 +524,7 @@ impl Brain {
         map: Option<&cache::MapData>,
         tick: u32,
     ) -> HostPadState {
+        let _mind = timing::span(timing::Stage::ThinkMind);
         let p = &observation.perception;
         if let Some(route) = &mut self.navigation {
             // Skip the fight, supplies, radio reports and remembered
@@ -690,6 +695,7 @@ impl pad_source::PadSource for Brain {
     }
 
     fn conclude(&mut self) {
+        let _conclude = timing::span_at(timing::Stage::Conclude, u64::from(self.outbox.tick));
         self.speak(self.radio);
     }
 }
@@ -720,6 +726,7 @@ impl Brain {
         map: Option<&Arc<cache::MapData>>,
     ) -> pad_source::Sampled {
         use pad_source::Sampled;
+        let _read = timing::span_at(timing::Stage::Read, u64::from(f.tick));
         if let Some(pad) = self.held {
             return Sampled::Pad(pad);
         }
@@ -745,14 +752,17 @@ impl Brain {
             return Sampled::Pad(self.controller.report());
         }
         self.vehicle_headers.clear();
-        if let Err(fault) = guest::perception_into(
+        let guest_read = timing::span(timing::Stage::ReadGuest);
+        let read = guest::perception_into(
             f.guest,
             f.machine,
             true,
             &mut observation.perception,
             &mut observation.grenades,
             Some(&mut self.vehicle_headers),
-        ) {
+        );
+        drop(guest_read);
+        if let Err(fault) = read {
             self.combat.saw(stats::Sight::ReadFault(fault.addr));
             self.spare_observations.push(observation);
             pad_source::PadSource::reset_input(self);
@@ -762,6 +772,7 @@ impl Brain {
         // Firefight (crate::firefight): the AI's actors join the others as
         // enemies, before the sight filter, and the match's teams are
         // put in its terms. A fault reading actors leaves none.
+        let actors = timing::span(timing::Stage::ReadActors);
         let ff = firefight::current();
         if let Some(ctx) = &ff {
             let p = &mut observation.perception;
@@ -791,6 +802,7 @@ impl Brain {
             coop::normalise(p, team);
         }
         self.mind.set_coop(co);
+        drop(actors);
         if let Some(name) = name_change {
             self.mind.bounces = glitches::bounces(&name);
             self.mind.experience.enter(&name);
@@ -859,6 +871,7 @@ impl Brain {
             // pad after the BSP has changed. Keep their kill feed in order.
             self.discard_observations(true);
         }
+        let vehicles = timing::span(timing::Stage::ReadVehicles);
         // Vehicles are extra: a fault reading them leaves the bot on foot.
         if alive {
             let headers = p
@@ -877,6 +890,7 @@ impl Brain {
             self.vehicle_seats.clear_sight(&mut observation.vehicles);
             observation.sounds.clear();
         }
+        drop(vehicles);
         if let Some(loaded) = map
             && observation
                 .vehicles
@@ -886,6 +900,7 @@ impl Brain {
             self.mind.vehicles.paths.bind_map(loaded);
         }
         let map_data = map.map(|m| m.as_ref());
+        let sight = timing::span(timing::Stage::ReadSight);
         observation.visible_players = Some(perceive::observe_for_brain(
             p,
             self.mind.skill,
@@ -894,11 +909,14 @@ impl Brain {
             map_data,
             &mut self.vehicle_seats,
         ));
+        drop(sight);
         if map.is_none() {
             observation.sounds.clear();
             observation.grenades.clear();
         }
+        let radio = timing::span(timing::Stage::ReadRadio);
         let observation = self.listen(observation, self.radio);
+        drop(radio);
         self.staged = Some(Staged {
             observation,
             map: map.cloned(),

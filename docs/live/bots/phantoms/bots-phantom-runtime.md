@@ -23,7 +23,17 @@ Our estimate is under 0.1 ms per bot per tick on the host's CPU. The game's
 own cost for the bot's player is the same as for a human: one more biped
 simulated. A phantom adds a remote player's distributed updates to
 each client. A real lobby of the same size has the same update count.
-Measure in a run (§11).
+Measure in a run (§11) with `h2 agent bots.timing`, which gives each
+stage's time per bot and per tick, and the game thread's share
+([Bot timing](../../../extensions/agent/agent-api-sim.md#bot-timing)).
+
+What keeps the per-tick work down without changing a decision:
+
+| Where | What is saved |
+|---|---|
+| The object-table walk (`arms::share_ground`) | Once per tick for every bot; its lists are kept and refilled each tick. |
+| The sight filter (`perceive::body_in_view`) | The visual range is checked before the ray, so a player or actor out of range casts none. |
+| A failed foot plan (`nav::Reach`) | A plain search that runs out leaves the start's reachable set with the bot. A goal outside it fails with no search, on every later plan from that polygon, and roaming answers its other candidates from it. The bot drops it with its routes. |
 
 ### 5.4 Waiting for the black screen
 

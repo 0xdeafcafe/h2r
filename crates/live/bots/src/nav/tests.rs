@@ -1582,3 +1582,77 @@ fn a_wide_vehicle_is_refused_a_narrow_passage_a_narrow_one_takes() {
     assert_eq!(path(wide).unwrap(), [[2.0, 4.0, 0.0], [8.0, 4.0, 0.0], end]);
     assert_ne!(path(narrow), path(wide));
 }
+
+/// A `side` × `side` grid of 2-unit floors, and one island floor far off.
+fn grid_and_island(side: usize) -> NavMesh {
+    let mut quads = Vec::new();
+    for i in 0..side {
+        for j in 0..side {
+            let (x, y) = (2.0 * i as f32, 2.0 * j as f32);
+            quads.push((x, y, x + 2.0, y + 2.0, 0.0));
+        }
+    }
+    quads.push((100.0, 100.0, 102.0, 102.0, 0.0));
+    floors(&quads)
+}
+
+/// The memo of a search that ran out (`Reach`) gives the answers the
+/// searches give, and a timing of the plan it saves: the micro bench for
+/// docs/live/bots/notes (a failed foot plan re-asked every tick).
+#[test]
+fn a_reach_memo_answers_as_the_searches_do() {
+    let m = grid_and_island(16);
+    let island = [101.0, 101.0, 0.0];
+    let start = [1.0, 1.0, 0.0];
+    let far = [31.0, 31.0, 0.0];
+    let mut reach = Reach::default();
+    assert!(!m.ruled_out(&reach, start, island), "nothing noted yet");
+    assert_eq!(m.path_noting(start, island, &mut reach), None);
+    assert!(m.ruled_out(&reach, start, island));
+    // A reachable goal is not ruled out, and its path is the plain one.
+    assert!(!m.ruled_out(&reach, start, far));
+    assert_eq!(m.path_noting(start, far, &mut reach), m.path(start, far));
+    // From another start the memo says nothing.
+    assert!(!m.ruled_out(&reach, [5.0, 5.0, 0.0], island));
+    // Every polygon, answered from the memo, as a corridor search answers.
+    let s = m.locate(start, 1.0).unwrap();
+    for i in 0..m.polys.len() as u32 {
+        assert_eq!(m.reaches(s, i, &mut reach), m.corridor(s, i).is_some(), "poly {i}");
+    }
+    // Another mesh with the same start index is not this one's.
+    let other = grid_and_island(16);
+    assert!(!other.ruled_out(&reach, start, island));
+    reach.clear();
+    assert!(!m.ruled_out(&reach, start, island));
+
+    // The bench: the same failed plan, searched and ruled out.
+    let n = 200;
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        assert_eq!(m.path(start, island), None);
+    }
+    let searched = t.elapsed();
+    assert_eq!(m.path_noting(start, island, &mut reach), None);
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        assert!(m.ruled_out(&reach, start, island));
+    }
+    let ruled = t.elapsed();
+    eprintln!(
+        "bench: a failed plan over {} polygons: searched {:.1} µs, ruled out {:.2} µs",
+        m.polys.len(),
+        searched.as_secs_f64() * 1e6 / n as f64,
+        ruled.as_secs_f64() * 1e6 / n as f64,
+    );
+}
+
+#[test]
+fn the_in_map_count_counts_the_flags() {
+    let mut m = grid_and_island(3);
+    let n = m.polys.len();
+    assert_eq!((m.in_map_count(), m.out_of_map_count()), (n, 0));
+    let flags: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
+    let out = flags.iter().filter(|&&o| o).count();
+    m.set_out_of_map(flags);
+    assert_eq!((m.in_map_count(), m.out_of_map_count()), (n - out, out));
+}

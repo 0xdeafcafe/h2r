@@ -93,14 +93,14 @@ pub fn campaign_reads() -> bool {
 /// for the seat played alone an empty one (no people: it fights the
 /// campaign's AI and plays free, as in Slayer).
 pub fn context_for(machine: [u8; 6]) -> Option<Arc<Context>> {
-    current().or_else(|| {
-        (solo() == Some(machine)).then(|| {
-            Arc::new(Context {
-                humans: Vec::new(),
-                leash: 0.0,
-            })
+    // Asked by every brain every tick: one empty context, shared.
+    static ALONE: std::sync::LazyLock<Arc<Context>> = std::sync::LazyLock::new(|| {
+        Arc::new(Context {
+            humans: Vec::new(),
+            leash: 0.0,
         })
-    })
+    });
+    current().or_else(|| (solo() == Some(machine)).then(|| Arc::clone(&ALONE)))
 }
 
 /// The players' team in the engine's team relations, the one the AI and
