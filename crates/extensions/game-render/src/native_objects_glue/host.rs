@@ -518,6 +518,14 @@ impl HostObjects {
         scene_extract::layout::nearby_casters::host_casters(&roots, camera, &mut ranking, 0)
     }
 
+    /// `definition`'s nodes at rest in model space (each the inverse of its
+    /// inverse bind): what [`HostPlacement::nodes`] replaces, for a host
+    /// to check its pose against.
+    pub fn rest_nodes(&self, definition: TagId) -> Option<Vec<frame_scene::NodeMatrix>> {
+        let (_, rest) = self.rest.get(&definition.0)?;
+        Some(rest.pose.rest.iter().copied().map(node_matrix).collect())
+    }
+
     /// Offers the loaded definitions' sun caster models for scenes of map
     /// `map_epoch`, as the game's object load does for its map
     /// (`sun_casters::set_models`): the Dynamic cascades skin the scene's
@@ -586,6 +594,7 @@ impl HostObjects {
         out.placed.sorted = drawn.parts;
         out.warming |= drawn.warming;
         out.sorted = drawn.stage;
+        out.issued[1] = drawn.draws;
         Ok(out)
     }
 
@@ -602,7 +611,7 @@ impl HostObjects {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
         }
-        let mut out = ObjectsDraw { stage: None, sorted: None, warming: false, placed };
+        let mut out = ObjectsDraw { stage: None, sorted: None, warming: false, issued: [0, 0], placed };
         if out.placed.parts == 0 {
             return Ok(out);
         }
@@ -628,6 +637,7 @@ impl HostObjects {
         let held = plan::held_objects(draws.iter().zip(&states).map(|((_, d), s)| (3, d.instance, s)));
         let (draws, _, waits) = plan::issue(draws, &states, &held, 0);
         out.warming = waits;
+        out.issued[0] = draws.len();
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
@@ -650,6 +660,9 @@ pub struct ObjectsDraw {
     /// An object's pipeline is still compiling (they publish at a frame's
     /// end): a later frame draws it.
     pub warming: bool,
+    /// The draws the stages carry: the opaque stage's and the sorted
+    /// stage's, after the held objects are left out.
+    pub issued: [usize; 2],
     /// What the placement pushed and left out.
     pub placed: Placed,
 }
@@ -662,6 +675,8 @@ struct SortedDrawn {
     /// Each part pass the planner refused, named.
     refused: Vec<String>,
     warming: bool,
+    /// The draws the stage carries.
+    draws: usize,
 }
 
 /// The sorted layer's (layer 15) stage of `parts` in the open view of
@@ -699,7 +714,7 @@ fn sorted_stage(
     let pass = built.layer_passes.get(index as usize).ok_or("objects: the sorted pass is not in the scene")?;
     // Layer fifteen never binds the layer-one material constant.
     let entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
-    let mut out = SortedDrawn { stage: None, parts: 0, refused: Vec::new(), warming: false };
+    let mut out = SortedDrawn { stage: None, parts: 0, refused: Vec::new(), warming: false, draws: 0 };
     let mut draws = Vec::new();
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;
@@ -723,6 +738,7 @@ fn sorted_stage(
         out.warming = true;
         return Ok(out);
     }
+    out.draws = draws.len();
     out.stage = Some(Box::new(ObjectsPass {
         slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
     }));

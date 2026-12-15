@@ -181,7 +181,18 @@ The renderer's chip (bottom left) says what drew the picture, and
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
 | **N parts not as in game**, each named in its tooltip | a part the game's planner left out or refused | `quality: "game"`, `gaps` |
 | **Preview quality while the game's renderer loads** | the load or the first pipelines are not done | (it waits for them) |
-| **Shown in preview quality**, the reason in its tooltip, **Try again** | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program | `quality: "preview"`, a note with the reason |
+| **Shown in preview quality**, the reason in its tooltip, **Try again** | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
+
+The first finished picture of each load and size is read back (`GameStage::check`, and every `pose.render`). One that holds no pixel but the backdrop is not the game's quality: the probe (`GameStage::explain`) draws the frame again with the object tap armed on the character (`native_render::object_tap`), then once at rest, and the reason names the first step that failed, with the counts of each:
+
+```text
+ plan issued no draw ─► stage never encoded ─► every draw dropped (the tap's reason)
+  ─► the camera does not see the character ─► the pose moves the mesh away (at rest it draws)
+  ─► encoded but nothing reached the target (the first draw's depth, colour writes, blend, cull)
+```
+
+A frame drawn again that holds the character is no failure: the first
+finished frame was a frame early.
 
 The fallback is the native preview (`Portrait`, the Lit debug mode): base
 maps, one key light from the light choice, no game shaders. There a part

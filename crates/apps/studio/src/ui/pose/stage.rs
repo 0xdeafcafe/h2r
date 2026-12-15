@@ -215,6 +215,14 @@ fn game_picture(
         st.notice = Notice::Loading;
         return None;
     }
+    // The first finished picture of a load and a size is read back: one
+    // that holds none of the character is not the game's quality.
+    if !drew.warming
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, drawn.size)
+    {
+        st.notice = Notice::Preview(why);
+        return None;
+    }
     let size = drawn.size;
     if st.game_target.as_ref().is_none_or(|t| t.size != size) {
         if let Some(old) = st.game_target.take() {
@@ -632,7 +640,14 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             None => {}
         }
     }));
-    let chips = dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
+    // An empty corner bar would draw as a bare strip: with no chip to show
+    // there is none, and the key map stands on the corner itself.
+    let pins = app.pose.pins.len();
+    let quiet = matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty());
+    let chips = if quiet && pins == 0 {
+        [host[0] + dock::CORNER_INSET, host[1] + host[3] - dock::CORNER_INSET, 0.0, 0.0]
+    } else {
+        dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
         let mut first = true;
         let mut next = |ui: &Ui| {
             if !std::mem::take(&mut first) {
@@ -665,13 +680,13 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 }
             }
         }
-        let pins = app.pose.pins.len();
         if pins > 0 {
             next(ui);
             controls::count_badge(ui, Mark::Drawn(theme::tool_glyph::ToolGlyph::Pin), &format!("{pins} pinned"));
             ui.set_item_tooltip("Pinned hands and feet stay where they are while the body moves (P)");
         }
-    });
+        })
+    };
     bars.push(chips);
     let help = dock::corner(ui, "##pose-help", host, Anchor::BottomRight, || {
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(icon::COMMAND), "pose-keymap", keys::tip("Keys and mouse", "keys")).on(st.keymap)) {
