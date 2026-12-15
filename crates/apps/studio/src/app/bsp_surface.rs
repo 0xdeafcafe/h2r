@@ -142,6 +142,11 @@ impl App {
             SurfaceScope::Selection => format!("{old} → {label}, the {n} selected {}", if n == 1 { "face" } else { "faces" }),
         };
         if slot.is_none() {
+            // The slot is an element added to the materials block: what
+            // `add_slot`'s Add would be refused for, the check says now.
+            if let Some(why) = self.slot_refusal(w.tag) {
+                return Err(format!("{label} is not among the BSP's materials and cannot be added: {why}"));
+            }
             says.push_str(" (the shader is added to the BSP's materials)");
         }
         Ok(plan(says, scope, slot, faces, false))
@@ -226,6 +231,17 @@ impl App {
         let source = self.session.source().cloned().ok_or("no map is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         Ok(material_at(&mut map, index as usize, shader))
+    }
+
+    /// Why one element cannot be added to BSP `bsp`'s materials block (a
+    /// full block with growing off, ...), if it cannot: [`Self::add_slot`]'s
+    /// refusal, read without writing.
+    fn slot_refusal(&self, bsp: TagId) -> Option<String> {
+        let (pair, child) = match list_at(&self.tags, bsp, "materials") {
+            Ok(at) => at,
+            Err(e) => return Some(format!("this BSP's materials cannot be extended here: {e}")),
+        };
+        self.tags.block_refusal(bsp, pair, &child, &BlockOp::Add).map(str::to_owned)
     }
 
     /// One element added to the structure's materials block, naming
