@@ -1448,3 +1448,21 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
         assert!(cast_sounds(&rows, name, &mut cast).is_none());
     }
 }
+
+/// A step run again on its own learns every key it gave, stored or
+/// reused (`refresh`); the log stops when taken.
+#[test]
+fn the_put_log_names_stored_and_reused_keys_until_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let src = source_of("guardian", LevelKind::Multiplayer);
+    let (a, b) = (built(Game::Halo3, "ui\\chud\\a", 1), built(Game::Halo3, "ui\\chud\\b", 2));
+    store.put_built(&src, CONVERTER, &a).unwrap();
+    store.log_puts();
+    assert_eq!(store.put_built(&src, CONVERTER, &a).unwrap(), Outcome::Reused { variant: None });
+    assert_eq!(store.put_built(&src, CONVERTER, &b).unwrap(), Outcome::New);
+    let log = store.take_put_log();
+    assert_eq!(log, [a.tag.key.clone(), b.tag.key.clone()].into_iter().collect());
+    store.put_built(&src, CONVERTER, &built(Game::Halo3, "ui\\chud\\c", 3)).unwrap();
+    assert!(store.take_put_log().is_empty());
+}
