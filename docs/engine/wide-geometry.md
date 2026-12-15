@@ -414,7 +414,7 @@ the lifted code run otherwise:
 |---|---|---|---|
 | `ITEM_REST_WRITE` `0x10bd78`, an observer | `0x10b850`, the copy of a structure or instance hit into the item's rest record | the item's handle `[esp+0x140]`, J's record `esp+0x58`, the body `ebp` (checked against the handle) | holds the hit for the handle (`WideHits::hold`); any other copy releases it |
 | `PLACE_SECTOR` `0x26d1a9` | `0x26d100` | J's record `esi`, the point `esp+0x10` | `eax` the sector, on at `0x26d1c1` |
-| `GROUND_SECTOR` `0xdfebf` | `0xdfdb0`, after `0xdfba0` | the body `ebx`, its words `[ebp]` (`+0x354`), `+0x35c`, `+0x360`; J's record `esp-0xc8` (in `0xdf880`'s frame); the point `esp+0x10` | the point copied to `+0x368`, the sector to `+0x358`, on at `0xdfeed` |
+| `GROUND_SECTOR` `0xdfec3` | `0xdfdb0`, the instruction after `0xdfba0`'s return (`0xdfebf` is a call's continuation, where no hook runs) | the body `ebx`, its words `[ebp]` (`+0x354`), `+0x35c`, `+0x360`; J's record `esp-0xc8` (in `0xdf880`'s frame); the point `esp+0x10` | the point copied to `+0x368`, the sector to `+0x358`, on at `0xdfeed` |
 | `VEHICLE_SECTOR` `0xf11bc` | `0xf1070` | `eax` the surface, `ecx` the object, `[esp+0x6c]` the key, `[esp+0x60]` the instance; J's record `esp+0x24`; the point `esp+0x2c` | the lifted stores `+0x3bc`, `+0x3c8`, `+0x3cc`, the sector at `+0x3c0`, on at `0xf11f9` |
 
 The item follow `0x10b850` is itself a `replaces_guest` entry
