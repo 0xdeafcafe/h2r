@@ -359,6 +359,93 @@ fn a_live_hulls_hit_has_no_run_and_resolves_nothing() {
     assert_eq!(m.u32(out + 0x18).unwrap(), 0);
 }
 
+/// The world with the leaf and entry counts the lit conversion reads (the
+/// walk reads neither).
+fn counted_world() -> Flat {
+    let mut m = world();
+    m.w(STRUCTURE + 0x2c, 1);
+    m.w(STRUCTURE + 0x4c, 1);
+    m
+}
+
+/// `0x0014ac60` on the J record `cluster_hit(x, y)` with `edit` applied,
+/// through `arm`: its result and the hit's 0x38 bytes.
+fn hit_words(m: &mut Flat, x: f32, y: f32, edit: &[(u32, u32)], arm: super::ray::WideArm) -> (bool, Vec<u32>) {
+    const RECORD: u32 = 0x20_0000;
+    const HIT: u32 = 0x20_0100;
+    for (o, v) in cluster_hit(x, y).into_iter().chain(edit.iter().copied()) {
+        m.w(RECORD + o, v);
+    }
+    let store = Store::empty();
+    let no_query = |_: &mut Flat, _: u32| -> Result<bool, GuestFault> { unreachable!("0x0014ac60 makes no query") };
+    let mut r = Run::new(m, &store, FPU, no_query);
+    let got = super::ray::structure_hit_on(&mut r, ENTRY, RECORD, HIT, arm).unwrap();
+    (got, (0..14).map(|i| m.u32(HIT + 4 * i).unwrap()).collect())
+}
+
+/// A retail structure and its twin resolve the same triangle at seeded
+/// points (docs/engine/wide-geometry.md, "Lightmap leaf runs"): the twin's
+/// `sbsp` keeps a run of none and no entries, J's record names no leaf,
+/// surface or plane, and the wide hit's leaf and plane find the run in the
+/// lit block converted from the retail tables (`level_geo::lit::retail`).
+#[test]
+fn a_retail_structure_and_its_twin_resolve_the_same_triangle() {
+    use super::ray::WideArm;
+    use level_geo::ids::{LeafId, PlaneId, SurfaceId};
+    use sim_collision::wide_level::WideHit;
+    use std::sync::Arc;
+
+    let source = counted_world();
+    let node_plane = |_: usize, node: u32| {
+        let at = SURFACES.checked_add(node.checked_mul(8)?)? as usize;
+        Some(u16::from_le_bytes([*source.0.get(at)?, *source.0.get(at + 1)?]) as i16 as i32 as u32)
+    };
+    let lit = Arc::new(level_geo::lit::retail(&source.0[STRUCTURE as usize..], STRUCTURE, &node_plane).unwrap());
+    assert_eq!(lit.owners.len(), 1);
+    let wide = |plane: u32| WideHit {
+        record: 0x20_0000,
+        tick: 0,
+        bsp: 0,
+        leaf: LeafId::new(0),
+        surface: SurfaceId::new(0),
+        plane: PlaneId::new(plane),
+        flip: false,
+    };
+    // What the twin writes: the run of none, no entries; what J writes for
+    // a wide hit: no leaf, surface or plane word.
+    let twin = || {
+        let mut m = counted_world();
+        m.h(RUNS + 2, 0);
+        m.w(STRUCTURE + 0x4c, 0);
+        m
+    };
+    let record = [(0x4c, NONE), (0x50, NONE), (0x54, 0)];
+
+    let mut seed = 0x2545_f491u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 0.5
+    };
+    let mut resolved = 0;
+    for case in 0..64 {
+        let (x, y) = (next(), next());
+        let retail = hit_words(&mut counted_world(), x, y, &[], WideArm::Retail);
+        let arm = WideArm::Hit { hit: wide(SURFACE), owner: 0, lit: Arc::clone(&lit) };
+        let wide_side = hit_words(&mut twin(), x, y, &record, arm);
+        assert_eq!(retail, wide_side, "case {case} at ({x}, {y})");
+        resolved += u32::from(retail.0);
+    }
+    assert!(resolved > 0 && resolved < 64, "{resolved} of 64 points resolved: both answers seen");
+
+    // On the twin with no wide arm the emptied run resolves nothing, and so
+    // does a wide hit on another plane or an unresolved one.
+    assert!(!hit_words(&mut twin(), 0.25, 0.25, &[], WideArm::Retail).0);
+    let other = WideArm::Hit { hit: wide(SURFACE + 1), owner: 0, lit: Arc::clone(&lit) };
+    assert!(!hit_words(&mut twin(), 0.25, 0.25, &record, other).0);
+    assert!(!hit_words(&mut twin(), 0.25, 0.25, &record, WideArm::Unresolved).0);
+    assert!(hit_words(&mut counted_world(), 0.25, 0.25, &[], WideArm::Retail).0);
+}
+
 /// Object 5: a scenery body whose model has a render model.
 fn other_object(m: &mut Flat, lit: bool) -> u32 {
     let other = 0x0002_0005;

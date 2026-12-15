@@ -26,6 +26,11 @@
 //! with no wide hit drops it, and so does the owner's deletion
 //! ([`release_held`]).
 //!
+//! A level given its structure's `wgeo` lit block ([`WideLevel::set_lit`])
+//! answers the leaf runs of lightmap triangles under a wide hit
+//! ([`lit`]), which the lightmap sample's structure hit reads
+//! (`engine::sim_lightmap::object::ray`).
+//!
 //! A level installed with its structure's collidables
 //! ([`WideLevel::set_physics`], a [`StructureGeo`]) answers Havok's type 7
 //! keys through [`structure_geo`] (docs/engine/wide-geometry.md, "Physics
@@ -33,6 +38,7 @@
 use crate::bsp::{Bsp, Consts, WideEdge, WideVertex, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
+pub use level_geo::lit::Lit;
 use level_geo::{GeoLimits, Narrow};
 pub use level_geo::physics::{self, Collidable, StructureGeo};
 use std::collections::{HashMap, VecDeque};
@@ -60,6 +66,11 @@ pub struct WideLevel {
     /// surfaces (the `wgeo` path refs block, `level_geo::paths`); none for
     /// a level given no block, whose structure hits find no sector.
     path_refs: Option<(u32, Arc<[u32]>)>,
+    /// The structure BSP's id and each of the structure's BSPs' leaf
+    /// runs of lightmap triangles (the `wgeo` lit block, `level_geo::lit`),
+    /// owner `i` the BSP with id `first + i`; none for a level given no
+    /// block, whose structure hits find no lightmap triangle.
+    lit: Option<(u32, Arc<Lit>)>,
 }
 
 /// A wide BSP's edges and vertices as the collision block holds them.
@@ -215,6 +226,32 @@ impl WideLevel {
         refs.get(surface as usize).copied()
     }
 
+    /// Sets the structure's leaf runs of lightmap triangles, owner `i` the
+    /// BSP with id `first + i`. Refused by name when the level has no BSP
+    /// `first` (`geo: lit: bsp <id>`) or not one for every owner
+    /// (`geo: lit: owners <n>`); nothing is set.
+    pub fn set_lit(&mut self, first: u32, lit: Lit) -> Result<(), Narrow> {
+        let refuse = |field, value: usize| Narrow {
+            record: "lit",
+            field,
+            value: value as u64,
+        };
+        if self.bsp(first).is_none() {
+            return Err(refuse("bsp", first as usize));
+        }
+        if first as usize + lit.owners.len() > self.bsps.len() {
+            return Err(refuse("owners", lit.owners.len()));
+        }
+        self.lit = Some((first, Arc::new(lit)));
+        Ok(())
+    }
+
+    /// The leaf runs and the id of the BSP that is owner 0, if the level
+    /// was given them.
+    pub fn lit(&self) -> Option<(u32, &Arc<Lit>)> {
+        self.lit.as_ref().map(|(first, lit)| (*first, lit))
+    }
+
     pub fn len(&self) -> usize {
         self.bsps.len()
     }
@@ -252,6 +289,14 @@ pub fn level() -> Option<Arc<WideLevel>> {
 /// Whether a wide level is installed.
 pub fn installed() -> bool {
     INSTALLED.load(Ordering::Acquire)
+}
+
+/// The installed level's leaf runs of lightmap triangles and the id of
+/// its owner 0 ([`WideLevel::lit`]). None with no level installed, or one
+/// installed without them.
+pub fn lit() -> Option<(u32, Arc<Lit>)> {
+    let level = level()?;
+    level.lit().map(|(first, lit)| (first, Arc::clone(lit)))
 }
 
 /// The installed level's collidables ([`WideLevel::physics`]): on a

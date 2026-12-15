@@ -144,6 +144,48 @@ fn an_in_tag_section_is_read_where_the_tag_points() {
     assert_eq!(v.section(none).unwrap(), None);
 }
 
+/// A wide structure's owners take their blocks from its wide sections, not
+/// the map file: an owner with a wide section is held laid out from it, one
+/// with none is held with no section, and neither is read from the map.
+#[test]
+fn a_wide_structure_s_owners_are_its_wide_sections() {
+    let mut g = Flat::new();
+    let bsp = BASE;
+    let clusters = BASE + 0x400;
+    let ltmp = BASE + 0x800;
+    g.set_u32(bsp + 0x9c, 2).unwrap();
+    g.set_u32(bsp + 0xa0, clusters).unwrap();
+    // Each cluster's info names a block the map holds (a twin's part table).
+    for i in 0..2 {
+        let info = clusters + 0xb0 * i + 0x28;
+        g.set_u32(info, 0x40).unwrap();
+        g.set_u32(info + 4, 0x10).unwrap();
+    }
+    let (info, resources, bytes) = block();
+    let wide = [Some(WideBlock { info, resources, bytes }), None];
+    let store = load_with(&g, bsp, ltmp, |p, _| panic!("read {p:#x} from the map"), Some(&wide)).unwrap();
+    let (first, second) = (clusters + 0x28, clusters + 0xb0 + 0x28);
+    let held = store.section(first).unwrap();
+    assert!(is_token(held));
+    assert_eq!(word(&store, held), 2, "the fixup's count of the wide block's tag block");
+    assert!(store.section(second).is_none() && store.absent(second));
+    assert_eq!(View::new(&g, &store).section(second).unwrap(), None);
+    // The retail load reads the first owner's block from the map.
+    let mut reads = 0;
+    let retail = load_with(
+        &g,
+        bsp,
+        ltmp,
+        |_, _| {
+            reads += 1;
+            Err("no map".into())
+        },
+        None,
+    );
+    assert!(retail.is_err());
+    assert_eq!(reads, 1);
+}
+
 #[test]
 fn the_tick_record_takes_the_sample_and_its_mark() {
     let mut g = Flat::new();

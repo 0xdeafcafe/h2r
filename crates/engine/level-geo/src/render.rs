@@ -200,7 +200,38 @@ impl WideSection {
     /// refused naming it (`tags::Error::Field`).
     pub fn to_retail(&self) -> tags::Result<Option<Section>> {
         use map::{RawPointer, ResourceFile, TagId};
-        use tags::geometry::{GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section};
+        use tags::geometry::{GeometryBlockInfo, LoadedBlock, decode_section};
+        use tags::structure::STRUCTURE_SECTION;
+
+        let Some(e) = self.to_retail_block()? else {
+            return Ok(None);
+        };
+        let info = GeometryBlockInfo {
+            block: Some(RawPointer { file: ResourceFile::Local, offset: 0 }),
+            block_size: e.block.len() as u32,
+            section_size: e.section_size,
+            resource_size: e.resource_size,
+            resources: e.resources,
+            owner: TagId::NULL,
+            runtime_block_offset: GeometryBlockInfo::SIZE as i16,
+            runtime_loaded: 0,
+            unknown_1f: 1,
+            runtime_cache_handle: u32::MAX,
+        };
+        let block = LoadedBlock::parse(&info, e.block)?;
+        decode_section(block, &STRUCTURE_SECTION, Some(self.vertex_count as usize)).map(Some)
+    }
+
+    /// The section's retail raw block, as [`Self::to_retail`] encodes it
+    /// before decoding: the `blkh`-framed bytes, the section struct's and
+    /// the resource area's lengths and the resource entries a block info
+    /// holds. The lightmap store lays a wide structure's sections out from
+    /// it as the guest's cache lays out a resident block
+    /// (`engine::sim_lightmap`, docs/engine/wide-geometry.md, "Lightmap leaf
+    /// runs"). `None` for a section with no geometry; refused as
+    /// [`Self::to_retail`] refuses.
+    pub fn to_retail_block(&self) -> tags::Result<Option<tags::geometry_write::EncodedSection>> {
+        use tags::geometry::ResourceKind;
         use tags::geometry_write::{ResourceData, SectionData, encode_section};
         use tags::structure::STRUCTURE_SECTION;
 
@@ -290,21 +321,7 @@ impl WideSection {
             });
         }
         let data = SectionData::new(vec![0; layout.section_size as usize], resources);
-        let e = encode_section(&layout, &data)?;
-        let info = GeometryBlockInfo {
-            block: Some(RawPointer { file: ResourceFile::Local, offset: 0 }),
-            block_size: e.block.len() as u32,
-            section_size: e.section_size,
-            resource_size: e.resource_size,
-            resources: e.resources,
-            owner: TagId::NULL,
-            runtime_block_offset: GeometryBlockInfo::SIZE as i16,
-            runtime_loaded: 0,
-            unknown_1f: 1,
-            runtime_cache_handle: u32::MAX,
-        };
-        let block = LoadedBlock::parse(&info, e.block)?;
-        decode_section(block, &layout, Some(self.vertex_count as usize)).map(Some)
+        encode_section(&layout, &data).map(Some)
     }
 
     /// Whether every count and range is within `limits` and packs into

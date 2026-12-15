@@ -160,6 +160,29 @@ fn a_level_answers_each_structure_surface_s_path_ref() {
     assert_eq!(level.path_ref(first + 1, 0), None, "a definition's BSP has no refs");
 }
 
+#[test]
+fn a_level_holds_its_lit_block_one_owner_per_bsp() {
+    use level_geo::lit::{Lit, Owner};
+    const AT: u32 = 0x1000;
+    let b = synth::wall(0);
+    let mut img = Image::new(0, AT as usize + b.size() as usize);
+    b.write(AT, |a, d| img.put(a, d));
+    let header = Bsp::read_header(&img, AT).unwrap();
+    let wide = Bsp::decode(&img, AT, header, &CONSTS).unwrap().wide(&img).unwrap();
+    let block = encode_collision(&[wide.clone(), wide]);
+    let mut level = WideLevel::new();
+    assert!(level.lit().is_none(), "no block");
+    let first = level.add_block(&block, &GeoLimits::RETAIL, &CONSTS, &[]).unwrap();
+    let lit = |n: usize| Lit { owners: vec![Owner::default(); n] };
+    // An owner for a BSP the level lacks, or a first it lacks, sets nothing.
+    assert_eq!(level.set_lit(first, lit(3)).unwrap_err().to_string(), "geo: lit: owners 3");
+    assert_eq!(level.set_lit(9, lit(1)).unwrap_err().to_string(), "geo: lit: bsp 9");
+    assert!(level.lit().is_none());
+    level.set_lit(first, lit(2)).unwrap();
+    let (id, held) = level.lit().unwrap();
+    assert_eq!((id, held.owners.len()), (first, 2));
+}
+
 /// The one test of the installed level, so no other test of this crate
 /// sees a level installed: the readers, J's held hits and the world's
 /// lookup. The name is an address no other test's BSP lies at.
