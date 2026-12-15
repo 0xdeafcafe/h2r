@@ -4953,6 +4953,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "h1-assets",
  "h1-campaign",
  "h1-convert",

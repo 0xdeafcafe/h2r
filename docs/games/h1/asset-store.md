@@ -367,8 +367,13 @@ map by its game-prefixed file stem, such as `halo3_guardian`.
 The sandbox's swaps apply to each placement kind, the globals' player units and the multiplayer lists; the per-build parts (sound gestalt, locale rows, sky scale, bitmap blocks, low-detail region) are made after the closure. An image's id covers the scenario key, sandbox rows, store revision, extraction identity, package set and builder version. Details and the key table: [reference](notes/2026-12-05-asset-store-reference.md#build-on-load).
 
 The VFS checks build ids only for maps it has served. For each sandbox tag and `extract.toml`, `SandboxLevels` hashes the current file bytes before reusing a canonical hash. A changed file is decoded again even if its length and modification time match. Failed reads and decodes are retried at the next check.
-`level_sandbox::sweep` (run by `h2 import halo1` and `h2 tags extract`)
-deletes images whose recorded store revision is not current.
+`level_sandbox::sweep_data` runs after every Halo 1 import (`h2 import halo1` and the start import, `h1_store_import::import`), every Halo 3 import (`h3_store_import::import`) and `h2 tags extract` (`store_prepare::prepare`). It deletes an image when
+
+- its entry records another `BUILDERS_VERSION` or `SANDBOX_BUILD_VERSION`;
+- a game revision it recorded (`ImageEntry::revisions`, by game folder) is not that game's current `<store>/<game>/revision`; each game is compared by itself, so an image built from both `halo1` and `halo3` stays while both are current; or
+- another image of the same level, sandbox and revisions has a newer entry: the newest stays, so a level built twice at one revision keeps one image.
+
+An image that read no imported tag records no revision and is subject to the first and last rules only. A level removed from or failing in the store changes its game's revision, so its images go with the next sweep.
 
 Campaign images built from scenarios use [slots 4 and 5](../../runtime/cache-slots.md#converted-campaign-slots), including Halo 2 under any sandbox.
 Both the initial build and package pass (`onto::build_sandbox_items`) use `level_sandbox::file_size_limit`, bounded by `map::writer::store_campaign_file_limit`: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (`0x2bc0_0000`) with `map-copy.alias`, else `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`0x2800_0000`) ([rows past the host files](../../runtime/cache-slots.md#rows-past-the-host-files)).

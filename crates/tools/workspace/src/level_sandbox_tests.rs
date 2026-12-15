@@ -14,6 +14,8 @@ use crate::edit::def_of;
 use crate::level_sandbox::*;
 use crate::level_sandbox::level_of_stem;
 use content::LevelId;
+use crate::builders::BUILDERS_VERSION;
+use crate::level::image_paths;
 use crate::level_tests::temp;
 use crate::sandbox::{Resolved, Sandbox, resolve};
 
@@ -1424,20 +1426,90 @@ fn level_sandbox_a_native_file_without_a_manifest_is_the_discs_bytes() {
     assert_eq!(own.id, a.id);
 }
 
+/// A copy of image `id` under another id, its entry stamped `age` seconds
+/// before now and edited by `edit`.
+fn copy_image(fx: &Fx, id: &LevelId, other: &str, age: u64, edit: impl FnOnce(&mut ImageEntry)) -> LevelId {
+    let to: LevelId = other.parse().unwrap();
+    let (sp, xp) = image_paths(&fx.images, id);
+    let (tsp, txp) = image_paths(&fx.images, &to);
+    hostfs::copy(&sp, &tsp).unwrap();
+    hostfs::copy(&xp, &txp).unwrap();
+    let mut entry = read_entry(&fx.images, id).unwrap();
+    edit(&mut entry);
+    let path = entry_path(&fx.images, &to);
+    hostfs::write(&path, serde_json::to_vec(&entry).unwrap()).unwrap();
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(when).unwrap();
+    to
+}
+
 #[test]
 fn level_sandbox_sweep_drops_images_of_another_revision() {
     let fx = fixture("sweep");
     let a = fx.assemble("a10", "bb").unwrap();
     let h2 = fx.assemble("a10", "aa").unwrap();
-    assert_eq!(a.entry.as_ref().unwrap().revision.len(), 64, "{:?}", a.entry);
+    let entry = a.entry.as_ref().unwrap();
+    assert_eq!(entry.revision.len(), 64, "{:?}", a.entry);
+    assert_eq!(entry.revisions.get("halo1"), Some(&entry.revision));
+    assert_eq!((entry.builders, entry.build), (BUILDERS_VERSION, SANDBOX_BUILD_VERSION));
     // The current revision keeps both.
-    let rev = level_store::read_revision(level_store::key::Game::Halo1, &fx.root);
-    assert!(sweep(&fx.images, rev.as_deref()).is_empty());
+    assert!(sweep(&fx.images, &fx.root).is_empty());
     // Another revision drops the images built from the old one.
-    let gone = sweep(&fx.images, Some("not the revision"));
+    let revision = fx.root.join("halo1").join("revision");
+    let old = std::fs::read_to_string(&revision).unwrap();
+    std::fs::write(&revision, "not the revision").unwrap();
+    let gone = sweep(&fx.images, &fx.root);
     assert_eq!(gone.len(), 2, "{gone:?} for {:?} and {:?}", a.id, h2.id);
     assert!(read_entry(&fx.images, &a.id).is_none());
+    std::fs::write(&revision, old).unwrap();
     assert!(fx.assemble("a10", "bb").unwrap().built, "rebuilt");
+}
+
+#[test]
+fn level_sandbox_sweep_keeps_one_image_of_a_level_at_one_revision() {
+    // Halo 1 levels built twice at the same revision (another id, as after
+    // another package set): the newest stays.
+    let fx = fixture("sweep-dupes");
+    let a = fx.assemble("a10", "bb").unwrap();
+    let dupe = |n: char| n.to_string().repeat(64);
+    let older = copy_image(&fx, &a.id, &dupe('1'), 3600, |_| {});
+    let oldest = copy_image(&fx, &a.id, &dupe('2'), 7200, |_| {});
+    // Another sandbox of the level is not a duplicate.
+    let other = copy_image(&fx, &a.id, &dupe('3'), 7200, |e| e.sandbox = "aa".into());
+    let gone = sweep(&fx.images, &fx.root);
+    assert_eq!(gone.iter().copied().collect::<BTreeSet<_>>(), BTreeSet::from([older, oldest]));
+    assert!(read_entry(&fx.images, &a.id).is_some() && read_entry(&fx.images, &other).is_some());
+    assert!(!image_paths(&fx.images, &older).1.exists());
+    assert!(sweep(&fx.images, &fx.root).is_empty());
+}
+
+#[test]
+fn level_sandbox_sweep_compares_each_games_revision_and_the_builder() {
+    let fx = fixture("sweep-games");
+    let a = fx.assemble("a10", "bb").unwrap();
+    let h3 = fx.root.join("halo3");
+    std::fs::create_dir_all(&h3).unwrap();
+    std::fs::write(h3.join("revision"), "three").unwrap();
+    let h1 = a.entry.as_ref().unwrap().revision.clone();
+    // A mixed image: both games current.
+    let mixed = copy_image(&fx, &a.id, &"4".repeat(64), 10, |e| {
+        e.level = "mixed".into();
+        e.revision = format!("{h1}+three");
+        e.revisions = BTreeMap::from([("halo1".into(), h1.clone()), ("halo3".into(), "three".into())]);
+    });
+    // Halo 3's moved on, Halo 1's did not.
+    let behind = copy_image(&fx, &a.id, &"5".repeat(64), 10, |e| {
+        e.level = "behind".into();
+        e.revisions = BTreeMap::from([("halo1".into(), h1.clone()), ("halo3".into(), "two".into())]);
+    });
+    // An old builder.
+    let builder = copy_image(&fx, &a.id, &"6".repeat(64), 10, |e| {
+        e.level = "builder".into();
+        e.builders = BUILDERS_VERSION - 1;
+    });
+    let gone: BTreeSet<_> = sweep(&fx.images, &fx.root).into_iter().collect();
+    assert_eq!(gone, BTreeSet::from([behind, builder]));
+    assert!(read_entry(&fx.images, &mixed).is_some() && read_entry(&fx.images, &a.id).is_some());
 }
 
 #[test]
