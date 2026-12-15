@@ -723,7 +723,12 @@ impl App {
                 if self.hud.session.is_some() {
                     State::Ready
                 } else {
-                    let state = State::empty("Pick a map in the list to see its HUDs");
+                    // With no map to choose, the one way to get some.
+                    let state = if self.maps().is_empty() && self.packages().is_empty() {
+                        State::empty_with("No maps to choose from. Open a disc, a map or a folder of maps", Fix::OpenSource)
+                    } else {
+                        State::empty("Choose a map on the left to see its HUDs")
+                    };
                     if panel == P::HudInspector { state.quiet() } else { state }
                 }
             }

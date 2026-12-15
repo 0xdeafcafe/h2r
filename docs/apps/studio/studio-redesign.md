@@ -625,7 +625,7 @@ panel shows one of four states, drawn by the shared widgets in
 | State | Shows | Widget |
 |---|---|---|
 | loading | a spinner, or a bar when the share done is known, with the step and **Cancel** where the work can stop | `states::loading`, `states::loading_step` |
-| empty | one line saying what goes here, and the one button that fills it. Where panels side by side wait on the same missing thing (no level for Textures, no pick for the UI Screens and HUD inspectors), the central one asks and the others are quiet empties that draw nothing (`State::quiet`) | `states::empty`, `states::empty_action` |
+| empty | one line saying what goes here, and the one button that fills it. Where panels side by side wait on the same missing thing (no level for Textures, no playlist file for Playlists, no pick for the UI Screens and HUD inspectors), the central one asks and the others are quiet empties that draw nothing (`State::quiet`) | `states::empty`, `states::empty_action` |
 | error | a banner: what failed, why in one plain line, and the fix as a button | `states::error`, `states::error_action`, `states::failed` |
 | stale | what is out of date or away (no game paired), and the button that brings it back | `states::stale`, `states::stale_line` |
 
