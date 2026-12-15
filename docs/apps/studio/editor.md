@@ -470,6 +470,7 @@ studio crate only draws them and turns input into actions.
   `packages` (the packages under a data root, Halo 1 origins),
   and `tag_bundle` (the tag bundle format, [Tag bundles](#tag-bundles)).
   Halo 1 maps shown read-only are `crates/games/h1-view`.
+  Campaign Evolved's read-only source inventory is modeled by `crates/games/evolved-view`.
 - `crates/tools/geometry-edit`: the Modeling tool's targets
   (`Target`, `list`), `GeometrySession` (meshes, undo, op log, write
   classes, `changes`, `previews`) and the in-place section rewrite.

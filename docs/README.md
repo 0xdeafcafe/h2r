@@ -433,6 +433,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 | Topic | Guides and notes |
 |---|---|
 | The game's containers | [Containers](games/evolved/containers.md) · [Level survey](games/evolved/notes/2026-12-15-level-survey.md) |
+| Studio's read-only level view | [Level sources](games/evolved/view.md) |
 
 ## Halo 1 in Halo 2
 

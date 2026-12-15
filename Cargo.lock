@@ -3205,7 +3205,16 @@ version = "0.1.0"
 dependencies = [
  "level-sources",
  "lztans",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "evolved-view"
+version = "0.1.0"
+dependencies = [
+ "evolved-map",
 ]
 
 [[package]]
