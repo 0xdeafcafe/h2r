@@ -198,7 +198,7 @@ options = { round_count = 2, phase_time = 60 }  # by name: a number, a bool, or 
   file. A file is compiled and verified as `h2 rules build` does (the
   tick budget included) and kept in the game-variant store's memory, where
   the runtime finds it by the record's hash prefix.
-- **The options** pack as `h2 variants port --option` does
+- **The options** pack as `h2 variants from-script --option` does
   (`variants::portable::record_for`); one left out takes its default.
   The match and the script still set the record's other fields
   (`score_limit`, `time_limit_s`, `team_play`).

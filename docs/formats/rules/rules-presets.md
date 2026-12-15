@@ -119,6 +119,11 @@ preset compiles back to the same preset
   1 option, record engine 2 (Slayer)`) and refuses a preset whose record
   `record_for_preset` refuses (`crates/apps/h2-tools/src/rules_cmd.rs`,
   `check_text`).
+- `h2 variants port` and `h2 variants migrate DIR` import variants as
+  presets of `<script name snake_case>.rules` files; `h2 variants
+  from-script FILE --preset NAME` writes a preset's `.h2variant`
+  (`crates/apps/h2-tools/src/variants_cmd.rs`,
+  [variants.md](../variants/variants.md#portable-files)).
 
 ## Rules and limits
 

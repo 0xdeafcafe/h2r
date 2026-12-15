@@ -14,7 +14,7 @@ pub(crate) static INDEX: Index = Index {
             hidden: false,
             rows: &[
                 ("rules", "write, check, run and ship game type scripts"),
-                ("variants", "make .h2variant files from records, saves or scripts"),
+                ("variants", "import variants as game type presets; export a preset"),
                 ("hs MAP", "verify and print a map's HaloScript"),
                 ("forge build|check DOC", "build or verify a local Forge map"),
                 ("package check|build DIR...", "check package folders, or apply them to a map"),

@@ -1296,7 +1296,7 @@ impl Ir {
 
     /// Packs option values given by name into the record's 32 option bits,
     /// in declaration order ("Carrying a script"). An option left out takes
-    /// its default. Live's variant routes and `h2 variants port --option`
+    /// its default. Live's variant routes and `h2 variants from-script --option`
     /// both pack through here.
     pub fn pack_options(&self, given: &[(String, OptionValue)]) -> Result<u32, OptionError> {
         for (i, (name, _)) in given.iter().enumerate() {

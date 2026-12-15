@@ -503,7 +503,7 @@ studio crate only draws them and turns input into actions.
   and yaw/pitch/roll).
 - `crates/formats/variants`: the variant record, schema, saves and
   `VariantEditor` (state and commands; Studio reads the record for
-  playlist entries and `h2 variants port`).
+  playlist entries and `h2 variants port` imports it as a preset).
 - `crates/tools/hud-edit`: the HUD tool's logic (the `nhdt` layout and field
   tables, placement, the preview, checks, `HudSession`;
   [hud-editor.md](../../tools/hud-edit/hud-editor.md)).

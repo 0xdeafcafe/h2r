@@ -86,24 +86,25 @@ moves a copy onto the script index naming its engine's built-in script
 from their scripts by `variants::portable::record_for`, and each record
 names its script (mode 2, [rules-variants.md](../variants/rules-variants.md)). Rules
 that were honour rules ([community-gametypes.md](../variants/community-gametypes.md),
-Zombies' team switch) become script variants of their own. To travel as
-a game variant file, a record is ported with `variants::portable::port`
-(`h2 variants port`, [variants.md](../variants/variants.md#portable-files)):
-`PortScript::Builtin` attaches its engine's built-in script with the
-script's default option values (the built-ins read the retail settings
-from the record by name, so nothing else is packed) and sets mode 2 with
-the script's prefix; `PortScript::Keep` leaves it with no mode.
-`--name` and `--description` replace the variant's name and description
-for one input, and each `--option key=value` sets a script option by
-name (an int, `true` or `false`, or an enum value's name), packed
-against the attached script's options (`portable::port_with_options`,
-`Ir::pack_options`, which Live's variant routes pack through too); an
-option the script does not declare, a value out of its range and any
-option with `keep` are refused. The bundle checks the script against
-the physical record's settings layout ("Carrying a script"). The
-retail built-ins port from the disc (`--all-builtins`); the community
-variants are built by the game at boot (`community_variants.rs` is in
-the game crate) and are not ported by the tool.
+Zombies' team switch) become script variants of their own. A record
+imports as a preset of its game type's `.rules` file
+(`variants::game_type::import`, `h2 variants port` and `h2 variants
+migrate`, [rules-presets.md](rules-presets.md#import)): a retail record
+with no script joins a file that `uses` its type's built-in, a record
+that names a script joins that script's file. To travel as a game
+variant file, a preset is written with `h2 variants from-script FILE
+--preset NAME` (`variants::game_type::from_preset`). The library's
+`variants::portable::port` still attaches a script to a record
+(`PortScript::Builtin`, the engine's built-in with its default option
+values; `PortScript::Source` or `Ir`), packing option values by name
+(`portable::port_with_options`, `Ir::pack_options`, which Live's
+variant routes pack through too); an option the script does not
+declare and a value out of its range are refused. The bundle checks the
+script against the physical record's settings layout ("Carrying a
+script"). The retail built-ins import from the disc (`--all-builtins`);
+the community variants are built by the game at boot
+(`community_variants.rs` is in the game crate) and are not imported by
+the tool.
 
 **No lifted fallback.** A multiplayer record with no script at the
 runtime's start is one the swap could not move (its settings do not fit
