@@ -50,16 +50,22 @@ pub const OBJECTS: &str = "sim.native.objects";
 /// The installed bodies: every body but the aim update `c7840`, with the
 /// float-free ones marked (`native_walk::FLOAT_FREE`).
 pub fn table() -> &'static Table {
-    static TABLE: LazyLock<Table> = LazyLock::new(|| {
-        Table::new(
-            objects::BODIES
-                .iter()
-                .filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base && typed(b.point.base).is_none()),
-        )
-            .expect("BODIES is consistent")
-            .float_free(native_walk::FLOAT_FREE)
-    });
+    static TABLE: LazyLock<Table> = LazyLock::new(|| build_table().expect("BODIES is consistent"));
     &TABLE
+}
+
+/// [`table`]'s build: `BODIES` less the aim update and every body a typed
+/// entry replaces. Its own function so a broken table fails in a test
+/// (`the_installed_table_builds_without_the_typed_bodies`), not at boot.
+fn build_table() -> Result<Table, objects::TableError> {
+    Table::new(installed_bodies()).map(|t| t.float_free(native_walk::FLOAT_FREE))
+}
+
+/// The bodies [`table`] holds.
+fn installed_bodies() -> impl Iterator<Item = &'static objects::Body> {
+    objects::BODIES
+        .iter()
+        .filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base && typed(b.point.base).is_none())
 }
 
 /// The label of the typed entry that replaces the body at `entry`, if one
@@ -389,6 +395,25 @@ mod tests {
             let implement = plan.chains[&body.point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS);
             assert_eq!(implement.continuation_sites().0, body.sites);
+        }
+    }
+
+    #[test]
+    fn the_installed_table_builds_without_the_typed_bodies() {
+        let table = build_table().expect("the installed table builds");
+        // The typed entries' bodies are left out, `bd090` and `bab40` among
+        // them; every other body is in, with its sites.
+        for point in [&points::OBJECT_NODE_MATRICES, &points::OBJECT_FUNCTION_VALUE, &points::UNIT_AIM_UPDATE] {
+            assert!(!table.owns(point.base), "{}", point.name);
+        }
+        assert!(objects::BODIES.iter().any(|b| b.point.base == points::OBJECT_NODE_MATRICES.base), "bd090 stays an oracle");
+        assert!(objects::BODIES.iter().any(|b| b.point.base == points::OBJECT_FUNCTION_VALUE.base), "bab40 stays an oracle");
+        assert_eq!(table.bodies().len(), installed_bodies().count());
+        for body in installed_bodies() {
+            assert!(table.owns(body.point.base), "{}", body.point.name);
+            for &site in body.sites {
+                assert_eq!(table.at(site).map(|(b, _)| b.point.base), Some(body.point.base), "{} site {site:#x}", body.point.name);
+            }
         }
     }
 
