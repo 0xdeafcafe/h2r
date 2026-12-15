@@ -153,7 +153,7 @@ impl App {
             let data = self.data_root();
             let (editor, note) = editor_core::variant_sources::editor(self.source.as_ref(), Some(data.as_path()));
             let page = &mut self.game_setup.variants;
-            page.from_disc = self.source.is_some() && note != Some("no disc: using the built-in setting model");
+            page.from_disc = self.source.is_some() && note != Some(editor_core::variant_sources::NO_DISC);
             page.note = note;
             page.editor = Some(editor);
         }

@@ -133,7 +133,8 @@ way the recipe checks it (`device_discovery::destination`):
 | Unavailable now, or not in the last look (stale) | Refused with why. Refresh, or pick another. |
 | devicectl did not answer | Sent as typed. |
 
-**Detected content** lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
+**Detected content** sits under the disc fields, which stay put while the
+look arrives, and lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
 images in the disc folder; picking one fills its path. Halo 1 and Halo 3
 levels already imported into the tag store are carried by **Carry imported
 levels** (`Options::carry` in `device_build.rs`): it fills a blank `halo1=`

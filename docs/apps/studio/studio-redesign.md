@@ -171,8 +171,10 @@ where it is, then one line each for where edits land, unsaved edits, a
 preview and how to close. Any other document's tooltip names its full
 id.
 
-**Narrow windows.** The front document keeps its tab whole before
-anything else. As the strip narrows (`fit::plan`):
+**Narrow windows.** A document's tab shows its whole name while every
+tab fits whole; otherwise each name is cut to 160 points in the middle of
+its stem, so the extension (`.bitm`) stays. The front document keeps its
+tab before anything else. As the strip narrows (`fit::plan`):
 
 | Step | Left out |
 |---|---|
@@ -181,7 +183,7 @@ anything else. As the strip narrows (`fit::plan`):
 | 3 | neighbouring documents, into `+n` |
 | 4 | the words of the switches not in front: they show their glyph, named by the tooltip |
 | 5 | the word of the switch in front |
-| 6 | the front tab's name is cut, down to 56 points |
+| 6 | the front tab's name is cut in its stem, down to 56 points |
 
 Every tab and switch is a focusable control: the arrow keys move between
 them, Enter or Space opens one, and the tooltip names a switch shown as
@@ -623,7 +625,7 @@ panel shows one of four states, drawn by the shared widgets in
 | State | Shows | Widget |
 |---|---|---|
 | loading | a spinner, or a bar when the share done is known, with the step and **Cancel** where the work can stop | `states::loading`, `states::loading_step` |
-| empty | one line saying what goes here, and the one button that fills it. Where panels side by side wait on the same missing thing (no level for Textures, no pick for the UI Screens and HUD inspectors), the central one asks and the others are quiet empties that draw nothing (`State::quiet`) | `states::empty`, `states::empty_action` |
+| empty | one line saying what goes here, and the one button that fills it. Where panels side by side wait on the same missing thing (no level for Textures, no playlist file for Playlists, no pick for the UI Screens and HUD inspectors), the central one asks and the others are quiet empties that draw nothing (`State::quiet`) | `states::empty`, `states::empty_action` |
 | error | a banner: what failed, why in one plain line, and the fix as a button | `states::error`, `states::error_action`, `states::failed` |
 | stale | what is out of date or away (no game paired), and the button that brings it back | `states::stale`, `states::stale_line` |
 
