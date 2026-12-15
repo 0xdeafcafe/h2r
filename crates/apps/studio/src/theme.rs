@@ -945,6 +945,43 @@ pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &st
     clicked
 }
 
+/// The inset of a [`toggle_button`]'s glyph and label from its edges.
+const TOGGLE_PAD: f32 = 8.0;
+
+/// The width of a [`toggle_button`] with `glyph` (or none) and `text`.
+pub fn toggle_button_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
+    let glyph_w = glyph.map_or(0.0, |g| {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        ui.calc_text_size(g)[0] + 6.0
+    });
+    2.0 * TOGGLE_PAD + glyph_w + ui.calc_text_size(text)[0]
+}
+
+/// A setting as a button whose label is inside it, `control_h` high: the
+/// bordered well with the label dim at rest; while `on` the selected fill,
+/// the label bright and the glyph in the accent, so the pressed state is
+/// the label lit. One control, one word: no switch sits between two
+/// labels. Whether it was clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: bool) -> bool {
+    let w = toggle_button_width(ui, glyph, text);
+    let h = control_h();
+    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: on, hovered, held });
+    let mut tx = x + TOGGLE_PAD;
+    if let Some(g) = glyph {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        let colour = if on { ACCENT } else if hovered || held { TEXT } else { DIM };
+        dl.add_text([tx, text_top(ui, y, h)], ink(colour), g);
+        tx += ui.calc_text_size(g)[0] + 6.0;
+    }
+    let colour = if on || hovered || held { TEXT } else { DIM };
+    dl.add_text([tx, text_top(ui, y, h)], ink(colour), text);
+    nav_ring(ui);
+    clicked
+}
+
 #[cfg(feature = "native")]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     let ink = match tone {
@@ -1810,16 +1847,22 @@ fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
 /// when `on` a neutral selected fill with a bright glyph. `tip` is
 /// its tooltip ("" when the caller sets its own).
 pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool {
+    icon_button_sized(ui, glyph, id, tip, on, control_h())
+}
+
+/// [`icon_button`] `size` square, for a row shorter than a control (a
+/// table row's copy button). The glyph keeps 3 pt clear of each edge.
+pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, size: f32) -> bool {
     let label = format!("{glyph}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [control_h(), control_h()]);
+    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
     let colour = if on || hovered || held { TEXT } else { DIM };
     let [x, y] = ui.item_rect_min();
-    let h = control_h();
+    let h = size;
     let dl = paint();
     paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
     {
         // The glyph at 16 in the icons font, centred in the square.
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE.min(h - 6.0));
         let w = ui.calc_text_size(glyph)[0];
         dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
     }
@@ -3862,6 +3905,9 @@ pub mod icon {
     pub const POINTER: &str = "\u{e1c3}";
     pub const BINARY: &str = "\u{e1f2}";
     pub const DIFF: &str = "\u{e30c}";
+    pub const BOOKMARK: &str = "\u{e060}";
+    /// Lucide's bookmark-plus: mark the selection.
+    pub const BOOKMARK_PLUS: &str = "\u{e27d}";
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
     // The destinations of the document strip and the World rail, one

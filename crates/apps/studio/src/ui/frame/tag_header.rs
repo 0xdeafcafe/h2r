@@ -344,8 +344,13 @@ impl Studio {
                 y0 + head.title_y + ((row - ui.text_line_height()) * 0.5).round(),
             ]);
             let shown = controls::fit_text(ui, &name, (x0 + title_end - left).max(0.0));
+            let cut = shown != name;
             ui.text_colored(theme::TEXT, shown);
-            ui.set_item_tooltip(&name);
+            // Whole on hover only when cut: a tooltip that repeats the
+            // title just covers the lens tabs under it.
+            if cut {
+                ui.set_item_tooltip(&name);
+            }
         }
 
         // The path stays selectable as stored, with no input box around
@@ -381,7 +386,10 @@ impl Studio {
                 ui.input_text(format!("##tag-path-{i}"), &mut path)
                     .read_only(true)
                     .build();
-                ui.set_item_tooltip(&key.path);
+                // The whole path on hover only where it wraps or is cut.
+                if head.paths.len() > 1 || field < ui.calc_text_size(&path)[0] {
+                    ui.set_item_tooltip(&key.path);
+                }
                 copy = [x + field + PAD, y];
             }
         }
