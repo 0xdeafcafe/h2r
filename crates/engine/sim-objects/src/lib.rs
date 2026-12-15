@@ -58,6 +58,7 @@ pub mod kind_part;
 pub mod kind_state;
 pub mod kinds;
 pub mod light;
+pub mod limits;
 pub mod machine;
 pub mod machine_rules;
 pub mod machine_slots;

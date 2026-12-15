@@ -9,8 +9,11 @@
 //! | `a9570` (`OBJECT_REPLICATED_TRANSFORM`) | `eax` object; `ret` | `eax` | `replicated_transform` | `a9640`, `a9820`, `a9a70`, `a9b40`, `a99f0` |
 //! | `108a90` (`OBJECT_TYPE_NEW`) | `ebx` object, stack: a, b; `ret 8` | `al` | `type_new` | each ancestor's slot `+2c` |
 //! | `fd910` (`WEAPONS_DEFERRED_FIRE`) | `ret` | | `deferred_fire` | `baeb0`, `fd980` |
-//! | `bf380` (`OBJECTS_COLLECT`) | `ret` | | `collect` | `bf1c0`, each pass's `pre` and `main` |
+//! | `bf380` (`OBJECTS_COLLECT`) | `ret` | | `collect` | each pass's `pre` and `main` |
+//! | `bf1c0` (`OBJECTS_COLLECT_GATE`) | `eax` mode, `esi` done; `ret` | `al` | `collect_gate` | none |
 //! | `bb050` (`OBJECT_SPATIAL_VISIT`) | stack: lists, types, location, centre, radius, out, capacity; `ret 1c` | `ax` | `spatial_visit` | `14a5b0`, `b8940`, `b8a10` |
+//!
+//! `collect` runs `collect_gate` as Rust; both read `sim_objects::limits::LIMITS`.
 //!
 //! The register-level bodies in `engine::sim_objects::callouts` serve the
 //! native walk table alone.
@@ -20,6 +23,7 @@ use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
+use sim_objects::limits::LIMITS;
 use sim_objects::object_callouts;
 
 use crate::callouts::call;
@@ -32,11 +36,12 @@ mod tests;
 pub const LABEL: &str = "walk callouts: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
     &points::OBJECT_REPLICATED_TRANSFORM,
     &points::OBJECT_TYPE_NEW,
     &points::WEAPONS_DEFERRED_FIRE,
     &points::OBJECTS_COLLECT,
+    &points::OBJECTS_COLLECT_GATE,
     &points::OBJECT_SPATIAL_VISIT,
 ];
 
@@ -128,7 +133,15 @@ pub async fn deferred_fire_entry(cx: Cx) -> EntryResult {
 pub async fn collect_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut host = Host::new(&cx);
-    let eax = object_callouts::collect(&mut host, e.esp, e.ebx, e.ecx).await;
+    let eax = object_callouts::collect(&mut host, &LIMITS, e.esp, e.ebx, e.ecx).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `bf1c0 (mode: eax, done: esi) -> al`; `ret`. No guest call.
+pub async fn collect_gate_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = Host::new(&cx);
+    let eax = object_callouts::collect_gate(&mut host, &LIMITS, e.esp, e.eax, e.esi, e.edi);
     Ok(Ret::new(eax, 0))
 }
 
@@ -141,7 +154,7 @@ pub async fn spatial_visit_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 28))
 }
 
-/// The five run no guest body.
+/// The six run no guest body.
 fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::OBJECT_REPLICATED_TRANSFORM, LABEL, |cx| -> EntryFuture { Box::pin(replicated_transform_entry(cx)) })
@@ -149,5 +162,6 @@ fn install(b: &mut Builder) {
     b.raw().implement_async(&points::OBJECT_TYPE_NEW, LABEL, |cx| -> EntryFuture { Box::pin(type_new_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::WEAPONS_DEFERRED_FIRE, LABEL, |cx| -> EntryFuture { Box::pin(deferred_fire_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECTS_COLLECT, LABEL, |cx| -> EntryFuture { Box::pin(collect_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::OBJECTS_COLLECT_GATE, LABEL, |cx| -> EntryFuture { Box::pin(collect_gate_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::OBJECT_SPATIAL_VISIT, LABEL, |cx| -> EntryFuture { Box::pin(spatial_visit_entry(cx)) }).replaces_guest();
 }
