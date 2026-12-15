@@ -77,6 +77,12 @@ pub(crate) fn geometry(
 
 type Shared = Arc<Mutex<State>>;
 
+// Calls are serviced at game boundaries. A cold frame can be much longer
+// than the ordinary Studio client's ten-second read timeout.
+const GAME_REPLY_TIMEOUT: Duration = Duration::from_secs(45);
+// Leave time for the companion's seven-second drain and final status.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
 struct State {
     phase: &'static str,
     info: Value,
@@ -85,6 +91,7 @@ struct State {
     session_open: bool,
     trace: File,
     started: Instant,
+    stop_timer: Option<mpsc::Sender<()>>,
     // A one-element mailbox. If session start or send is slow, replace the
     // unsent sample with the latest, never queue a backlog of stale pushes.
     push: Option<Value>,
@@ -113,6 +120,7 @@ impl State {
             session_open: false,
             trace,
             started: Instant::now(),
+            stop_timer: None,
             push: None,
         };
         state.record(json!({"kind":"run","version":1,"config":state.info}));
@@ -193,6 +201,45 @@ impl State {
     }
 }
 
+// Keep the socket open for an outstanding commit and native retirement.
+// On completion dropping the sender disarms the timer, even during grace.
+// Shutdown only breaks local I/O. It cannot revoke a submitted host edit.
+fn watch_stop(rx: mpsc::Receiver<()>, socket: agent_proto::ConnectionShutdown, grace: Duration) {
+    if rx.recv().is_ok() && matches!(rx.recv_timeout(grace), Err(mpsc::RecvTimeoutError::Timeout)) {
+        let _ = socket.shutdown();
+    }
+}
+
+fn with_game(
+    endpoint: &Endpoint,
+    task: &Shared,
+    run: impl FnOnce(ClientLink) -> Result<(), String>,
+) -> Result<(), String> {
+    let (mut link, socket) = ClientLink::incursion(endpoint, GAME_REPLY_TIMEOUT)?;
+    let (tx, rx) = mpsc::channel();
+    {
+        let mut state = task.lock().unwrap();
+        if !state.active() {
+            return Ok(());
+        }
+        state.stop_timer = Some(tx);
+    }
+    let timer = thread::Builder::new()
+        .name("incursion-stop".into())
+        .spawn(move || watch_stop(rx, socket, STOP_GRACE))
+        .map_err(|e| e.to_string())?;
+    let result = link.discover().and_then(|()| {
+        if task.lock().unwrap().active() {
+            run(link)
+        } else {
+            Ok(())
+        }
+    });
+    task.lock().unwrap().stop_timer.take();
+    let _ = timer.join();
+    result
+}
+
 #[derive(Default)]
 pub struct Handle {
     state: Option<Shared>,
@@ -229,7 +276,7 @@ impl Handle {
         let worker = thread::Builder::new()
             .name("incursion".into())
             .spawn(move || {
-                let result = ClientLink::connect(&endpoint).and_then(|mut game| {
+                let result = with_game(&endpoint, &task, |mut game| {
                     let (tx, rx) = mpsc::sync_channel(1);
                     // Neural proposals run on the game worker with its current sample.
                     // Never start a conversation or a listener for this source.
@@ -261,6 +308,9 @@ impl Handle {
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             if state.active() {
                 state.phase = "stopping";
+                if let Some(timer) = &state.stop_timer {
+                    let _ = timer.send(());
+                }
                 state.close_session(None);
             }
         }

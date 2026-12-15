@@ -474,6 +474,14 @@ The Director waits for free control,
 the local player and a fresh native host. A wrong map, mismatched epoch,
 missing method or explicit host refusal fails startup.
 
+After startup the [live Director](../../../crates/apps/studio/src/director/live.rs)
+opens its own game connection. Its socket allows 45 seconds of inactivity
+while a slow frame delays a reply. A timeout ends the connection. The
+Director never replays an edit whose outcome is unknown.
+
+Stop gives pending work and native crew cleanup five seconds to finish
+before interrupting the socket. An edit already sent may still take effect.
+
 On shutdown, Studio waits up to seven seconds for the Director's final
 result. The CLI reports a failed exit or forces termination after eight
 seconds. A closed game connection is expected only when the game reports
