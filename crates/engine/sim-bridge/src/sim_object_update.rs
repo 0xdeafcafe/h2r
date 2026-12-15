@@ -1,6 +1,7 @@
-//! Typed entries for the per-object updates and the type dispatchers,
-//! marked `replaces_guest` (docs/engine/sim-bridge/lifted-to-rust-map.md,
-//! "Per-object updates and type dispatchers"). Each runs its kernel in
+//! Typed entries for the type dispatchers, marked `replaces_guest`, and the
+//! per-object updates' kernels as ABI entries for the lifted differential
+//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Per-object updates and
+//! type dispatchers"). Each runs its kernel in
 //! `sim_objects::object_update` over [`Host`], which makes each guest call
 //! at the `ESP` the kernel names (retail's, below the bytes retail pushed).
 //!
@@ -12,15 +13,14 @@
 //! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c`; `112070`, `f0f50`, `107000` as Rust |
 //! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `112dc0`, `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
 //!
-//! Callers left: the walks' ABI entries (`sim_walks`) call `bc470` and
-//! `bc820` as guest calls (the tick's object rows run `pre` and `post` as
-//! Rust, `engine::tick_phases::object_walks::rows`, with the unit post
-//! updates this module registers in `UNIT_POSTS`); the typed `bd090`
-//! (`sim_post_pose`) runs `1090d0`'s kernel as Rust ([`Host::new`]); the
-//! guest's pose path calls `109050`. `108cd0` has no live caller but
-//! `bc820`, which runs it as Rust. The register-level bodies
-//! (`engine::sim_objects::object`) stay in `BODIES` only for the native walk
-//! table the engine's differential drives.
+//! Callers: the tick's object rows run `pre` and `post` as Rust
+//! (`engine::tick_phases::object_walks::rows`, with the unit post updates
+//! this module registers in `UNIT_POSTS`), and no guest code calls `bc470`
+//! or `bc820` but the walks the rows replace, so nothing installs their
+//! entries (`pre_entry` and `post_entry` are the tests' drivers). The typed
+//! `bd090` (`sim_post_pose`) runs `1090d0`'s kernel as Rust
+//! ([`Host::new`]); the guest's pose path calls `109050`. `108cd0` has no
+//! live caller but `bc820`, which runs it as Rust.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
@@ -48,9 +48,7 @@ const MXCSR: u32 = 0x1f80;
 pub const LABEL: &str = "object updates and type dispatchers: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
-    &points::OBJECT_PRE_UPDATE,
-    &points::OBJECT_POST_UPDATE,
+pub const REPLACED: [&points::Point; 3] = [
     &points::OBJECT_TYPE_POST_UPDATE,
     &points::OBJECT_TYPE_POSE,
     &points::OBJECT_TYPE_AFTER_ROOT,
@@ -73,7 +71,7 @@ pub const TYPED: TypedEntries = TypedEntries {
 /// `ESP` at the kernel's `low`, so the bytes retail pushed lie above the
 /// callee's frame.
 pub(crate) struct Host {
-    cx: Cx,
+    : Cx,
 }
 
 impl UpdateHost for Host {
@@ -132,8 +130,11 @@ impl Host {
     }
 }
 
-/// `bc470 (object) -> al`; `ret 4`.
-pub async fn pre_entry(cx: Cx) -> EntryResult {
+/// `bc470 (object) -> al`; `ret 4`: the kernel the tick's pre-physics row
+/// runs, as an ABI entry for the lifted differential (`tests`). Nothing
+/// installs it: no guest code calls `bc470` but the walk the row replaces.
+#[cfg(test)]
+pub(crate) async fn pre_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let object = cx.arg(0)?;
     let mut host = Host { cx: cx.clone() };
@@ -141,8 +142,11 @@ pub async fn pre_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(out.eax, 4))
 }
 
-/// `bc820 (object)`; `ret 4`.
-pub async fn post_entry(cx: Cx) -> EntryResult {
+/// `bc820 (object)`; `ret 4`: the kernel the tick's post-physics and
+/// finalize rows run, as an ABI entry for the lifted differential
+/// (`tests`). Nothing installs it, as [`pre_entry`].
+#[cfg(test)]
+pub(crate) async fn post_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let object = cx.arg(0)?;
     let mut host = Host { cx: cx.clone() };
@@ -198,12 +202,10 @@ pub(crate) fn register_unit_posts() {
         .set(engine::tick_phases::object_walks::UnitPosts { biped: biped_post_at, creature: creature_post_at });
 }
 
-/// The five run no guest body; the tick's object rows take the unit post
+/// The three run no guest body; the tick's object rows take the unit post
 /// updates.
 fn install(b: &mut Builder) {
     register_unit_posts();
-    b.raw().implement_async(&points::OBJECT_PRE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(pre_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECT_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::OBJECT_TYPE_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(type_post_update_entry(cx)) })
         .replaces_guest();

@@ -2,12 +2,12 @@
 //! "How a kind's entries install").
 //!
 //! Each module of typed entries exports one [`TypedEntries`] row, `TYPED`:
-//! the register-level bodies of `engine::sim_objects::BODIES` its entries
-//! replace (each under its hook label), the guest call lists its entries
-//! declare, and its installer. [`ALL`] lists the rows, one line per module.
-//! `crate::sim_objects` iterates it: [`label`] filters the replaced bodies
-//! out of the body table, and `install` declares each row's call lists
-//! and then runs its installer, row by row in [`ALL`]'s order.
+//! the points whose lifted bodies its entries replace (each under its hook
+//! label), the guest call lists its entries declare, and its installer.
+//! [`ALL`] lists the rows, one line per module. `crate::sim_objects`
+//! installs it: `install` declares each row's call lists and then runs its
+//! installer, row by row in [`ALL`]'s order; [`label`] names the row that
+//! replaces a point.
 //!
 //! A lane that ports bodies fills its own module's row:
 //!
@@ -25,8 +25,8 @@ use hooks::Builder;
 
 /// One module's typed entries.
 pub struct TypedEntries {
-    /// The bodies the entries replace, each list under the label its
-    /// entries install with. The body table leaves them out.
+    /// The points the entries replace, each list under the label its
+    /// entries install with.
     pub entries: &'static [(&'static str, &'static [&'static Point])],
     /// The guest functions the entries call, declared before `install` runs.
     pub calls: &'static [&'static [u32]],
@@ -92,7 +92,7 @@ pub const ALL: &[&TypedEntries] = &[
     &crate::sim_vehicle_forces::TYPED,   // 0x206090
 ];
 
-/// The label of the typed entry that replaces the body at `entry`, if one does.
+/// The label of the typed entry that replaces the function at `entry`, if one does.
 pub fn label(entry: u32) -> Option<&'static str> {
     ALL.iter()
         .flat_map(|row| row.entries)
@@ -100,7 +100,7 @@ pub fn label(entry: u32) -> Option<&'static str> {
         .map(|&(label, _)| label)
 }
 
-/// Every replaced body's point, with the label its entry installs with.
+/// Every replaced point, with the label its entry installs with.
 pub fn replaced() -> impl Iterator<Item = (&'static str, &'static Point)> {
     ALL.iter()
         .flat_map(|row| row.entries)

@@ -142,8 +142,8 @@ pub(crate) const ALLOCATION_RELEASED: Point =
 pub(crate) const ALLOCATION_LOCKED: Point =
     fn_point("DECAL_ALLOCATION_LOCKED", 0x0004_3850, &[("allocation", Loc::Stack(0))], Some(Loc::Eax), 4);
 
-/// The entries' row: no register-level body of `BODIES` is replaced (the
-/// island and the lifecycle are lifted functions, not object bodies).
+/// The entries' row: it lists no replaced point (the island and the
+/// lifecycle are not object functions).
 pub const TYPED: TypedEntries = TypedEntries { entries: &[], calls: &[GUEST_CALLS, init::GUEST_CALLS], install };
 
 /// The game's answers to the flood and the shade.
