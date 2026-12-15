@@ -182,6 +182,20 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
         }
     }
 
+    // A changed layout must never select an unrelated packed flight.
+    let index = (1..=4u8)
+        .find(|&i| x == 286. + 256. * f32::from(i - 1))
+        .ok_or("unknown destination flight")?;
+    let expected = pathfind::incursion::quads(index, y as i32)?;
+    if quads
+        .iter()
+        .flatten()
+        .flatten()
+        .zip(expected.iter().flatten().flatten())
+        .any(|(a, b)| !a.is_finite() || (a - b).abs() > EPS)
+    {
+        return Err("solved flight differs from the Incursion starter".into());
+    }
     let pf = corridor::from_quads(&quads)?;
     let out = corridor::walk(&pf, &[0, 1, 2, 3], 2. * RADIUS)?;
     let back = corridor::walk(&pf, &[3, 2, 1, 0], 2. * RADIUS)?;
@@ -209,7 +223,7 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
         return Err("incorrect landing connectivity".into());
     }
     Ok(json!({
-        "scope":"offline", "seam_x":seam[0], "start":start, "deck":goal, "below":below,
+        "scope":"offline","walk":{"index":index,"y":y as i32}, "seam_x":seam[0], "start":start, "deck":goal, "below":below,
         "sectors":pf.sectors.len(),"links":pf.links.len(),"surfaces":sources,
         "outbound":out, "return":back, "below_sector":stores.sector
     }))

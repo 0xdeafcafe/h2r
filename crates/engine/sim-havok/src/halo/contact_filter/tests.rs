@@ -42,7 +42,7 @@ fn owned(m: &mut Mem, index: u32, kind: u8, definition: u32, entity: u32) {
     let header = OBJECT_DATA + index * 12;
     let object = OBJECTS + index * 0x40;
     m.0.insert(component + 8, index);
-    m.0.insert(header + 3 & !3, u32::from(kind) << 24);
+    m.0.insert((header + 3) & !3, u32::from(kind) << 24);
     m.0.insert(header + 8, object);
     m.0.insert(object, definition);
     let props = entity + 0x200;

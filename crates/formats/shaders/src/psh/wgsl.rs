@@ -2573,7 +2573,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     TextureDim::D2 if options.dynamic_light && arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Dynamic's own light where the page's colour was:
                         // no fetch, no page (DYNAMIC_LIGHT_WGSL).
-                        dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod, None)
+                        dynamic_stage_code(i, dynamic_bump(options, arm, i, &textures), options.explicit_lod, None)
                     }
                     TextureDim::D2 if arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Our bundle's light where the page's colour was:
@@ -2622,7 +2622,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         );
                         if options.dynamic_branch {
                             let page = sample2(&format!("{tc}.xy / {tc}.w"));
-                            let dynamic = dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod, Some(page));
+                            let dynamic = dynamic_stage_code(i, dynamic_bump(options, arm, i, &textures), options.explicit_lod, Some(page));
                             format!("if xps_dl.c.w > 0.5 {dynamic} else {existing}")
                         } else {
                             existing

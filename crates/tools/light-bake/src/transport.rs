@@ -607,7 +607,6 @@ pub fn build_timed_on(inputs: Inputs<'_, '_>, fold: FoldOn) -> Result<(Transport
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
     let started = Instant::now();
-    drop(tracer);
     drop((index, smooth, facings));
     let transport = Transport {
         surfels,

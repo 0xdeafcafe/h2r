@@ -254,7 +254,6 @@ fn stage_row(ui: &Ui, name: &str, colour: Option<[f32; 4]>, m: VrStageMs, scale:
     };
     let nw = ui.calc_text_size(&num)[0];
     paint.add_text([rx + width - nw, ry], theme::TEXT, &num);
-    drop(paint);
     ui.dummy([width, h]);
 }
 

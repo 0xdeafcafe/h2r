@@ -6,7 +6,7 @@
 //! and material ae2a51dd8260f6805038f78dd6314fe6c84d65f9cc5ef7ee206b099da6cd6df5
 //! with the buried works brief in fold.rs. No approved cards.
 
-use super::super::{BED, EDGE, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+use super::super::{BED, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 impl Layout {
     pub(super) fn fork_cleft(&self, kit: &mut Kit, shape: [u8; 8]) {
@@ -29,7 +29,7 @@ impl Layout {
                 height: if rim_side {
                     peak
                 } else {
-                    peak * (0.57 + 0.24 * cut)
+                    peak * (0.50 + 0.24 * cut)
                 },
                 rake: if rim_side {
                     7. + 2. * timing
@@ -38,7 +38,7 @@ impl Layout {
                 },
                 setback: if rim_side { -1.6 } else { 0. },
             };
-            blade.carve(&mut end, toe.min(wash[2]) - crown - 2.);
+            blade.carve(&mut end, toe.min(wash[2]) - crown - 2., rim_side);
         }
         // Where the ridge is intact the buried throat closes at eye level.
         // Leave the sky slit above it and the crosslink at station 52 clear.
@@ -72,7 +72,7 @@ struct Blade {
 impl Blade {
     // Profiles are fractions of the available bank and rise. Depth is in
     // world units so even a narrow fork retains the full recessed section.
-    fn carve(&self, end: &mut Section, root: f32) {
+    fn carve(&self, end: &mut Section, root: f32, intact: bool) {
         let start = end.0.len();
         let mut cut = |mat: &str, depth: [f32; 2], profile: &[[f32; 2]]| {
             let points: Vec<_> = profile
@@ -86,7 +86,7 @@ impl Blade {
         // diagonal well visible from the approach.
         cut(
             SLOT,
-            [-2.4, 1.4],
+            [-1.6, 1.4],
             &[
                 [0.19, -0.07],
                 [0.51, -0.07],
@@ -109,6 +109,13 @@ impl Blade {
                 [0., 0.74],
             ],
         );
+        // On the wash side the outer plate has sheared off at the
+        // shoulder, exposing the dark core all the way up to the tip.
+        let shoulder = if intact {
+            [[0.36, 0.89], [0.22, 0.96], [0.27, 0.68]]
+        } else {
+            [[0.49, 0.69], [0.31, 0.62], [0.30, 0.56]]
+        };
         cut(
             MASS,
             [-4.9, -1.3],
@@ -116,37 +123,11 @@ impl Blade {
                 [0.39, 0.19],
                 [0.59, 0.35],
                 [0.57, 0.56],
-                [0.36, 0.89],
-                [0.22, 0.96],
-                [0.27, 0.68],
+                shoulder[0],
+                shoulder[1],
+                shoulder[2],
             ],
         );
-        // A narrow arris turns into the well. Only the three small
-        // contacts on the recessed bed use the cold light material.
-        cut(
-            EDGE,
-            [-4.43, -4.1],
-            &[[0.124, 0.905], [0.23, 0.34], [0.26, 0.29], [0.14, 0.924]],
-        );
-        cut(
-            TECH,
-            [-2.85, -2.2],
-            &[[0.275, 0.22], [0.385, 0.27], [0.304, 0.6], [0.218, 0.65]],
-        );
-        for (i, length) in [0.026, 0.054, 0.026].into_iter().enumerate() {
-            let t = 0.36 + i as f32 * 0.075;
-            let r = 0.315 - i as f32 * 0.016;
-            cut(
-                LIGHT,
-                [-2.93, -2.8],
-                &[
-                    [r - 0.012, t],
-                    [r + 0.012, t],
-                    [r + 0.012 - length * 0.21, t + length],
-                    [r - 0.012 - length * 0.21, t + length],
-                ],
-            );
-        }
         // On return the casing splits below the shoulder. Its long tongue
         // runs past the joint, leaving a dark step down to the bearing.
         cut(
@@ -162,7 +143,7 @@ impl Blade {
             ],
         );
         cut(
-            EDGE,
+            MASS,
             [1.1, 2.8],
             &[[0.39, 0.29], [0.52, 0.37], [0.49, 0.52], [0.36, 0.74]],
         );
@@ -227,11 +208,6 @@ impl Blade {
             ],
         );
         foot(
-            EDGE,
-            [-5.95, -3.6],
-            &[[0.68, 0.305], [0.89, 0.095], [0.96, 0.095], [0.71, 0.349]],
-        );
-        foot(
             SLOT,
             [-4.7, 3.15],
             &[
@@ -253,5 +229,46 @@ impl Blade {
                 [0.8, 0.075],
             ],
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_shoulders_frame_a_recess_with_a_solid_bearing() {
+        for intact in [true, false] {
+            let blade = Blade {
+                side: if intact { -1. } else { 1. },
+                gap: 1.,
+                width: 8.,
+                height: if intact { 40. } else { 20. },
+                rake: if intact { 9. } else { 5. },
+                setback: if intact { -1.6 } else { 0. },
+            };
+            let mut section = Section::default();
+            blade.carve(&mut section, -6., intact);
+            // Measure across the swept face, just below half height.
+            let contacts = |r: f32, depth: f32| {
+                let x = depth + blade.setback + 2.2 * r - blade.rake * 0.45;
+                let y = blade.side * (blade.gap + blade.width * r);
+                let z = 0.45 * blade.height;
+                section
+                    .0
+                    .iter()
+                    .filter(|h| {
+                        h.planes
+                            .iter()
+                            .all(|&[a, b, c, d]| a * x + b * y + c * z <= d)
+                    })
+                    .count()
+            };
+            assert!(contacts(0.2, -3.) > 0);
+            assert_eq!(contacts(0.3, -3.), 0);
+            assert!(contacts(0.3, -1.5) > 0);
+            assert!(contacts(0.4, -3.) > 0);
+            assert!(contacts(0.4, -1.5) >= 2);
+        }
     }
 }

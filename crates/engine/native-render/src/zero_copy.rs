@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gfx::readback::{IoSurface, RowSink};
 
 /// What became of a read's sink.
+// Only the macOS `convert` (and the tests) use it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) enum Outcome {
     /// The pass writing the sink's surface is submitted: the read waits
     /// for it (`PipelinedReader::start_surface`).
@@ -26,6 +28,8 @@ pub(crate) enum Outcome {
 /// the route is off for that depth for the process.
 static FAILED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
 
+// Only the macOS `convert` (and the tests) use it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn failed_at(depth: gfx::nv12::Depth) -> &'static AtomicBool {
     &FAILED[usize::from(depth == gfx::nv12::Depth::Ten)]
 }
@@ -49,6 +53,8 @@ pub fn active() -> bool {
 /// that lends no surface of `size`, the sink goes on to the readback;
 /// else `write` puts the picture into the lent surface, and on its error
 /// the sink is told [`RowSink::unwritten`] and the error comes back too.
+// Only the macOS `convert` (and the tests) use it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn route(
     sink: Option<Box<dyn RowSink>>,
     size: (u32, u32),

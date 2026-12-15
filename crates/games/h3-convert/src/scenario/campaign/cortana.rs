@@ -521,7 +521,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                     64 if onward => tick >= 780,
                     67 if onward => tick >= 800,
                     173 if onward => tick >= 820,
-                    13 if onward => tick < 840 || tick >= 1630,
+                    13 if onward => !(840..1630).contains(&tick),
                     70 if onward => (811..851).contains(&tick) || tick >= 1030,
                     78 if onward => tick >= 1100,
                     // The first pulse is before reactor_blown. An early
@@ -531,7 +531,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                     v @ 80..=82 if onward => tick >= 1765 + i32::from(v - 80) * 25,
                     83 if onward => tick >= 1830,
                     85 if onward => tick >= 1850,
-                    93 if onward => tick < 1800 || tick >= 1950,
+                    93 if onward => !(1800..1950).contains(&tick),
                     v => panic!("unexpected Cortana volume {v}"),
                 }))
             }),
@@ -700,8 +700,7 @@ fn verify(root: &Block, pitch: i16, linked: bool, alternate: bool, difficulty: u
                 assert_eq!(
                     host.log
                         .iter()
-                        .filter(|c| c.index == 751)
-                        .last()
+                        .rfind(|c| c.index == 751)
                         .unwrap()
                         .arguments,
                     [2]

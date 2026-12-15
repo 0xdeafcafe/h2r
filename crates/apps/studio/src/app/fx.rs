@@ -355,7 +355,7 @@ fn systems(m: &dyn Bytes, at: u32, field: u32, parent: &[(u32, u32)]) -> Vec<Sys
                         direction: floats(m, e + 0xa8),
                         props: EMITTER_PROPS
                             .iter()
-                            .map(|(o, name)| Prop::read(m, e, &el, *o, *name))
+                            .map(|(o, name)| Prop::read(m, e, &el, *o, name))
                             .collect(),
                         element: el,
                     }
@@ -493,7 +493,7 @@ pub fn particle(m: &dyn Bytes, root: u32) -> Particle {
         parameters,
         props: PARTICLE_PROPS
             .iter()
-            .map(|(o, name)| Prop::read(m, root, &[], *o, *name))
+            .map(|(o, name)| Prop::read(m, root, &[], *o, name))
             .collect(),
         collision_effect: tag_at(m, root + 0x6c),
         death_effect: tag_at(m, root + 0x74),

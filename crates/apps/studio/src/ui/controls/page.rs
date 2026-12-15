@@ -206,7 +206,6 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     if let Some(c) = &count {
         dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, theme::WARN), c);
     }
-    drop(dl);
     ui.dummy([width, h]);
     ui.set_item_tooltip(chip_tip(w));
 }
@@ -266,6 +265,9 @@ pub fn page_section(ui: &Ui, id: &str, title: &str, count: Option<usize>, defaul
 
 /// What a data view holds when it is not simply ready. Each names itself
 /// and the next valid action, so no view is a blank pane.
+// The whole state vocabulary of docs/apps/studio/design-standards.md;
+// views take up the states as they need them.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewState {
     /// The data is on its way.

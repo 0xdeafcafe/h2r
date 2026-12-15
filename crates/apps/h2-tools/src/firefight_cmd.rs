@@ -20,6 +20,7 @@ pub(crate) static HELP: Help = Help {
         ("--home <red|blue>", "the team whose base is the home base (default red)"),
         ("--replace", "update an existing package of the same name"),
         ("--probe", "build the firefight-probe test map, one squad of two Elites"),
+        ("--open", "build the open kit, firefight-open-MAP: no drop zones or bases, squads placed at run time"),
     ],
     sections: &[
         (
@@ -55,6 +56,8 @@ struct Args {
     /// `--tags`: the tag tree the Elite's rows are read from.
     tags: Option<PathBuf>,
     probe: bool,
+    /// `--open`: the open kit (`Mode::Open`), no zones and no bases.
+    open: bool,
     replace: bool,
     config: Config,
     classes: Vec<Wanted>,
@@ -215,6 +218,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
     let mut data = None;
     let mut tags = None;
     let mut probe = false;
+    let mut open = false;
     let mut replace = false;
     let mut config = Config::default();
     let mut classes = Vec::new();
@@ -226,6 +230,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--probe" => probe = true,
+            "--open" => open = true,
             "--replace" => replace = true,
             "--cut" => cut = true,
             "--layout" => layout = true,
@@ -270,6 +275,9 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         }
     }
     let base = base.ok_or_else(|| HELP.error("kit needs a MAP"))?;
+    if open && (probe || layout) {
+        bail!("--open places no drops: it takes neither --probe nor --layout");
+    }
     if layout {
         config.layout = Some(
             firefight_kit::builtin::for_map(&base)
@@ -282,6 +290,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         data,
         tags,
         probe,
+        open,
         replace,
         config,
         classes,
@@ -309,6 +318,8 @@ pub fn run(words: Vec<String>) -> Result<()> {
     let (mode, dir) = if args.probe {
         let recipe = recipe::built_in_named("firefight-probe")?.on_base(&args.base)?;
         (Mode::Probe, recipe.package_dir())
+    } else if args.open {
+        (Mode::Open, format!("firefight-open-{}", args.base))
     } else {
         (Mode::Kit, format!("firefight-{}", args.base))
     };
@@ -414,6 +425,17 @@ mod tests {
         assert!(args("kit lockout --tags").is_err());
         let error = elite_rows(Some(std::path::Path::new("/no/such/tags")), None).unwrap_err();
         assert!(error.to_string().contains("/no/such/tags"), "{error}");
+    }
+
+    #[test]
+    fn open_builds_no_drops_and_takes_no_probe_or_layout() {
+        let a = args("kit coagulation --open").unwrap().unwrap();
+        assert!(a.open && !a.probe);
+        assert!(!args("kit coagulation").unwrap().unwrap().open);
+        for bad in ["kit coagulation --open --probe", "kit coagulation --probe --open", "kit coagulation --open --layout"] {
+            let error = args(bad).err().expect(bad).to_string();
+            assert!(error.contains("--open"), "{bad}: {error}");
+        }
     }
 
     #[test]

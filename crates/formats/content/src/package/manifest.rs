@@ -607,7 +607,7 @@ impl Manifest {
                     });
                 }
                 let ok = |n: &String| if item.kind == Kind::SkyPreset { SkyRoute::parse(n).is_some() } else { map_name_ok(n) };
-                if let Some(name) = names.iter().find(|n| !ok(*n)) {
+                if let Some(name) = names.iter().find(|n| !ok(n)) {
                     return Err(ManifestError::BadMaps {
                         index,
                         name: name.clone(),

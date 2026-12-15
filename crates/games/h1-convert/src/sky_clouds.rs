@@ -543,10 +543,10 @@ mod tests {
     #[test]
     fn a_levels_coverage_is_judged_by_its_look() {
         let c = SkyClouds { coverage: 0.27, ..SkyClouds::default() };
-        assert_eq!(judged(Some(c.clone()), "bloodgulch").unwrap().coverage, 0.05);
-        assert_eq!(judged(Some(c.clone()), "BloodGulch").unwrap().coverage, 0.05);
-        assert_eq!(judged(Some(c.clone()), "chillout"), None);
-        assert_eq!(judged(Some(c.clone()), "some_ce_map").unwrap().coverage, 0.27);
+        assert_eq!(judged(Some(c), "bloodgulch").unwrap().coverage, 0.05);
+        assert_eq!(judged(Some(c), "BloodGulch").unwrap().coverage, 0.05);
+        assert_eq!(judged(Some(c), "chillout"), None);
+        assert_eq!(judged(Some(c), "some_ce_map").unwrap().coverage, 0.27);
         assert_eq!(judged(None, "bloodgulch"), None, "no sky layer, no clouds");
         assert!(VIBE_COVERAGE.iter().all(|(_, c)| c.is_none_or(|c| (0.0..=1.0).contains(&c))));
     }

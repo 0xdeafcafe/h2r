@@ -88,6 +88,6 @@ pub fn runs(dir: &Path, params: &Value) -> Result<Value, String> {
             ));
         }
     }
-    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.sort_by_key(|e| std::cmp::Reverse(e.0));
     Ok(json!({ "runs": out.into_iter().take(limit).map(|x| x.1).collect::<Vec<_>>() }))
 }

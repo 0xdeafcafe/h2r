@@ -251,3 +251,51 @@ fn the_other_templates_have_no_volume_and_keep_nothing() {
         }
     }
 }
+
+#[test]
+fn pack_restores_flights_after_open_trim_without_connecting_the_pad() {
+    use map::{CacheType, Map, build::{Block, BspField, FixupKind, TagPayload, TagSet}};
+    use std::io::Cursor;
+    use tags::pathfinding::PathfindingData;
+
+    let doc = incursion().structure.unwrap();
+    let mut bsp = blockout_build::build(&doc, &blockout_build::Starter::builtin().unwrap()).unwrap().brushed.collision;
+    let original = bsp.clone();
+    pathfind::incursion::append(&mut bsp).unwrap();
+    assert_eq!(bsp.nodes, original.nodes);
+    assert_eq!(bsp.leaves, original.leaves);
+    assert_eq!(bsp.refs, original.refs);
+    assert_eq!(bsp.nodes_2d, original.nodes_2d);
+    let all = pathfind::incursion::tables(&bsp, 123).unwrap();
+    let keep: Vec<_> = (0..all.sectors.len()).map(|i| i < all.sectors.len()-80).collect();
+    let (trimmed,_) = pathfind::trim::keep_sectors(&all,&keep).unwrap();
+    let name = "scenarios\\multi\\incursion\\incursion";
+    let mut set = TagSet::new(CacheType::Multiplayer, "incursion", name);
+    for group in [b"matg",b"scnr",b"sbsp",b"ltmp"] {
+        set.add_group(FourCC(*group),None,None);
+    }
+    set.strings = vec![Some(String::new())];
+    set.globals = set.add_tag(FourCC(*b"matg"),"globals", TagPayload::Built(Block::zeroed(0x40))).unwrap();
+    let scenario = set.add_tag(FourCC(*b"scnr"),name,TagPayload::Empty).unwrap();
+    let mut root = Block::zeroed(0x240);
+    root.put_u32(8,123);
+    root.block(0x14,1,h1_convert::structure::collision_block(&bsp));
+    root.block(0xc4,1,pathfind::build::element(&trimmed).unwrap());
+    let id = set.add_tag(FourCC(*b"sbsp"),"pad",TagPayload::Built(root)).unwrap();
+    let light = set.add_tag(FourCC(*b"ltmp"),"pad",TagPayload::Built(Block::zeroed(16))).unwrap();
+    let section = set.add_bsp(id,Some(light));
+    let mut d = Block::zeroed(0x44);
+    for (offset,field) in [(0,BspField::FileOffset),(4,BspField::Size),(8,BspField::Address)] {
+        d.fixup(offset,FixupKind::Bsp {section,field});
+    }
+    d.tag_id(0x14,id).tag_id(0x1c,light);
+    let mut scnr = Block::zeroed(0x3e0);
+    scnr.block(0x210,1,d);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(scnr);
+    set.scenario = scenario;
+    let bytes = set.build().unwrap().0;
+    let packed = crate::incursion::pack(&bytes).unwrap();
+    let mut saved = Map::from_reader(Cursor::new(&packed)).unwrap();
+    assert_eq!(PathfindingData::read(&mut saved,id).unwrap().unwrap(),all);
+    assert_eq!(crate::incursion::pack(&packed).unwrap(),packed);
+}

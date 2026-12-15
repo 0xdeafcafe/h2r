@@ -217,7 +217,6 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     theme::caption_text(ui, &dl, [x + 8.0, y + size[1] - 20.0], theme::DIM, tag);
     let sw = theme::caption_width(ui, state);
     theme::caption_text(ui, &dl, [x + size[0] - 8.0 - sw, y + size[1] - 20.0], if card.on { theme::ACCENT } else { theme::DIM }, state);
-    drop(dl);
     theme::nav_ring(ui);
     ui.set_item_tooltip(card.effect);
     if clicked && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
@@ -984,7 +983,7 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
                 }
             }
             ui.same_line();
-            if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), &format!("{id}-rm"), "Remove this squad")) {
+            if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), format!("{id}-rm"), "Remove this squad")) {
                 firefight(actions, FirefightEdit::RemoveSquad { round: r, wave: w, squad: s });
             }
             let mut per = u32::from(squad.count.per_player);
@@ -1033,7 +1032,7 @@ fn siege_entry(ui: &Ui, id: &str, name: &str, selected: bool, phase: i32, phases
         }
     }
     ui.same_line();
-    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::CLOSE), &format!("{id}-rm"), "Take it out of the layout")) {
+    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::CLOSE), format!("{id}-rm"), "Take it out of the layout")) {
         out = Some(None);
     }
     out

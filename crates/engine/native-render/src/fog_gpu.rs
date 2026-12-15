@@ -1477,17 +1477,14 @@ impl FogSet {
                 let counts = m.frame_views[n].each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
                 let choices = frame_choices(counts).ok_or("a pass's frame choices pass the limit")?;
                 for &lightmap in &pages_used {
-                    let page = match lightmap.and_then(|k| pages.get(&k).map(|t| (k, t))) {
-                        Some((k, t)) => Some(match page_views.get(&k) {
-                            Some((held, view)) if held == t => view.clone(),
-                            _ => {
-                                let view = t.create_view(&wgpu::TextureViewDescriptor::default());
-                                page_views.insert(k, (t.clone(), view.clone()));
-                                view
-                            }
-                        }),
-                        None => None,
-                    };
+                    let page = lightmap.and_then(|k| pages.get(&k).map(|t| (k, t))).map(|(k, t)| match page_views.get(&k) {
+                        Some((held, view)) if held == t => view.clone(),
+                        _ => {
+                            let view = t.create_view(&wgpu::TextureViewDescriptor::default());
+                            page_views.insert(k, (t.clone(), view.clone()));
+                            view
+                        }
+                    });
                     for choice in &choices {
                         let chosen = std::array::from_fn(|k| choice[k].and_then(|i| m.frame_views[n][k].get(i as usize)));
                         let key = (lightmap, n, *choice);

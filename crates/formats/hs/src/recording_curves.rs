@@ -616,7 +616,7 @@ impl Abs {
     }
 
     /// A key's value as the field holds it.
-    fn from_key(self, v: f32) -> f32 {
+    fn key_value(self, v: f32) -> f32 {
         match self {
             Abs::Flag(_) => f32::from(u8::from(v >= 0.5)),
             Abs::Weapon | Abs::Second => v.round().clamp(-1.0, 127.0),
@@ -763,7 +763,7 @@ fn patch_absolute(
     if ticks == 0 {
         // The one sample is the initial state.
         if let Some(v) = dirty[0] {
-            let want = abs.from_key(v);
+            let want = abs.key_value(v);
             if abs.read(&raw) != want {
                 abs.set(&mut raw, want);
                 abs.put(game, cv, &mut prologue, &raw);
@@ -784,7 +784,7 @@ fn patch_absolute(
             i += 1;
         }
         let want = match dirty[t as usize] {
-            Some(v) => abs.from_key(v),
+            Some(v) => abs.key_value(v),
             None => abs.of_sample(&old[t as usize]),
         };
         if abs.read(&raw) == want {

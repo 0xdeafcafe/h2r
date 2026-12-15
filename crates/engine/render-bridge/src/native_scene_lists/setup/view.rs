@@ -564,6 +564,104 @@ fn publish_answers(
     Ok((functions, poses))
 }
 
+// Published on the game thread with the record (frame_world_ratchet: the
+// publish step stays here by design).
+/// The tag group a tag instance names (`+0`, the group code as a `u32`).
+const WEAP: u32 = u32::from_be_bytes(*b"weap");
+
+/// An object's function values for Halo 3 materials: a weapon's, by Halo 2's
+/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would
+/// read them, and every object's body and shield vitality
+/// ([`frame_scene::object::BODY_VITALITY`], [`frame_scene::object::SHIELD_VITALITY`]);
+/// docs/games/h3/materials.md, "Map frames", "Meters" and "Colour
+/// functions". Read on the game thread, into the object's record
+/// ([`frame_scene::ObjectRecord::functions`]).
+pub(super) fn object_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene::FunctionValues {
+    let mut values = frame_scene::FunctionValues::default();
+    let is_weapon = || -> Option<bool> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let datum = m.u32(objects.body(m, handle).ok()?).ok()?;
+        let tags = ptr(m, TAGS).ok()?;
+        Some(datum != NONE && m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()? == WEAP)
+    };
+    if is_weapon() == Some(true) {
+        values = super::functions::evaluate(m, handle, &frame_scene::object::WEAPON_INPUTS);
+    }
+    for (key, value) in vitalities(m, handle) {
+        values.insert(key, value);
+    }
+    values.insert(frame_scene::object::RANDOM_GLOW, random_glow(handle));
+    for (key, value) in unit_functions(m, handle) {
+        values.insert(key, value);
+    }
+    values
+}
+
+/// Halo 3's `random_glow`: a value 0 to 1 each object keeps, here a hash of
+/// its handle (its slot and salt), so one object holds one value for its
+/// life and two objects differ.
+fn random_glow(handle: u32) -> f32 {
+    let h = handle.wrapping_mul(0x9e37_79b1);
+    let h = (h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b);
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Where a unit's body part starts (`sim_objects::unit_part::BODY_OFFSET`),
+/// and the fields read from it: the driver's seat's power (seat 0 of
+/// `SEAT_POWER`, `+0x130`) and the offset of the dialogue block (`+0x216`,
+/// a signed distance from the body), whose line word (`+0x0c`) is positive
+/// while the unit speaks a line.
+const UNIT_PART: u32 = 0x12c;
+const SEAT_POWER: u32 = 0x130;
+const DIALOGUE_OFFSET: u32 = 0x216;
+const DIALOGUE_LINE: u32 = 0x0c;
+/// The body's object type byte, 0 for a biped and 1 for a vehicle, the two
+/// kinds that carry a unit part.
+const BODY_KIND: u32 = 0xaa;
+
+/// A unit's function values for Halo 3 materials: `talking` (1 while its
+/// dialogue block holds a line, else 0), and `driver_seat_power` and
+/// `occupied_boost` (the driver's seat's power, which rises while the seat
+/// is occupied and falls when it is not). Nothing for an object that is not
+/// a biped or a vehicle, or a body that does not read.
+fn unit_functions(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
+    use frame_scene::object::{DRIVER_SEAT_POWER, OCCUPIED_BOOST, TALKING};
+    let read = || -> Option<Vec<(u32, f32)>> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let body = objects.body(m, handle).ok()?;
+        if m.u8(at(body, BODY_KIND).ok()?).ok()? > 1 {
+            return None;
+        }
+        let power = f32::from_bits(m.u32(at(body, UNIT_PART + SEAT_POWER).ok()?).ok()?);
+        let power = if power.is_nan() { 0.0 } else { power.clamp(0.0, 1.0) };
+        let offset = i32::from(m.u16(at(body, UNIT_PART + DIALOGUE_OFFSET).ok()?).ok()? as i16);
+        let talking = (|| -> Option<f32> {
+            let block = body.checked_add_signed(offset).filter(|_| offset > 0)?;
+            let line = m.u16(at(block, DIALOGUE_LINE).ok()?).ok()? as i16;
+            Some(f32::from(line > 0))
+        })()
+        .unwrap_or(0.0);
+        Some(vec![(TALKING, talking), (DRIVER_SEAT_POWER, power), (OCCUPIED_BOOST, power)])
+    };
+    read().unwrap_or_default()
+}
+
+/// The body vitality (`+0xec`) and shield vitality (`+0xf0`) of an object's
+/// body, clamped to 0 to 1 as the base import clamps them; nothing for a
+/// body that does not read, and a NaN reads 0.
+fn vitalities(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
+    let read = || -> Option<Vec<(u32, f32)>> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let body = objects.body(m, handle).ok()?;
+        let value = |offset: u32| -> Option<f32> {
+            let v = f32::from_bits(m.u32(at(body, offset).ok()?).ok()?);
+            Some(if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) })
+        };
+        Some(vec![(frame_scene::object::BODY_VITALITY, value(0xec)?), (frame_scene::object::SHIELD_VITALITY, value(0xf0)?)])
+    };
+    read().unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -943,102 +1041,4 @@ mod tests {
         assert_eq!((f.get(TALKING), f.get(DRIVER_SEAT_POWER)), (None, None));
         assert!(f.get(RANDOM_GLOW).is_some());
     }
-}
-
-// Published on the game thread with the record (frame_world_ratchet: the
-// publish step stays here by design).
-/// The tag group a tag instance names (`+0`, the group code as a `u32`).
-const WEAP: u32 = u32::from_be_bytes(*b"weap");
-
-/// An object's function values for Halo 3 materials: a weapon's, by Halo 2's
-/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would
-/// read them, and every object's body and shield vitality
-/// ([`frame_scene::object::BODY_VITALITY`], [`frame_scene::object::SHIELD_VITALITY`]);
-/// docs/games/h3/materials.md, "Map frames", "Meters" and "Colour
-/// functions". Read on the game thread, into the object's record
-/// ([`frame_scene::ObjectRecord::functions`]).
-pub(super) fn object_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene::FunctionValues {
-    let mut values = frame_scene::FunctionValues::default();
-    let is_weapon = || -> Option<bool> {
-        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
-        let datum = m.u32(objects.body(m, handle).ok()?).ok()?;
-        let tags = ptr(m, TAGS).ok()?;
-        Some(datum != NONE && m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()? == WEAP)
-    };
-    if is_weapon() == Some(true) {
-        values = super::functions::evaluate(m, handle, &frame_scene::object::WEAPON_INPUTS);
-    }
-    for (key, value) in vitalities(m, handle) {
-        values.insert(key, value);
-    }
-    values.insert(frame_scene::object::RANDOM_GLOW, random_glow(handle));
-    for (key, value) in unit_functions(m, handle) {
-        values.insert(key, value);
-    }
-    values
-}
-
-/// Halo 3's `random_glow`: a value 0 to 1 each object keeps, here a hash of
-/// its handle (its slot and salt), so one object holds one value for its
-/// life and two objects differ.
-fn random_glow(handle: u32) -> f32 {
-    let h = handle.wrapping_mul(0x9e37_79b1);
-    let h = (h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b);
-    (h >> 8) as f32 / (1u32 << 24) as f32
-}
-
-/// Where a unit's body part starts (`sim_objects::unit_part::BODY_OFFSET`),
-/// and the fields read from it: the driver's seat's power (seat 0 of
-/// `SEAT_POWER`, `+0x130`) and the offset of the dialogue block (`+0x216`,
-/// a signed distance from the body), whose line word (`+0x0c`) is positive
-/// while the unit speaks a line.
-const UNIT_PART: u32 = 0x12c;
-const SEAT_POWER: u32 = 0x130;
-const DIALOGUE_OFFSET: u32 = 0x216;
-const DIALOGUE_LINE: u32 = 0x0c;
-/// The body's object type byte, 0 for a biped and 1 for a vehicle, the two
-/// kinds that carry a unit part.
-const BODY_KIND: u32 = 0xaa;
-
-/// A unit's function values for Halo 3 materials: `talking` (1 while its
-/// dialogue block holds a line, else 0), and `driver_seat_power` and
-/// `occupied_boost` (the driver's seat's power, which rises while the seat
-/// is occupied and falls when it is not). Nothing for an object that is not
-/// a biped or a vehicle, or a body that does not read.
-fn unit_functions(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
-    use frame_scene::object::{DRIVER_SEAT_POWER, OCCUPIED_BOOST, TALKING};
-    let read = || -> Option<Vec<(u32, f32)>> {
-        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
-        let body = objects.body(m, handle).ok()?;
-        if m.u8(at(body, BODY_KIND).ok()?).ok()? > 1 {
-            return None;
-        }
-        let power = f32::from_bits(m.u32(at(body, UNIT_PART + SEAT_POWER).ok()?).ok()?);
-        let power = if power.is_nan() { 0.0 } else { power.clamp(0.0, 1.0) };
-        let offset = i32::from(m.u16(at(body, UNIT_PART + DIALOGUE_OFFSET).ok()?).ok()? as i16);
-        let talking = (|| -> Option<f32> {
-            let block = body.checked_add_signed(offset).filter(|_| offset > 0)?;
-            let line = m.u16(at(block, DIALOGUE_LINE).ok()?).ok()? as i16;
-            Some(f32::from(line > 0))
-        })()
-        .unwrap_or(0.0);
-        Some(vec![(TALKING, talking), (DRIVER_SEAT_POWER, power), (OCCUPIED_BOOST, power)])
-    };
-    read().unwrap_or_default()
-}
-
-/// The body vitality (`+0xec`) and shield vitality (`+0xf0`) of an object's
-/// body, clamped to 0 to 1 as the base import clamps them; nothing for a
-/// body that does not read, and a NaN reads 0.
-fn vitalities(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
-    let read = || -> Option<Vec<(u32, f32)>> {
-        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
-        let body = objects.body(m, handle).ok()?;
-        let value = |offset: u32| -> Option<f32> {
-            let v = f32::from_bits(m.u32(at(body, offset).ok()?).ok()?);
-            Some(if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) })
-        };
-        Some(vec![(frame_scene::object::BODY_VITALITY, value(0xec)?), (frame_scene::object::SHIELD_VITALITY, value(0xf0)?)])
-    };
-    read().unwrap_or_default()
 }

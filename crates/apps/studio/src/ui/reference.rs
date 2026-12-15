@@ -284,7 +284,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                         },
                     );
                     if ui.is_item_hovered() && !url.is_empty() {
-                        ui.set_item_tooltip(&theme::fit(ui, url, 520.0));
+                        ui.set_item_tooltip(theme::fit(ui, url, 520.0));
                     }
                 }
                 Line::Retro(note) => {
@@ -694,7 +694,7 @@ fn sources(ui: &Ui, p: &Page) {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
         theme::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
-            ui.set_item_tooltip(&theme::fit(ui, url, 520.0));
+            ui.set_item_tooltip(theme::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
             ui.text_disabled(observation);

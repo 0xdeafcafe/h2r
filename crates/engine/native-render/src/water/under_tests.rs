@@ -20,6 +20,8 @@ fn bodies() -> Bodies {
     b
 }
 
+// A fog colour channel (0.318), kept as written, not 1/pi.
+#[allow(clippy::approx_constant)]
 fn settings() -> Vec<Underwater> {
     vec![
         Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] },
@@ -53,6 +55,8 @@ fn the_fog_formula_is_fog_plus_half_t_of_the_scene_less_fog() {
 /// The eye above the surface skips the stage; below it, the setting
 /// applies; outside every sheet, or with no setting, it is skipped.
 #[test]
+// A fog colour channel (0.318), kept as written, not 1/pi.
+#[allow(clippy::approx_constant)]
 fn an_eye_above_water_skips_the_stage() {
     let b = bodies();
     assert_eq!(active(&b, &settings(), [4.0, 4.0, 12.0], 0), None, "above");

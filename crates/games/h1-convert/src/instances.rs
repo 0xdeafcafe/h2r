@@ -178,7 +178,7 @@ impl<T: Borrow<Bsp>> Instances<T> {
                 FixupKind::Block { child, .. } if f.offset == 0x9c => Some(child),
                 _ => None,
             })
-            .ok_or_else(|| Error::Invalid("the written sbsp has no cluster block"))?;
+            .ok_or(Error::Invalid("the written sbsp has no cluster block"))?;
         for (c, list) in cluster_placements.iter().enumerate() {
             if list.is_empty() {
                 continue;

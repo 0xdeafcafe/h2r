@@ -609,7 +609,7 @@ impl Run {
         let whole = self
             .current
             .iter()
-            .find_map(|c| Some((c.share, c.left_s? as f64 / f64::from(1.0 - c.frac.min(0.98)))).filter(|_| c.frac > 0.02));
+            .find_map(|c| (c.frac > 0.02).then_some((c.share, c.left_s? as f64 / f64::from(1.0 - c.frac.min(0.98)))));
         let each = mean(&|s| s == next).or_else(|| whole.filter(|(s, _)| *s == next).map(|(_, t)| t)).or_else(|| mean(&|_| true)).or(whole.map(|(_, t)| t));
         if self.current.is_empty() {
             return each.map(|m| (m * after / slots).round() as u64);

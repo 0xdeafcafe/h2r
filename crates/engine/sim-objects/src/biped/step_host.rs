@@ -1324,7 +1324,7 @@ mod tests {
         let (mut f, o) = standing(0.0);
         set_unit(&mut f, o, UnitPart::PLAYER, Datum(0xe100_0003));
         f.player_info = Some(INFO);
-        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5, ..PlayerTraits::default() };
+        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5 };
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         let m = motion(&f, o, &p);
         assert!(m.player);
@@ -1375,7 +1375,7 @@ mod tests {
     fn a_biped_without_a_player_takes_no_trait_and_no_penalty() {
         let (mut f, o) = standing(0.0);
         f.player_info = Some(INFO);
-        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5, ..PlayerTraits::default() };
+        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5 };
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         let m = motion(&f, o, &p);
         assert!(!m.player);

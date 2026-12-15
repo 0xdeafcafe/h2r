@@ -239,7 +239,6 @@ impl SurfaceSource for StructureSurfaces {
 mod tests {
     use super::*;
     use crate::native_layers_glue::{SortedCell, SortedDraws, SortedObject};
-    use native_render::stage::Stage as _;
 
     /// A Halo 3 glass floor reaching under the camera sorts nearer than
     /// anything on it, but its class (2) comes before the effects': the

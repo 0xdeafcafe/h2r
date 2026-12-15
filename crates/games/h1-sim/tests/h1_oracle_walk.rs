@@ -40,6 +40,8 @@ fn oracle(machine: &mut Machine, m: &Move) -> Result<([f32; 3], u16), String> {
 }
 
 /// A cyborg-like move on flat ground, standing still.
+// The slope values are the f32 literals the oracle compares bit for bit.
+#[allow(clippy::approx_constant)]
 fn standing() -> Move {
     Move {
         flags: 0,

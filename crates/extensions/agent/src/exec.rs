@@ -659,7 +659,7 @@ impl Agent {
                         code::LOADING,
                         format!("the game is loading its level ({}); ask again once it has loaded", load.describe()),
                     );
-                    e.data = Some(to_value(&load));
+                    e.data = Some(to_value(load));
                     s.send(conn, Response::err(id, e));
                 }
                 return;

@@ -350,7 +350,7 @@ fn the_built_map_parses_and_lists_its_tags() {
 
 /// Groups with tags the owner's maps do not import yet. Filled from the
 /// runs of the test below.
-const KNOWN_REFUSED: &[&str] = &["bloc", "ltmp", "sbsp", "scen", "shad", "ssce"];
+const KNOWN_REFUSED: &[&str] = &[];
 
 /// The owner's Vista maps over the Xbox tag store: every key of each map
 /// that is not a main menu or shared cache read through [`VistaImport`].
@@ -457,12 +457,13 @@ fn the_owners_multiplayer_maps_build_over_the_store() {
             *absent.entry(hex_fourcc(key.group)).or_default() += 1;
         }
         println!(
-            "{stem}: {} bytes, {} tags; {} converted, {} from the store, {} sounds settled, shaders {how:?}, absent {absent:?}",
+            "{stem}: {} bytes, {} tags; {} converted, {} from the store, {} sounds settled, {} from other Xbox maps, shaders {how:?}, absent {absent:?}",
             bytes.len(),
             xbox.tags().len(),
             report.converted,
             report.from_base.len(),
-            report.sounds
+            report.sounds,
+            report.store_sounds
         );
         built += 1;
     }

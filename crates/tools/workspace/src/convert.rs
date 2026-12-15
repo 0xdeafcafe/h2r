@@ -40,7 +40,7 @@ use crate::game::PACKAGES_DIR;
 pub const STAMPS_DIR: &str = "stamps";
 
 /// The converters a recipe may name: the closed list, as the builders are.
-pub const CONVERTERS: [&str; 3] = ["halo1", "halo3", "map-pack"];
+pub const CONVERTERS: [&str; 4] = ["halo1", "halo2-vista", "halo3", "map-pack"];
 
 /// A `convert` item's source, `<name>.convert.toml`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -529,7 +529,7 @@ fn convert_item(
     let mut told: BTreeSet<String> = BTreeSet::new();
     // The converter's own lines and the per-unit lines share `say`.
     let said = RefCell::new(&mut *say);
-    let say = |line: String| (&mut **said.borrow_mut())(line);
+    let say = |line: String| (**said.borrow_mut())(line);
     conv.convert(&input, &spec, &todo, &mut |line| say(line), &mut |name, r| {
         let Some(&output) = wanted.get(name) else { return };
         if !told.insert(name.to_owned()) {

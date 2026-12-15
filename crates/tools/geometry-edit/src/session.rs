@@ -1213,7 +1213,7 @@ impl GeometrySession {
                         if !e.2.iter().any(bsp_step::changes_surface) {
                             return None;
                         }
-                        &*e.1
+                        &e.1
                     }
                 };
                 Some(SectionEdit {

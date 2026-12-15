@@ -1,11 +1,13 @@
 # The Director
 
-Status: Studio supports [local neural traversal](incursion-neural.md), the Rush pilot, Firefight and the fixed Falls Road driving test. A [standalone Director with native squads](#incursion-design-target) remains a design target. See [Not verified](#not-verified) for coverage.
+Status: [Neural Incursion](incursion-neural.md) supports traversal and native actor placement. Studio also supports the Rush pilot, Firefight and the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
 Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-Studio's Director watches a paired game. In the [Incursion pilot](#incursion-pilot) it plans new ground, defenders and objectives as the player moves. [Falls Road](#falls-road) tests a fixed route without a model or combat.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. Each destination requests one native AI ally on the approach and one defender on the dispatch deck. No manual Studio start or Rush login is needed.
+
+On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for the pair on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 
 In [Firefight](#start-a-run), the Director reads the game once a second
 and compares the pace with a room plan. The game's script runs the waves.
@@ -26,15 +28,13 @@ Studio sends any adjustments through `firefight.command`. Only runs with
 
 ### Incursion design target
 
-**The player shapes the plan and gets a new choice in return.** One trained, non-language neural network runs locally as the silent Director, without Studio or a runtime language model. Choosing to linger at an overlook or return to it might inspire a similar vantage point in the next valley, or the Director may leave things quiet. A squad needs local evidence to rush the player, who can see the patrol leave the yard, hear boots on the stairs and slip out through the opening.
+**The player shapes the plan and gets a new choice in return.** The goal is one trained, non-language neural network running locally without Studio or a runtime language model. A voluntary stop at an overlook might inspire a similar vantage point in the next valley. A future patrol should need local evidence to rush the player and give them a chance to escape.
 
 The network should invent and revise unseen routes, encounters and objectives while preserving visible ground, promised goals and earned advantages. Build lived-in human bases into monumental Forerunner architecture, mixing purposeful vehicle routes and tight interiors in any order. Every connection must fit one continuous 3D world, with real slopes, clearance and a way back through each pass or tunnel, without teleports or loading screens. Native game AI should supply most inhabitants and all opposition, with Clankers as optional teammates.
 
 ### Incursion pilot
 
-The Rush pilot offers fixed [layout and encounter options](#incursion-api). **Traversal** plays objectives and gates with zero Clankers. **Opposing bot pilot** is the default historical combat experiment. Neither supplies native squads.
-
-Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
+For the historical pilot, pair Studio with a separate writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
@@ -43,17 +43,17 @@ Pair Studio with a writable Incursion game and open **Console → Director → I
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-The pilot supports one human and up to four destinations after the canyon. The Director places human bases beside split Forerunner spires and sheltered galleries. The shore has a rocky beach and solid pier without rendered water.
+All live modes support one human and four fixed joins after the canyon. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
 
 | Stage | What happens |
 |---|---|
 | Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
-| Arrival | In the opposing bot pilot the HUD names the patrol's destination three seconds before arrival. A redirect also gives three seconds of warning. |
+| Arrival | Only the opposing bot pilot sends a patrol to a named destination and warns of redirects. Native encounters report `mobile: false` and issue no patrol orders. |
 | Control | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
 | Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
-If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a traversal encounter, the run fails and the gate stays closed. Only the **opposing bot pilot** can bypass an unavailable encounter, preserving earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
+If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a native or traversal encounter, the run fails and published ground stays in place. Only the **opposing bot pilot** can bypass an unavailable encounter without granting a new reward. If its control still works, the player must hold it.
 
 ### Incursion API
 
@@ -64,9 +64,9 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
 | `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
 | `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
-| `start` | `source: "neural"` requires an unsigned 32-bit `seed`, implies `traversal: true` and refuses `traversal: false` or `observe_only: true`. For `rush` and `scripted`, omit `seed`. Both flags default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
-| `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
-| `stop` | Requests shutdown and reports the current state. |
+| `start` | `source: "neural"` requires an unsigned 32-bit `seed`, defaults to traversal and refuses `traversal: false` or `observe_only: true`. For native actors supply `population: "native"`, omit `traversal` and check `incursion.status.native_ready`. For `rush` and `scripted`, omit `seed` and `population`. These default to the opposing bot pilot and accept either `traversal: true` or `observe_only: true`. |
+| `status` (default) | Returns `state` and, for a run, `mode` (`native`, `traversal`, `opposing_bot_pilot` or `observe_only`), `native`, `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
+| `stop` | Requests shutdown and reports the current state. Check `status` until `stopping` ends. Unconfirmed native retirement returns `failed` with the encounter index and original commit in `error`. |
 
 For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
 
@@ -586,7 +586,7 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 
 ## Not verified
 
-- Whether a human player can recognise the pilot's response, exploit it and influence the next plan without reading the trace.
+- Direct play through all four joins, native squad travel and whether players recognise and exploit the Director's response without reading the trace.
 - Consistent performance through live reveals and recovery after the player's death during an encounter.
 - Firefight against a real paired game and Rush session together.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.

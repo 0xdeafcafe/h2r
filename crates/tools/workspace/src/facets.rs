@@ -332,6 +332,8 @@ fn word(g: Option<Game>) -> String {
 }
 
 /// One subject's facet up the ladder, in the axis's sandbox `x`.
+// Gap carries every field its message names; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> Result<Step, Gap> {
     let m = model(x, &facet.axis);
     let at_home = |s: &Sandbox| s.id == x.id || m.is_some_and(|m| homes(s, facet).contains(&m));
@@ -447,6 +449,8 @@ pub fn ladder(set: &Resolved, target: &Sandbox, multiplayer: bool) -> Vec<Result
 }
 
 /// [`ladder`], failing on the first gap: what the build runs.
+// Gap carries every field its message names; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 pub fn resolve(set: &Resolved, target: &Sandbox, multiplayer: bool) -> Result<Vec<Step>, Gap> {
     ladder(set, target, multiplayer).into_iter().collect()
 }

@@ -157,9 +157,10 @@ fn buried_arc() -> Vec<site::Hull> {
             [back, front].map(|y| profile.map(|[x, h]| [x, y, 28. + (x - 98.) / 3_f32.sqrt() + h]));
         loft([0.; 3], rings, mat)
     }
-    const CORE: &str = "starter/forerunner_tech";
+    // Both broken ends expose the same dark bed. Keep the lip and surviving
+    // rail in the shell finish so only the recessed cut separates the faces.
+    const CORE: &str = "starter/forerunner_metal";
     const SHELL: &str = "starter/forerunner_wall";
-    const LIP: &str = "starter/forerunner_panel";
     vec![
         // The lower end disappears into the talus behind the lookout.
         cut(
@@ -175,7 +176,7 @@ fn buried_arc() -> Vec<site::Hull> {
             [[77., -13.], [115., -13.], [112., 0.], [77., 0.]],
         ),
         cut(
-            LIP,
+            SHELL,
             47.,
             65.,
             [[71., 7.], [110., 7.], [107., 12.], [71., 12.]],
@@ -202,13 +203,13 @@ fn buried_arc() -> Vec<site::Hull> {
             ],
         ),
         cut(
-            LIP,
+            SHELL,
             47.,
             71.,
             [[126., 7.], [151., 7.], [147., 13.], [130., 13.]],
         ),
         cut(
-            "starter/forerunner_trim",
+            SHELL,
             51.1,
             52.4,
             [[128., 5.4], [147., 5.4], [146.5, 6.2], [128., 6.2]],
@@ -438,6 +439,24 @@ impl Layout {
         }
         Ok(())
     }
+}
+
+#[test]
+fn buried_arc_reserves_dark_metal_for_the_recessed_channel() {
+    let arc = buried_arc();
+    assert_eq!(arc.len(), 7);
+    let mut cores = 0;
+    for hull in arc {
+        let front = &hull.faces[1].ring;
+        let finish = if front.iter().all(|p| p[1] == 52.) {
+            cores += 1;
+            "starter/forerunner_metal"
+        } else {
+            "starter/forerunner_wall"
+        };
+        assert!(hull.faces.iter().all(|face| face.material == finish));
+    }
+    assert_eq!(cores, 2);
 }
 
 #[test]

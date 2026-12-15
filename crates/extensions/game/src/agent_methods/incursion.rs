@@ -1,6 +1,6 @@
 //! The private Incursion host owns capture, rewards and the exit. Studio
 //! proposes named goals, never progress. Traversal runs the same objective
-//! without the historical opposing-bot pilot. Neither mode supplies native AI.
+//! without the historical opposing-bot pilot. Native play uses the open kit.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::{agent_glue, editor_bots, hud_kit};
 
+mod native;
 mod objective;
 use objective::{Objective, Sequence};
 
@@ -71,6 +72,8 @@ struct Plan {
     sequence: Sequence,
     #[serde(default)]
     traversal: bool,
+    #[serde(default)]
+    native: Option<native::Intent>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,6 +92,8 @@ enum Request {
     Stop {
         epoch: u64,
         index: u32,
+        #[serde(default)]
+        commit: Option<u64>,
     },
 }
 
@@ -133,6 +138,9 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if let Some(intent) = self.native {
+            intent.check(self)?;
+        }
         if !(1..=4).contains(&self.squad_size) || self.arrivals.len() > 4 {
             return Err(invalid(
                 "squad_size must be 1..4 with at most four arrivals",
@@ -565,6 +573,7 @@ struct Encounter {
     plan: Plan,
     objective: Objective,
     pilot: Option<Pilot>,
+    native: Option<native::Native>,
     team: i8,
     stopped: bool,
     error: Option<String>,
@@ -574,7 +583,8 @@ impl Encounter {
     fn new(plan: Plan, start: u64, team: i8) -> Self {
         Self {
             objective: Objective::new(plan.objective),
-            pilot: (!plan.traversal).then(|| Pilot {
+            native: None,
+            pilot: (!plan.traversal && plan.native.is_none()).then(|| Pilot {
                 start,
                 defenders: Vec::new(),
                 arrival_error: None,
@@ -592,6 +602,9 @@ impl Encounter {
     }
 
     fn stop(&mut self) {
+        if let Some(n) = &self.native {
+            n.cancel();
+        }
         if let Some(pilot) = &mut self.pilot {
             pilot.withdraw();
         }
@@ -613,6 +626,12 @@ impl Encounter {
     fn tick(&mut self, m: &mut dyn GuestMemory, calls: &Shared, tick: u64) -> Result<(), String> {
         if self.plan.traversal && !phantom::global().is_empty() {
             return Err("traversal requires a host without Clankers".into());
+        }
+        if let Some(n) = &mut self.native {
+            n.advance(m, calls)?;
+            if self.stopped || !n.activated {
+                return Ok(());
+            }
         }
         let local = body(m, None);
         let secured = self
@@ -677,7 +696,7 @@ impl Encounter {
         } else {
             "active"
         };
-        json!({
+        let mut status = json!({
             "epoch":self.plan.epoch, "index":self.plan.index, "phase":phase,
             "mode":if self.plan.traversal { "traversal" } else { "opposing_bot_pilot" },
             "traversal":self.plan.traversal, "error":self.error.as_ref().or(arrival_error),
@@ -686,7 +705,17 @@ impl Encounter {
             "objective_complete":self.complete(), "progress":self.objective.held as f32/HOLD as f32,
             "reward":self.complete().then_some("exit"), "overshield_awarded":self.complete(),
             "alive":alive, "enemies":defenders.iter().map(Defender::view).collect::<Vec<_>>()
-        })
+        });
+        if let Some(n) = &self.native {
+            let native = n.view();
+            status["mode"] = json!("native");
+            status["traversal"] = json!(false);
+            status["phase"] = native["phase"].clone();
+            status["error"] = native["error"].clone();
+            status["alive"] = native["alive"].clone();
+            status["native"] = native;
+        }
+        status
     }
 }
 
@@ -714,12 +743,13 @@ fn authority(m: &dyn GuestMemory) -> Result<i8, RpcError> {
 fn apply(
     current: &mut Option<Encounter>,
     req: Request,
+    calls: &Shared,
     ctx: &mut GameCtx<'_>,
 ) -> Result<Value, RpcError> {
     let (epoch, index) = match &req {
         Request::Start(p) => (p.epoch, p.index),
         Request::Status { epoch, index }
-        | Request::Stop { epoch, index }
+        | Request::Stop { epoch, index, .. }
         | Request::Redirect { epoch, index, .. } => (*epoch, *index),
     };
     if ctx.edit_epoch() != epoch || !is_incursion(ctx.at.map.as_deref()) {
@@ -743,6 +773,9 @@ fn apply(
         status["ready"] = json!(ready.is_ok());
         status["traversal_ready"] = json!(ready.is_ok() && phantom::global().is_empty());
         status["refusal"] = json!(ready.err().map(|e| e.message));
+        let native = ctx.read_guest(native::ready)?;
+        status["native_ready"] = json!(native.is_ok());
+        status["native_refusal"] = json!(native.err());
         return Ok(status);
     }
     if ctx.at.boundary != Boundary::Tick || ctx.at.phase != Phase::Gameplay {
@@ -754,7 +787,9 @@ fn apply(
         Request::Start(plan) => {
             plan.check()?;
             if let Some(e) = current.as_ref().filter(|e| e.plan.epoch == epoch)
-                && (index <= e.plan.index || (!e.complete() && !e.stopped))
+                && (index <= e.plan.index
+                    || (!e.complete() && !e.stopped)
+                    || e.native.as_ref().is_some_and(|n| !n.retired()))
             {
                 return Err(invalid("encounter already started or stale index"));
             }
@@ -762,10 +797,16 @@ fn apply(
                 return Err(unavailable("traversal requires a host without Clankers"));
             }
             plan.validate_routes()?;
+            let native = plan
+                .native
+                .map(|intent| native::Native::start(ctx, &plan, intent, calls))
+                .transpose()?;
             if let Some(e) = current.as_mut() {
                 e.stop()
             }
-            let cue = if plan.traversal {
+            let cue = if native.is_some() {
+                "Incursion. Securing the crossing."
+            } else if plan.traversal {
                 "Incursion traversal. No patrols."
             } else {
                 match plan.target {
@@ -774,7 +815,9 @@ fn apply(
                 }
             };
             hud_kit::notify(0, cue);
-            *current = Some(Encounter::new(plan, tick, team));
+            let mut next = Encounter::new(plan, tick, team);
+            next.native = native;
+            *current = Some(next);
         }
         Request::Stop { .. } | Request::Redirect { .. } => {
             let e = current
@@ -783,7 +826,14 @@ fn apply(
                 .ok_or_else(|| invalid("no matching encounter"))?;
             if let Request::Redirect { target, .. } = req {
                 ctx.read_guest(|m| e.redirect(m, target, tick))??;
-            } else {
+            } else if let Request::Stop { commit, .. } = req {
+                if commit != e.native.as_ref().map(native::Native::commit) {
+                    return Err(invalid("wrong Incursion encounter commit"));
+                }
+                if let Some(n) = &mut e.native {
+                    ctx.read_guest(|m| n.retry_cleanup(m))?
+                        .map_err(unavailable)?;
+                }
                 e.stop()
             }
         }
@@ -795,6 +845,7 @@ fn apply(
 pub(super) fn install(agent: &Agent, calls: Shared) {
     let slot = Arc::new(Mutex::new(None::<Encounter>));
     let status = Arc::clone(&slot);
+    let status_calls = calls.clone();
     agent.add_game_method("incursion.status", Access::Read, move |p, ctx| {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -807,18 +858,58 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         apply(
             &mut status.lock().unwrap_or_else(|e| e.into_inner()),
             Request::Status { epoch, index },
+            &status_calls,
             ctx,
         )
     });
     let request = Arc::clone(&slot);
+    let jobs = calls.clone();
     agent.refuse_while_loading(METHOD);
     agent.add_game_method(METHOD, Access::Act, move |params, ctx| {
         let req = serde_json::from_value(params).map_err(|e| invalid(format!("{METHOD}: {e}")))?;
-        apply(
+        let stop = matches!(&req, Request::Stop { .. });
+        let changing = stop || matches!(&req, Request::Start(_));
+        let reply = apply(
             &mut request.lock().unwrap_or_else(|e| e.into_inner()),
             req,
+            &jobs,
             ctx,
-        )
+        )?;
+        // Native starts and stops acknowledge a checked actor roster, including
+        // removal. The ticker owns the job even if the caller disconnects.
+        if changing && let Some(commit) = reply["native"]["commit"].as_u64() {
+            let state = request.clone();
+            let epoch = ctx.edit_epoch();
+            ctx.defer(
+                90,
+                Box::new(move |ctx| {
+                    let current = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(e) = current.as_ref().filter(|e| {
+                        ctx.edit_epoch() == epoch
+                            && e.native.as_ref().is_some_and(|n| n.commit() == commit)
+                    }) else {
+                        return Some(Err(unavailable("native encounter superseded")));
+                    };
+                    let n = e.native.as_ref()?;
+                    let error = if stop {
+                        n.retirement.error()
+                    } else {
+                        n.failure.as_ref()
+                    };
+                    if let Some(why) = error {
+                        return Some(Err(unavailable(why.clone())));
+                    }
+                    if stop && n.retired() || !stop && n.activated && !e.stopped {
+                        return Some(Ok(e.view()));
+                    }
+                    if !stop && e.stopped {
+                        return Some(Err(unavailable("native start cancelled")));
+                    }
+                    None
+                }),
+            );
+        }
+        Ok(reply)
     });
     agent.add_ticker(METHOD, move |ctx| {
         let mut current = slot.lock().unwrap_or_else(|e| e.into_inner());
@@ -828,20 +919,40 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
             *current = None;
             return;
         }
-        if e.stopped {
+        if e.stopped
+            && e.native
+                .as_ref()
+                .is_none_or(|n| !matches!(n.retirement, native::Retirement::Open))
+        {
             return;
         }
         let tick = ctx.at.ticks;
         let result = ctx.with_guest(|m| {
+            if e.stopped {
+                if let Some(n) = &mut e.native {
+                    n.advance(m, &calls).map_err(unavailable)?;
+                }
+                return Ok(());
+            }
             if authority(m)? != e.team {
                 return Err(unavailable("the host team changed"));
             }
             e.tick(m, &calls, tick).map_err(unavailable)
         });
         if let Err(err) = result {
+            if let Some(n) = &mut e.native {
+                if e.stopped {
+                    n.retirement = native::Retirement::Failed(err.message);
+                    hud_kit::notify(0, "Native cleanup failed. Check Incursion status.");
+                    return;
+                }
+                n.failure = Some(err.message.clone());
+            }
             e.stop();
             e.error = Some(err.message);
-            let notice = if e.plan.traversal {
+            let notice = if e.native.is_some() {
+                "Native encounter failed. Check Incursion status."
+            } else if e.plan.traversal {
                 "Traversal cancelled. Reload Incursion."
             } else {
                 "Encounter cancelled. Route released."

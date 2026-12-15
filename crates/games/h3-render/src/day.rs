@@ -15,9 +15,9 @@
 //! | the rest of the texel (sky and bounce) | times the sky's mean tint (`atmosphere::sky_mean_tint`), so it dims to the night floor |
 //! | the atmosphere's inscatter (`h3_scatter`) | its sun direction (`c233`) turned with the true sun; its colour times the tint, a sky part's not (the sky's own tint pass dims it) |
 //!
-//! At the tag's sun under Lighting Dynamic nothing turns and the tint is
-//! 1. The direct light still uses both live shadow maps. Under any
-//! other value the words are off.
+//! At the tag's sun under Lighting Dynamic nothing turns and the tint is 1.
+//! The direct light still uses both live shadow maps. Under any other
+//! value the words are off.
 
 /// Where the day stands for one draw: the tag's sun, the true sun and the
 /// tint, under Lighting Dynamic with a live light noted.

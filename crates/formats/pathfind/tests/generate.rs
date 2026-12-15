@@ -639,3 +639,51 @@ fn corridor_rejects_bad_support_and_never_welds_a_gap() {
     assert!(from_quads(&[bad]).is_err());
     assert!(from_quads(&[a.map(|[x, y, _]| [x, y, 2. * x])]).is_err());
 }
+
+#[test]
+fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
+    use pathfind::incursion::{OFFSETS, append, flight, tables};
+    let mut pad = level();
+    let prefix = pad.clone();
+    append(&mut pad).unwrap();
+    assert_eq!(&pad.edges[..prefix.edges.len()], prefix.edges.as_slice());
+    assert_eq!(
+        &pad.vertices[..prefix.vertices.len()],
+        prefix.vertices.as_slice()
+    );
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 80);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 272);
+    let pf = round_trip(&tables(&pad, 19).unwrap());
+    let mut used = std::collections::HashSet::new();
+    for index in 1..=4 {
+        for y in OFFSETS {
+            let f = flight(&pf, index, y).unwrap();
+            assert!(
+                f.surfaces
+                    .iter()
+                    .all(|&s| usize::from(s) >= prefix.surfaces.len())
+            );
+            assert!(f.sectors.iter().all(|&s| used.insert(s)));
+        }
+    }
+    let f = flight(&pf, 4, -34).unwrap();
+    let cut = pf
+        .links
+        .iter()
+        .map(|link| link.left_sector == f.sectors[1] && link.right_sector == f.sectors[2])
+        .collect::<Vec<_>>();
+    let broken = pathfind::trim::cut_links(&pf, &cut);
+    assert!(flight(&broken, 4, -34).is_err());
+    assert!(flight(&broken, 1, 23).is_ok());
+    pad.surfaces.last_mut().unwrap().flags = 1;
+    assert!(tables(&pad, 19).is_err());
+}
+
+#[test]
+fn corridor_refuses_guest_overflow_before_mutating_the_pad() {
+    let mut pad = level();
+    pad.planes.resize(0x8000, Plane([0., 0., 1., 0.]));
+    let before = pad.clone();
+    assert!(pathfind::incursion::append(&mut pad).is_err());
+    assert_eq!(pad, before);
+}

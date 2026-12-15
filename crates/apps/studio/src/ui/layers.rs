@@ -115,7 +115,6 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     let solo = layers.solo();
     let rows: Vec<(LayerId, MenuItem<LayerId>)> = LayerId::all()
-        .into_iter()
         .map(|id| {
             let (glyph, colour) = layer_glyph(id);
             let count = app.layer_count(id);

@@ -424,3 +424,98 @@ fn each_players_own_lives_are_set_at_join_and_spent_on_their_own_deaths() {
     );
     assert_eq!(sim.args(id::FF_RESPAWN), [[Arg::Player(Some(0))]]);
 }
+
+/// A world on a kit with no drop zone (the open kit): no `ff_drop` record,
+/// and squads only where the scenario says the operator placed them.
+#[derive(Default)]
+struct Open {
+    /// Live actors in each squad slot.
+    alive: [i32; 16],
+    log: Vec<Call>,
+}
+
+impl Game for Open {
+    fn players(&self) -> Vec<u8> {
+        vec![0]
+    }
+
+    fn teams(&self) -> Vec<u8> {
+        vec![0]
+    }
+
+    fn labelled(&self, label: &str) -> Vec<Placed> {
+        match label {
+            "ff_slots" => World::default().labelled(label),
+            _ => Vec::new(),
+        }
+    }
+
+    fn variant(&self, _: &str) -> i32 {
+        0
+    }
+
+    fn read(&mut self, call: &Call) -> i32 {
+        match (call.entry.id, call.args.as_slice()) {
+            (id::ALIVE, _) => 1,
+            (id::SQUAD_ALIVE, [Arg::Squad(slot)]) => self.alive[usize::from(*slot)],
+            _ => 0,
+        }
+    }
+
+    fn act(&mut self, call: &Call) {
+        self.log.push(call.clone());
+    }
+
+    fn script_error(&mut self, error: &ScriptError) {
+        panic!("Firefight script stopped: {error:?}");
+    }
+}
+
+/// With no drop zone the director places nothing: a wave is announced and
+/// waits, is fought from the first squad the operator places, and is
+/// cleared when those are dead. Lives, rounds and the clock run as ever.
+#[test]
+fn with_no_drop_zone_a_wave_is_the_squads_the_operator_places() {
+    let mut vm = director_with(WAVES);
+    let mut world = Open::default();
+    let step = |vm: &mut Vm, world: &mut Open, tick: u32| {
+        vm.begin_tick(tick);
+        if tick == 0 {
+            vm.fire(world, Input::Init);
+            vm.fire(world, Input::Join(0));
+        }
+        vm.update(world);
+        vm.flush_queue(world);
+    };
+    for tick in 0..120 {
+        step(&mut vm, &mut world, tick);
+    }
+    // Spawning, wave 0, and no squad of the director's own.
+    assert_eq!((vm.global("phase"), vm.global("wave")), (Some(1), Some(0)));
+    assert!(
+        world
+            .log
+            .iter()
+            .all(|call| call.entry.id != id::PLACE_SQUAD_AT && call.entry.id != id::FF_DROP_SQUAD)
+    );
+    // The operator's squads are the wave: it is fought as they are seen.
+    world.alive[3] = 2;
+    world.alive[7] = 1;
+    step(&mut vm, &mut world, 120);
+    assert_eq!((vm.global("phase"), vm.global("live_count")), (Some(2), Some(3)));
+    // A squad added to the fight is counted too.
+    world.alive[9] = 4;
+    step(&mut vm, &mut world, 121);
+    assert_eq!((vm.global("phase"), vm.global("live_count")), (Some(2), Some(7)));
+    // All dead: the wave is cleared, and the next is announced and waits.
+    world.alive = [0; 16];
+    let mut tick = 122;
+    while (vm.global("phase"), vm.global("wave")) != (Some(1), Some(1)) {
+        assert!(tick < 400, "the wave did not clear: phase {:?}", vm.global("phase"));
+        step(&mut vm, &mut world, tick);
+        tick += 1;
+    }
+    let announced = world.log.iter().filter(|call| call.entry.id == id::FF_WAVE).count();
+    assert_eq!(announced, 2);
+    assert!(world.log.iter().all(|call| call.entry.id != id::FF_FINISH));
+}

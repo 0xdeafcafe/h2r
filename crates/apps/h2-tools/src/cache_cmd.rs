@@ -32,7 +32,7 @@ pub(crate) static HELP: Help = Help {
         ("--force", "overwrite an existing output"),
         ("--pc-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
         ("--shared", "vista, mcc: leave the tags the --pc-maps name in the shared map to it"),
-        ("--caches <DIR>", "vista, mcc: the Xbox shared caches MAP points into; import: the Vista ones (default: MAP's folder)"),
+        ("--caches <PATH>", "vista, mcc: the folder or Halo 2 disc image with the Xbox shared caches MAP points into; import: the folder of the Vista ones (default: MAP's folder)"),
         ("--tags <DIR>", "import: the Xbox tag store (default: the data root's)"),
     ],
     sections: &[(
@@ -85,14 +85,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
         match arg.as_str() {
             "--target" => {
                 let word = it.next().context("--target needs xbox, port, vista or mcc")?;
-                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(&e.to_string()))?);
+                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(e.to_string()))?);
             }
             "--out" | "-o" => out = Some(PathBuf::from(it.next().context("--out needs a file")?)),
             "--json" => json = true,
             "--force" => force = true,
             "--shared" => shared = true,
             "--pc-maps" => pc_maps = Some(PathBuf::from(it.next().context("--pc-maps needs a folder")?)),
-            "--caches" => caches = Some(PathBuf::from(it.next().context("--caches needs a folder")?)),
+            "--caches" => caches = Some(PathBuf::from(it.next().context("--caches needs a folder or a disc image")?)),
             "-h" | "--help" => return Ok(None),
             a if a.starts_with('-') => return Err(HELP.unknown(a)),
             a => {

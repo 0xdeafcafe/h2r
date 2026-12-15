@@ -67,7 +67,7 @@ fn a_kept_base_gives_the_same_closure_as_a_fresh_read() {
 #[test]
 fn a_base_is_known_by_its_bytes() {
     let map = vec![7u8; 1000];
-    let shared = vec![9u8; 77];
+    let shared = [9u8; 77];
     let id = BaseId::of([("court", &map[..]), ("shared", &shared[..])]);
     assert_eq!(id, BaseId::of([("court", &map[..]), ("shared", &shared[..])]));
     let mut changed = map.clone();

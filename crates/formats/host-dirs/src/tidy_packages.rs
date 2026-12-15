@@ -241,7 +241,7 @@ fn sweep_capped(root: &Path, now: SystemTime, cap: u64, r: &mut Report) {
     let mut gone: Vec<Entry> = Vec::new();
     let mut all: Vec<Entry> = entries.into_values().collect();
     // Most recently used first.
-    all.sort_by(|a, b| b.used.cmp(&a.used));
+    all.sort_by_key(|b| std::cmp::Reverse(b.used));
     let mut bases = HashSet::new();
     for e in all {
         let unused = now.duration_since(e.used).unwrap_or_default();

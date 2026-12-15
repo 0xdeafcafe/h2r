@@ -120,7 +120,7 @@ pub const NO_LIFT_DENSITY: f32 = 1000.0;
 /// (the density of [`NO_LIFT_DENSITY`]) and no drag. `None` when the box has
 /// no height or the body no mass.
 pub fn no_drag(body: &WaterBody) -> Option<Water> {
-    (body.max[2] > body.min[2] && body.mass > 0.0).then(|| Water {
+    (body.max[2] > body.min[2] && body.mass > 0.0).then_some(Water {
         density: NO_LIFT_DENSITY,
         drag: [0.0; 3],
         min: body.min,
