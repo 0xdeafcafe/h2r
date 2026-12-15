@@ -24,6 +24,7 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+pub mod damage_glow;
 pub mod data;
 pub mod flash;
 pub mod layout;

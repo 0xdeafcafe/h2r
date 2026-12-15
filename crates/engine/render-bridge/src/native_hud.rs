@@ -4,6 +4,7 @@
 //! walk keeps the game's order, state setup and layout callbacks.
 
 pub mod charge;
+pub mod damage_glow;
 pub mod definitions;
 pub mod fade;
 pub mod grenades;
@@ -205,6 +206,12 @@ pub trait Host: Send + Sync {
     /// ([`sensor`]): true when the host drew its target, blips and
     /// composite, so the guest's draw is left out.
     fn motion_sensor(&self, _mem: &mut dyn GuestMemory, _draw: &sensor::Draw) -> bool {
+        false
+    }
+
+    /// A full-frame HUD piece Rust made (the directional damage glow,
+    /// [`damage_glow`]): true when the host placed it on the HUD pass.
+    fn hud_piece(&self, _mem: &mut dyn GuestMemory, _piece: frame_scene::Overlay) -> bool {
         false
     }
 
@@ -578,6 +585,13 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
         unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
     }
     let weapon = host().and_then(|host| host.weapon_hud(user));
+    // The damage glow, under the widgets, for a HUD whose definitions hold
+    // its marker.
+    if let Some(piece) = damage_glow::overlay(&*mem, user, &walks)
+        && !host().is_some_and(|host| host.hud_piece(&mut *mem, piece))
+    {
+        crate::gap::once("hud: the damage glow has no host");
+    }
     for w in &walks {
         let binding = weapon.filter(|hud| hud.matches(w.datum, w.slot));
         let walked = walk::enter(&*mem, w.datum, user, record, w.slot, binding);
