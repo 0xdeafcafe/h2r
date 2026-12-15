@@ -290,6 +290,8 @@ impl super::Studio {
                 fact(label, value);
             }
         }
+        // Which BSP the game draws, read back from it, and the switch.
+        super::areas::level_details_row(ui, app);
         ui.unindent_by(indent);
         ui.dummy([0.0, GAP * 0.5]);
     }

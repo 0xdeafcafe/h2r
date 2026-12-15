@@ -18,6 +18,11 @@ use super::calls::addr;
 /// The scenario's structure BSP block count (`scnr +0x210`).
 const SCENARIO_BSP_COUNT: u32 = 0x210;
 
+/// The script's requested BSP (`0x547f78`) and its pending byte
+/// (`0x547f73`), which the game clears when it services the switch.
+const BSP_REQUEST: u32 = 0x0054_7f78;
+const BSP_PENDING: u32 = 0x0054_7f73;
+
 /// Where the structure BSP stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Structure {
@@ -27,6 +32,8 @@ pub(super) struct Structure {
     pub active: i16,
     /// The scenario's structure BSP count.
     pub count: i32,
+    /// A switch the game has not serviced yet: the BSP it asked for.
+    pub pending: Option<i16>,
 }
 
 fn unreadable(e: MemFault) -> RpcError {
@@ -41,7 +48,8 @@ pub(super) fn read(m: &dyn GuestMemory) -> Result<Structure, RpcError> {
         let active = m.u16(globals.wrapping_add(addr::GAME_GLOBALS_ACTIVE_BSP))? as i16;
         let scenario = m.u32(guest_layout::points::SCENARIO.base)?;
         let count = m.i32(scenario.wrapping_add(SCENARIO_BSP_COUNT))?;
-        Ok(Structure { loaded, active, count })
+        let pending = (m.u8(BSP_PENDING)? != 0).then_some(m.u16(BSP_REQUEST)? as i16);
+        Ok(Structure { loaded, active, count, pending })
     };
     one().map_err(unreadable)
 }

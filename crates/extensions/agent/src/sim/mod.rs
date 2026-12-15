@@ -665,15 +665,16 @@ impl Sim {
         ctx.with_guest(|m| map_cache::read(m))
     }
 
-    /// `sim.bsps {}`: the loaded and active structure BSP and how many the
-    /// scenario has.
+    /// `sim.bsps {}`: the loaded and active structure BSP, how many the
+    /// scenario has, and the BSP of a switch the game has not serviced yet.
     fn bsps(&mut self, _v: Value, ctx: &mut GameCtx<'_>) -> R {
         let now = ctx.with_guest(|m| bsp::read(m))?;
-        Ok(json!({ "loaded": now.loaded, "active": now.active, "count": now.count }))
+        Ok(json!({ "loaded": now.loaded, "active": now.active, "count": now.count, "pending": now.pending }))
     }
 
-    /// `sim.bsp.switch {bsp}`: HaloScript's `switch_bsp`, by the script's
-    /// own request ([`bsp`]). Answered once the game has switched.
+    /// `sim.bsp.switch {bsp, queue?}`: HaloScript's `switch_bsp`, by the
+    /// script's own request ([`bsp`]). Answered once the game has switched,
+    /// or with `queue` as soon as the request is stored.
     fn bsp_switch(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
         let p: BspSwitchParams = params(v)?;
         let session = self.host_write(ctx)?;
@@ -689,6 +690,11 @@ impl Sim {
         let session = serde_json::to_value(session).expect("serialises");
         if from == to as i16 {
             return Ok(json!({ "from": from, "to": to, "session": session }));
+        }
+        if p.queue {
+            // Answered now, so the caller's link is not held through the
+            // load: `sim.bsps` says when the game has switched.
+            return Ok(json!({ "from": from, "to": to, "queued": true, "session": session }));
         }
         ctx.defer(
             SWITCH_TICKS,

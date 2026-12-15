@@ -80,6 +80,8 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    /// The rendered BSP's `sim.bsp.switch` to this index (`play::rendered_bsp`).
+    RenderBsp(u16),
     WaterPick(u64, u64, Option<f32>),
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
