@@ -8,7 +8,7 @@
 //! A stream's descriptor is either an element of the descriptor block its
 //! resource names (descriptor index in the resource's `secondary`) or, with
 //! `secondary` `0xffff`, the `0x20` bytes of the section field the resource
-//! patches (decorator cache blocks and particle models).
+//! patches (decorator cache blocks, particle models and decorator sets).
 //!
 //! Vista stores every attribute as floats, but a render model keeps its
 //! compression: where the owner's compression flag is set
@@ -36,7 +36,8 @@ const DESCRIPTOR_STRIDE: u16 = 0x20;
 
 /// A vertex resource's `secondary` when its descriptor is the field it
 /// patches, not an element of a descriptor block (V: every decorator cache
-/// block and particle model block, on both sides).
+/// block and particle model block, on both sides, and every Xbox decorator
+/// set block).
 pub const INLINE_DESCRIPTOR: u16 = 0xffff;
 
 /// Which attributes of a section are in its owner's compression box: the
@@ -102,6 +103,11 @@ pub enum PcVertexKind {
     /// vectors (normal, tangent, binormal), f32×2 texture coordinate. Xbox
     /// 0x3d (stride 32).
     ParticleVertex,
+    /// 0x31, stride 56: a decorator set vertex (`DECR`): f32×3 position,
+    /// three f32×3 vectors (normal, tangent, bitangent), f32×2 texture
+    /// coordinate, the layout of the tag's own vertices (`DECR +0x20`).
+    /// Xbox 0x33 (stride 32).
+    DecoratorVertex,
     /// Any other type.
     Unknown(u8),
 }
@@ -122,6 +128,7 @@ impl PcVertexKind {
             0x33 => Self::DecalVertex,
             0x35 => Self::SpriteVertex,
             0x3b => Self::ParticleVertex,
+            0x31 => Self::DecoratorVertex,
             v => Self::Unknown(v),
         }
     }
@@ -140,6 +147,7 @@ impl PcVertexKind {
             Self::DecalVertex => 0x33,
             Self::SpriteVertex => 0x35,
             Self::ParticleVertex => 0x3b,
+            Self::DecoratorVertex => 0x31,
             Self::Unknown(v) => v,
         }
     }
@@ -154,7 +162,7 @@ impl PcVertexKind {
             Self::LightmapColour => 4,
             Self::DecalVertex => 32,
             Self::SpriteVertex => 48,
-            Self::ParticleVertex => 56,
+            Self::ParticleVertex | Self::DecoratorVertex => 56,
             Self::Unknown(_) => return None,
         })
     }
@@ -554,6 +562,19 @@ fn xbox_to_pc(t: u8, s: u8, bytes: &[u8]) -> Result<Stream> {
             }
             (0x3b, 56)
         }
+        // The decorator set's vertex: the row of the particle model's
+        // (0x3d), and the tag's own vertices with the vectors packed.
+        (0x33, 32) => {
+            out.reserve(n * 56);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                for k in 0..3 {
+                    floats(&mut out, &unpack_normpacked3(u32_at(r, 12 + 4 * k)));
+                }
+                out.extend_from_slice(&r[24..32]);
+            }
+            (0x31, 56)
+        }
         _ => return Err(refuse()),
     };
     Ok((nt, ns, out))
@@ -734,6 +755,20 @@ fn pc_to_xbox(t: u8, s: u8, bytes: &[u8], packing: Packing) -> Result<Stream> {
                 out.extend_from_slice(&r[48..56]);
             }
             (0x3d, 32)
+        }
+        PcVertexKind::DecoratorVertex => {
+            out.reserve(n * 32);
+            for r in rows {
+                out.extend_from_slice(&r[0..12]);
+                for at in [12, 24, 36] {
+                    out.extend_from_slice(&to_packed(
+                        vec3(r, at),
+                        "decorator set vector outside [-1, 1]",
+                    )?);
+                }
+                out.extend_from_slice(&r[48..56]);
+            }
+            (0x33, 32)
         }
         PcVertexKind::Unknown(_) => unreachable!("an unknown kind has no stride"),
     };
