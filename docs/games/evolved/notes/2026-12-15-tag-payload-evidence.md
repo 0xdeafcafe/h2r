@@ -35,6 +35,10 @@ bytes. Their `x+zs` headers start at `0x92ad` and `0x5383`
 respectively. The first two offsets in the scenario's `x+zs` body
 point to the first two scenario type names in `*rts`.
 
+The scenario's 123 option-list rows span all 668 offsets. BSP 9's 53
+rows span all 317 offsets. The first list in each resolves to six
+scenario types and two BSP flag labels respectively.
+
 Each scenario BSP reference matches one extracted BSP asset by the last
 path component, ignoring ASCII case and the asset suffix. The reference
 order is 4, 8, 6, 11, 1, 7, 2, 9, 3, 5, 10.

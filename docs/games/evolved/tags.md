@@ -45,9 +45,10 @@ boundaries need no alignment.
 | Section | Body |
 |---|---|
 | `*rts` | NUL-terminated layout names. The layout refers to their byte offsets within this body. |
-| `x+zs` | Layout string offsets |
-| `][zs` | Triples associated with layout string lists |
-| `nbsc`, `mntd` | Layout auxiliary tables |
+| `x+zs` | String offsets for enum and flag options |
+| `][zs` | Enum and flag lists, each with a name offset, option count and first index into `x+zs` |
+| `nbsc` | Name offsets for block search definitions |
+| `mntd` | Name offsets for data definitions |
 | `!rra` | Array rows of three words: name offset, fixed count, element struct index |
 | `tfgt` | Field type rows of three words: name offset, inline byte size, child flag |
 | `sarg` | Field rows of three words: name offset, type index, definition parameter |
