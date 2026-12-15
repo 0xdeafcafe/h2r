@@ -359,7 +359,9 @@ pub async fn local_new(cx: &Cx, f: Frame, local: u32, n: u32, element: u32) -> R
 /// `0x2e9480` on `local` (`0x2faf50` for 48-byte elements): the storage back to the LIFO (`vt[+0x28]` when
 /// it is the last heap block `+0x14` or there is none, else the cursor
 /// moved back), then the data freed when the array grew.
-pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<(), EntryError> {
+/// The eax retail returns: the capacity word when the array never grew
+/// (negative, not owned), else the free's.
+pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<u32, EntryError> {
     let (n, storage, memory) = cx.read(|m| -> R<(u32, u32, u32)> {
         Ok((m.u32(local.wrapping_add(0x10))?, m.u32(local.wrapping_add(0xc))?, m.u32(MEMORY)?))
     })?;
@@ -377,11 +379,11 @@ pub async fn local_free(cx: &Cx, f: Frame, local: u32, element: u32) -> Result<(
         })?,
     }
     let capacity = cx.read(|m| m.u32(local.wrapping_add(8)))?;
-    if (capacity as i32) >= 0 {
-        let data = cx.read(|m| m.u32(local))?;
-        free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(element)).await?;
+    if (capacity as i32) < 0 {
+        return Ok(capacity);
     }
-    Ok(())
+    let data = cx.read(|m| m.u32(local))?;
+    free(cx, f, data, (capacity & !NOT_OWNED).wrapping_mul(element)).await
 }
 
 /// `0x2e96a0` with its frame below `top`. The eax it returns.
@@ -641,7 +643,8 @@ async fn merge(cx: &Cx, k: Make, agent: u32, query: u32) -> Result<(), EntryErro
         }
         Ok(())
     })?;
-    local_free(cx, f, local, CHILD_BYTES).await
+    local_free(cx, f, local, CHILD_BYTES).await?;
+    Ok(())
 }
 
 /// A made child: its agent at `+8`, then its key (read again) at `+0`.

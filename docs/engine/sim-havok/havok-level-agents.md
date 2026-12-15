@@ -91,6 +91,7 @@ sphere against a welded tree:
 | 4 | a selection sort on distance (`+0xc`, the first strictly smaller, x87 `fcom`); after each pick, every later kind-2 candidate not nearer than `[0x00412f58]` whose offset along the pick's normal is not above `[[input + 0xc] + 0xc]` gets kind 0 and swaps with the last active one | `order` |
 | 5 | every candidate: kind set: copied to the collector (regrowth `0x002d91d0`); an agent with no id (`+0xc` word `0xffff`) gets one from the manager `[agent + 8]`'s `vt[+4](A, collidable, input, point)`, the id goes to the point's `+0x20`, no id drops the point; kind 0 with an id: the manager's `vt[+8](id)`, the id cleared | `emit` |
 | 6 | the LIFO array given back (`0x002faf50`) | `children::local_free` |
+| 7 | `ret 0x10`, eax `0x002faf50`'s: the candidates' capacity word when the array never grew (negative), else the memory system's free (`[0x00480118]->vt[+0x14]`) | `Ret` |
 
 `0x002f0f70` moves the polygon's three vertices into B's space
 (`vertices`, SSE under `sim_havok::fp::Exact`), calls the closest

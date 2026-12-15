@@ -220,7 +220,9 @@ pub fn order(m: &mut dyn GuestMemory, data: u32, count: u32, input: u32) -> R<u3
     Ok(active)
 }
 
-/// The typed entry at `0x2fb150`.
+/// The typed entry at `0x2fb150`. eax is `0x2faf50`'s, the last call
+/// retail makes: the candidates' capacity word when the array never grew,
+/// else the memory system's free's.
 pub fn entry(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         let e = cx.entry();
@@ -290,8 +292,8 @@ pub fn entry(cx: Cx) -> EntryFuture {
             cx.write(|m| order(m, data, count, input))?;
         }
         emit(&cx, f, agent, a, b, input, collector, tree, local).await?;
-        children::local_free(&cx, f, local, CANDIDATE).await?;
-        Ok(Ret::new(0, 0x10))
+        let eax = children::local_free(&cx, f, local, CANDIDATE).await?;
+        Ok(Ret::new(eax, 0x10))
     })
 }
 
