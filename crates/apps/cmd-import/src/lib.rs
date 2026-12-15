@@ -142,6 +142,16 @@ impl Game {
             Game::Halo3 => "Halo 3",
         }
     }
+
+    /// Its key: the level finders' `GameInfo::key` and Studio's Open level
+    /// tab (`halo2`, `halo1`, `halo3`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Game::Halo2 => "halo2",
+            Game::Halo1 => "halo1",
+            Game::Halo3 => "halo3",
+        }
+    }
 }
 
 /// One thing the folder holds.

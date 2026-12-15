@@ -30,6 +30,7 @@ pub struct Config {
     pub native: bool,
     pub scripted: bool,
     pub neural_seed: Option<u32>,
+    pub menu: super::MenuOptions,
     pub dir: PathBuf,
     pub socket: PathBuf,
     pub rush: PathBuf,

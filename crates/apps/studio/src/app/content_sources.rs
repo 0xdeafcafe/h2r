@@ -297,11 +297,23 @@ impl App {
         let _ = std::thread::Builder::new().name("studio-level-pictures".into()).spawn(move || {
             let registry = super::level_catalog::registry();
             for source in &found.levels {
+                // The game's own menu pictures come first, read from the
+                // source's menu map (Halo 1's `ui.map`, Halo 2's
+                // `mainmenu.map`) whether or not it is open or imported.
+                let menu = if source.game == h1_store::finder::GAME {
+                    let stems: Vec<&str> = source.levels.iter().map(|l| l.stem.as_str()).collect();
+                    super::map_cards::halo1_menu_pictures(&source.path, &stems)
+                } else if source.game == level_sources::host::GAME {
+                    super::map_cards::halo2_menu_pictures(&source.path)
+                } else {
+                    Default::default()
+                };
                 for level in &source.levels {
-                    let picture = registry
-                        .picture(source, &level.stem, &data)
-                        .and_then(|bytes| content::map_list::decode_image(&bytes).ok())
-                        .and_then(|(w, h, rgba)| super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba));
+                    let picture = menu.get(&level.stem.to_ascii_lowercase()).cloned().or_else(|| {
+                        let bytes = registry.picture(source, &level.stem, &data)?;
+                        let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
+                        super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
+                    });
                     if tx.send(((source.path.clone(), level.stem.clone()), picture)).is_err() {
                         return;
                     }

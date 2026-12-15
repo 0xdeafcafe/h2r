@@ -695,6 +695,7 @@ impl App {
         }
         self.forget_library_state();
         self.store_loaded = None;
+        self.store_card = None;
         self.saved_path = None;
         self.tag_browse = None;
         let (read, package) = match landed {
@@ -731,6 +732,7 @@ impl App {
                 }
                 let name = game.map_name(stem);
                 self.loaded = Some(name.clone());
+                self.store_card = self.store_level_card(*game, stem);
                 self.store_loaded = Some(name);
                 let msg = super::store_levels::read_only_note(*game, stem);
                 self.info(msg);

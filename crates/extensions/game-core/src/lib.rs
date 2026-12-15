@@ -151,6 +151,7 @@ pub mod lab_takeover;
 pub mod layout_glue;
 pub mod level_boot;
 pub mod level_imports;
+pub mod incursion_menu;
 pub mod lobby_mode;
 pub mod lobby_start;
 pub mod lobby_tabs;

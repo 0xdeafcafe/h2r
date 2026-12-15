@@ -30,13 +30,16 @@ pub struct MapFacts {
 }
 
 impl App {
-    /// The open level's card: its package's when it has one, else the
-    /// source's.
+    /// The open level's card: its package's when it has one, a store
+    /// level's (a converted Halo 1 or Halo 3 level, `App::store_level_card`),
+    /// else the source's.
     pub fn level_card(&self) -> Option<&Card> {
         let name = self.loaded_map()?;
+        let store = self.store_card.as_ref().filter(|_| self.store_loaded.as_deref() == Some(name));
         self.session
             .package_dir()
             .and_then(|dir| self.pkg_cards.get(dir))
+            .or(store)
             .or_else(|| self.halo2_card(name))
     }
 

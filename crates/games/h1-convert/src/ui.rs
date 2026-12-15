@@ -1,7 +1,7 @@
-//! A Halo 1 map's own card in the map list: its name and description, as
-//! Halo 1's menu shows them, read from the disc's `ui.map`. The campaign
-//! preview comes from that same menu when the higher-resolution Studio
-//! card is absent (docs/games/h1/level-cards.md).
+//! A Halo 1 map's own card in the map list: its name, description and
+//! picture, as Halo 1's menu shows them, read from the disc's `ui.map`.
+//! The picture is the menu's own ([`menu_preview`]); a rendered card stands
+//! in only for a map the menu has none for (docs/games/h1/level-cards.md).
 //!
 //! D (`ui.map` on the Xbox disc): the multiplayer map select's names are
 //! `ui\shell\main_menu\mp_map_list` (`ustr`, 15 strings) and its
@@ -11,7 +11,8 @@
 //! Gulch, string 0 Battle Creek). The campaign's are
 //! `ui\shell\main_menu\map_list` and
 //! `ui\shell\main_menu\solo_level_select\map_data`, in play order
-//! [`CAMPAIGN_ORDER`].
+//! [`CAMPAIGN_ORDER`]. The pictures are [`MP_PICTURES`] and [`CAMPAIGN_PICTURES`], an
+//! image per entry in the same orders.
 
 use h1_map::{Group, H1Map};
 
@@ -43,22 +44,68 @@ const MP_TEXT: &str = "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_sel
 const SP_NAMES: &str = "ui\\shell\\main_menu\\map_list";
 const SP_TEXT: &str = "ui\\shell\\main_menu\\solo_level_select\\map_data";
 
-/// The visible rectangle in the top left of an Xbox `sp_levels` image.
+/// The visible rectangle in the top left of an Xbox menu map picture
+/// (`sp_levels`, `mp_map_grafix`): each image is 256x128, the picture in
+/// its corner.
 pub const PREVIEW_SIZE: [u32; 2] = [139, 113];
 
-/// The disc's campaign menu pictures in play order. The extra image at
-/// the end of the sequence is a padlock, never a playable level.
+/// The campaign level select's pictures, one image per level in
+/// [`CAMPAIGN_ORDER`]; the extra image at the end is a padlock.
+pub const CAMPAIGN_PICTURES: &str = r"ui\shell\bitmaps\sp_levels";
+/// The multiplayer map select's pictures, one image per map in
+/// [`MP_ORDER`]; the extra image at the end is a question mark (a map the
+/// list does not know).
+pub const MP_PICTURES: &str = r"ui\shell\bitmaps\mp_map_grafix";
+
+/// The disc's campaign menu picture of `stem` ([`PREVIEW_SIZE`] RGBA), or
+/// `None` for a stem the level list does not name.
 pub fn campaign_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    match CAMPAIGN_ORDER.iter().position(|m| *m == stem) {
+        Some(index) => menu_picture(ui, CAMPAIGN_PICTURES, index).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The disc's multiplayer map select picture of `stem`, as
+/// [`campaign_preview`].
+pub fn mp_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    match MP_ORDER.iter().position(|m| *m == stem) {
+        Some(index) => menu_picture(ui, MP_PICTURES, index).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The picture Halo 1's own menu shows for map `stem` (lower case): the
+/// multiplayer map select's, else the campaign level select's. `None` for
+/// a map neither list names (Halo PC's own, Custom Edition maps).
+pub fn menu_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    match mp_preview(ui, stem)? {
+        Some(rgba) => Ok(Some(rgba)),
+        None => campaign_preview(ui, stem),
+    }
+}
+
+/// [`menu_preview`] as a PNG ([`PREVIEW_SIZE`]), the file the import keeps
+/// as the level's menu picture (`level_store::MENU_PICTURE`).
+pub fn menu_preview_png(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    let Some(rgba) = menu_preview(ui, stem)? else {
+        return Ok(None);
+    };
+    let [w, h] = PREVIEW_SIZE;
+    let mut png = Vec::new();
+    assets::png::write_rgba(&mut png, w, h, &rgba).map_err(|e| Error::Ui(e.to_string()))?;
+    Ok(Some(png))
+}
+
+/// Image `index` of the menu bitmap `path` in `ui.map`: its visible
+/// [`PREVIEW_SIZE`] corner as RGBA rows.
+fn menu_picture(ui: &H1Map, path: &str, index: usize) -> Result<Vec<u8>> {
     use h1_assets::bitmaps::BitmapExt;
     use h1_map::bitmap::{BITM, Bitmap};
 
-    let Some(index) = CAMPAIGN_ORDER.iter().position(|m| *m == stem) else {
-        return Ok(None);
-    };
-    const PATH: &str = r"ui\shell\bitmaps\sp_levels";
     let tag = ui
-        .find(BITM, PATH)
-        .ok_or_else(|| Error::Ui(format!("ui.map has no {PATH}")))?;
+        .find(BITM, path)
+        .ok_or_else(|| Error::Ui(format!("ui.map has no {path}")))?;
     let bitmap = Bitmap::read(ui, tag).map_err(|e| Error::Ui(e.to_string()))?;
     let levels = bitmap
         .decode_levels(ui, index)
@@ -67,19 +114,17 @@ pub fn campaign_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
     let image = levels
         .first()
         .filter(|l| l.width == 256 && l.height == 128 && l.rgba.len() == 256 * 128 * 4)
-        .ok_or_else(|| {
-            Error::Ui(format!(
-                "{PATH} image {index} is not a 256x128 menu picture"
-            ))
-        })?;
-    Ok(Some(
-        image
-            .rgba
-            .chunks_exact(256 * 4)
-            .take(h as usize)
-            .flat_map(|row| row[..w as usize * 4].iter().copied())
-            .collect(),
-    ))
+        .ok_or_else(|| Error::Ui(format!("{path} image {index} is not a 256x128 menu picture")))?;
+    Ok(corner(&image.rgba))
+}
+
+/// The [`PREVIEW_SIZE`] top-left corner of a 256x128 RGBA image.
+fn corner(rgba: &[u8]) -> Vec<u8> {
+    let [w, h] = PREVIEW_SIZE;
+    rgba.chunks_exact(256 * 4)
+        .take(h as usize)
+        .flat_map(|row| row[..w as usize * 4].iter().copied())
+        .collect()
 }
 
 /// One map's card.
@@ -182,7 +227,7 @@ mod tests {
 
     #[test]
     #[ignore = "reads H1_ISO"]
-    fn disc_campaign_previews_match_the_ten_missions_and_skip_the_lock() {
+    fn disc_menu_pictures_match_each_listed_map_and_skip_the_extra_image() {
         let path = std::env::var_os("H1_ISO").expect("set H1_ISO");
         let mut iso =
             xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
@@ -198,6 +243,29 @@ mod tests {
             );
         }
         assert_eq!(campaign_preview(&ui, "bloodgulch").unwrap(), None);
+        // D: mp_map_grafix holds 14 images, the 13 maps in MP_ORDER and a
+        // question mark (image 0 Battle Creek, 9 Blood Gulch, 12 Longest).
+        for stem in MP_ORDER {
+            let rgba = mp_preview(&ui, stem).unwrap().unwrap();
+            assert_eq!(rgba.len(), 139 * 113 * 4);
+            assert!(images.insert(rgba), "{stem} reuses another map's picture");
+            assert!(menu_preview_png(&ui, stem).unwrap().is_some_and(|p| p.starts_with(b"\x89PNG")));
+        }
+        assert_eq!(mp_preview(&ui, "a10").unwrap(), None);
+        assert_eq!(menu_preview(&ui, "a10").unwrap(), campaign_preview(&ui, "a10").unwrap());
+        assert_eq!(menu_preview(&ui, "dangercanyon").unwrap(), None, "Halo PC's own map");
+    }
+
+    #[test]
+    fn the_menu_picture_is_the_images_top_left_corner() {
+        // An invented 256x128 image whose pixel (x, y) is [x, y, 0, 255].
+        let rgba: Vec<u8> = (0..128u32).flat_map(|y| (0..256u32).flat_map(move |x| [x as u8, y as u8, 0, 255])).collect();
+        let c = corner(&rgba);
+        let [w, h] = PREVIEW_SIZE;
+        assert_eq!(c.len(), (w * h * 4) as usize);
+        assert_eq!(&c[..4], [0, 0, 0, 255]);
+        let last = ((h - 1) * w + (w - 1)) as usize * 4;
+        assert_eq!(&c[last..last + 4], [138, 112, 0, 255]);
     }
 
     #[test]

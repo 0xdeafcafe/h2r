@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime};
-use studio::director::live::{Config, Handle};
+use studio::director::live::{Config, Handle, MenuOptions};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shutdown {
@@ -167,10 +167,26 @@ fn drain(director: Handle) -> Result<Value> {
         .context("waiting for final Incursion Director status")
 }
 
+fn menu_options(arg: Option<std::ffi::OsString>) -> Result<MenuOptions> {
+    let Some(arg) = arg else {
+        return Ok(MenuOptions::default());
+    };
+    let text = arg.to_str().context("invalid Incursion menu options")?;
+    ensure!(
+        text.bytes().all(|b| b.is_ascii_digit()),
+        "expected decimal Incursion menu options"
+    );
+    let bits = text
+        .parse::<u32>()
+        .context("invalid Incursion menu options")?;
+    MenuOptions::try_from(bits).map_err(anyhow::Error::msg)
+}
+
 pub(super) fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(2);
     let endpoint = Endpoint::Unix(PathBuf::from(args.next().context("missing game socket")?));
     let data = PathBuf::from(args.next().context("missing game data root")?);
+    let menu = menu_options(args.next())?;
     ensure!(
         args.next().is_none(),
         "unexpected Incursion companion arguments"
@@ -216,6 +232,7 @@ pub(super) fn run() -> Result<()> {
                 run_id,
                 dir,
                 neural_seed: Some(seed),
+                menu,
                 traversal: true,
                 native: true,
                 ..Config::default()
@@ -234,6 +251,20 @@ pub(super) fn run() -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn menu_options_are_optional_and_bounded() {
+        assert_eq!(menu_options(None).unwrap(), MenuOptions::default());
+        for word in 0u32..12 {
+            assert_eq!(
+                menu_options(Some(word.to_string().into())).unwrap(),
+                MenuOptions::try_from(word).unwrap()
+            );
+        }
+        for bad in ["", "+1", "0x04", "-1", "12", "16", "4294967296"] {
+            assert!(menu_options(Some(bad.into())).is_err());
+        }
+    }
 
     #[test]
     fn stop_must_reach_a_successful_terminal_state() {

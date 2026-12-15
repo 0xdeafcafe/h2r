@@ -10,7 +10,7 @@ mod director;
 mod form;
 mod jobs;
 mod log;
-pub(super) use log::{app_row, copy_text, picked_text, short_paths, Pick};
+pub(super) use log::{app_row, copy_label, copy_text, picked_text, short_paths, Pick};
 mod terminal;
 
 pub(crate) use crate::app::agent_edit::AskScope as AskSubject;
@@ -195,13 +195,17 @@ impl ConsoleUi {
 
     fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         let views = [View::Terminal, View::Agent, View::Director];
-        let labels = ["Terminal", "Agent", "Director"];
-        if let Some(i) = controls::segmented(ui, &labels, "console-view", self.view as usize) {
+        // The pane's head: the views as the drawer's one filter, level
+        // with the Log's head beside it.
+        let mut head = controls::drawer::head(ui, "", None);
+        let options = [("Terminal", None), ("Agent", None), ("Director", None)];
+        if let Some(i) = head.filter("View", "console-view", &options, self.view as usize) {
             self.view = views[i];
             if self.view == View::Agent {
                 self.chat.open();
             }
         }
+        head.end();
         match self.view {
             View::Terminal => {
                 let _font = ui.push_font(fonts.terminal);
@@ -226,29 +230,45 @@ impl ConsoleUi {
         }
     }
 
+    /// The Jobs drawer: its head (the mark, what runs and failed, **Run
+    /// job…**), the jobs as rows and the picked job's output beside them,
+    /// or under a job picker where the drawer is narrow.
     fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        if controls::primary_action_off(ui, "Run job…", "console-run-job", None) {
-            self.form.open();
-        }
-        ui.set_item_tooltip("Choose a Studio job to run (Cmd/Ctrl+R)");
-
+        use controls::drawer;
+        let mark = drawer::mark(app, Drawer::Jobs);
         let jobs = app.jobs.list();
         let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut head = drawer::head(ui, "Jobs", Some(&mark));
         if !rows.is_empty() {
             let running = app.jobs.running_count();
             let failed = rows.iter().filter(|job| job["state"] == "failed").count();
-            let summary = format!("{running} running · {failed} failed · {} total", rows.len());
-            controls::same_line_with_room(ui, ui.calc_text_size(&summary)[0]);
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(summary);
+            let mut parts = vec![(format!("{} total", rows.len()), theme::FAINT)];
+            if failed > 0 {
+                parts.insert(0, (format!("{failed} failed"), theme::ERROR));
+            }
+            if running > 0 {
+                parts.insert(0, (format!("{running} running"), theme::ACCENT));
+            }
+            head.summary(&parts);
         }
-        ui.separator();
+        let run = [drawer::Act::button("Run job\u{2026}", "console-run-job", theme::ButtonKind::Primary)
+            .tip("Choose a Studio job to run (Cmd/Ctrl+R)")];
+        if head.actions(&run).is_some() {
+            self.form.open();
+        }
+        head.end();
         if self.selected.is_none_or(|id| !rows.iter().any(|job| job["id"] == id)) {
             self.selected = rows.last().and_then(|job| job["id"].as_u64());
             self.reveal = None;
         }
         if rows.is_empty() {
-            theme::empty_state(ui, icon::LOG, "No jobs yet", "Run a task here or start an import or lighting bake. Progress and logs appear here.");
+            drawer::empty(
+                ui,
+                icon::LOG,
+                "No jobs yet",
+                "Run job\u{2026} starts a Studio task; imports and lighting bakes show here too, each with its state and log.",
+                None,
+            );
             return;
         }
         let room = ui.content_region_avail()[0];

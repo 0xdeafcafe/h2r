@@ -12,6 +12,21 @@ uses the local Open kit and packed navigation. A matching `h2-editor`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
 
+**Menu play** passes the selected Incursion variant's options to the
+companion at launch. Both settings default to Director.
+
+Objectives can
+require a single control, a relay through both controls in the chosen
+order, or either control. Exits can require tunnels or open passes after
+destinations 1–3. The starting canyon and terminal remain unchanged.
+
+Studio applies these choices before comparing candidate routes and to
+each checked reserve. A forced neural tunnel uses the same proposal's
+section. A forced pass removes it. A reserve uses its fixed geometry.
+
+The run trace records nondefault choices under `config.menu`. Scores
+still describe the model's prediction. The reveal records the plan played.
+
 **Separate Studio sessions** use the owner socket. Only live play needs
 a paired game. Lab jobs and editor launches leave the Director to the caller.
 

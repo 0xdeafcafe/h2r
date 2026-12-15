@@ -242,15 +242,31 @@ the display name and case-insensitive ordering to Maps, Tags, HUD and
 subtitle “Shared resources and menu screens”. The Playlists picker uses
 the multiplayer catalogue with the same name sort.
 
-Where each group's cards come from (`app::map_cards`; nothing of them is
-in the repository, all are read from the user's files):
+Where each map's picture comes from, best first (`app::map_cards`,
+`app::content_sources::read_level_pictures`, the games' finders). The
+pictures in the user's files are read at run time; only the Halo 3
+official pictures are in the repository.
 
-| Group | Name and description | Picture |
+| Kind | Name and description | Picture |
 |---|---|---|
-| Halo 2 (the open disc or folder) | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`) |
+| Halo 2 disc or folder | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`). The Open level picker reads it from every Halo 2 source found, open or not (`map_cards::halo2_menu_pictures`) |
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
-| Packages | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
-| Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the level's rendered card under the data root (`workspace::card::destinations`), once `h2 h1 cards` has made it |
+| Halo 1 disc (or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the menu's own picture in `ui.map` (`h1_convert::ui::menu_preview`: `ui\shell\bitmaps\mp_map_grafix` for the 13 multiplayer maps in `MP_ORDER`, `sp_levels` for the 10 campaign levels, each image's visible 139x113 corner), read from the source whether or not it is open or imported (`map_cards::halo1_menu_pictures`); else the rendered card (`workspace::card::destinations`, `h2 h1 cards`) |
+| Converted Halo 1 level (store, `halo1_*`) | the store entry's `info` | the store's `menu.png` the import keeps from `ui.map` (`level_store::MENU_PICTURE`, first of `PREVIEW_FILES`), else the rendered `preview.png` (`h1_store::finder`) |
+| Converted Halo 1 package | `[package] name`, `description` | its store level's `menu.png` (`map_cards::read_packages`), else `[package] image` |
+| Halo 3 disc | the store entry's `info` | the import's `preview.jpg`, else the disc's `maps/images/<name>.blf` (`h3_map::level_info::read_picture`), else the official picture below |
+| Halo 3 DLC maps (loose `h3x/`) and any level with no `.blf` | the store entry's `info` | `content/map-images/halo3/<stem>.jpg` (`h3_map::level_info::FALLBACK_PICTURES`, `fallback_picture`, `h3_map::finder::level_picture`); `SOURCES.tsv` beside them names each picture's official URL and fetch date |
+| Packages (yours) | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
+| Shared and menu maps (`shared`, `single_player_shared`, `mainmenu`, `ui`) | `map_cards::shared_map_name` | none: the placeholder |
+
+**A map with no picture** draws one placeholder wherever a level is
+shown: the designed poster (`theme::welcome::poster`, its tone by game and
+mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
+the level kind's glyph). Get Started's hero and recent cards and the Open
+level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
+it. A source card (Import, unsupported) keeps its glyph. The World
+panel's level card (`App::level_card`) shows a store level's picture
+(`App::store_level_card`) as it shows a disc map's.
 
 `tags::ui_levels` is the one reader of the main menu's lists: the boot's
 map select (`map_select::map_of_slot`) and the Live catalogue
@@ -285,6 +301,18 @@ package with a PNG):
 - `a_package_s_image_is_its_picture`: the image read from inside the
   package, the manifest's description and image listed; paths out of the
   package are not followed.
+- `a_converted_halo_1_package_shows_its_menu_picture_over_its_image`:
+  the store level's `menu.png` over `[package] image`, the image when
+  there is none;
+- `a_halo_1_menu_with_no_map_pictures_gives_none`: an invented `ui.map`
+  and disc without the menu bitmaps picture nothing.
+
+`app::level_catalog_tests::a_levels_menu_picture_comes_before_its_rendered_card`,
+`h1_convert::ui` (`the_menu_picture_is_the_images_top_left_corner`; the
+ignored disc check `disc_menu_pictures_match_each_listed_map_and_skip_the_extra_image`),
+`h3_map::finder` (`the_picture_is_the_imports_jpeg_else_the_discs_else_the_fallback`)
+and `h3_map::level_info_tests::a_fallback_picture_is_the_stems_jpeg_and_never_a_pointer_or_a_path`
+cover the other readers.
 
 `tags` `ui_levels::tests`: both lists from invented tag memory (English
 only, free slots and unnamed levels left out, the join on campaign and
@@ -295,8 +323,9 @@ Headless (`headless::tests::the_maps_list_names_and_pictures_every_group`):
 the folder's level and map by the menu's names with their thumbnails,
 the shared cache and the menu by file name, the package with its
 picture, the Map Pack's hint; a click on a named map opens it. The Halo 1
-cards have no synthetic test (no invented `ui.map`); they are
-`h1_convert::ui`'s cards, which the conversion already uses.
+menu pictures have no synthetic test with pixels (no invented `ui.map`
+with the menu bitmaps); they are `h1_convert::ui`'s, which the import
+already uses, checked on the owner's disc by the ignored test.
 
 ### The Map Pack
 

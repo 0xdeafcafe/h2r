@@ -39,9 +39,9 @@ These rules describe what a survey can establish. An entry here does not imply t
 
 | File | Level and setting evidence | Eligible context |
 |---|---|---|
-| `010_jungle` | [Sierra 117](https://www.halopedia.org/Sierra_117), an East African river and dam | Local concrete wall family at the dam |
+| `010_jungle` | [Sierra 117](https://www.halopedia.org/Sierra_117), an East African river and hydroelectric dam | Human concrete walls, the local concrete spillway and its side, and the metal floodgate |
 | `020_base` | [Crow’s Nest](https://www.halopedia.org/Crow%27s_Nest), a subterranean UNSC facility | Human base structures |
-| `030_outskirts` | [Tsavo Highway](https://www.halopedia.org/Tsavo_Highway), Kenya | Human highway, bridge, tunnel and overpass structures |
+| `030_outskirts` | [Tsavo Highway](https://www.halopedia.org/Tsavo_Highway), Kenya | Human highway, bridge, tunnel and overpass structures plus the local base floor, cavern floor plate and tether girder |
 | `040_voi` | [The Storm](https://www.halopedia.org/The_Storm), industrial Voi beside the exposed portal | Named human factory and warehouse structures only |
 | `050_floodvoi` | [Floodgate](https://www.halopedia.org/Floodgate), a crashed cruiser at a Traxus facility | Named human industrial structures only. No inference for ship or infection |
 | `070_waste` | [The Ark](https://www.halopedia.org/The_Ark_%28level%29), a Forerunner facility and wall near the Cartographer | Exact local wall, column, walkway, panel and metal families only |
@@ -50,6 +50,8 @@ These rules describe what a survey can establish. An entry here does not imply t
 | `120_halo` | [Halo](https://www.halopedia.org/Halo_%28Halo_3_level%29), the unfinished ring and its Control Room ziggurat | Forerunner control-room structures and exact local beam and panel finishes |
 
 ## Special cases
+
+[Tsavo Highway](https://www.halopedia.org/Tsavo_Highway) begins in an underground vehicle bay, follows a tunnel through caves and passes the fallen New Mombasa orbital elevator. The local `hb_concrete_floor_smooth_out`, `out_metal_floorplate_cavern` and `out_tether_dark_girder_metal` identify finishes for those structures. Only `cavern` gives direct setting evidence. The `out` prefix occurs on both surface and underground shaders. Borrowed `020_base` paths, generic floor panels and untyped girder names stay unresolved. On [Sierra 117](https://www.halopedia.org/Sierra_117), occupation of the dam does not identify its builders. The human estimate is limited to the civil structures in the table. The explicitly named Forerunner hatch panels retain their own attribution.
 
 Exact Cold Storage names cover `chillout_balcony_panel`, `chillout_metal_dark`, the generic dark, gradient, simple, thin and dark tech panels, and the A, B, shared dark and wall trims. Light colour variants are omitted because the finish classifier treats the word “light” as illumination. Assembly's four `d_panel_f` and `d_panel_g` colour variants are local architectural estimates. Longshore's industrial grating, modular and roll-up panel families and Rat’s Nest's vertical concrete have explicit matches in their own folders. Guardian and The Ark have [separate exact lists](README.md#fit-separate-games).
 
