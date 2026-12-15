@@ -252,9 +252,9 @@ visible.
 
 ## Drawer panels
 
-The six drawer panels (Console, Problems, Jobs, Pending edits, Imports,
-Review) share one shape, built from `ui/controls/drawer.rs`. The
-Outliner's tree uses the same rows ([frame.md](frame.md#the-outliner)). A panel
+The five drawer panels (Console, Problems, Jobs, Pending edits, Review)
+share one shape, built from `ui/controls/drawer.rs`. The Imports page and
+the Outliner's tree use the same head and rows ([frame.md](frame.md#the-outliner)). A panel
 draws a head, then a body of rows under section heads, or its one empty
 state.
 
@@ -282,7 +282,7 @@ state.
 | Pattern | Rule | Examples |
 |---|---|---|
 | Two panes side by side | Both heads share a height, so their rules line up. A pane that shows one of several views heads them as its title (`drawer::head_tabs`): the glyph, then the views, the current one Medium with the accent underline, its first word where a title starts | Console's Log and Terminal |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Review and Jobs; Devices and Imports |
 | One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
 | Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | Pending edits, Imports |
@@ -292,7 +292,7 @@ The footer's tab for an open panel has the accent glyph, the Medium label
 and the accent underline; its count is the head's pill. Code:
 `ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
 `ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
-`ui/play.rs` (`patches_window`), `ui/imports_panel.rs`, `ui.rs`
+`ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
 (`log_window`).
 
 ## Toolbar controls
@@ -358,7 +358,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Pending edits, Imports and Review |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Pending edits and Review |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |

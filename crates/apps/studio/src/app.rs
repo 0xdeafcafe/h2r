@@ -2862,9 +2862,6 @@ impl App {
             self.set_content_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path }.to_owned());
             self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
             self.imports_show(true, Some(::campaign_evolved_import::game()));
-            if self.frame.widths.drawer.is_none() {
-                self.frame.widths.drawer = Some(360.0);
-            }
             self.imports.picked = None;
             self.imports.log = None;
             self.info(format!("scanning Campaign Evolved source {}", path.display()));

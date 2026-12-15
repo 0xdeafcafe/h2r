@@ -44,8 +44,10 @@ sweeping the track (`drawer::bar`).
    order) in the select fill with the accent bar, `name · step`, the share
    or count in the accent and `and n more`. What does not fit goes first
    the line (cut at its end), then `and n more`, then the share; the bar
-   stays. A click opens Jobs at the lead task (`Jobs::focus`). Hovering
-   it lists every task with its own bar.
+   stays. A click opens Jobs at the lead task (`Jobs::focus`), or the
+   [Imports page](imports.md) when the lead is a conversion: a content
+   install or a Campaign Evolved import (`App::imports_task`). Hovering
+   it lists every task with its own bar and where the click goes.
 3. An error nobody has seen (`App::unseen_error`): the error fill, the
    error glyph, the line and a ×. It stays until a click opens the
    Console, the × or **Dismiss** in its context menu clears it, or the

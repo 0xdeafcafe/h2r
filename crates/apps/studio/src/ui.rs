@@ -28,7 +28,7 @@ mod layout;
 mod light;
 mod light_bake;
 mod mesh_ask;
-mod imports_panel;
+mod imports_page;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -750,7 +750,6 @@ impl Studio {
             "patches" | "generate" => Some(Drawer::Patches),
             "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
-            "imports" => Some(Drawer::Imports),
             "review" => Some(Drawer::Review),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
@@ -762,6 +761,8 @@ impl Studio {
         }
         match bare.as_str() {
             "browser" | "library" => frame::show_repository(app),
+            // Imports is a page of the strip, not a drawer tab.
+            "imports" => app.imports_show(true, None),
             "chat" => self.open_chat(),
             "game" | "viewport" => {
                 self.play.focus_level_game(app);
