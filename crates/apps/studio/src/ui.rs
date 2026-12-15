@@ -772,7 +772,6 @@ impl Studio {
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::Fields) => Context::Fields,
-            Some(interact::Panel::Browser) => Context::Browser,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -1070,14 +1069,14 @@ impl Studio {
                 }
                 C::Find => {
                     use interact::Panel;
-                    interact::find(match (interact::focused(), app.surface()) {
-                        (Some(Panel::Viewport), _) => Panel::Outliner,
-                        (Some(panel), _) => panel,
-                        (None, Surface::Tags) => Panel::Fields,
-                        (None, Surface::Scripts) => Panel::Scripts,
-                        (None, _) if map => Panel::Outliner,
-                        (None, _) => Panel::Browser,
-                    });
+                    // A search box on screen takes it (`interact::find_target`);
+                    // with none focused or drawn, the surface's panel.
+                    interact::find(interact::find_target(match app.surface() {
+                        Surface::Tags => Panel::Fields,
+                        Surface::Scripts => Panel::Scripts,
+                        _ if map => Panel::Outliner,
+                        _ => Panel::Page,
+                    }));
                 }
                 C::StepOut => {
                     // ImGui may already have dismissed a popup on this keypress.

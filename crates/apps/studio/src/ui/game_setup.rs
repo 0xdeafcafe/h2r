@@ -755,7 +755,9 @@ fn kind_plural(kind: RowKind) -> &'static str {
 /// read it all again.
 pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let width = ui.content_region_avail()[0];
-    theme::search(ui, "##game-content-search", "Search game content", &mut app.game_setup.content_query, width);
+    // Cmd+F: the page's search (`interact::find_target`).
+    let find = super::interact::find_asked(super::interact::Panel::Page);
+    theme::search_focus(ui, "##game-content-search", "Search game content", &mut app.game_setup.content_query, width, find);
     let counts: Vec<RowKind> = app.game_content_cached().iter().map(|r| r.kind).collect();
     let on = app.game_setup.content_kind;
     theme::section(ui, "Show");

@@ -2398,6 +2398,13 @@ fn keyboard_focus(ui: &Ui) -> bool {
 /// from x 26, and a ghost x at the right that clears it while it has
 /// text. Whether the text changed.
 pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
+    search_focus(ui, id, hint, text, width, false)
+}
+
+/// [`search`], taking the keyboard when `focus` (Cmd+F asked,
+/// `ui::interact::find_asked`): the input itself, not the clear button
+/// drawn before it.
+pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
     let w = width.max(60.0);
     let [x, y] = ui.cursor_screen_pos();
     let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
@@ -2420,6 +2427,9 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [26.0, (control_h() - FONT_SIZE) * 0.5]);
     push_colour(StyleColor::TextDisabled, FAINT);
     ui.set_next_item_width(w);
+    if focus {
+        ui.set_keyboard_focus_here();
+    }
     let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).build();
     pop_colours(1);
     pop_vars(1);

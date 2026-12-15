@@ -1768,7 +1768,7 @@ waits for the return to World.
 |---|---|---|
 | Cmd+Z, Shift+Cmd+Z (Cmd+Y) | Everywhere | Undo and redo in the front document |
 | Cmd+C, Cmd+X, Cmd+V, Cmd+D | A level; a field panel; the Browser (copy) | The clipboard, above |
-| Cmd+F | Everywhere | The keyboard goes to the focused panel's search box (the Scene list's, the Browser's, the field panel's, the Scripts list's) |
+| Cmd+F | Everywhere | The keyboard goes to a search box on screen (`ui::interact::find_target`): the focused panel's (the Scene list's, the field panel's, the Scripts list's), else the page's own (Game content's search, UI Screens' filter), else the surface's |
 | Delete, Backspace | A level | Delete the selection |
 | Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |
 | Esc | A field panel in the Tags tool | Back from the tag followed |

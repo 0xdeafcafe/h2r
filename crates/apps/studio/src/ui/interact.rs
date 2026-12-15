@@ -31,9 +31,12 @@ pub(crate) enum Panel {
     /// The window the World's viewport is drawn in ([`viewport`]).
     Viewport,
     Outliner,
-    Browser,
     Fields,
     Scripts,
+    /// The search box of the page in front (Game content's search, UI
+    /// Screens' filter): it takes Cmd+F when no focused panel has a search
+    /// of its own.
+    Page,
 }
 
 /// The field last clicked in a field panel: what Cmd+C, Cmd+V, Cmd+X and
@@ -121,6 +124,10 @@ struct State {
     /// The panel whose search box takes the keyboard, and the frames the
     /// request has left.
     find: Option<(Panel, u8)>,
+    /// The panels whose search box was drawn this frame ([`find_here`]).
+    searches: Vec<Panel>,
+    /// The same, of the frame before (whole).
+    searched: Vec<Panel>,
     field: Option<FieldPick>,
     /// The context the keys went to this frame.
     context: Option<Context>,
@@ -157,6 +164,7 @@ pub(crate) fn begin_frame(popup: bool) {
             Some((panel, left)) if left > 0 => Some((panel, left - 1)),
             _ => None,
         };
+        s.searched = std::mem::take(&mut s.searches);
     });
 }
 
@@ -191,6 +199,25 @@ pub(crate) fn context() -> Context {
     with(|s| s.context).unwrap_or(Context::Global)
 }
 
+/// Which search box Cmd+F goes to: the focused panel's when it drew one
+/// last frame, else the page's own search when one was drawn, else the
+/// focused panel (the World's viewport finds in the Outliner), else
+/// `fallback`, the surface's panel. A search box that is on screen always
+/// takes the key; it never goes to a panel with none.
+pub(crate) fn find_target(fallback: Panel) -> Panel {
+    with(|s| target(s.focused, &s.searched, fallback))
+}
+
+fn target(focused: Option<Panel>, searched: &[Panel], fallback: Panel) -> Panel {
+    match focused {
+        Some(Panel::Viewport) => Panel::Outliner,
+        Some(p) if searched.contains(&p) => p,
+        _ if searched.contains(&Panel::Page) => Panel::Page,
+        Some(p) => p,
+        None => fallback,
+    }
+}
+
 /// Cmd+F: `panel`'s search box takes the keyboard when it is next drawn.
 pub(crate) fn find(panel: Panel) {
     with(|s| s.find = Some((panel, 3)));
@@ -202,16 +229,27 @@ pub(crate) fn find_requested(panel: Panel) -> bool {
 
 /// Before a panel's search box: give it the keyboard if Cmd+F asked.
 pub(crate) fn find_here(ui: &Ui, panel: Panel) {
-    let asked = with(|s| match s.find {
-        Some((p, _)) if p == panel => {
-            s.find = None;
-            true
-        }
-        _ => false,
-    });
-    if asked {
+    if find_asked(panel) {
         ui.set_keyboard_focus_here();
     }
+}
+
+/// `panel`'s search box is drawn this frame: whether Cmd+F asked for it
+/// (the request is then taken). For a box that draws more than its input
+/// (`theme::search_focus`), which focuses the input itself.
+pub(crate) fn find_asked(panel: Panel) -> bool {
+    with(|s| {
+        if !s.searches.contains(&panel) {
+            s.searches.push(panel);
+        }
+        match s.find {
+            Some((p, _)) if p == panel => {
+                s.find = None;
+                true
+            }
+            _ => false,
+        }
+    })
 }
 
 /// A field panel's label was clicked.
@@ -704,12 +742,32 @@ mod tests {
         assert_eq!(dragged(), None);
     }
 
+    /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
+    /// focused panel's, else the page's (Game content, UI Screens).
+    #[test]
+    fn find_goes_to_a_search_box_on_screen() {
+        use Panel::*;
+        assert_eq!(target(None, &[Page], Scripts), Page, "Game content's search, nothing focused");
+        assert_eq!(target(Some(Fields), &[Page], Scripts), Page, "the focused panel has no search");
+        assert_eq!(target(Some(Fields), &[Fields, Page], Scripts), Fields);
+        assert_eq!(target(Some(Viewport), &[Page], Scripts), Outliner);
+        assert_eq!(target(Some(Scripts), &[], Scripts), Scripts);
+        assert_eq!(target(None, &[], Outliner), Outliner);
+        // Drawn this frame, it is last frame's to the next.
+        with(|s| *s = State::default());
+        with(|s| s.searches.push(Page));
+        begin_frame(false);
+        assert_eq!(find_target(Scripts), Page);
+        begin_frame(false);
+        assert_eq!(find_target(Scripts), Scripts, "no longer drawn");
+    }
+
     #[test]
     fn a_search_request_goes_to_its_panel_and_expires() {
         with(|s| *s = State::default());
-        find(Panel::Browser);
+        find(Panel::Page);
         begin_frame(false);
-        assert_eq!(with(|s| s.find.map(|f| f.0)), Some(Panel::Browser));
+        assert_eq!(with(|s| s.find.map(|f| f.0)), Some(Panel::Page));
         for _ in 0..4 {
             begin_frame(false);
         }

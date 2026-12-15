@@ -93,6 +93,8 @@ pub fn tree(
         super::new_tag::open(app, crate::app::assets::NewTagScope::Screens);
     }
     ui.set_next_item_width(-1.0);
+    // Cmd+F: the page's search (`interact::find_target`).
+    super::interact::find_here(ui, super::interact::Panel::Page);
     ui.input_text("##ui-filter", &mut st.filter)
         .hint(format!("{} Filter screens", icon::SEARCH))
         .build();
