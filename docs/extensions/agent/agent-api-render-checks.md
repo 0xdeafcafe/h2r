@@ -59,6 +59,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.particles` | read | `{filter?, limit?, sprites?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50); `sprites: true` adds each system's sheet and sprite table with each window's edges | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?, origin?, behind_surface?, sheet?, flags?, sequence?, sprites?}], surface_parts?}` |
 | `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb, source?}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
+| `world.pick` | read | `{x, y, unit?, view?, radius?}`: a window point as `render.pick` takes it; `radius` the window pixels round a light or flare that pick it (12) | `{frame, view, window, origin, direction, hit?, under, notes?}`: each a record `{id, key, kind, label, distance, point, hidden?, bsp?, cluster?, instance?, part?, triangle?, material?, shader?, transparent?, toggle?, handle?, definition?, source?, placement?, owner?, marker?, tested}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?, sky_sun?: {source, live_submits, tag_submits, moved_lights, direction}}`; `sky_sun` says which sun placed the sky's flares: `source` `live` when the sky lights that are the tag's sun were turned to the noted live sun for the submit, else `tag` |
 | `render.first_person` | read | none | `{seen, frame, outcome, detail?, missing?: {model, model_path?, load?}, instances: [{object, definition, definition_path?, model, model_path?, load?: {asked, tried, sends, loaded, pending, failed?, worker, phase?, tag?}, nodes, sections, parts: [{section, part, layer, shader, drawn, why?}], parts_drawn}], layers: [{layer, items}], submitted}` |
@@ -597,6 +598,40 @@ h2 agent render.parity '{"arm": true}'
   #   "shader":"levels\a30\shaders\wall","parts":[{"layer":3,"part":2,
   #   "toggle":"structure.cluster7.part2"}], ...}
   h2 agent render.toggle '{"name": "structure.cluster7.part2", "on": false}'
+  ```
+- **`world.pick`.** The one thing seen under a point of a view and what is
+  behind it, each a pick record naming its source: what Studio's World
+  hover and click ask ([world-pick.md](../../apps/studio/world-pick.md)).
+  Types and the ordering in `crates/extensions/agent-proto-render/src/world_pick.rs`
+  (`WorldPickParams`, `WorldPick`, `PickRecord`, `PickId`, `compose_picks`);
+  the source is `crates/extensions/game-render/src/world_pick_agent.rs`,
+  registered in the game's `agent_methods.rs` (gpu builds). It reads on
+  the call, nothing per frame.
+
+  | `kind` | From | Source fields |
+  |---|---|---|
+  | `cluster`, `instance` | `render.pick` with `transparents`: a structure hit, or a non-opaque part the ray crosses (`transparent`) | `bsp`, `cluster` or `instance` (placement), `part`, `triangle`, `material`, `shader`, `toggle` |
+  | `water` | the same, for a part the water renderer draws (`render_bridge::native_world::water_parts`) | as above |
+  | `object` | `render.pick`'s sphere hit | `handle`, `definition` |
+  | `light` | an active light of the guest's array whose origin is within `radius` window pixels (`lights_agent::picked_lights`) | `handle`, `definition` (the `ligh`), `source` (`placed`, `object`, `effect`), `placement`, `owner`, `marker` |
+  | `flare` | an active lens flare entry within `radius` (`render.flares`' entries) | `definition` (the lens) |
+  | `decal` | a decal quad of the last sealed frame | `cluster`, `definition` (the bitmap) |
+  | `sky` | nothing seen | `bsp` |
+
+  `hit` is a seen light or flare when there is one (not more than 0.25
+  behind the nearest opaque surface), else the nearest record, else the
+  sky. `under` is the rest, seen ones nearest first, then the `hidden`
+  ones behind the opaque hit. `id` is the record's two-word pick ID
+  (word 0: kind code in bits 24..32, the BSP in 16..24, the part in 0..16;
+  word 1: the owner, a water placement with bit 31 set), the texel layout
+  of an `Rg32Uint` pick target; `key` is the same as
+  `kind:xxxxxxxx:xxxxxxxx`. Effects and particles are not picked.
+
+  ```sh
+  h2 agent world.pick '{"x": 0.5, "y": 0.5}'
+  # hit: {"kind":"light","label":"Light · temple_beam (placed light 3)","key":"light:05000000:e9800005",
+  #   "definition":"levels\a30\lights\temple_beam","source":"placed","placement":3, ...}
+  # under: [{"kind":"cluster","label":"Cluster 4 · bsp 0 · wall shader", ...}]
   ```
 - **`render.flares`.** The lens flare array (`0x0051f40c`,
   [d3d-visibility.md](../../graphics/d3d-visibility.md)): every in-use

@@ -41,6 +41,8 @@ impl super::Studio {
         if selected {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }
+        // The World's pick and what is under it (`ui/world_pick.rs`).
+        super::world_pick::outliner_rows(ui, app);
         self.placement_picker(ui, app, actions, true);
         if !selected {
             self.placement_tools(ui, app, gpu, actions);

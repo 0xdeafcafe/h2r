@@ -51,6 +51,7 @@ mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
+mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;

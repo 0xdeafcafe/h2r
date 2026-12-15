@@ -89,6 +89,7 @@ pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
+pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod place_tools;
