@@ -201,7 +201,15 @@ pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str, player: bool) 
     let Some(file) = crate::map_slots::slot_file(path) else {
         return false;
     };
+    #[cfg(feature = "gpu")]
     let waits = crate::native_map::level_waits_for(vfs, &file, player);
+    // Without the native renderer there is no level reader to ask
+    // (`native_map`): the copy opens at once, as retail does.
+    #[cfg(not(feature = "gpu"))]
+    let waits = {
+        let _ = (vfs, &file, player);
+        false
+    };
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     match (&*held, waits) {
         (Some((p, _)), true) if p == path => {}
@@ -389,7 +397,7 @@ impl hooks::Feature for MapCopy {
                     && let Some(path) = opening_source(&*mem)
                 {
                     drop(mem);
-                    if let Some(vfs) = crate::native_map::mounted_vfs()
+                    if let Some(vfs) = mounted_vfs()
                         && source_waits(&vfs, &path, player_waits(ret))
                     {
                         // Both callers drop AL (the main loop at
@@ -430,7 +438,7 @@ impl hooks::Feature for MapCopy {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu"))]
 mod ready_tests;
 
 #[cfg(test)]
@@ -899,4 +907,16 @@ mod tests {
             );
         }
     }
+}
+
+/// The VFS the levels are mounted on, when a level reader is
+/// (`native_map::mounted_vfs`); none without the native renderer.
+#[cfg(feature = "gpu")]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    crate::native_map::mounted_vfs()
+}
+
+#[cfg(not(feature = "gpu"))]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    None
 }
