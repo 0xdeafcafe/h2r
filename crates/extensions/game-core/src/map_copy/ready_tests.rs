@@ -73,10 +73,21 @@ fn image(dir: &Path, id: &str, data: &[u8]) -> LevelImage {
 }
 
 /// A builder whose every image takes a second, as a job off the builds'
-/// lock; the jobs run, by level.
+/// lock; the jobs run: each one's level and the thread it ran on.
 struct Slow {
     images: HashMap<String, LevelImage>,
-    jobs: Arc<Mutex<HashMap<String, u32>>>,
+    jobs: Jobs,
+}
+
+type Jobs = Arc<Mutex<Vec<(String, String)>>>;
+
+/// The jobs run, by level.
+fn counts(jobs: &Jobs) -> HashMap<String, u32> {
+    let mut n = HashMap::new();
+    for (level, _) in jobs.lock().unwrap().iter() {
+        *n.entry(level.clone()).or_default() += 1;
+    }
+    n
 }
 impl LevelBuilds for Slow {
     fn id(&mut self, level: &str, _sandbox: &str) -> Result<Option<String>, String> {
@@ -90,7 +101,8 @@ impl LevelBuilds for Slow {
         let (img, jobs, level) = (self.images.get(level).cloned(), Arc::clone(&self.jobs), level.to_owned());
         Ok(Some(Box::new(move || {
             std::thread::sleep(Duration::from_secs(1));
-            *jobs.lock().unwrap().entry(level).or_default() += 1;
+            let thread = std::thread::current().name().unwrap_or("").to_owned();
+            jobs.lock().unwrap().push((level, thread));
             Ok(img)
         })))
     }
@@ -99,25 +111,25 @@ impl LevelBuilds for Slow {
 struct Rig {
     _dir: TempDir,
     vfs: Arc<Mutex<vfs::Vfs>>,
-    jobs: Arc<Mutex<HashMap<String, u32>>>,
+    jobs: Jobs,
     /// Each level's image bytes.
     data: HashMap<String, Vec<u8>>,
 }
 
-/// A disc of two campaign levels (`c0`, `c1`), each a store image that
+/// A disc of three campaign levels (`c0`, `c1`, `c2`), each a store image that
 /// takes a second to resolve, and a file that is no level, over the DVD
 /// of a VFS.
 fn rig(tag: &str) -> Rig {
     let dir = TempDir::new(tag);
     let (mut images, mut data) = (HashMap::new(), HashMap::new());
-    for (i, l) in ["c0", "c1"].iter().enumerate() {
+    for (i, l) in ["c0", "c1", "c2"].iter().enumerate() {
         std::fs::write(dir.0.join(format!("disc/maps/{l}.map")), vec![0xee; LEN]).unwrap();
         let d = bytes(i as u8 + 1);
         images.insert(l.to_string(), image(&dir.0, &format!("{l}id"), &d));
         data.insert(l.to_string(), d);
     }
     std::fs::write(dir.0.join("disc/maps/other.bin"), bytes(9)).unwrap();
-    let jobs = Arc::new(Mutex::new(HashMap::new()));
+    let jobs: Jobs = Arc::new(Mutex::new(Vec::new()));
     let builds = SharedBuilds(Arc::new(Mutex::new(Slow { images, jobs: Arc::clone(&jobs) })) as Arc<Mutex<dyn LevelBuilds>>);
     let backend = LevelMapBackend::new(
         vfs::DirDiscBackend::open(dir.0.join("disc")).unwrap(),
@@ -162,6 +174,8 @@ fn the_machine_holds_only_its_open_in_the_drawing_loops() {
     assert_eq!(opening_source(&other), None, "only state 1 opens");
     assert!(may_hold(MAIN_LOOP_RETURN) && may_hold(LOADING_LOOP_RETURN));
     assert!(!may_hold(0x0021_3fc5), "the flush loop opens at once");
+    assert!(player_waits(LOADING_LOOP_RETURN), "the loading screen is the player waiting");
+    assert!(!player_waits(MAIN_LOOP_RETURN), "the menu's prediction stays at background priority");
 }
 
 /// The menu's predictive copy asks for `c0` (state 1, `d:\maps\c0.map`):
@@ -180,7 +194,7 @@ fn a_held_copy_opens_its_level_without_the_game_waiting() {
     loop {
         assert!(Instant::now() < end, "c0 was never ready");
         let t = Instant::now();
-        let held = source_waits(&r.vfs, &path);
+        let held = source_waits(&r.vfs, &path, false);
         assert_eq!(read(&r.vfs, &other), bytes(9));
         worst = worst.max(t.elapsed());
         if !held {
@@ -197,8 +211,7 @@ fn a_held_copy_opens_its_level_without_the_game_waiting() {
     let took = t.elapsed();
     assert_eq!(got, r.data["c0"], "the image's bytes");
     assert!(took < Duration::from_millis(50), "the machine's open of c0 waited {took:?}");
-    let jobs = r.jobs.lock().unwrap().clone();
-    assert_eq!(jobs, HashMap::from([("c0".to_owned(), 1)]), "only the predicted level resolved");
+    assert_eq!(counts(&r.jobs), HashMap::from([("c0".to_owned(), 1)]), "only the predicted level resolved");
 }
 
 /// A donor map (the Forge hologram material's `00a_introduction`) read on
@@ -253,6 +266,58 @@ fn a_donor_map_read_when_ready_holds_up_no_game_read() {
     assert!(misses > 0, "the first look found c1 not ready");
     assert!(turns > 10, "the game thread ran while c1 resolved ({turns} turns)");
     assert!(worst < Duration::from_millis(50), "a game read waited {worst:?}");
+    assert_eq!(counts(&r.jobs), HashMap::from([("c1".to_owned(), 1)]), "only the asked level resolved");
+}
+
+/// The hook's looks at `level` from a call returning to `ret`, each frame
+/// with a game read of another file, until the level is ready: the frames
+/// held and the slowest frame.
+fn hold(r: &Rig, level: &str, ret: u32) -> (u32, Duration) {
+    let path = opening_source(&opening(&format!("d:\\maps\\{level}.map"))).unwrap();
+    let other = format!("{}\\maps\\other.bin", vfs::CDROM_DEVICE);
+    let end = Instant::now() + Duration::from_secs(60);
+    let (mut worst, mut frames) = (Duration::ZERO, 0);
+    loop {
+        assert!(Instant::now() < end, "{level} was never ready");
+        let t = Instant::now();
+        let held = source_waits(&r.vfs, &path, player_waits(ret));
+        assert_eq!(read(&r.vfs, &other), bytes(9));
+        worst = worst.max(t.elapsed());
+        if !held {
+            return (frames, worst);
+        }
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The loading screen's hold (`0x1639c2`) is the player waiting: its level
+/// (`c0`) resolves on a thread of its own at a load's priority
+/// (`vfs-level-open`), not behind the worker's background work. The main
+/// loop's prediction (`0x12b571`, `c1`) resolves on the background worker
+/// (`vfs-level-ahead`). A loading-screen hold of a level the worker already
+/// has in hand (`c2`, asked for by the menu first) raises the worker rather
+/// than resolving the level twice. Every frame stays under 50 ms.
+#[test]
+fn a_loading_screen_hold_resolves_at_load_priority_and_the_menus_at_background() {
+    let r = rig("urgent");
+    let (frames, worst) = hold(&r, "c0", LOADING_LOOP_RETURN);
+    assert!(frames > 10 && worst < Duration::from_millis(50), "c0: {frames} frames, worst {worst:?}");
+    let (frames, worst) = hold(&r, "c1", MAIN_LOOP_RETURN);
+    assert!(frames > 10 && worst < Duration::from_millis(50), "c1: {frames} frames, worst {worst:?}");
+
+    // The menu asks for c2; once the worker has it in hand, the loading
+    // screen holds it too.
+    let c2 = opening_source(&opening("d:\\maps\\c2.map")).unwrap();
+    assert!(source_waits(&r.vfs, &c2, player_waits(MAIN_LOOP_RETURN)));
+    std::thread::sleep(Duration::from_millis(300));
+    let (frames, worst) = hold(&r, "c2", LOADING_LOOP_RETURN);
+    assert!(frames > 5 && worst < Duration::from_millis(50), "c2: {frames} frames, worst {worst:?}");
+
     let jobs = r.jobs.lock().unwrap().clone();
-    assert_eq!(jobs, HashMap::from([("c1".to_owned(), 1)]), "only the asked level resolved");
+    let on = |level: &str| jobs.iter().filter(|(l, _)| l == level).map(|(_, t)| t.as_str()).collect::<Vec<_>>();
+    assert_eq!(on("c0"), ["vfs-level-open"], "the loading screen's level on its own thread");
+    assert_eq!(on("c1"), ["vfs-level-ahead"], "the menu's prediction on the background worker");
+    assert_eq!(on("c2"), ["vfs-level-ahead"], "a level in hand is raised, not resolved twice");
+    assert_eq!(jobs.len(), 3);
 }

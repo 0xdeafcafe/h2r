@@ -356,8 +356,18 @@ pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
 /// Holds the VFS lock for the look only, never across a resolve
 /// (docs/games/h1/asset-store.md, "Resolved ahead").
 pub fn level_waits(vfs: &Mutex<Vfs>, name: &str) -> bool {
+    level_waits_for(vfs, name, false)
+}
+
+/// [`level_waits`], with the ask urgent when `player` (the player waits for
+/// the level: `vfs::level_map::as_urgent`, a resolve at a load's priority)
+/// and at background priority otherwise.
+pub fn level_waits_for(vfs: &Mutex<Vfs>, name: &str, player: bool) -> bool {
     let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
-    vfs::level_map::as_background_reader(|| v.resolves_on_use(name) && v.prepare(name))
+    vfs::level_map::as_background_reader(|| {
+        v.resolves_on_use(name)
+            && if player { vfs::level_map::as_urgent(|| v.prepare(name)) } else { v.prepare(name) }
+    })
 }
 
 /// `open()` once the file `name` is ready ([`level_waits`]), else `None`

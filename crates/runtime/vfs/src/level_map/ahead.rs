@@ -171,6 +171,13 @@ struct State {
     /// Asked levels past [`READY_BYTES`], oldest first, at most [`SPARE`].
     spare: VecDeque<(String, Arc<Resolved>)>,
     worker: Worker,
+    /// The worker thread, once it runs: raised while the pair it has in
+    /// hand is one the player waits for ([`Ahead::want_now`]).
+    worker_thread: Option<background::ThreadRef>,
+    /// The pair the worker is resolving now.
+    worker_pair: Option<(String, String)>,
+    /// The worker's raise, ended as its resolve ends.
+    raised: Option<background::Raised>,
     closed: bool,
 }
 
@@ -256,6 +263,7 @@ impl Shared {
     /// and kept; idle, it looks again every [`POLL`] or when woken.
     fn run(self: Arc<Self>) {
         let mut st = self.lock();
+        st.worker_thread = Some(background::current_thread());
         loop {
             if st.closed {
                 return;
@@ -280,9 +288,13 @@ impl Shared {
                 continue;
             };
             st.working.insert(pair.clone());
+            st.worker_pair = Some(pair.clone());
             drop(st);
             let r = Arc::new(resolve(&self.builds, self.raw.clone(), &pair.0, &pair.1));
             st = self.lock();
+            st.worker_pair = None;
+            // Ended before the thread can exit (`closed`).
+            st.raised = None;
             st.working.remove(&pair);
             self.offer(&mut st, &pair.0, &r);
             self.changed.notify_all();
@@ -412,6 +424,67 @@ impl Ahead {
         st.queue.retain(|l| l != level);
         st.queue.push_front(level.to_owned());
         s.changed.notify_all();
+    }
+
+    /// [`Ahead::want`] for a level the player waits for (the loading
+    /// screen's copy, [`super::as_urgent`]): resolved now on a thread of
+    /// its own at a load's priority, not queued behind the worker's
+    /// background work, and kept until it is read. When the worker already
+    /// has it in hand, the worker is raised to that priority until its
+    /// resolve ends; another thread's resolve already runs at it.
+    pub fn want_now(&self, level: &str) {
+        let s = &self.shared;
+        let mut st = s.lock();
+        s.fill(&mut st);
+        let Some((sandbox, _)) = st.filled.clone() else { return };
+        if st.found(level, &sandbox).is_some() {
+            return;
+        }
+        st.asked.insert(level.to_owned());
+        let pair = (level.to_owned(), sandbox);
+        if st.working.contains(&pair) {
+            if st.worker_pair.as_ref() == Some(&pair)
+                && st.raised.is_none()
+                && let Some(thread) = st.worker_thread
+            {
+                st.raised = Some(background::raise_to_load(thread));
+            }
+            return;
+        }
+        if st.worker == Worker::Inline {
+            // The caller resolves it at its open.
+            return;
+        }
+        st.queue.retain(|l| l != level);
+        st.working.insert(pair.clone());
+        drop(st);
+        let shared = Arc::clone(s);
+        let mine = pair.clone();
+        let spawned = std::thread::Builder::new()
+            .name("vfs-level-open".into())
+            .spawn(move || {
+                background::load_current();
+                // A panic still ends the job, or the level stays "in hand"
+                // and its holder never sees it ready.
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    resolve(&shared.builds, shared.raw.clone(), &mine.0, &mine.1)
+                }))
+                .unwrap_or_else(|_| Resolved {
+                    sandbox: mine.1.clone(),
+                    id: None,
+                    outcome: Outcome::Failed("its build stopped with a panic".into()),
+                });
+                let r = Arc::new(r);
+                let mut st = shared.lock();
+                st.working.remove(&mine);
+                shared.offer(&mut st, &mine.0, &r);
+                shared.changed.notify_all();
+            });
+        if let Err(e) = spawned {
+            eprintln!("level maps: no thread to resolve {level} on now, it waits its turn: {e}");
+            s.lock().working.remove(&pair);
+            self.want(level);
+        }
     }
 
     fn on_own_thread(&self, level: &str, sandbox: &str) -> Resolved {

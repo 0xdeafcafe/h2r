@@ -178,6 +178,14 @@ pub fn may_hold(ret: u32) -> bool {
     ret == MAIN_LOOP_RETURN || ret == LOADING_LOOP_RETURN
 }
 
+/// Whether the player waits on a held open from a call returning to
+/// `ret`: the loading screen's (`0x1639c2`), whose level resolves at a
+/// load's priority (`vfs::level_map::as_urgent`). The main loop's
+/// (`0x12b571`, the menu's predictive copy) resolves at background priority.
+pub fn player_waits(ret: u32) -> bool {
+    ret == LOADING_LOOP_RETURN
+}
+
 /// The source the machine holds for, and since when: one line as the hold
 /// starts and one as it ends.
 static HELD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
@@ -186,13 +194,14 @@ static HELD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync:
 /// should wait a frame: its VFS file is a store level not resolved yet,
 /// now asked for (`native_map::level_waits` over `vfs`), so the level
 /// backend's worker resolves it while the game draws, and the step runs
-/// once it is ready. A path with no VFS file of ours, or one that cannot
-/// be made ready off the VFS lock, never waits here.
-pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str) -> bool {
+/// once it is ready. With `player` (the player waits, [`player_waits`]) the
+/// level resolves at a load's priority. A path with no VFS file of ours,
+/// or one that cannot be made ready off the VFS lock, never waits here.
+pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str, player: bool) -> bool {
     let Some(file) = crate::map_slots::slot_file(path) else {
         return false;
     };
-    let waits = crate::native_map::level_waits(vfs, &file);
+    let waits = crate::native_map::level_waits_for(vfs, &file, player);
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     match (&*held, waits) {
         (Some((p, _)), true) if p == path => {}
@@ -381,7 +390,7 @@ impl hooks::Feature for MapCopy {
                 {
                     drop(mem);
                     if let Some(vfs) = crate::native_map::mounted_vfs()
-                        && source_waits(&vfs, &path)
+                        && source_waits(&vfs, &path, player_waits(ret))
                     {
                         // Both callers drop AL (the main loop at
                         // `0x12b571`, the loading loop's `SwitchToThread`

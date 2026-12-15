@@ -623,13 +623,13 @@ A store level resolves when the VFS first opens it, which takes 4 to 5 s
 for a Halo 2 campaign level. On the main loop that wait is the game
 thread's.
 
-**The fix: `map-copy.ready`** (on by default; `map_copy::source_waits`,
-`opening_source`, `may_hold`). The `map-copy` hook checks the call
+**The hold: `map-copy.ready`** (on by default; `map_copy::source_waits`,
+`opening_source`, `may_hold`, `player_waits`). The `map-copy` hook checks the call
 before it runs:
 
 1. The machine is in state 1, and the call returns to the main loop
    (`0x12b571`) or the loading screen (`0x1639c2`).
-2. `native_map::level_waits` looks at the source's VFS file as a
+2. `native_map::level_waits_for` looks at the source's VFS file as a
    background reader.
 3. If the file is a store level that is not ready, the hook asks for it
    (`Vfs::prepare`) and returns AL 0 without stepping. Both callers drop
@@ -637,8 +637,15 @@ before it runs:
 4. The loop draws and calls again next frame. When the level is ready,
    the step opens it without waiting.
 
-Only the requested level resolves, on the DVD level backend's worker
-([asset-store.md](../games/h1/asset-store.md#resolved-ahead)). The flush
+Only the requested level resolves
+([asset-store.md](../games/h1/asset-store.md#resolved-ahead)):
+
+| Held from | Who waits | The level resolves |
+|---|---|---|
+| The main loop (`0x12b571`) | nobody: a prediction | on the DVD level backend's worker, at background QoS |
+| The loading screen (`0x1639c2`) | the player | urgently (`vfs::level_map::as_urgent`), on a `vfs-level-open` thread at a load's QoS; a level the worker already has in hand raises the worker instead |
+
+The flush
 loop `0x213fa0` steps back to back with nothing drawn, so its call opens
 at once, as retail's does. A path that is not a store level, or that
 cannot be made ready off the VFS lock, is never held. Each hold logs one
