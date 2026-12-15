@@ -95,6 +95,7 @@ Other waste goes where it is made, not in the sweep:
 | the `.tmp` of a texture pack, water pack or lightmap bundle whose write or rename failed | at once | `level_packs::write_whole` |
 | a Halo 3 level's `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders its last complete import did not write | after that import ([import.md](../../games/h3/import.md), "Stale BSP folders") | `h3_import::h3_store_bsp_dirs` |
 | the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` | after a Halo 1 store import, for each campaign level the store holds ([asset-store.md](../../games/h1/asset-store.md), "Import CLI") | `cmd_h1::h1_store_import::drop_converted_maps` |
+| a Halo 1 or Halo 3 tag variant (`<key>~<hash>`) no level entry and no current index line names, and a `<name>.tmp<n>` a stopped store write left under `<data>/tags/tags/<game>/` or `<data>/tags/<game>/` | after each import's last commit, once an hour old ([asset-store.md](../../games/h1/asset-store.md), "Superseded versions") | `h1_store::Store::sweep` |
 
 #### The packages cache
 

@@ -158,6 +158,9 @@ struct Shared {
     cfg: HostConfig,
     listen_addr: Option<SocketAddr>,
     service_name: Option<String>,
+    /// The TLS key fingerprint the LAN listener presents (`lan::Server::pin`):
+    /// `host pair-code` checks a code pins it.
+    lan_pin: Option<String>,
     inner: Mutex<Inner>,
     cv: Condvar,
     transfers: Transfers,
@@ -199,6 +202,7 @@ pub fn serve(cfg: HostConfig) -> Result<()> {
         .transpose()?;
     let listen_addr = lan.as_ref().map(|(addr, _, _)| *addr);
     let service_name = lan.as_ref().and_then(|(_, name, _)| name.clone());
+    let lan_pin = authority.as_ref().map(lan::Server::pin);
     let listener = bind(&cfg.socket)?;
     let _advertisement = match (&service_name, listen_addr) {
         (Some(name), Some(addr)) => Some(discovery::advertise(name, addr.port())?),
@@ -209,6 +213,7 @@ pub fn serve(cfg: HostConfig) -> Result<()> {
         cfg,
         listen_addr,
         service_name,
+        lan_pin,
         inner: Mutex::new(Inner::default()),
         cv: Condvar::new(),
         transfers: Transfers::default(),
@@ -762,6 +767,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
                 "memory_pressure": pressure,
                 "listen": sh.listen_addr,
                 "name": sh.service_name,
+                "lan_pin": sh.lan_pin,
                 "root": cfg.root,
                 "repo": cfg.repo,
                 "disc": cfg.disc,

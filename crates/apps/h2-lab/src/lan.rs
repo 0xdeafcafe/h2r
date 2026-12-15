@@ -52,6 +52,13 @@ pub fn new_pairing(root: &Path) -> Result<String> {
     Ok(pair_code(pin, secret))
 }
 
+/// The TLS public key fingerprint a host serving `root` presents, in hex:
+/// what a pairing code for `root` pins.
+pub fn pin(root: &Path) -> Result<String> {
+    let (pin, _) = tls::identity(Store::new(root)?.identity()?)?;
+    Ok(crate::proto::to_hex(&pin))
+}
+
 pub fn revoke(root: &Path) -> Result<()> {
     Store::new(root)?.revoke()?;
     service::access_event(root, "pairing revoked locally");
@@ -60,6 +67,7 @@ pub fn revoke(root: &Path) -> Result<()> {
 
 pub struct Server {
     root: PathBuf,
+    pin: Key,
     store: Arc<Store>,
     tls: Arc<rustls::ServerConfig>,
     connections: Arc<AtomicUsize>,
@@ -70,15 +78,21 @@ pub struct Server {
 impl Server {
     pub fn new(root: &Path) -> Result<Self> {
         let store = Arc::new(Store::new(root)?);
-        let (_, tls) = tls::identity(store.identity()?)?;
+        let (pin, tls) = tls::identity(store.identity()?)?;
         Ok(Self {
             root: root.to_owned(),
+            pin,
             store,
             tls,
             connections: Arc::new(AtomicUsize::new(0)),
             handshakes: Arc::default(),
             attempts: Mutex::default(),
         })
+    }
+
+    /// The TLS key fingerprint this server presents, in hex ([`pin`]).
+    pub fn pin(&self) -> String {
+        crate::proto::to_hex(&self.pin)
     }
 
     /// Reserve capacity before starting a socket worker. The accept loop drops

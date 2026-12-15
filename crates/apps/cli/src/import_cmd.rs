@@ -20,7 +20,7 @@
 //! (multiplayer first, then campaign) for after boot ([`at_start`],
 //! `Defer::Stale`): they convert one at a time in the background ([`crate::import_later`]), each
 //! through [`levels_later`], a picked one first (docs/games/h3/import.md,
-//! "After boot"). `H2_IMPORT_WAIT` on converts them before boot.
+//! "After boot"). Only with `H2_IMPORT_LATER` on; unset, they convert before boot.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -92,15 +92,15 @@ fn start_enabled_with(no_flag: bool, env: Option<&str>) -> bool {
     !no_flag && !off
 }
 
-/// Whether the start leaves stale campaign levels for after boot: not with
-/// `H2_IMPORT_WAIT` set to `1`, `true`, `yes` or `on`, which converts every
-/// stale level before boot.
+/// Whether the start leaves stale Halo 3 maps for after boot: only with
+/// `H2_IMPORT_LATER` set to `1`, `true`, `yes` or `on`. Unset, every stale
+/// map converts before boot: a background conversion slows the game.
 pub fn start_defers() -> bool {
-    start_defers_with(std::env::var("H2_IMPORT_WAIT").ok().as_deref())
+    start_defers_with(std::env::var("H2_IMPORT_LATER").ok().as_deref())
 }
 
 fn start_defers_with(env: Option<&str>) -> bool {
-    !env.is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_ascii_lowercase().as_str()))
+    env.is_some_and(|v| ["1", "true", "yes", "on"].contains(&v.trim().to_ascii_lowercase().as_str()))
 }
 
 /// The disc folder's snapshot for the game disc `disc`. The start and the
@@ -384,11 +384,11 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_switch_converts_campaign_levels_before_boot() {
-        assert!(start_defers_with(None));
-        assert!(start_defers_with(Some("0")));
-        assert!(!start_defers_with(Some("1")));
-        assert!(!start_defers_with(Some(" On ")));
+    fn stale_maps_convert_before_boot_unless_the_later_switch_is_on() {
+        assert!(!start_defers_with(None));
+        assert!(!start_defers_with(Some("0")));
+        assert!(start_defers_with(Some("1")));
+        assert!(start_defers_with(Some(" On ")));
     }
 
     #[test]
