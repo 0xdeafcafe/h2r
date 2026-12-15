@@ -7,7 +7,8 @@
 use map::FourCC;
 use map_pc::PcKind;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use tags::geometry::{BlockResource, ResourceKind};
+use map::TagId;
+use tags::geometry::{BlockResource, GeometryBlockInfo, LoadedBlock, ResourceKind};
 use tags::geometry_write::EncodedSection;
 use tags::pc_bitmap::{self, Image, PaletteFit};
 use tags::pc_geometry::{self, Packing};
@@ -362,6 +363,7 @@ fn convert(
         bump_palette,
         lightmap,
         read: HashMap::new(),
+        original: tree.raws.clone(),
         tree: tree.clone(),
         made: Vec::new(),
         approximated: Vec::new(),
@@ -396,6 +398,8 @@ struct Cx<'a, 'p> {
     /// The source bytes of each raw read so far, by index (a raw two
     /// fields name is read once).
     read: HashMap<u32, Vec<u8>>,
+    /// The tree's raws before any was replaced: what `read` holds.
+    original: Vec<RawRes>,
     tree: Tree,
     made: Vec<(RawRes, Vec<u8>)>,
     /// [`Resources::approximated`].
@@ -476,17 +480,24 @@ impl<'p> Cx<'_, 'p> {
 
     /// Raw `index` becomes `bytes`, a local resource; the length.
     fn replace(&mut self, index: u32, bytes: Vec<u8>) -> Result<u32> {
+        let new = self.made_resource(bytes)?;
+        let len = new.len;
+        self.tree.raws[index as usize] = new;
+        Ok(len)
+    }
+
+    /// `bytes` as a local resource the conversion made.
+    fn made_resource(&mut self, bytes: Vec<u8>) -> Result<RawRes> {
         let len = u32::try_from(bytes.len()).map_err(|_| self.invalid("a converted resource exceeds 4 GiB"))?;
         let new = RawRes {
             origin: Origin::Local,
             len,
             hash: sha256(&bytes),
         };
-        self.tree.raws[index as usize] = new.clone();
         if !self.made.iter().any(|(r, _)| r.hash == new.hash) {
-            self.made.push((new, bytes));
+            self.made.push((new.clone(), bytes));
         }
-        Ok(len)
+        Ok(new)
     }
 
     /// Every image of a `bitm`: each LOD through `pc_bitmap`, its length
@@ -619,6 +630,12 @@ impl<'p> Cx<'_, 'p> {
     /// block: through `pc_geometry`, its sizes and table following the new
     /// bytes. `mode` sections give their compression flags; `sbsp` water
     /// definitions' sections also change their indices.
+    ///
+    /// A tree read from a cache file names one table node (and one raw)
+    /// from every info whose table (or block) has the same bytes. So every
+    /// table and block is read before any is written, an info whose new
+    /// table or block differs from what its node or raw already took gets
+    /// a node or raw of its own, and every info is parsed back at the end.
     fn geometry(&mut self, group: FourCC) -> Result<()> {
         let root = &self.tree.nodes[0];
         let sections = if group == MODE { block_at(root, MODE_SECTIONS_AT) } else { None };
@@ -640,13 +657,118 @@ impl<'p> Cx<'_, 'p> {
                 }
             }
         }
+        let mut done = Vec::with_capacity(infos.len());
         for (n, o, r, table, owner) in infos {
-            self.block(n, o, r, table, owner)?;
+            if let Some(d) = self.block(n, o, r, table, owner)? {
+                done.push(d);
+            }
+        }
+        // What each table node and raw already holds: the table bytes, and
+        // the new block's hash (`None`: the bytes as read).
+        let mut tables: HashMap<usize, Vec<u8>> = HashMap::new();
+        let mut raws: HashMap<u32, Option<[u8; 32]>> = HashMap::new();
+        for d in &done {
+            let table: Vec<u8> = d.new.resources.iter().flat_map(BlockResource::encode).collect();
+            let count = u32::try_from(d.new.resources.len()).map_err(|_| self.invalid(format!("{}: too many resources", d.place())))?;
+            match tables.get(&d.table) {
+                None => {
+                    let t = &mut self.tree.nodes[d.table];
+                    t.bytes = table.clone();
+                    t.count = count;
+                    tables.insert(d.table, table);
+                }
+                Some(held) if *held == table => {}
+                Some(_) => {
+                    let mut own = self.tree.nodes[d.table].clone();
+                    own.bytes = table;
+                    own.count = count;
+                    let at = u32::try_from(self.tree.nodes.len()).map_err(|_| self.invalid("too many nodes"))?;
+                    self.tree.nodes.push(own);
+                    repoint(&mut self.tree.nodes[d.n], d.o + RESOURCES_AT, Value::Block(at));
+                }
+            }
+            let want = d.changed.then(|| sha256(&d.new.block));
+            match raws.get(&d.raw) {
+                None => {
+                    if d.changed {
+                        self.replace(d.raw, d.new.block.clone())?;
+                    }
+                    raws.insert(d.raw, want);
+                }
+                Some(held) if *held == want => {}
+                Some(_) => {
+                    let res = if d.changed { self.made_resource(d.new.block.clone())? } else { self.original[d.raw as usize].clone() };
+                    let at = u32::try_from(self.tree.raws.len()).map_err(|_| self.invalid("too many raws"))?;
+                    self.tree.raws.push(res);
+                    repoint(&mut self.tree.nodes[d.n], d.o, Value::Raw(at));
+                }
+            }
+            if d.changed {
+                let len = d.new.block.len() as u32;
+                let b = &mut self.tree.nodes[d.n].bytes;
+                put_u32(b, (d.o + BLOCK_SIZE_AT) as usize, len);
+                put_u32(b, (d.o + SECTION_SIZE_AT) as usize, d.new.section_size);
+                put_u32(b, (d.o + RESOURCE_SIZE_AT) as usize, d.new.resource_size);
+                put_u32(b, (d.o + RESOURCES_AT) as usize, count);
+            }
+        }
+        for d in &done {
+            self.reads_back(d.n, d.o).map_err(|e| self.invalid(format!("{}: does not read back: {e}", d.place())))?;
         }
         Ok(())
     }
 
-    fn block(&mut self, n: usize, o: u32, r: u32, table: usize, owner: Owner) -> Result<()> {
+    /// The section block info at `o` of node `n`, as the tree now holds it,
+    /// parsed with `LoadedBlock::parse` against the bytes its raw names.
+    fn reads_back(&self, n: usize, o: u32) -> std::result::Result<(), String> {
+        let node = &self.tree.nodes[n];
+        let word = |at: u32| u32_at(&node.bytes, (o + at) as usize);
+        let r = raw_at(node, o).ok_or("its raw field is gone")?;
+        let table = block_at(node, o + RESOURCES_AT).ok_or("its resource table is gone")?;
+        let t = self.tree.nodes.get(table as usize).ok_or("its resource table names no node")?;
+        let resources = t
+            .bytes
+            .chunks_exact(BlockResource::SIZE)
+            .take(t.count as usize)
+            .map(resource)
+            .collect::<Option<Vec<_>>>()
+            .ok_or("unknown block resource kind")?;
+        let hash = self.tree.raws.get(r as usize).ok_or("its raw is not in the tree")?.hash;
+        let mut bytes = self
+            .made
+            .iter()
+            .find(|(m, _)| m.hash == hash)
+            .map(|(_, b)| b)
+            .or_else(|| {
+                self.original
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, x)| x.hash == hash)
+                    .find_map(|(i, _)| self.read.get(&(i as u32)))
+            })
+            .ok_or("its bytes were neither read nor made")?
+            .clone();
+        let block_size = word(BLOCK_SIZE_AT);
+        bytes.truncate(block_size as usize);
+        let info = GeometryBlockInfo {
+            block: None,
+            block_size,
+            section_size: word(SECTION_SIZE_AT),
+            resource_size: word(RESOURCE_SIZE_AT),
+            resources,
+            owner: TagId::NULL,
+            runtime_block_offset: 0,
+            runtime_loaded: 0,
+            unknown_1f: 0,
+            runtime_cache_handle: u32::MAX,
+        };
+        LoadedBlock::parse(&info, bytes).map(drop).map_err(|e| e.to_string())
+    }
+
+    /// The section block of the info at `o` of node `n` (raw `r`, resource
+    /// table node `table`) through `pc_geometry`, nothing written. `None`
+    /// when the raw is not a section block.
+    fn block(&mut self, n: usize, o: u32, r: u32, table: usize, owner: Owner) -> Result<Option<Converted>> {
         let node = &self.tree.nodes[n];
         let word = |at: u32| u32_at(&node.bytes, (o + at) as usize);
         let (block_size, section_size, resource_size) = (word(BLOCK_SIZE_AT), word(SECTION_SIZE_AT), word(RESOURCE_SIZE_AT));
@@ -667,7 +789,7 @@ impl<'p> Cx<'_, 'p> {
             .ok_or_else(|| self.invalid(format!("{place}: unknown block resource kind")))?;
         let bytes = self.source(r, block_size)?;
         if !is_section(&bytes) {
-            return Ok(());
+            return Ok(None);
         }
         let old = EncodedSection {
             block: bytes,
@@ -682,20 +804,40 @@ impl<'p> Cx<'_, 'p> {
             (Way::ToXbox, _) => pc_geometry::from_pc(&old, packing),
         }
         .map_err(|e| self.invalid(format!("{place}: {e}")))?;
-        if new == old {
-            return Ok(());
-        }
-        let count = u32::try_from(new.resources.len()).map_err(|_| self.invalid(format!("{place}: too many resources")))?;
-        let len = self.replace(r, new.block)?;
-        let b = &mut self.tree.nodes[n].bytes;
-        put_u32(b, (o + BLOCK_SIZE_AT) as usize, len);
-        put_u32(b, (o + SECTION_SIZE_AT) as usize, new.section_size);
-        put_u32(b, (o + RESOURCE_SIZE_AT) as usize, new.resource_size);
-        put_u32(b, (o + RESOURCES_AT) as usize, count);
-        let t = &mut self.tree.nodes[table];
-        t.bytes = new.resources.iter().flat_map(BlockResource::encode).collect();
-        t.count = count;
-        Ok(())
+        Ok(Some(Converted {
+            n,
+            o,
+            raw: r,
+            table,
+            changed: new != old,
+            new,
+        }))
+    }
+}
+
+/// One geometry block info's section, converted and not yet written.
+struct Converted {
+    /// The node and offset of the info.
+    n: usize,
+    o: u32,
+    /// The raw and the resource table node the info names, as read.
+    raw: u32,
+    table: usize,
+    /// The new section (the old one when `changed` is false).
+    new: EncodedSection,
+    changed: bool,
+}
+
+impl Converted {
+    fn place(&self) -> String {
+        format!("geometry block at node {} {:#x}", self.n, self.o)
+    }
+}
+
+/// The field at `at` of `node` now names `value`.
+fn repoint(node: &mut Node, at: u32, value: Value) {
+    if let Some((_, v)) = node.fields.iter_mut().find(|(o, _)| *o == at) {
+        *v = value;
     }
 }
 

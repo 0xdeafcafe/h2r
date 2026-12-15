@@ -235,6 +235,8 @@ The result is a `Resources`: the tag, and each resource made with the
 | other P8 to Vista, palette given | widened through the same palette as P8 bump, and listed in `Resources::approximated` (the stage that samples it is not known from the tag; [pc-bitmaps.md](pc-bitmaps.md#p8-on-vista)) |
 | other P8 to Vista, no palette | refused, naming the tag and `h2 cache export --disc` |
 | A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
+| Block infos naming one table node or raw (a tree read from a cache file) | each converted against the table and block as read; one whose new table or block differs gets a node or raw of its own ([pc-geometry.md](pc-geometry.md#rules-and-limits)) |
+| A block info that does not parse against its new block (`LoadedBlock::parse`) | refused, naming the tag, the node and the info's offset |
 | A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
 | A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |
 | Unchanged bytes, a raw that is not a geometry block, a group outside the six, a tag with no raws, an alias | left as it is |
