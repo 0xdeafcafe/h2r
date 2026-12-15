@@ -190,8 +190,8 @@ mod tests {
     /// part, whatever their depths.
     #[test]
     fn the_effects_draw_after_a_near_halo_3_glass_panel() {
-        let world = [(Owner::Cluster(0), 0u8)];
-        let glass = (Owner::Cluster(4), 2u8);
+        let world = [(Owner::Cluster(0), 0u32)];
+        let glass = (Owner::Cluster(4), 2u32);
         let mut keys = vec![SortKey { class: 3, depth: -30.0, tie: 0, plane: None, position: [0.0; 3] }];
         keys.push(SortKey { class: h3_render::world::SORT_CLASS, depth: -0.5, tie: 0, plane: None, position: [0.0; 3] });
         let mut order = transparent_order(&keys, [0.0; 3]);
