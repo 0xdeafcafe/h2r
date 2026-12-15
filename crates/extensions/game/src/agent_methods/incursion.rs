@@ -27,6 +27,8 @@ use crate::{agent_glue, editor_bots, hud_kit};
 
 mod adviser;
 mod announcer;
+#[cfg(any(feature = "gpu", test))]
+mod headlights;
 mod native;
 mod objective;
 mod score;
@@ -907,6 +909,8 @@ fn apply(
 }
 
 pub(super) fn install(agent: &Agent, calls: Shared) {
+    #[cfg(feature = "gpu")]
+    headlights::install(agent);
     let slot = Arc::new(Mutex::new(None::<Encounter>));
     let status = Arc::clone(&slot);
     let status_calls = calls.clone();

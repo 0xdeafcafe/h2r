@@ -44,6 +44,13 @@ and the map has no saved hour, sun direction or schedule. It starts at
 14:00, reaches 18:00 after two game minutes, midnight after five and
 06:00 after eight. A full day takes twelve game minutes.
 
+In private Incursion the Warthog's front lamps and projected beam follow
+driver power once the sky reaches 55% night. Below 35% night, or when
+the clock stops controlling the sun, the original flashlight setting
+applies again. The gap keeps the lights steady through twilight.
+The host changes only the Warthog's headlight function in
+`crates/extensions/game/src/agent_methods/incursion/headlights.rs`.
+
 Pausing holds the clock. Each new destination shares the same clock.
 **Map default** keeps the original sun or the saved environment. A saved fixed hour,
 dragged sun, cycle or script takes precedence in Incursion even with
