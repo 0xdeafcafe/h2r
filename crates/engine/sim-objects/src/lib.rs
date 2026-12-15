@@ -89,6 +89,7 @@ pub mod trail_spawn;
 pub mod transforms;
 pub mod unit;
 pub mod unit_part;
+pub mod unit_slots;
 pub mod unit_update;
 pub mod unit_import;
 pub mod object_position;

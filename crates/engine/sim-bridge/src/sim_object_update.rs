@@ -8,9 +8,9 @@
 //! |---|---|---|---|---|
 //! | `bc470` (`OBJECT_PRE_UPDATE`) | stack: object; `ebx`, `edx` reach `bba20`, `a9570`; `ret 4` | `al` (all of `eax` retail's) | `pre` | `bba20`, `a9570`, `1cd4e0`, `108c60`, `d5de0`, `be8e0`, `1ced00`; itself as Rust for the children |
 //! | `bc820` (`OBJECT_POST_UPDATE`) | stack: object; `ret 4` | `be1d0`'s `eax` | `post` | `bc5e0`, `bd090`, `1d3920`, `bdef0`, `bef30`, `be1d0`; `108cd0` and itself as Rust |
-//! | `108cd0` (`OBJECT_TYPE_POST_UPDATE`) | `edi` object; `ret` | the terminating entry's address | `type_post_update` | slot `+44`; `118b80` (creature) as Rust through `CreatureCalls::nested` |
-//! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c`; `f0f50`, `107000` as Rust |
-//! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
+//! | `108cd0` (`OBJECT_TYPE_POST_UPDATE`) | `edi` object; `ret` | the terminating entry's address | `type_post_update` | slot `+44`; `dd990` (biped) as Rust through `BipedCalls::nested`, `118b80` (creature) through `CreatureCalls::nested` |
+//! | `109050` (`OBJECT_TYPE_POSE`) | `ebx` object; stack: s0, s1, s2; `ret c` | the terminating entry's address | `type_pose` | slot `+6c`; `112070`, `f0f50`, `107000` as Rust |
+//! | `1090d0` (`OBJECT_TYPE_AFTER_ROOT`) | `ebx` object; stack: matrix; `ret 4` | the terminating entry's address | `type_after_root` | slot `+70`; `112dc0`, `10a390` as Rust (`142a60` through `sim_anim::skeleton::compose`) |
 //!
 //! Callers left: the typed walks (`sim_walks`) call `bc470` and `bc820` as
 //! guest calls; `bd090` (the `sim_objects::pose` body) calls `1090d0`; the
@@ -25,10 +25,12 @@ use hooks::Builder;
 use sim_anim::skeleton::compose;
 use sim_core::det::Fp;
 use sim_core::math::NodeMatrix;
+use sim_objects::biped::post::update as biped_post;
 use sim_objects::creature;
 use sim_objects::object_update::{self, UpdateHost};
 
 use crate::callouts::call;
+use crate::sim_biped::BipedCalls;
 use crate::sim_creature::CreatureCalls;
 use crate::typed_entries::TypedEntries;
 
@@ -56,11 +58,11 @@ pub const REPLACED: [&points::Point; 5] = [
 pub const GUEST_CALLS: &[u32] = &object_update::GUEST_CALLS;
 
 /// This module's row in the typed entry registry (`crate::typed_entries`);
-/// the slot kernels the dispatchers run as Rust make the pose slots' and
-/// the creature's guest calls.
+/// the slot kernels the dispatchers run as Rust make the pose slots', the
+/// unit slots', the biped's and the creature's guest calls.
 pub const TYPED: TypedEntries = TypedEntries {
     entries: &[(LABEL, &REPLACED)],
-    calls: &[GUEST_CALLS, crate::sim_poses_crate::GUEST_CALLS, crate::sim_creature::CALLS],
+    calls: &[GUEST_CALLS, crate::sim_poses_crate::GUEST_CALLS, crate::sim_biped::CALLS, crate::sim_creature::CALLS],
     install,
 };
 
@@ -102,6 +104,11 @@ impl UpdateHost for Host {
     async fn creature_post_update(&mut self, entry: u32, object: u32) {
         let mut host = CreatureCalls::nested(self.cx.clone(), entry, creature::POST_FRAME);
         creature::post_update(&mut host, object).await;
+    }
+    async fn biped_post_update(&mut self, entry: u32, object: u32) {
+        let mut host = BipedCalls::nested(self.cx.clone(), entry, object);
+        biped_post::post_update(&mut host, object).await;
+        host.finish();
     }
 }
 

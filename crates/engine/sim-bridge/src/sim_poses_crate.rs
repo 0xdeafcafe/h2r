@@ -1,7 +1,8 @@
-//! Typed entries for the pose slots, the scenery after-root and the crate
-//! update, marked `replaces_guest` (docs/engine/sim-bridge/lifted-to-rust-map.md,
-//! "Pose slots, scenery after-root and crate"). Each runs its kernel in
-//! `sim_objects::poses_crate` over [`Host`], which makes the kernel's guest
+//! Typed entries for the pose slots, the after-roots and the crate update,
+//! marked `replaces_guest` (docs/engine/sim-bridge/lifted-to-rust-map.md,
+//! "Pose slots, scenery after-root and crate", "Unit pose and after-root
+//! slots"). Each runs its kernel in `sim_objects::poses_crate` or
+//! `sim_objects::unit_slots` over [`Host`], which makes the kernel's guest
 //! calls below the bytes retail pushed before them, so each callee starts
 //! at retail's `ESP`.
 //!
@@ -11,11 +12,13 @@
 //! | `107000` (`DEVICE_POSE`) | stack: object, s0, s1, s2; `ret 10` | | `device_pose` | `1c6f60` |
 //! | `10a390` (`SCENERY_AFTER_ROOT`) | stack: object, matrix; `ret 8` | the matrix | `scenery_after_root` | `badc0`; `142a60` as Rust (`sim_anim::skeleton::compose`) |
 //! | `11bce0` (`CRATE_UPDATE`) | stack: object; `ret 4` | `al` | `crate_update` | `1d24a0` |
+//! | `112070` (`SIM_UNIT_POSE`) | stack: unit, s0, s1, s2; `ret 10` | | `unit_slots::unit_pose` | `sim_objects::unit_slots::GUEST_CALLS` |
+//! | `112dc0` (`UNIT_AFTER_ROOT`) | stack: unit, matrix; `ret 8` | the matrix | `unit_slots::unit_after_root` | `badc0`; `142a60` as Rust |
 //!
-//! `eax` of the three slots is dead to their dispatchers (`109050` and
+//! `eax` of the five slots is dead to their dispatchers (`109050` and
 //! `1090d0` reload it after every slot call), so they return the entry's.
 //! Each is reached only through its descriptor's slot, so no lifted caller
-//! is left.
+//! is left; the dispatchers run them as Rust (`sim_objects::object_update`).
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::{Datum, points};
@@ -26,6 +29,7 @@ use sim_core::math::NodeMatrix;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
 use sim_objects::poses_crate::{self, CRATE_FRAME, DEVICE_FRAME, SCENERY_FRAME, SlotHost, VEHICLE_FRAME};
+use sim_objects::unit_slots::{self, UNIT_AFTER_ROOT_FRAME, UNIT_POSE_FRAME};
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -37,14 +41,23 @@ mod tests;
 pub const LABEL: &str = "pose slots, scenery after root, crate: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 4] =
-    [&points::VEHICLE_POSE, &points::DEVICE_POSE, &points::SCENERY_AFTER_ROOT, &points::CRATE_UPDATE];
+pub const REPLACED: [&points::Point; 6] = [
+    &points::VEHICLE_POSE,
+    &points::DEVICE_POSE,
+    &points::SCENERY_AFTER_ROOT,
+    &points::CRATE_UPDATE,
+    &points::SIM_UNIT_POSE,
+    &points::UNIT_AFTER_ROOT,
+];
 
 /// The guest functions the kernels call.
 pub const GUEST_CALLS: &[u32] = &poses_crate::GUEST_CALLS;
+/// The unit slots' guest functions.
+pub const UNIT_GUEST_CALLS: &[u32] = &unit_slots::GUEST_CALLS;
 
 /// This module's row in the typed entry registry (`crate::typed_entries`).
-pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS], install };
+pub const TYPED: TypedEntries =
+    TypedEntries { entries: &[(LABEL, &REPLACED)], calls: &[GUEST_CALLS, UNIT_GUEST_CALLS], install };
 
 /// The objects array's and a tag entry's data pointer.
 const DATA: u32 = 0x44;
@@ -165,8 +178,30 @@ pub async fn crate_update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(al), 4))
 }
 
-/// The four run no guest body.
+/// `112070 (unit, s0, s1, s2)`; `ret 10`.
+pub async fn unit_pose_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (unit, s) = (cx.arg(0)?, [cx.arg(1)?, cx.arg(2)?, cx.arg(3)?]);
+    let mut host = Host::new(&cx, e.esp.wrapping_sub(UNIT_POSE_FRAME));
+    unit_slots::unit_pose(&mut host, e.esp, unit, s).await;
+    Ok(Ret::new(e.eax, 16))
+}
+
+/// `112dc0 (unit, matrix)`; `ret 8`.
+pub async fn unit_after_root_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (unit, matrix) = (cx.arg(0)?, cx.arg(1)?);
+    let mut host = Host::new(&cx, e.esp.wrapping_sub(UNIT_AFTER_ROOT_FRAME));
+    unit_slots::unit_after_root(&mut host, unit, matrix).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
+/// The six run no guest body.
 fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::SIM_UNIT_POSE, LABEL, |cx| -> EntryFuture { Box::pin(unit_pose_entry(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_AFTER_ROOT, LABEL, |cx| -> EntryFuture { Box::pin(unit_after_root_entry(cx)) })
+        .replaces_guest();
     b.raw().implement_async(&points::VEHICLE_POSE, LABEL, |cx| -> EntryFuture { Box::pin(vehicle_pose_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DEVICE_POSE, LABEL, |cx| -> EntryFuture { Box::pin(device_pose_entry(cx)) }).replaces_guest();
     b.raw()

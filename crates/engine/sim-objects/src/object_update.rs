@@ -26,9 +26,9 @@
 //! |---|---|---|---|
 //! | [`pre`] | `(object: stack 0) -> al`; `ret 4` | `10` | `bba20`, `a9570`, `1cd4e0`, `108c60`, `d5de0`, `be8e0`, `1ced00` |
 //! | [`post`] | `(object: stack 0)`; `ret 4` | `2c` (`30` at `1d3920`) | `bc5e0`, `bd090`, `1d3920`, `bdef0`, `bef30`, `be1d0` |
-//! | [`type_post_update`] | `(object: edi)`; `ret` | `4` | slot `+44 (object)`; as Rust: `118b80` (creature) |
-//! | [`type_pose`] | `(object: ebx, s0, s1, s2)`; `ret c` | `c` | slot `+6c (object, s0, s1, s2)`; as Rust: `f0f50` (vehicle), `107000` (machine, control, light fixture) |
-//! | [`type_after_root`] | `(object: ebx, matrix)`; `ret 4` | `c` | slot `+70 (object, matrix)`; as Rust: `10a390` (scenery) |
+//! | [`type_post_update`] | `(object: edi)`; `ret` | `4` | slot `+44 (object)`; as Rust: `dd990` (biped), `118b80` (creature) |
+//! | [`type_pose`] | `(object: ebx, s0, s1, s2)`; `ret c` | `c` | slot `+6c (object, s0, s1, s2)`; as Rust: `112070` (biped, vehicle), `f0f50` (vehicle), `107000` (machine, control, light fixture) |
+//! | [`type_after_root`] | `(object: ebx, matrix)`; `ret 4` | `c` | slot `+70 (object, matrix)`; as Rust: `112dc0` (biped, vehicle), `10a390` (scenery) |
 
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +42,7 @@ use crate::damage::guest::GuestMem;
 use crate::kind_state::{Kind, Level};
 use crate::object_walks::DESCRIPTORS;
 use crate::poses_crate::{self, DEVICE_FRAME, SCENERY_FRAME, SlotHost, VEHICLE_FRAME};
+use crate::unit_slots::{self, UNIT_AFTER_ROOT_FRAME, UNIT_POSE_FRAME};
 
 /// `bba20 (eax object)`: wake the object's root for the post walk.
 pub const WAKE_FOR_POST: u32 = points::OBJECT_WAKE_FOR_POST.base;
@@ -159,6 +160,11 @@ pub trait UpdateHost: Send {
     /// `entry+4`): its guest calls go below `entry` less its frame
     /// (`crate::creature::POST_FRAME`).
     fn creature_post_update(&mut self, entry: u32, object: u32) -> impl Future<Output = ()> + Send;
+
+    /// The biped's post update `dd990` (`crate::biped::post::update`) as
+    /// Rust, entered at `entry` (its return address; `object` at
+    /// `entry+4`): its frames and guest calls go below `entry`.
+    fn biped_post_update(&mut self, entry: u32, object: u32) -> impl Future<Output = ()> + Send;
 }
 
 /// A type slot's function that runs as Rust in the dispatchers: a typed
@@ -175,6 +181,13 @@ pub enum RustSlot {
     /// `118b80`, `crea` slot `+44`: `crate::creature::post_update`, through
     /// [`UpdateHost::creature_post_update`].
     CreaturePostUpdate,
+    /// `dd990`, `bipd` slot `+44`: `crate::biped::post::update`, through
+    /// [`UpdateHost::biped_post_update`].
+    BipedPostUpdate,
+    /// `112070`, `unit` slot `+6c`: [`unit_slots::unit_pose`].
+    UnitPose,
+    /// `112dc0`, `unit` slot `+70`: [`unit_slots::unit_after_root`].
+    UnitAfterRoot,
 }
 
 impl RustSlot {
@@ -185,15 +198,18 @@ impl RustSlot {
             RustSlot::DevicePose => points::DEVICE_POSE.base,
             RustSlot::SceneryAfterRoot => points::SCENERY_AFTER_ROOT.base,
             RustSlot::CreaturePostUpdate => points::CREATURE_POST_UPDATE.base,
+            RustSlot::BipedPostUpdate => points::BIPED_POST_UPDATE.base,
+            RustSlot::UnitPose => points::SIM_UNIT_POSE.base,
+            RustSlot::UnitAfterRoot => points::UNIT_AFTER_ROOT.base,
         }
     }
 
     /// The stack words retail's slot call pushes (the object first).
     pub const fn args(self) -> u32 {
         match self {
-            RustSlot::VehiclePose | RustSlot::DevicePose => 4,
-            RustSlot::SceneryAfterRoot => 2,
-            RustSlot::CreaturePostUpdate => 1,
+            RustSlot::VehiclePose | RustSlot::DevicePose | RustSlot::UnitPose => 4,
+            RustSlot::SceneryAfterRoot | RustSlot::UnitAfterRoot => 2,
+            RustSlot::CreaturePostUpdate | RustSlot::BipedPostUpdate => 1,
         }
     }
 }
@@ -203,12 +219,12 @@ impl RustSlot {
 /// it as Rust (`None`: a guest call, whose function may itself be a typed
 /// entry). A level and offset not listed holds no slot in retail.
 pub const RETAIL_SLOTS: [(Level, u32, u32, Option<RustSlot>); 7] = [
-    (Level::Biped, POST_SLOT, points::BIPED_POST_UPDATE.base, None),
+    (Level::Biped, POST_SLOT, points::BIPED_POST_UPDATE.base, Some(RustSlot::BipedPostUpdate)),
     (Level::Creature, POST_SLOT, points::CREATURE_POST_UPDATE.base, Some(RustSlot::CreaturePostUpdate)),
-    (Level::Unit, POSE_SLOT, points::SIM_UNIT_POSE.base, None),
+    (Level::Unit, POSE_SLOT, points::SIM_UNIT_POSE.base, Some(RustSlot::UnitPose)),
     (Level::Vehicle, POSE_SLOT, points::VEHICLE_POSE.base, Some(RustSlot::VehiclePose)),
     (Level::Device, POSE_SLOT, points::DEVICE_POSE.base, Some(RustSlot::DevicePose)),
-    (Level::Unit, AFTER_ROOT_SLOT, points::UNIT_AFTER_ROOT.base, None),
+    (Level::Unit, AFTER_ROOT_SLOT, points::UNIT_AFTER_ROOT.base, Some(RustSlot::UnitAfterRoot)),
     (Level::Scenery, AFTER_ROOT_SLOT, points::SCENERY_AFTER_ROOT.base, Some(RustSlot::SceneryAfterRoot)),
 ];
 
@@ -220,12 +236,15 @@ pub const RETAIL_SLOTS: [(Level, u32, u32, Option<RustSlot>); 7] = [
 pub fn rust_slot(kind: Option<Kind>, n: u32, off: u32, slot: u32) -> Option<RustSlot> {
     let kind = kind?;
     let rust = match (kind, kind.level(n)?, off) {
+        (Kind::Biped, Level::Biped, POST_SLOT) => RustSlot::BipedPostUpdate,
         (Kind::Creature, Level::Creature, POST_SLOT) => RustSlot::CreaturePostUpdate,
+        (Kind::Biped | Kind::Vehicle, Level::Unit, POSE_SLOT) => RustSlot::UnitPose,
         (Kind::Vehicle, Level::Vehicle, POSE_SLOT) => RustSlot::VehiclePose,
         (Kind::Machine | Kind::Control | Kind::LightFixture, Level::Device, POSE_SLOT) => RustSlot::DevicePose,
+        (Kind::Biped | Kind::Vehicle, Level::Unit, AFTER_ROOT_SLOT) => RustSlot::UnitAfterRoot,
         (Kind::Scenery, Level::Scenery, AFTER_ROOT_SLOT) => RustSlot::SceneryAfterRoot,
-        // Biped, vehicle (`unit` levels), weapon, equipment, garbage,
-        // projectile, sound scenery, crate: every slot a guest call.
+        // Weapon, equipment, garbage, projectile, sound scenery, crate:
+        // every slot a guest call.
         _ => return None,
     };
     (slot == rust.address()).then_some(rust)
@@ -309,6 +328,15 @@ async fn run_slot<H: UpdateHost>(h: &mut H, rust: RustSlot, low: u32, object: u3
             poses_crate::scenery_after_root(&mut s, object, rest[0]).await;
         }
         RustSlot::CreaturePostUpdate => h.creature_post_update(entry, object).await,
+        RustSlot::BipedPostUpdate => h.biped_post_update(entry, object).await,
+        RustSlot::UnitPose => {
+            let mut s = SlotCalls { h, low: entry.wrapping_sub(UNIT_POSE_FRAME) };
+            unit_slots::unit_pose(&mut s, entry, object, rest).await;
+        }
+        RustSlot::UnitAfterRoot => {
+            let mut s = SlotCalls { h, low: entry.wrapping_sub(UNIT_AFTER_ROOT_FRAME) };
+            unit_slots::unit_after_root(&mut s, object, rest[0]).await;
+        }
     }
 }
 
@@ -679,3 +707,6 @@ pub async fn type_after_root<H: UpdateHost>(h: &mut H, esp: u32, object: u32) ->
     }
     Scratch { eax: at, ecx: Some(0), edx: Some(edx) }
 }
+
+#[cfg(test)]
+mod tests;

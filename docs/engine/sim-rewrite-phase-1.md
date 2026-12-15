@@ -58,7 +58,7 @@ it calls.
 |---|---|---|---|---|
 | Markers | `b8d30`, wrapper `1d90b0`; scan `1d8f00`, transform fill `1d8f50`, basis leaf `141e10` | `sim_native::marker` | `sim_anim::model_markers` through `engine::sim_anim::markers` | [markers.md](engine/markers.md) |
 | First-person palette | `16760c` | `sim_physics::first_person` | `sim_anim::palette` through `engine::sim_anim::palette` | [palette.md](engine/palette.md) |
-| Unit pose | `112070` | `sim_native::unit::run` | plans the base and aim channels, angle projections and overlay tail one guest call at a time | [unit-pose.md](engine/unit-pose.md) |
+| Unit pose | `112070` | `sim_objects::unit_slots::unit_pose` | a typed kernel over guest calls: the base and aim channels, angle projections and overlay tail | [unit-pose.md](engine/unit-pose.md) |
 | Unit aim | `c7840` (nine return sites) | checked segment plan | `sim_anim::unit_aim` | |
 | First-person filters | `166d75` (40 return sites; five calls to `11eed0` can run within the segment) | checked segment plan | `sim_anim::first_person_filters` | [first-person-filters.md](engine/first-person-filters.md) |
 

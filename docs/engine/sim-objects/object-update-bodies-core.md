@@ -127,8 +127,10 @@ matrix argument in place with the parent's root node matrix (body
 of `scen` (`engine::sim_objects::after_root`) reach `badc0` as a table body
 (`OBJECT_GET_TYPED`) and run `142a60` inline through
 `sim_native::compose`, as `bd090` does. The `unit` slot `112dc0` is a typed
-entry (`sim_bridge::sim_units::after_root`): it finds the parent in the objects
-array itself and composes through `sim_anim::skeleton::compose`.
+kernel (`sim_objects::unit_slots::unit_after_root`, entered from
+`sim_bridge::sim_poses_crate` and from the type after-root dispatcher): it
+finds the parent's body in the objects array itself and composes through
+`sim_anim::skeleton::compose`.
 
 **RNG in function values.** C, for direct calls. No function reachable
 from `ba8c0`, `bab40`, `13bb90`, `bcc20`, the seven import handlers or
