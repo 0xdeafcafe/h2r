@@ -680,6 +680,10 @@ points! { ALL;
     AI_SWARM_OBJECT_DROP @ 0x0028_fc50: [fn(object: eax, swarm: edi, flag: stack 0) ret 4]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Sets every swarm object's `+0x20` word to none.
     AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// The swarm table's entry: the first free spawner spawns a swarm (`0x2902b0`); its answer, or the spawner count when none is free.
+    AI_SWARM_SPAWN @ 0x0029_0250: [fn(character: stack 0, ticks: stack 1, object: stack 2, node: stack 3, part_a: stack 4, part_b: stack 5, location: stack 6) -> eax ret 28]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// Every swarm spawner whose first handle is the object lets go of it.
+    AI_SWARM_SPAWNERS_RELEASE @ 0x0029_0b90: [fn(object: stack 0) ret 4]; "docs/engine/sim-ai/ai-port-plan.md";
     /// An actor's path request: the legs, their smoothing and the route search, into the caller's answer block.
     AI_PATH_REQUEST @ 0x0027_0930: [fn(path: eax, actor: stack 0, out: stack 1) -> al ret 8]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Whether a ray from `origin` along `direction` misses the friendlies in an actor's way; the friendly's prop reference goes to `out` when it is not null.
