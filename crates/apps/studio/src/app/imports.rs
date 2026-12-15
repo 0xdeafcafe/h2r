@@ -45,6 +45,7 @@ pub fn store_game(game: Game) -> Option<StoreGame> {
     match game {
         Game::Halo1 => Some(StoreGame::Halo1),
         Game::Halo3 => Some(StoreGame::Halo3),
+        Game::CampaignEvolved => Some(campaign_evolved_import::game()),
         Game::Halo2 => None,
     }
 }

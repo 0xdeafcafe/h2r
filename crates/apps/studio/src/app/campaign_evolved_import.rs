@@ -109,14 +109,11 @@ impl App {
         drop(state);
         thread::spawn(move || {
             let run = || -> Result<(), String> {
-                let scenario = campaign_evolved_import::source::read_e10_scenario(&container, &defs)?;
+                // The scenario and its BSPs' geometry, as the command reads them.
+                let (scenario, geometry) = campaign_evolved_import::source::read_e10(&container, &defs)?;
                 stage(id, "write_tags", 1);
                 let store = content::store::tags_root(&data);
-                let report = campaign_evolved_import::import_e10_with_scenario(
-                    &store,
-                    &campaign_evolved_import::e10_scenario_preview(&scenario),
-                    &scenario,
-                )?;
+                let report = campaign_evolved_import::import_e10_with_scenario(&store, &geometry, &scenario)?;
                 update(id, |v| {
                     v["losses"] = json!(report.losses);
                     v["counts"] = json!({"bsps":report.bsps,"triangles":report.triangles,"collision_surfaces":report.collision_surfaces,"placements":report.placements.iter().map(|(k,c)| (*k,json!({"placed":c.placed,"substituted":c.substituted,"omitted":c.omitted}))).collect::<BTreeMap<_,_>>(),"substitutions":report.substitutions});

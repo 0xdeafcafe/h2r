@@ -160,13 +160,14 @@ pub fn judge<K: Eq + Hash>(items: &[(K, u8)]) -> Vec<Verdict> {
 
 impl OpenWith {
     /// The game and lower-case file stem this opens: one level whichever
-    /// source it comes from.
-    pub fn identity(&self) -> Option<(String, String)> {
+    /// source it comes from. A Campaign Evolved level is named by its
+    /// container and its level.
+    pub fn identity(&self) -> (Game, String) {
         match self {
-            Self::Content { kind, map, .. } => Some((kind.game().label().to_owned(), map.to_ascii_lowercase())),
-            Self::Select(stem) => Some((Game::Halo2.label().to_owned(), stem.to_ascii_lowercase())),
-            Self::SelectHalo1(stem) => Some((Game::Halo1.label().to_owned(), stem.to_ascii_lowercase())),
-            Self::Evolved { path, map } => Some(("Campaign Evolved".to_owned(), format!("{}:{map}", path.display()))),
+            Self::Content { kind, map, .. } => (kind.game(), map.to_ascii_lowercase()),
+            Self::Select(stem) => (Game::Halo2, stem.to_ascii_lowercase()),
+            Self::SelectHalo1(stem) => (Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Evolved { path, map } => (Game::CampaignEvolved, format!("{}:{map}", path.display()).to_ascii_lowercase()),
         }
     }
 

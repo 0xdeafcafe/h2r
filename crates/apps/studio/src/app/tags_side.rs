@@ -138,13 +138,14 @@ impl Opened {
         }
     }
 
-    /// The game and stem this opens, whichever source it came from.
-    pub fn identity(&self) -> Option<(String, String)> {
+    /// The game and stem this opens, whichever source it came from. A
+    /// Campaign Evolved level is named by its container and its level.
+    pub fn identity(&self) -> Option<(cmd_import::Game, String)> {
         Some(match self {
-            Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game().label().to_owned(), map.to_ascii_lowercase()),
-            Self::Select(stem) => (cmd_import::Game::Halo2.label().to_owned(), stem.to_ascii_lowercase()),
-            Self::Halo1(stem) => (cmd_import::Game::Halo1.label().to_owned(), stem.to_ascii_lowercase()),
-            Self::Evolved { path, map } => ("Campaign Evolved".to_owned(), format!("{path}:{map}")),
+            Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game(), map.to_ascii_lowercase()),
+            Self::Select(stem) => (cmd_import::Game::Halo2, stem.to_ascii_lowercase()),
+            Self::Halo1(stem) => (cmd_import::Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Evolved { path, map } => (cmd_import::Game::CampaignEvolved, format!("{path}:{map}").to_ascii_lowercase()),
         })
     }
 
@@ -312,7 +313,7 @@ pub fn resolve<'a, 'c>(recent: &[Recent], catalog: &'a Catalog<'c>) -> Vec<Shown
             let found = found.or_else(|| {
                 let id = r.with.identity()?;
                 entries.iter().find_map(|e| match &e.what {
-                    What::Open(with) if with.identity().as_ref() == Some(&id) => Some((*e, with.clone())),
+                    What::Open(with) if with.identity() == id => Some((*e, with.clone())),
                     _ => None,
                 })
             });
