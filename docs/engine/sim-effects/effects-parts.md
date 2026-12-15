@@ -123,11 +123,66 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 | `GAME_TICK` | `0x137fe0` | the tick driver's implementation (`sim_tick::Bodies`) | unchanged |
 | `EFFECT_PART_CREATE` | `0x17a8a0` | `implement` "effect part arm" | the only implementation; `host_audit`'s observers run outside it |
 | `CACHE_TAGS_LOAD` | | `observe_before` "effect part arm: reset" | beside the other arms' resets; observers need no order |
+| `datum_new` | `0x16b840` | `observe_after` "pool drops" ([Pool limits](#pool-limits)) | observers need no order |
 | `EFFECT_ALIVE` | `0x1794e0` | none: the alive test is row 15's | |
 | `EFFECT_CULLED`, `EFFECT_RETIRE`, `EFFECT_RESTART`, `EFFECT_DELETE` | `0x179730`, `0x177610`, `0x177260`, `0x1774f0` | `implement_async` "effect bodies: typed" | the only implementation |
 | `EFFECT_UPDATE` | `0x1792b0` | the effect port (`engine::sim_effects::events`) | the only implementation |
 
 `sim.arms` reports the subsystem `effects-parts`: `effects.damage`, `effects.object`, `effects.sound`, `effects.character`, `effects.coln`, `effects.decal` and `effects.light` (`answered`: the parts each arm answered), `effects.decal.gated`, `effects.decal.made` and `effects.decal.empty` (`answered`: the decal parts the arm's gate stopped, `0x17e670` answered with `AL` set, and answered with `AL` clear; `sim_effects::dispatch::Stats`, `Parts::decal_gated`, `Parts::decal_created`), `effects.parts` (`answered`: the parts returned with no leaf, unknown groups among them).
+
+## Pool limits
+
+Each effect, light and particle store has a `Limits` value. `RETAIL` is
+the default; `RAISED` is the second named value. A table Rust makes is
+sized from one of them. In the running game, the table that mirrors a
+guest array takes its capacity from that array's header. That array is
+still made in game state by its lifted initialiser, at retail's count.
+
+| Store | `Limits` | `RETAIL` | `RAISED` | Guest array, made by |
+|---|---|---|---|---|
+| effects | `sim_effects::table::EffectLimits::effects` | 256 | 4,096 | `[0x4ea93c]`, `0x175b50` (`mov ebx, 0x100` at `0x175b78`) |
+| effect locations | `EffectLimits::locations` | 512 | 8,192 | `[0x4ea938]`, `0x175b50` (`mov ebx, 0x200` at `0x175bb1`) |
+| lights | `sim_objects::lights::LightLimits::lights` | 350 | 5,600 | `[0x4e030c]`, `0xbffa0` (`mov ebx, 0x15e` at `0xbffc9`) |
+| particles | `sim_effects::particle::table::ParticleLimits::particles` | 1,024 | 32,768 | `[0x51ec84]`, `0x173de0` (`0x173e47`) |
+| particle emitters | `ParticleLimits::emitters` | 256 | 4,096 | `[0x51ec88]`, `0x173de0` (`0x173e80`) |
+| particle systems | `ParticleLimits::systems` | 128 | 4,096 | `[0x510c74]`, `0x173de0` (`0x173e0e`) |
+| particle locations | `ParticleLimits::locations` | 256 | 4,096 | `[0x51ec8c]`, `0x173de0` (`0x173eb9`) |
+
+What holds each count at retail's in the running game:
+
+| Pin | Where | What raising it takes |
+|---|---|---|
+| The initialisers' immediates | `0x175b50`, `0xbffa0`, `0x173de0`: count in `ebx`, size from the game-state allocator `[0x510c2c]` | Rust initialisers that size each array from a `Limits` |
+| The game-state arena | `0x3fe000` bytes behind `0x4e6080`, saved whole by checkpoints, co-op and films | room for the larger arrays, or the arrays outside it with their own checkpoint section |
+| The header word `maximum_count` (`+0x20`) | `datum_new` `0x16b840`, which the lifted creators call: effect creation, the location maker `0x1785c0`, `LIGHT_CREATE` `0xc0350`, the system create `0x173fd0`, the particle birth `0x247950` and the emitter and location makers | nothing: the creators read the count from the header |
+| The handle's slot | 16 bits (`sim_world::Handle`) | no count past `0x10000` |
+| The effect element's layout | 32 location heads at `+0x7c`, 16 owner pairs; read by offset in `0x178360`, `0x179fb0`, `0x178af0` | a wider element, with every lifted reader ported |
+
+Rust's readers are not pinned. The effects, lights and particle tables
+take their capacity from the guest's header. The effects table's
+quick-read bitmap buffer covers 2,048 slots; a larger array is read in
+full instead. The native particle stage holds 65,536 particles per system
+([native-particles.md](../native-render/objects/native-particles.md)).
+Theater's stepper runs `ParticleLimits::RAISED`: it has no guest array to
+match.
+
+**Refusals.** A full array makes `datum_new` answer -1. The effect, light
+or particle is not made, and the game carries on as retail does. Every
+refusal is counted:
+
+| Source | Counted in |
+|---|---|
+| a guest array's `datum_new` answering -1 | `sim_effects::drops`: an `observe_after` on `0x16b840` matches `edx` to the seven arrays' headers |
+| the Rust system create `0x173fd0` (`sim_effects::systems::create`) | `sim_effects::drops` |
+| a Rust table's `alloc` | the table's `dropped()` (`EffectTable`, `LightTable`, each particle `Slab`); the stepper's `dropped` and `unborn` too |
+
+`sim_effects::drops` resets at each map load (`CACHE_TAGS_LOAD`). Each
+array's first refusal in a process is logged once (target `pools`).
+`sim.arms` reports the counts as the subsystem `pools`. Its arms are
+`pools.effect`, `pools.effect_location`, `pools.light`, `pools.particle`,
+`pools.particle_emitter`, `pools.particle_system` and
+`pools.particle_location`, each with `declined` set to its refusals. The
+subsystem is clean while nothing was refused.
 
 ## Rules and limits
 
@@ -136,7 +191,7 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 - **What an answered part leaves different.** The return address under each leaf's frame is the driver's, not the switch's; it is dead stack below the caller's `ESP`, outside the arena. `0xd6660`'s hooks do not see effect parts once the damage arm answers (the one hook there, `h1-projectiles`, acts only on the projectile's call). The object and sound arms' Rust float operations leave MXCSR's sticky flags as they were, where retail's `addss`, `subss` and `mulss` may set them; nothing in the sim reads them. The point sound's answer does not call `0x188dd0`. A `coln` answer leaves the x87 state exactly as retail's; a decal answer's draws run on a copy, so the guest's x87 status word and freed registers stay as the leaves left them, where retail's draws set the precision flag and leave their values there. The return through the chain's shadow keeps the part switch off the pipelined render thread.
 - **The per-effect kernels** answer with retail's call order and registers at each callout; the proof is `sim_effect_bodies::tests` (the typed entries against row 15 on one image) and `engine::effects_seam::tests`.
 - **The walk** leaves the phase's own frame (saved registers, the tick length) unwritten below the driver's stack, and the callees' return addresses are the driver's.
-- **Per map.** A map load resets the counters and empties the scene queue.
+- **Per map.** A map load resets the counters (the part arms' and the pools' refusals) and empties the scene queue.
 
 ## Evidence
 

@@ -14,8 +14,37 @@ use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
 use sim_objects::{AnyWritten, Unwritten};
 use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Store, Writer, kind};
 
-/// Slots in retail's effects array.
-pub const EFFECT_CAPACITY: u32 = 0x100;
+/// The most effects and effect locations the arrays hold
+/// (docs/engine/sim-effects/effects-parts.md, "Pool limits").
+///
+/// [`EffectLimits::RETAIL`] is what the guest's initialiser `0x175b50`
+/// makes in game state (`mov ebx, 0x100` at `0x175b78`, `mov ebx, 0x200` at
+/// `0x175bb1`), so what a running game has: an imported table takes its
+/// capacity from the guest's array header, whatever limits are named here.
+/// [`EffectTable::with_limits`] sizes a table Rust makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectLimits {
+    /// Effects (`[0x4ea93c]`, `0x190` bytes each).
+    pub effects: u32,
+    /// Effect locations (`[0x4ea938]`, `0x3c` bytes each), the chains an
+    /// effect's [`Effect::LOCATION_SLOTS`] heads name.
+    pub locations: u32,
+}
+
+impl EffectLimits {
+    /// Retail's arrays.
+    pub const RETAIL: Self = Self { effects: 0x100, locations: 0x200 };
+    /// Sixteen times retail's, for a table no guest array bounds. A handle
+    /// carries a 16-bit slot, so neither may pass `0x10000`.
+    pub const RAISED: Self = Self { effects: 0x1000, locations: 0x2000 };
+}
+
+impl Default for EffectLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
+
 /// Bytes per element.
 pub const STRIDE: u32 = 0x190;
 /// The section kind this table is saved under.
@@ -94,7 +123,9 @@ guest_layout::record! {
 impl Effect {
     /// The effect's location chain heads: `LOCATION_SLOTS` words from
     /// `+7c` up to the event list head `+fc`, each a handle into the effect
-    /// locations' array (`[4ea938]`) or -1.
+    /// locations' array (`[4ea938]`) or -1. The count is the element's
+    /// layout, which the lifted readers (`0x178360`, `0x179fb0`) index by
+    /// offset: no limit raises it.
     pub const LOCATION_HEADS: usize = 0x7c;
     pub const LOCATION_SLOTS: usize = 32;
 
@@ -174,6 +205,9 @@ pub struct EffectTable {
     /// (`(watch, drain)`), `None` when no watch read it. Derived, never
     /// saved: a decoded or imported table starts with `None`.
     read_at: Option<u64>,
+    /// Allocations refused because every slot was live. Not state: never
+    /// saved, and a decoded or imported table starts at 0.
+    dropped: u64,
 }
 
 /// [`EffectTable::resync_in_place`]'s buffers.
@@ -190,7 +224,7 @@ struct ReadBufs {
 
 impl Default for EffectTable {
     fn default() -> Self {
-        Self::new(EFFECT_CAPACITY, 0)
+        Self::with_limits(EffectLimits::RETAIL, 0)
     }
 }
 
@@ -211,7 +245,13 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         }
+    }
+
+    /// An empty table of `limits.effects` slots ([`Self::new`]).
+    pub fn with_limits(limits: EffectLimits, name: u16) -> Self {
+        Self::new(limits.effects, name)
     }
 
     pub fn capacity(&self) -> u32 {
@@ -272,9 +312,18 @@ impl EffectTable {
         self.data.wrapping_add(slot.wrapping_mul(STRIDE))
     }
 
-    /// `datum_new`.
+    /// `datum_new`: `None` when every slot is live, counted in
+    /// [`Self::dropped`].
     pub fn alloc(&mut self, record: Effect) -> Option<Handle> {
-        self.pool.alloc(record)
+        let made = self.pool.alloc(record);
+        if made.is_none() {
+            self.dropped += 1;
+        }
+        made
+    }
+    /// The allocations this table refused because it was full.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
     }
     /// `datum_delete` (`16ba40`).
     pub fn delete(&mut self, h: Handle) -> Result<Effect, StaleHandle> {
@@ -335,6 +384,7 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         })
     }
 
@@ -374,6 +424,7 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         }))
     }
 

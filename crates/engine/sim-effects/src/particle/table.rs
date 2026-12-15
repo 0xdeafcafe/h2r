@@ -4,8 +4,9 @@
 //! arrays (`[0x51ec84]`, `[0x51ec88]`, `[0x510c74]`) when a guest runs:
 //! [`ParticleTable::import`] reads them and [`ParticleTable::scatter`]
 //! writes them back for the guest functions that remain (the render side
-//! reads them). With no guest, a table made by [`ParticleTable::new`]
-//! stands alone and Theater steps it ([`super::stepper`]).
+//! reads them). With no guest, a table made by
+//! [`ParticleTable::with_limits`] stands alone and Theater steps it
+//! ([`super::stepper`], at [`ParticleLimits::RAISED`]).
 
 use std::any::Any;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,12 +25,40 @@ pub const EMITTERS: u32 = 0x0051_ec88;
 pub const SYSTEMS: u32 = 0x0051_0c74;
 pub const LOCATIONS: u32 = 0x0051_ec8c;
 
-/// Slots of a standalone table. Handles carry a 16-bit index, so a pool
-/// cannot hold more than `0xffff`.
-pub const PARTICLE_CAPACITY: u32 = 0x8000;
-pub const EMITTER_CAPACITY: u32 = 0x1000;
-pub const SYSTEM_CAPACITY: u32 = 0x1000;
-pub const LOCATION_CAPACITY: u32 = 0x1000;
+/// The most of each record the four pools hold
+/// (docs/engine/sim-effects/effects-parts.md, "Pool limits").
+///
+/// [`ParticleLimits::RETAIL`] is what the guest's initialiser `0x173de0`
+/// makes in game state (`mov ebx` at `0x173e0e`, `0x173e47`, `0x173e80`,
+/// `0x173eb9`), so what a running game has: an imported table takes each
+/// capacity from the guest's array header, whatever limits are named here.
+/// [`ParticleTable::with_limits`] sizes a table Rust makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ParticleLimits {
+    /// Particles (`[0x51ec84]`, `0x40` bytes each).
+    pub particles: u32,
+    /// Emitters (`[0x51ec88]`, `0x4c` bytes each).
+    pub emitters: u32,
+    /// Systems (`[0x510c74]`, `0x54` bytes each).
+    pub systems: u32,
+    /// The systems' locations (`[0x51ec8c]`, `0x34` bytes each).
+    pub locations: u32,
+}
+
+impl ParticleLimits {
+    /// Retail's arrays.
+    pub const RETAIL: Self = Self { particles: 0x400, emitters: 0x100, systems: 0x80, locations: 0x100 };
+    /// The Theater stepper's table ([`super::stepper::Stepper::new`]), which
+    /// no guest array bounds. A handle carries a 16-bit slot, so no count
+    /// may pass `0x10000`.
+    pub const RAISED: Self = Self { particles: 0x8000, emitters: 0x1000, systems: 0x1000, locations: 0x1000 };
+}
+
+impl Default for ParticleLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
 
 /// One datum array as a pool of `R`.
 pub struct Slab<R: Image> {
@@ -42,11 +71,14 @@ pub struct Slab<R: Image> {
     /// `datum_delete` clears only the salt word, so the body stays in the
     /// guest's array.
     graves: Mutex<Vec<(u16, Vec<u8>)>>,
+    /// Allocations refused because every slot was live. Not state: never
+    /// saved, and a decoded or imported pool starts at 0.
+    dropped: u64,
 }
 
 impl<R: Image> Slab<R> {
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, graves: Mutex::default() }
+        Self { pool: Pool::new(capacity, name), name, header: 0, data: 0, graves: Mutex::default(), dropped: 0 }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -61,9 +93,17 @@ impl<R: Image> Slab<R> {
     pub fn high_water(&self) -> u32 {
         self.pool.high_water()
     }
-    /// `datum_new`: `None` when the pool is full.
+    /// The allocations this pool refused because it was full.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+    /// `datum_new`: `None` when the pool is full, counted in
+    /// [`Self::dropped`].
     pub fn alloc(&mut self, record: R) -> Option<Handle> {
-        let h = self.pool.alloc(record)?;
+        let Some(h) = self.pool.alloc(record) else {
+            self.dropped += 1;
+            return None;
+        };
         self.graves.get_mut().unwrap().retain(|(slot, _)| *slot != h.index());
         Some(h)
     }
@@ -114,6 +154,7 @@ impl<R: Image> Slab<R> {
             header: self.header,
             data: self.data,
             graves: Mutex::default(),
+            dropped: 0,
         })
     }
 
@@ -148,7 +189,7 @@ impl<R: Image> Slab<R> {
             parts.push((salt, Some(R::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
-        Ok(Some(Self { pool, name, header: addr, data, graves: Mutex::default() }))
+        Ok(Some(Self { pool, name, header: addr, data, graves: Mutex::default(), dropped: 0 }))
     }
 
     /// Write the pool to the array `global` points at: the allocation
@@ -214,11 +255,33 @@ impl Default for ParticleTable {
 impl ParticleTable {
     pub const VERSION: u16 = 2;
 
-    /// An empty table of the standalone capacities.
+    /// An empty table of retail's capacities.
     pub fn new() -> Self {
-        Self::with_capacity(PARTICLE_CAPACITY, EMITTER_CAPACITY, SYSTEM_CAPACITY)
+        Self::with_limits(ParticleLimits::RETAIL)
     }
 
+    /// An empty table of `limits`.
+    pub fn with_limits(limits: ParticleLimits) -> Self {
+        Self {
+            particles: Slab::new(limits.particles, 0),
+            emitters: Slab::new(limits.emitters, 0),
+            systems: Slab::new(limits.systems, 0),
+            locations: Slab::new(limits.locations, 0),
+        }
+    }
+
+    /// The capacities the four pools have.
+    pub fn limits(&self) -> ParticleLimits {
+        ParticleLimits {
+            particles: self.particles.capacity(),
+            emitters: self.emitters.capacity(),
+            systems: self.systems.capacity(),
+            locations: self.locations.capacity(),
+        }
+    }
+
+    /// An empty table of these capacities, the locations as many as the
+    /// systems.
     pub fn with_capacity(particles: u32, emitters: u32, systems: u32) -> Self {
         Self { particles: Slab::new(particles, 0), emitters: Slab::new(emitters, 0), systems: Slab::new(systems, 0), locations: Slab::new(systems, 0) }
     }
@@ -256,14 +319,16 @@ impl ParticleTable {
         })
     }
 
-    /// Read the guest's three arrays. No array loaded leaves that pool
-    /// empty, as a map with no particles has it.
+    /// Read the guest's four arrays, each at the capacity its header
+    /// holds. No array loaded leaves that pool empty at retail's capacity,
+    /// as `0x173de0` would make it.
     pub fn import<M: Mem + ?Sized>(m: &M) -> Result<Self, ImportError> {
+        let l = ParticleLimits::RETAIL;
         Ok(Self {
-            particles: Slab::import(m, PARTICLES)?.unwrap_or_else(|| Slab::new(PARTICLE_CAPACITY, 0)),
-            emitters: Slab::import(m, EMITTERS)?.unwrap_or_else(|| Slab::new(EMITTER_CAPACITY, 0)),
-            systems: Slab::import(m, SYSTEMS)?.unwrap_or_else(|| Slab::new(SYSTEM_CAPACITY, 0)),
-            locations: Slab::import(m, LOCATIONS)?.unwrap_or_else(|| Slab::new(LOCATION_CAPACITY, 0)),
+            particles: Slab::import(m, PARTICLES)?.unwrap_or_else(|| Slab::new(l.particles, 0)),
+            emitters: Slab::import(m, EMITTERS)?.unwrap_or_else(|| Slab::new(l.emitters, 0)),
+            systems: Slab::import(m, SYSTEMS)?.unwrap_or_else(|| Slab::new(l.systems, 0)),
+            locations: Slab::import(m, LOCATIONS)?.unwrap_or_else(|| Slab::new(l.locations, 0)),
         })
     }
 

@@ -39,6 +39,8 @@
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
+//! - [`drops`]: the allocations the guest's effect, light and particle
+//!   arrays refused when full, counted by array.
 //! - [`particle`]: the particle, emitter and system pools, the update
 //!   `0x247140`, the birth data and the 30 Hz stepper Theater plays with.
 //! - [`scene`]: decal, light and lens flare parts as events for the
@@ -58,6 +60,7 @@ pub mod cone;
 pub mod damage;
 pub mod decal;
 pub mod dispatch;
+pub mod drops;
 pub mod event;
 pub mod lifecycle;
 pub mod light;
