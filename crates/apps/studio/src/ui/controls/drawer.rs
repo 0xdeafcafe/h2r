@@ -75,7 +75,7 @@ pub fn count_pill_width(ui: &Ui, mark: &Mark) -> f32 {
 }
 
 /// The gap between the parts of a head and a row.
-const GAP: f32 = 6.0;
+pub const GAP: f32 = 6.0;
 /// The glyph column of a head and a row.
 const GLYPH: f32 = 16.0;
 /// The selected row's leading rule.

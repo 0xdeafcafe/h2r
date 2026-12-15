@@ -1234,20 +1234,86 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
 }
 
 impl PlayUi {
+    /// The Pending edits drawer: the drawer's head (the mark, what waits
+    /// for the game, **Send**, **Reload map**, **Respawn now**), then the
+    /// game's settings, the unsaved documents, the package's patches, what
+    /// the game already holds and the edits waiting for it, each a section
+    /// of drawer rows; one empty state when nothing waits.
     pub fn patches_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
+        use super::controls::drawer;
         use crate::play::Apply;
         let mut action = None;
         if std::mem::take(&mut app.pairing.open_pending) {
             app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
+            let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
+            let waiting = app.pairing.pending.sorted().count();
+            let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);
+            let mut head = drawer::head(ui, "Pending edits", Some(&mark));
+            if waiting > 0 {
+                head.summary(&[(format!("{waiting} waiting for the game"), theme::ACCENT)]);
+            }
+            let mut acts = Vec::new();
+            let mut which = Vec::new();
+            if waiting > 0 {
+                acts.push(drawer::Act::button("Send", "patches-send", ButtonKind::Primary).tip("Send the waiting edits to the game"));
+                which.push(Apply::Send);
+                if has_reload {
+                    acts.push(drawer::Act::button("Reload map", "patches-reload", ButtonKind::Secondary));
+                    which.push(Apply::Reload);
+                }
+            }
+            if self.play.can_respawn() || self.play.can_respawn_definitions(app) {
+                acts.push(drawer::Act::button("Respawn now", "patches-respawn", ButtonKind::Secondary));
+                which.push(Apply::Respawn);
+            }
+            if let Some(i) = head.actions(&acts) {
+                action = Some(which.swap_remove(i));
+            }
+            head.end();
+            if waiting > 0 && let Some(why) = self.play.edits_blocked(app) {
+                states::stale_line(ui, &format!("Not sent yet: {why}"));
+            }
+            let move_refusal = self.play.refused_move_at(std::time::Instant::now());
+            if let Some(why) = move_refusal {
+                states::failed(ui, "The player was not moved", why);
+            }
+            if let Some(scope) = app.pairing.peer_confirmation {
+                super::controls::note(ui, &format!("Only this host will see the edits. Other machines connected: {}", scope.peers - 1), None);
+                if ButtonKind::Primary.draw(ui, "Confirm host-only edits") {
+                    action = Some(Apply::Confirm(scope));
+                }
+            }
             self.game_details(ui, app);
-            let unsaved = super::patches::unsaved(ui, app);
-            super::patches::section(ui, app, unsaved);
+            let nothing = waiting == 0
+                && app.pairing.journal.is_empty()
+                && app.unsaved_rows().is_empty()
+                && app.patch_view().rows.is_empty();
+            if nothing {
+                // One empty state for the drawer. A panel state other than
+                // empty (no package, a failure) says its own.
+                if matches!(app.panel_state(Panel::Patches), crate::app::panel_state::State::Empty(_)) {
+                    drawer::empty(
+                        ui,
+                        icon::LAYERS,
+                        "Nothing pending",
+                        "Edits you make in a package, and edits waiting for the game, are listed here.",
+                        None,
+                    );
+                } else if move_refusal.is_none() {
+                    states::panel(ui, app, Panel::Patches);
+                }
+            } else {
+                let unsaved = super::patches::unsaved(ui, app);
+                super::patches::section(ui, app, unsaved);
+            }
             if !app.pairing.journal.is_empty() {
-                ui.separator_with_text("Already in the game");
-                for c in &app.pairing.journal {
-                    ui.text(format!("{}  {}  {}", c["tag"], c["path"], c["holds"]));
+                drawer::section(ui, "Already in the game", Some(app.pairing.journal.len()));
+                for (i, c) in app.pairing.journal.iter().enumerate() {
+                    let title = format!("{}  {}", c["tag"], c["path"]);
+                    let holds = c["holds"].to_string();
+                    drawer::Row::new(&format!("##journal-{i}"), &title).meta(&holds, theme::FAINT).draw(ui);
                 }
                 super::controls::action_group(ui, |row| {
                     if row.button("Adopt game baseline", ButtonKind::Secondary) {
@@ -1258,72 +1324,46 @@ impl PlayUi {
                     }
                 });
             }
-            if let Some(scope) = app.pairing.peer_confirmation {
-                ui.text_wrapped(format!("Only this host will see the edits. Other machines connected: {}", scope.peers - 1));
-                if ButtonKind::Primary.draw(ui, "Confirm host-only edits") {
-                    action = Some(Apply::Confirm(scope));
-                }
-            }
-            let move_refusal = self.play.refused_move_at(std::time::Instant::now());
-            // The commands come before the rows they act on.
-            if !app.pairing.pending.is_empty() {
-                let has_reload = app
-                    .pairing
-                    .pending
-                    .sorted()
-                    .any(crate::play::tag_sync::Effect::is_reload);
-                if let Some(why) = self.play.edits_blocked(app) {
-                    states::stale_line(ui, &format!("Not sent yet: {why}"));
-                }
-                super::controls::action_group(ui, |row| {
-                    if row.button("Send", ButtonKind::Primary) {
-                        action = Some(Apply::Send);
-                    }
-                    if has_reload && row.button("Reload map", ButtonKind::Secondary) {
-                        action = Some(Apply::Reload);
-                    }
-                });
-            }
-            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ButtonKind::Secondary.draw(ui, "Respawn now") {
-                action = Some(Apply::Respawn);
-            }
-            if let Some(why) = move_refusal {
-                states::failed(ui, "The player was not moved", why);
-            }
-            // Grouped under the effect sentences.
+            // The waiting edits, grouped under their effect's sentence.
             let mut heading = "";
-            for r in app.pairing.pending.sorted() {
+            for (i, r) in app.pairing.pending.sorted().enumerate() {
                 let effect = crate::play::tag_sync::Effect::of_row(r);
                 let next = effect.map_or("Waiting.", |e| e.sentence());
                 if heading != next {
-                    ui.separator_with_text(next);
+                    drawer::section(ui, next.trim_end_matches('.'), None);
                     heading = next;
                 }
-                ui.text_wrapped(format!(
-                    "{} · {}",
-                    r["label"].as_str().or(r["path"].as_str()).unwrap_or("?"),
-                    r["why"].as_str().unwrap_or("")
-                ));
-                if r["conflict"] == true && r["resolvable"] != false
-                    && crate::play::tag_sync::check_conflict_path(&app.tags, r).is_ok()
-                    && let Some(at) = r["at"].as_u64()
-                {
-                    let _id = ui.push_id(at as usize);
-                    super::controls::action_group(ui, |row| {
-                        if row.button("Take the game's value", ButtonKind::Secondary) {
-                            action = Some(Apply::Take(at as u32));
-                        }
-                        if row.button("Overwrite", ButtonKind::Danger) {
-                            action = Some(Apply::Overwrite(at as u32));
-                        }
-                    });
+                let name = r["label"].as_str().or(r["path"].as_str()).unwrap_or("?");
+                let why = r["why"].as_str().unwrap_or("");
+                let id = format!("{name}##pending-{i}");
+                let conflict = (r["conflict"] == true
+                    && r["resolvable"] != false
+                    && crate::play::tag_sync::check_conflict_path(&app.tags, r).is_ok())
+                .then(|| r["at"].as_u64())
+                .flatten();
+                let Some(at) = conflict else {
+                    drawer::Row::new(&id, name).meta(why, theme::FAINT).draw(ui);
+                    continue;
+                };
+                let _id = ui.push_id(at as usize);
+                let widths = [
+                    theme::action_width(ui, "Take the game's value", ButtonKind::Secondary),
+                    theme::action_width(ui, "Overwrite", ButtonKind::Danger),
+                ];
+                let hit = drawer::Row::new(&id, name)
+                    .glyph(icon::ALERT, theme::WARN)
+                    .meta(why, theme::WARN)
+                    .trailing(drawer::trailing_width(&widths))
+                    .draw(ui);
+                hit.trailing(ui);
+                if theme::button(ui, "Take the game's value", ButtonKind::Secondary) {
+                    action = Some(Apply::Take(at as u32));
                 }
-            }
-            if app.pairing.pending.is_empty()
-                && move_refusal.is_none()
-                && !matches!(app.panel_state(Panel::Patches), crate::app::panel_state::State::Empty(_))
-            {
-                states::panel(ui, app, Panel::Patches);
+                ui.same_line_with_spacing(0.0, drawer::GAP);
+                if theme::button(ui, "Overwrite", ButtonKind::Danger) {
+                    action = Some(Apply::Overwrite(at as u32));
+                }
+                hit.end(ui);
             }
         });
         const LEAVE: &str = "Unpair from the game?";
