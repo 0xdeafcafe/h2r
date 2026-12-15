@@ -152,7 +152,8 @@ fn character_block(cx: &mut AiCx, character: u32, count_at: u32, pointer_at: u32
             return 0;
         }
     }
-    panic!("sim-ai: character_block (0x1e49d0): the parent chain of {character:#010x} loops")
+    // Retail walks a looping chain for ever; the walk ends as one with no such block.
+    logging::gap!(0, "sim-ai: character_block (0x1e49d0): a character's parent chain loops; the walk ends")
 }
 
 /// `1e49d0` (`ecx` a character tag): the block at tag `+0x48` of the nearest tag whose count at `+0x44`
@@ -224,7 +225,8 @@ pub fn f1e4be0(cx: &mut AiCx, actor: Handle) -> u32 {
             return 0;
         }
     }
-    panic!("sim-ai: f1e4be0 (0x1e4be0): the parent chain of {character:#010x} loops")
+    // Retail walks a looping chain for ever; the walk ends as one with no such block.
+    logging::gap!(0, "sim-ai: f1e4be0 (0x1e4be0): a character's parent chain loops; the walk ends")
 }
 
 // ---------------------------------------------------------------------------------------------

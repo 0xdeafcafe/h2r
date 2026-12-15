@@ -198,9 +198,15 @@ Not in the store:
 | A path being built or searched | `path::Search`, a value on the system's stack (**S**: `2c0bf0` to `2c4e10` name no global of their own) | transient |
 | A path an actor follows | the actor's `movement` block | saved with the actor |
 
-An index past a block that retail does not bound (a seat, a region, a plane,
-a negative stance index) and a tag of the wrong group stop by name in the
-view, where retail reads whatever lies there. `1e3b60` for a character with
+A read the views do not hold reads what retail reads there, from guest memory
+(`sim-ai/src/tags/retail.rs`), once a gap per site: an index past a block
+that retail does not bound (a seat, a region, a plane, a squad, a negative
+stance index), a tag of the wrong group (`tag_get` reads any tag's
+definition), and views read with no scenario, bsp or globals tag (an entry
+that reads no tag). A character's parent chain that loops ends as a chain
+with no such block, where retail walks it for ever; a tag in a chain that
+`Lane2Tags::chain_block` walks and the views hold no character of ends that
+walk (the borrowed block has no guest copy to lend). `1e3b60` for a character with
 no block at `+0x34` anywhere in its parent chain (`1e4990` returns 0) goes on
 with that null pointer: its only read through it is `test byte [eax], 2`
 (`1e3cc5`), the byte at guest address 0, which the game never writes, so the

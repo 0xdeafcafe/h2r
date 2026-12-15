@@ -127,6 +127,35 @@ impl Lane2Tags {
         Ok(())
     }
 
+    /// The count of the block at `off` (one of [`CHAR_BLOCKS`]) of the character tag `tag`: the view's,
+    /// else what retail reads at `[tag + off]` of whatever tag it is ([`crate::tags::retail`]).
+    pub fn char_count(&self, tag: u32, off: u32) -> i32 {
+        match self.chars.get(&(tag as u16)).and_then(|c| c.blocks.get(&off)) {
+            Some(b) => b.count,
+            None => {
+                logging::gap!((), "sim-ai: Lane2Tags::char_count: a tag that is no loaded character; read as retail reads it");
+                crate::tags::retail::i32(crate::tags::retail::definition(tag).wrapping_add(off))
+            }
+        }
+    }
+
+    /// Element `i` of the block at `off` of the character tag `tag`: the view's bytes, else (a tag
+    /// the views do not hold, an element they hold no bytes of) what retail reads at
+    /// `[tag + off + 4] + i * stride`.
+    pub fn char_element(&self, tag: u32, off: u32, i: i32) -> Vec<u8> {
+        let view = self.chars.get(&(tag as u16)).and_then(|c| c.blocks.get(&off));
+        if let Some(e) = usize::try_from(i).ok().and_then(|i| view?.element(i)) {
+            return e.to_vec();
+        }
+        logging::gap!((), "sim-ai: Lane2Tags::char_element: an element of a character block the views do not hold; read as retail reads it");
+        use crate::tags::retail;
+        let stride = CHAR_BLOCKS.iter().find(|(o, _)| *o == off).map_or(0, |(_, s)| *s);
+        let base = retail::u32(retail::definition(tag).wrapping_add(off + 4));
+        let mut out = vec![0; stride as usize];
+        crate::guest::guest_bytes(base.wrapping_add((i as u32).wrapping_mul(stride)), &mut out);
+        out
+    }
+
     /// A character tag, for a fixture: the tag in slot `character & 0xffff`.
     pub fn with_char(mut self, character: u32, image: CharImage) -> Self {
         self.chars.insert(character as u16, image);
@@ -147,30 +176,45 @@ impl Lane2Tags {
     }
 
     /// The point a handle names (area in the high word, point in the low): its four words, as the
-    /// guest's tag data holds them at `+0x20` of the element. A point the zone does not hold stops by name.
-    pub fn zone0_point(&self, handle: u32, addr: u32) -> [u32; 4] {
+    /// guest's tag data holds them at `+0x20` of the element. A point the views do not hold reads what
+    /// retail reads there: `[[[[0x4e0350] + 0x1dc] + 4] + area * 0x30 + 0x24] + point * 0x3c + 0x20`.
+    pub fn zone0_point(&self, handle: u32, _addr: u32) -> [u32; 4] {
         match self.zone0_points.get((handle >> 16) as usize).and_then(|a| a.get((handle & 0xffff) as usize)) {
             Some(p) => *p,
-            None => panic!("sim-ai: Lane2Tags::zone0_point ({addr:#x}): the first zone has no point {handle:#010x}"),
+            None => {
+                logging::gap!((), "sim-ai: Lane2Tags::zone0_point: a point the first zone's views do not hold; read as retail reads it");
+                use crate::tags::retail;
+                let zones = retail::u32(retail::u32(retail::SCENARIO).wrapping_add(0x1dc));
+                let area = retail::u32(zones.wrapping_add(4)).wrapping_add((handle >> 16).wrapping_mul(0x30));
+                let p = retail::u32(area.wrapping_add(0x24)).wrapping_add((handle & 0xffff) * 0x3c + 0x20);
+                std::array::from_fn(|i| retail::u32(p.wrapping_add(4 * i as u32)))
+            }
         }
     }
 
     /// The nearest tag in `character`'s chain whose block at `off` has a count above zero, as the
     /// walk of `1e4a50` makes it: `None` for a character of none or a chain with no such block.
-    pub fn chain_block(&self, character: u32, off: u32, addr: u32) -> Option<&RawBlock> {
+    ///
+    /// Three ends retail's walk does not have, each a gap: a tag in the chain that is no loaded
+    /// character (retail reads its words as a character's; the views hold no block of it to lend, so
+    /// the walk ends there, as [`crate::tags::AiTags`]'s chain does), an `off` that is no block of
+    /// [`CHAR_BLOCKS`] (every caller passes one), and a chain that loops (retail walks it for ever).
+    pub fn chain_block(&self, character: u32, off: u32, _addr: u32) -> Option<&RawBlock> {
         let mut at = character;
         let mut steps = 0;
         while at != u32::MAX {
             let Some(tag) = self.chars.get(&(at as u16)) else {
-                panic!("sim-ai: Lane2Tags::chain_block ({addr:#x}): tag {at:#010x} is not a loaded character");
+                return logging::gap!(None, "sim-ai: Lane2Tags::chain_block: a tag in the chain is no loaded character; the walk ends");
             };
-            let block = tag.blocks.get(&off).unwrap_or_else(|| panic!("sim-ai: Lane2Tags::chain_block ({addr:#x}): +{off:#x} is not a character block"));
+            let Some(block) = tag.blocks.get(&off) else {
+                return logging::gap!(None, "sim-ai: Lane2Tags::chain_block: an offset that is no character block");
+            };
             if block.count > 0 {
                 return Some(block);
             }
             steps += 1;
             if steps > 0x1_0000 {
-                panic!("sim-ai: Lane2Tags::chain_block ({addr:#x}): the parent chain of {character:#010x} loops");
+                return logging::gap!(None, "sim-ai: Lane2Tags::chain_block: a character's parent chain loops; the walk ends");
             }
             at = tag.parent;
         }
@@ -181,7 +225,23 @@ impl Lane2Tags {
     /// point. The zone's area count is read as retail does, signed and unbounded by anything else.
     pub fn zone0_has_point(&self, handle: u32) -> bool {
         let Some(zone) = &self.zone0_point_counts else {
-            panic!("sim-ai: Lane2Tags::zone0_has_point (0x25ab50): no scenario is loaded");
+            // Views read with no scenario: the zone's counts as retail reads them.
+            logging::gap!((), "sim-ai: Lane2Tags::zone0_has_point (0x25ab50): the views hold no scenario; read as retail reads it");
+            use crate::tags::retail;
+            if handle == u32::MAX {
+                return false;
+            }
+            let s = retail::u32(retail::SCENARIO);
+            if retail::i32(s.wrapping_add(0x1d8)) <= 0 {
+                return false;
+            }
+            let zone = retail::u32(s.wrapping_add(0x1dc));
+            let area = (handle >> 16) as i32;
+            if area >= retail::i32(zone) {
+                return false;
+            }
+            let count = retail::i32(retail::u32(zone.wrapping_add(4)).wrapping_add(area as u32 * 0x30 + 0x20));
+            return ((handle & 0xffff) as i32) < count;
         };
         let Some(areas) = zone else { return false };
         let (area, point) = ((handle >> 16) as usize, (handle & 0xffff) as i32);
@@ -274,11 +334,13 @@ impl Lane2Tags {
         self
     }
 
-    /// The loaded sound tables; a read before a bsp is loaded stops by name.
-    pub fn bsp_sound(&self, addr: u32) -> &BspSound {
+    /// The loaded sound tables. Views read with no bsp answer tables of no cluster whose guest
+    /// addresses are 0, as retail reads a null `[0x4e0348]`: every pair outside them reads zero.
+    pub fn bsp_sound(&self, _addr: u32) -> &BspSound {
+        static NO_BSP: BspSound = BspSound { clusters: 0, fine: None, coarse: None, coarse_at: 0, rows: Vec::new() };
         match &self.bsp_sound {
             Some(s) => s,
-            None => panic!("sim-ai: Lane2Tags::bsp_sound ({addr:#x}): no structure bsp is loaded"),
+            None => logging::gap!(&NO_BSP, "sim-ai: Lane2Tags::bsp_sound: the views hold no structure bsp; read as retail reads a null one"),
         }
     }
 }

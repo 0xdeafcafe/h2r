@@ -181,8 +181,31 @@ pub(crate) struct ReaderMem(Option<GuestReader>);
 impl ReaderMem {
     pub(crate) fn current() -> Self {
         assert!(!CROSSING.with(|c| c.get()), "sim-ai: a guest read inside a crossing's memory closure");
+        #[cfg(test)]
+        if let Some(r) = THREAD_READER.with(|t| t.borrow().clone()) {
+            return Self(Some(r));
+        }
         Self(reader_slot().clone())
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static THREAD_READER: std::cell::RefCell<Option<GuestReader>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For a test: `f` with `r` as this thread's reader for [`ReaderMem`], whatever the process's is, so
+/// tests that read guest memory outside a crossing run side by side.
+#[cfg(test)]
+pub(crate) fn with_thread_reader<R>(r: GuestReader, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<GuestReader>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            THREAD_READER.with(|t| *t.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(THREAD_READER.with(|t| t.borrow_mut().replace(r)));
+    f()
 }
 
 impl guest_layout::Mem for ReaderMem {
