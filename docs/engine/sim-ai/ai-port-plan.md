@@ -614,6 +614,7 @@ read by hand):
 | `vocalisations` | 15 | `20b992` | none | |
 | `pair_timers` | 8 | | `1df70b` (`cmp bp, 8`) | ported (`pair_timers::f1df6c0`); `sim_game::timers::MAX_TIMERS` is the guest table's size |
 | `player_slots` | 2 | `1c77f9` (block `0x38`) | the guest's block: players `14c320` (swap, writes slots 0 and 1) and `14c540` (delete, clears them); lifted callers of `1c8180` that keep its slot address (`1bbc00` at `1bbc32`, `1bc0b2`, `1fbbab`, the lifted copies of `2678e0`, `2680ac`, `26bb89`) and of `1c8150` (`1bc0bb`, `264ad5`) see slots 0 and 1. Ported, over every slot: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0` (`1c81cd`), `1c8390`, `1b8d80` (`1b8e7a`), `1bbcc0` (`1bbcf8`), `266640` (`26692d`, `266b8b`) | `Limits::player_slots`: `RETAIL` 2, `GAME` `sim_players::PLAYER_CAPACITY` (16). Slots 0 and 1 are the guest's block, the rest `Ai::more_player_slots` (the store's own, saved by `Ai::encode`) |
+| `perception_per_tick` | 5 | `1e2f50` (the slice it marks `selected`, `+0x48`) | the lifted copy `engine/src/ai_update/actors.rs` (`select`, `let mut left = 5`), run only where the AI row is not the Rust one; `262ba0` reads the mark, not a count | `Limits::perception_per_tick`: `RETAIL` 5, `GAME` `u32::MAX` (every live actor). The cursor word (`AiGlobals +0x368`) is `-1` after a tick that selects every actor, which is retail's value when fewer than five are live |
 | teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
 
 The player slots hold every player the AI knows. `Ai::new` (`RETAIL`) has
@@ -630,6 +631,9 @@ a slot (`1c80f0`) and before the update reads them (`1c81c0`). `1c8180`
 answers a slot address and stays lifted: its lifted callers find the
 guest's two only. An entry's guest callouts lend the store's own slots
 to the shared store and take them back (`guest::lend_more_player_slots`).
+
+The perception slice is `Limits::perception_per_tick` actors a tick from the rotating cursor (`actors::actor_update`). Under `RETAIL` the five and the cursor bytes are retail's. Under `GAME` every live actor is selected each tick, so a target seen or moved is refreshed the same tick; the cursor ends at none (`-1`), a value retail itself writes, so a lifted `1e2f50` that reads it afterwards starts from the first actor. The AI runs on the host only (`AiCx::is_client`); every session builds the store with `Ai::default`, so the rate is the build's, not a per-session setting. Tests: `actors::perception_rate_tests`.
+
 Tests: `sim-ai/src/player_slots_tests.rs` (three and four players) and
 the `notices` and `top` differentials (one and two).
 
