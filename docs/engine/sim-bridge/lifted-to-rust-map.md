@@ -596,6 +596,19 @@ Four functions in the unit windows that Rust called as guest functions are typed
 
 `c70b0` leaves the lift (`110ab0` was its one caller); `10f630` keeps its other lifted callers. The differential (`sim_units/tests/kernels_diff.rs`) runs each lifted body alone against its entry, every callee a seeded stub on both sides, and compares the callee log (registers, stack words and `xmm0` each reads), the objects, the answer, the frame bytes retail keeps and the x87 stack; the control and state differentials (`sim_units/tests.rs`) run `d0080` and `110ab0` inline in `c49b0` and `c58f0`.
 
+## Pose slots, scenery after-root and crate
+
+Four descriptor slots are typed entries marked `replaces_guest` (`sim_bridge::sim_poses_crate`, its `TYPED` row), each over a kernel in `sim_objects::poses_crate`. The dispatchers reach them only through the descriptors (`vehi` and `devi` slot `+6c`, `scen` slot `+70`, `bloc` slot `+40`); no lifted code calls them. Each guest call goes below the bytes retail pushed before it, so the callee starts at retail's `ESP` (`E` the entry's).
+
+| Entry | Kernel | Guest callouts left | Callee `ESP` |
+|---|---|---|---|
+| `0xf0f50` vehicle pose (stack: object, s0, s1, s2; `ret 10`) | `vehicle_pose`: `{s1, s2, s0}` written at `E-c` | `0xf0760(object, 0xf06e0, E-c)` | `E-1c` |
+| `0x107000` device pose (stack: object, s0, s1, s2; `ret 10`) | `device_pose`: the definition's model (`+38`) and its graph (`+4`); the graph's definition written over `object` (`E+4`); with an animation block (`+12a`), each channel at body `+18c` and `+1ac` whose handle and word `+6` are not none | `0x1c6f60(1.0, s0, s1, s2)`: `ebx` the channel, and `ecx`, `esi`, `edi` as retail holds them (the graph's definition or the first call's `ecx`, the body, `s2`), which the callee saves | `E-24` |
+| `0x10a390` scenery after-root (stack: object, matrix; `ret 8`) | `scenery_after_root`: the parent (body `+138`), when `badc0` answers it, composes the matrix after its root node matrix (the parent's body `+ [body+116]`), `0x142a60` run as `sim_anim::skeleton::compose` | `0xbadc0(eax parent; -1)` | `E-10` |
+| `0x11bce0` crate update (stack: object; `al`; `ret 4`) | `crate_update`: with body `+c0` bit 12 and a physics component (`+b4`), the component's update and `al` 1; with `+c1` bit 0 clear, the tick count (game time `+8`) at `+bc` and `al` 1 | `0x1d24a0(record, 1.0)`, `ecx` the components' data and `edx` the record (`[[51e9b8]+44] + index * a0`) | `E-10` |
+
+The register-level bodies (`engine::sim_objects::{slot_pose, after_root, bloc}`) stay in `BODIES` for the native walk table the engine's differential drives; `typed_entries` leaves them out of the live install. The differential (`sim_poses_crate/tests.rs`) runs each lifted body against its entry over seeded worlds, every callee a stub (`142a60` runs in the interpreter), and compares the callee log, `eax` where a caller reads it (`al` of the crate), the bytes popped, the watched memory (the argument slots, `f0f50`'s frame, the crate's `+bc`, the composed matrix) and the lifted x87 stack; `each_guest_call_starts_at_retails_esp` holds every call to the `ESP` above.
+
 ## Projectile tree
 
 Five more callees of the projectile step `0xf8eb0` are typed entries over their own kernels (`sim_bridge::sim_projectile_tree`, one differential per body in `sim_projectile_tree/tests.rs`). Each runs its guest callees through `Rt` (the damage callees' host), in a frame that is retail's where a callee reads it:
